@@ -37,9 +37,11 @@ import {
   READ_CONTACT_PROJECTION,
   READ_CONTENT_ACROSS_MATTERS_PROJECTION,
   READ_DOCUMENT_PROJECTION,
+  READ_FILE_DELIVERY_TEXT_PROJECTION,
   READ_PROVISION_HISTORY_PROJECTION,
   READ_STATUTE_PROJECTION,
   READ_STATUTE_PROVISIONS_PROJECTION,
+  REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION,
   REFORMAT_INTO_TEMPLATE_PROJECTION,
   REMOVE_MATTER_MEMBER_PROJECTION,
   RUN_PLAYBOOK_PROJECTION,
@@ -230,10 +232,16 @@ export const READ_TOOL_REF_FIELD_MAP = {
     ],
     projection: LIST_DOCUMENTS_PROJECTION,
   },
+  compare_documents_download: { chatProjectable: false },
   read_document: {
     chatProjectable: true,
     inputRefs: [{ kind: "entity", param: "entity_id" }],
     projection: READ_DOCUMENT_PROJECTION,
+  },
+  read_file_delivery_text: {
+    chatProjectable: true,
+    inputRefs: [],
+    projection: READ_FILE_DELIVERY_TEXT_PROJECTION,
   },
   list_properties: {
     chatProjectable: true,
@@ -379,8 +387,17 @@ export const READ_TOOL_REF_FIELD_MAP = {
   // Chat screens counterparties through its own hand-written
   // `counterparty_check` tool, which runs the same shared check.
   check_counterparty: { chatProjectable: false },
+  // The native chat tool uses the shared InfoSoud lookup.
+  lookup_court_proceeding: { chatProjectable: false },
 
   // --- Templates: org-scoped template handles -------------------------------
+  reformat_into_template_download: {
+    chatProjectable: true,
+    // `entity_id` is the source document's ref; the template and version ids
+    // are handles that pass through.
+    inputRefs: [{ kind: "entity", param: "entity_id" }],
+    projection: REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION,
+  },
   list_templates: {
     chatProjectable: true,
     inputRefs: [],
@@ -484,12 +501,12 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   // its file overlay and approval UI. The MCP App is a host transport adapter,
   // not a second in-app tool; keeping this explicit false still makes every new
   // registry write take a compile-time projection decision.
+  compare_documents: { chatProjectable: false },
   upload_document_version: { chatProjectable: false },
   open_document_version_upload: { chatProjectable: false },
   // In-app comparison is the document inspector's compare panel, which owns
   // the version pickers and renders the redline in place; projecting the tool
   // would answer the same request with a second, link-only surface.
-  compare_documents: { chatProjectable: false },
   // Chat carries its own attachments and its own file pipeline, so a chat
   // turn never needs the staged-upload detour this tool exists for.
   prepare_file_comparison: { chatProjectable: false },
@@ -615,9 +632,6 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   // existing tool still asks for approval before filling. Its input
   // `template_id` is a template handle (not a chat ref) either way.
   fill_template: { chatProjectable: false },
-  // Compound template persistence is an MCP/CLI convenience for clients that
-  // cannot PUT bytes. Chat already has first-class template/document flows;
-  // projecting this would duplicate that surface and its approval UX.
   save_filled_template: { chatProjectable: false },
   reformat_into_template: {
     chatProjectable: true,

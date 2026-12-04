@@ -6,6 +6,7 @@ import {
   InfoSoudAPIError,
   InfoSoudParseError,
   InfoSoudRequestError,
+  isPragueDistrictCourtsGroup,
 } from "@stll/infosoud";
 
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -91,6 +92,7 @@ export const createInfosoudCourts = (
           // registry), independent of the viewer's UI locale.
           const compareCourtNames = compareByLocale("cs-CZ");
           return Object.entries(courtMap)
+            .filter(([code]) => !isPragueDistrictCourtsGroup(code))
             .map(([code, name]) => ({ code, name }))
             .toSorted((left, right) =>
               compareCourtNames(left.name, right.name),

@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import * as v from "valibot";
 
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
 import type { ProvisionReference } from "@stll/legal-ast/provision-reference";
@@ -6,6 +7,45 @@ import { EU_CITATION_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import { Temporal } from "@stll/time";
 
 import { normalizeEuLegalIdentifier } from "./eu-legal-identity";
+import {
+  admitsInstrumentAdditionPath,
+  hasInstrumentPathQualifier,
+  hasUnreadInstrumentPathPrefix,
+  instrumentPathStarts,
+  readInstrumentProvisionPaths,
+  startsInstrumentProvisionPath,
+} from "./instrument-provision-path";
+import type {
+  EuOrInternationalInstrumentIdentity,
+  InstrumentProvisionReference,
+} from "./instrument-provision-reference";
+import {
+  euOrInternationalInstrumentIdentitySchema,
+  instrumentProvisionReferenceSchema,
+  instrumentReferenceFromLegacy,
+  primaryInstrumentEditionCelex,
+} from "./instrument-provision-reference";
+import { instrumentSpanIndex } from "./instrument-span-index";
+import {
+  hasInstrumentActTitleContinuation,
+  inspectNamedInstrumentReferences,
+} from "./named-instrument-references";
+
+export {
+  type EuInstrumentIdentity,
+  type EuOrInternationalInstrumentIdentity,
+  type InstrumentProvisionPart,
+  type InstrumentProvisionReference,
+  type InternationalInstrumentIdentity,
+  euInstrumentIdentitySchema,
+  euOrInternationalInstrumentIdentitySchema,
+  formatInstrumentProvisionReference,
+  instrumentProvisionReferenceSchema,
+  instrumentReferenceFromLegacy,
+  instrumentReferenceToLegacy,
+  internationalInstrumentIdentitySchema,
+} from "./instrument-provision-reference";
+export { readInstrumentProvisionPaths } from "./instrument-provision-path";
 
 /** The most digits an EU article number is read and identified with. */
 export const EU_ARTICLE_DIGITS = 5;
@@ -569,10 +609,6 @@ const CHARTER_TITLE_CONTINUATION = new RegExp(
   String.raw`^${SPACE}(?:and|a|et|und|e|és|i)${SPACE}(?:[\p{L}]{1,24}${SPACE}){0,3}(?:freedoms|svobod\p{L}{0,8}|slobôd|libertés|Grundfreiheiten|libertà|szabadság\p{L}{0,16}|wolności)${WORD_END}`,
   "iu",
 );
-const ALIAS_ACT_TITLE_CONTINUATION = new RegExp(
-  String.raw`^(?:${SPACE}|${WS}[-–]${WS})(?:(?:ratification|implementation|promulgation)${SPACE})?(?:Act|Law|Code|Bill|Statute|zákon\p{L}{0,8}|ustaw\p{L}{0,8}|Gesetz\p{L}{0,8}|loi|legge|törvény\p{L}{0,12})${WORD_END}`,
-  "iu",
-);
 const UK_GDPR_QUALIFIER = new RegExp(
   String.raw`(?<!\p{L})(?:UK|United${SPACE}Kingdom)(?:[’']s)?[\s–—-]{1,512}$`,
   "iu",
@@ -687,7 +723,7 @@ export const inspectEuInstrumentReferences = (
       const evidence = bindingEvidence(rule, match, text);
       if (
         rule.source === "alias" &&
-        (ALIAS_ACT_TITLE_CONTINUATION.test(
+        (hasInstrumentActTitleContinuation(
           text.slice(span.end, span.end + PATH_WINDOW),
         ) ||
           (rule.act.kind === "charter" &&
@@ -1243,4 +1279,840 @@ export const normalizeEuProvisionReference = (
   return parseEuProvisionAnchor(euProvisionAnchor(normalized)) === null
     ? null
     : normalized;
+};
+
+export type InstrumentCitationUnboundReason =
+  | EuCitationUnboundReason
+  | "path-unsupported"
+  | "unsupported-instrument"
+  | "unsupported-edition"
+  | "definition-binding-unsupported"
+  | "instrument-continuation"
+  | "contradicted-number";
+
+export type LocatedInstrumentReference = EuCitationSpan & {
+  identity: EuOrInternationalInstrumentIdentity;
+  source: "number" | "alias" | "full-title";
+  evidence: EuBindingEvidence | "full-title";
+  evidenceSpan: EuCitationSpan;
+  appliedVersion: AppliedProvisionVersion;
+};
+export type InstrumentReferenceAnalysis =
+  | ({ status: "resolved" } & LocatedInstrumentReference)
+  | (EuCitationSpan & {
+      status: "unbound";
+      reason: InstrumentCitationUnboundReason;
+    });
+
+const instrumentIdentityOf = (
+  act: EuActIdentity,
+  appliedVersion: AppliedProvisionVersion,
+): EuOrInternationalInstrumentIdentity => {
+  if (act.number !== null) {
+    return { namespace: "eu", ...act };
+  }
+  const edition =
+    appliedVersion.type === "stated_version"
+      ? (/^1(?<year>\d{4})[MEP]\/TXT$/u.exec(
+          appliedVersion.amendmentWorkIdentifier,
+        )?.groups?.["year"] ?? null)
+      : null;
+  return { namespace: "eu", kind: "primary", work: act.kind, edition };
+};
+
+/** Direct text evidence only. No local definitions or same-number inheritance. */
+export const inspectInstrumentReferences = (
+  text: string,
+  options: EuCitationOptions = {},
+): InstrumentReferenceAnalysis[] => {
+  const named = inspectNamedInstrumentReferences(text);
+  const names = instrumentSpanIndex(named);
+  const eu: InstrumentReferenceAnalysis[] = inspectEuInstrumentReferences(
+    text,
+    options,
+  )
+    .filter(
+      (item) =>
+        !names
+          .overlapping(item)
+          .some((name) => name.start <= item.start && name.end >= item.end),
+    )
+    .map((item) =>
+      item.status === "unbound"
+        ? {
+            start: item.start,
+            end: item.end,
+            status: "unbound",
+            reason: item.reason,
+          }
+        : {
+            start: item.start,
+            end: item.end,
+            status: "resolved",
+            identity: instrumentIdentityOf(item.act, item.appliedVersion),
+            source: item.source,
+            evidence: item.evidence,
+            evidenceSpan: item.evidenceSpan,
+            appliedVersion: item.appliedVersion,
+          },
+    );
+  return [
+    ...eu,
+    ...named.map((item): InstrumentReferenceAnalysis =>
+      item.status === "unbound"
+        ? item
+        : {
+            ...item,
+            source: "full-title",
+            evidence: "full-title",
+            appliedVersion: item.appliedVersion,
+          },
+    ),
+  ].toSorted((a, b) => a.start - b.start || b.end - a.end);
+};
+
+export type LocatedInstrumentProvisionCitation = EuCitationSpan & {
+  identity: EuOrInternationalInstrumentIdentity;
+  reference: InstrumentProvisionReference;
+  source: LocatedInstrumentReference["source"];
+  evidence: LocatedInstrumentReference["evidence"] | "legacy";
+  evidenceSpan: EuCitationSpan;
+  appliedVersion: AppliedProvisionVersion;
+  instrumentSpan: EuCitationSpan;
+  provisionSpan: EuCitationSpan;
+};
+export type InstrumentProvisionCitationAnalysis =
+  | ({ status: "resolved" } & LocatedInstrumentProvisionCitation)
+  | (EuCitationSpan & {
+      status: "unbound";
+      reason: InstrumentCitationUnboundReason;
+      instrumentSpan: EuCitationSpan;
+      provisionSpan: EuCitationSpan;
+    });
+
+const DIRECT_TITLE_LINK =
+  /[\t\p{Zs}]{0,16}(?:,[\t\p{Zs}]{0,16})?(?:of(?:[\t\p{Zs}]{1,16}the)?|du|de(?:[\t\p{Zs}]{1,16}la)?|der|des|del|della|dell[’']|de[\t\p{Zs}]{1,16}l[’'])[\t\p{Zs}]{0,16}$/iu;
+const DIRECT_AFTER_END =
+  /^(?:$|[;:!?\r\n\u2028\u2029]|\.(?:\s|$)|[\t\p{Zs}]{1,16}(?:szerint|alapján|értelmében|alkalmazásában)(?!\p{L}))/iu;
+
+const INSTRUMENT_FIRST_FRAMES = new Set([
+  "",
+  "a",
+  "az",
+  "the",
+  "der",
+  "des",
+  "die",
+  "das",
+  "le",
+  "la",
+  "du",
+  "de la",
+  "de l'",
+  "de l’",
+  "l'",
+  "l’",
+  "il",
+  "lo",
+  "i",
+  "gli",
+  "del",
+  "della",
+  "dell'",
+  "dell’",
+  "under",
+  "under the",
+  "according to",
+  "according to the",
+  "pursuant to",
+  "pursuant to the",
+  "podle",
+  "podľa",
+  "w rozumieniu",
+  "na podstawie",
+  "zgodnie z",
+  "gemäß",
+  "nach",
+  "conformément à",
+  "conformément à la",
+  "ai sensi del",
+  "ai sensi della",
+]);
+
+/** A fully read citing frame, not a parent name inside an unparsed outer title.
+ * Periods and line breaks are not boundaries here: an abbreviation or a
+ * wrapped "Protocol ... to" must not hide an article's enclosing instrument.
+ */
+const directInstrumentFirstFrame = (text: string, start: number): boolean => {
+  const offset = Math.max(0, start - PATH_WINDOW);
+  const leading = text.slice(offset, start);
+  let boundary = 0;
+  for (const match of leading.matchAll(/[;!?]/gu)) {
+    boundary = match.index + match[0].length;
+  }
+  if (offset > 0 && boundary === 0) {
+    return false;
+  }
+  const frame = leading
+    .slice(boundary)
+    .trim()
+    .replaceAll(/\s{1,16}/gu, " ")
+    .replace(/^(?:[1-9]\d{0,5}\.|\[[1-9]\d{0,5}\]) ?/u, "")
+    .toLowerCase();
+  return INSTRUMENT_FIRST_FRAMES.has(frame);
+};
+
+type PrintedPath = {
+  span: EuCitationSpan;
+  reading: ReturnType<typeof readInstrumentProvisionPaths>;
+  legacyCompatible: boolean;
+};
+
+const beforeInstrumentPath = (
+  text: string,
+  instrument: EuCitationSpan,
+  previousInstrumentEnd: number,
+): PrintedPath | null => {
+  const offset = Math.max(
+    previousInstrumentEnd,
+    instrument.start - PATH_WINDOW,
+  );
+  const before = text.slice(offset, instrument.start);
+  // A published sentence/field boundary cannot become an instrument connector.
+  let boundary = 0;
+  for (const match of before.matchAll(
+    /[;!?\r\n\u2028\u2029]|\p{L}{4,32}\.(?=\s|$)/gu,
+  )) {
+    if (/^(?:odst|para)\.$/iu.test(match[0])) {
+      continue;
+    }
+    boundary = match.index + match[0].length;
+  }
+  const scope = before.slice(boundary);
+  // The connector fixes the end of THIS path. An earlier independent
+  // citation may precede it in the sentence; it is not part of this phrase.
+  // Keep the longest fully read path, so a list is never reduced to its suffix.
+  const connector = DIRECT_TITLE_LINK.exec(scope);
+  const pathEnd = connector?.index ?? scope.trimEnd().length;
+  const starts = instrumentPathStarts(scope.slice(0, pathEnd));
+  let unsupported: PrintedPath | null = null;
+  for (const start of starts) {
+    const path = scope.slice(start, pathEnd).trimEnd();
+    if (path === "") {
+      continue;
+    }
+    // A final stop after a provision value ends the sentence. Dots inside
+    // dotted designators and number-first Hungarian terms remain inside it.
+    const reading: ReturnType<typeof readInstrumentProvisionPaths> =
+      path.endsWith(".")
+        ? { status: "unbound", reason: "path-unsupported" }
+        : readInstrumentProvisionPaths(path);
+    const candidate: PrintedPath = {
+      span: {
+        start: offset + boundary + start,
+        end: offset + boundary + start + path.length,
+      },
+      reading,
+      legacyCompatible: true,
+    };
+    unsupported ??= candidate;
+    if (reading.status === "unbound") {
+      continue;
+    }
+    const leading = scope.slice(0, start);
+    return hasPreArticleQualifier(leading) ||
+      hasInstrumentPathQualifier(qualifierScope(leading)) ||
+      hasUnreadInstrumentPathPrefix(leading, before.slice(0, boundary + start))
+      ? {
+          ...candidate,
+          reading: { status: "unbound", reason: "path-unsupported" },
+          legacyCompatible: false,
+        }
+      : candidate;
+  }
+  return unsupported;
+};
+
+const afterInstrumentPath = (
+  text: string,
+  instrument: EuCitationSpan,
+  nextInstrumentStart: number,
+): PrintedPath | null => {
+  const after = text.slice(
+    instrument.end,
+    Math.min(nextInstrumentStart, instrument.end + PATH_WINDOW),
+  );
+  const space = /^[\t\p{Zs}]{1,16}/u.exec(after);
+  if (space === null) {
+    return null;
+  }
+  const content = after.slice(space[0].length);
+  const starts = instrumentPathStarts(content);
+  if (!starts.includes(0)) {
+    return null;
+  }
+  for (let end = content.length; end > 0; end--) {
+    if (!DIRECT_AFTER_END.test(content.slice(end))) {
+      continue;
+    }
+    const reading = readInstrumentProvisionPaths(content.slice(0, end));
+    if (reading.status === "resolved") {
+      return {
+        span: {
+          start: instrument.end + space[0].length,
+          end: instrument.end + space[0].length + end,
+        },
+        reading,
+        legacyCompatible: true,
+      };
+    }
+  }
+  return {
+    span: {
+      start: instrument.end + space[0].length,
+      end:
+        instrument.end +
+        space[0].length +
+        (/[;:!?\r\n\u2028\u2029]/u.exec(content)?.index ?? content.length),
+    },
+    reading: { status: "unbound", reason: "path-unsupported" },
+    legacyCompatible: true,
+  };
+};
+
+type InstrumentPathWindows = {
+  text: string;
+  instrument: EuCitationSpan;
+  previousEnd: number;
+  nextStart: number;
+};
+const instrumentPathsAround = ({
+  text,
+  instrument,
+  previousEnd,
+  nextStart,
+}: InstrumentPathWindows): PrintedPath[] => {
+  let before = beforeInstrumentPath(text, instrument, previousEnd);
+  const after = afterInstrumentPath(text, instrument, nextStart);
+  if (
+    before !== null &&
+    after?.reading.status === "unbound" &&
+    !startsInstrumentProvisionPath(text.slice(after.span.start, after.span.end))
+  ) {
+    // A sub-unit across the name cannot silently become the bare earlier article.
+    before = {
+      span: before.span,
+      legacyCompatible: false,
+      reading: { status: "unbound", reason: "path-unsupported" },
+    };
+  }
+  return [before, after].filter((path) => path !== null);
+};
+
+/**
+ * One rich owner path per atomic target. Explicit lists retain their full
+ * printed occurrence; no first-target shortcut or unsupported-prefix binding.
+ * Each instrument scans two 512-unit windows. Worst case is O(n + m*log(m) + m*512^2)
+ * for m instrument mentions; neither regex whitespace nor path expansion grows
+ * with the unbounded document length.
+ */
+const resolveInstrumentClaimOverlaps = (
+  results: readonly InstrumentProvisionCitationAnalysis[],
+  legacy: readonly EuProvisionCitationAnalysis[],
+): InstrumentProvisionCitationAnalysis[] => {
+  const refusals = instrumentSpanIndex(
+    legacy.flatMap((row) =>
+      row.status === "unbound"
+        ? [
+            {
+              ...row,
+              start: row.provisionSpan.start,
+              end: row.provisionSpan.end,
+            },
+          ]
+        : [],
+    ),
+  );
+  const seen = new Set<string>();
+  const unique = results
+    .map((item): InstrumentProvisionCitationAnalysis => {
+      if (item.status === "unbound") {
+        return item;
+      }
+      const refusal = refusals
+        .overlapping(item.provisionSpan)
+        .find(
+          (prior) =>
+            (prior.reason !== "unsupported-path" ||
+              (prior.provisionSpan.start === item.provisionSpan.start &&
+                prior.provisionSpan.end === item.provisionSpan.end)) &&
+            prior.provisionSpan.start < item.provisionSpan.end &&
+            item.provisionSpan.start < prior.provisionSpan.end,
+        );
+      return refusal !== undefined
+        ? {
+            start: item.start,
+            end: item.end,
+            status: "unbound",
+            reason: refusal.reason,
+            instrumentSpan: item.instrumentSpan,
+            provisionSpan: item.provisionSpan,
+          }
+        : item;
+    })
+    .filter((item) => {
+      const key = JSON.stringify([
+        item.instrumentSpan,
+        item.provisionSpan,
+        item.status,
+        item.status === "resolved"
+          ? [item.identity, item.reference]
+          : item.reason,
+      ]);
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    })
+    .toSorted(
+      (a, b) =>
+        a.provisionSpan.start - b.provisionSpan.start ||
+        b.provisionSpan.end - a.provisionSpan.end,
+    );
+  const kept: InstrumentProvisionCitationAnalysis[] = [];
+  let at = 0;
+  while (at < unique.length) {
+    const first = unique.at(at);
+    if (first === undefined) {
+      break;
+    }
+    let end = at + 1;
+    let spanEnd = first.provisionSpan.end;
+    while (end < unique.length) {
+      const next = unique.at(end);
+      if (next === undefined || next.provisionSpan.start >= spanEnd) {
+        break;
+      }
+      spanEnd = Math.max(spanEnd, next.provisionSpan.end);
+      end++;
+    }
+    const group = unique.slice(at, end);
+    const identities = new Set(
+      group.flatMap((item) =>
+        item.status === "resolved" ? [JSON.stringify(item.identity)] : [],
+      ),
+    );
+    const refusal = group.find((item) => item.status === "unbound");
+    let reason: InstrumentCitationUnboundReason | null = null;
+    if (identities.size > 1) {
+      reason = "conflicting-instruments";
+    } else if (refusal?.status === "unbound") {
+      reason = refusal.reason;
+    }
+    for (const item of group) {
+      kept.push(
+        reason === null
+          ? item
+          : {
+              start: item.start,
+              end: item.end,
+              status: "unbound",
+              reason,
+              instrumentSpan: item.instrumentSpan,
+              provisionSpan: item.provisionSpan,
+            },
+      );
+    }
+    at = end;
+  }
+  return kept.toSorted((a, b) => a.start - b.start);
+};
+
+const legacyInstrumentPaths = (
+  instrument: LocatedInstrumentReference,
+  legacy: readonly EuProvisionCitationAnalysis[],
+  directAfter: boolean,
+): InstrumentProvisionCitationAnalysis[] => {
+  const results: InstrumentProvisionCitationAnalysis[] = [];
+  const instrumentSpan = { start: instrument.start, end: instrument.end };
+  for (const item of legacy) {
+    if (
+      item.status !== "resolved" ||
+      item.instrumentSpan.start !== instrument.start ||
+      item.instrumentSpan.end !== instrument.end
+    ) {
+      continue;
+    }
+    const reference = instrumentReferenceFromLegacy(item.reference);
+    if (item.provisionSpan.start >= instrument.end && !directAfter) {
+      results.push({
+        start: item.start,
+        end: item.end,
+        status: "unbound",
+        reason: "unsupported-instrument",
+        instrumentSpan,
+        provisionSpan: item.provisionSpan,
+      });
+      continue;
+    }
+    if (reference !== null) {
+      results.push({
+        ...item,
+        status: "resolved",
+        identity: instrument.identity,
+        evidence: instrument.evidence,
+        reference,
+      });
+    }
+  }
+  return results;
+};
+
+const admitsInstrumentAddition = (
+  text: string,
+  row: LocatedInstrumentProvisionCitation,
+): boolean =>
+  row.provisionSpan.end <= row.instrumentSpan.start &&
+  admitsInstrumentAdditionPath(
+    text.slice(row.provisionSpan.start, row.provisionSpan.end),
+  ) &&
+  /^[\t\p{Zs}]{1,16}(?:(?:of(?:[\t\p{Zs}]{1,16}the)?|du|de(?:[\t\p{Zs}]{1,16}la)?|der|des|del|della|dell[’']|de[\t\p{Zs}]{1,16}l[’'])[\t\p{Zs}]{1,16})?$/iu.test(
+    text.slice(row.provisionSpan.end, row.instrumentSpan.start),
+  );
+
+const inspectInstrumentProvisionAdditions = (
+  text: string,
+  options: EuCitationOptions = {},
+): InstrumentProvisionCitationAnalysis[] => {
+  const results: InstrumentProvisionCitationAnalysis[] = [];
+  const legacy = inspectEuProvisionCitations(text, options);
+  const instruments = inspectInstrumentReferences(text, options);
+  const bounds = instrumentSpanIndex(instruments);
+  const legacyByInstrument = new Map<string, EuProvisionCitationAnalysis[]>();
+  for (const row of legacy) {
+    const key = `${row.instrumentSpan.start}:${row.instrumentSpan.end}`;
+    const group = legacyByInstrument.get(key);
+    if (group === undefined) {
+      legacyByInstrument.set(key, [row]);
+    } else {
+      group.push(row);
+    }
+  }
+  for (const instrument of instruments) {
+    const ownLegacy =
+      legacyByInstrument.get(`${instrument.start}:${instrument.end}`) ?? [];
+    const instrumentSpan = { start: instrument.start, end: instrument.end };
+    const directAfter = directInstrumentFirstFrame(text, instrument.start);
+    const previousEnd = bounds.precedingEnd(instrument.start);
+    const nextStart = bounds.nextStart(instrument.end, text.length);
+    const paths = instrumentPathsAround({
+      text,
+      instrument,
+      previousEnd,
+      nextStart,
+    });
+    if (paths.length === 0 && instrument.status === "resolved") {
+      results.push(
+        ...legacyInstrumentPaths(instrument, ownLegacy, directAfter),
+      );
+    }
+    for (const { span: provisionSpan, reading, legacyCompatible } of paths) {
+      const span = {
+        start: Math.min(provisionSpan.start, instrument.start),
+        end: Math.max(provisionSpan.end, instrument.end),
+      };
+      if (provisionSpan.start >= instrument.end && !directAfter) {
+        results.push({
+          ...span,
+          status: "unbound",
+          reason: "unsupported-instrument",
+          instrumentSpan,
+          provisionSpan,
+        });
+        continue;
+      }
+      if (instrument.status === "unbound" || reading.status === "unbound") {
+        // Existing fully read article paths keep the compatibility reader's
+        // established scope handling. No unsupported legacy prefix is accepted.
+        const old = ownLegacy.filter(
+          (item) =>
+            item.status === "resolved" &&
+            item.instrumentSpan.start === instrument.start &&
+            item.instrumentSpan.end === instrument.end &&
+            item.provisionSpan.start < provisionSpan.end &&
+            provisionSpan.start < item.provisionSpan.end,
+        );
+        if (
+          instrument.status === "resolved" &&
+          legacyCompatible &&
+          old.length > 0
+        ) {
+          for (const item of old) {
+            if (item.status !== "resolved") {
+              continue;
+            }
+            const reference = instrumentReferenceFromLegacy(item.reference);
+            if (reference !== null) {
+              results.push({
+                ...item,
+                status: "resolved",
+                identity: instrument.identity,
+                evidence: instrument.evidence,
+                reference,
+              });
+            }
+          }
+        } else {
+          results.push({
+            ...span,
+            status: "unbound",
+            reason:
+              instrument.status === "unbound"
+                ? instrument.reason
+                : "path-unsupported",
+            instrumentSpan,
+            provisionSpan,
+          });
+        }
+        continue;
+      }
+      for (const reference of reading.references) {
+        // A numbered "point" is not the Convention's numbered paragraph.
+        // Without publisher-level proof, retain the instrument and refuse the
+        // path instead of silently turning Czech "bod 2" into paragraph 2.
+        if (
+          instrument.identity.namespace === "international" &&
+          reference.parts.some(
+            (part) => part.unit === "point" && /^\d/u.test(part.designator),
+          )
+        ) {
+          results.push({
+            ...span,
+            status: "unbound",
+            reason: "path-unsupported",
+            instrumentSpan,
+            provisionSpan,
+          });
+          continue;
+        }
+        results.push({
+          ...span,
+          status: "resolved",
+          identity: instrument.identity,
+          reference,
+          source: instrument.source,
+          evidence: instrument.evidence,
+          evidenceSpan: instrument.evidenceSpan,
+          appliedVersion: instrument.appliedVersion,
+          instrumentSpan,
+          provisionSpan,
+        });
+      }
+    }
+  }
+  return resolveInstrumentClaimOverlaps(results, legacy).map((row) =>
+    row.status === "resolved" && !admitsInstrumentAddition(text, row)
+      ? {
+          start: row.start,
+          end: row.end,
+          status: "unbound" as const,
+          reason: "path-unsupported" as const,
+          instrumentSpan: row.instrumentSpan,
+          provisionSpan: row.provisionSpan,
+        }
+      : row,
+  );
+};
+
+export type InstrumentCitationOptions = EuCitationOptions & {
+  /** Baseline rows are always returned unchanged, before any marked additions. */
+  namedForms?: boolean;
+};
+export type InstrumentProvisionAddition = LocatedInstrumentProvisionCitation & {
+  provenance:
+    { type: "addition" } | { type: "expanded-list"; legacyIndices: number[] };
+};
+export type InstrumentProvisionCitationResult =
+  LocatedEuProvisionCitation | InstrumentProvisionAddition;
+
+/** Explicit adapter; the additive result itself retains the original legacy object. */
+export const instrumentProvisionCitationDetails = (
+  row: InstrumentProvisionCitationResult,
+): LocatedInstrumentProvisionCitation => {
+  if ("identity" in row) {
+    return row;
+  }
+  const reference = instrumentReferenceFromLegacy(row.reference);
+  if (reference === null) {
+    panic(
+      "The legacy article path must be representable by the instrument owner",
+    );
+  }
+  return {
+    ...row,
+    identity: instrumentIdentityOf(row.act, row.appliedVersion),
+    reference,
+    evidence: "legacy",
+  };
+};
+
+export const instrumentIdentityKey = (
+  identity: EuOrInternationalInstrumentIdentity,
+): string => {
+  if (identity.namespace === "international") {
+    return `coe:${identity.work}`;
+  }
+  if (identity.kind === "primary") {
+    return `eu:${identity.work}:${identity.edition ?? ""}`;
+  }
+  return `eu:${identity.celex}`;
+};
+
+const markedInstrumentAdditions = (
+  text: string,
+  baseline: readonly LocatedEuProvisionCitation[],
+  candidates: readonly InstrumentProvisionCitationAnalysis[],
+): InstrumentProvisionAddition[] => {
+  const baselineIndex = instrumentSpanIndex(
+    baseline.map((old, index) => ({
+      start: old.provisionSpan.start,
+      end: old.provisionSpan.end,
+      old,
+      index,
+    })),
+  );
+  const additions: InstrumentProvisionAddition[] = [];
+  for (const row of candidates) {
+    if (row.status !== "resolved") {
+      continue;
+    }
+    const covered = baselineIndex.overlapping(row.provisionSpan);
+    if (covered.length === 0) {
+      additions.push({ ...row, provenance: { type: "addition" } });
+      continue;
+    }
+    const reading = readInstrumentProvisionPaths(
+      text.slice(row.provisionSpan.start, row.provisionSpan.end),
+    );
+    if (reading.status !== "resolved" || reading.references.length < 2) {
+      continue;
+    }
+    const expanded = covered.every(({ old }) => {
+      const prior = instrumentProvisionCitationDetails(old);
+      return (
+        instrumentIdentityKey(prior.identity) ===
+          instrumentIdentityKey(row.identity) &&
+        reading.references.some(
+          (reference) =>
+            JSON.stringify(reference) === JSON.stringify(prior.reference),
+        ) &&
+        old.instrumentSpan.start === row.instrumentSpan.start &&
+        old.instrumentSpan.end === row.instrumentSpan.end &&
+        row.provisionSpan.start <= old.provisionSpan.start &&
+        row.provisionSpan.end >= old.provisionSpan.end &&
+        row.provisionSpan.end - row.provisionSpan.start >
+          old.provisionSpan.end - old.provisionSpan.start
+      );
+    });
+    if (expanded) {
+      additions.push({
+        ...row,
+        provenance: {
+          type: "expanded-list",
+          legacyIndices: covered.map(({ index }) => index),
+        },
+      });
+    }
+  }
+  return additions;
+};
+
+/** Additive by construction: the baseline is an unchanged ordered prefix. */
+export const locateInstrumentProvisionCitations = (
+  text: string,
+  options: InstrumentCitationOptions = {},
+): InstrumentProvisionCitationResult[] => {
+  const baseline = locateEuProvisionCitations(text, options);
+  if (options.namedForms === false) {
+    return baseline;
+  }
+  return [
+    ...baseline,
+    ...markedInstrumentAdditions(
+      text,
+      baseline,
+      inspectInstrumentProvisionAdditions(text, options),
+    ),
+  ];
+};
+
+export const inspectInstrumentProvisionCitations = (
+  text: string,
+  options: InstrumentCitationOptions = {},
+): (EuProvisionCitationAnalysis | InstrumentProvisionCitationAnalysis)[] => {
+  const baseline = inspectEuProvisionCitations(text, options);
+  if (options.namedForms === false) {
+    return baseline;
+  }
+  const candidates = inspectInstrumentProvisionAdditions(text, options);
+  const located = locateEuProvisionCitations(text, options);
+  const baselineClaims = instrumentSpanIndex(
+    located.map((row) => row.provisionSpan),
+  );
+  const baselineInstruments = instrumentSpanIndex(
+    located.map((row) => row.instrumentSpan),
+  );
+  return [
+    ...baseline,
+    ...markedInstrumentAdditions(text, located, candidates).map((row) => ({
+      ...row,
+      status: "resolved" as const,
+    })),
+    ...candidates.filter(
+      (row) =>
+        row.status === "unbound" &&
+        baselineClaims.overlapping(row.provisionSpan).length === 0 &&
+        baselineInstruments.overlapping(row.instrumentSpan).length === 0,
+    ),
+  ];
+};
+
+export type InstrumentProvisionSource =
+  | { href: string; precision: "work" | "article" }
+  | { href: null; precision: "unavailable" };
+
+/** International/uneditioned primary targets retain their path without a guessed fragment. */
+export const instrumentProvisionSource = (
+  identity: EuOrInternationalInstrumentIdentity,
+  reference: InstrumentProvisionReference,
+): InstrumentProvisionSource => {
+  if (
+    !v.safeParse(euOrInternationalInstrumentIdentitySchema, identity).success ||
+    !v.safeParse(instrumentProvisionReferenceSchema, reference).success
+  ) {
+    return { href: null, precision: "unavailable" };
+  }
+  const article =
+    reference.unit === "article" &&
+    /^[1-9]\d{0,4}[a-z]?$/u.test(reference.designator);
+  if (identity.namespace === "international") {
+    return {
+      href: `https://www.coe.int/en/web/conventions/full-list?module=treaty-detail&treatynum=${identity.work.slice(-3)}`,
+      precision: "work",
+    };
+  }
+  if (identity.kind === "primary") {
+    const celex = primaryInstrumentEditionCelex(identity);
+    return celex === null
+      ? { href: null, precision: "unavailable" }
+      : {
+          href: `https://eur-lex.europa.eu/legal-content/AUTO/?uri=CELEX:${encodeURIComponent(celex)}${article ? `#art_${reference.designator}` : ""}`,
+          precision: article ? "article" : "work",
+        };
+  }
+  return {
+    href: `https://eur-lex.europa.eu/legal-content/AUTO/?uri=CELEX:${encodeURIComponent(identity.celex)}${article ? `#art_${reference.designator}` : ""}`,
+    precision: article ? "article" : "work",
+  };
 };

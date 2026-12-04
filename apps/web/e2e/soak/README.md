@@ -7,7 +7,10 @@ credentials.
 
 The scheduled runner discovers selectable control families from stable owner
 attributes. New workspace tabs, inspector facets, and segmented view-toolbar
-options join the search without a corresponding action-schema change. Exact
+options join the search without a corresponding action-schema change. A
+workspace view is keyed by its tab's name, never its position: the strip moves
+views without room into a menu and keeps the active view's tab visible, so a
+position names a different view as the selection or the width changes. Exact
 artifact replay is intentionally strict: it reports when those capabilities or
 their selected state have changed.
 

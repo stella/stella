@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+
 // Third-party logos, drawn in their owners' colours as their brand guidelines require.
 export const GoogleIcon = () => (
   <svg
@@ -25,12 +27,16 @@ export const GoogleIcon = () => (
   </svg>
 );
 
-export const MicrosoftIcon = () => (
+export const MicrosoftIcon = ({
+  className = "size-4",
+  ...props
+}: ComponentProps<"svg"> = {}) => (
   <svg
     aria-hidden="true"
-    className="size-4"
+    className={className}
     viewBox="0 0 21 21"
     xmlns="http://www.w3.org/2000/svg"
+    {...props}
   >
     <rect fill="#F25022" height="9" width="9" x="1" y="1" />
     <rect fill="#7FBA00" height="9" width="9" x="11" y="1" />

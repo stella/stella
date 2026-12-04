@@ -15,6 +15,7 @@ import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   euProvisionSourceUrl,
   locateEuProvisionCitations,
+  locateInstrumentProvisionCitations,
 } from "@stll/legal-atlas/eu-provision-citations";
 
 import {
@@ -42,6 +43,128 @@ import type {
 } from "./reader-types";
 
 const text = "Soud odkázal na rozhodnutí 1 As 1/2026 a § 90.";
+
+test("the instrument renderer receives the full printed path and every atomic target", () => {
+  const printed =
+    "čl. 6 ods. 1 a 3 Dohovoru o ochrane ľudských práv a základných slobôd";
+  const citations = locateInstrumentProvisionCitations(printed);
+  const received: string[] = [];
+  const placements = prepareDecisionTextPlacements({
+    adapters: fakeReaderAdapters,
+    blocks: [
+      {
+        id: "international",
+        anchorId: "international",
+        type: "paragraph",
+        plainText: printed,
+        inlines: [{ type: "text", text: printed }],
+      },
+    ],
+    annotationAnchors: [],
+    statuteCitationAnchors: [],
+    citationAnchors: [],
+    unresolvedCitationAnchors: [],
+    provisionAnchors: [],
+    instrumentProvisions: {
+      sources: citations.map((citation, index) => ({
+        id: `international-${String(index)}`,
+        citation,
+        occurrence: {
+          pieceId: "international",
+          pieceText: printed,
+          ...citation.provisionSpan,
+          text: printed.slice(
+            citation.provisionSpan.start,
+            citation.provisionSpan.end,
+          ),
+        },
+      })),
+      render: (targets, children) => {
+        received.push(...targets.map(({ label }) => label));
+        return <span>{children}</span>;
+      },
+    },
+  });
+  expect(placements.failures).toEqual([]);
+  const anchor = placements.anchorsByPieceId["international"]?.at(0);
+  expect(anchor).toBeDefined();
+  if (anchor === undefined) {
+    return;
+  }
+  expect(
+    renderToStaticMarkup(
+      anchor.render("čl. 6 ods. 1 a 3", { isRangeStart: true }),
+    ),
+  ).toContain("čl. 6 ods. 1 a 3");
+  expect(received).toEqual([
+    "Article 6, paragraph 1",
+    "Article 6, paragraph 3",
+  ]);
+});
+
+test("an overlapping link reports only the covered occurrence of a repeated instrument target", () => {
+  const article = "Article 6";
+  const citationText = `${article} GDPR`;
+  const printed = `${citationText}; ${citationText}`;
+  const citations = locateInstrumentProvisionCitations(printed);
+  expect(citations).toHaveLength(2);
+  const placements = prepareDecisionTextPlacements({
+    adapters: fakeReaderAdapters,
+    blocks: [
+      {
+        id: "repeated",
+        anchorId: "repeated",
+        type: "paragraph",
+        plainText: printed,
+        inlines: [{ type: "text", text: printed }],
+      },
+    ],
+    annotationAnchors: [],
+    statuteCitationAnchors: [],
+    citationAnchors: [],
+    unresolvedCitationAnchors: [],
+    provisionAnchors: [],
+    externalProvisionAnchors: [
+      {
+        id: "covering-link",
+        exactSpan: { blockId: "repeated", start: 0, end: citationText.length },
+        sentenceText: printed,
+        spanStart: 0,
+        reference: {
+          letter: null,
+          section: 6,
+          sectionSuffix: null,
+          subsection: null,
+          unit: "article",
+        },
+        target: { href: "https://eur-lex.europa.eu/" },
+      },
+    ],
+    instrumentProvisions: {
+      sources: citations.map((citation) => ({
+        id: "article-6",
+        citation,
+        occurrence: {
+          pieceId: "repeated",
+          pieceText: printed,
+          ...citation.provisionSpan,
+          text: article,
+        },
+      })),
+      render: (_targets, children) => <span>{children}</span>,
+    },
+  });
+  expect(placements.failures).toEqual([
+    { id: "article-6", reason: "span-overlap" },
+  ]);
+  const surviving = placements.anchorsByPieceId["repeated"]?.filter(({ key }) =>
+    key.startsWith("instrument-provision:"),
+  );
+  expect(surviving?.map(({ start }) => start)).toEqual([
+    printed.lastIndexOf(article),
+  ]);
+});
+
 const ast = {
   blocks: [
     {

@@ -12,6 +12,7 @@ import {
 import { BlocksIcon, SparklesIcon, WindIcon } from "@stll/ui/icons";
 
 import type { ProviderValue } from "@/components/ai-config-role-models.logic";
+import { MicrosoftIcon } from "@/components/auth/sign-in-brand-marks";
 
 type IconProps = ComponentProps<"svg">;
 type IconComponent = ComponentType<IconProps>;
@@ -23,6 +24,7 @@ const PROVIDER_ICONS = {
   openrouter: SparklesIcon,
   mistral: WindIcon,
   bedrock: BlocksIcon,
+  azure_foundry: MicrosoftIcon,
 } as const satisfies Record<ProviderValue, IconComponent>;
 
 export const getProviderIcon = (provider: ProviderValue): IconComponent =>
@@ -45,6 +47,8 @@ export const AIProviderIcon = ({
       return <WindIcon {...props} />;
     case "bedrock":
       return <BlocksIcon {...props} />;
+    case "azure_foundry":
+      return <MicrosoftIcon {...props} />;
     default:
       provider satisfies never;
       return panic(`Unhandled provider: ${String(provider)}`);

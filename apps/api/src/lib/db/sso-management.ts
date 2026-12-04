@@ -49,8 +49,9 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
-  admitNewSsoOidcConfig,
-  admitNewSsoSamlConfig,
+  encodeNewSsoOidcConfig,
+  encodeNewSsoSamlConfig,
+  parseSsoOidcConfig,
   SAML_NAME_ID_FORMAT,
 } from "@/api/lib/db/sso-provider-config";
 import type { SamlNameIdFormat } from "@/api/lib/db/sso-provider-config";
@@ -60,7 +61,6 @@ import {
 } from "@/api/lib/db/sso-provisioning";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
-import { isRecord } from "@/api/lib/type-guards";
 
 const DEFAULT_OIDC_SCOPES = ["openid", "email", "profile"] as const;
 
@@ -191,10 +191,6 @@ const generateProviderId = (displayName: string): string => {
   return `sso_${slug}_${randomBytes(4).toString("hex")}`;
 };
 
-const serializeOidcConfig = (
-  entries: readonly (readonly [string, unknown])[],
-) => JSON.stringify(Object.fromEntries(entries));
-
 const parseOidcSummaryFields = (
   oidcConfigJson: string | null,
 ): {
@@ -203,7 +199,9 @@ const parseOidcSummaryFields = (
   discoveryEndpoint: string | null;
   scopes: string[];
 } => {
-  if (oidcConfigJson === null) {
+  const parsed =
+    oidcConfigJson === null ? null : parseSsoOidcConfig(oidcConfigJson);
+  if (parsed === null || parsed.isErr()) {
     return {
       clientId: null,
       hasClientSecret: false,
@@ -211,34 +209,19 @@ const parseOidcSummaryFields = (
       scopes: [],
     };
   }
-  const parsed = Result.try({
-    try: (): unknown => JSON.parse(oidcConfigJson),
-    catch: () => undefined,
-  });
-  if (parsed.isErr() || !isRecord(parsed.value)) {
-    return {
-      clientId: null,
-      hasClientSecret: false,
-      discoveryEndpoint: null,
-      scopes: [],
-    };
-  }
-  const config = parsed.value;
-  const rawScopes = config["scopes"];
-  const scopes = Array.isArray(rawScopes)
-    ? rawScopes.filter((entry): entry is string => typeof entry === "string")
-    : [...DEFAULT_OIDC_SCOPES];
+  // A provider stored without its endpoints still shows what it holds.
+  const { config } = parsed.value;
   return {
-    clientId:
-      typeof config["clientId"] === "string" ? config["clientId"] : null,
+    clientId: config.clientId ?? null,
     hasClientSecret:
-      typeof config["clientSecret"] === "string" &&
-      config["clientSecret"].length > 0,
-    discoveryEndpoint:
-      typeof config["discoveryEndpoint"] === "string"
-        ? config["discoveryEndpoint"]
-        : null,
-    scopes,
+      config.clientSecret !== undefined && config.clientSecret.length > 0,
+    discoveryEndpoint: config.discoveryEndpoint ?? null,
+    scopes:
+      config.scopes === undefined
+        ? [...DEFAULT_OIDC_SCOPES]
+        : config.scopes.filter(
+            (entry): entry is string => typeof entry === "string",
+          ),
   };
 };
 
@@ -430,28 +413,28 @@ export const createOrganizationOidcProvider = async (
       ? [...new Set(params.scopes)]
       : [...DEFAULT_OIDC_SCOPES];
 
-  const oidcConfigJson = serializeOidcConfig([
-    ["issuer", discovery.issuer],
-    ["pkce", true],
-    ["clientId", params.clientId.trim()],
-    ["clientSecret", params.clientSecret],
-    ["discoveryEndpoint", discovery.discoveryEndpoint],
-    ["authorizationEndpoint", discovery.authorizationEndpoint],
-    ["tokenEndpoint", discovery.tokenEndpoint],
-    ["jwksEndpoint", discovery.jwksUri],
+  const oidcConfig = encodeNewSsoOidcConfig({
+    issuer: discovery.issuer,
+    pkce: true,
+    clientId: params.clientId.trim(),
+    clientSecret: params.clientSecret,
+    discoveryEndpoint: discovery.discoveryEndpoint,
+    authorizationEndpoint: discovery.authorizationEndpoint,
+    tokenEndpoint: discovery.tokenEndpoint,
+    jwksEndpoint: discovery.jwksUri,
     // No user-info endpoint: without one the plugin reads the profile and the
     // address's verification from the signed ID token. A user-info response
     // is unsigned, and Entra ID's carries neither email_verified nor xms_edov.
-    ["tokenEndpointAuthentication", discovery.tokenEndpointAuthentication],
+    tokenEndpointAuthentication: discovery.tokenEndpointAuthentication,
     // The ID token claims the plugin reads, where discovery found they
     // differ from its defaults (an Entra ID tenant's `xms_edov`).
     ...(discovery.claimMapping === undefined
-      ? []
-      : [["mapping", discovery.claimMapping] as const]),
-    ["scopes", scopes],
-    ["overrideUserInfo", false],
-    ["allowIdpInitiated", false],
-  ]);
+      ? {}
+      : { mapping: discovery.claimMapping }),
+    scopes,
+    overrideUserInfo: false,
+    allowIdpInitiated: false,
+  });
 
   const verifiedDomainRows = await db
     .select({ domain: organizationSsoDomain.domain })
@@ -475,11 +458,10 @@ export const createOrganizationOidcProvider = async (
     );
   }
 
-  const admitted = admitNewSsoOidcConfig(oidcConfigJson);
-  if (admitted.isErr()) {
+  if (oidcConfig.isErr()) {
     return Result.err(
       new SsoManagementError({
-        message: admitted.error.message,
+        message: oidcConfig.error.message,
         reason: "invalid_config",
       }),
     );
@@ -496,7 +478,7 @@ export const createOrganizationOidcProvider = async (
       organizationId: params.organizationId,
       issuer: discovery.issuer,
       domain: normalizedDomains.join(","),
-      oidcConfig: admitted.value,
+      oidcConfig: oidcConfig.value,
       samlConfig: null,
       userId: params.userId,
     })
@@ -551,7 +533,7 @@ export const createOrganizationSamlProvider = async (
   const acsUrl = params.urls.acsUrlFor(providerId);
   const family: SamlFamilySettings =
     SAML_FAMILY_SETTINGS[samlProviderFamily(normalizedIssuer)];
-  const samlConfigJson = JSON.stringify({
+  const samlConfig = encodeNewSsoSamlConfig({
     issuer: normalizedIssuer,
     entryPoint: normalizedEntryPoint,
     cert: normalizedCert,
@@ -576,11 +558,10 @@ export const createOrganizationSamlProvider = async (
     },
   });
 
-  const admitted = admitNewSsoSamlConfig(samlConfigJson);
-  if (admitted.isErr()) {
+  if (samlConfig.isErr()) {
     return Result.err(
       new SsoManagementError({
-        message: admitted.error.message,
+        message: samlConfig.error.message,
         reason: "invalid_config",
       }),
     );
@@ -647,7 +628,7 @@ export const createOrganizationSamlProvider = async (
         issuer: normalizedIssuer,
         domain: normalizedDomains.join(","),
         oidcConfig: null,
-        samlConfig: admitted.value,
+        samlConfig: samlConfig.value,
         userId: params.userId,
       })
       .returning();

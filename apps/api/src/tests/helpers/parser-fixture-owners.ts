@@ -6,7 +6,7 @@ export const PARSER_FIXTURE_OWNERS = {
   "cz-nss": ["parseNssDecisionHtml", "buildCzNssDecision"],
   "cz-us": ["parseUsDecisionHtml"],
   "cz-regional": ["parseRegionalDecision"],
-  "cz-uohs": ["parseCzUohsDocumentPdf", "buildCzUohsDecision"],
+  "cz-uohs": ["parseCzUohsDocument", "buildCzUohsDecision"],
   "sk-courts": ["parseSkDecisionPdf"],
   "sk-us": ["parseSkUsDocumentXhtml"],
   "pl-courts": ["parsePlDecisionContent"],

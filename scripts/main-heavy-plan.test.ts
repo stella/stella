@@ -240,28 +240,19 @@ test("dedicated query recording dispatch schedules one measurement job", () => {
   );
   expect(caller.uses).toBe("./.github/workflows/query-perf.yml");
   expect(Object.keys(caller.with)).toEqual(["sha", "heavy_only"]);
-  const serviceSchema = v.object({
-    jobs: v.record(
-      v.string(),
-      v.looseObject({
-        services: v.optional(
-          v.record(v.string(), v.looseObject({ image: v.string() })),
-        ),
-      }),
-    ),
-  });
-  const services = v.parse(serviceSchema, Bun.YAML.parse(source));
-  const queryServices = v.parse(serviceSchema, Bun.YAML.parse(querySource));
   const postgres =
     serviceImages.find(({ name }) => name === "postgres") ??
     panic("Missing canonical PostgreSQL image");
-  const queryPostgresImage =
-    queryServices.jobs["query-perf"]?.services?.["postgres"]?.image ??
-    panic("Missing query performance PostgreSQL image");
-  expect(`docker.io/library/${queryPostgresImage}`).toBe(postgres.source);
+  const queryPostgres = queryWorkflow.jobs["query-perf"]?.steps?.find(
+    ({ id }) => id === "test-services",
+  );
+  expect(queryPostgres?.env?.["POSTGRES_IMAGE"]).toBe(postgres.source);
+  const serviceSuitesPostgres = workflow.jobs["service-suites"]?.steps?.find(
+    ({ id }) => id === "test-services",
+  );
   expect(
     evaluateExpression(
-      services.jobs["service-suites"]?.services?.["postgres"]?.image ??
+      serviceSuitesPostgres?.env?.["POSTGRES_IMAGE"] ??
         panic("Missing service-suite PostgreSQL image"),
       contextFromNested({
         needs: { "ci-plan": { outputs: { postgres: postgres.source } } },

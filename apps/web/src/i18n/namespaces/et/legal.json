@@ -805,6 +805,55 @@
       "accountLine": "Tasuta kontoga hoiad alles oma organisatsiooni mallid, klauslid ja playbookid.",
       "withAccount": "Tasuta kontoga"
     },
+    "library": {
+      "draft": "Mustand",
+      "integrations": {
+        "description": "{count, plural, =0 {Veel pole midagi ühendatud, hallatakse jaotises Tööriistad} one {# ühendatud, hallatakse jaotises Tööriistad} other {# ühendatud, hallatakse jaotises Tööriistad}}",
+        "title": "Integratsioonid"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Kinnitatud sõnastus mustandites taaskasutamiseks",
+          "empty": "Salvestage kinnitatud sõnastus oma esimese klauslina",
+          "item": "Klausel",
+          "loadFailed": "Klausleid ei õnnestunud laadida."
+        },
+        "playbooks": {
+          "description": "Seisukohad, mille järgi lepingut ülevaatusel kontrollitakse",
+          "empty": "Kirjutage oma seisukohad ühe lepinguliigi kohta, et luua playbook",
+          "emptyAction": "Uus playbook",
+          "item": "Playbook",
+          "loadFailed": "Playbooke ei õnnestunud laadida."
+        },
+        "skills": {
+          "description": "Sammud, mida assistent korduva ülesande puhul järgib",
+          "empty": "Kirjeldage ülesannet üks kord, et luua oma esimene oskus",
+          "emptyAction": "Uus oskus",
+          "item": "Oskus",
+          "loadFailed": "Oskusi ei õnnestunud laadida."
+        },
+        "styles": {
+          "description": "Kuidas mustandeid ja eksporditud faile vormindatakse",
+          "empty": "Importige .docx-fail, et kopeerida selle vorming stiilikomplekti",
+          "item": "Stiilikomplekt",
+          "loadFailed": "Stiilikomplekte ei õnnestunud laadida.",
+          "title": "Stiilikomplektid"
+        },
+        "templates": {
+          "description": "Dokumendid, mille täidate toimiku andmetest",
+          "empty": "Laadige üles .docx-fail, et luua oma esimene mall",
+          "emptyAction": "Laadi üles",
+          "item": "Mall",
+          "loadFailed": "Malle ei õnnestunud laadida."
+        }
+      },
+      "new": "Uus",
+      "newLabel": "Uus üksus",
+      "noMatches": "Teegis ei vasta miski päringule „{query}“",
+      "searchPlaceholder": "Otsi teegist",
+      "templateDetail": "{fields, plural, one {# väli} other {# välja}} · {uses, plural, =0 {veel kasutamata} one {kasutatud üks kord} other {kasutatud # korda}}",
+      "viewAll": "Kuva kõik ({count})"
+    },
     "mcp": {
       "addAndConnect": "Lisa ja ühenda",
       "addServer": "Lisa server",

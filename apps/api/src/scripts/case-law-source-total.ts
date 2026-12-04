@@ -18,6 +18,7 @@ import {
   pollActiveSourceTotals,
   readSourceReportedTotals,
   setSourceReportedTotal,
+  sourceTotalOriginOf,
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import {
   runStandalonePublisherProbe,
@@ -426,13 +427,13 @@ const pollOne = async (adapterKey: string): Promise<PollResult> => {
   // restated here — but its rejection must not escape. The probes run
   // together, so a throw would reject the whole batch and lose the result of
   // every other adapter, including the ones that succeeded.
-  const { total } = count;
+  const { basis, total } = count;
   const write = await setSourceReportedTotal({
     scopedDb: ingestionDb,
     adapterKey,
     total,
     asOf,
-    origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+    origin: sourceTotalOriginOf(basis),
   })
     .then((applied) => ({ ok: true, applied }) as const)
     .catch((error: unknown) => ({ ok: false, error }) as const);

@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 1,
+  "reason": "readCorpusPayloadOrFallback raises CorpusPayloadUnavailableError, the outcome its callers already contain, when it has no payload to return; the helper is consumed through Result.tryPromise at each call site."
+}

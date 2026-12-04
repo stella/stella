@@ -187,8 +187,8 @@ Icons: **lucide-react**.
 Accordion, AlertDialog, Avatar, Badge, Breadcrumb, Button, Checkbox,
 Collapsible, Combobox, Dialog, Field, Form, Input, InputGroup, InputOTP, Label,
 Menu, Pagination, Popover, PreviewCard, ScrollArea, Select,
-Separator, Sheet, Skeleton, Table, Tabs, Textarea, Toast, Tooltip,
-TruncatedText.
+Separator, Sheet, Skeleton, Sparkline, Table, Tabs, Textarea, Toast,
+Tooltip, TruncatedText.
 
 ### Component Conventions
 
@@ -212,8 +212,13 @@ TruncatedText.
   shows the full text only when it was cut, and on touch as well.
 - Use semantic HTML (`<nav>`, `<main>`, `<section>`) over generic
   `<div>` with ARIA roles.
-- All interactive elements require a 44x44px minimum touch target
-  (WCAG 2.5.8).
+- Under a coarse pointer every control's touch area reaches at most 2px
+  past its box on every side (`TOUCH_TARGET_CLASS` from `@stll/ui/touch-target`,
+  the only owner; the `touch-target-owner` lint rejects a hand-written
+  reach). Half the 4px gap of the densest row, so no control's area ever
+  covers a neighbour's face, in either direction of writing. A control
+  under 24px keeps 24px between its centre and its neighbours' (WCAG
+  2.5.8 spacing); a control that stands alone may be drawn at 44px.
 - Polymorphic rendering via `useRender` from @base-ui/react;
   prop merging via `mergeProps`.
 
@@ -245,9 +250,9 @@ TruncatedText.
 Sizes: `default` (h-9), `sm` (h-8, small type), `xs` (h-7, small
 type), `lg` (h-10), `xl` (h-11), `chip` (a 28px pill beside the
 composer's round controls), `icon` and `icon-*` (square),
-`icon-round` (a fixed 28px circle with a 44px touch target),
-`icon-2xs` (a 16px glyph action in a dense row; the touch target
-still grows to 44px under a coarse pointer), `row` (a menu-list row),
+`icon-round` (a fixed 28px circle), `icon-2xs` (a 16px glyph action
+in a dense row or on another control, drawn at 24px under a coarse
+pointer), `row` (a menu-list row),
 `inline` (a short action inside a line of text: no height, padding or
 type of its own, and text that stays selectable; quiet variants drop
 their hover fill, and with no variant it is an underlined link). A
@@ -368,6 +373,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ComposerFrame` `ring`: `anonymized`, `attention`, `focus`, `none`
 - `ComposerFrame` `surface`: `document`, `page`
 - `ComposerFrame` `stature`: `compact`, `large`
+- `ContactMark` `type`: `organization`, `person`
 - `CourtBadge`, `DocumentIdentityBadge` `size`: `default`, `inline`, `prose`
 - `CourtBadge` `weight`: `dashed`, `outline`, `solid`, `tinted`
 - `DatePickerPopover`, `DateRangeFilter`, `SegmentedIconToggle`, `SegmentedIconToggleFace` `size`: `compact`, `touch`

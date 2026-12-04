@@ -35,11 +35,6 @@
     "reason": "Corpus validation ceiling for publisher decision dates (today plus a margin of days); a source calendar bound, not a user's day."
   },
   {
-    "id": "no-utc-user-day::apps/api/src/lib/infosoud/result.ts::toInfoSoudDisplayValue::toISOString().slice(0, 10)",
-    "count": 1,
-    "reason": "Publisher calendar: renders a court-registry date stored at UTC midnight back to its civil date; the value is a date, not now."
-  },
-  {
     "id": "no-utc-user-day::apps/api/src/lib/usage/usage-ledger.ts::resolvePeriod::Temporal.Now.zonedDateTimeISO(\"UTC\")",
     "count": 1,
     "reason": "Billing period of system calls without an entitlement is a UTC calendar month by definition, matching the provider's period boundaries; not a user's day."

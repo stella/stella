@@ -26,6 +26,7 @@ import { panic } from "better-result";
 import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type {
   SourceAdapter,
+  SourceTotalBasis,
   SourceTotalCount,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { publisherRefusalHoldUntil } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
@@ -79,6 +80,8 @@ export type RecordSourceTotalOptions = {
   adapterKey: string;
   asOf: Date;
   total: number;
+  /** What the count measures; the writer labels it from this alone. */
+  basis: SourceTotalBasis;
 };
 
 type Probe = () => Promise<SourceTotalCount>;
@@ -234,6 +237,7 @@ const recordProbedTotal = async ({
           adapterKey: adapter.key,
           asOf,
           total: count.total,
+          basis: count.basis,
         });
 
         // An adapter the sources table does not carry is registry drift: the

@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { rejectionCause } from "@stll/errors/rejection-cause";
+
 import { tryHoldCorpusProjectionWritersForMaintenance } from "../lib/db/aggregate-lock";
 import { abortTransaction } from "../lib/db/transaction-abort";
 import { errorTag } from "../lib/errors/error-tag";
@@ -17,6 +19,20 @@ import type { OnlineMigrationConnection } from "./online-migration-connection";
 export const MAX_MAINTENANCE_WRITER_WAIT_MS = 1500;
 const TERMINATION_WAIT_MS = 500;
 
+/**
+ * The window's own statement backstop fired. Postgres reports a cancel by
+ * request with the same SQLSTATE, so the message tells the two apart; it is
+ * read from the database error, not from the `Result.tryPromise` wrapper.
+ */
+const isStatementTimeout = (error: unknown): boolean => {
+  const cause = rejectionCause(error);
+  return (
+    isPgError(error, PG_ERROR.QUERY_CANCELED) &&
+    cause instanceof Error &&
+    cause.message === "canceling statement due to statement timeout"
+  );
+};
+
 type WriterWindowDiagnostic = {
   event:
     | "online.maintenance_observer_termination_failed"
@@ -30,7 +46,12 @@ export type ReportWriterWindowDiagnostic = (
 
 type WriterWindowOutcome<T> =
   | { type: "read"; value: T }
-  | { type: "deferred"; reason: "writer-active" | "writer-window-expired" };
+  | {
+      type: "deferred";
+      reason: "writer-active" | "writer-window-expired";
+      /** The work's transaction committed before the window expired. */
+      committed: boolean;
+    };
 
 export type RunMaintenanceWriterWindow = <T>(
   work: () => Promise<T>,
@@ -104,7 +125,11 @@ export const createMaintenanceWriterWindow =
         await setDedicatedStatementTimeout(connection.execute, 500);
         await setDedicatedLockTimeout(connection.execute, 150);
         if (!(await tryHoldCorpusProjectionWritersForMaintenance(connection))) {
-          return { type: "deferred", reason: "writer-active" } as const;
+          return {
+            type: "deferred",
+            reason: "writer-active",
+            committed: false,
+          } as const;
         }
         return { type: "read", value: await work() } as const;
       });
@@ -129,7 +154,14 @@ export const createMaintenanceWriterWindow =
     const observed = await watchdog;
     await observer.release();
     if (observed.isOk() && observed.value === "expired") {
-      return { type: "deferred", reason: "writer-window-expired" };
+      // The watchdog can fire just after COMMIT is acknowledged: the work is
+      // committed, but its session may already be terminated, so the window
+      // still defers and says the work committed.
+      return {
+        type: "deferred",
+        reason: "writer-window-expired",
+        committed: result.isOk() && result.value.type === "read",
+      };
     }
     if (observed.isErr()) {
       return abortTransaction(observed.error);
@@ -138,12 +170,13 @@ export const createMaintenanceWriterWindow =
       if (
         isPgError(result.error, PG_ERROR.TRANSACTION_TIMEOUT) ||
         isPgError(result.error, PG_ERROR.LOCK_NOT_AVAILABLE) ||
-        (isPgError(result.error, PG_ERROR.QUERY_CANCELED) &&
-          result.error instanceof Error &&
-          result.error.message ===
-            "canceling statement due to statement timeout")
+        isStatementTimeout(result.error)
       ) {
-        return { type: "deferred", reason: "writer-window-expired" };
+        return {
+          type: "deferred",
+          reason: "writer-window-expired",
+          committed: false,
+        };
       }
       return abortTransaction(result.error);
     }

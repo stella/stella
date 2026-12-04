@@ -33,7 +33,7 @@ import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createSha256 } from "@stll/sha256/node";
-import { DAY_IN_MS } from "@stll/time";
+import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
@@ -50,6 +50,7 @@ import {
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
+import { reserveWholeSourceDocumentRequests } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
@@ -716,6 +717,56 @@ test("a settled slice is touched out of the window so the one behind it is reach
   expect(listed.map(({ slice }) => slice)).toEqual([OWED_SLICE, OWED_SLICE]);
 });
 
+test("a walk of the slice that lists the whole source records its total", async () => {
+  // One source names the tip slice as its whole holding, the other names a
+  // slice this unit does not walk; both walk the tip.
+  const readTotal = async (sourceId: SafeId<"caseLawSource">) =>
+    (
+      await db
+        .select({
+          total: caseLawSources.reportedTotal,
+          origin: caseLawSources.reportedTotalOrigin,
+        })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, sourceId))
+    ).at(0);
+  const walkTip = async (wholeSourceSlice: string) => {
+    const sourceId = await seedSource();
+    const summary = await runReconciliationWorkUnit({
+      adapterKey: `reconciliation-${sourceId}`,
+      sourceId,
+      reconciliation: {
+        ...stubReconciliation,
+        wholeSource: {
+          slice: wholeSourceSlice,
+          ingestBudget: 50,
+          dailyDocumentRequests: 4000,
+          documentRequestsOf: () => 1,
+        },
+      },
+      reparseStoredRaw: undefined,
+      scopedDb,
+      now: () => NOW,
+      fetchDelayMs: 0,
+      sleep: async () => {
+        await Promise.resolve();
+      },
+      sliceRetries: new Map(),
+    });
+    expect(summary).toMatchObject({
+      type: "worked",
+      summary: { slice: day(0), reason: SLICE_WALK_REASON.TIP },
+    });
+    return await readTotal(sourceId);
+  };
+
+  expect(await walkTip(day(0))).toEqual({
+    total: LISTING_ITEMS.length,
+    origin: "listing-census",
+  });
+  expect(await walkTip(OWED_SLICE)).toEqual({ total: null, origin: null });
+});
+
 test("a walk ingests no more than the unit's slice budget and defers the rest", async () => {
   // Two listed misses, a budget of one: the walk fetches one and records the
   // other as deferred, so the slice stays short and is selected again.
@@ -744,6 +795,309 @@ test("a walk ingests no more than the unit's slice budget and defers the rest", 
     summary: { slice: OWED_SLICE, keyable: 2, parked: 1, deferred: 1 },
   });
   expect(builds).toHaveLength(1);
+});
+
+test("a whole-source slice that owes decisions is walked next, under its own declared budget", async () => {
+  // The unit's default budget is one; the source declares two for the slice
+  // that lists its whole holding, so this walk takes both misses and defers
+  // none, and is chosen as owed even though its ledger row is not stale.
+  const sourceId = await seedSource();
+  await seedSlice({
+    sourceId,
+    slice: OWED_SLICE,
+    reported: 2,
+    collected: 0,
+    checkedAt: NOW,
+  });
+  for (const offset of [0, -1]) {
+    await seedSlice({
+      sourceId,
+      slice: day(offset),
+      reported: 0,
+      collected: 0,
+      checkedAt: NOW,
+    });
+  }
+
+  const outcome = await runUnitWith({
+    sourceId,
+    sliceIngestBudget: 1,
+    reconciliation: {
+      ...stubReconciliation,
+      wholeSource: {
+        slice: OWED_SLICE,
+        ingestBudget: 2,
+        dailyDocumentRequests: 4000,
+        documentRequestsOf: () => 1,
+      },
+    },
+  });
+
+  expect(outcome).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: OWED_SLICE,
+      reason: SLICE_WALK_REASON.BACKLOG,
+      keyable: 2,
+      deferred: 0,
+    },
+  });
+  expect(builds).toHaveLength(2);
+});
+
+const wholeSourceSpend = async (
+  sourceId: SafeId<"caseLawSource">,
+  slice: string,
+) =>
+  (
+    await db
+      .select({
+        day: caseLawCoverageSlices.documentRequestDay,
+        requests: caseLawCoverageSlices.documentRequests,
+      })
+      .from(caseLawCoverageSlices)
+      .where(
+        and(
+          eq(caseLawCoverageSlices.sourceId, sourceId),
+          eq(caseLawCoverageSlices.slice, slice),
+        ),
+      )
+  ).at(0);
+
+/** A whole-source tip slice owing two items, and the tip's other slice fresh. */
+const seedOwingTip = async (sourceId: SafeId<"caseLawSource">) => {
+  await seedSlice({
+    sourceId,
+    slice: day(0),
+    reported: 2,
+    collected: 0,
+    checkedAt: addUtcDays(NOW, -2),
+  });
+  await seedSlice({
+    sourceId,
+    slice: day(-1),
+    reported: 0,
+    collected: 0,
+    checkedAt: NOW,
+  });
+};
+
+test("a whole-source slice spends at most its declared document requests in a UTC day", async () => {
+  // Each listed item costs two requests and the day allows three: the walk
+  // reserves the first item's two, cannot cover the second, and spends the
+  // rest of the day rather than leave one request that no item fits. The
+  // slice is not walked again that day.
+  const sourceId = await seedSource();
+  await seedOwingTip(sourceId);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    wholeSource: {
+      slice: day(0),
+      ingestBudget: 50,
+      dailyDocumentRequests: 3,
+      documentRequestsOf: () => 2,
+    },
+  };
+
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: day(0),
+      reason: SLICE_WALK_REASON.TIP,
+      keyable: 2,
+      parked: 1,
+      deferred: 1,
+    },
+  });
+  expect(builds).toHaveLength(1);
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: toUtcDateString(NOW),
+    requests: 3,
+  });
+
+  // Whatever else the source owes (the stub lists the same items on every
+  // slice the sweep reaches), the spent slice is not walked again today.
+  expect(await runUnitWith({ sourceId, reconciliation })).not.toMatchObject({
+    type: "worked",
+    summary: { slice: day(0) },
+  });
+});
+
+test("a backlog walk that stores nothing is not due again before the next UTC day", async () => {
+  // The day has room for a hundred requests; the walk's one item is parked
+  // and the other deferred by the count budget, so it stored nothing. Without
+  // the rule the slice, still owed one item, would be walked again at once.
+  const sourceId = await seedSource();
+  await seedSlice({
+    sourceId,
+    slice: OWED_SLICE,
+    reported: 2,
+    collected: 0,
+    checkedAt: NOW,
+  });
+  for (const offset of [0, -1]) {
+    await seedSlice({
+      sourceId,
+      slice: day(offset),
+      reported: 0,
+      collected: 0,
+      checkedAt: NOW,
+    });
+  }
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    wholeSource: {
+      slice: OWED_SLICE,
+      ingestBudget: 1,
+      dailyDocumentRequests: 100,
+      documentRequestsOf: () => 1,
+    },
+  };
+
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: OWED_SLICE,
+      reason: SLICE_WALK_REASON.BACKLOG,
+      written: 0,
+      parked: 1,
+      deferred: 1,
+    },
+  });
+  expect(await wholeSourceSpend(sourceId, OWED_SLICE)).toEqual({
+    day: toUtcDateString(NOW),
+    requests: 100,
+  });
+  expect(await runUnitWith({ sourceId, reconciliation })).not.toMatchObject({
+    type: "worked",
+    summary: { slice: OWED_SLICE },
+  });
+});
+
+test("a build whose requests run past UTC midnight counts on the new day too", async () => {
+  // The first item's two requests are reserved a millisecond before midnight
+  // and answered after it, so they also count on the new day. The second
+  // item would make that day four of three, and is not fetched.
+  const sourceId = await seedSource();
+  await seedOwingTip(sourceId);
+  let atMs = Date.parse(`${toUtcDateString(NOW)}T23:59:59.999Z`);
+  const outcome = await runUnitWith({
+    sourceId,
+    now: () => new Date(atMs),
+    reconciliation: {
+      ...stubReconciliation,
+      wholeSource: {
+        slice: day(0),
+        ingestBudget: 50,
+        dailyDocumentRequests: 3,
+        documentRequestsOf: () => 2,
+      },
+      buildDecision: async (payload) => {
+        builds.push(payload);
+        atMs += 1000;
+        return await Promise.resolve({ type: "detail-unavailable" });
+      },
+    },
+  });
+
+  expect(outcome).toMatchObject({
+    type: "worked",
+    summary: { slice: day(0), deferred: 1 },
+  });
+  expect(builds).toHaveLength(1);
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: toUtcDateString(addUtcDays(NOW, 1)),
+    requests: 3,
+  });
+});
+
+test("a build aborted after its requests ran past UTC midnight still counts on the new day", async () => {
+  // The unit is stopped mid-build; the requests it made after midnight were
+  // made all the same, and the new day's allowance has to count them.
+  const sourceId = await seedSource();
+  await seedOwingTip(sourceId);
+  const controller = new AbortController();
+  let atMs = Date.parse(`${toUtcDateString(NOW)}T23:59:59.999Z`);
+  const outcome = await runUnitWith({
+    sourceId,
+    signal: controller.signal,
+    now: () => new Date(atMs),
+    reconciliation: {
+      ...stubReconciliation,
+      wholeSource: {
+        slice: day(0),
+        ingestBudget: 50,
+        dailyDocumentRequests: 4,
+        documentRequestsOf: () => 2,
+      },
+      buildDecision: async (payload) => {
+        builds.push(payload);
+        atMs += 1000;
+        controller.abort();
+        return await Promise.reject(new Error("stopped mid-build"));
+      },
+    },
+  });
+
+  expect(outcome).toEqual({ type: "aborted" });
+  expect(builds).toHaveLength(1);
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: toUtcDateString(addUtcDays(NOW, 1)),
+    requests: 2,
+  });
+});
+
+test("an item that alone needs more than the daily ceiling is charged an untouched day", async () => {
+  // Refused for good, it would keep its slice owed forever.
+  const sourceId = await seedSource();
+  await seedOwingTip(sourceId);
+  const request = {
+    ceiling: 4,
+    cost: 9,
+    day: toUtcDateString(NOW),
+    slice: day(0),
+    sourceId,
+  };
+  expect(await reserveWholeSourceDocumentRequests(scopedDb, request)).toBe(
+    true,
+  );
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: toUtcDateString(NOW),
+    requests: 4,
+  });
+  expect(
+    await reserveWholeSourceDocumentRequests(scopedDb, { ...request, cost: 1 }),
+  ).toBe(false);
+});
+
+test("a whole-source slice cannot be declared beside the textless held recheck", async () => {
+  // The recheck builds from a stored row, which states no listing payload
+  // to count requests from.
+  const sourceId = await seedSource();
+  const rejected = await rejectionOf(
+    runUnitWith({
+      sourceId,
+      reconciliation: {
+        ...stubReconciliation,
+        wholeSource: {
+          slice: day(0),
+          ingestBudget: 50,
+          dailyDocumentRequests: 4,
+          documentRequestsOf: () => 1,
+        },
+        textlessHeldRecheck: {
+          metadataKey: "documentAbsence",
+          values: ["unread"],
+          minimumAgeDays: 7,
+          perWorkUnitLimit: 1,
+          buildDecisionFromStored: async () =>
+            await Promise.resolve({ type: "detail-unavailable" }),
+        },
+      },
+    }),
+  );
+  expect(String(rejected)).toContain("textless held recheck");
+  expect(builds).toEqual([]);
 });
 
 /**
@@ -1031,6 +1385,74 @@ const seedItem = async (
     payload: row.payload ?? {},
   });
 };
+
+test("a parked retry of a whole-source item spends the same daily allowance, and a spent day leaves it due", async () => {
+  // Two due parked items of one request each, with one request left today:
+  // the retry builds the first and cannot reserve the second, which stays
+  // due. The next turn sees the day spent and gives the parked arm no turn.
+  const sourceId = await seedSource();
+  await seedFreshTip(sourceId);
+  await seedSlice({
+    sourceId,
+    slice: OWED_SLICE,
+    reported: 2,
+    collected: 0,
+    checkedAt: NOW,
+  });
+  const atSlice = and(
+    eq(caseLawCoverageSlices.sourceId, sourceId),
+    eq(caseLawCoverageSlices.slice, OWED_SLICE),
+  );
+  await db
+    .update(caseLawCoverageSlices)
+    .set({ documentRequestDay: toUtcDateString(NOW), documentRequests: 3 })
+    .where(atSlice);
+  for (const [index, identityKey] of DOCUMENT_KEYS.entries()) {
+    await seedItem(sourceId, identityKey, {
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      attempts: 1,
+      payload: LISTING_ITEMS[index],
+      // Distinct due times fix the order the retry takes them in.
+      nextAttemptAt: addUtcDays(NOW, index - 2),
+    });
+  }
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    wholeSource: {
+      slice: OWED_SLICE,
+      ingestBudget: 50,
+      dailyDocumentRequests: 4,
+      documentRequestsOf: () => 1,
+    },
+  };
+
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", deferred: 1 },
+  });
+  expect(builds).toHaveLength(1);
+  expect(
+    (
+      await db
+        .select({ requests: caseLawCoverageSlices.documentRequests })
+        .from(caseLawCoverageSlices)
+        .where(atSlice)
+    ).at(0)?.requests,
+  ).toBe(4);
+
+  expect(await runUnitWith({ sourceId, reconciliation })).not.toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
+
+  // The next UTC day the item still due is asked for first, beside the one
+  // whose backoff has run by then.
+  const nextDay = addUtcDays(NOW, 1);
+  expect(
+    await runUnitWith({ sourceId, reconciliation, now: () => nextDay }),
+  ).toMatchObject({ type: "worked", summary: { unit: "parked-retries" } });
+  expect(builds.at(1)).toEqual(LISTING_ITEMS[1]);
+});
 
 test("a walk leaves unchanged tracked payloads to the retry path", async () => {
   // The widening backoff is the whole reason a park exists. A tip slice is
@@ -2750,15 +3172,46 @@ test("a parked HUDOC retry keeps its lease through both listing passes", async (
   const walk = hudocReviewWalk([row]);
   const pagesPerPass = 8;
   const pageMinutes = 4;
+  // The lease clock and its heartbeat timers advance with each page, as 16
+  // bounded requests would, without a real wait.
+  let nowMs = Temporal.Now.instant().epochMilliseconds;
+  const clock = spyOn(Temporal.Now, "instant").mockImplementation(() =>
+    Temporal.Instant.fromEpochMilliseconds(nowMs),
+  );
+  const timers = new Set<{ at: number; wake: () => void }>();
+  const waitForLeaseTimer = async (ms: number, signal: AbortSignal) => {
+    const tick = Promise.withResolvers<undefined>();
+    const timer = {
+      at: nowMs + ms,
+      wake: () => {
+        signal.removeEventListener("abort", timer.wake);
+        timers.delete(timer);
+        tick.resolve(undefined);
+      },
+    };
+    timers.add(timer);
+    signal.addEventListener("abort", timer.wake, { once: true });
+    await tick.promise;
+  };
   const listSlicePage = mock(
     async (options: ReconciliationSlicePageOptions) => {
-      // Age the stored lease as 16 bounded requests would, without a real wait.
+      nowMs += pageMinutes * 60_000;
+      // The stored lease ages by the same span, so only a renewal keeps it.
       await db
         .update(caseLawSources)
         .set({
           ingestionLeaseExpiresAt: sql`${caseLawSources.ingestionLeaseExpiresAt} - make_interval(mins => ${pageMinutes})`,
         })
         .where(eq(caseLawSources.id, sourceId));
+      for (const timer of timers) {
+        if (nowMs >= timer.at) {
+          timer.wake();
+        }
+      }
+      // Let a woken heartbeat renew before the next request.
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
       const listingPage = await walk.listSlicePage(options);
       return {
         items: options.page === 0 ? listingPage.items : [],
@@ -2766,10 +3219,29 @@ test("a parked HUDOC retry keeps its lease through both listing passes", async (
       };
     },
   );
-  expect(await runUnit(sourceId, { ...walk, listSlicePage })).toMatchObject({
-    type: "worked",
-    summary: { unit: "parked-retries", parked: 1, deferred: 0 },
-  });
+  try {
+    expect(
+      await runReconciliationWorkUnit({
+        adapterKey: "engine-fixture",
+        sourceId,
+        reconciliation: { ...walk, listSlicePage },
+        reparseStoredRaw: undefined,
+        scopedDb,
+        now: () => NOW,
+        fetchDelayMs: 0,
+        sleep: async () => {
+          await Promise.resolve();
+        },
+        sliceRetries: new Map(),
+        waitForLeaseTimer,
+      }),
+    ).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries", parked: 1, deferred: 0 },
+    });
+  } finally {
+    clock.mockRestore();
+  }
   expect(listSlicePage).toHaveBeenCalledTimes(2 * pagesPerPass);
   expect(builds).toEqual([row]);
 });

@@ -484,11 +484,9 @@ test("each workspace requirement is judged against the copy it resolves to", () 
       versions: new Map([["example", published]]),
     }).at(0)?.disposition;
   expect(assess(["1.2.2", "1.2.3", "2.1.0", "2.1.1"])).toEqual({
-    status: "upstream_blocked",
-    blockers: [
-      "no single patched release satisfies every affected resolution path",
-    ],
-    patchedVersions: ["1.2.3", "2.1.1"],
+    status: "fix_available",
+    installableVersions: ["1.2.3", "2.1.1"],
+    quarantinedVersions: [],
   });
   expect(assess(["1.2.2", "1.2.3", "2.1.0"])).toEqual({
     status: "upstream_blocked",
@@ -889,5 +887,283 @@ describe("installable versions honour the release-age quarantine", () => {
         releasesForPackage,
       }),
     ).toHaveLength(1);
+  });
+});
+
+describe("copies on different release lines each take their own patch", () => {
+  const ws = {
+    id: "GHSA-37g9-w4hg-h9qr",
+    package: "ws",
+    severity: "high",
+    title: "ws: Memory exhaustion DoS via unbounded automatic pong responses",
+    vulnerableVersions: ">=8.0.0 <8.23.0 || >=7.0.0 <7.5.14",
+  } satisfies Advisory;
+  const multiMajorLockfile = JSON.stringify({
+    packages: {
+      "happy-dom": [
+        "happy-dom@21.0.4",
+        "",
+        { dependencies: { ws: "^8.21.0" } },
+      ],
+      openai: ["openai@7.59.0", "", { peerDependencies: { ws: "^8.21.0" } }],
+      metro: ["metro@0.87.1", "", { dependencies: { ws: "^7.5.10" } }],
+      "react-devtools-core": [
+        "react-devtools-core@6.1.5",
+        "",
+        { dependencies: { ws: "^7" } },
+      ],
+      ws: ["ws@8.22.1", "", {}],
+      "metro/ws": ["ws@7.5.13", "", {}],
+      "react-devtools-core/ws": ["ws@7.5.13", "", {}],
+    },
+  });
+  const quarantinedReleases = new Map([
+    [
+      "ws",
+      [{ version: "8.23.1", installableSince: "2026-12-02T18:19:04.388Z" }],
+    ],
+  ]);
+  const now = new Date("2026-12-02T12:00:00.000Z");
+
+  test("each line moves to the lowest installable patch its parents accept", () => {
+    const assessments = assessAdvisories({
+      advisories: [ws],
+      accepted: [],
+      lockfile: multiMajorLockfile,
+      manifest: {},
+      versions: new Map([["ws", ["7.5.13", "7.5.14", "8.22.1", "8.23.0"]]]),
+      quarantinedReleases,
+    });
+    // The quarantined 8.23.1 is a selectable patch too; the plan still takes
+    // the installable 8.23.0, so it needs no quarantine exclusion.
+    expect(assessments.at(0)?.disposition).toEqual({
+      status: "fix_available",
+      installableVersions: ["7.5.14", "8.23.0"],
+      quarantinedVersions: [
+        { version: "8.23.1", installableSince: "2026-12-02T18:19:04.388Z" },
+      ],
+    });
+
+    const plan = planDependencyAuditRemediation({ assessments, now });
+    expect(Object.fromEntries(plan.pins)).toEqual({
+      "happy-dom/ws": "8.23.0",
+      "openai/ws": "8.23.0",
+      "metro/ws": "7.5.14",
+      "react-devtools-core/ws": "7.5.14",
+    });
+    expect(plan.pins.has("ws")).toBe(false);
+    expect(plan.quarantineExclusions).toEqual([]);
+    expect(plan.acceptanceDrafts).toEqual([]);
+  });
+
+  test("one affected line still takes a package-wide pin", () => {
+    const assessments = assessAdvisories({
+      advisories: [{ ...ws, vulnerableVersions: ">=8.0.0 <8.23.0" }],
+      accepted: [],
+      lockfile: JSON.stringify({
+        packages: {
+          "happy-dom": [
+            "happy-dom@21.0.4",
+            "",
+            { dependencies: { ws: "^8.21.0" } },
+          ],
+          openai: [
+            "openai@7.59.0",
+            "",
+            { peerDependencies: { ws: "^8.21.0" } },
+          ],
+          ws: ["ws@8.22.1", "", {}],
+        },
+      }),
+      manifest: {},
+      versions: new Map([["ws", ["8.22.1", "8.23.0"]]]),
+      quarantinedReleases,
+    });
+
+    const plan = planDependencyAuditRemediation({ assessments, now });
+    expect([...plan.pins]).toEqual([["ws", "8.23.0"]]);
+    expect(plan.acceptanceDrafts).toEqual([]);
+  });
+
+  test("a line without a patched release drafts an acceptance and pins nothing", () => {
+    const assessments = assessAdvisories({
+      advisories: [ws],
+      accepted: [],
+      lockfile: multiMajorLockfile,
+      manifest: {},
+      versions: new Map([["ws", ["7.5.13", "8.22.1", "8.23.0"]]]),
+      quarantinedReleases,
+    });
+    expect(assessments.at(0)?.disposition.status).toBe("upstream_blocked");
+
+    const plan = planDependencyAuditRemediation({ assessments, now });
+    expect([...plan.pins]).toEqual([]);
+    expect(plan.acceptanceDrafts).toHaveLength(1);
+    expect(plan.acceptanceDrafts.at(0)?.affectedPaths?.toSorted()).toEqual([
+      "metro/ws",
+      "react-devtools-core/ws",
+      "ws",
+    ]);
+  });
+
+  test("copies behind one resolution key share a release that fixes both", () => {
+    const plan = planDependencyAuditRemediation({
+      now,
+      assessments: [
+        {
+          advisory: {
+            ...ws,
+            package: "example",
+            vulnerableVersions: "=1.0.0 || =1.2.0",
+          },
+          disposition: {
+            status: "fix_available",
+            installableVersions: ["1.1.0", "1.3.0"],
+            quarantinedVersions: [],
+          },
+          acceptance: undefined,
+          affectedPaths: ["one/parent/example", "two/parent/example"],
+          copies: [
+            { path: "one/parent/example", version: "1.0.0" },
+            { path: "two/parent/example", version: "1.2.0" },
+            { path: "example", version: "2.0.0" },
+          ],
+          copyCandidates: [
+            { copyPath: "one/parent/example", versions: ["1.1.0", "1.3.0"] },
+            { copyPath: "two/parent/example", versions: ["1.3.0"] },
+          ],
+          resolutionPaths: [
+            {
+              copyPath: "one/parent/example",
+              resolution: "parent/example",
+              requirement: "^1.0.0",
+            },
+            {
+              copyPath: "two/parent/example",
+              resolution: "parent/example",
+              requirement: "^1.0.0",
+            },
+          ],
+          action: "test action",
+        },
+      ],
+    });
+    expect([...plan.pins]).toEqual([["parent/example", "1.3.0"]]);
+    expect(plan.acceptanceDrafts).toEqual([]);
+  });
+
+  test("a resolution key that also reaches a safe copy is never written", () => {
+    // Both nested `parent` copies resolve example through `parent/example`;
+    // pinning it for the vulnerable copy would move the safe one too.
+    const assessments = assessAdvisories({
+      advisories: [
+        { ...ws, package: "example", vulnerableVersions: "<=1.4.0" },
+      ],
+      accepted: [],
+      lockfile: JSON.stringify({
+        packages: {
+          one: ["one@1.0.0", "", { dependencies: { parent: "1.0.0" } }],
+          two: ["two@1.0.0", "", { dependencies: { parent: "1.1.0" } }],
+          "one/parent": [
+            "parent@1.0.0",
+            "",
+            { dependencies: { example: "^1.0.0" } },
+          ],
+          "two/parent": [
+            "parent@1.1.0",
+            "",
+            { dependencies: { example: "^1.0.0" } },
+          ],
+          "one/parent/example": ["example@1.4.0", "", {}],
+          "two/parent/example": ["example@1.4.5", "", {}],
+        },
+      }),
+      manifest: {},
+      versions: new Map([["example", ["1.4.0", "1.4.1", "1.4.5"]]]),
+    });
+    expect(
+      assessments.at(0)?.resolutionPaths.map(({ resolution }) => resolution),
+    ).toEqual(["parent/example", "parent/example"]);
+
+    const plan = planDependencyAuditRemediation({ assessments, now });
+    expect([...plan.pins]).toEqual([]);
+    expect(
+      plan.acceptanceDrafts.map(({ affectedPaths }) => affectedPaths),
+    ).toEqual([["one/parent/example"]]);
+  });
+
+  test("installable scoped pins win over a quarantined package-wide pin", () => {
+    // The two copies share only 8.23.1, which is still quarantined, while each
+    // accepts an installable patch of its own.
+    const assessments = assessAdvisories({
+      advisories: [ws],
+      accepted: [],
+      lockfile: JSON.stringify({
+        packages: {
+          one: [
+            "one@1.0.0",
+            "",
+            { dependencies: { ws: "8.22.1 || 8.23.0 || 8.23.1" } },
+          ],
+          two: [
+            "two@1.0.0",
+            "",
+            { dependencies: { ws: "8.22.1 || 8.23.2 || 8.23.1" } },
+          ],
+          "one/ws": ["ws@8.22.1", "", {}],
+          "two/ws": ["ws@8.22.1", "", {}],
+        },
+      }),
+      manifest: {},
+      versions: new Map([["ws", ["8.22.1", "8.23.0", "8.23.2"]]]),
+      quarantinedReleases,
+    });
+
+    const plan = planDependencyAuditRemediation({ assessments, now });
+    expect(Object.fromEntries(plan.pins)).toEqual({
+      "one/ws": "8.23.0",
+      "two/ws": "8.23.2",
+    });
+    expect(plan.quarantineExclusions).toEqual([]);
+    expect(plan.acceptanceDrafts).toEqual([]);
+  });
+
+  test("the plan never pins a release one copy's requirements reject", () => {
+    // `parent` lists example twice; its peer range rejects 1.4.1, which the
+    // other copy needs and the union of patches still offers.
+    const assessments = assessAdvisories({
+      advisories: [
+        { ...ws, package: "example", vulnerableVersions: "<=1.4.0" },
+      ],
+      accepted: [],
+      lockfile: JSON.stringify({
+        packages: {
+          parent: [
+            "parent@1.0.0",
+            "",
+            {
+              dependencies: { example: "^1.0.0" },
+              peerDependencies: { example: ">=1.5.0" },
+            },
+          ],
+          other: ["other@1.0.0", "", { dependencies: { example: "~1.4.0" } }],
+          "parent/example": ["example@1.4.0", "", {}],
+          "other/example": ["example@1.4.0", "", {}],
+        },
+      }),
+      manifest: {},
+      versions: new Map([["example", ["1.4.0", "1.4.1", "1.5.0"]]]),
+    });
+    expect(assessments.at(0)?.copyCandidates).toEqual([
+      { copyPath: "parent/example", versions: ["1.5.0"] },
+      { copyPath: "other/example", versions: ["1.4.1"] },
+    ]);
+
+    const plan = planDependencyAuditRemediation({ assessments, now });
+    expect(Object.fromEntries(plan.pins)).toEqual({
+      "parent/example": "1.5.0",
+      "other/example": "1.4.1",
+    });
+    expect(plan.acceptanceDrafts).toEqual([]);
   });
 });

@@ -41,10 +41,11 @@ import * as v from "valibot";
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { SOURCE_TOTAL_BASIS } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { caseLawSources, SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
+import { caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { readIngestionAdapterActivation } from "@/api/env-ingestion";
 import { floorSliceWalk } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
@@ -52,7 +53,10 @@ import {
   listReconciliationSlice,
   SLICE_LISTING_PROOF,
 } from "@/api/handlers/case-law/ingestion/slice-listing";
-import { setSourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
+import {
+  setSourceReportedTotal,
+  sourceTotalOriginOf,
+} from "@/api/handlers/case-law/ingestion/source-totals";
 import {
   runStandalonePublisherProbe,
   StandalonePublisherProbeDeferred,
@@ -436,7 +440,7 @@ export const recordSlice = async ({
         adapterKey,
         total: next.total,
         asOf,
-        origin: SOURCE_TOTAL_ORIGIN.LISTING_CENSUS,
+        origin: sourceTotalOriginOf(SOURCE_TOTAL_BASIS.OWN_LISTING),
       });
       return "completed";
     default: {

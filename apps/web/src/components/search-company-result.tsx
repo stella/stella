@@ -19,13 +19,13 @@ import { cn } from "@stll/ui/utils";
 import { FeedbackCommunityItems } from "@/components/feedback-community-items";
 import { RegistryCredentialSetup } from "@/components/registry-credential-setup";
 import {
+  AUTOMATIC_REGISTRY_OPTIONS,
   getRegistryQueryHint,
   REGISTRY_COUNTRY_GROUPS,
   resolveExpandedRegistryCountries,
 } from "@/components/search-company-result.logic";
 import type { RegistryHit } from "@/components/templates/registry-autofill";
 import { businessRegistryConfigurationOptions } from "@/components/templates/registry-configuration-queries";
-import { LOOKUP_REGISTRY_OPTIONS } from "@/components/templates/registry-options";
 import { businessRegistryQueryOptions } from "@/components/templates/registry-queries";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -68,7 +68,7 @@ export const useCompanyRegistrySearch = (
     override,
     organizationId,
   });
-  const requests = LOOKUP_REGISTRY_OPTIONS.flatMap((registry) => {
+  const requests = AUTOMATIC_REGISTRY_OPTIONS.flatMap((registry) => {
     if (!visible || !query || !expandedCountries.includes(registry.country)) {
       return [];
     }

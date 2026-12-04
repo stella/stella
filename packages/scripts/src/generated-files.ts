@@ -91,6 +91,12 @@ export const INSTALL_OWNED_IGNORED_GENERATED_OUTPUTS = [
   },
 ] as const;
 
+/** Regenerates the API typecheck projects and their Turbo cache inputs. */
+export const API_TYPECHECK_REGENERATE_COMMAND = [
+  "bun",
+  "packages/scripts/src/api-typecheck-regenerate.ts",
+] as const;
+
 export const CI_GENERATION_COMMANDS = [
   ["bun", "--cwd=apps/web", "run", "typegen"],
   ["bun", "--cwd=packages/cli", "run", "codegen:runtime"],

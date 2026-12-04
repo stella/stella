@@ -19,6 +19,7 @@ import type { VariantProps } from "class-variance-authority";
 import { useIsMobile } from "../hooks/use-mobile";
 import { PanelLeftIcon, PanelRightIcon } from "../icons";
 import { Slot } from "../lib/slot";
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { Input } from "./input";
@@ -610,8 +611,7 @@ const SidebarGroupAction = ({
     <Comp
       className={cn(
         "text-sidebar-foreground ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground absolute end-3 top-3.5 flex aspect-square w-5 items-center justify-center rounded-md p-0 outline-hidden transition-transform focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
-        // Increases the hit area of the button on mobile.
-        "after:absolute after:-inset-2 md:after:hidden",
+        TOUCH_TARGET_CLASS,
         "group-data-[collapsible=icon]:hidden",
         className,
       )}
@@ -785,8 +785,7 @@ const SidebarMenuAction = ({
     <Comp
       className={cn(
         "text-sidebar-foreground ring-sidebar-ring peer-hover/menu-button:text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground absolute end-1 top-1.5 flex aspect-square w-5 items-center justify-center rounded-md p-0 outline-hidden transition-transform focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
-        // Increases the hit area of the button on mobile.
-        "after:absolute after:-inset-2 md:after:hidden",
+        TOUCH_TARGET_CLASS,
         "peer-data-[size=sm]/menu-button:top-1",
         "peer-data-[size=default]/menu-button:top-1.5",
         "peer-data-[size=lg]/menu-button:top-2.5",

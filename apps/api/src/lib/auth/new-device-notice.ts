@@ -30,6 +30,7 @@ type PreviousSession = {
 };
 
 type NewDeviceNotice = {
+  userId: SafeId<"user">;
   email: string;
   /** The reported session, which the email's review link opens. */
   sessionId: string;
@@ -148,6 +149,7 @@ export const sendNewDeviceNotice = async ({
       }
 
       dependencies.sendNotice({
+        userId: user.id,
         email: user.email,
         sessionId: session.id,
         device: signInDevice(currentDevice),

@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import type { BaselineEntry } from "./dependency-audit";
 import type {
   AdvisoryAssessment,
+  AuditDisposition,
   InstallableRelease,
 } from "./dependency-audit-assessment";
 
@@ -97,43 +98,232 @@ const acceptanceDraft = (
 const accepts = (version: string, requirement: string): boolean =>
   Bun.semver.satisfies(version, requirement);
 
-const candidateVersions = (assessment: AdvisoryAssessment): string[] => {
-  switch (assessment.disposition.status) {
-    case "fix_available":
-      return [
-        ...assessment.disposition.installableVersions,
-        ...assessment.disposition.quarantinedVersions.map(
-          ({ version }) => version,
-        ),
-      ];
-    case "fix_in_quarantine":
-      return assessment.disposition.quarantinedVersions.map(
-        ({ version }) => version,
-      );
-    case "pinned_resolution_blocked":
-    case "upstream_blocked":
-      return assessment.disposition.patchedVersions;
-    case "accepted":
-      return [];
-    default:
-      assessment.disposition satisfies never;
-      return panic("Unhandled dependency audit remediation disposition");
-  }
+type ActionableAssessment = AdvisoryAssessment & {
+  disposition: Extract<
+    AuditDisposition,
+    { status: "fix_available" | "fix_in_quarantine" }
+  >;
 };
 
+const isActionable = (
+  assessment: AdvisoryAssessment,
+): assessment is ActionableAssessment =>
+  assessment.disposition.status === "fix_available" ||
+  assessment.disposition.status === "fix_in_quarantine";
+
 const quarantinedCandidates = (
-  assessments: readonly AdvisoryAssessment[],
+  assessments: readonly ActionableAssessment[],
 ): Map<string, InstallableRelease> =>
   new Map(
     assessments.flatMap(({ disposition }) =>
-      disposition.status === "fix_available" ||
-      disposition.status === "fix_in_quarantine"
-        ? disposition.quarantinedVersions.map(
-            (release) => [release.version, release] as const,
-          )
-        : [],
+      disposition.quarantinedVersions.map(
+        (release) => [release.version, release] as const,
+      ),
     ),
   );
+
+type ReleaseSelectionOptions = {
+  group: readonly AdvisoryAssessment[];
+  actionable: readonly ActionableAssessment[];
+  quarantined: ReadonlyMap<string, InstallableRelease>;
+  packageName: string;
+};
+
+type ReleaseSelection =
+  | { status: "unselectable" }
+  | { status: "unwritable" }
+  | { status: "selected"; pins: Map<string, string>; versions: Set<string> };
+
+const fixedAcceptedCount = (
+  group: readonly AdvisoryAssessment[],
+  version: string,
+  copyPath: string,
+): number =>
+  group.filter(
+    ({ advisory, affectedPaths, disposition }) =>
+      disposition.status === "accepted" &&
+      affectedPaths.includes(copyPath) &&
+      !Bun.semver.satisfies(version, advisory.vulnerableVersions),
+  ).length;
+
+// A copy may take a release that every advisory affecting it assessed as
+// selectable for that copy (a forward upgrade its requirements accept) and
+// that fixes every actionable advisory.
+const candidatesForCopy = (
+  actionable: readonly ActionableAssessment[],
+  copyPath: string,
+): string[] => {
+  const [first = [], ...rest] = actionable
+    .filter(({ affectedPaths }) => affectedPaths.includes(copyPath))
+    .map(
+      ({ advisory, copyCandidates }) =>
+        copyCandidates.find((candidate) => candidate.copyPath === copyPath)
+          ?.versions ??
+        panic(`${advisory.id} has no assessed candidates for ${copyPath}`),
+    );
+  return first.filter(
+    (version) =>
+      rest.every((versions) => versions.includes(version)) &&
+      actionable.every(
+        ({ advisory }) =>
+          !Bun.semver.satisfies(version, advisory.vulnerableVersions),
+      ),
+  );
+};
+
+// Copies that share a resolution key must share its release.
+const connectedCopies = (
+  copyPaths: readonly string[],
+  keysOf: (copyPath: string) => readonly string[],
+): string[][] => {
+  const components: string[][] = [];
+  const unassigned = new Set(copyPaths);
+  for (const start of copyPaths) {
+    if (!unassigned.delete(start)) {
+      continue;
+    }
+    const component = [start];
+    // The iterator also visits copies appended while it runs.
+    for (const member of component) {
+      const keys = new Set(keysOf(member));
+      for (const other of [...unassigned]) {
+        if (keysOf(other).some((key) => keys.has(key))) {
+          unassigned.delete(other);
+          component.push(other);
+        }
+      }
+    }
+    components.push(component);
+  }
+  return components;
+};
+
+const selectReleases = ({
+  group,
+  actionable,
+  quarantined,
+  packageName,
+}: ReleaseSelectionOptions): ReleaseSelection => {
+  const targetedCopies = [
+    ...new Set(actionable.flatMap(({ affectedPaths }) => affectedPaths)),
+  ];
+  const targeted = new Set(targetedCopies);
+  const allCopies = new Set(
+    group.flatMap(({ copies }) => copies.map(({ path }) => path)),
+  );
+  const resolutionPaths = group.flatMap(
+    ({ resolutionPaths: assessmentPaths }) => assessmentPaths,
+  );
+  const pathsOf = (copyPath: string) =>
+    resolutionPaths.filter(
+      (resolutionPath) => resolutionPath.copyPath === copyPath,
+    );
+  const candidates = new Map(
+    targetedCopies.map(
+      (copyPath) =>
+        [copyPath, candidatesForCopy(actionable, copyPath)] as const,
+    ),
+  );
+  if (
+    targetedCopies.length === 0 ||
+    targetedCopies.some((path) => (candidates.get(path)?.length ?? 0) === 0)
+  ) {
+    return { status: "unselectable" };
+  }
+  const commonTo = (copyPaths: readonly string[]): string[] =>
+    [
+      ...new Set(copyPaths.flatMap((path) => candidates.get(path) ?? [])),
+    ].filter((version) =>
+      copyPaths.every((path) => candidates.get(path)?.includes(version)),
+    );
+  // The lowest release wins, after the ones that also fix more accepted
+  // advisories, and an installable release wins over a quarantined one.
+  const pick = (
+    copyPaths: readonly string[],
+    versions: readonly string[],
+  ): string | undefined => {
+    const fixedAccepted = (version: string): number =>
+      copyPaths.reduce(
+        (total, copyPath) =>
+          total + fixedAcceptedCount(group, version, copyPath),
+        0,
+      );
+    const ordered = versions.toSorted(
+      (left, right) =>
+        fixedAccepted(right) - fixedAccepted(left) ||
+        Bun.semver.order(left, right),
+    );
+    return (
+      ordered.find((version) => !quarantined.has(version)) ?? ordered.at(0)
+    );
+  };
+
+  const scopedSelection = (): ReleaseSelection => {
+    const scopedPins = new Map<string, string>();
+    for (const component of connectedCopies(targetedCopies, (copyPath) =>
+      pathsOf(copyPath).map(({ resolution }) => resolution),
+    )) {
+      const version = pick(component, commonTo(component));
+      const keys = new Set(
+        component.flatMap((copyPath) =>
+          pathsOf(copyPath).map(({ resolution }) => resolution),
+        ),
+      );
+      // Bun applies a key to every copy it reaches, so a key that also
+      // reaches a copy outside the fix would move that copy too.
+      if (
+        version === undefined ||
+        component.some((copyPath) => pathsOf(copyPath).length === 0) ||
+        resolutionPaths.some(
+          ({ copyPath, resolution }) =>
+            keys.has(resolution) && !targeted.has(copyPath),
+        )
+      ) {
+        return { status: "unwritable" };
+      }
+      for (const key of keys) {
+        scopedPins.set(key, version);
+      }
+    }
+    return {
+      status: "selected",
+      pins: scopedPins,
+      versions: new Set(scopedPins.values()),
+    };
+  };
+
+  const shared =
+    [...allCopies].every((path) => targeted.has(path)) &&
+    resolutionPaths.every(
+      ({ repositoryResolution }) => repositoryResolution !== true,
+    )
+      ? pick(
+          targetedCopies,
+          commonTo(targetedCopies).filter((version) =>
+            resolutionPaths.every(({ requirement }) =>
+              accepts(version, requirement),
+            ),
+          ),
+        )
+      : undefined;
+  if (shared === undefined) {
+    return scopedSelection();
+  }
+  const packageWide: ReleaseSelection = {
+    status: "selected",
+    pins: new Map([[packageName, shared]]),
+    versions: new Set([shared]),
+  };
+  if (!quarantined.has(shared)) {
+    return packageWide;
+  }
+  // Installable scoped pins beat a package-wide pin on a quarantined release.
+  const scoped = scopedSelection();
+  return scoped.status === "selected" &&
+    [...scoped.versions].every((version) => !quarantined.has(version))
+    ? scoped
+    : packageWide;
+};
 
 export const planDependencyAuditRemediation = ({
   assessments,
@@ -149,11 +339,7 @@ export const planDependencyAuditRemediation = ({
 
   const groups = Map.groupBy(assessments, ({ advisory }) => advisory.package);
   for (const [packageName, group] of groups) {
-    const actionable = group.filter(
-      ({ disposition }) =>
-        disposition.status === "fix_available" ||
-        disposition.status === "fix_in_quarantine",
-    );
+    const actionable = group.filter(isActionable);
     // An advisory with an existing acceptance is waived even when the
     // assessment reports it as blocked, so it never vetoes its siblings' fix.
     const blocked = group.some(
@@ -163,96 +349,33 @@ export const planDependencyAuditRemediation = ({
         disposition.status !== "fix_in_quarantine" &&
         disposition.status !== "accepted",
     );
-    const candidates = new Set(actionable.flatMap(candidateVersions));
-    const common = [...candidates]
-      .filter((version) =>
-        actionable.every(
-          ({ advisory }) =>
-            !Bun.semver.satisfies(version, advisory.vulnerableVersions),
-        ),
-      )
-      .filter((version) =>
-        actionable.every((assessment) =>
-          candidateVersions(assessment).includes(version),
-        ),
-      )
-      .toSorted((left, right) => {
-        const acceptedFixedByLeft = group.filter(
-          ({ advisory, disposition }) =>
-            disposition.status === "accepted" &&
-            !Bun.semver.satisfies(left, advisory.vulnerableVersions),
-        ).length;
-        const acceptedFixedByRight = group.filter(
-          ({ advisory, disposition }) =>
-            disposition.status === "accepted" &&
-            !Bun.semver.satisfies(right, advisory.vulnerableVersions),
-        ).length;
-        return (
-          acceptedFixedByRight - acceptedFixedByLeft ||
-          Bun.semver.order(left, right)
-        );
-      });
     const quarantined = quarantinedCandidates(actionable);
-    const installable = common.find((version) => !quarantined.has(version));
-    const selected = installable ?? common.at(0);
+    const selection =
+      !blocked && actionable.length > 0
+        ? selectReleases({ group, actionable, quarantined, packageName })
+        : ({ status: "unselectable" } as const);
 
-    if (!blocked && actionable.length > 0 && selected !== undefined) {
-      const remediated = group.filter(
-        ({ advisory }) =>
-          !Bun.semver.satisfies(selected, advisory.vulnerableVersions),
-      );
-      const affectedCopies = new Set(
-        remediated.flatMap(({ affectedPaths }) => affectedPaths),
-      );
-      const copies = new Map(
-        group.flatMap(({ copies: assessmentCopies }) =>
-          assessmentCopies.map((copy) => [copy.path, copy] as const),
-        ),
-      );
-      const resolutionPaths = group.flatMap(
-        ({ resolutionPaths: assessmentPaths }) => assessmentPaths,
-      );
-      const everyCopyIsVulnerable = [...copies].every(([path]) =>
-        affectedCopies.has(path),
-      );
-      const packageWideIsValid =
-        everyCopyIsVulnerable &&
-        resolutionPaths.every(
-          ({ repositoryResolution }) => repositoryResolution !== true,
-        ) &&
-        resolutionPaths.every(({ requirement }) =>
-          accepts(selected, requirement),
-        );
-      const scopedPaths = resolutionPaths.filter(({ copyPath }) =>
-        affectedCopies.has(copyPath),
-      );
-      const scopedWriteIsValid =
-        scopedPaths.length > 0 &&
-        affectedCopies.size ===
-          new Set(scopedPaths.map(({ copyPath }) => copyPath)).size &&
-        scopedPaths.every(({ requirement }) => accepts(selected, requirement));
-
-      if (packageWideIsValid) {
-        pins.set(packageName, selected);
-      } else if (scopedWriteIsValid) {
-        for (const { resolution } of scopedPaths) {
-          pins.set(resolution, selected);
+    if (selection.status === "unwritable") {
+      for (const assessment of group) {
+        if (assessment.acceptance === undefined) {
+          acceptanceDrafts.push(acceptanceDraft(assessment, now));
         }
-      } else {
-        for (const assessment of group) {
-          if (assessment.acceptance === undefined) {
-            acceptanceDrafts.push(acceptanceDraft(assessment, now));
-          }
-        }
-        continue;
       }
-      const quarantinedRelease = quarantined.get(selected);
-      if (quarantinedRelease !== undefined) {
-        quarantineExclusions.push({
-          package: packageName,
-          version: selected,
-          quarantineExpires: quarantinedRelease.installableSince,
-        });
+      continue;
+    }
+    if (selection.status === "selected") {
+      for (const [resolution, version] of selection.pins) {
+        pins.set(resolution, version);
+      }
+      for (const version of selection.versions) {
+        const quarantinedRelease = quarantined.get(version);
+        if (quarantinedRelease !== undefined) {
+          quarantineExclusions.push({
+            package: packageName,
+            version,
+            quarantineExpires: quarantinedRelease.installableSince,
+          });
+        }
       }
       continue;
     }

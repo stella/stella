@@ -3,6 +3,7 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 
 import { CONTACT_DATE_TIME_ZONE } from "@stll/api-contract/contact-date";
 import type { CountryCode } from "@stll/country-codes";
+import { createTestState } from "@stll/test-state";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -27,6 +28,9 @@ import type {
 } from "@/api/lib/lists/sanctions/screening-service";
 import { SanctionsSubjectError } from "@/api/lib/lists/sanctions/screening-service";
 import { sanctionsSourceIds } from "@/api/lib/lists/sanctions/source-config";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+
+const testState = createTestState({ file: import.meta.path, config: {} });
 
 // The register, the lists and the firm's settings are all replaced: these
 // tests pin how a subject becomes a name to screen, and what happens when it
@@ -75,6 +79,43 @@ const dependencies = ({
 });
 
 describe("sanctions check", () => {
+  test("discloses Hungarian national list coverage for a Hungarian practice", async () => {
+    const result = await runSanctionsCheck({
+      subject: {
+        type: "organization",
+        name: "Dunamenti Gépipar Zrt.",
+        companyId: null,
+      },
+      dependencies: dependencies({ jurisdictions: ["HU"] }),
+    });
+
+    expect(result.unwrap()).toMatchObject({
+      status: "clear",
+      coverageNote: expect.stringContaining(
+        "Hungary’s national terrorism sanctions list",
+      ),
+    });
+  });
+
+  test("preserves both coverage notes for a Hungarian subject screened by a Polish practice", async () => {
+    const result = await runSanctionsCheck({
+      subject: {
+        type: "person",
+        firstName: "Márton",
+        lastName: "Farkas",
+        dateOfBirth: null,
+        nationalityCodes: ["HU"],
+      },
+      dependencies: dependencies({ jurisdictions: ["PL"] }),
+    });
+
+    const { coverageNote } = result.unwrap();
+    expect(coverageNote).toContain("MSWiA and GIIF");
+    expect(coverageNote).toContain(
+      "Hungary’s national terrorism sanctions list",
+    );
+  });
+
   test("screens a company ID under the name its register gives", async () => {
     const executeLookup = mock<typeof executeRegistryLookup>(
       async ({ handler }) => ({
@@ -120,6 +161,83 @@ describe("sanctions check", () => {
         },
       },
     });
+  });
+
+  test("screens the registered legal name and canonical identifier for a GB CRN", async () => {
+    testState.setEnv("COMPANIES_HOUSE_API_KEY", "configured-key");
+    const { scopedDb } = createScopedDbMock({
+      query: { businessRegistryCredentials: { findMany: async () => [] } },
+    });
+    const executeLookup = mock<typeof executeRegistryLookup>(
+      async ({ handler }) => ({
+        type: "lookup",
+        registry: handler.slug,
+        hit: {
+          registry: "companies-house",
+          id: "00445790",
+          name: "TESCO PLC",
+          legalForm: "plc",
+          address: null,
+          registryUrl:
+            "https://find-and-update.company-information.service.gov.uk/company/00445790",
+        },
+      }),
+    );
+    const screen = mock<typeof screenSanctionsSubject>(async () =>
+      Result.ok(CLEAR_SCREENING),
+    );
+    const result = await runSanctionsCheck({
+      subject: { type: "company-id", value: "445790", country: "GB" },
+      dependencies: { ...dependencies({ executeLookup, screen }), scopedDb },
+    });
+    expect(executeLookup.mock.calls.at(0)?.at(0)).toMatchObject({
+      handler: { slug: "companies-house" },
+      query: "445790",
+    });
+    expect(screen.mock.calls.at(0)?.at(0)).toMatchObject({
+      nameSource: "register",
+      subject: {
+        type: "organization",
+        name: "TESCO PLC",
+        identifiers: ["00445790"],
+      },
+    });
+    expect(result.unwrap().subject).toMatchObject({
+      resolvedFrom: {
+        country: "GB",
+        registry: "companies-house",
+        value: "445790",
+      },
+    });
+  });
+
+  test("reports an unconfigured GB registry without screening any lists", async () => {
+    testState.deleteEnv("COMPANIES_HOUSE_API_KEY");
+    const { scopedDb } = createScopedDbMock({
+      query: { businessRegistryCredentials: { findMany: async () => [] } },
+    });
+    const screen = mock<typeof screenSanctionsSubject>(async () =>
+      Result.ok(CLEAR_SCREENING),
+    );
+    const result = (
+      await runSanctionsCheck({
+        subject: { type: "company-id", value: "00445790", country: "GB" },
+        dependencies: { ...dependencies({ screen }), scopedDb },
+      })
+    ).unwrap();
+    expect(screen).not.toHaveBeenCalled();
+    expect(result.status).toBe("unavailable");
+    expect(
+      result.lists.map((list) => [
+        list.status,
+        "reason" in list && list.reason,
+      ]),
+    ).toEqual(
+      sanctionsSourceIds().map(() => [
+        "unavailable",
+        "registry-not-configured",
+      ]),
+    );
   });
 
   test("register names bypass free-text limits and uncorrectable names return unavailable", async () => {

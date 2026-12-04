@@ -330,16 +330,36 @@ const PAGE_SLOT = {
 
 type PageSlot = (typeof PAGE_SLOT)[keyof typeof PAGE_SLOT];
 
-const crawlPublisherHoldUntil = (
+/**
+ * A source declaring a publisher hold is not crawled while the hold runs. An
+ * unknown adapter is left to the crawl, which refuses it.
+ */
+const publisherHeldResult = (
   source: PipelineInput["source"],
-  minimumHoldMs: number | undefined,
-): number | undefined =>
-  minimumHoldMs === undefined
+): IngestionPipelineResult | undefined => {
+  const minimumHoldMs = getAdapter(source.adapterKey)?.reconciliation
+    .publisherRefusalHoldMs;
+  const heldUntilMs =
+    minimumHoldMs === undefined
+      ? undefined
+      : publisherRefusalHoldUntil(
+          source.config,
+          Temporal.Now.instant().epochMilliseconds,
+        );
+  return heldUntilMs === undefined
     ? undefined
-    : publisherRefusalHoldUntil(
-        source.config,
-        Temporal.Now.instant().epochMilliseconds,
-      );
+    : {
+        outcome: PUBLISHER_HELD_OUTCOME,
+        heldUntilMs,
+        haltReason: null,
+        inserted: 0,
+        skipped: 0,
+        searchVectorFailures: 0,
+        s3UploadFailures: 0,
+        pagesProcessed: 0,
+        nextCursor: source.syncCursor,
+      };
+};
 
 const runScopedIngestionPipeline = async ({
   source,
@@ -363,20 +383,6 @@ const runScopedIngestionPipeline = async ({
     panic(`Unknown adapter: ${source.adapterKey}`);
   }
   const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
-  const heldUntilMs = crawlPublisherHoldUntil(source, minimumHoldMs);
-  if (heldUntilMs !== undefined) {
-    return {
-      outcome: PUBLISHER_HELD_OUTCOME,
-      heldUntilMs,
-      haltReason: null,
-      inserted: 0,
-      skipped: 0,
-      searchVectorFailures: 0,
-      s3UploadFailures: 0,
-      pagesProcessed: 0,
-      nextCursor: source.syncCursor,
-    };
-  }
 
   // Started here rather than passed in, so the budget the loop measures a page
   // against is the same one the abort it would get is derived from.
@@ -393,6 +399,13 @@ const runScopedIngestionPipeline = async ({
   let searchVectorFailures = 0;
   let s3UploadFailures = 0;
   let pagesProcessed = 0;
+  let heldCheckpoint: Pick<
+    Extract<
+      IngestionPipelineResult,
+      { outcome: typeof CYCLE_OUTCOME.COMPLETED }
+    >,
+    "holdCheckpoint"
+  > = {};
   /** Pages the publisher answered a request for, whatever they held. */
   let publisherAnsweredPages = 0;
   /** Track recent cursors to detect parking (stagnation or ping-pong). */
@@ -993,6 +1006,13 @@ const runScopedIngestionPipeline = async ({
         break;
       }
 
+      if (page.holdCheckpoint !== undefined) {
+        heldCheckpoint = {
+          holdCheckpoint: { ...page.holdCheckpoint, cursorBefore: cursor },
+        };
+        cursor = page.nextCursor;
+        break;
+      }
       cursor = page.nextCursor;
       pagesProcessed++;
     } finally {
@@ -1001,9 +1021,7 @@ const runScopedIngestionPipeline = async ({
       }
     }
 
-    // Stop when the adapter signals exhaustion: null cursor
-    // or a cursor we've already visited (stagnation / ping-pong
-    // between two parked positions).
+    // Stop on exhaustion or a cursor already visited.
     if (!page.nextCursor || recentCursors.has(page.nextCursor)) {
       break;
     }
@@ -1061,7 +1079,12 @@ const runScopedIngestionPipeline = async ({
     nextCursor: cursor,
   };
   if (haltReason === null) {
-    return { ...counts, outcome: CYCLE_OUTCOME.COMPLETED, haltReason: null };
+    return {
+      ...counts,
+      outcome: CYCLE_OUTCOME.COMPLETED,
+      haltReason: null,
+      ...heldCheckpoint,
+    };
   }
   return {
     ...counts,
@@ -1082,5 +1105,7 @@ export const runIngestionPipeline = async (
 ): Promise<IngestionPipelineResult> =>
   await withExceptionScope(
     { type: "ingestion", adapterKey: input.source.adapterKey },
-    async () => await runScopedIngestionPipeline(input),
+    async () =>
+      publisherHeldResult(input.source) ??
+      (await runScopedIngestionPipeline(input)),
   );

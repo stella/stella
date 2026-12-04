@@ -112,6 +112,28 @@ describe("Domino listings distinguish publisher refusal from an empty view", () 
       expect(page.value.nextCursor).toBe("1");
     }
   });
+
+  test("holds an empty view that carries Retry-After", async () => {
+    let attempts = 0;
+    testFetchState.set(
+      asFetchMock(async () => {
+        attempts++;
+        return Response.json(
+          { "@toplevelentries": "0" },
+          { headers: { "Retry-After": "30" } },
+        );
+      }),
+    );
+
+    const page = await czNsAdapter.fetchPage("1", {});
+
+    expect(page.isErr() && page.error).toMatchObject({
+      stopKind: "publisher_refusal",
+      cursor: "1",
+      retryAfter: "30",
+    });
+    expect(attempts).toBe(1);
+  });
 });
 
 describe("decision pages the publisher did not serve", () => {

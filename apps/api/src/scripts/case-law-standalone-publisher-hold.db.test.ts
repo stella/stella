@@ -134,7 +134,11 @@ test("database-backed health leaves the remote count absent during a persisted p
   const getTotalCount = spyOn(
     coeEchrAdapter,
     "getTotalCount",
-  ).mockImplementation(async () => ({ type: "count", total: 17 }));
+  ).mockImplementation(async () => ({
+    type: "count",
+    total: 17,
+    basis: "publisher-stated",
+  }));
   try {
     expect(await getSourceTotal(key, activation)).toEqual({
       status: "ok",
@@ -181,7 +185,11 @@ test("the read-only health report uses HUDOC's recorded total without opening a 
   const getTotalCount = spyOn(
     coeEchrAdapter,
     "getTotalCount",
-  ).mockImplementation(async () => ({ type: "count", total: 17 }));
+  ).mockImplementation(async () => ({
+    type: "count",
+    total: 17,
+    basis: "publisher-stated",
+  }));
   openDatabase.mockClear();
   try {
     // The report captures its session at import time. Give this test its own

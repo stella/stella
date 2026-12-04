@@ -168,6 +168,16 @@ export const failureReason = (value: unknown): DesktopTelemetryReason => {
   return DESKTOP_TELEMETRY_REASONS.unclassified;
 };
 
+/**
+ * The closed `reason` a report carries for a caught rejection, through
+ * `failureReason`, or none when the failure came with no rejection (an
+ * answer of the wrong shape). Never the rejection itself.
+ */
+export const rejectionReason = (
+  rejection?: unknown,
+): Pick<DesktopErrorReport, "reason"> =>
+  rejection === undefined ? {} : { reason: failureReason(rejection) };
+
 const MAX_ERROR_NAME_CHARS = 64;
 const MAX_ERROR_MESSAGE_CHARS = 200;
 const MAX_TOKEN_CHARS = 48;

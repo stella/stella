@@ -805,6 +805,55 @@
       "accountLine": "Z bezpłatnym kontem przechowasz własne szablony, klauzule i playbooki swojej organizacji.",
       "withAccount": "Z bezpłatnym kontem"
     },
+    "library": {
+      "draft": "Wersja robocza",
+      "integrations": {
+        "description": "{count, plural, =0 {Nic jeszcze nie połączono, zarządzanie w sekcji Narzędzia} one {# połączona, zarządzanie w sekcji Narzędzia} few {# połączone, zarządzanie w sekcji Narzędzia} many {# połączonych, zarządzanie w sekcji Narzędzia} other {# połączonej, zarządzanie w sekcji Narzędzia}}",
+        "title": "Integracje"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Zatwierdzone sformułowania do ponownego użycia w wersjach roboczych",
+          "empty": "Zapisz zatwierdzone sformułowanie jako pierwszą klauzulę",
+          "item": "Klauzula",
+          "loadFailed": "Nie udało się wczytać klauzul."
+        },
+        "playbooks": {
+          "description": "Stanowiska, z którymi porównuje się umowy podczas przeglądu",
+          "empty": "Opisz swoje stanowiska dla jednego typu umowy, aby utworzyć playbook",
+          "emptyAction": "Nowy playbook",
+          "item": "Playbook",
+          "loadFailed": "Nie udało się wczytać playbooków."
+        },
+        "skills": {
+          "description": "Kroki, które asystent wykonuje przy powtarzalnym zadaniu",
+          "empty": "Opisz zadanie raz, aby utworzyć pierwszą umiejętność",
+          "emptyAction": "Nowa umiejętność",
+          "item": "Umiejętność",
+          "loadFailed": "Nie udało się wczytać umiejętności."
+        },
+        "styles": {
+          "description": "Sposób formatowania wersji roboczych i eksportów",
+          "empty": "Zaimportuj plik .docx, aby przenieść jego formatowanie do zestawu stylów",
+          "item": "Zestaw stylów",
+          "loadFailed": "Nie udało się wczytać zestawów stylów.",
+          "title": "Zestawy stylów"
+        },
+        "templates": {
+          "description": "Dokumenty wypełniane na podstawie sprawy",
+          "empty": "Prześlij plik .docx, aby utworzyć pierwszy szablon",
+          "emptyAction": "Prześlij",
+          "item": "Szablon",
+          "loadFailed": "Nie udało się wczytać szablonów."
+        }
+      },
+      "new": "Utwórz",
+      "newLabel": "Utwórz element",
+      "noMatches": "Nic w bibliotece nie pasuje do „{query}”",
+      "searchPlaceholder": "Szukaj w bibliotece",
+      "templateDetail": "{fields, plural, one {# pole} few {# pola} many {# pól} other {# pola}} · {uses, plural, =0 {jeszcze nieużywany} one {użyty raz} few {użyty # razy} many {użyty # razy} other {użyty # razy}}",
+      "viewAll": "Pokaż wszystkie ({count})"
+    },
     "mcp": {
       "addAndConnect": "Dodaj i połącz",
       "addServer": "Dodaj serwer",

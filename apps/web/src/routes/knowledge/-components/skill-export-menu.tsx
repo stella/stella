@@ -9,6 +9,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
+import { toBrowserApiUrl } from "@/lib/api-origins";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -46,7 +47,7 @@ const exportSkillPackage = async ({
     return;
   }
   const link = document.createElement("a");
-  link.href = response.data.downloadUrl;
+  link.href = toBrowserApiUrl(response.data.download.downloadUrl);
   link.rel = "noopener";
   document.body.append(link);
   link.click();

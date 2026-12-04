@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "The whole-source daily document request count on case_law_coverage_slices is written by one owner (writeDayRequests in coverage-ledger.ts): crawl bookkeeping of the reconciliation engine, beside that file's other ledger writes, with no user action to audit."
+}

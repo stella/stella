@@ -38,7 +38,17 @@ const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {
       throw new TypeError("Expected JSON fill body");
     }
     submittedFills.push(JSON.parse(init.body));
-    return Response.json({ message: "Fill unavailable" }, { status: 503 });
+    return Response.json({
+      download: {
+        downloadUrl: "http://localhost:3001/filled.docx",
+        fileName: "filled-Restored_Contract.docx",
+      },
+      diagnostics: {
+        aiFieldErrors: [],
+        undecidedConditions: [],
+        clauseWarnings: [],
+      },
+    });
   }
   if (url.pathname.startsWith("/api/auth/")) {
     return Response.json(null);
@@ -58,11 +68,11 @@ const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {
   if (url.pathname === `/v1/templates/${TEMPLATE_ID}`) {
     return Response.json({
       fileName: "terms.docx",
-      presignedUrl: "http://localhost:3001/source.docx",
+      download: { downloadUrl: "http://localhost:3001/source.docx" },
       manifest: { version: 1, fields: [] },
     });
   }
-  if (url.pathname === "/source.docx") {
+  if (url.pathname === "/source.docx" || url.pathname === "/filled.docx") {
     return new Response(new Uint8Array([1, 2, 3]));
   }
   if (url.pathname === "/v1/templates/discover") {
@@ -241,6 +251,7 @@ test("saved-template discovery supplies a required clause-only input to the moun
 
 test("submitting restored values copies nested paths and preserves existing numeric and repeat values", async () => {
   submittedFills.length = 0;
+  const downloads: string[] = [];
   const restoredAddress = { city: "Prague" };
   const segments = Array.from(
     { length: 1024 },
@@ -293,7 +304,9 @@ test("submitting restored values copies nested paths and preserves existing nume
       fileName="Restored_Contract.docx"
       initialValues={initialValues}
       onBack={() => undefined}
-      onDone={() => undefined}
+      onDone={(filename) => {
+        downloads.push(filename);
+      }}
       structureErrors={[]}
       templateId={TEMPLATE_ID}
     />,
@@ -314,7 +327,11 @@ test("submitting restored values copies nested paths and preserves existing nume
         name: messages.templates.downloadAnyway,
       }),
     );
-    await waitFor(() => expect(submittedFills.length).toBe(1));
+    await waitFor(() =>
+      expect(downloads).toEqual(["filled-Restored_Contract.docx"]),
+    );
+    expect(requests).toContain("/filled.docx");
+    expect(submittedFills).toHaveLength(1);
     expect(restoredAddress).toEqual({ city: "Prague" });
     const submitted = submittedFills.at(0);
     expect(submitted).toMatchObject({

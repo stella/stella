@@ -8,6 +8,7 @@ import { IntlProvider } from "use-intl";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { repoRelativePath } from "@stll/portable-path";
+import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
 import {
   isObjectLiteralProperty,
   type Node,
@@ -490,34 +491,39 @@ describe("AI table host census", () => {
       "must reach a shared AI adapter",
     );
   });
-  test("every discovered AI table host reaches an adapter with visible running feedback", () => {
-    const census = sourceCensus(readSources());
-    expect([...census.adapters].toSorted()).toEqual(
-      Object.keys(fixtures).toSorted(),
-    );
-    expect(census.hosts.length).toBeGreaterThan(0);
-    assertHostsUseSharedAdapters(census);
-    const exercised = new Set<string>();
-    for (const [name, render] of Object.entries(fixtures)) {
-      const html = renderToStaticMarkup(
-        <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          {render()}
-        </IntlProvider>,
+  // timeout: parses every web source; SOURCE_TREE_SCAN_TIMEOUT_MS owns the budget.
+  test(
+    "every discovered AI table host reaches an adapter with visible running feedback",
+    () => {
+      const census = sourceCensus(readSources());
+      expect([...census.adapters].toSorted()).toEqual(
+        Object.keys(fixtures).toSorted(),
       );
-      expect(html).toContain('data-ai-cell-state="running"');
-      expect(html).toContain('role="status"');
-      expect(html).toContain('aria-busy="true"');
-      expect(html).toContain("Answering…");
-      expect(html).toContain("<svg");
-      exercised.add(name);
-    }
-    for (const host of census.hosts) {
-      for (const adapter of host.adapters) {
-        expect(
-          exercised.has(adapter),
-          `${host.file} mounts untested ${adapter}`,
-        ).toBe(true);
+      expect(census.hosts.length).toBeGreaterThan(0);
+      assertHostsUseSharedAdapters(census);
+      const exercised = new Set<string>();
+      for (const [name, render] of Object.entries(fixtures)) {
+        const html = renderToStaticMarkup(
+          <IntlProvider locale="en" messages={messages} timeZone="UTC">
+            {render()}
+          </IntlProvider>,
+        );
+        expect(html).toContain('data-ai-cell-state="running"');
+        expect(html).toContain('role="status"');
+        expect(html).toContain('aria-busy="true"');
+        expect(html).toContain("Answering…");
+        expect(html).toContain("<svg");
+        exercised.add(name);
       }
-    }
-  });
+      for (const host of census.hosts) {
+        for (const adapter of host.adapters) {
+          expect(
+            exercised.has(adapter),
+            `${host.file} mounts untested ${adapter}`,
+          ).toBe(true);
+        }
+      }
+    },
+    SOURCE_TREE_SCAN_TIMEOUT_MS,
+  );
 });

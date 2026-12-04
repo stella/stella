@@ -221,7 +221,7 @@ describe("runSourceTotalPoll", () => {
           ADAPTER_KEYS.COE_ECHR,
           async () => {
             probes += 1;
-            return { type: "count", total: 40 };
+            return { type: "count", total: 40, basis: "publisher-stated" };
           },
           MINIMUM_HOLD_MS,
         ),
@@ -251,6 +251,7 @@ describe("runSourceTotalPoll", () => {
         adapterKey: ADAPTER_KEYS.COE_ECHR,
         asOf: new Date(deadline),
         total: 40,
+        basis: "publisher-stated",
       },
     ]);
     expect(reports).toHaveLength(1);
@@ -313,6 +314,7 @@ describe("runSourceTotalPoll", () => {
         adapter(ADAPTER_KEYS.CZ_US, async () => ({
           type: "count",
           total: 8000,
+          basis: "publisher-stated",
         })),
       ],
       sweeps,
@@ -326,6 +328,7 @@ describe("runSourceTotalPoll", () => {
         adapterKey: ADAPTER_KEYS.CZ_US,
         asOf: new Date(NOW),
         total: 8000,
+        basis: "publisher-stated",
       },
     ]);
     expect(reports).toEqual([
@@ -371,6 +374,7 @@ describe("runSourceTotalPoll", () => {
         adapter(ADAPTER_KEYS.CZ_US, async () => ({
           type: "count",
           total: 8000,
+          basis: "publisher-stated",
         })),
       ],
       sweeps: 2,
@@ -420,6 +424,7 @@ describe("runSourceTotalPoll", () => {
         adapter(ADAPTER_KEYS.CZ_REGIONAL, async () => ({
           type: "count",
           total: 4321,
+          basis: "publisher-stated",
         })),
       ],
       sweeps: 1,
@@ -442,6 +447,7 @@ describe("runSourceTotalPoll", () => {
         adapter(ADAPTER_KEYS.CZ_US, async () => ({
           type: "count",
           total: 8000,
+          basis: "publisher-stated",
         })),
       ],
       recordTotal: async () => {
@@ -465,6 +471,7 @@ describe("runSourceTotalPoll", () => {
         adapter(ADAPTER_KEYS.CZ_US, async () => ({
           type: "count",
           total: 8000,
+          basis: "publisher-stated",
         })),
       ],
       recordTotal: async () => false,
@@ -486,6 +493,7 @@ describe("runSourceTotalPoll", () => {
         adapter(ADAPTER_KEYS.CZ_US, async () => ({
           type: "count",
           total: 8000,
+          basis: "publisher-stated",
         })),
       ],
       readTotals: async () => {
@@ -508,6 +516,7 @@ describe("runSourceTotalPoll", () => {
         adapter(ADAPTER_KEYS.CZ_US, async () => ({
           type: "count",
           total: 8000,
+          basis: "publisher-stated",
         })),
       ],
       isDraining: () => true,

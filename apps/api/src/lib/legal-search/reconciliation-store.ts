@@ -13,7 +13,7 @@ import { panic } from "better-result";
  * publisher. The verbatim payload is available to retries that can use it
  * directly and is retained when a retry needs a fresh listing.
  */
-import { and, count, eq, gt, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, lt, lte, ne, sql } from "drizzle-orm";
 
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { ReconciliationBuildOutcome } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -524,12 +524,14 @@ export type SelectDueReconciliationItemsInput = {
   sourceId: SafeId<"caseLawSource">;
   now: Date;
   limit: number;
+  /** A slice whose items may not be fetched now; they stay due. */
+  exceptSlice?: string | undefined;
 };
 
 /** Parked items whose next attempt has come due, oldest due first. */
 export const selectDueReconciliationItems = async (
   scopedDb: ScopedDb,
-  { sourceId, now, limit }: SelectDueReconciliationItemsInput,
+  { sourceId, now, limit, exceptSlice }: SelectDueReconciliationItemsInput,
 ): Promise<ParkedReconciliationItem[]> =>
   await scopedDb(
     async (tx) =>
@@ -552,6 +554,9 @@ export const selectDueReconciliationItems = async (
             ),
             // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- both sides are millisecond-precision JS Dates this module wrote and reads; a retry due within a microsecond of the cutoff simply comes due on the next turn
             lte(caseLawReconciliationItems.nextAttemptAt, now),
+            exceptSlice === undefined
+              ? undefined
+              : ne(caseLawReconciliationItems.slice, exceptSlice),
           ),
         )
         .orderBy(caseLawReconciliationItems.nextAttemptAt)
@@ -844,6 +849,45 @@ export const countTerminalReconciliationItemsBySlice = async (
         .limit(slices.length),
   );
   return new Map(rows.map(({ slice, total }) => [slice, total]));
+};
+
+/** Items one slice tracks, by status. */
+export type TrackedReconciliationItemCounts = {
+  parked: number;
+  terminal: number;
+};
+
+/**
+ * How many items one slice tracks in each status. Its backlog is what the
+ * ledger records short and no tracked item accounts for.
+ */
+export const countTrackedReconciliationItems = async (
+  scopedDb: ScopedDb,
+  { sourceId, slice }: { sourceId: SafeId<"caseLawSource">; slice: string },
+): Promise<TrackedReconciliationItemCounts> => {
+  const countOf = (status: ReconciliationItemStatus) =>
+    sql<number>`count(*) filter (where ${caseLawReconciliationItems.status} = ${status})`.mapWith(
+      Number,
+    );
+  // One aggregate row, whatever the slice holds.
+  const [counts] = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({
+          parked: countOf(RECONCILIATION_ITEM_STATUS.PARKED),
+          terminal: countOf(RECONCILIATION_ITEM_STATUS.TERMINAL),
+        })
+        .from(caseLawReconciliationItems)
+        .where(
+          and(
+            eq(caseLawReconciliationItems.sourceId, sourceId),
+            eq(caseLawReconciliationItems.slice, slice),
+          ),
+        )
+        .limit(1),
+  );
+  // An aggregate with no GROUP BY answers with one row, even over no items.
+  return counts ?? panic("A slice's tracked item counts returned no row");
 };
 
 export type ReconciliationItemListing = {

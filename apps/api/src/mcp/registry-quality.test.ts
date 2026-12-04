@@ -186,6 +186,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "name": "check_counterparty",
       },
       {
+        "kind": "all",
+        "name": "compare_documents_download",
+      },
+      {
         "kind": "open-read",
         "name": "describe_capability",
         "reason": "reads the static capability catalog metadata",
@@ -263,6 +267,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "name": "lookup_business_registry",
       },
       {
+        "kind": "all",
+        "name": "lookup_court_proceeding",
+      },
+      {
         "kind": "open-read",
         "name": "open_case_law_decision",
         "reason": "public case-law and legislation corpus",
@@ -315,6 +323,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "name": "read_document",
       },
       {
+        "kind": "all",
+        "name": "read_file_delivery_text",
+      },
+      {
         "kind": "open-read",
         "name": "read_guidance",
         "reason": "public regulator guidance corpus",
@@ -337,6 +349,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "kind": "open-read",
         "name": "read_statute_provisions",
         "reason": "public legislation corpus",
+      },
+      {
+        "kind": "all",
+        "name": "reformat_into_template_download",
       },
       {
         "kind": "open-read",

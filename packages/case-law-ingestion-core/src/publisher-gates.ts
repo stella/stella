@@ -9,6 +9,7 @@
 // parser-output-unchanged: the SÚIP gate entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the Czech ÚOOÚ gate interval changes pacing only; parsed output is unchanged.
 // parser-output-unchanged: the Slovak ÚOOÚ gate entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
+// parser-output-unchanged: the Companies House gate adds a pacing entry for a separate publisher; existing adapters still use their own entries.
 import { DAY_IN_MS } from "@stll/time";
 
 type PublisherGate = {
@@ -50,6 +51,13 @@ const NALUS_REQUEST_BUDGET_SHARE = 0.96;
  * Austrian tribunals is one budget, not ten.
  */
 export const PUBLISHER_GATES = {
+  "gb-companies-house": {
+    publisher: "Companies House",
+    // The total API quota is 600 requests per five minutes. Leave at least
+    // half available for standard profile and name requests sharing the key.
+    intervalMs: 1000,
+    hosts: ["api.company-information.service.gov.uk"],
+  },
   /**
    * uoou.gov.cz states no limit. A full walk is about a thousand requests;
    * a 5 s gap keeps it under two hours across bounded runs.

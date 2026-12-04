@@ -38,7 +38,7 @@ import {
 } from "@stll/legal-atlas/ingestion-cycle";
 import { Temporal } from "@stll/time";
 
-import { caseLawIngestionEvents, SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
+import { caseLawIngestionEvents } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import {
   hasResolvedCitations,
@@ -67,6 +67,7 @@ import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
   setSourceReportedTotal,
+  sourceTotalOriginOf,
   withSourceTotalProbeLease,
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { backfillLegislationSearchIndex } from "@/api/handlers/legislation/search-index";
@@ -873,7 +874,11 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
             streaks = step.streaks;
             if (step.cadence !== cadence) {
               cadence = step.cadence;
-              logInfo(`[${adapterKey}] ${CADENCE_ENTRY_MESSAGE[cadence]}`);
+              const message =
+                cycle.holdCheckpointStopKind === undefined
+                  ? CADENCE_ENTRY_MESSAGE[cadence]
+                  : "Listing checkpoint held; switching to hourly polling";
+              logInfo(`[${adapterKey}] ${message}`);
             }
             if (step.unproductiveRescan) {
               logger.error("case_law.ingestion.unproductive_rescan", {
@@ -1590,7 +1595,13 @@ export const runCaseLawIngest = async (
             case "misconfigured":
               return { turn: RECONCILIATION_TURN.MISCONFIGURED };
             case "aborted":
-              return { turn: RECONCILIATION_TURN.ABORTED };
+              return outcome.cause?.type === "lease-lost"
+                ? {
+                    turn: RECONCILIATION_TURN.LEASE_LOST,
+                    leaseRenewalUnconfirmed:
+                      outcome.cause.reason === "unconfirmed",
+                  }
+                : { turn: RECONCILIATION_TURN.ABORTED };
             default: {
               outcome satisfies never;
               return panic(
@@ -1619,6 +1630,7 @@ export const runCaseLawIngest = async (
             `worked=${summary.worked} ` +
             `idle=${summary.idle} ` +
             `leased=${summary.leased} ` +
+            `leaseLost=${summary.leaseLost} ` +
             `misconfigured=${summary.misconfigured} ` +
             `listed=${summary.listed} ` +
             `keyable=${summary.keyable} ` +
@@ -1690,13 +1702,13 @@ export const runCaseLawIngest = async (
         });
       },
       readTotals: async () => await readSourceReportedTotals(ingestionDb),
-      recordTotal: async ({ adapterKey, asOf, total }) =>
+      recordTotal: async ({ adapterKey, asOf, basis, total }) =>
         await setSourceReportedTotal({
           scopedDb: ingestionDb,
           adapterKey,
           total,
           asOf,
-          origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+          origin: sourceTotalOriginOf(basis),
         }),
       report: (summary) => {
         // An adapter the sources table does not carry is registry drift: a

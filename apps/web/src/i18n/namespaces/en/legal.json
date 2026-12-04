@@ -805,6 +805,55 @@
       "accountLine": "Keep your organization's own templates, clauses and playbooks with a free account.",
       "withAccount": "With a free account"
     },
+    "library": {
+      "draft": "Draft",
+      "integrations": {
+        "description": "{count, plural, =0 {Nothing connected yet, managed in Tools} one {# connected, managed in Tools} other {# connected, managed in Tools}}",
+        "title": "Integrations"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Approved wording to reuse in drafts",
+          "empty": "Save approved wording as your first clause",
+          "item": "Clause",
+          "loadFailed": "Clauses didn't load."
+        },
+        "playbooks": {
+          "description": "Positions a contract review checks against",
+          "empty": "Write your positions on one contract type to make a playbook",
+          "emptyAction": "New playbook",
+          "item": "Playbook",
+          "loadFailed": "Playbooks didn't load."
+        },
+        "skills": {
+          "description": "Steps the assistant follows for a recurring task",
+          "empty": "Describe a task once to make your first skill",
+          "emptyAction": "New skill",
+          "item": "Skill",
+          "loadFailed": "Skills didn't load."
+        },
+        "styles": {
+          "description": "How drafts and exports are formatted",
+          "empty": "Import a .docx to copy its formatting into a style set",
+          "item": "Style set",
+          "loadFailed": "Style sets didn't load.",
+          "title": "Style sets"
+        },
+        "templates": {
+          "description": "Documents you fill from a matter",
+          "empty": "Upload a .docx to make your first template",
+          "emptyAction": "Upload",
+          "item": "Template",
+          "loadFailed": "Templates didn't load."
+        }
+      },
+      "new": "New",
+      "newLabel": "New item",
+      "noMatches": "Nothing in the library matches “{query}”",
+      "searchPlaceholder": "Search the library",
+      "templateDetail": "{fields, plural, one {# field} other {# fields}} · {uses, plural, =0 {not used yet} one {used once} other {used # times}}",
+      "viewAll": "View all {count}"
+    },
     "mcp": {
       "addAndConnect": "Add and connect",
       "addServer": "Add server",

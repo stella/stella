@@ -60,13 +60,16 @@ type LongByDesignTool = Extract<
   | "read_case_law_decision"
   | "preview_template_conditions"
   | "read_content_across_matters"
+  | "read_file_delivery_text"
   | "external_mcp"
   | "create_template"
   | "prepare_file_comparison_from_links"
   | "upload_document_version"
   | "save_filled_template"
   | "reformat_into_template"
+  | "reformat_into_template_download"
   | "compare_documents"
+  | "compare_documents_download"
 >;
 
 export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
@@ -112,6 +115,11 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
     reason:
       "Converts a stored DOCX to Markdown on read, bounded at thirty seconds.",
   },
+  read_file_delivery_text: {
+    budgetMs: 95_000,
+    reason:
+      "Reads the original owned delivery from object storage and extracts its bounded PDF or DOCX text layer.",
+  },
   external_mcp: {
     budgetMs: 35_000,
     reason:
@@ -142,7 +150,17 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
     reason:
       "Reads two stored DOCX files, applies the template within a minute, retries included, then scans and stores the output.",
   },
+  reformat_into_template_download: {
+    budgetMs: 90_000,
+    reason:
+      "Uses the same bounded rendering and scan pipeline as reformat_into_template before staging a download.",
+  },
   compare_documents: {
+    budgetMs: 600_000,
+    reason:
+      "Runs the document comparison synchronously; the HTTP route and CLI leaf grant it the same ten minutes.",
+  },
+  compare_documents_download: {
     budgetMs: 600_000,
     reason:
       "Runs the document comparison synchronously; the HTTP route and CLI leaf grant it the same ten minutes.",

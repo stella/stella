@@ -646,10 +646,7 @@ describe.skipIf(!enabled)("account export personal data", () => {
             files: (options) =>
               exportAccountFiles({ ...options, scopedDatabase }),
             openObject: async () => panic("The fixture has no personal files"),
-            publish: async (_key, bytes) => {
-              if (!(bytes instanceof Blob)) {
-                panic("Expected the archive spool");
-              }
+            publish: async ({ bytes }) => {
               published.push(new Uint8Array(await bytes.arrayBuffer()));
             },
           } satisfies AccountExportArchiveDeps;

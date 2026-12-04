@@ -36,7 +36,7 @@ test("InfoSoud lookup refusals and invalid data retain their meaning", () => {
   const invalid = toInfoSoudLookupError(
     new InfoSoudParseError("Invalid case reference"),
   );
-  expect(invalid.status).toBe(400);
-  expect(invalid.code).toBeUndefined();
+  expect(invalid.status).toBe(502);
+  expect(invalid.code).toBe("upstream_unavailable");
   expect(toInfoSoudLookupError(apiError(403)).code).toBe("internal_error");
 });

@@ -42,7 +42,11 @@ test("standalone fleet health still checks legacy publishers disabled for the ru
 
 test("database-backed health still reads counts for legacy publishers disabled for the runner", async () => {
   const getTotalCount = spyOn(plTkAdapter, "getTotalCount").mockImplementation(
-    async () => ({ type: "count", total: 17 }),
+    async () => ({
+      type: "count",
+      total: 17,
+      basis: "publisher-stated",
+    }),
   );
   try {
     expect(await getSourceTotal(legacy, legacyDisabled)).toEqual({

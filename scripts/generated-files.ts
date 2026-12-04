@@ -1,4 +1,5 @@
 import {
+  API_TYPECHECK_REGENERATE_COMMAND,
   CAPABILITY_RUNTIME_INPUTS,
   CI_GENERATED_OUTPUTS,
   MCP_APP_DIRECTORY_OUTPUTS,
@@ -220,6 +221,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/business-registries/desktop/*",
     "apps/api/src/lib/db/operator-registrations/input.ts",
     "apps/api/src/lib/dictation/*",
+    "apps/api/src/lib/file-delivery/*",
     "apps/api/src/lib/files/pdf-signing/*",
     "apps/api/src/lib/files/pdf-signing/fonts/*",
     "apps/api/src/lib/files/pdf-signing/trust/*",
@@ -258,6 +260,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-files.ts",
     "scripts/prepare-mcp-apps.ts",
     "packages/html/src/*",
+    "apps/api/src/lib/business-registries/court-proceedings.ts",
     "apps/api/src/lib/imports/external-ref-limits.ts",
     "apps/api/src/lib/imports/external-ref.ts",
     "apps/api/src/lib/imports/upsert-by-external-id.ts",
@@ -2018,7 +2021,7 @@ const GENERATOR_DECLARATIONS = [
       "bun.lock",
       "patches/**",
     ],
-    write: ["bun", "packages/scripts/src/api-typecheck-regenerate.ts"],
+    write: [...API_TYPECHECK_REGENERATE_COMMAND],
     check: ["bun", "scripts/typecheck-coverage.ts"],
     checkedBy: "Typecheck coverage",
     autofix: true,
@@ -2972,6 +2975,7 @@ const GENERATOR_DECLARATIONS = [
     outputs: [
       "packages/legal-morphology/src/snowball/*.gen.ts",
       "packages/legal-morphology/src/snowball/__fixtures__/*.conformance.txt",
+      "packages/legal-morphology/src/snowball/snowball.LICENSE",
     ],
     inputs: ["scripts/generate-snowball-stemmers.ts"],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS.snowball],

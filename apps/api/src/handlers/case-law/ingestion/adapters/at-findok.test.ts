@@ -197,6 +197,29 @@ describe("Austrian Findok adapter", () => {
     expect(page.decisions).toEqual([]);
     expect(page.nextCursor).not.toBeNull();
   });
+
+  it("holds an inactive-only manifest that carries Retry-After", async () => {
+    let attempts = 0;
+    const adapter = createAtFindokAdapter({
+      now: () => new Date("2026-08-12T00:00:00Z"),
+      request: async () => {
+        attempts++;
+        const response = manifestResponse([{ gueltig: false }]);
+        response.headers.set("Retry-After", "30");
+        return readOfResponse(response);
+      },
+      sleep: async () => {},
+    });
+
+    const page = await adapter.fetchPage(null, {});
+
+    expect(page.isErr() && page.error).toMatchObject({
+      stopKind: "publisher_refusal",
+      retryAfter: "30",
+    });
+    expect(attempts).toBe(1);
+  });
+
   for (const xml of [
     "<html><form></form></html>",
     "<root/>",
@@ -349,6 +372,7 @@ describe("Austrian Findok adapter", () => {
     expect(await adapter.getTotalCount(new AbortController().signal)).toEqual({
       type: "count",
       total: 2,
+      basis: "own-listing",
     });
   });
 

@@ -51,7 +51,10 @@ const publisherRefusalOf = (error: unknown): AdapterFetchError | undefined => {
 
 type PublisherRefusalHoldOptions = {
   error: unknown;
-  lease: CaseLawSourceIngestionLease;
+  lease: Pick<
+    CaseLawSourceIngestionLease,
+    "beforeDatabaseMark" | "leaseToken" | "source"
+  >;
   minimumHoldMs: number;
   nowMs: number;
   scopedDb: ScopedDb;

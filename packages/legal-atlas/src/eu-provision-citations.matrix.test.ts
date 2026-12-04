@@ -5,9 +5,15 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   EU_PROVISION_CITATION_LANGUAGES,
-  locateEuProvisionCitations,
+  locateEuProvisionCitations as legacyLocate,
 } from "./eu-provision-citations";
 import type { EuActIdentity } from "./eu-provision-citations";
+import { assertInstrumentAdditivity } from "./instrument-provision-additivity.test-support";
+
+const locateEuProvisionCitations: typeof legacyLocate = (text, options) => {
+  assertInstrumentAdditivity(text, options);
+  return legacyLocate(text, options);
+};
 
 type SecondaryActKind = Extract<EuActIdentity, { number: number }>["kind"];
 type CitationLanguage = (typeof EU_PROVISION_CITATION_LANGUAGES)[number];

@@ -1,5 +1,7 @@
 import { expect, type Locator, test } from "@playwright/test";
 
+import { TOUCH_TARGET_REACH_PX } from "../lib/touch-target";
+
 const fixturePath = "/src/components/fixtures/control-states.fixture.html";
 
 // Wider than `sm`, so the phone floor heights stay out of the measurements.
@@ -91,11 +93,20 @@ test("caption triggers keep their visible metrics and keyboard focus", async ({
         };
       });
     expect(await metrics(trigger)).toEqual(await metrics(reference));
+    // Under a coarse pointer the touch area reaches the shared 2px past the
+    // control on every side.
     const touchTarget = await trigger.evaluate((element) => {
+      const box = element.getBoundingClientRect();
       const style = getComputedStyle(element, "::after");
-      return { width: style.minWidth, height: style.minHeight };
+      return {
+        width: Math.round(Number.parseFloat(style.width) - box.width),
+        height: Math.round(Number.parseFloat(style.height) - box.height),
+      };
     });
-    expect(touchTarget).toEqual({ width: "44px", height: "44px" });
+    expect(touchTarget).toEqual({
+      width: 2 * TOUCH_TARGET_REACH_PX,
+      height: 2 * TOUCH_TARGET_REACH_PX,
+    });
     await trigger.focus();
     await page.keyboard.press("Enter");
     await expect(

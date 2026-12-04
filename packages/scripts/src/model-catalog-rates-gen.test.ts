@@ -61,6 +61,53 @@ describe("models.dev rate conversion", () => {
     });
   });
 
+  test("keeps a zero cache price as no charge, not as a missing price", () => {
+    expect(
+      modelRateFromModelsDev(
+        model({ input: 0.8, output: 3.2, cache_read: 0.2, cache_write: 0 }),
+        "amazon-bedrock:nova-test",
+      ),
+    ).toEqual({
+      kind: "flat",
+      inputPerMTok: 80_000,
+      outputPerMTok: 320_000,
+      cachedInputPerMTok: 20_000,
+      cachedWriteInputPerMTok: 0,
+    });
+    expect(
+      modelRateFromModelsDev(
+        model({ input: 1, output: 2, cache_read: 0 }),
+        "provider:free-cache-read",
+      ),
+    ).toEqual({
+      kind: "flat",
+      inputPerMTok: 100_000,
+      outputPerMTok: 200_000,
+      cachedInputPerMTok: 0,
+    });
+  });
+
+  test("rejects negative or non-numeric cache prices", () => {
+    expect(() =>
+      modelRateFromModelsDev(
+        model({ input: 1, output: 2, cache_write: -0.1 }),
+        "provider:model-test",
+      ),
+    ).toThrow("cost.cache_write must be a non-negative finite number");
+    expect(() =>
+      modelRateFromModelsDev(
+        model({ input: 1, output: 2, cache_read: "0.1" }),
+        "provider:model-test",
+      ),
+    ).toThrow("cost.cache_read must be a non-negative finite number");
+  });
+
+  test("still requires positive input and output prices", () => {
+    expect(() =>
+      modelRateFromModelsDev(model({ input: 0, output: 2 }), "provider:m"),
+    ).toThrow("cost.input must be a positive finite number");
+  });
+
   test("rejects prices below the ledger's exact decimal resolution", () => {
     expect(() =>
       modelRateFromModelsDev(
