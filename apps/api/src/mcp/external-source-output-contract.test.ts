@@ -229,7 +229,7 @@ const replaySbirkaFiling = async (detail: string) => {
   };
   const context = fixtureContext({
     sbirkaClientForActor: sbirkaReplayClient,
-    storeFileDelivery: ({ bytes, contentType, fileName, sourceUrl }) => {
+    storeFileDelivery: async ({ bytes, contentType, fileName, sourceUrl }) => {
       expect({
         sizeBytes: bytes.byteLength,
         sha256: sha256Hex(bytes),
@@ -243,14 +243,12 @@ const replaySbirkaFiling = async (detail: string) => {
         fileName: delivered.fileName,
         sourceUrl: delivered.source_url,
       });
-      return Promise.resolve(
-        Result.ok({
-          delivery: delivered,
-          uploadId: toSafeId<"fileComparisonUpload">(
-            "019c4000-0000-7000-8000-000000000001",
-          ),
-        }),
-      );
+      return Result.ok({
+        delivery: delivered,
+        uploadId: toSafeId<"fileComparisonUpload">(
+          "019c4000-0000-7000-8000-000000000001",
+        ),
+      });
     },
   });
   const result = await replaySbirkaRead(detail, context);
@@ -541,21 +539,18 @@ describe("external-source output contracts", () => {
       });
       let uploadId: string | undefined;
       const database = createScopedDbMock({
-        execute: (statement: unknown) =>
-          Promise.resolve(
-            advisoryExecutionRows(statement) ?? [
-              {
-                organization_rows: 0,
-                organization_bytes: 0,
-                user_rows: 0,
-                user_bytes: 0,
-              },
-            ],
-          ),
+        execute: async (statement: unknown) =>
+          advisoryExecutionRows(statement) ?? [
+            {
+              organization_rows: 0,
+              organization_bytes: 0,
+              user_rows: 0,
+              user_bytes: 0,
+            },
+          ],
         insert: () => ({
-          values: (row: { id: string }) => {
+          values: async (row: { id: string }) => {
             uploadId = row.id;
-            return Promise.resolve();
           },
         }),
         query: {
@@ -574,9 +569,10 @@ describe("external-source output contracts", () => {
         ...readContext,
         ...database,
       });
-      if (isMcpEgressPlan(filing) || filing.status !== "success") {
-        return panic("Filing tool must issue an owned delivery");
-      }
+      const delivery =
+        isMcpEgressPlan(filing) || filing.status !== "success"
+          ? panic("Filing tool must issue an owned delivery")
+          : filing.data;
 
       const matterId = toSafeId<"workspace">(
         "00000000-0000-4000-8000-000000000001",
@@ -585,7 +581,7 @@ describe("external-source output contracts", () => {
         "00000000-0000-4000-8000-000000000002",
       );
       const saved = await DOCUMENT_TOOL_HANDLERS.save_document({
-        args: { download_url: filing.data.downloadUrl, matter_id: matterId },
+        args: { download_url: delivery.downloadUrl, matter_id: matterId },
         context: {
           ...readContext,
           ...database,
@@ -594,26 +590,24 @@ describe("external-source output contracts", () => {
           accessibleWorkspaceStatusById: new Map([[matterId, "active"]]),
           accessibleWorkspaces: [{ id: matterId, status: "active" }],
           testDependencies: {
-            createEntityFromBufferOnce: (input) => {
+            createEntityFromBufferOnce: async (input) => {
               expect(input).toMatchObject({
                 workspaceId: matterId,
                 fileName: sbirkaXhtmlFilename,
                 mimeType: "application/xhtml+xml",
               });
               expect(new TextDecoder().decode(input.buffer)).toBe(sbirkaXhtml);
-              return Promise.resolve(
-                Result.ok({
-                  entityId,
-                  entityVersionId: toSafeId<"entityVersion">(
-                    "00000000-0000-4000-8000-000000000003",
-                  ),
-                  fieldId: toSafeId<"field">(
-                    "00000000-0000-4000-8000-000000000004",
-                  ),
-                  fileName: input.fileName,
-                  renamed: false,
-                }),
-              );
+              return Result.ok({
+                entityId,
+                entityVersionId: toSafeId<"entityVersion">(
+                  "00000000-0000-4000-8000-000000000003",
+                ),
+                fieldId: toSafeId<"field">(
+                  "00000000-0000-4000-8000-000000000004",
+                ),
+                fileName: input.fileName,
+                renamed: false,
+              });
             },
           },
         },
@@ -643,15 +637,13 @@ describe("external-source output contracts", () => {
     const context = fixtureContext({
       sbirkaClientForActor: () => ({
         ...sbirkaReplayClient(),
-        resolveFiling: () =>
-          Promise.resolve(
-            Result.ok({
-              id: sbirkaFilingId,
-              reference: "B 99999/SL315/MSPH",
-              sourceUrl: sbirkaDetailUrl,
-              attachments,
-            }),
-          ),
+        resolveFiling: async () =>
+          Result.ok({
+            id: sbirkaFilingId,
+            reference: "B 99999/SL315/MSPH",
+            sourceUrl: sbirkaDetailUrl,
+            attachments,
+          }),
         download: () => panic("An ambiguous choice must not download a file"),
       }),
     });
@@ -659,23 +651,22 @@ describe("external-source output contracts", () => {
       args: { filing_id: sbirkaFilingId },
       context,
     });
-    if (
+    const refusal =
       isMcpEgressPlan(result) ||
       result.status !== "error" ||
       result.error.type !== "structured"
-    ) {
-      return panic(
-        "An ambiguous attachment choice must return an actionable error",
-      );
-    }
-    expect(result.error).toMatchObject({
+        ? panic(
+            "An ambiguous attachment choice must return an actionable error",
+          )
+        : result.error;
+    expect(refusal).toMatchObject({
       code: "attachment_required",
       issues: attachments.map(({ filename, id }) => ({
         path: "attachment_id",
         message: `${filename} (${id})`,
       })),
     });
-    expect(JSON.stringify(result.error)).not.toContain("/ias/content/download");
+    expect(JSON.stringify(refusal)).not.toContain("/ias/content/download");
   });
 
   for (const [toolName, recordings] of Object.entries(fixtures)) {

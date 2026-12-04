@@ -179,7 +179,7 @@ describe("one response", () => {
         .stringMatching(/^[a-z]{3,8}$/u)
         .map((segment) => `/ias/content/${segment}`),
     );
-    await assertProperty(
+    assertProperty(
       "sbirka-redirect-cannot-leave-approved-download-route",
       fc.property(unapprovedRedirects, (location) => {
         expect(

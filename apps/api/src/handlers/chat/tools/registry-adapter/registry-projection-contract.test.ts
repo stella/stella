@@ -2752,8 +2752,9 @@ const CONTRACT_CORPUS = {
     {
       mode: "Czech filing metadata",
       buildArgs: () => ({ registry: "cz-sbirka-listin", query: "99000008" }),
-      setup: () =>
-        listSbirkaFilingsMock.mockResolvedValue(Result.ok([SBIRKA_FILING])),
+      setup: () => {
+        listSbirkaFilingsMock.mockResolvedValue(Result.ok([SBIRKA_FILING]));
+      },
       expectRefPaths: [],
       expectPayloadContains: [
         SBIRKA_FILING.id,

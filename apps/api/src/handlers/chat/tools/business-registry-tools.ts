@@ -393,10 +393,8 @@ export const createBusinessRegistryFilingReadTools = ({
   ) {
     return {};
   }
-  const register = <
-    const TDefinition extends typeof listDefinition | typeof readDefinition,
-  >(
-    definition: TDefinition,
+  const register = (
+    definition: typeof listDefinition | typeof readDefinition,
   ) =>
     toolDefinition({
       name: definition.name,

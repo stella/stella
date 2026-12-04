@@ -5,6 +5,7 @@ import { SbirkaUpstreamUnavailableError } from "@stll/business-registries/sbirka
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { outboundRequests } from "@/api/lib/safe-outbound-fetch";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import {
   createSbirkaFilingsCache,
@@ -47,7 +48,7 @@ test("sends a bounded manual-redirect request through the authorized transport",
     expect(options).toEqual({
       url,
       signal,
-      timeout: { type: "headers", ms: 2000 },
+      timeout: { type: "headers", ms: HAPPY_PATH_TIMEOUT_MS },
       maxBytes: 4096,
       method: "GET",
       redirect: "manual",
@@ -79,7 +80,7 @@ test("sends a bounded manual-redirect request through the authorized transport",
       url,
       kind: "detail",
       headers: { "Accept-Encoding": "identity" },
-      timeoutMs: 2000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       maxBytes: 4096,
     },
     signal,
@@ -103,9 +104,9 @@ test("coalesces overlapping lookups and refreshes the listing before the subject
         fetchedSubjects.push(ico);
         return Result.ok(await subjectResponse.promise);
       },
-      listFilings: (subjectId) => {
+      listFilings: async (subjectId) => {
         fetchedListings.push(subjectId);
-        return Promise.resolve(Result.ok([filing]));
+        return Result.ok([filing]);
       },
     }),
   });
@@ -145,15 +146,13 @@ test("retries a transient upstream refusal without asking for the same subject a
   const list = createSbirkaFilingsCache({
     now: () => 0,
     createClient: () => ({
-      findSubject: () => {
+      findSubject: async () => {
         lookups += 1;
-        return Promise.resolve(Result.ok(publicSubject));
+        return Result.ok(publicSubject);
       },
-      listFilings: () => {
+      listFilings: async () => {
         listings += 1;
-        return listings === 1
-          ? Promise.resolve(refusal)
-          : Promise.resolve(Result.ok([filing]));
+        return listings === 1 ? refusal : Result.ok([filing]);
       },
     }),
   });

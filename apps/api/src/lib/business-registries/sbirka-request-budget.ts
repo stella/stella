@@ -178,25 +178,26 @@ export const createSbirkaRequestBudget = ({
     }
     const actorKey = (scope: "organization" | "user", id: string) =>
       key(`${scope}:${sha256Hex(id)}`);
-    const result = await Result.tryPromise(() =>
-      command(
-        [
-          RESERVE_SCRIPT,
-          "4",
-          cooldownKey,
-          key("deployment"),
-          actorKey("organization", organizationId),
-          actorKey("user", userId),
-          String(MINUTE_MS),
-          String(DAY_IN_MS),
-          Bun.randomUUIDv7(),
-          ...REQUEST_LIMITS.flatMap(({ minute, day }) => [
-            String(minute),
-            String(day),
-          ]),
-        ],
-        signal,
-      ),
+    const result = await Result.tryPromise(
+      async () =>
+        await command(
+          [
+            RESERVE_SCRIPT,
+            "4",
+            cooldownKey,
+            key("deployment"),
+            actorKey("organization", organizationId),
+            actorKey("user", userId),
+            String(MINUTE_MS),
+            String(DAY_IN_MS),
+            Bun.randomUUIDv7(),
+            ...REQUEST_LIMITS.flatMap(({ minute, day }) => [
+              String(minute),
+              String(day),
+            ]),
+          ],
+          signal,
+        ),
     );
     if (Result.isError(result)) {
       return retryIn(STORE_RETRY_SECONDS * 1000);

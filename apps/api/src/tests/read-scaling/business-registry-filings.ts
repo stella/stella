@@ -37,7 +37,9 @@ const upstreamFixtureContext = (
     organizationId: fixture.organizationId,
     userId: fixture.userId,
     userEmail: "fixture@example.test",
-    recordAuditEvent: () => Promise.resolve(),
+    recordAuditEvent: async () => {
+      await Promise.resolve();
+    },
     safeDb: fixture.safeDb,
     scopedDb: async (run) => (await fixture.safeDb(run)).unwrap(),
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
@@ -67,13 +69,13 @@ export const measureBusinessRegistryFilings = async (fixture: ReadFixture) =>
       listSbirkaFilings: createSbirkaFilingsCache({
         now: () => 0,
         createClient: () => ({
-          findSubject: () => {
+          findSubject: async () => {
             upstreamRequests += 1;
-            return Promise.resolve(Result.ok("10001"));
+            return await Promise.resolve(Result.ok("10001"));
           },
-          listFilings: () => {
+          listFilings: async () => {
             upstreamRequests += 1;
-            return Promise.resolve(Result.ok(filings));
+            return await Promise.resolve(Result.ok(filings));
           },
         }),
       }),
@@ -133,12 +135,12 @@ export const measureBusinessRegistryFilingRead = async (fixture: ReadFixture) =>
         ...createSbirkaClient({
           sha256Hex,
           send: () => panic("Unexpected filing transport in scaling fixture"),
-          reserveRequest: async () =>
+          reserveRequest: () =>
             panic("Unexpected filing lookup in scaling fixture"),
         }),
-        resolveFiling: () => {
+        resolveFiling: async () => {
           upstreamRequests += 1;
-          return Promise.resolve(
+          return await Promise.resolve(
             Result.ok({
               id: filingId,
               reference: "B 99999/SL315/MSPH",
@@ -147,12 +149,12 @@ export const measureBusinessRegistryFilingRead = async (fixture: ReadFixture) =>
             }),
           );
         },
-        download: (attachment) => {
+        download: async (attachment) => {
           if (attachment.id !== selected.id) {
             return panic("The read did not download the selected attachment");
           }
           upstreamRequests += 1;
-          return Promise.resolve(
+          return await Promise.resolve(
             Result.ok({
               bytes,
               filename: selected.filename,
@@ -164,12 +166,12 @@ export const measureBusinessRegistryFilingRead = async (fixture: ReadFixture) =>
         },
       }),
       // Measure how often selection delegates delivery. The shared store owns its own DB admission.
-      storeFileDelivery: ({
+      storeFileDelivery: async ({
         bytes: scannedBytes,
         sourceUrl: deliveredSourceUrl,
       }) => {
         sharedDeliveries += 1;
-        return Promise.resolve(
+        return await Promise.resolve(
           Result.ok({
             delivery: {
               fileName: selected.filename,

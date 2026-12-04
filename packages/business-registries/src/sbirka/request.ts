@@ -283,18 +283,17 @@ export const readSbirkaSubject = (
       return Result.ok(page);
     }
     const subject = parseSbirkaSubject(page.value, ico);
-    switch (subject.type) {
-      case "found":
-        return Result.ok(read(subject.subjectId));
-      case "not_found":
-        return Result.err(
-          new SbirkaCompanyNotFoundError({
-            message: "Company not found in the Czech register.",
-          }),
-        );
-      case "invalid_page":
-        return Result.err(invalidPage());
+    if (subject.type === "not_found") {
+      return Result.err(
+        new SbirkaCompanyNotFoundError({
+          message: "Company not found in the Czech register.",
+        }),
+      );
     }
+    if (subject.type === "invalid_page") {
+      return Result.err(invalidPage());
+    }
+    return Result.ok(read(subject.subjectId));
   });
 
 /** Every filing on the company's list page. */

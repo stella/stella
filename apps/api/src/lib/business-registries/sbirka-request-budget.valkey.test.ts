@@ -65,9 +65,9 @@ describe.skipIf(!enabled)("shared Czech collection of deeds quotas", () => {
         const firstWorker = createWorker();
         const secondWorker = createWorker();
         const reservations = await Promise.all(
-          Array.from({ length: 32 }, (_, index) => {
+          Array.from({ length: 32 }, async (_, index) => {
             const worker = index % 2 === 0 ? firstWorker : secondWorker;
-            return worker.reserveRequest({
+            return await worker.reserveRequest({
               userId: `user-${index % userCount}`,
               organizationId: `org-${index % organizationCount}`,
             });

@@ -1,7 +1,7 @@
 export const JUSTICE_ORIGIN = "https://or.justice.cz";
 
 const UI = `${JUSTICE_ORIGIN}/ias/ui/`;
-export const SEARCH_PAGE: URL = new URL("rejstrik-$firma", UI);
+const SEARCH_PAGE: URL = new URL("rejstrik-$firma", UI);
 const LIST_PAGE = new URL("vypis-sl-firma", UI);
 const DETAIL_PAGE = new URL("vypis-sl-detail", UI);
 const DOWNLOAD_PAGE = new URL("/ias/content/download", JUSTICE_ORIGIN);

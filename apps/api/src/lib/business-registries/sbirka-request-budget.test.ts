@@ -11,7 +11,7 @@ class BudgetStoreOffline extends TaggedError("BudgetStoreOffline")<{
 
 const offline = () => new BudgetStoreOffline({ message: "Store offline" });
 
-const brokenStore = () => Promise.reject(offline());
+const brokenStore = async () => await Promise.reject(offline());
 
 test("refuses new upstream requests when the shared counter is unreadable", async () => {
   const budget = createSbirkaRequestBudget({

@@ -83,13 +83,13 @@ const setup = (...responses: Response[]) => {
   const client = createSbirkaClient({
     sha256Hex,
     send,
-    reserveRequest: (signal) => {
+    reserveRequest: async (signal) => {
       reserved.push(signal);
-      return Promise.resolve({ allowed: true });
+      return { allowed: true };
     },
-    onBlocked: (seconds) => {
+    onBlocked: async (seconds) => {
       cooldowns.push(seconds);
-      return Promise.resolve(Result.ok(undefined));
+      return Result.ok(undefined);
     },
   });
   return { client, reserved, cooldowns, requests };
@@ -138,7 +138,7 @@ test("lists the matched Czech company, preserving filing types, dates, pages and
     `${origin}/ias/ui/vypis-sl-firma?subjektId=${subjectId}`,
   ]);
   expect(
-    requests.map(({ timeoutMs, maxBytes }) => ({ timeoutMs, maxBytes })),
+    requests.map(({ timeoutMs, maxBytes }) => ({ timeoutMs, maxBytes })), // timeout under test
   ).toEqual([
     { timeoutMs: 10_000, maxBytes: 4 * 1024 * 1024 },
     { timeoutMs: 10_000, maxBytes: 4 * 1024 * 1024 },
@@ -191,14 +191,14 @@ test("distinguishes no company, no filings, and a filing without a digital copy"
 test("resolves all attachments and preserves attachment IDs when links are refreshed", async () => {
   const pdfDetail = await fixture("pdfDetail");
   const xhtmlDetail = await fixture("xhtmlDetail");
-  const xhtmlLink = xhtmlDetail.match(
-    /<a href="\/ias\/content\/download\?id=[^"]*">.*?<\/a>/u,
-  )?.[0];
-  expect(xhtmlLink).toBeDefined();
+  const xhtmlLink =
+    /<a href="\/ias\/content\/download\?id=[^"]*">.*?<\/a>/u.exec(
+      xhtmlDetail,
+    )?.[0] ?? panic("Expected an XHTML attachment link");
   const multiple = pdfDetail.replace(
     /(<a href="\/ias\/content\/download\?id=[^"]*">.*?<\/a>)/u,
     (pdfLink) =>
-      `${pdfLink}<br>${xhtmlLink?.replace(pdfToken, () => otherToken)}`,
+      `${pdfLink}<br>${xhtmlLink.replace(pdfToken, () => otherToken)}`,
   );
   const refreshed = multiple
     .replaceAll(pdfToken, () => "3".repeat(32))
@@ -360,8 +360,7 @@ test("stops a request when the shared budget is exhausted and does not retry", a
   const client = createSbirkaClient({
     sha256Hex,
     send,
-    reserveRequest: () =>
-      Promise.resolve({ allowed: false, retryAfterSeconds: 240 }),
+    reserveRequest: async () => ({ allowed: false, retryAfterSeconds: 240 }),
   });
   expect(errorOf(await client.resolveFiling(pdfId))).toMatchObject({
     _tag: "upstream_unavailable",
@@ -443,7 +442,7 @@ test("canceling an action aborts the request in flight", async () => {
   const client = createSbirkaClient({
     sha256Hex,
     signal: controller.signal,
-    reserveRequest: () => Promise.resolve({ allowed: true }),
+    reserveRequest: async () => ({ allowed: true }),
     send: async (_request, signal) => {
       sent.resolve(signal);
       await new Promise((resolve) => {

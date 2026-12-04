@@ -4,7 +4,7 @@ import { SaxesParser } from "saxes";
 import type { SbirkaDownload } from "./types.js";
 
 export const PDF_CONTENT_TYPE = "application/pdf";
-export const XHTML_CONTENT_TYPE = "application/xhtml+xml";
+const XHTML_CONTENT_TYPE = "application/xhtml+xml";
 const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 const XML_CHUNK_BYTES = 64 * 1024;
 
@@ -25,12 +25,14 @@ const isXhtml = (bytes: Uint8Array): boolean => {
   });
   const parser = new SaxesParser({ xmlns: true });
   let isRootXhtml: boolean | undefined;
-  let invalid = false;
+  // The parser reports errors through a callback, so the flag lives on an
+  // object the checks below read after each write.
+  const parse = { invalid: false };
   parser.on("opentag", ({ local, uri }) => {
     isRootXhtml ??= local === "html" && uri === XHTML_NAMESPACE;
   });
   parser.on("error", () => {
-    invalid = true;
+    parse.invalid = true;
   });
   // Saxes checks well-formed XML and namespace information without executing
   // any content or resolving external declarations. Only original bytes leave
@@ -45,7 +47,7 @@ const isXhtml = (bytes: Uint8Array): boolean => {
       return false;
     }
     parser.write(decoded);
-    if (invalid || isRootXhtml === false) {
+    if (parse.invalid || isRootXhtml === false) {
       return false;
     }
   }
@@ -57,7 +59,7 @@ const isXhtml = (bytes: Uint8Array): boolean => {
     return false;
   }
   parser.write(tail).close();
-  return isRootXhtml === true && !invalid;
+  return isRootXhtml === true && !parse.invalid;
 };
 
 const sniffableXmlMimeTypes = new Set([
