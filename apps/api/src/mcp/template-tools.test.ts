@@ -612,7 +612,7 @@ describe("MCP template tools", () => {
       `up to ${enforcedMegabytes} MB`,
     );
     expect(createTemplate?.description).toContain(
-      `max ${inlineDocxBytes} bytes decoded within the ${MCP_MAX_REQUEST_BODY_BYTES}-byte MCP request frame`,
+      `max ${inlineDocxBytes} decoded bytes`,
     );
     expect(createTemplate?.description).toContain(
       "never retype the file or strip parts out to fit",
@@ -4545,6 +4545,118 @@ describe("MCP template tools", () => {
     });
     expect(describeStoredTemplateMock).toHaveBeenCalledWith(
       expect.objectContaining({ templateId: TEMPLATE_ID }),
+    );
+  });
+
+  describe("configure_template_fields compares a stated condition with the document", () => {
+    const conditionedField = (path: string, visibleWhen: string | null) => ({
+      path,
+      label: null,
+      inputType: "text",
+      visibleWhen,
+      required: false,
+      hint: null,
+      options: null,
+      lookup: null,
+      validation: null,
+      source: null,
+      aiSeesDocument: false,
+      aiPrompt: null,
+      aiAdapt: false,
+      optionsFrom: null,
+      dateFormat: null,
+    });
+
+    const configureConditions = async (
+      fields: readonly Record<string, unknown>[],
+    ) => {
+      configureTemplateFieldsMock.mockImplementation(async function* () {
+        yield* [];
+        return Result.ok({ issues: [], manifest: { version: 1, fields: [] } });
+      });
+      describeStoredTemplateMock.mockResolvedValue(
+        describedTemplate({
+          fields: [
+            conditionedField("company", "type == 'corp'"),
+            conditionedField("signed_on", null),
+          ],
+        }),
+      );
+      return await handleMcpToolCall({
+        args: { template_id: TEMPLATE_ID, fields },
+        context: createContext(),
+        toolName: "configure_template_fields",
+      });
+    };
+
+    const configuredPaths = (): unknown =>
+      configureTemplateFieldsMock.mock.calls
+        .at(-1)?.[0]
+        .fields.map((field: { path: string }) => field.path);
+
+    test("an entry stating the document's condition, or none for a field under none, is applied", async () => {
+      const result = await configureConditions([
+        { path: "company", label: "Company", visible_when: "type == 'corp'" },
+        { path: "signed_on", label: "Signed on", visible_when: null },
+      ]);
+
+      expect(result.isError).toBeFalsy();
+      expect(configuredPaths()).toEqual(["company", "signed_on"]);
+      expect(parseToolPayload(result)["issues"]).toEqual([]);
+    });
+
+    test("a described field sent back under its described key is applied", async () => {
+      const result = await configureConditions([
+        { path: "company", label: "Company", visibleWhen: "type == 'corp'" },
+      ]);
+
+      expect(result.isError).toBeFalsy();
+      expect(configuredPaths()).toEqual(["company"]);
+    });
+
+    test.each([
+      {
+        change: "a changed condition",
+        entry: {
+          path: "company",
+          label: "Company",
+          visible_when: "type == 'llc'",
+        },
+        stated: "the document puts this field under `type == 'corp'`",
+      },
+      {
+        change: "a removed condition",
+        entry: { path: "company", label: "Company", visible_when: null },
+        stated: "the document puts this field under `type == 'corp'`",
+      },
+      {
+        change: "a condition added to a field under none",
+        entry: {
+          path: "signed_on",
+          label: "Signed on",
+          visible_when: "signed",
+        },
+        stated: "the document puts this field under no condition",
+      },
+    ])(
+      "$change is reported and the entry is not applied",
+      async ({ entry, stated }) => {
+        const result = await configureConditions([
+          { path: "other", label: "Other" },
+          entry,
+        ]);
+
+        expect(result.isError).toBeFalsy();
+        expect(configuredPaths()).toEqual(["other"]);
+        expect(parseToolPayload(result)["issues"]).toEqual([
+          {
+            path: "fields.1.visible_when",
+            index: 1,
+            message: `The entry was not applied: ${stated}.`,
+            hint: expect.stringContaining("{% if %}"),
+          },
+        ]);
+      },
     );
   });
 

@@ -1018,9 +1018,7 @@ describe("MCP registry annotation coherence", () => {
  * described field is an entry as it stands; the key becomes `visible_when`
  * on both sides once the described key can change.
  */
-const CAMEL_CASE_INPUT_PROPERTY_DEBT: string[] = [
-  "configure_template_fields.fields[].visibleWhen",
-];
+const CAMEL_CASE_INPUT_PROPERTY_DEBT: string[] = [];
 
 describe("MCP registry input naming", () => {
   test("input property names are snake_case at every depth", () => {

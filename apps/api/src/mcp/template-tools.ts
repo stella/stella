@@ -117,7 +117,6 @@ import {
 import { runAdmittedAiFill } from "@/api/lib/templates/template-fill-usage";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { MCP_MAX_REQUEST_BODY_BYTES } from "@/api/mcp/constants";
 import { withEarlierInputNames } from "@/api/mcp/deprecated-aliases";
 import { OPENAI_FILE_REFERENCE_SCHEMA } from "@/api/mcp/document-file-upload";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
@@ -314,7 +313,7 @@ const createTemplateArgsSchema = nullAsAbsent(
 export const configureTemplateFieldsArgsSchema = nullAsAbsent(
   v.strictObject({
     template_id: uuidInputSchema(
-      "Template to configure, as returned by create_template or list_templates",
+      "Template id from create_template or list_templates",
     ),
     fields: v.pipe(
       v.array(templateFieldInputSchema),
@@ -334,12 +333,10 @@ export const CREATE_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
     "Create a template from a DOCX, or publish a new version of one. To " +
     "create, pass a name and the document. To publish over an existing " +
     "template, pass its template_id with the document; template_id with only " +
-    "a name renames it. Same-name templates are never merged: only " +
-    "template_id matches an existing one. For the document, pass " +
-    "file (preferred, " +
+    "a name renames it. A name never matches an existing template. For the " +
+    "document, pass file (preferred, " +
     `up to ${MAX_DOCX_MEGABYTES} MB) or the original bytes as docx_base64 ` +
-    `(max ${MAX_INLINE_DOCX_BYTES} bytes decoded within the ` +
-    `${MCP_MAX_REQUEST_BODY_BYTES}-byte MCP request frame); never retype the ` +
+    `(max ${MAX_INLINE_DOCX_BYTES} decoded bytes); never retype the ` +
     `file or strip parts out to fit. Read ${TEMPLATE_MARKER_REFERENCE_URI} ` +
     "before authoring: markers are the docxtpl dialect of Jinja, and a value " +
     "marker's filters ARE its field's configuration. Returns the template " +
@@ -2579,7 +2576,17 @@ export type ConfigureEntries =
       /** Indices, into the `fields` array the caller sent, of the entries the
        *  schema refused, with what to do about each. */
       issues: FieldConfigurationIssue[];
+      /** The condition each applied entry states it sits under, by the
+       *  position it was sent at. The document decides a condition, so an
+       *  entry stating another one is not applied. */
+      conditions: StatedCondition[];
     };
+
+type StatedCondition = {
+  position: number;
+  path: string;
+  visibleWhen: string | null;
+};
 
 /**
  * Read the request one property at a time. The schema is the tool's own,
@@ -2627,12 +2634,26 @@ export const parseConfigureEntries = (
         : { ...args, fields: positions.map((position) => sent[position]) };
     const parsed = v.safeParse(schema, candidate);
     if (parsed.success) {
+      const applied = positions;
       return {
         type: "parsed",
         templateId: parsed.output.template_id,
         fields: parsed.output.fields.map(toFieldMetaToolInput),
-        applied: positions,
+        applied,
         issues,
+        conditions: parsed.output.fields.flatMap((field, local) =>
+          field.visible_when === undefined
+            ? []
+            : [
+                {
+                  position:
+                    applied[local] ??
+                    panic(`parsed entry ${String(local)} has no position`),
+                  path: field.path,
+                  visibleWhen: field.visible_when,
+                },
+              ],
+        ),
       };
     }
     const rejected = new Set<number>();
@@ -2679,6 +2700,50 @@ export const parseConfigureEntries = (
   }
 };
 
+/**
+ * The entries that state a condition other than the one the document puts
+ * their field under. A condition is the `{% if %}` around a marker, so an
+ * entry cannot change it: an entry stating the document's condition (or
+ * `null` for a field under none) is read as it stands, and any other is
+ * reported and not applied.
+ */
+const conditionsTheDocumentDoesNotState = async ({
+  context,
+  templateId,
+  conditions,
+}: {
+  context: AuthorizedMcpRequestContext;
+  templateId: SafeId<"template">;
+  conditions: readonly StatedCondition[];
+}): Promise<InternalToolErrorResult | FieldConfigurationIssue[]> => {
+  if (conditions.length === 0) {
+    return [];
+  }
+  const described = await describeTemplateForAgent({ context, templateId });
+  if (isToolErrorResult(described)) {
+    return described;
+  }
+  const documented = new Map(
+    described.fields.map((field) => [field.path, field.visibleWhen ?? null]),
+  );
+  return conditions.flatMap(({ position, path, visibleWhen }) => {
+    const condition = documented.get(path) ?? null;
+    return visibleWhen === condition
+      ? []
+      : [
+          {
+            path: fieldConfigurationIssuePath(position, "visible_when"),
+            index: position,
+            message:
+              condition === null
+                ? "The entry was not applied: the document puts this field under no condition."
+                : `The entry was not applied: the document puts this field under \`${condition}\`.`,
+            hint: "A field's condition is the `{% if %}` around its marker: edit it in the template document. To configure the rest of the entry, send it with the described condition or without `visible_when`.",
+          },
+        ];
+  });
+};
+
 const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
   v.InferInput<typeof CONFIGURE_TEMPLATE_FIELDS_PROJECTION>
 > = async ({ args, context }) => {
@@ -2694,6 +2759,24 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
     return parsed.result;
   }
   const templateId = brandPersistedTemplateId(parsed.templateId);
+  const conditionIssues = await conditionsTheDocumentDoesNotState({
+    context,
+    templateId,
+    conditions: parsed.conditions,
+  });
+  if (!Array.isArray(conditionIssues)) {
+    return conditionIssues;
+  }
+  const notApplied = new Set(conditionIssues.map(({ index }) => index));
+  const kept = parsed.applied.flatMap((position, local) =>
+    notApplied.has(position) ? [] : [local],
+  );
+  const applied = kept.map(
+    (local) => parsed.applied[local] ?? panic("kept entry has no position"),
+  );
+  const fields = kept.map(
+    (local) => parsed.fields[local] ?? panic("kept entry has no field"),
+  );
 
   const configured = await Result.gen(() =>
     (
@@ -2703,7 +2786,7 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       templateId,
-      fields: parsed.fields,
+      fields,
       recordAuditEvent: context.recordAuditEvent,
     }),
   );
@@ -2719,7 +2802,7 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
   // translated back before the two lists are merged.
   const serviceIssues = configured.value.issues.map((issue) => {
     const index =
-      parsed.applied.at(issue.index) ??
+      applied.at(issue.index) ??
       panic(`configure issue names applied entry ${String(issue.index)}`);
     return {
       path: fieldConfigurationIssuePath(index, issue.property),
@@ -2739,7 +2822,7 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
   return toolDataResult(
     projectionPayload(CONFIGURE_TEMPLATE_FIELDS_PROJECTION, {
       ...described,
-      issues: [...parsed.issues, ...serviceIssues].toSorted(
+      issues: [...parsed.issues, ...conditionIssues, ...serviceIssues].toSorted(
         (left, right) => left.index - right.index,
       ),
     }),

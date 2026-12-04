@@ -194,12 +194,15 @@ const templateFieldInputObjectSchema = v.strictObject({
     ),
   ),
   date_format: templateFieldDateFormatInputSchema,
-  // What a described field says about the document, under the key it is
-  // described with, so a described field is an entry as it stands. Nothing
-  // is stored from it: the condition is the `{% if %}` the marker sits in.
-  // A described `null` is dropped with every other placeholder.
-  visibleWhen: v.optional(
-    v.pipe(v.string(), v.description("Read-only; ignored")),
+  // The branch condition a described field sits under, so a described field
+  // is an entry as it stands. Nothing is stored from it: the condition is the
+  // `{% if %}` the marker sits in, so an entry whose condition differs from
+  // the document's is not applied. `null` is a field under no condition.
+  visible_when: v.optional(
+    v.pipe(
+      v.nullable(v.string()),
+      v.description("Read-only: the document's {% if %}"),
+    ),
   ),
 });
 
@@ -512,8 +515,9 @@ export const toTemplateFieldWireInput = (
 export const toFieldMetaToolInput = ({
   [FIELD_WIRE_KEYS.validation]: validation,
   source,
-  // Described, never configured: the document decides it.
-  visibleWhen: _describedCondition,
+  // Described, never configured: the document decides it, and the tool
+  // compares it with the document before an entry is applied.
+  visible_when: _describedCondition,
   ...field
 }: TemplateFieldInput): PersistedFieldInput => ({
   path: field[FIELD_WIRE_KEYS.path],

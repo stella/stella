@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as v from "valibot";
 
+import { resolveDeprecatedInputAliases } from "@stll/api-contract/mcp-deprecated-aliases";
 import type {
   FieldSource,
   fieldSourceToolInputSchema,
@@ -69,10 +70,13 @@ const isFoldedIntoSource = (key: string): boolean =>
  * field's own configuration. An entry takes these back so a described field
  * is an entry as it stands, and stores none of them.
  */
-const DESCRIBED_ONLY_KEYS = ["visibleWhen"] as const;
+const DESCRIBED_ONLY_KEYS = ["visible_when"] as const;
 
+/** Whether a key, in either spelling, is one a described field reports. */
 const isDescribedOnly = (key: string): boolean =>
-  DESCRIBED_ONLY_KEYS.some((described) => described === key);
+  DESCRIBED_ONLY_KEYS.some(
+    (described) => described === key || camelize(described) === key,
+  );
 
 describe("template field input schema", () => {
   test("preserves the persisted source union in the portable schema", () => {
@@ -122,11 +126,26 @@ describe("template field input schema", () => {
       null,
     ]);
 
-    // The fields exactly as the payload carries them, through the schema the
-    // tool parses its arguments with.
-    const copiedBack = parseFieldsOverlay(structuredClone(described.fields));
+    // The fields exactly as the payload carries them, read under the names
+    // the tool takes, through the schema it parses its arguments with.
+    const sent = resolveDeprecatedInputAliases("configure_template_fields", {
+      template_id: TEMPLATE_ID,
+      fields: structuredClone(described.fields),
+    });
+    if (!sent.ok) {
+      throw new Error(JSON.stringify(sent.issues));
+    }
+    const copiedBack = v.safeParse(
+      configureTemplateFieldsArgsSchema,
+      sent.value,
+    );
     expect(copiedBack.issues).toBeUndefined();
     expect(copiedBack.success).toBe(true);
+    expect(
+      (copiedBack.success ? copiedBack.output.fields : []).map(
+        (field) => field.visible_when,
+      ),
+    ).toEqual(["type == 'corp'", null]);
 
     // What the document decides is read off the entry and not stored.
     const stored = (copiedBack.success ? copiedBack.output.fields : []).map(
@@ -493,6 +512,15 @@ describe("template field input schema", () => {
     ).toBe(true);
   });
 
+  test("keeps a described condition's null as a field under no condition", () => {
+    const parsed = parseFieldsOverlay([
+      { path: "company", visible_when: null },
+    ]);
+
+    expect(parsed.success).toBe(true);
+    expect(parsed.output?.fields.at(0)).toHaveProperty("visible_when", null);
+  });
+
   test("does not erase null typos borrowed from a different schema level", () => {
     const parsed = parseFieldsOverlay([
       { path: "company", validation: { ai_prompt: null } },
@@ -512,7 +540,8 @@ describe("template field input schema", () => {
    */
   describe("reads null as absence for every declared optional property", () => {
     for (const key of Object.keys(advertised)) {
-      if (key === "path") {
+      // A described condition's null is a value: a field under no condition.
+      if (key === "path" || isDescribedOnly(key)) {
         continue;
       }
       test(`fields[].${key}`, () => {
