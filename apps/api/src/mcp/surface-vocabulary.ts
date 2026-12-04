@@ -124,12 +124,20 @@ const vocabularySchema = v.strictObject({
    * a key that is not a name.
    */
   keyedMaps: reasoned,
+  /**
+   * Places whose shape another party decides, so no schema here can state
+   * it: a capability's own request and response, a registry's record, a
+   * court's metadata. Keyed like the unread places.
+   */
+  valuesShapedElsewhere: reasoned,
 });
 
 const exceptionsSchema = v.strictObject({
   /**
-   * Capability inputs that keep a name the capabilities replaced, or a
-   * snake_case one, or that mean something else by it.
+   * Capability inputs that still carry a name the capabilities replaced, or
+   * a snake_case one, until their route renames them. One that means
+   * something else by the name is listed under the vocabulary's
+   * `semanticNames`.
    */
   capabilityInputNameExceptions: reasoned,
   /**
@@ -183,7 +191,7 @@ const exceptionsSchema = v.strictObject({
   /** Tools whose name is not a listed verb and what it acts on. */
   toolNameExceptions: reasoned,
   /**
-   * Places a schema does not describe, keyed `path (what is missing)`: a
+   * Places a schema does not yet describe, keyed `path (what is missing)`: a
    * value of any shape, an object of any keys, a reference to nothing. The
    * naming rules read declared keys, so whatever travels through one of
    * these is outside every one of them.

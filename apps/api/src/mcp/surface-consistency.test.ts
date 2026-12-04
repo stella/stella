@@ -1134,11 +1134,14 @@ describe("MCP surface consistency", () => {
   test("every schema place is one the rules can read", () => {
     expect(
       unreadPlaces,
-      "A schema has a place the rules above cannot read: a value of any shape, an object of any keys, an array of anything, or a reference that resolves to nothing. Declare what the place holds, or, for a map whose keys are data, state it in keyedMaps. unreadSchemaPlaces only shrinks, and an entry that is readable now is removed.",
+      "A schema has a place the rules above cannot read: a value of any shape, an object of any keys, an array of anything, or a reference that resolves to nothing. Declare what the place holds; for a map whose keys are data, state it in keyedMaps, and for a value whose shape another party decides, in valuesShapedElsewhere. unreadSchemaPlaces only shrinks, and an entry that is readable now is removed.",
     ).toEqual(
       Object.keys(
         meantAndExcused(
-          SURFACE_VOCABULARY.keyedMaps,
+          meantAndExcused(
+            SURFACE_VOCABULARY.keyedMaps,
+            SURFACE_VOCABULARY.valuesShapedElsewhere,
+          ),
           SURFACE_EXCEPTIONS.unreadSchemaPlaces,
         ),
       ).toSorted(),
