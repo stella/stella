@@ -567,9 +567,8 @@ const HEALTH_CASE_KEYS: readonly HealthCase[] = [
 ];
 
 test("the country cases name every representative once", () => {
-  expect(HEALTH_CASE_KEYS.toSorted()).toEqual(
-    Object.keys(HEALTH_CASES).toSorted(),
-  );
+  const listed: readonly string[] = HEALTH_CASE_KEYS;
+  expect(listed.toSorted()).toEqual(Object.keys(HEALTH_CASES).toSorted());
 });
 
 /** The country rule as t19 stated it, written apart from the code. */
