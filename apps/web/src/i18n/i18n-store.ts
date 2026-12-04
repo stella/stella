@@ -504,14 +504,14 @@ const loadingCatalog = (
   }
 };
 
-/** The catalog after a load failed: what rendered before it. */
-const failedLoadCatalog = (catalog: CatalogState): CatalogState => {
+/** The catalog after a load failed or was abandoned: what rendered before it. */
+const catalogBeforeLoad = (catalog: CatalogState): CatalogState => {
   switch (catalog.status) {
     case "first-load":
       return { status: "shell" };
     case "switching":
       return catalog.from;
-    // Another load or a restored snapshot settled the catalog meanwhile.
+    // Written directly meanwhile (`useI18nStore.setState`).
     case "shell":
     case "ready":
       return catalog;
@@ -521,6 +521,8 @@ const failedLoadCatalog = (catalog: CatalogState): CatalogState => {
   }
 };
 
+// The load that owns the catalog state; a newer load or a restored catalog
+// supersedes every load before it.
 let loadRequestId = 0;
 
 const refreshFormatter = (
@@ -593,10 +595,16 @@ const browserI18nStore = create<I18nState>()((set, get) => ({
       return;
     }
     const { catalog } = get();
-    if (catalog.status === "ready" && catalog.lang === lang) {
-      // The catalog is already loaded (e.g. restored on boot), but rehydrated
-      // formatting prefs still need to reach the shared formatter, which
-      // was initialized as plain English/UTC.
+    const rendered = selectReadyCatalog({ catalog });
+    if (rendered?.lang === lang) {
+      // The catalog already renders (e.g. restored on boot, or a switch back
+      // before the previous switch landed, which this one supersedes).
+      // Rehydrated formatting prefs still need to reach the shared
+      // formatter, which was initialized as plain English/UTC.
+      if (catalog.status === "switching") {
+        loadRequestId += 1;
+        set({ catalog: rendered });
+      }
       applyLocaleState(get());
       return;
     }
@@ -609,12 +617,20 @@ const browserI18nStore = create<I18nState>()((set, get) => ({
       try: async () => await loadLocaleMessages(lang),
       catch: (cause) => cause,
     });
-    if (requestId !== loadRequestId || !isCurrent()) {
+    if (requestId !== loadRequestId) {
+      // A newer load or a restored catalog owns the state.
+      return;
+    }
+    if (!isCurrent()) {
+      // The caller abandoned this load: what rendered before it stays.
+      const restored = catalogBeforeLoad(get().catalog);
+      applyLocaleState({ ...get(), catalog: restored });
+      set({ catalog: restored });
       return;
     }
 
     if (loaded.isErr()) {
-      const restored = failedLoadCatalog(get().catalog);
+      const restored = catalogBeforeLoad(get().catalog);
       applyLocaleState({ ...get(), catalog: restored });
       set({ catalog: restored });
       // The UI stays in the previous language; tell the user the switch
@@ -750,15 +766,20 @@ export const initializeRenderedLocale = createIsomorphicFn()
     initializeRequestI18n(renderedLocaleState(options)),
   )
   .client((options: RenderedLocaleOptions) => {
+    loadRequestId += 1;
     clientInitialState = renderedLocaleState(options);
     browserI18nStore.setState(clientInitialState);
     applyLocaleState(clientInitialState);
   });
 
-/** Apply an account locale after hydration without replacing the SSR snapshot. */
+/**
+ * Apply an account locale after hydration without replacing the SSR snapshot.
+ * It supersedes any load in flight, which can no longer replace it.
+ */
 export const applyClientDocumentLocale = (
   options: RenderedLocaleOptions,
 ): void => {
+  loadRequestId += 1;
   const state = renderedLocaleState(options);
   browserI18nStore.setState(state);
   applyLocaleState(state);

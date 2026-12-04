@@ -7,6 +7,7 @@ import { assertProperty } from "@stll/property-testing";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
+  applyClientDocumentLocale,
   buildFormattingLocale,
   buildMessageLocale,
   folioMessageLoaders,
@@ -31,6 +32,7 @@ import {
   MESSAGE_DOMAINS,
 } from "@/i18n/langs/loaders.gen";
 import enTemplates from "@/i18n/namespaces/en/templates.json";
+import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { startFromShell } from "@/testing/i18n-catalog";
 
@@ -225,6 +227,98 @@ test("a switch keeps the previous catalog rendering until the new one is ready",
   expect(ready.catalog).toMatchObject({ status: "ready", lang: "cs" });
   expect(selectReadyCatalog(ready)?.messages).not.toBe(en);
   expect(getTranslator()("billing.addEntry")).toBe(cs.billing.addEntry);
+});
+
+// Holds a locale's load open until the test settles it. The folio catalog is
+// the one part of a locale's load that is never cached.
+const holdLocaleLoad = (lang: SupportedLanguage) => {
+  const load = folioMessageLoaders[lang];
+  const gate = Promise.withResolvers();
+  const spy = spyOn(folioMessageLoaders, lang).mockImplementation(async () => {
+    await gate.promise;
+    return await load();
+  });
+  return {
+    release: () => gate.resolve(undefined),
+    fail: (error: Error) => gate.reject(error),
+    [Symbol.dispose]: () => spy.mockRestore(),
+  };
+};
+
+test("a switch during a switch: the newer request owns the catalog", async () => {
+  using french = holdLocaleLoad("fr");
+  const toFrench = useI18nStore.getState().loadMessages("fr");
+  const toGerman = useI18nStore.getState().loadMessages("de");
+  expect(selectLang(useI18nStore.getState())).toBe("de");
+
+  await toGerman;
+  french.release();
+  await toFrench;
+
+  const settled = useI18nStore.getState();
+  expect(settled.catalog).toMatchObject({ status: "ready", lang: "de" });
+  expect(selectLang(settled)).toBe("de");
+  expect(getMessageLocale()).toBe("de");
+});
+
+test("a switch back to the rendered locale supersedes the switch in flight", async () => {
+  using french = holdLocaleLoad("fr");
+  const toFrench = useI18nStore.getState().loadMessages("fr");
+  await useI18nStore.getState().loadMessages("en");
+
+  const back = useI18nStore.getState();
+  expect(back.catalog).toMatchObject({ status: "ready", lang: "en" });
+  expect(selectLang(back)).toBe("en");
+
+  french.release();
+  await toFrench;
+  expect(useI18nStore.getState().catalog).toMatchObject({
+    status: "ready",
+    lang: "en",
+  });
+  expect(getTranslator()("billing.addEntry")).toBe(en.billing.addEntry);
+});
+
+test("an abandoned load leaves what rendered before it", async () => {
+  using french = holdLocaleLoad("fr");
+  let current = true;
+  const switchLoad = useI18nStore.getState().loadMessages("fr", () => current);
+  current = false;
+  french.release();
+  await switchLoad;
+  expect(useI18nStore.getState().catalog).toMatchObject({
+    status: "ready",
+    lang: "en",
+  });
+  expect(selectLang(useI18nStore.getState())).toBe("en");
+
+  startFromShell();
+  current = true;
+  const firstLoad = useI18nStore.getState().loadMessages("fr", () => current);
+  current = false;
+  await firstLoad;
+  expect(useI18nStore.getState().catalog).toEqual({ status: "shell" });
+  expect(selectLang(useI18nStore.getState())).toBe("en");
+});
+
+test("a load that fails after a restored catalog leaves that catalog and reports nothing", async () => {
+  using french = holdLocaleLoad("fr");
+  using reports = spyOnLoadFailureReports();
+  const toFrench = useI18nStore.getState().loadMessages("fr");
+  applyClientDocumentLocale({
+    locale: "cs",
+    messages: cs,
+    prefs: defaultPresentationPrefs,
+  });
+  french.fail(new TypeError("Failed to fetch dynamically imported module"));
+  await toFrench;
+
+  const restored = useI18nStore.getState();
+  expect(restored.catalog).toMatchObject({ status: "ready", lang: "cs" });
+  expect(selectLang(restored)).toBe("cs");
+  expect(getTranslator()("billing.addEntry")).toBe(cs.billing.addEntry);
+  expect(reports.toastSpy).not.toHaveBeenCalled();
+  expect(reports.captureSpy).not.toHaveBeenCalled();
 });
 
 test("a key outside core does not compile against the core translator", () => {
