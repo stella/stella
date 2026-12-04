@@ -2210,6 +2210,22 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     );
   });
 
+  test("a gate refusal records held by the gate even when no deadline was given", async () => {
+    const sourceId = await seedCountedSource(1);
+    expect(
+      await refreshForTest({
+        scopedDb,
+        sourceId,
+        now: NOW,
+        // An admission that read the load and said wait.
+        acquireAdmission: async () => "held",
+      }),
+    ).toBe("held");
+    expect((await readOutcome(sourceId))?.outcome).toBe(
+      STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE,
+    );
+  });
+
   test("an unreadable load verdict records unavailable, not held by the gate", async () => {
     const sourceId = await seedCountedSource(1);
     const deadline = roomyDeadline();
