@@ -56,7 +56,9 @@ test.each([
     });
     const runtime = createDocumentUploadRuntime(app);
     app.events.dispatch("hostcontextchanged", { locale: "en" });
-    app.events.dispatch("toolinput", { arguments: { entity_id: "document" } });
+    app.events.dispatch("toolinput", {
+      arguments: { document_id: "document" },
+    });
     app.events.dispatch("toolresult", {
       content: [],
       structuredContent: { entityId: "document", workspaceId: "matter" },
@@ -78,11 +80,52 @@ test.each([
   },
 );
 
+test.each([
+  { label: "its current name", toolArguments: { document_id: "document" } },
+  { label: "its deprecated name", toolArguments: { entity_id: "document" } },
+  {
+    label: "both names in agreement",
+    toolArguments: { document_id: "document", entity_id: "document" },
+  },
+  {
+    label: "the unused name as a placeholder",
+    toolArguments: { document_id: null, entity_id: "document" },
+  },
+])(
+  "a call naming the document by $label enables the upload",
+  async ({ toolArguments }) => {
+    const reached = async (hostArguments: Record<string, unknown>) => {
+      const app = new UploadHost({ name: "upload-host", version: "1.0.0" });
+      const runtime = createDocumentUploadRuntime(app);
+      app.events.dispatch("hostcontextchanged", { locale: "en" });
+      app.events.dispatch("toolinput", { arguments: hostArguments });
+      app.events.dispatch("toolresult", {
+        content: [],
+        structuredContent: { entityId: "document", workspaceId: "matter" },
+      });
+      runtime.selectFile(new File(["payload"], "version.docx"));
+      app.response.resolve({ content: [], structuredContent: {} });
+      await runtime.upload();
+      return runtime.getSnapshot().message;
+    };
+    // The upload goes as far as the server's reservation answer.
+    expect(await reached(toolArguments)).toBe(
+      appLocale("en").t("invalidUploadReservation"),
+    );
+    // Two names that disagree name no document, as the server refuses them.
+    expect(
+      await reached({ document_id: "document", entity_id: "other" }),
+    ).not.toBe(appLocale("en").t("invalidUploadReservation"));
+  },
+);
+
 test("document upload stays disabled through host updates and preserves the file for retry", async () => {
   const app = new UploadHost({ name: "upload-host", version: "1.0.0" });
   const runtime = createDocumentUploadRuntime(app);
   app.events.dispatch("hostcontextchanged", { locale: "cs" });
-  app.events.dispatch("toolinput", { arguments: { entity_id: "document-a" } });
+  app.events.dispatch("toolinput", {
+    arguments: { document_id: "document-a" },
+  });
   app.events.dispatch("toolresult", {
     content: [],
     structuredContent: { entityId: "document-a", workspaceId: "matter" },
@@ -98,7 +141,7 @@ test("document upload stays disabled through host updates and preserves the file
   act(() => {
     runtime.selectFile(new File(["replacement"], "replacement.docx"));
     app.events.dispatch("toolinput", {
-      arguments: { entity_id: "document-b" },
+      arguments: { document_id: "document-b" },
     });
     app.events.dispatch("toolresult", {
       content: [],
@@ -195,7 +238,7 @@ const selectUploadTarget = (
   target: "original" | "replacement",
 ) => {
   app.events.dispatch("toolinput", {
-    arguments: { entity_id: `document-${target}` },
+    arguments: { document_id: `document-${target}` },
   });
   app.events.dispatch("toolresult", {
     content: [],
@@ -335,7 +378,9 @@ test.each([
   async ({ name, reservation }) => {
     const app = new UploadHost({ name: "upload-host", version: "1.0.0" });
     const runtime = createDocumentUploadRuntime(app);
-    app.events.dispatch("toolinput", { arguments: { entity_id: "document" } });
+    app.events.dispatch("toolinput", {
+      arguments: { document_id: "document" },
+    });
     app.events.dispatch("toolresult", {
       content: [],
       structuredContent: { entityId: "document", workspaceId: "matter" },

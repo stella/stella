@@ -560,7 +560,7 @@ export const generateCliSkill = (
     "  exit code, and read the `error:`/`hint:` lines for the human-readable message.",
     "- **Finding and reading text**: `stella search matters --query '<q>'` returns",
     "  matching documents with their entity ids, and",
-    "  `stella document content --entity-id <id>` prints one document's text",
+    "  `stella document content --document-id <id>` prints one document's text",
     "  (windowed, so follow `--cursor`).",
     "- **MCP resources**: `stella reference list` enumerates static server resources;",
     "  `stella reference show <name>` prints one.",

@@ -1811,7 +1811,7 @@ const TASKS: readonly Task[] = [
     mcp: {
       toolName: "upload_document_version",
       exampleArgs: {
-        entity_id: DOCUMENT_ID,
+        document_id: DOCUMENT_ID,
         file: {
           file_id: "file_9f2",
           download_url: "https://files.example.test/9f2",
@@ -1820,7 +1820,7 @@ const TASKS: readonly Task[] = [
         },
       },
       checkArgs: (args) => [
-        ...field(args, "entity_id", DOCUMENT_ID),
+        ...field(args, "document_id", DOCUMENT_ID),
         ...(args["file"] === undefined ? ["file: expected a value"] : []),
       ],
     },

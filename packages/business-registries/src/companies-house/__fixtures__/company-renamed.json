@@ -1,0 +1,72 @@
+{
+  "accounts": {
+    "accounting_reference_date": {
+      "day": "31",
+      "month": "12"
+    },
+    "last_accounts": {
+      "made_up_to": "2024-12-31",
+      "period_end_on": "2024-12-31",
+      "period_start_on": "2024-01-01",
+      "type": "full"
+    },
+    "next_accounts": {
+      "due_on": "2026-09-30",
+      "overdue": false,
+      "period_end_on": "2025-12-31",
+      "period_start_on": "2025-01-01"
+    },
+    "next_due": "2026-09-30",
+    "next_made_up_to": "2025-12-31",
+    "overdue": false
+  },
+  "can_file": true,
+  "company_name": "TRESWELL DESIGNS LIMITED",
+  "company_number": "99000002",
+  "company_status": "active",
+  "confirmation_statement": {
+    "last_made_up_to": "2025-03-09",
+    "next_due": "2026-03-23",
+    "next_made_up_to": "2026-03-09",
+    "overdue": false
+  },
+  "date_of_creation": "1990-01-15",
+  "etag": "00000000000000000000000000000000000000e2",
+  "has_been_liquidated": false,
+  "has_charges": false,
+  "has_insolvency_history": false,
+  "jurisdiction": "england-wales",
+  "last_full_members_list_date": "2015-01-15",
+  "links": {
+    "persons_with_significant_control": "/company/99000002/persons-with-significant-control",
+    "self": "/company/99000002",
+    "charges": "/company/99000002/charges",
+    "filing_history": "/company/99000002/filing-history",
+    "officers": "/company/99000002/officers"
+  },
+  "previous_company_names": [
+    {
+      "ceased_on": "1998-06-30",
+      "effective_from": "1990-02-01",
+      "name": "TRESWELL MACHINES LIMITED"
+    },
+    {
+      "ceased_on": "1990-02-01",
+      "effective_from": "1990-01-15",
+      "name": "SHELFCO 101 LIMITED"
+    }
+  ],
+  "registered_office_address": {
+    "address_line_1": "2 Fennel Road",
+    "address_line_2": "Brindlecombe",
+    "locality": "Brindleshire",
+    "postal_code": "ZZ99 2AA"
+  },
+  "registered_office_is_in_dispute": false,
+  "sic_codes": [
+    "62012"
+  ],
+  "type": "ltd",
+  "undeliverable_registered_office_address": false,
+  "has_super_secure_pscs": false
+}

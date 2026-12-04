@@ -43,7 +43,7 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // (`lib/file-delivery/output-aliases.ts`) lowers this budget by their share.
 // case_law_coverage accepts COE (6 characters and 2 estimated tokens).
 // These measured limits include that shape; lower them as tools shrink.
-const TOTAL_CONNECT_CHAR_BUDGET = 157_480;
+const TOTAL_CONNECT_CHAR_BUDGET = 156_848;
 const PER_TOOL_CONNECT_CHAR_CAP = 8179;
 
 describe("MCP connect-time tool budget", () => {

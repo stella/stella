@@ -192,6 +192,8 @@ export type DecisionInputProvenance =
 
 export type ProcessDecisionAttemptOptions = {
   inputProvenance: DecisionInputProvenance;
+  /** The source's registry key (`SourceContract`). */
+  adapterKey: string;
   rawUploadAdmission?: RawSourceUploadAdmission;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
@@ -238,6 +240,7 @@ export type ProcessDecisionAttemptOptions = {
 
 export type ProcessDecisionOptions = Omit<
   ProcessDecisionAttemptOptions,
+  | "adapterKey"
   | "inputProvenance"
   | "contentionReconciliation"
   | "corpus"
