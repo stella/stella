@@ -73,7 +73,6 @@ const HOUR_IN_MS = 60 * 60 * 1000;
 const ANNUAL_SLICE_RETIRED = "annual-slice-retired" as const;
 const RETIRED_ANNUAL_SLICE_PREFIX = "retired-annual:";
 const LEGACY_ANNUAL_SLICE_PATTERN = "^[0-9]{4}$";
-const legacyAnnualSlice = new RegExp(LEGACY_ANNUAL_SLICE_PATTERN, "u");
 const ANNUAL_RETIREMENT_TRANSITIONS = defineScopedTransitions({
   table: caseLawReconciliationItems,
   key: "id",
@@ -668,7 +667,7 @@ type RefreshTrackedReconciliationItemsOptions = ReconciliationLease &
   ReconciliationRevision & {
     items: readonly { identityKey: string; slice: string; payload: unknown }[];
     now: Date;
-    listingObservedAt?: Date | undefined;
+    listingObservedAt: Date;
   };
 
 type RefreshTrackedReconciliationItemsResult =
@@ -744,45 +743,35 @@ export const refreshTrackedReconciliationItems = async (
           changed &&
           (row.status !== RECONCILIATION_ITEM_STATUS.TERMINAL ||
             row.revivalCount < RECONCILIATION_MAX_REVIVALS);
-        const rehomed =
-          listingObservedAt !== undefined &&
-          item.slice.startsWith(PUBLICATION_RANGE_PREFIX) &&
-          (row.slice.startsWith(RETIRED_ANNUAL_SLICE_PREFIX) ||
-            legacyAnnualSlice.test(row.slice));
+        const rehomed = row.slice !== item.slice;
         if (revived || rehomed) {
           refreshed.push(row.identityKey);
         }
-        if (
-          listingObservedAt !== undefined ||
-          changed ||
-          row.rawPayloadChanged ||
-          row.payloadHash === null ||
-          row.slice !== item.slice
-        ) {
-          const disposition = revived ? "revived" : "retained";
-          updates.push({
-            id: row.id,
-            slice: item.slice,
-            payload: item.payload,
-            payload_hash: payloadHash,
-            expected_hash: row.payloadHash,
-            disposition: rehomed ? "rehomed" : disposition,
-          });
-        }
+        const revisionDisposition = revived ? "revived" : "retained";
+        updates.push({
+          id: row.id,
+          slice: item.slice,
+          payload: row.rawPayloadChanged ? item.payload : null,
+          replace_payload: row.rawPayloadChanged,
+          payload_hash: payloadHash,
+          expected_hash: row.payloadHash,
+          disposition: rehomed ? "rehomed" : revisionDisposition,
+        });
       }
       if (updates.length > 0) {
         const updated = executedRows(
           await tx.execute(sql`
         UPDATE ${caseLawReconciliationItems} AS tracked
-        SET slice = incoming.slice, payload = incoming.payload, payload_hash = incoming.payload_hash,
-          listing_observed_at = greatest(tracked.listing_observed_at, ${listingObservedAt ?? null}::timestamptz),
+        SET slice = incoming.slice, payload_hash = incoming.payload_hash,
+          payload = CASE WHEN incoming.replace_payload THEN incoming.payload ELSE tracked.payload END,
+          listing_observed_at = greatest(tracked.listing_observed_at, ${listingObservedAt}::timestamptz),
           status = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN 'parked' ELSE tracked.status END,
           revival_count = CASE WHEN incoming.disposition = 'revived' AND tracked.status = 'terminal' THEN tracked.revival_count + 1 ELSE tracked.revival_count END,
           next_attempt_at = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN ${now}::timestamptz ELSE tracked.next_attempt_at END,
           last_error = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_error END,
           last_attempt_at = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_attempt_at END
         FROM jsonb_to_recordset(${JSON.stringify(updates)}::text::jsonb)
-          AS incoming(id uuid, slice text, payload jsonb, payload_hash text, expected_hash text, disposition text)
+          AS incoming(id uuid, slice text, payload jsonb, replace_payload boolean, payload_hash text, expected_hash text, disposition text)
         WHERE tracked.id = incoming.id AND tracked.source_id = ${sourceId}
           AND tracked.payload_hash IS NOT DISTINCT FROM incoming.expected_hash
         RETURNING tracked.id

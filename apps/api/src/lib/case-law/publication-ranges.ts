@@ -95,6 +95,16 @@ export const PUBLICATION_RANGE_FAILURE = {
   cannotFit: "cannot-fit",
 } as const;
 
+/** A newer proof supersedes these markers. Splits instead replace the parent. */
+export const PUBLICATION_OPEN_MARKERS = {
+  cannotFit: {
+    suffix: PUBLICATION_RANGE_FAILURE.cannotFit,
+    yearField: "cannotFitSlices",
+  },
+  refused: { suffix: "refused", yearField: "cannotFitSlices" },
+  recheck: { suffix: "recheck", yearField: "incompleteRechecks" },
+} as const;
+
 export type PublicationRangeFailure =
   (typeof PUBLICATION_RANGE_FAILURE)[keyof typeof PUBLICATION_RANGE_FAILURE];
 
@@ -104,7 +114,7 @@ export const publicationFailureKey = (
 ): string => `${slice}:${failure}`;
 
 export const publicationRecheckKey = (slice: string): string =>
-  `${slice}:recheck`;
+  `${slice}:${PUBLICATION_OPEN_MARKERS.recheck.suffix}`;
 
 export const PUBLICATION_LISTING_TIMEOUT_LIMIT = 2;
 export const PUBLICATION_WIDE_LISTING_FAILED = "wide-listing-failed";
@@ -139,9 +149,18 @@ export const publicationCoverageLeaves = <Row extends PublicationCoverageRow>(
     const observed = rows.get(slice);
     const proofAt =
       observed?.reported === null ? undefined : observed?.checkedAt;
-    const refused = rows.get(
-      publicationFailureKey(slice, PUBLICATION_RANGE_FAILURE.cannotFit),
-    );
+    const refused = [
+      PUBLICATION_OPEN_MARKERS.cannotFit,
+      PUBLICATION_OPEN_MARKERS.refused,
+    ]
+      .flatMap(({ suffix }) => {
+        const row = rows.get(`${slice}:${suffix}`);
+        return row === undefined ? [] : [row];
+      })
+      .toSorted(
+        (left, right) => right.checkedAt.getTime() - left.checkedAt.getTime(),
+      )
+      .at(0);
     const cannotFit =
       refused !== undefined &&
       (proofAt === undefined || refused.checkedAt >= proofAt);

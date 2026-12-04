@@ -130,6 +130,7 @@ const assertRevisionSequence = async ({
           sourceId,
           leaseToken,
           now,
+          listingObservedAt: now,
           items: [{ slice, identityKey, payload: currentPayload }],
         });
         if (result.outcome !== "refreshed") {
@@ -159,7 +160,7 @@ const assertRevisionSequence = async ({
         : RECONCILIATION_ITEM_STATUS.PARKED,
     );
     if (action === "unchanged") {
-      expect(row).toEqual(previous);
+      expect(row).toEqual({ ...previous, listingObservedAt: now });
     } else if (revived) {
       expect(row.lastError).toBeNull();
       expect(row.lastAttemptAt).toBeNull();
@@ -262,6 +263,7 @@ test(
                 leaseToken,
                 items: [{ slice, identityKey, payload: oldPayload }],
                 now,
+                listingObservedAt: now,
               },
             );
             if (unchanged.outcome !== "refreshed") {
@@ -272,7 +274,10 @@ test(
             expect(unchanged.refreshedIdentityKeys.has(identityKey)).toBe(
               false,
             );
-            expect(await readItem(sourceId, identityKey)).toEqual(missed);
+            expect(await readItem(sourceId, identityKey)).toEqual({
+              ...missed,
+              listingObservedAt: now,
+            });
 
             const refreshed = await refreshTrackedReconciliationItems(
               scopedDb,
@@ -282,6 +287,7 @@ test(
                 leaseToken,
                 items: [{ slice, identityKey, payload: correctedPayload }],
                 now,
+                listingObservedAt: now,
               },
             );
             if (refreshed.outcome !== "refreshed") {
@@ -319,6 +325,7 @@ test(
               leaseToken,
               items: [{ slice, identityKey, payload: correctedPayload }],
               now,
+              listingObservedAt: now,
             });
             if (repeated.outcome !== "refreshed") {
               panic(

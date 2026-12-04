@@ -414,10 +414,54 @@ test("ingestion status includes active cannot-fit ranges and their check time", 
       failedSlices: 1,
       lastCheckedAt: checkedAt.toISOString(),
     });
+    const failedAt = minutesAgo(1);
+    await db.insert(caseLawCoverageSlices).values({
+      sourceId,
+      slice: "0000pub:2026-07-02:recheck",
+      reported: 2,
+      collected: 2,
+      checkedAt: minutesAgo(8),
+      proofObservedAt: failedAt,
+    });
+    expect(await reconciliation()).toMatchObject({
+      slices: 1,
+      shortSlices: 0,
+      failedSlices: 2,
+      lastCheckedAt: failedAt.toISOString(),
+    });
   } finally {
     await db
       .delete(caseLawCoverageSlices)
       .where(eq(caseLawCoverageSlices.sourceId, sourceId));
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
+});
+
+test("a non-publication source with only a failed slice reports reconciliation status", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const checkedAt = minutesAgo(5);
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: "annual-status-fixture",
+    name: "annual status fixture",
+  });
+  try {
+    await db.insert(caseLawCoverageSlices).values({
+      sourceId,
+      slice: "2026",
+      walkError: "deadline",
+      checkedAt,
+    });
+    expect(
+      (await readStatus()).sources.find(
+        ({ name }) => name === "annual status fixture",
+      )?.reconciliation,
+    ).toMatchObject({
+      slices: 0,
+      failedSlices: 1,
+      lastCheckedAt: checkedAt.toISOString(),
+    });
+  } finally {
     await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
   }
 });

@@ -1848,7 +1848,7 @@ const listSliceForReconciliation = async ({
     cursor: slice,
     cause: PUBLICATION_LISTING_TIMEOUT,
   });
-  let proofObservedAt: Date | undefined;
+  let listingObservedAt: Date | undefined;
   const listing = Result.flatten(
     await Result.tryPromise({
       try: async () =>
@@ -1866,10 +1866,8 @@ const listSliceForReconciliation = async ({
             }
             options.signal?.throwIfAborted();
             const isProbe =
-              listingEndsAt !== undefined && proofObservedAt === undefined;
-            if (isProbe) {
-              proofObservedAt = requestAt;
-            }
+              listingEndsAt !== undefined && listingObservedAt === undefined;
+            listingObservedAt ??= requestAt;
             const page = await reconciliation.listSlicePage(options);
             if (
               listingEndsAt !== undefined &&
@@ -1913,7 +1911,15 @@ const listSliceForReconciliation = async ({
   if (Result.isError(listing)) {
     return Result.err(listing.error);
   }
-  return Result.ok({ listing: listing.value, proofObservedAt });
+  if (listingObservedAt === undefined) {
+    return panic("A verified listing must have requested its first page");
+  }
+  return Result.ok({
+    listing: listing.value,
+    listingObservedAt,
+    proofObservedAt:
+      listingEndsAt === undefined ? undefined : listingObservedAt,
+  });
 };
 
 const settleListedSlice = async ({
@@ -2069,7 +2075,7 @@ const walkSlice = async ({
   if (Result.isError(proof)) {
     return Result.err(proof.error);
   }
-  const { listing, proofObservedAt } = proof.value;
+  const { listing, listingObservedAt, proofObservedAt } = proof.value;
   const { keyed } = listing;
   summary.listed = listing.listed;
   summary.unidentifiable = listing.unidentifiable;
@@ -2106,7 +2112,7 @@ const walkSlice = async ({
     leaseToken: lease.leaseToken,
     items,
     now: now(),
-    listingObservedAt: proofObservedAt,
+    listingObservedAt,
   });
   if (refresh.outcome === "superseded") {
     summary.deferred = items.length;

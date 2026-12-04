@@ -85,7 +85,10 @@ import {
 } from "@/api/lib/case-law/provision-pending";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
 import { PUBLICATION_COVERAGE_BASIS } from "@/api/lib/case-law/publication-coverage-contract";
-import { publicationRangeLabel } from "@/api/lib/case-law/publication-ranges";
+import {
+  PUBLICATION_OPEN_MARKERS,
+  publicationRangeLabel,
+} from "@/api/lib/case-law/publication-ranges";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { withExecutorSavepoint } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -570,24 +573,10 @@ const searchableCoverageTotals = (
 
 export type { CaseLawCoveragePart };
 
-type CoverageCompletenessReaders = {
-  readCensus: (
-    sources: readonly Pick<CaseLawCoverageSourceRow, "id" | "adapterKey">[],
-  ) => Promise<ReadonlyMap<string, SourceCensus>>;
-  readYearCompleteness: (
-    sources: readonly Pick<CaseLawCoverageSourceRow, "id" | "adapterKey">[],
-  ) => Promise<ReadonlyMap<string, CaseLawKnownGaps>>;
-};
-
-type CoverageCompletenessLoad =
-  | CoverageCompletenessReaders
-  | {
-      readCompleteness: (
-        sources: readonly CaseLawCoverageSourceRow[],
-        onPartialFailure: (part: CaseLawCoveragePart) => void,
-      ) => ReturnType<typeof readCoverageCompleteness>;
-    };
-
+type CompletenessSources = readonly Pick<
+  CaseLawCoverageSourceRow,
+  "id" | "adapterKey"
+>[];
 type CoverageLoadOptions = {
   excludedSourceIds: readonly SafeId<"caseLawSource">[];
   /**
@@ -597,6 +586,7 @@ type CoverageLoadOptions = {
   onPartialFailure: (part: CaseLawCoveragePart) => void;
   now: Date;
   readSources: () => Promise<CaseLawCoverageSourceRow[]>;
+  readCompleteness: ReturnType<typeof createCoverageCompletenessReader>;
   /** Unavailable when the read failed as a whole, so no source gets a number. */
   readArrivals: (
     sourceIds: readonly SafeId<"caseLawSource">[],
@@ -613,7 +603,6 @@ type CoverageLoadOptions = {
     total: number;
   }) => Promise<readonly CaseLawCourtStatusRow[]>;
 };
-type CoverageLoad = CoverageLoadOptions & CoverageCompletenessLoad;
 
 /** Explicit sentinel when an optional coverage read failed as a whole. */
 const CASE_LAW_ARRIVALS_UNAVAILABLE = { status: "unavailable" } as const;
@@ -647,78 +636,19 @@ const publisherCensusForSource = (
   const publicationProofIncomplete =
     source.adapterKey === ADAPTER_KEYS.CZ_US &&
     (knownGaps.type !== "reconciled" ||
-      (knownGaps.summary.provedWithIncompleteRecheck ?? 0) > 0 ||
-      (knownGaps.summary.needsWiderBudgetSlices ?? 0) > 0);
+      Object.values(PUBLICATION_OPEN_MARKERS).some(({ yearField }) =>
+        knownGaps.years.some((year) =>
+          yearField === "incompleteRechecks"
+            ? (year.incompleteRechecks?.length ?? 0) > 0
+            : year.type === "unlisted" && (year[yearField] ?? 0) > 0,
+        ),
+      ));
   return publisherCensusOf(
     publicationProofIncomplete
       ? { ...measurement, verdict: "unmeasured" }
       : measurement,
   );
 };
-
-type ReadYearLedgerOptions = {
-  readYearCompleteness: CoverageCompletenessReaders["readYearCompleteness"];
-  sources: readonly CaseLawCoverageSourceRow[];
-  onPartialFailure: CoverageLoadOptions["onPartialFailure"];
-};
-const readYearLedger = async ({
-  readYearCompleteness,
-  sources: admitted,
-  onPartialFailure,
-}: ReadYearLedgerOptions) => {
-  const yearCompleteness = await Result.tryPromise({
-    try: async () => await readYearCompleteness(admitted),
-    catch: coverageError("reading case-law slice completeness failed"),
-  });
-  if (Result.isError(yearCompleteness)) {
-    onPartialFailure("slice-completeness");
-    observeFailure(yearCompleteness.error, {
-      sink: sliceCompletenessReadFailure,
-    });
-  }
-
-  return yearCompleteness;
-};
-
-type ReadPublisherCensusOptions = {
-  readCensus: CoverageCompletenessReaders["readCensus"];
-  sources: readonly CaseLawCoverageSourceRow[];
-  onPartialFailure: CoverageLoadOptions["onPartialFailure"];
-};
-
-const readPublisherCensus = async ({
-  readCensus,
-  sources,
-  onPartialFailure,
-}: ReadPublisherCensusOptions) => {
-  const result = await Result.tryPromise({
-    try: async () => await readCensus(sources),
-    catch: coverageError("reading the publisher census failed"),
-  });
-  if (Result.isOk(result)) {
-    return result.value;
-  }
-  onPartialFailure("publisher-census");
-  observeFailure(result.error, { sink: publisherCensusReadFailure });
-  return new Map<string, SourceCensus>();
-};
-
-const readCoverageCompleteness = async (
-  sources: readonly CaseLawCoverageSourceRow[],
-  onPartialFailure: CoverageLoadOptions["onPartialFailure"],
-  { readYearCompleteness, readCensus }: CoverageCompletenessReaders,
-) => ({
-  yearCompleteness: await readYearLedger({
-    readYearCompleteness,
-    sources,
-    onPartialFailure,
-  }),
-  censusRows: await readPublisherCensus({
-    readCensus,
-    sources,
-    onPartialFailure,
-  }),
-});
 
 const coverageCountryCensus = (
   country: CaseLawJurisdiction,
@@ -770,8 +700,8 @@ export const loadCaseLawCoverage = async ({
   readCourts,
   readFacets,
   readSources,
-  ...completenessReaders
-}: CoverageLoad): Promise<Result<CaseLawCoverage, CoverageError>> => {
+  readCompleteness,
+}: CoverageLoadOptions): Promise<Result<CaseLawCoverage, CoverageError>> => {
   const sources = await Result.tryPromise({
     try: readSources,
     catch: coverageError("reading the case-law source catalogue failed"),
@@ -794,14 +724,10 @@ export const loadCaseLawCoverage = async ({
   );
   // Per-year completeness is a per-source detail: a failed ledger read marks
   // every source not reconciled and the rest of the page still answers.
-  const { yearCompleteness, censusRows } =
-    "readCompleteness" in completenessReaders
-      ? await completenessReaders.readCompleteness(admitted, unreadEverywhere)
-      : await readCoverageCompleteness(
-          admitted,
-          unreadEverywhere,
-          completenessReaders,
-        );
+  const { yearCompleteness, censusRows } = await readCompleteness(
+    admitted,
+    unreadEverywhere,
+  );
 
   const reportUnrecognizedSource = createUnrecognizedSourceReporter(
     SOURCE_REPORT_FEATURE.coverage,
@@ -1088,12 +1014,13 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
             const census = source["publisherCensus"];
             const measurement = isRecord(census) ? census["measurement"] : null;
             const years = isRecord(measurement) ? measurement["years"] : null;
-            const currentCensusWithUnreadLedger =
+            const unreadLedger =
               isRecord(gaps) &&
               gaps["type"] === UNREAD_YEAR_COMPLETENESS.type &&
-              gaps["reason"] === UNREAD_YEAR_COMPLETENESS.reason &&
+              gaps["reason"] === UNREAD_YEAR_COMPLETENESS.reason;
+            const currentCensusWithUnreadLedger =
+              unreadLedger &&
               isUnknownArray(years) &&
-              years.length > 0 &&
               years.every(
                 (year) => isRecord(year) && year["basis"] === "publication",
               );
@@ -1105,11 +1032,13 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
               retiredYearCoverage = true;
               normalized.push({
                 ...source,
-                knownGaps: {
-                  type: "not_reconciled",
-                  reason:
-                    "Publication-range coverage has not been measured yet.",
-                },
+                knownGaps: unreadLedger
+                  ? UNREAD_YEAR_COMPLETENESS
+                  : {
+                      type: "not_reconciled",
+                      reason:
+                        "Publication-range coverage has not been measured yet.",
+                    },
                 publisherCensus: publisherCensusOf(
                   unmeasuredSourceCensus(ADAPTER_KEYS.CZ_US),
                 ),
@@ -1212,8 +1141,7 @@ export const readCaseLawCoverageHandler = async (
 };
 
 type CoverageAssembly = {
-  load: Omit<CoverageLoadOptions, "onPartialFailure"> &
-    CoverageCompletenessLoad;
+  load: Omit<CoverageLoadOptions, "onPartialFailure">;
   readProvisionProcessing: () => Promise<
     Awaited<ReturnType<typeof readProvisionPendingCounts>>
   >;
@@ -1284,20 +1212,66 @@ export type CaseLawCoverageReadDb = <T>(
   options?: PublicLawReadOptions,
 ) => Promise<T>;
 
-/** Recover either optional query independently without leaving the shared snapshot. */
-const readWithinCoverageSavepoint = async <T>(
-  tx: CaseLawPublicReadTransaction,
-  read: () => Promise<T>,
-): Promise<T> => {
-  const result = await withExecutorSavepoint(tx, async () => ({
-    type: "commit",
-    value: await read(),
-  }));
-  if (result.isErr()) {
-    throw result.error;
-  }
-  return result.value;
+type CompletenessSnapshotQueries = {
+  readYearCompleteness: (
+    tx: CaseLawPublicReadTransaction,
+    sources: CompletenessSources,
+  ) => Promise<ReadonlyMap<string, CaseLawKnownGaps>>;
+  readCensus: (
+    tx: CaseLawPublicReadTransaction,
+    sources: CompletenessSources,
+  ) => Promise<ReadonlyMap<string, SourceCensus>>;
 };
+
+export const createCoverageCompletenessReader =
+  (caseLawDb: CaseLawCoverageReadDb, queries: CompletenessSnapshotQueries) =>
+  async (
+    sources: CompletenessSources,
+    onPartialFailure: (part: CaseLawCoveragePart) => void,
+  ) => {
+    const snapshot = await Result.tryPromise({
+      try: async () =>
+        await caseLawDb(
+          async (tx) => ({
+            // A failure in either query rolls back only its savepoint.
+            year: await withExecutorSavepoint(tx, async () => ({
+              type: "commit",
+              value: await queries.readYearCompleteness(tx, sources),
+            })),
+            census: await withExecutorSavepoint(tx, async () => ({
+              type: "commit",
+              value: await queries.readCensus(tx, sources),
+            })),
+          }),
+          { isolation: "repeatable-read" },
+        ),
+      catch: coverageError("opening the coverage completeness snapshot failed"),
+    });
+    const yearCompleteness = snapshot.isOk()
+      ? snapshot.value.year.mapError(
+          coverageError("reading case-law slice completeness failed"),
+        )
+      : Result.err(snapshot.error);
+    if (yearCompleteness.isErr()) {
+      onPartialFailure("slice-completeness");
+      observeFailure(yearCompleteness.error, {
+        sink: sliceCompletenessReadFailure,
+      });
+    }
+    const census = snapshot.isOk()
+      ? snapshot.value.census.mapError(
+          coverageError("reading the publisher census failed"),
+        )
+      : Result.err(snapshot.error);
+    if (census.isErr()) {
+      onPartialFailure("publisher-census");
+      observeFailure(census.error, { sink: publisherCensusReadFailure });
+    }
+    return {
+      yearCompleteness,
+      censusRows: census.unwrapOr(new Map<string, SourceCensus>()),
+    };
+  };
 
 export const computeCaseLawCoverageAnswer = async (
   caseLawDb: CaseLawCoverageReadDb,
@@ -1331,37 +1305,18 @@ export const computeCaseLawCoverageAnswer = async (
           },
           { isolation: "repeatable-read" },
         ),
-      readCompleteness: async (sources, onPartialFailure) => {
-        try {
-          return await caseLawDb(
-            async (tx) =>
-              await readCoverageCompleteness(sources, onPartialFailure, {
-                readYearCompleteness: async () =>
-                  await readWithinCoverageSavepoint(
-                    tx,
-                    async () =>
-                      await readCaseLawCoverageYearsQuery(tx, sources, now),
-                  ),
-                readCensus: async () =>
-                  await readWithinCoverageSavepoint(tx, async () => {
-                    const scopes = await currentCensusSourceScopes({
-                      sources,
-                      now,
-                      loadAdapter: loadAdapterByKey,
-                    });
-                    return await readCompletenessCensusQuery(tx, scopes);
-                  }),
-              }),
-            { isolation: "repeatable-read" },
-          );
-        } catch (error) {
-          const unavailable = () => Promise.reject(error);
-          return await readCoverageCompleteness(sources, onPartialFailure, {
-            readYearCompleteness: unavailable,
-            readCensus: unavailable,
+      readCompleteness: createCoverageCompletenessReader(caseLawDb, {
+        readYearCompleteness: async (tx, sources) =>
+          await readCaseLawCoverageYearsQuery(tx, sources, now),
+        readCensus: async (tx, sources) => {
+          const scopes = await currentCensusSourceScopes({
+            sources,
+            now,
+            loadAdapter: loadAdapterByKey,
           });
-        }
-      },
+          return await readCompletenessCensusQuery(tx, scopes);
+        },
+      }),
       readArrivals: async (sourceIds) => {
         // One stored count per source, recounted by the scheduler: the week's
         // window is never walked on the request path. A failure leaves the

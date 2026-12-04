@@ -160,6 +160,7 @@ test("lost source ownership supersedes every reconciliation mutation without cha
         },
       ],
       now,
+      listingObservedAt: now,
     }),
   ).toEqual({ outcome: "superseded" });
   expect(
@@ -773,7 +774,7 @@ const contentRevision = (payload: unknown) => {
   return payload.content;
 };
 
-test("position-only listing movement keeps retry state and unchanged visits do not rewrite payloads", async () => {
+test("coordinates preserve retry state within a slice, and a publication slice move reopens it", async () => {
   const sourceId = await seedSource();
   const now = new Date("2026-10-02T12:00:00Z");
   const payload = { content: "decision", position: 1 };
@@ -781,7 +782,7 @@ test("position-only listing movement keeps retry state and unchanged visits do n
     sourceId,
     leaseToken: LEASE_TOKEN,
     identityKey: DOCUMENT_KEY,
-    slice: SLICE,
+    slice: "0000pub:2026-09",
     payload,
     revisionOf: contentRevision,
     now,
@@ -796,10 +797,11 @@ test("position-only listing movement keeps retry state and unchanged visits do n
     leaseToken: LEASE_TOKEN,
     revisionOf: contentRevision,
     now,
+    listingObservedAt: now,
     items: [
       {
         identityKey: DOCUMENT_KEY,
-        slice: SLICE,
+        slice: "0000pub:2026-09",
         payload: { content: "decision", position: 2 },
       },
     ],
@@ -810,6 +812,7 @@ test("position-only listing movement keeps retry state and unchanged visits do n
   }
   expect(await readRow(sourceId, DOCUMENT_KEY)).toEqual({
     ...before,
+    listingObservedAt: now,
     payload: { content: "decision", position: 2 },
   });
   await refreshTrackedReconciliationItems(scopedDb, {
@@ -817,19 +820,26 @@ test("position-only listing movement keeps retry state and unchanged visits do n
     leaseToken: LEASE_TOKEN,
     revisionOf: contentRevision,
     now,
+    listingObservedAt: now,
     items: [
       {
         identityKey: DOCUMENT_KEY,
-        slice: "moved",
+        slice: "0000pub:2026-09-01",
         payload: { content: "decision", position: 2 },
       },
     ],
   });
   const moved = await readRow(sourceId, DOCUMENT_KEY);
-  expect(moved?.slice).toBe("moved");
+  expect(moved?.slice).toBe("0000pub:2026-09-01");
   expect(moved?.payload).toEqual({ content: "decision", position: 2 });
   expect(moved?.attempts).toBe(before.attempts);
-  expect(moved?.status).toBe(before.status);
+  expect(moved).toMatchObject({
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    nextAttemptAt: now,
+    lastError: null,
+    lastAttemptAt: null,
+    revivalCount: before.revivalCount,
+  });
 });
 
 test("park and retire reject stale projections using the persisted hash, including legacy null hashes", async () => {
@@ -888,6 +898,7 @@ test("terminal corrections preserve attempts and stop reviving after two failed 
       leaseToken: LEASE_TOKEN,
       revisionOf: contentRevision,
       now,
+      listingObservedAt: now,
       items: [{ identityKey: DOCUMENT_KEY, slice: SLICE, payload }],
     });
     expect(result.outcome).toBe("refreshed");

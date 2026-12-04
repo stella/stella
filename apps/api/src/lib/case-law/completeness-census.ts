@@ -41,11 +41,11 @@ import {
 } from "@/api/lib/case-law/completeness-census-values";
 import {
   movePublicationMonth,
+  PUBLICATION_OPEN_MARKERS,
   PUBLICATION_RANGE_FAILURE,
   PUBLICATION_RANGE_PREFIX,
   publicationMonthWalk,
   publicationRangeLabel,
-  publicationRecheckKey,
 } from "@/api/lib/case-law/publication-ranges";
 import { readBounded } from "@/api/lib/db/read-bounded";
 
@@ -172,7 +172,9 @@ const publicationMonthObservations = (
   const splits = alias(caseLawCoverageSlices, "census_publication_splits");
   const rechecks = alias(caseLawCoverageSlices, "census_publication_rechecks");
   const marker = `:${PUBLICATION_RANGE_FAILURE.split}`;
-  const recheckSuffix = publicationRecheckKey("");
+  const markerKeys = Object.values(PUBLICATION_OPEN_MARKERS).map(
+    ({ suffix }) => sql`${censusTable.slice} || ${`:${suffix}`}`,
+  );
   const root = sql<string>`left(${censusTable.slice}, ${scope.first.length})`;
   const incompleteRecheck = exists(
     tx
@@ -181,7 +183,7 @@ const publicationMonthObservations = (
       .where(
         and(
           eq(rechecks.sourceId, censusTable.sourceId),
-          eq(rechecks.slice, sql`${censusTable.slice} || ${recheckSuffix}`),
+          inArray(sql`${rechecks.slice}`, markerKeys),
           gte(rechecks.checkedAt, sql`${censusTable.observedAt}::timestamptz`),
         ),
       ),

@@ -27,8 +27,11 @@ const SLICE = "2026-01-02";
 const ADAPTER_KEY = "engine-fixture";
 const MINUTE_MS = 60_000;
 
-const leaseFixture = (pilot = false) => {
-  let nowMs = Date.parse(`${SLICE}T00:00:00Z`);
+const leaseFixture = (
+  pilot = false,
+  startedAt = new Date(`${SLICE}T00:00:00Z`),
+) => {
+  let nowMs = startedAt.getTime();
   const clock = spyOn(Temporal.Now, "instant").mockImplementation(() =>
     Temporal.Instant.fromEpochMilliseconds(nowMs),
   );
@@ -399,12 +402,18 @@ test("a coverage transaction rolls back when renewal becomes uncertain", async (
 });
 
 test("losing the lease between census and coverage commits neither and the slice retries", async () => {
-  const fixture = leaseFixture(true);
-  const list = mock(async () => ({
-    items: [],
-    publisherCount: 0,
-    totalPages: 1,
-  }));
+  const fixture = leaseFixture(true, new Date("2026-01-02T00:00:00Z"));
+  const askedSlices: string[] = [];
+  const list = mock<SourceReconciliation["listSlicePage"]>(
+    async ({ slice }) => {
+      askedSlices.push(slice);
+      return {
+        items: [],
+        publisherCount: 0,
+        totalPages: 1,
+      };
+    },
+  );
   try {
     fixture.state.beforeLedgerWrite = async () => {
       expect(fixture.events).toContain("census-written");
@@ -422,10 +431,14 @@ test("losing the lease between census and coverage commits neither and the slice
     expect(list).toHaveBeenCalledTimes(1);
     fixture.state.beforeLedgerWrite = async () => await Promise.resolve();
     fixture.state.beforeRenewal = async () => await Promise.resolve();
+    // Let the process-local lease-loss hold expire without crossing a month boundary.
+    await fixture.advance(60);
     expect(await fixture.run(list)).toMatchObject({ type: "worked" });
     expect(list).toHaveBeenCalledTimes(2);
     expect(fixture.censusWrites).toEqual(["census"]);
-    expect(fixture.ledgerWrites).toContain(publicationMonthKey("2025-12"));
+    const closedMonth = publicationMonthKey("2025-12");
+    expect(askedSlices).toEqual([closedMonth, closedMonth]);
+    expect(fixture.ledgerWrites).toContain(closedMonth);
   } finally {
     fixture.clock.mockRestore();
   }
