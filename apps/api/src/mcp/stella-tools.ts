@@ -3227,6 +3227,25 @@ type CaseLawCoverageToolSource = Exclude<
   { message: string }
 >["countries"][number]["sources"][number];
 
+/** A source's verdict with its reasons as a plain list, as the tool states them. */
+const caseLawCoverageToolCompleteness = (
+  completeness: CaseLawCoverageToolSource["completeness"],
+) => {
+  switch (completeness.state) {
+    case "unverified":
+      return { ...completeness, reasons: [...completeness.reasons] };
+    case "not-measured-yet":
+    case "not-counted-yet":
+      return { state: completeness.state, reasons: [...completeness.reasons] };
+    case "complete":
+    case "incomplete":
+      return completeness;
+    default:
+      completeness satisfies never;
+      return panic("Unhandled case-law source completeness state");
+  }
+};
+
 /**
  * One source as the agent tool states it: every typed state with its English
  * sentence beside it, the verdict first and then one sentence per reason.
@@ -3238,13 +3257,10 @@ const caseLawCoverageToolSource = (source: CaseLawCoverageToolSource) => ({
   lastSyncAt: source.lastSyncAt,
   health: source.health,
   healthSentence: caseLawSourceHealthSentence(source.health),
-  completeness:
-    source.completeness.state === "unverified"
-      ? { ...source.completeness, reasons: [...source.completeness.reasons] }
-      : source.completeness,
+  completeness: caseLawCoverageToolCompleteness(source.completeness),
   completenessSentences: [
     caseLawSourceCompletenessSentence(source.completeness),
-    ...(source.completeness.state === "unverified"
+    ...("reasons" in source.completeness
       ? source.completeness.reasons.map(caseLawCompletenessReasonSentence)
       : []),
   ],

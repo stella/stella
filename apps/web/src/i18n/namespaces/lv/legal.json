@@ -135,7 +135,7 @@
       "healthUnknown": "Vēl nav ielādēts",
       "inPreparation": "Sagatavošanā",
       "ingestionNotRunning": "Atjauninājumi netiek veikti.",
-      "ingestionNotRunningSince": "Atjauninājumi netiek veikti. Dati uz {date}.",
+      "ingestionNotRunningSince": "Kopš {date} atjauninājumi nav veikti.",
       "lastSync": "Pēdējā sinhronizācija",
       "notCountedYet": "Vēl nav saskaitīts",
       "notMeasuredYet": "Vēl nav izmērīts",

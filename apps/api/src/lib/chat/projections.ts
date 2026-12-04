@@ -1570,6 +1570,11 @@ const caseLawSourceHealthProjection = v.variant("state", [
   ),
 ]);
 
+const caseLawPublishedCountUnreadableProjection = v.strictObject({
+  type: v.literal("published-count-unreadable"),
+  since: v.string(),
+});
+
 const caseLawCompletenessReasonProjection = v.variant("type", [
   projectionBranch(
     v.strictObject({
@@ -1589,12 +1594,7 @@ const caseLawCompletenessReasonProjection = v.variant("type", [
       asOf: v.string(),
     }),
   ),
-  projectionBranch(
-    v.strictObject({
-      type: v.literal("published-count-unreadable"),
-      since: v.string(),
-    }),
-  ),
+  projectionBranch(caseLawPublishedCountUnreadableProjection),
 ]);
 
 const caseLawCompletenessMeasurementProjection = {
@@ -1630,6 +1630,7 @@ const caseLawSourceCompletenessProjection = v.variant("state", [
   projectionBranch(
     v.strictObject({
       state: v.picklist(["not-measured-yet", "not-counted-yet"]),
+      reasons: v.array(caseLawPublishedCountUnreadableProjection),
     }),
   ),
 ]);

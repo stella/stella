@@ -135,7 +135,7 @@
       "healthUnknown": "Not loaded yet",
       "inPreparation": "In preparation",
       "ingestionNotRunning": "Updates are not running.",
-      "ingestionNotRunningSince": "Updates are not running. Figures date from {date}.",
+      "ingestionNotRunningSince": "Updates have not run since {date}.",
       "lastSync": "Last sync",
       "notCountedYet": "Not counted yet",
       "notMeasuredYet": "Not measured yet",

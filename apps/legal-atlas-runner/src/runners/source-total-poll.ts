@@ -24,7 +24,7 @@
 
 import { panic } from "better-result";
 
-import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { readingOfSourceTotal } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type {
   SourceAdapter,
   SourceTotalBasis,
@@ -85,12 +85,6 @@ export type RecordUnreadableTotalOptions = {
   at: Date;
   errorTag: string;
 };
-
-/**
- * A count whose basis is not the one the adapter's manifest declares: the
- * adapter's code and its declaration disagree, so the number is not used.
- */
-export const UNDECLARED_TOTAL_BASIS = "undeclared-basis";
 
 export type SourceTotalPollOptions = {
   adapters: readonly SourceAdapter[];
@@ -192,39 +186,30 @@ const recordProbedTotal = async ({
   recordTotal,
   recordUnreadable,
 }: RecordProbedTotalOptions): Promise<SettledSourceTotal> => {
-  switch (count.type) {
-    case "no-count-endpoint": {
+  const reading = readingOfSourceTotal({ adapterKey: adapter.key, count });
+  switch (reading.type) {
+    case "no-count": {
       return {
         outcome: SOURCE_TOTAL_POLL_OUTCOME.NO_COUNT,
         errorTag: undefined,
       };
     }
-    case "probe-failed": {
+    case "unreadable": {
       return await recordUnreadableTotal({
         adapterKey: adapter.key,
         at: asOf,
-        errorTag: count.errorTag,
+        errorTag: reading.errorTag,
         recordUnreadable,
       });
     }
-    case "count": {
-      const declared = ADAPTER_MANIFESTS[adapter.key].publisherTotal;
-      if (declared.type !== "count" || declared.basis !== count.basis) {
-        return await recordUnreadableTotal({
-          adapterKey: adapter.key,
-          at: asOf,
-          errorTag: UNDECLARED_TOTAL_BASIS,
-          recordUnreadable,
-        });
-      }
+    case "total": {
       try {
         const applied = await recordTotal({
           adapterKey: adapter.key,
           asOf,
-          total: count.total,
-          basis: count.basis,
+          total: reading.total,
+          basis: reading.basis,
         });
-
         // An adapter the sources table does not carry is registry drift: the
         // number is unattributable, so it is counted and reported rather
         // than dropped.
@@ -242,8 +227,10 @@ const recordProbedTotal = async ({
       }
     }
     default: {
-      count satisfies never;
-      return panic(`unhandled source-total answer: ${JSON.stringify(count)}`);
+      reading satisfies never;
+      return panic(
+        `unhandled source-total reading: ${JSON.stringify(reading)}`,
+      );
     }
   }
 };

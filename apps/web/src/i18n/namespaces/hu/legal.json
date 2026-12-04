@@ -135,7 +135,7 @@
       "healthUnknown": "Még nincs betöltve",
       "inPreparation": "Előkészületben",
       "ingestionNotRunning": "A frissítések nem futnak.",
-      "ingestionNotRunningSince": "A frissítések nem futnak. Adatok: {date}.",
+      "ingestionNotRunningSince": "{date} óta nem futott frissítés.",
       "lastSync": "Utolsó szinkronizálás",
       "notCountedYet": "Még nincs megszámolva",
       "notMeasuredYet": "Még nincs megmérve",

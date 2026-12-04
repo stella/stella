@@ -29,7 +29,7 @@ import {
   IMPORT_SOURCE_KEYS,
   type ImportSourceKey,
 } from "./ingestion-constants";
-import type { SourceTotalBasis } from "./ingestion-types";
+import type { SourceTotalBasis, SourceTotalCount } from "./ingestion-types";
 
 type SourcePlaceholderPattern = {
   readonly type: "exact";
@@ -1107,3 +1107,44 @@ export const isDeferredDocumentAdapterKey = (
   key: string,
 ): key is DeferredDocumentAdapterKey =>
   DEFERRED_DOCUMENT_ADAPTER_KEYS.some((deferred) => deferred === key);
+
+/**
+ * A count whose basis is not the one the adapter's manifest declares: the
+ * adapter's code and its declaration disagree, so the number is not used.
+ */
+export const UNDECLARED_TOTAL_BASIS = "undeclared-basis";
+
+/** What one probe's answer means for the source row. */
+export type SourceTotalReading =
+  | { type: "no-count" }
+  | { type: "unreadable"; errorTag: string }
+  | { type: "total"; total: number; basis: SourceTotalBasis };
+
+/**
+ * The one rule every poller of publisher totals follows, the standing sweep
+ * and the operator script alike: a failed probe is recorded as unreadable,
+ * and a count is used only on the basis its adapter declares.
+ */
+export const readingOfSourceTotal = ({
+  adapterKey,
+  count,
+}: {
+  adapterKey: keyof typeof ADAPTER_MANIFESTS;
+  count: SourceTotalCount;
+}): SourceTotalReading => {
+  switch (count.type) {
+    case "no-count-endpoint":
+      return { type: "no-count" };
+    case "probe-failed":
+      return { type: "unreadable", errorTag: count.errorTag };
+    case "count": {
+      const declared = ADAPTER_MANIFESTS[adapterKey].publisherTotal;
+      return declared.type === "count" && declared.basis === count.basis
+        ? { type: "total", total: count.total, basis: count.basis }
+        : { type: "unreadable", errorTag: UNDECLARED_TOTAL_BASIS };
+    }
+    default:
+      count satisfies never;
+      return panic(`Unhandled source total: ${JSON.stringify(count)}`);
+  }
+};

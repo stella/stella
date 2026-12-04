@@ -975,6 +975,7 @@ test(
     // than being folded into the country's ratio.
     expect(czeSources.get(ADAPTER_KEYS.CZ_NSS)?.completeness).toEqual({
       state: "not-measured-yet",
+      reasons: [],
     });
     expect(cze?.completeness).toMatchObject({
       measuredSources: 1,
@@ -1208,7 +1209,7 @@ test(
     expect(
       cze?.sources.find(({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_NS)
         ?.completeness,
-    ).toEqual({ state: "not-counted-yet" });
+    ).toEqual({ state: "not-counted-yet", reasons: [] });
     // Its rows are not summed as zero; the country reports nothing counted.
     expect(cze?.stored).toEqual({ decisions: 0, asOf: null });
     expect(cze?.completeness).toMatchObject({

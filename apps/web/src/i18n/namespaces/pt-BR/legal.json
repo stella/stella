@@ -135,7 +135,7 @@
       "healthUnknown": "Ainda não carregado",
       "inPreparation": "Em preparação",
       "ingestionNotRunning": "As atualizações não estão em execução.",
-      "ingestionNotRunningSince": "As atualizações não estão em execução. Números de {date}.",
+      "ingestionNotRunningSince": "Nenhuma atualização foi executada desde {date}.",
       "lastSync": "Última sincronização",
       "notCountedYet": "Ainda não contado",
       "notMeasuredYet": "Ainda não medido",

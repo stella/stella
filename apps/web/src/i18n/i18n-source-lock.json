@@ -1211,7 +1211,7 @@
   "caseLaw.coverage.healthUnknown": "Not loaded yet",
   "caseLaw.coverage.inPreparation": "In preparation",
   "caseLaw.coverage.ingestionNotRunning": "Updates are not running.",
-  "caseLaw.coverage.ingestionNotRunningSince": "Updates are not running. Figures date from {date}.",
+  "caseLaw.coverage.ingestionNotRunningSince": "Updates have not run since {date}.",
   "caseLaw.coverage.lastSync": "Last sync",
   "caseLaw.coverage.notCountedYet": "Not counted yet",
   "caseLaw.coverage.notMeasuredYet": "Not measured yet",

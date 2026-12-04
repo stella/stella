@@ -301,10 +301,16 @@ export const setSourceReportedTotal = async ({
         reportedTotal: total,
         reportedTotalAsOf: asOf,
         reportedTotalOrigin: origin,
-        // A good read ends any run of failed ones.
-        reportedTotalReadAt: asOf,
-        reportedTotalUnreadableSince: null,
-        reportedTotalErrorTag: null,
+        // A good read of the publisher ends any run of failed ones. A figure
+        // recorded by hand is no read of the publisher, so it leaves the
+        // read's outcome as it was.
+        ...(origin === SOURCE_TOTAL_ORIGIN.OPERATOR
+          ? {}
+          : {
+              reportedTotalReadAt: asOf,
+              reportedTotalUnreadableSince: null,
+              reportedTotalErrorTag: null,
+            }),
       },
       where: eq(caseLawSources.adapterKey, adapterKey),
     });

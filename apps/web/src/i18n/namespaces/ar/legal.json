@@ -135,7 +135,7 @@
       "healthUnknown": "لم يُحمَّل بعد",
       "inPreparation": "قيد الإعداد",
       "ingestionNotRunning": "التحديثات لا تعمل.",
-      "ingestionNotRunningSince": "التحديثات لا تعمل. أرقام بتاريخ {date}.",
+      "ingestionNotRunningSince": "لم تُجرَ أي تحديثات منذ {date}.",
       "lastSync": "آخر مزامنة",
       "notCountedYet": "لم يُحصَ بعد",
       "notMeasuredYet": "لم يُقَس بعد",

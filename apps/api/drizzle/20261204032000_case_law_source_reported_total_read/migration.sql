@@ -46,7 +46,7 @@ AS $function$
     LIMIT 1
   ) AS latest
   LEFT JOIN LATERAL (
-    SELECT e.finished_at
+    SELECT e.finished_at, e.id
     FROM public.case_law_ingestion_events AS e
     WHERE e.source_id = s.id
       AND NOT (e.status = 'failed'
@@ -59,7 +59,10 @@ AS $function$
     SELECT count(*)::integer AS cycles, min(e.finished_at) AS started_at
     FROM public.case_law_ingestion_events AS e
     WHERE e.source_id = s.id
-      AND (last_other.finished_at IS NULL OR e.finished_at > last_other.finished_at)
+      -- The same order as the reads above, so an event that shares its
+      -- finish time with the one before the run still falls on its side.
+      AND (last_other.id IS NULL
+        OR (e.finished_at, e.id) > (last_other.finished_at, last_other.id))
   ) AS run
   WHERE s.id = ANY (source_ids)
     AND latest.status = 'failed'

@@ -135,7 +135,7 @@
       "healthUnknown": "Zatím nenačteno",
       "inPreparation": "Připravuje se",
       "ingestionNotRunning": "Aktualizace neprobíhají.",
-      "ingestionNotRunningSince": "Aktualizace neprobíhají. Údaje jsou k {date}.",
+      "ingestionNotRunningSince": "Aktualizace neproběhly od {date}.",
       "lastSync": "Poslední synchronizace",
       "notCountedYet": "Zatím nespočítáno",
       "notMeasuredYet": "Zatím neměřeno",

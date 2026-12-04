@@ -8640,8 +8640,7 @@ describe("OpenAI-compatible MCP tools", () => {
           state: "not-running",
           lastEventAt: "2026-09-28T06:00:00.000Z",
         },
-        ingestionRunSentence:
-          "Updates are not running. Figures date from 2026-09-28.",
+        ingestionRunSentence: "Updates have not run since 2026-09-28.",
         countries: [
           {
             sources: [

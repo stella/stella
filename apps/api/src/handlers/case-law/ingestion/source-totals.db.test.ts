@@ -190,6 +190,21 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       errorTag: "x".repeat(64),
     });
 
+    // A figure recorded by hand is no read of the publisher: the run of
+    // failed reads stands beside it.
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 11,
+      asOf: new Date("2026-08-02T12:00:00.000Z"),
+      origin: SOURCE_TOTAL_ORIGIN.OPERATOR,
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: later,
+      unreadableSince: first,
+      errorTag: "x".repeat(64),
+    });
+
     const read = new Date("2026-08-03T00:00:00.000Z");
     await setSourceReportedTotal({
       scopedDb,

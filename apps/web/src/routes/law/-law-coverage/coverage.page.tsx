@@ -831,17 +831,31 @@ const SourceCompleteness = ({
 
   switch (completeness.state) {
     case "not-measured-yet":
-      return (
-        <span className="text-muted-foreground text-xs wrap-break-word">
-          {t("caseLaw.coverage.notMeasuredYet")}
-        </span>
+    case "not-counted-yet": {
+      const label = t(
+        completeness.state === "not-measured-yet"
+          ? "caseLaw.coverage.notMeasuredYet"
+          : "caseLaw.coverage.notCountedYet",
       );
-    case "not-counted-yet":
-      return (
+      // Nothing to compare yet, but a publisher read that keeps failing
+      // still says since when.
+      return completeness.reasons.length === 0 ? (
         <span className="text-muted-foreground text-xs wrap-break-word">
-          {t("caseLaw.coverage.notCountedYet")}
+          {label}
         </span>
+      ) : (
+        <div className="text-muted-foreground flex flex-col gap-0.5 text-xs wrap-break-word">
+          <span>{label}</span>
+          <ul>
+            {completeness.reasons.map((reason) => (
+              <li key={reason.type}>
+                <CompletenessReasonLabel reason={reason} />
+              </li>
+            ))}
+          </ul>
+        </div>
       );
+    }
     case "complete":
     case "incomplete":
     case "unverified":

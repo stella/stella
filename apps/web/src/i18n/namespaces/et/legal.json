@@ -135,7 +135,7 @@
       "healthUnknown": "Pole veel laaditud",
       "inPreparation": "Ettevalmistamisel",
       "ingestionNotRunning": "Uuendused ei tööta.",
-      "ingestionNotRunningSince": "Uuendused ei tööta. Andmed seisuga {date}.",
+      "ingestionNotRunningSince": "Uuendusi pole alates {date} tehtud.",
       "lastSync": "Viimane sünkroonimine",
       "notCountedYet": "Veel loendamata",
       "notMeasuredYet": "Veel mõõtmata",

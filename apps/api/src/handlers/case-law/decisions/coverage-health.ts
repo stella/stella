@@ -1,6 +1,10 @@
 import { panic } from "better-result";
 
-import type { AdapterEdition } from "@stll/case-law-ingestion-core/adapter-manifest";
+import type {
+  AdapterEdition,
+  PublisherTotalDeclaration,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import { SOURCE_TOTAL_BASIS } from "@stll/case-law-ingestion-core/ingestion-types";
 import { compareCodeUnit } from "@stll/collation";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -568,10 +572,25 @@ export type CaseLawSourceCompleteness =
       state: "unverified";
       reasons: [CaseLawCompletenessReason, ...CaseLawCompletenessReason[]];
     } & CaseLawCompletenessMeasurement)
-  /** No publisher total has ever been recorded for this source. */
-  | { state: "not-measured-yet" }
+  /**
+   * No publisher total has ever been recorded for this source. A failed
+   * read is still stated, so a total that never arrives says since when.
+   */
+  | {
+      state: "not-measured-yet";
+      reasons: readonly PublishedCountUnreadableReason[];
+    }
   /** A publisher total exists, but the corpus has never been counted. */
-  | { state: "not-counted-yet" };
+  | {
+      state: "not-counted-yet";
+      reasons: readonly PublishedCountUnreadableReason[];
+    };
+
+/** The one reason a source with nothing to compare can still carry. */
+type PublishedCountUnreadableReason = Extract<
+  CaseLawCompletenessReason,
+  { type: typeof CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE }
+>;
 
 /** Whether the publisher's latest total read succeeded. */
 export type CaseLawPublishedTotalRead =
@@ -598,8 +617,8 @@ export const caseLawPublishedTotalReadOf = ({
 
 type SourceCompletenessRead = {
   edition: AdapterEdition;
-  /** The adapter declares that its publisher counts another unit. */
-  unitsDiffer: boolean;
+  /** What the adapter declares its publisher's total counts, and how. */
+  publisherTotal: PublisherTotalDeclaration;
   /** The persisted trio; all three are set together or all three are null. */
   reportedTotal: number | null;
   reportedTotalAsOf: Date | null;
@@ -635,21 +654,41 @@ export const caseLawSourceCompleteness = ({
   reportedTotal,
   reportedTotalAsOf,
   reportedTotalOrigin,
+  publisherTotal,
   storedTotal,
   storedTotalAsOf,
-  unitsDiffer,
 }: SourceCompletenessRead): CaseLawSourceCompleteness => {
+  const unreadable: PublishedCountUnreadableReason[] =
+    publishedTotalRead.state === "unreadable"
+      ? [
+          {
+            type: CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE,
+            since: publishedTotalRead.since.toISOString(),
+          },
+        ]
+      : [];
   if (
     reportedTotal === null ||
     reportedTotalAsOf === null ||
     reportedTotalOrigin === null
   ) {
-    return { state: "not-measured-yet" };
+    return { state: "not-measured-yet", reasons: unreadable };
   }
   if (storedTotal === null || storedTotalAsOf === null) {
-    return { state: "not-counted-yet" };
+    return { state: "not-counted-yet", reasons: unreadable };
   }
-  const reportedBy = caseLawTotalReporterOf(reportedTotalOrigin);
+  // A count the adapter declares it takes from its own listing is never the
+  // publisher's statement, whatever origin a row written before that
+  // declaration still carries.
+  const recordedBy = caseLawTotalReporterOf(reportedTotalOrigin);
+  const reportedBy =
+    recordedBy === CASE_LAW_TOTAL_REPORTER.PUBLISHER &&
+    publisherTotal.type === "count" &&
+    publisherTotal.basis === SOURCE_TOTAL_BASIS.OWN_LISTING
+      ? CASE_LAW_TOTAL_REPORTER.LISTING
+      : recordedBy;
+  const unitsDiffer =
+    publisherTotal.type === "count" && publisherTotal.unit.type === "other";
   const measurement = {
     stored: storedTotal,
     storedAsOf: storedTotalAsOf.toISOString(),
@@ -689,14 +728,7 @@ export const caseLawSourceCompleteness = ({
           } as const,
         ]
       : []),
-    ...(publishedTotalRead.state === "unreadable"
-      ? [
-          {
-            type: CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE,
-            since: publishedTotalRead.since.toISOString(),
-          } as const,
-        ]
-      : []),
+    ...unreadable,
   ];
   const [first, ...rest] = reasons;
   if (first !== undefined) {

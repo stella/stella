@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { PublisherTotalDeclaration } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { assertProperty } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -661,10 +662,26 @@ describe("the publisher-read outcome", () => {
   });
 });
 
+const PUBLISHER_STATED_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  unit: { type: "stored-row" },
+} as const satisfies PublisherTotalDeclaration;
+const OWN_LISTING_ROWS = {
+  type: "count",
+  basis: "own-listing",
+  unit: { type: "stored-row" },
+} as const satisfies PublisherTotalDeclaration;
+const OTHER_UNIT_COUNT = {
+  type: "count",
+  basis: "publisher-stated",
+  unit: { type: "other", counts: "decisions, not stored rows" },
+} as const satisfies PublisherTotalDeclaration;
+
 /** A live source the publisher counts in rows, both counts fresh. */
 const measuredRead = {
   edition: LIVE,
-  unitsDiffer: false,
+  publisherTotal: PUBLISHER_STATED_ROWS,
   reportedTotal: 1001,
   reportedTotalAsOf: ago(0),
   reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
@@ -714,13 +731,24 @@ describe("source completeness", () => {
     ).toEqual([CASE_LAW_COMPLETENESS_REASON.OPERATOR_STATED]);
   });
 
+  test("a count the adapter declares from its own listing is self-measured, whatever origin the row still carries", () => {
+    // A row the poll wrote before the adapter declared its listing basis.
+    expect(
+      reasonsOf({
+        ...measuredRead,
+        publisherTotal: OWN_LISTING_ROWS,
+        reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      }),
+    ).toEqual([CASE_LAW_COMPLETENESS_REASON.SELF_MEASURED]);
+  });
+
   test("a snapshot's total, another unit, a round figure or more held than listed each unverify", () => {
     expect(reasonsOf({ ...measuredRead, edition: SNAPSHOT })).toEqual([
       CASE_LAW_COMPLETENESS_REASON.SNAPSHOT_DENOMINATOR,
     ]);
-    expect(reasonsOf({ ...measuredRead, unitsDiffer: true })).toEqual([
-      CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER,
-    ]);
+    expect(
+      reasonsOf({ ...measuredRead, publisherTotal: OTHER_UNIT_COUNT }),
+    ).toEqual([CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER]);
     expect(
       reasonsOf({
         ...measuredRead,
@@ -799,14 +827,42 @@ describe("source completeness", () => {
         reportedTotalAsOf: null,
         reportedTotalOrigin: null,
       }),
-    ).toEqual({ state: "not-measured-yet" });
+    ).toEqual({ state: "not-measured-yet", reasons: [] });
     expect(
       caseLawSourceCompleteness({
         ...measuredRead,
         storedTotal: null,
         storedTotalAsOf: null,
       }),
-    ).toEqual({ state: "not-counted-yet" });
+    ).toEqual({ state: "not-counted-yet", reasons: [] });
+  });
+
+  test("a source with nothing to compare yet still says since when its publisher cannot be read", () => {
+    const since = ago(2 * DAY_IN_MS);
+    const unreadable = { state: "unreadable", since } as const;
+    const reasons = [
+      {
+        type: CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE,
+        since: since.toISOString(),
+      },
+    ];
+    expect(
+      caseLawSourceCompleteness({
+        ...measuredRead,
+        reportedTotal: null,
+        reportedTotalAsOf: null,
+        reportedTotalOrigin: null,
+        publishedTotalRead: unreadable,
+      }),
+    ).toEqual({ state: "not-measured-yet", reasons });
+    expect(
+      caseLawSourceCompleteness({
+        ...measuredRead,
+        storedTotal: null,
+        storedTotalAsOf: null,
+        publishedTotalRead: unreadable,
+      }),
+    ).toEqual({ state: "not-counted-yet", reasons });
   });
 });
 
@@ -815,7 +871,11 @@ const instantArbitrary = fc
   .map((ageMs) => ago(ageMs));
 const completenessReadArbitrary = fc.record({
   edition: fc.constantFrom(LIVE, SNAPSHOT),
-  unitsDiffer: fc.boolean(),
+  publisherTotal: fc.constantFrom(
+    PUBLISHER_STATED_ROWS,
+    OWN_LISTING_ROWS,
+    OTHER_UNIT_COUNT,
+  ),
   reportedTotal: fc.integer({ min: 0, max: 50_000 }),
   reportedTotalAsOf: instantArbitrary,
   reportedTotalOrigin: fc.constantFrom(...Object.values(SOURCE_TOTAL_ORIGIN)),
@@ -837,7 +897,7 @@ describe("source completeness properties", () => {
         const verdict = caseLawSourceCompleteness(read);
         const conditionsHold =
           read.edition.type === "live" &&
-          !read.unitsDiffer &&
+          read.publisherTotal === PUBLISHER_STATED_ROWS &&
           read.reportedTotalOrigin === SOURCE_TOTAL_ORIGIN.ADAPTER_POLL &&
           read.publishedTotalRead.state !== "unreadable" &&
           !(read.reportedTotal > 0 && read.reportedTotal % 1000 === 0) &&
@@ -900,8 +960,8 @@ describe("country completeness", () => {
         state: "unverified",
         reasons: [{ type: CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER }],
       },
-      { state: "not-measured-yet" },
-      { state: "not-counted-yet" },
+      { state: "not-measured-yet", reasons: [] },
+      { state: "not-counted-yet", reasons: [] },
     ] satisfies CaseLawSourceCompleteness[]) {
       expect(caseLawCountryCompleteness([complete(10), other]).state).toBe(
         "unverified",
@@ -912,8 +972,8 @@ describe("country completeness", () => {
   test("a country with nothing measured states no ratio", () => {
     expect(
       caseLawCountryCompleteness([
-        { state: "not-measured-yet" },
-        { state: "not-counted-yet" },
+        { state: "not-measured-yet", reasons: [] },
+        { state: "not-counted-yet", reasons: [] },
       ]),
     ).toEqual({
       state: "not-measured-yet",

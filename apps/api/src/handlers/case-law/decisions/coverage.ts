@@ -11,6 +11,7 @@ import {
   ADAPTER_MANIFESTS,
   type AdapterEdition,
   IMPORT_SOURCE_MANIFESTS,
+  type PublisherTotalDeclaration,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
@@ -378,8 +379,8 @@ export type CaseLawSourcePlacement =
       type: "placed";
       country: CaseLawJurisdiction;
       edition: AdapterEdition;
-      /** The manifest declares the publisher counts a different unit. */
-      publisherTotalUnitDiffers: boolean;
+      /** What the manifest declares the publisher's total counts, and how. */
+      publisherTotal: PublisherTotalDeclaration;
       publisher: string;
       publicHomeUrl: string;
     }
@@ -405,7 +406,8 @@ export const caseLawSourcePlacement = ({
           type: "placed",
           country: manifest.country,
           edition: { type: "snapshot", snapshotDate: importSnapshotDate },
-          publisherTotalUnitDiffers: false,
+          // A bulk import states no total of its own.
+          publisherTotal: { type: "none" },
           publisher: manifest.publisher,
           publicHomeUrl: manifest.publicHomeUrl,
         };
@@ -418,9 +420,7 @@ export const caseLawSourcePlacement = ({
         type: "placed",
         country,
         edition: manifest.edition,
-        publisherTotalUnitDiffers:
-          manifest.publisherTotal.type === "count" &&
-          manifest.publisherTotal.unit.type === "other",
+        publisherTotal: manifest.publisherTotal,
         publisher: manifest.publisher,
         publicHomeUrl: manifest.publicHomeUrl,
       };
@@ -748,12 +748,12 @@ const decisionYearRange = (
 const coverageSourceVerdicts = ({
   source,
   edition,
-  unitsDiffer,
+  publisherTotal,
   now,
 }: {
   source: CaseLawCoverageSourceRow;
   edition: Parameters<typeof caseLawSourceHealth>[0]["edition"];
-  unitsDiffer: boolean;
+  publisherTotal: PublisherTotalDeclaration;
   now: Date;
 }) => ({
   health: caseLawSourceHealth({
@@ -765,7 +765,7 @@ const coverageSourceVerdicts = ({
   }),
   completeness: caseLawSourceCompleteness({
     edition,
-    unitsDiffer,
+    publisherTotal,
     reportedTotal: source.reportedTotal,
     reportedTotalAsOf: source.reportedTotalAsOf,
     reportedTotalOrigin: source.reportedTotalOrigin,
@@ -874,7 +874,7 @@ export const loadCaseLawCoverage = async ({
       ...coverageSourceVerdicts({
         source,
         edition,
-        unitsDiffer: placement.publisherTotalUnitDiffers,
+        publisherTotal: placement.publisherTotal,
         now,
       }),
       edition,

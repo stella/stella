@@ -28,7 +28,7 @@ export const caseLawIngestionRunSentence = (
     case "not-running":
       return run.lastEventAt === null
         ? "Updates are not running."
-        : `Updates are not running. Figures date from ${dayOf(run.lastEventAt)}.`;
+        : `Updates have not run since ${dayOf(run.lastEventAt)}.`;
     default:
       run satisfies never;
       return panic("Unhandled case-law ingestion run state");

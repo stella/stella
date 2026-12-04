@@ -135,7 +135,7 @@
       "healthUnknown": "Zatiaľ nenačítané",
       "inPreparation": "Pripravuje sa",
       "ingestionNotRunning": "Aktualizácie neprebiehajú.",
-      "ingestionNotRunningSince": "Aktualizácie neprebiehajú. Údaje sú k {date}.",
+      "ingestionNotRunningSince": "Aktualizácie neprebehli od {date}.",
       "lastSync": "Posledná synchronizácia",
       "notCountedYet": "Zatiaľ nespočítané",
       "notMeasuredYet": "Zatiaľ nemerané",

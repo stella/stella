@@ -22,6 +22,7 @@ import {
   RECONCILIATION_ITEM_STATUS,
   relations,
 } from "@/api/db/schema";
+import { readAdapterFailureRunsIn } from "@/api/handlers/case-law/ingestion/adapter-park";
 import {
   getIngestionStatus,
   latestIngestionEventsQuery,
@@ -463,4 +464,49 @@ test("a paused cycle exposes its typed reason without becoming a failure", async
       .delete(caseLawIngestionEvents)
       .where(eq(caseLawIngestionEvents.id, id));
   }
+});
+
+test("a failure that shares its finish time with the success before it still starts a run", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  // The reads order by finish time, then id: the failure sorts after the
+  // success it ties with, so it is the latest event and the run's start.
+  const [successId, failureId] = [
+    createSafeId<"caseLawIngestionEvent">(),
+    createSafeId<"caseLawIngestionEvent">(),
+  ].toSorted();
+  const tied = minutesAgo(15);
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: ADAPTER_KEYS.AT_BKS,
+    name: "tied source",
+  });
+  await db.insert(caseLawIngestionEvents).values([
+    {
+      id: successId ?? panic("two ids were generated"),
+      sourceId,
+      status: "completed",
+      inserted: 1,
+      durationMs: 1,
+      startedAt: tied,
+      finishedAt: tied,
+    },
+    {
+      id: failureId ?? panic("two ids were generated"),
+      sourceId,
+      status: "failed",
+      durationMs: 1,
+      errorMessage: "Page fetch failed: the same refusal",
+      startedAt: tied,
+      finishedAt: tied,
+    },
+  ]);
+
+  const runs = await scopedDb(
+    async (tx) => await readAdapterFailureRunsIn(tx, [sourceId]),
+  );
+  expect(runs.get(sourceId)).toEqual({
+    cycles: 1,
+    startedAtMs: tied.getTime(),
+    lastAtMs: tied.getTime(),
+  });
 });

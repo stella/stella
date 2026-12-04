@@ -452,6 +452,10 @@ const measurement = {
   reportedAsOf: boundedString(128),
   reportedBy: v.enum(CASE_LAW_TOTAL_REPORTER),
 };
+const publishedCountUnreadable = v.object({
+  type: v.literal(CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE),
+  since: instant,
+});
 const completenessReason = v.variant("type", [
   v.object({
     type: v.picklist([
@@ -470,11 +474,10 @@ const completenessReason = v.variant("type", [
     ]),
     asOf: instant,
   }),
-  v.object({
-    type: v.literal(CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE),
-    since: instant,
-  }),
+  publishedCountUnreadable,
 ]);
+/** The one reason a source with nothing to compare yet can carry. */
+const earlyReasons = v.pipe(v.array(publishedCountUnreadable), v.maxLength(1));
 const sourceCompleteness = v.variant("state", [
   v.object({ state: v.literal("complete"), ...measurement }),
   v.object({
@@ -494,8 +497,8 @@ const sourceCompleteness = v.variant("state", [
     ),
     ...measurement,
   }),
-  v.object({ state: v.literal("not-measured-yet") }),
-  v.object({ state: v.literal("not-counted-yet") }),
+  v.object({ state: v.literal("not-measured-yet"), reasons: earlyReasons }),
+  v.object({ state: v.literal("not-counted-yet"), reasons: earlyReasons }),
 ]);
 /**
  * The parts a refresh could not read. A summary stored before the field

@@ -135,7 +135,7 @@
       "healthUnknown": "Dar neįkelta",
       "inPreparation": "Rengiama",
       "ingestionNotRunning": "Atnaujinimai nevykdomi.",
-      "ingestionNotRunningSince": "Atnaujinimai nevykdomi. Duomenys {date}.",
+      "ingestionNotRunningSince": "Atnaujinimai nevykdyti nuo {date}.",
       "lastSync": "Paskutinis sinchronizavimas",
       "notCountedYet": "Dar nesuskaičiuota",
       "notMeasuredYet": "Dar neišmatuota",

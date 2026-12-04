@@ -77,7 +77,7 @@ export const NEVER_MEASURED: CaseLawCoverageSource = {
   courts: [{ court: "Ústavní soud", decisions: 4200 }],
   knownGaps: { type: "not_reconciled", reason: "No date slices" },
   addedLastWeek: 0,
-  completeness: { state: "not-measured-yet" },
+  completeness: { state: "not-measured-yet", reasons: [] },
 };
 
 /** A publisher total exists; nobody has counted what the corpus holds of it. */
@@ -97,7 +97,7 @@ const NEVER_COUNTED: CaseLawCoverageSource = {
   courts: [{ court: "Nejvyšší správní soud", decisions: 600 }],
   knownGaps: { type: "not_reconciled", reason: "No date slices" },
   addedLastWeek: 0,
-  completeness: { state: "not-counted-yet" },
+  completeness: { state: "not-counted-yet", reasons: [] },
 };
 
 export const CZECHIA = {

@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { readingOfSourceTotal } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { printError } from "@stll/errors";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
@@ -14,6 +15,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/listing-census";
 import {
   readSourceReportedTotals,
+  recordSourceReportedTotalUnreadable,
   setSourceReportedTotal,
   sourceTotalOriginOf,
 } from "@/api/handlers/case-law/ingestion/source-totals";
@@ -22,6 +24,7 @@ import {
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
 import { isoCalendarDay } from "@/api/lib/dates";
+import { errorTag } from "@/api/lib/errors/error-tag";
 
 /**
  * Read and set the total each case-law publisher reports holding.
@@ -329,9 +332,10 @@ type PollResult = {
 };
 
 /**
- * One probe against one publisher. A poll that yields no usable number
- * writes nothing: the stored total is the last figure the publisher
- * actually stated, and a failed probe is not a statement that it changed.
+ * One probe against one publisher, read by the same rule as the standing
+ * sweep. A poll that yields no usable number leaves the stored total as it
+ * is, since a failed probe is not a statement that it changed, and records
+ * since when the publisher's total cannot be read.
  */
 const pollOne = async (adapterKey: string): Promise<PollResult> => {
   const adapter = getAdapter(adapterKey);
@@ -346,44 +350,59 @@ const pollOne = async (adapterKey: string): Promise<PollResult> => {
   // The adapter classifies its own answer, so this reads a disposition rather
   // than inferring one: a broken probe moves the exit code and a permanently
   // countless source never does. A throw is this probe's own failure.
-  const probe = await adapter
+  const count = await adapter
     .getTotalCount(AbortSignal.timeout(POLL_TIMEOUT_MS))
-    .then((count) => ({ ok: true, count }) as const)
-    .catch((error: unknown) => ({ ok: false, error }) as const);
-  if (!probe.ok) {
-    printError(`${adapterKey}: poll failed`, probe.error);
-    return {
-      adapterKey,
-      outcome: POLL_OUTCOME.FAILED,
-      line: `${adapterKey}: poll failed, nothing recorded`,
-    };
-  }
-  const { count } = probe;
-  switch (count.type) {
-    case "no-count-endpoint":
+    .catch((error: unknown) => {
+      printError(`${adapterKey}: poll failed`, error);
+      return { type: "probe-failed", errorTag: errorTag(error) } as const;
+    });
+  const reading = readingOfSourceTotal({ adapterKey: adapter.key, count });
+  switch (reading.type) {
+    case "no-count":
       return {
         adapterKey,
         outcome: POLL_OUTCOME.NO_COUNT,
         line: `${adapterKey}: exposes no count, nothing recorded`,
       };
-    case "probe-failed":
+    case "unreadable": {
+      const recorded = await Result.tryPromise({
+        try: async () =>
+          await recordSourceReportedTotalUnreadable({
+            scopedDb: ingestionDb,
+            adapterKey,
+            at: asOf,
+            errorTag: reading.errorTag,
+          }),
+        catch: (error: unknown) => error,
+      });
+      if (Result.isError(recorded)) {
+        printError(
+          `${adapterKey}: recording the failed read failed:`,
+          recorded.error,
+        );
+      }
       return {
         adapterKey,
         outcome: POLL_OUTCOME.FAILED,
-        line: `${adapterKey}: probe failed (${count.errorTag}), nothing recorded`,
+        line: Result.isError(recorded)
+          ? `${adapterKey}: total unreadable (${reading.errorTag}), nothing recorded`
+          : `${adapterKey}: total unreadable (${reading.errorTag}), recorded as unreadable`,
       };
-    case "count":
+    }
+    case "total":
       break;
     default: {
-      count satisfies never;
-      return panic(`Unhandled source total: ${JSON.stringify(count)}`);
+      reading satisfies never;
+      return panic(
+        `Unhandled source total reading: ${JSON.stringify(reading)}`,
+      );
     }
   }
   // The writer owns what counts as a usable number, so its rules are not
   // restated here — but its rejection must not escape. The probes run
   // together, so a throw would reject the whole batch and lose the result of
   // every other adapter, including the ones that succeeded.
-  const { basis, total } = count;
+  const { basis, total } = reading;
   const write = await setSourceReportedTotal({
     scopedDb: ingestionDb,
     adapterKey,
@@ -405,7 +424,7 @@ const pollOne = async (adapterKey: string): Promise<PollResult> => {
     ? {
         adapterKey,
         outcome: POLL_OUTCOME.RECORDED,
-        line: `${adapterKey}: recorded ${total.toLocaleString()} (adapter-poll)`,
+        line: `${adapterKey}: recorded ${total.toLocaleString()} (${sourceTotalOriginOf(basis)})`,
       }
     : {
         adapterKey,

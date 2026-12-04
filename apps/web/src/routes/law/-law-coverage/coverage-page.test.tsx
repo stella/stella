@@ -287,6 +287,40 @@ describe("the coverage page states what it counts", () => {
     );
   });
 
+  test("a source with no total yet still says since when its publisher cannot be read", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              sources: [
+                {
+                  ...NEARLY_COMPLETE,
+                  completeness: {
+                    state: "not-measured-yet",
+                    reasons: [
+                      {
+                        type: "published-count-unreadable",
+                        since: "2026-09-12T00:00:00.000Z",
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(markup).toContain(messages.caseLaw.coverage.notMeasuredYet);
+    expect(markup).toContain(
+      "The publisher’s total cannot be read since Sep 12, 2026",
+    );
+  });
+
   test("a failing source and stopped ingestion are stated with their days", () => {
     const markup = render(
       <CaseLawCoveragePage
@@ -317,9 +351,7 @@ describe("the coverage page states what it counts", () => {
     );
 
     expect(markup).toContain("Updates failing since Sep 12, 2026");
-    expect(markup).toContain(
-      "Updates are not running. Figures date from Sep 15, 2026.",
-    );
+    expect(markup).toContain("Updates have not run since Sep 15, 2026.");
   });
 
   test("a source nobody has measured is stated, not folded into the ratio", () => {

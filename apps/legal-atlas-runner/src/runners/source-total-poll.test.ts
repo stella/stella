@@ -11,6 +11,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { UNDECLARED_TOTAL_BASIS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   defineSourceAdapter,
@@ -26,7 +27,6 @@ import {
   runSourceTotalPoll,
   type SourceTotalPollSummary,
   type SourceTotalPollTiming,
-  UNDECLARED_TOTAL_BASIS,
 } from "./source-total-poll";
 
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
