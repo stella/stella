@@ -630,6 +630,7 @@ describe("Companies House full lookup", () => {
         const answer = await executeRegistryLookup({
           loadWebSearch: NO_REGISTRY_WEB_SEARCH,
           observer: "unobserved",
+          organizationId: TEST_ORGANIZATION_ID,
           permit,
           handler: BUSINESS_REGISTRY_DISPATCH[registry],
           query,
