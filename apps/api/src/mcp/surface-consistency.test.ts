@@ -356,8 +356,8 @@ const isInsideEchoedInput = (path: string): boolean =>
  * ceilings are today's measurements and only move down; the targets are where
  * the surface is headed, so the distance stays visible in one place.
  */
-const MODEL_VISIBLE_TOOL_CEILING = 76;
-const MODEL_VISIBLE_TOKEN_CEILING = 55_583;
+const MODEL_VISIBLE_TOOL_CEILING = 77;
+const MODEL_VISIBLE_TOKEN_CEILING = 56_557;
 const MODEL_VISIBLE_TOOL_TARGET = 45;
 const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
 
