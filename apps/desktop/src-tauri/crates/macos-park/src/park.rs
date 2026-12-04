@@ -214,19 +214,44 @@ pub fn present_key_panel<R: Runtime>(window: &WebviewWindow<R>) -> bool {
 }
 
 /// Shows an ordinary window as the key window and requests activation for the
-/// app, for windows the user edits in. Unlike `present_key_panel`, the window
-/// keeps its runtime class. Returns false when there is no window handle or
-/// the call is not on the main thread; the caller then falls back to an
-/// activating show.
-pub fn present_activating_window<R: Runtime>(window: &WebviewWindow<R>) -> bool {
-  let Some((main_thread, ns_window)) = ns_window(window) else {
-    return false;
+/// app, for windows the user edits in, and records it as the editing window of
+/// `kind` so a click or keystroke in it while stella is inactive requests
+/// activation again.
+/// Unlike `present_key_panel`, the window keeps its runtime class. On
+/// `NoWindow` or `NotOnMainThread` nothing was presented; the caller then
+/// falls back to an activating show.
+pub fn present_activating_window<R: Runtime>(
+  window: &WebviewWindow<R>,
+  kind: crate::activation::EditingWindow,
+) -> crate::activation::ActivationRequest {
+  let Some(main_thread) = MainThreadMarker::new() else {
+    return crate::activation::ActivationRequest::NotOnMainThread;
   };
+  let Some((_, ns_window)) = ns_window(window) else {
+    return crate::activation::ActivationRequest::NoWindow;
+  };
+  crate::activation::remember_editing_window(main_thread, ns_window, kind);
   crate::activation::activate_with_key_window(
     &NSApplication::sharedApplication(main_thread),
     ns_window,
-  );
-  true
+  )
+}
+
+/// Whether `window` is the key window of the active app, read after an
+/// `ActivationRequest::Requested` has had time to settle.
+pub fn editing_window_activation<R: Runtime>(
+  window: &WebviewWindow<R>,
+) -> crate::activation::EditingWindowActivation {
+  let Some(main_thread) = MainThreadMarker::new() else {
+    return crate::activation::EditingWindowActivation::NotOnMainThread;
+  };
+  let Some((_, ns_window)) = ns_window(window) else {
+    return crate::activation::EditingWindowActivation::NoWindow;
+  };
+  crate::activation::editing_window_activation(
+    &NSApplication::sharedApplication(main_thread),
+    ns_window,
+  )
 }
 
 /// Restores a parked panel and makes it key, with the webview still its first
