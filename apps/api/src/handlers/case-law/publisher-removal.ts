@@ -146,7 +146,7 @@ export const removePublisherDecision = async ({
       );
     },
   );
-  const { redaction, holders } = redacted.value;
+  const { redaction, holdsSettled } = redacted.value;
   switch (redaction.type) {
     case "corpus-objects-remain":
       return Result.ok({ type: "pending" as const });
@@ -155,7 +155,7 @@ export const removePublisherDecision = async ({
         type:
           projectionPending ||
           redaction.legacyRaw === "pending" ||
-          holders.some(({ type }) => type !== "recomposed")
+          !holdsSettled
             ? ("pending" as const)
             : ("removed" as const),
       });

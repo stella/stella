@@ -40,6 +40,7 @@ import {
   caseLawRemovalReconciliationItems,
   caseLawSearchDocuments,
   caseLawSources,
+  caseLawWithdrawalHolds,
   relations,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
@@ -53,6 +54,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
 import { absorbStandaloneSupplementRow } from "@/api/handlers/case-law/ingestion/supplement-absorption";
+import { settleAbsorptionHold } from "@/api/handlers/case-law/ingestion/supplement-absorption-retry";
 import { DOCUMENT_SUPPLEMENTS_METADATA_KEY } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { discoverDecisionSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-holder-discovery";
@@ -74,6 +76,7 @@ import { sweepCaseLawRawDecision } from "@/api/lib/legal-search/case-law-raw-swe
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import {
+  eraseRawDocument,
   RAW_SOURCE_FAMILY,
   rawDocumentPrefix,
 } from "@/api/lib/legal-search/raw-source-storage";
@@ -86,6 +89,10 @@ import {
   removalReconciliationCountsQuery,
   selectDueRemovalRetries,
 } from "@/api/lib/legal-search/removal-reconciliation-store";
+import {
+  selectDueAbsorptionHolds,
+  withdrawalHoldCensusQuery,
+} from "@/api/lib/legal-search/withdrawal-hold-store";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -120,19 +127,47 @@ const connect = (pglite: Awaited<ReturnType<typeof createTestPglite>>) =>
 const scopedDb: ScopedDb = async (callback) =>
   await createIngestionRoleScopedDb(db)(callback);
 
-/** What the source's ingestion health says about erasures withholding judgments. */
-const erasureHoldOf = async (sourceId: SafeId<"caseLawSource">) => {
-  const counts =
+/** What the source's ingestion health says about withdrawals and their holds. */
+const withdrawalCensusOf = async (sourceId: SafeId<"caseLawSource">) => {
+  const census =
+    (
+      await scopedDb(
+        async (tx) => await withdrawalHoldCensusQuery(tx, [sourceId]),
+      )
+    ).at(0) ?? panic("Missing the source's withdrawal census");
+  const removals =
     (
       await scopedDb(
         async (tx) => await removalReconciliationCountsQuery(tx, [sourceId]),
       )
     ).at(0) ?? panic("Missing the source's removal counts");
   return {
-    erasures: counts.erasuresWithholdingJudgments,
-    nextRetry: counts.nextErasureRetryAt,
+    withdrawn: census.withdrawnDecisions,
+    unowned: census.unownedWithdrawals,
+    stale: census.staleHolds,
+    pending: census.pendingHolds,
+    cannotRebuild: census.cannotRebuildHolds,
+    nextErasureRetry: removals.nextErasureRetryAt,
   };
 };
+
+/** The instant the row is withdrawn at; the caller expects it withdrawn. */
+const instantOf = async (id: SafeId<"caseLawDecision">) =>
+  (await withdrawalMarkOf(id)).token ?? panic(`${id} is not withdrawn`);
+
+/** The holds on one decision, by owner, with the instant each names. */
+const holdsOn = async (decisionId: SafeId<"caseLawDecision">) =>
+  await db
+    .select({
+      ownerKind: caseLawWithdrawalHolds.ownerKind,
+      ownerDecisionId: caseLawWithdrawalHolds.ownerDecisionId,
+      since: timestampCasToken(caseLawWithdrawalHolds.since),
+      state: caseLawWithdrawalHolds.state,
+      cannotRebuildReason: caseLawWithdrawalHolds.cannotRebuildReason,
+    })
+    .from(caseLawWithdrawalHolds)
+    .where(eq(caseLawWithdrawalHolds.decisionId, decisionId))
+    .orderBy(asc(caseLawWithdrawalHolds.ownerDecisionId));
 
 beforeAll(async () => {
   client = await createTestPglite();
@@ -525,8 +560,17 @@ describe("reasons published apart from their ruling", () => {
       decisionId: ruling.id,
       kind: "reasons",
       sourceDocumentId: "339001",
-      withdrawnSince: (await withdrawalMarkOf(absorbed.id)).token,
     });
+    // The absorption's hold names its withdrawal, which its revert ends.
+    expect(await holdsOn(absorbed.id)).toEqual([
+      {
+        ownerKind: "absorption",
+        ownerDecisionId: ruling.id,
+        since: await instantOf(absorbed.id),
+        state: "absorbed",
+        cannotRebuildReason: null,
+      },
+    ]);
     expect(await citationsOf(absorbed.id)).toEqual([]);
     expect(await publishedIds(fixture.sourceId)).toEqual(["339002"]);
   });
@@ -552,10 +596,12 @@ describe("reasons published apart from their ruling", () => {
     expect(reverted.fulltext).toContain(REASONS_TEXT);
     expect(reverted.metadata?.[ABSORBED_INTO_METADATA_KEY]).toBeUndefined();
     expect((await withdrawalMarkOf(reverted.id)).at).toBeNull();
+    // The revert's end released the absorption's hold with the withdrawal.
+    expect(await holdsOn(reverted.id)).toEqual([]);
     expect(await publishedIds(fixture.sourceId)).toContain("339001");
   });
 
-  test("a withdrawal written after their absorption outlasts the absorption's revert", async () => {
+  test("a withdrawal at an instant no absorption holds outlasts the absorption's revert", async () => {
     const fixture = await newSource();
     await ingestSupplement(fixture, supplementOf(REASONS));
     await ingestDecision(fixture, decisionOf(RULING));
@@ -799,8 +845,16 @@ describe("the standalone row of reasons already stored", () => {
       decisionId: ruling.id,
       kind: "reasons",
       sourceDocumentId: "339001",
-      withdrawnSince: (await withdrawalMarkOf(absorbed.id)).token,
     });
+    expect(await holdsOn(absorbed.id)).toEqual([
+      {
+        ownerKind: "absorption",
+        ownerDecisionId: ruling.id,
+        since: await instantOf(absorbed.id),
+        state: "absorbed",
+        cannotRebuildReason: null,
+      },
+    ]);
     expect(await publishedIds(fixture.sourceId)).toEqual(["339002"]);
   });
 
@@ -1861,7 +1915,7 @@ describe("the reasons' stored payload", () => {
     ).toBeUndefined();
   });
 
-  test("erased after joining a ruling whose payload cannot be read withhold that ruling", async () => {
+  test("erased after joining a ruling with no stored payload leave it withdrawn, counted as one that cannot be rebuilt", async () => {
     const fixture = await newSource();
     await ingestDecision(fixture, decisionOf(RULING));
     await ingestSupplement(fixture, supplementOf(REASONS));
@@ -1881,94 +1935,161 @@ describe("the reasons' stored payload", () => {
 
     expect(Result.isOk(erased) && erased.value.holders).toEqual([
       {
-        type: "withheld",
+        type: "cannot-rebuild",
         judgmentId: ruling.id,
-        reason: expect.any(String),
+        reason: "no-stored-payload",
       },
     ]);
     const withheld = await decisionBy(fixture.sourceId, "339002");
     expect(withheld.fulltext).toBeNull();
     expect(await citationsOf(ruling.id)).toEqual([]);
     expect(await publishedIds(fixture.sourceId)).not.toContain("339002");
+    // Typed and counted; the erasure is complete and does not retry it.
+    expect(await holdsOn(ruling.id)).toEqual([
+      {
+        ownerKind: "erasure",
+        ownerDecisionId: standaloneId,
+        since: await instantOf(ruling.id),
+        state: "cannot-rebuild",
+        cannotRebuildReason: "no-stored-payload",
+      },
+    ]);
+    expect(await withdrawalCensusOf(fixture.sourceId)).toEqual({
+      withdrawn: 1,
+      unowned: 0,
+      stale: 0,
+      pending: 0,
+      cannotRebuild: 1,
+      nextErasureRetry: null,
+    });
   });
 
-  test("a ruling withdrawn before their erasure stays withdrawn and is not rebuilt", async () => {
+  test("erased from a ruling whose source has no rebuilding adapter leave it withdrawn, counted with that reason", async () => {
     const fixture = await newSource();
     await ingestSupplement(fixture, supplementOf(REASONS));
     await ingestDecision(fixture, decisionOf(RULING));
     const absorbed = await decisionBy(fixture.sourceId, "339001");
     const ruling = await decisionBy(fixture.sourceId, "339002");
     await advanceSourceCounter(fixture.sourceId);
-    await db
-      .update(caseLawDecisions)
-      .set({ textWithdrawnAt: new Date("2026-01-02T00:00:00.000Z") })
-      .where(eq(caseLawDecisions.id, ruling.id));
-    let rebuilds = 0;
 
+    // The fixture source's adapter key names no registered adapter.
     const erased = await redactCaseLawDecisionWithSupplementHolders({
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
-      reparseStoredRaw: async (...args) => {
-        rebuilds++;
-        return await reparseStoredRaw(...args);
-      },
       leaseWaitMs: 0,
     });
 
     expect(Result.isOk(erased) && erased.value.holders).toEqual([
       {
-        type: "withheld",
+        type: "cannot-rebuild",
         judgmentId: ruling.id,
-        reason: "it was withdrawn before this erasure",
+        reason: "no-rebuilding-adapter",
       },
     ]);
-    expect(rebuilds).toBe(0);
-    const after = await withdrawalOf(ruling.id);
-    expect(after.textWithdrawn).not.toBeNull();
-    expect(after.fulltext).toBeNull();
+    expect((await withdrawalOf(ruling.id)).textWithdrawn).not.toBeNull();
+    // The ruling and the absorbed reasons' own row.
+    expect(await withdrawalCensusOf(fixture.sourceId)).toMatchObject({
+      withdrawn: 2,
+      unowned: 0,
+      pending: 0,
+      cannotRebuild: 1,
+    });
   });
 
-  test("a withdrawal arriving between their erasure's mark and its rebuild stays in force", async () => {
+  test("a ruling already withdrawn is joined at its instant, and the erasure's rebuild ends that withdrawal", async () => {
     const fixture = await newSource();
     await ingestSupplement(fixture, supplementOf(REASONS));
     await ingestDecision(fixture, decisionOf(RULING));
     const absorbed = await decisionBy(fixture.sourceId, "339001");
     const ruling = await decisionBy(fixture.sourceId, "339002");
     await advanceSourceCounter(fixture.sourceId);
-    const marks: string[] = [];
+    // A withdrawal no owner names: the census counts it.
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: new Date("2026-01-02T00:00:00.000Z") })
+      .where(eq(caseLawDecisions.id, ruling.id));
+    const earlier = await instantOf(ruling.id);
+    expect(await withdrawalCensusOf(fixture.sourceId)).toMatchObject({
+      withdrawn: 2,
+      unowned: 1,
+    });
+    const instants: string[] = [];
 
     const erased = await redactCaseLawDecisionWithSupplementHolders({
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
-      // An unrelated withdrawal lands after the erasure's own mark.
       reparseStoredRaw: async (...args) => {
-        const unrelated = await withdrawCaseLawDecisionDocument({
-          decisionId: ruling.id,
-          removal: DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED,
-          reason: "Fixture document state changed",
-          scopedDb,
-          recordMark: async (_tx, { since }) => {
-            marks.push(since);
-            await Promise.resolve();
+        // The erasure joined the withdrawal: the instant did not move, and
+        // its hold names it.
+        instants.push(await instantOf(ruling.id));
+        expect(await holdsOn(ruling.id)).toEqual([
+          {
+            ownerKind: "erasure",
+            ownerDecisionId: absorbed.id,
+            since: earlier,
+            state: "pending",
+            cannotRebuildReason: null,
           },
-        });
-        expect(unrelated.isOk() && unrelated.value.type).toBe("withdrawn");
+        ]);
         return await reparseStoredRaw(...args);
       },
       leaseWaitMs: 0,
     });
 
+    expect(instants).toEqual([earlier]);
     expect(Result.isOk(erased) && erased.value.holders).toEqual([
-      { type: "withheld", judgmentId: ruling.id, reason: expect.any(String) },
+      { type: "recomposed", judgmentId: ruling.id },
     ]);
-    expect(marks).toHaveLength(1);
-    // The rebuild wrote nothing: the row is still withdrawn, and no text
-    // came back.
     const after = await withdrawalOf(ruling.id);
-    expect(after.textWithdrawn).not.toBeNull();
-    expect(after.fulltext).toBeNull();
+    expect(after.textWithdrawn).toBeNull();
+    expect(after.fulltext).toContain(RULING_TEXT);
+    expect(after.fulltext).not.toContain(REASONS_TEXT);
+    expect(await holdsOn(ruling.id)).toEqual([]);
+  });
+
+  test("a second mark on the withdrawn ruling joins its instant, and the rebuild ends both", async () => {
+    const fixture = await newSource();
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestDecision(fixture, decisionOf(RULING));
+    const absorbed = await decisionBy(fixture.sourceId, "339001");
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    await advanceSourceCounter(fixture.sourceId);
+    const marks: unknown[] = [];
+    const instants: string[] = [];
+
+    const erased = await redactCaseLawDecisionWithSupplementHolders({
+      decisionId: absorbed.id,
+      scopedDb,
+      readStoredRaw,
+      // Another mark lands after the erasure's own, before its rebuild.
+      reparseStoredRaw: async (...args) => {
+        instants.push(await instantOf(ruling.id));
+        const again = await withdrawCaseLawDecisionDocument({
+          decisionId: ruling.id,
+          removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
+          reason: "Fixture document state changed",
+          scopedDb,
+          recordMark: async (_tx, mark) => {
+            marks.push(mark);
+            await Promise.resolve();
+          },
+        });
+        expect(again.isOk() && again.value.type).toBe("withdrawn");
+        return await reparseStoredRaw(...args);
+      },
+      leaseWaitMs: 0,
+    });
+
+    expect(instants).toHaveLength(1);
+    expect(marks).toEqual([{ joined: true, since: instants[0] }]);
+    expect(Result.isOk(erased) && erased.value.holders).toEqual([
+      { type: "recomposed", judgmentId: ruling.id },
+    ]);
+    const after = await withdrawalOf(ruling.id);
+    expect(after.textWithdrawn).toBeNull();
+    expect(after.fulltext).not.toContain(REASONS_TEXT);
   });
 
   test("their erasure starts again from its mark when the ruling changes before the emptying", async () => {
@@ -2069,13 +2190,23 @@ describe("the reasons' stored payload", () => {
     if (item.payload.type !== "pending" || item.payload.operation !== "erase") {
       return panic("The accepted erasure must retain its evidence");
     }
-    expect(item.payload.holderWithdrawals).toEqual({
-      [ruling.id]: withdrawn,
-    });
-    // The ingestion health shows the held ruling and when it is retried.
-    expect(await erasureHoldOf(fixture.sourceId)).toEqual({
-      erasures: 1,
-      nextRetry: expect.any(Date),
+    // The erasure's hold names the ruling at its instant, and the ingestion
+    // health shows it pending and when it is retried.
+    expect(await holdsOn(ruling.id)).toEqual([
+      {
+        ownerKind: "erasure",
+        ownerDecisionId: absorbed.id,
+        since: await instantOf(ruling.id),
+        state: "pending",
+        cannotRebuildReason: null,
+      },
+    ]);
+    expect(withdrawn).not.toBeNull();
+    expect(await withdrawalCensusOf(fixture.sourceId)).toMatchObject({
+      unowned: 0,
+      stale: 0,
+      pending: 1,
+      nextErasureRetry: expect.any(Date),
     });
 
     const resumed = await redactCaseLawDecisionWithSupplementHolders({
@@ -2091,13 +2222,17 @@ describe("the reasons' stored payload", () => {
     expect(Result.isOk(resumed) && resumed.value.holders).toEqual([
       { type: "recomposed", judgmentId: ruling.id },
     ]);
+    // Settled from its holds: the retry lane completes the item.
+    expect(Result.isOk(resumed) && resumed.value.holdsSettled).toBe(true);
     const after = await withdrawalOf(ruling.id);
     expect(after.textWithdrawn).toBeNull();
     expect(after.fulltext).toContain(RULING_TEXT);
     expect(after.fulltext).not.toContain(REASONS_TEXT);
-    expect(await erasureHoldOf(fixture.sourceId)).toEqual({
-      erasures: 0,
-      nextRetry: null,
+    expect(await holdsOn(ruling.id)).toEqual([]);
+    expect(await withdrawalCensusOf(fixture.sourceId)).toMatchObject({
+      unowned: 0,
+      stale: 0,
+      pending: 0,
     });
     return undefined;
   });
@@ -2242,4 +2377,563 @@ test("snapshot discovery and erasure discover the same composed fixture holder",
   expect(
     Result.isOk(erased) && erased.value.holders.map((row) => row.judgmentId),
   ).toEqual(discovered.map((row) => row.id));
+});
+
+/** Later reasons under the same docket: the ruling composes both. */
+const LATER_REASONS_TEXT =
+  "Sąd odwoławczy podzielił ustalenia faktyczne poczynione w pierwszej instancji.";
+const LATER_REASONS = saosRow({
+  id: 339_003,
+  judgmentType: "REASONS",
+  judgmentDate: "2018-05-10",
+  body: LATER_REASONS_TEXT,
+});
+
+/** The ruling as the publisher serves it after an edit of its own. */
+const EDITED_RULING_TEXT = `${RULING_TEXT} Kosztami postępowania obciąża oskarżonego.`;
+const EDITED_RULING = saosRow({
+  id: 339_002,
+  judgmentType: "SENTENCE",
+  judgmentDate: "2018-03-22",
+  body: EDITED_RULING_TEXT,
+});
+
+/** The source's erasure retry for one erased decision, due far ahead. */
+const erasureRetryOf = async (
+  sourceId: SafeId<"caseLawSource">,
+  decisionId: SafeId<"caseLawDecision">,
+) =>
+  (
+    await selectDueRemovalRetries({
+      scopedDb,
+      sourceId,
+      now: new Date("2099-01-01T00:00:00.000Z"),
+      perKindLimit: 10,
+    })
+  ).find((item) => item.decisionId === decisionId);
+
+/** Resume an erasure from its durable retry item. */
+const resumeErasure = async (
+  sourceId: SafeId<"caseLawSource">,
+  decisionId: SafeId<"caseLawDecision">,
+) => {
+  const item =
+    (await erasureRetryOf(sourceId, decisionId)) ??
+    panic("Missing durable erasure retry");
+  if (item.payload.type !== "pending" || item.payload.operation !== "erase") {
+    return panic("The accepted erasure must retain its evidence");
+  }
+  return await redactCaseLawDecisionWithSupplementHolders({
+    decisionId,
+    scopedDb,
+    readStoredRaw,
+    reparseStoredRaw,
+    leaseWaitMs: 0,
+    retryItem: item,
+    evidence: item.payload.evidence,
+  });
+};
+
+const interrupted: NonNullable<
+  Parameters<
+    typeof redactCaseLawDecisionWithSupplementHolders
+  >[0]["reparseStoredRaw"]
+> = async () => {
+  await Promise.resolve();
+  throw new TypeError("synthetic rebuild interruption");
+};
+
+describe("two erasures of reasons one ruling composes", () => {
+  const twoReasons = async () => {
+    const fixture = await newSource();
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestSupplement(fixture, supplementOf(LATER_REASONS));
+    await ingestDecision(fixture, decisionOf(RULING));
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    expect(ruling.fulltext).toContain(REASONS_TEXT);
+    expect(ruling.fulltext).toContain(LATER_REASONS_TEXT);
+    await advanceSourceCounter(fixture.sourceId);
+    return {
+      fixture,
+      ruling,
+      first: await decisionBy(fixture.sourceId, "339001"),
+      second: await decisionBy(fixture.sourceId, "339003"),
+    };
+  };
+
+  /** The ruling shown again, composed without either erased reasons. */
+  const expectRulingSettled = async (
+    sourceId: SafeId<"caseLawSource">,
+    rulingId: SafeId<"caseLawDecision">,
+  ) => {
+    const after = await withdrawalOf(rulingId);
+    expect(after.textWithdrawn).toBeNull();
+    expect(after.fulltext).toContain(RULING_TEXT);
+    expect(after.fulltext).not.toContain(REASONS_TEXT);
+    expect(after.fulltext).not.toContain(LATER_REASONS_TEXT);
+    expect(await holdsOn(rulingId)).toEqual([]);
+    expect(await withdrawalCensusOf(sourceId)).toMatchObject({
+      unowned: 0,
+      stale: 0,
+      pending: 0,
+      cannotRebuild: 0,
+    });
+  };
+
+  for (const order of [
+    ["339001", "339003"],
+    ["339003", "339001"],
+  ] as const) {
+    test(`erased one after the other (${order.join(" then ")}) leave the ruling shown without both`, async () => {
+      const { fixture, ruling } = await twoReasons();
+      for (const sourceDocumentId of order) {
+        const erased = await redactCaseLawDecisionWithSupplementHolders({
+          decisionId: (await decisionBy(fixture.sourceId, sourceDocumentId)).id,
+          scopedDb,
+          readStoredRaw,
+          reparseStoredRaw,
+          leaseWaitMs: 0,
+        });
+        expect(Result.isOk(erased) && erased.value.holders).toEqual([
+          { type: "recomposed", judgmentId: ruling.id },
+        ]);
+        expect((await withdrawalOf(ruling.id)).textWithdrawn).toBeNull();
+      }
+      await expectRulingSettled(fixture.sourceId, ruling.id);
+    });
+  }
+
+  for (const [label, outer, inner] of [
+    ["the earlier reasons' erasure first", "first", "second"],
+    ["the later reasons' erasure first", "second", "first"],
+  ] as const) {
+    test(`the second erasure joins the first's instant while it rebuilds, and the first's rebuild ends both (${label})`, async () => {
+      const reasons = await twoReasons();
+      const { fixture, ruling } = reasons;
+      const outerId = reasons[outer].id;
+      const innerId = reasons[inner].id;
+      let nested = false;
+
+      const erased = await redactCaseLawDecisionWithSupplementHolders({
+        decisionId: outerId,
+        scopedDb,
+        readStoredRaw,
+        reparseStoredRaw: async (...args) => {
+          if (!nested) {
+            nested = true;
+            const instant = await instantOf(ruling.id);
+            // The first erasure holds the source's lease: the second's
+            // rebuild waits, and its hold joins the same instant.
+            const waiting = await redactCaseLawDecisionWithSupplementHolders({
+              decisionId: innerId,
+              scopedDb,
+              readStoredRaw,
+              reparseStoredRaw,
+              leaseWaitMs: 0,
+            });
+            expect(Result.isOk(waiting) && waiting.value.holders).toEqual([
+              {
+                type: "withheld",
+                judgmentId: ruling.id,
+                reason: "the source's ingestion lease is held",
+              },
+            ]);
+            expect((await withdrawalMarkOf(ruling.id)).token).toBe(instant);
+            expect(
+              (await holdsOn(ruling.id)).map(
+                ({ ownerDecisionId, since, state }) => ({
+                  ownerDecisionId,
+                  since,
+                  state,
+                }),
+              ),
+            ).toEqual(
+              [outerId, innerId]
+                .toSorted(byCodeUnit)
+                .map((ownerDecisionId) => ({
+                  ownerDecisionId,
+                  since: instant,
+                  state: "pending",
+                })),
+            );
+          }
+          return await reparseStoredRaw(...args);
+        },
+        leaseWaitMs: 0,
+      });
+
+      expect(Result.isOk(erased) && erased.value.holders).toEqual([
+        { type: "recomposed", judgmentId: ruling.id },
+      ]);
+      // One rebuild, composed without both, ended the withdrawal and both
+      // holds; the second erasure's retry finds nothing left and completes.
+      expect(await holdsOn(ruling.id)).toEqual([]);
+      const resumed = await resumeErasure(fixture.sourceId, innerId);
+      expect(Result.isOk(resumed) && resumed.value.holders).toEqual([]);
+      expect(Result.isOk(resumed) && resumed.value.holdsSettled).toBe(true);
+      await expectRulingSettled(fixture.sourceId, ruling.id);
+    });
+
+    test(`the first erasure's rebuild deferred, the second joins its instant and its rebuild ends both (${label})`, async () => {
+      const reasons = await twoReasons();
+      const { fixture, ruling } = reasons;
+      const deferredId = reasons[outer].id;
+      const laterId = reasons[inner].id;
+
+      const deferred = await redactCaseLawDecisionWithSupplementHolders({
+        decisionId: deferredId,
+        scopedDb,
+        readStoredRaw,
+        reparseStoredRaw: interrupted,
+        leaseWaitMs: 0,
+      });
+      expect(Result.isOk(deferred) && deferred.value.holders).toEqual([
+        { type: "withheld", judgmentId: ruling.id, reason: expect.any(String) },
+      ]);
+      const instant = await instantOf(ruling.id);
+
+      const instants: string[] = [];
+      const later = await redactCaseLawDecisionWithSupplementHolders({
+        decisionId: laterId,
+        scopedDb,
+        readStoredRaw,
+        reparseStoredRaw: async (...args) => {
+          instants.push(await instantOf(ruling.id));
+          expect((await holdsOn(ruling.id)).map(({ since }) => since)).toEqual([
+            instant,
+            instant,
+          ]);
+          return await reparseStoredRaw(...args);
+        },
+        leaseWaitMs: 0,
+      });
+      expect(instants).toEqual([instant]);
+      expect(Result.isOk(later) && later.value.holders).toEqual([
+        { type: "recomposed", judgmentId: ruling.id },
+      ]);
+      expect(await holdsOn(ruling.id)).toEqual([]);
+
+      const resumed = await resumeErasure(fixture.sourceId, deferredId);
+      expect(Result.isOk(resumed) && resumed.value.holders).toEqual([]);
+      expect(Result.isOk(resumed) && resumed.value.holdsSettled).toBe(true);
+      await expectRulingSettled(fixture.sourceId, ruling.id);
+    });
+  }
+});
+
+describe("an erasure's retry", () => {
+  test("works from its holds when a publisher write replaced the ruling's composition meanwhile", async () => {
+    const fixture = await newSource();
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestDecision(fixture, decisionOf(RULING));
+    const absorbed = await decisionBy(fixture.sourceId, "339001");
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    await advanceSourceCounter(fixture.sourceId);
+
+    // The rebuild fails; the ruling stays withdrawn under the erasure's hold.
+    const first = await redactCaseLawDecisionWithSupplementHolders({
+      decisionId: absorbed.id,
+      scopedDb,
+      readStoredRaw,
+      reparseStoredRaw: interrupted,
+      leaseWaitMs: 0,
+    });
+    expect(Result.isOk(first) && first.value.holders).toEqual([
+      { type: "withheld", judgmentId: ruling.id, reason: expect.any(String) },
+    ]);
+    const instant = await instantOf(ruling.id);
+
+    // The publisher's edited ruling is written meanwhile: composed without
+    // the erased reasons, stored, and still withdrawn.
+    await ingestDecision(fixture, decisionOf(EDITED_RULING));
+    const rewritten = await withdrawalOf(ruling.id);
+    expect(rewritten.fulltext).toContain(EDITED_RULING_TEXT);
+    expect(rewritten.fulltext).not.toContain(REASONS_TEXT);
+    expect((await withdrawalMarkOf(ruling.id)).token).toBe(instant);
+    expect(
+      await discoverDecisionSupplementHolders({
+        decisionId: absorbed.id,
+        scopedDb,
+        consistency: "docket-fenced",
+      }),
+    ).toEqual([]);
+
+    // Discovery finds nothing; the retry works the hold it recorded.
+    const resumed = await resumeErasure(fixture.sourceId, absorbed.id);
+    expect(Result.isOk(resumed) && resumed.value.holders).toEqual([
+      { type: "recomposed", judgmentId: ruling.id },
+    ]);
+    const after = await withdrawalOf(ruling.id);
+    expect(after.textWithdrawn).toBeNull();
+    expect(after.fulltext).toContain(EDITED_RULING_TEXT);
+    expect(Result.isOk(resumed) && resumed.value.holdsSettled).toBe(true);
+    expect(await withdrawalCensusOf(fixture.sourceId)).toMatchObject({
+      unowned: 0,
+      stale: 0,
+      pending: 0,
+    });
+  });
+
+  test("stays while a hold is pending, however empty discovery is", async () => {
+    const fixture = await newSource();
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestDecision(fixture, decisionOf(RULING));
+    const absorbed = await decisionBy(fixture.sourceId, "339001");
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    await advanceSourceCounter(fixture.sourceId);
+
+    await redactCaseLawDecisionWithSupplementHolders({
+      decisionId: absorbed.id,
+      scopedDb,
+      readStoredRaw,
+      reparseStoredRaw: interrupted,
+      leaseWaitMs: 0,
+    });
+    await ingestDecision(fixture, decisionOf(EDITED_RULING));
+    const item =
+      (await erasureRetryOf(fixture.sourceId, absorbed.id)) ??
+      panic("Missing durable erasure retry");
+    if (item.payload.type !== "pending" || item.payload.operation !== "erase") {
+      return panic("The accepted erasure must retain its evidence");
+    }
+
+    // The rebuild fails again: the item stays, the hold stays pending.
+    const resumed = await redactCaseLawDecisionWithSupplementHolders({
+      decisionId: absorbed.id,
+      scopedDb,
+      readStoredRaw,
+      reparseStoredRaw: interrupted,
+      leaseWaitMs: 0,
+      retryItem: item,
+      evidence: item.payload.evidence,
+    });
+    expect(Result.isOk(resumed) && resumed.value.holders).toEqual([
+      { type: "withheld", judgmentId: ruling.id, reason: expect.any(String) },
+    ]);
+    expect(Result.isOk(resumed) && resumed.value.holdsSettled).toBe(false);
+    expect(await erasureRetryOf(fixture.sourceId, absorbed.id)).toBeDefined();
+    expect((await holdsOn(ruling.id)).map(({ state }) => state)).toEqual([
+      "pending",
+    ]);
+    expect((await withdrawalOf(ruling.id)).textWithdrawn).not.toBeNull();
+    return undefined;
+  });
+});
+
+describe("an absorption stopped part way", () => {
+  const standing = async () => {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    // The ruling holds the reasons, and their standalone row still stands.
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestStandaloneReasons(fixture);
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    const standalone = await decisionBy(fixture.sourceId, "339001");
+    await advanceSourceCounter(fixture.sourceId);
+    const absorb = async (
+      seams: Pick<
+        Parameters<typeof absorbStandaloneSupplementRow>[0],
+        "withdraw" | "eraseRaw"
+      >,
+    ) =>
+      await absorbStandaloneSupplementRow({
+        scopedDb,
+        sourceId: fixture.sourceId,
+        kind: "reasons",
+        sourceDocumentId: "339001",
+        judgmentId: ruling.id,
+        observationOrder: await fixture.nextObservationOrder(),
+        ...seams,
+      });
+    /** The source's due absorption hold on the standalone row, worked once. */
+    const retry = async () => {
+      const now = new Date("2099-01-01T00:00:00.000Z");
+      const hold =
+        (
+          await selectDueAbsorptionHolds({
+            scopedDb,
+            now,
+            after: null,
+            limit: 1000,
+          })
+        ).find(({ decisionId }) => decisionId === standalone.id) ??
+        panic("Missing the absorption's pending hold");
+      return await settleAbsorptionHold({
+        scopedDb,
+        hold,
+        now,
+        leaseWaitMs: 0,
+      });
+    };
+    return { fixture, ruling, standalone, absorb, retry };
+  };
+
+  const expectPendingHold = async (
+    sourceId: SafeId<"caseLawSource">,
+    rowId: SafeId<"caseLawDecision">,
+    judgmentId: SafeId<"caseLawDecision">,
+  ) => {
+    const instant = await instantOf(rowId);
+    expect(await holdsOn(rowId)).toEqual([
+      {
+        ownerKind: "absorption",
+        ownerDecisionId: judgmentId,
+        since: instant,
+        state: "pending",
+        cannotRebuildReason: null,
+      },
+    ]);
+    expect(await withdrawalCensusOf(sourceId)).toMatchObject({
+      unowned: 0,
+      stale: 0,
+      pending: 1,
+    });
+  };
+
+  const expectAbsorbed = async (
+    sourceId: SafeId<"caseLawSource">,
+    rowId: SafeId<"caseLawDecision">,
+    judgmentId: SafeId<"caseLawDecision">,
+  ) => {
+    const row = (await decisionRows(sourceId)).find(({ id }) => id === rowId);
+    expect(row?.fulltext).toBeNull();
+    expect(row?.metadata?.[ABSORBED_INTO_METADATA_KEY]).toEqual({
+      decisionId: judgmentId,
+      kind: "reasons",
+      sourceDocumentId: "339001",
+    });
+    expect((await holdsOn(rowId)).map(({ state }) => state)).toEqual([
+      "absorbed",
+    ]);
+    expect(await withdrawalCensusOf(sourceId)).toMatchObject({
+      unowned: 0,
+      stale: 0,
+      pending: 0,
+    });
+  };
+
+  test("by a raw delete that fails is held, and its retry completes it", async () => {
+    const { fixture, ruling, standalone, absorb, retry } = await standing();
+
+    const outcome = await absorb({
+      eraseRaw: async () => {
+        await Promise.resolve();
+        throw new TypeError("synthetic raw delete failure");
+      },
+    });
+
+    expect(Result.isOk(outcome) && outcome.value.type).toBe("raw-incomplete");
+    await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
+    expect(await retry()).toEqual({ type: "absorbed" });
+    await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
+  });
+
+  test("a pending absorption hold whose supplement is placed in no judgment waits for its next placement", async () => {
+    const { fixture, ruling, standalone, absorb, retry } = await standing();
+    await absorb({
+      eraseRaw: async () => {
+        await Promise.resolve();
+        throw new TypeError("synthetic raw delete failure");
+      },
+    });
+    await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
+    // The supplement leaves its judgment before the retry runs.
+    await db
+      .update(caseLawDecisionSupplements)
+      .set({ decisionId: null })
+      .where(
+        and(
+          eq(caseLawDecisionSupplements.sourceId, fixture.sourceId),
+          eq(caseLawDecisionSupplements.sourceDocumentId, "339001"),
+        ),
+      );
+
+    expect(await retry()).toEqual({
+      type: "deferred",
+      reason:
+        "the supplement is placed in no judgment; its next placement writes the row",
+    });
+    const [hold] = await db
+      .select({
+        state: caseLawWithdrawalHolds.state,
+        attempts: caseLawWithdrawalHolds.attempts,
+        nextAttemptAt: caseLawWithdrawalHolds.nextAttemptAt,
+        lastError: caseLawWithdrawalHolds.lastError,
+      })
+      .from(caseLawWithdrawalHolds)
+      .where(eq(caseLawWithdrawalHolds.decisionId, standalone.id));
+    expect(hold).toMatchObject({
+      state: "pending",
+      attempts: 1,
+      lastError: expect.stringContaining("placed in no judgment"),
+    });
+    // The second delay of the schedule, after the retry's instant.
+    expect(hold?.nextAttemptAt).toEqual(
+      new Date(new Date("2099-01-01T00:00:00.000Z").getTime() + 5 * 60_000),
+    );
+    expect((await withdrawalOf(standalone.id)).textWithdrawn).not.toBeNull();
+    expect(await withdrawalCensusOf(fixture.sourceId)).toMatchObject({
+      unowned: 0,
+      pending: 1,
+    });
+  });
+
+  test("superseded after its mark is held, and its retry completes it", async () => {
+    const { fixture, ruling, standalone, absorb, retry } = await standing();
+
+    const outcome = await absorb({
+      // A later observation of the row lands between the mark and the write.
+      eraseRaw: async (options) => {
+        await db
+          .update(caseLawDecisions)
+          .set({ sourceObservationOrder: 999_999n })
+          .where(eq(caseLawDecisions.id, standalone.id));
+        return await eraseRawDocument(options);
+      },
+    });
+
+    expect(Result.isOk(outcome) && outcome.value.type).toBe("superseded");
+    await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
+    expect(await retry()).toEqual({ type: "absorbed" });
+    await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
+  });
+
+  test("by a stop inside the mark's transaction leaves neither mark nor hold", async () => {
+    const { standalone, absorb } = await standing();
+
+    const stopped = absorb({
+      withdraw: async (options) =>
+        await withdrawCaseLawDecisionDocument({
+          ...options,
+          recordMark: async (tx, mark) => {
+            await options.recordMark?.(tx, mark);
+            throw new TypeError("synthetic stop in the mark's transaction");
+          },
+        }),
+    });
+
+    expect(await rejectionOf(stopped)).toMatchObject({
+      message: "synthetic stop in the mark's transaction",
+    });
+    expect((await withdrawalMarkOf(standalone.id)).token).toBeNull();
+    expect(await holdsOn(standalone.id)).toEqual([]);
+  });
+
+  test("by a stop after the mark's transaction is held, and its retry completes it", async () => {
+    const { fixture, ruling, standalone, absorb, retry } = await standing();
+
+    const stopped = absorb({
+      withdraw: async (options) => {
+        await withdrawCaseLawDecisionDocument(options);
+        throw new TypeError("synthetic stop after the mark");
+      },
+    });
+
+    expect(await rejectionOf(stopped)).toMatchObject({
+      message: "synthetic stop after the mark",
+    });
+    await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
+    expect(await retry()).toEqual({ type: "absorbed" });
+    await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
+  });
 });

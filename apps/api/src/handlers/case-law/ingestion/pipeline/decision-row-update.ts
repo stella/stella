@@ -70,6 +70,7 @@ import {
   metadataMarkedListingOnly,
   storedObservationIsListingOnly,
 } from "@/api/lib/legal-search/partial-observation-sql";
+import { withdrawalHeldBySql } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { sortDeep } from "@/api/lib/sort-deep";
 
 type IdentifierType = DecisionWritePlan["identifierRows"][number]["type"];
@@ -342,7 +343,8 @@ const plannedPayloadFence = ({
  * The row write's part in a withdrawal (`withdraw-document.ts`): the rows
  * this attempt may write. An attempt carrying its owner's end
  * (`OwnWithdrawalEnd`) writes one under no withdrawal or under exactly the
- * one that owner wrote. Otherwise a document read from the publisher writes
+ * one that owner holds, its hold at that instant read in the same statement
+ * (`withdrawalHeldBySql`). Otherwise a document read from the publisher writes
  * any row and a write built from stored bytes only one under no withdrawal,
  * including when the withdrawal came after the attempt read the row.
  */
@@ -354,7 +356,10 @@ const withdrawalGuard = (
     case "own-mark":
       return or(
         isNull(caseLawDecisions.textWithdrawnAt),
-        timestampMatchesCasToken(caseLawDecisions.textWithdrawnAt, end.since),
+        and(
+          timestampMatchesCasToken(caseLawDecisions.textWithdrawnAt, end.since),
+          withdrawalHeldBySql(caseLawDecisions, end.owner),
+        ),
       );
     case "none":
       return provenance.type === "observation"
@@ -680,6 +685,14 @@ export const describeRowUpdateTx = async (
     set,
     staleCitationScopePayload: scopeState.stale,
     where,
+    /**
+     * The withdrawal this write ends when it lands, whose holds go with it
+     * (`releaseWithdrawalHoldsAtTx`); null when it ends none.
+     */
+    endsWithdrawalAt:
+      withdrawalEnd.type === "own-mark" && incomingCarriesDocument
+        ? withdrawalEnd.since
+        : null,
   };
 };
 

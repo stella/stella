@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 /**
  * Take back the document a decision holds, without tombstoning the row.
  *
@@ -23,10 +23,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
-import {
-  timestampCasToken,
-  timestampMatchesCasToken,
-} from "@/api/lib/db/timestamp-cas";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -92,11 +89,12 @@ const withdrawsFromPublication = (removal: DocumentRemoval): boolean => {
 type WithdrawalTransaction = Parameters<Parameters<ScopedDb>[0]>[0];
 
 /**
- * The instant a withdrawal from publication wrote, and the one the row held
- * before it (null when the text was shown), as exact tokens.
+ * The withdrawal from publication a mark leaves the row under, as an exact
+ * token: written by this mark (`joined: false`), or the one the row already
+ * carried, which this mark joined without moving it (`joined: true`).
  */
 type WithdrawalMark = {
-  previous: TimestampCasToken | null;
+  joined: boolean;
   since: TimestampCasToken;
 };
 
@@ -104,8 +102,9 @@ type WithdrawInput = {
   decisionId: SafeId<"caseLawDecision">;
   removal: DocumentRemoval;
   /**
-   * Runs in the mark's own transaction, so a caller that may later end
-   * exactly this withdrawal records its instant atomically with it.
+   * Runs in the mark's own transaction: the owner records its hold on the
+   * row there (`withdrawal-hold-store.ts`), so no mark exists that no hold
+   * names.
    */
   recordMark?: (
     tx: WithdrawalTransaction,
@@ -210,7 +209,8 @@ const holdsCorpusObject = ({
  * descriptor turns a row with no hash into an erase for every generation.
  *
  * For a withdrawal from publication (`DOCUMENT_REMOVAL`) the first write is
- * the mark `text_withdrawn_at`, committed alone: every reader asks it
+ * the mark `text_withdrawn_at`, committed with its owner's hold and nothing
+ * else: every reader asks it
  * (`lib/case-law/decision-text-availability.ts`), so the text is withdrawn
  * from that moment, whatever later step stops. A parse outcome marks
  * nothing: its text is served until the row is emptied, as before.
@@ -227,18 +227,17 @@ const holdsCorpusObject = ({
  * is what the row is about to say anyway.
  */
 /**
- * Every mark writes an instant later than the one the row holds, so each
- * withdrawal is told apart from any other: a caller that may end only its own
- * (`WithdrawalMark`) never ends one written after it.
+ * A withdrawal starts at its first mark, and a mark on a row that already
+ * carries one joins it: the instant never moves while the row is withdrawn.
+ * Every owner that holds the row then names the same withdrawal, so an end
+ * built by any of them matches it, and no owner's record is orphaned by
+ * another's mark.
  */
-const nextWithdrawalInstant = sql<Date>`greatest(
-  clock_timestamp(),
-  ${caseLawDecisions.textWithdrawnAt} + interval '1 microsecond'
-)`;
+const firstWithdrawalInstant = sql<Date>`clock_timestamp()`;
 
 /**
  * The withdrawal's first write, before any stored copy is touched and
- * committed on its own: from here every reader treats the text as
+ * committed with only its owner's hold: from here every reader treats the text as
  * withdrawn, so a withdrawal that stops at any later step is already in
  * force. Returns the mark's instant and the row's corpus pointers, or
  * undefined when there is no such decision.
@@ -249,9 +248,12 @@ const markTextWithdrawn = async (
   recordMark: WithdrawInput["recordMark"],
 ): Promise<Result<WithdrawalStart | undefined, DatabaseError>> => {
   const mark = replayWrite(caseLawDecisions, {
-    textWithdrawnAt: nextWithdrawalInstant,
+    textWithdrawnAt: firstWithdrawalInstant,
   });
   const marked = await scopedDb(async (tx): Promise<MarkStep> => {
+    // Held to commit: a joined withdrawal cannot end between this read and
+    // the owner's record of it.
+    await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
     const row = (
       await tx
         .select({
@@ -264,30 +266,30 @@ const markTextWithdrawn = async (
     if (row === undefined) {
       return { type: "missing" };
     }
-    // Written only over the withdrawal read above, so `previous` is exact.
-    // audit: skip — reader fence; the audit row lands with the emptying, so a withdrawal stopped after the mark has the mark as its only record until a later run completes it
-    const written = await tx
-      .update(caseLawDecisions)
-      .set(mark.set)
-      .where(
-        and(
-          mark.setWhere,
-          eq(caseLawDecisions.id, decisionId),
-          timestampMatchesCasToken(
-            caseLawDecisions.textWithdrawnAt,
-            row.previous,
-          ),
-        ),
-      )
-      .returning({
-        since: timestampCasToken(caseLawDecisions.textWithdrawnAt),
-      });
-    // Nothing was written when another mark landed first.
-    const since = written.at(0)?.since ?? null;
+    const since =
+      row.previous ??
+      // audit: skip — reader fence; the audit row lands with the emptying, so a withdrawal stopped after the mark has the mark as its only record until a later run completes it
+      (
+        await tx
+          .update(caseLawDecisions)
+          .set(mark.set)
+          .where(
+            and(
+              mark.setWhere,
+              eq(caseLawDecisions.id, decisionId),
+              isNull(caseLawDecisions.textWithdrawnAt),
+            ),
+          )
+          .returning({
+            since: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+          })
+      ).at(0)?.since ??
+      null;
+    // Under the row lock nothing else marks between the read and the write.
     if (since === null) {
       return { type: "contended" };
     }
-    await recordMark?.(tx, { previous: row.previous, since });
+    await recordMark?.(tx, { joined: row.previous !== null, since });
     const pointers = await selectCorpusPointers(tx, decisionId);
     return pointers === undefined
       ? { type: "missing" }

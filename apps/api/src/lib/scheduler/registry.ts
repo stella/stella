@@ -28,6 +28,10 @@ import {
   reconcileBufferIntents,
 } from "@/api/lib/scheduler/tasks/buffer-intent-reconciliation";
 import {
+  RECONCILE_ABSORPTION_HOLDS_TASK,
+  reconcileAbsorptionHoldsTask,
+} from "@/api/lib/scheduler/tasks/case-law-absorption-holds";
+import {
   SEED_CASE_LAW_CALENDAR_COUNTS_TASK,
   seedCaseLawCalendarCountsTask,
 } from "@/api/lib/scheduler/tasks/case-law-calendar-seed";
@@ -303,6 +307,7 @@ const SCHEDULER_TASKS = {
   [DELETE_KEPT_TRANSCRIPTS_TASK]: deleteKeptTranscripts,
   [SWEEP_REQUEST_RECEIPTS_TASK]: sweepRequestReceipts,
   [RECONCILE_CLAIMED_ERASURES_TASK]: reconcileClaimedErasuresTask,
+  [RECONCILE_ABSORPTION_HOLDS_TASK]: reconcileAbsorptionHoldsTask,
   [RECONCILE_PUBLISHER_REMOVALS_TASK]: reconcilePublisherRemovalsTask,
   [AUDIT_SCHEDULER_PAUSES_TASK]: auditSchedulerPauses,
   [REDACT_HOSTED_USAGE_WEBHOOK_EVENTS_TASK]: redactHostedUsageWebhookEvents,

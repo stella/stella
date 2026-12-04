@@ -25,8 +25,12 @@ import { panic, Result } from "better-result";
  *
  * Idempotent and re-entrant: an absorbed row absorbs to itself, and a run
  * that stopped between the withdrawal and the row write finishes on the
- * next call. Should the supplement lose its judgment again, the supplement's
- * next ingest writes the row as a decision and every one of these reverts.
+ * next call. The mark that withdraws the row records the absorption's hold
+ * in its own transaction (`withdrawal-hold-store.ts`); a hold still pending
+ * because a run stopped is worked by its own retry
+ * (`supplement-absorption-retry.ts`).
+ * Should the supplement lose its judgment again, the supplement's next
+ * ingest writes the row as a decision and every one of these reverts.
  */
 import { and, eq, isNull, ne } from "drizzle-orm";
 
@@ -73,6 +77,17 @@ import {
   rawDocumentPayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
 import type { RawObjectCopyFailure } from "@/api/lib/legal-search/raw-source-storage";
+import {
+  WITHDRAWAL_HOLD_OWNER,
+  WITHDRAWAL_HOLD_STATE,
+} from "@/api/lib/legal-search/withdrawal-hold-state";
+import {
+  markAbsorptionHoldAbsorbedTx,
+  readAbsorptionHoldTx,
+  recordWithdrawalHoldTx,
+  releaseOtherAbsorptionHoldsTx,
+} from "@/api/lib/legal-search/withdrawal-hold-store";
+import type { WithdrawalHoldOwnerRef } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { headS3ObjectWithSignal } from "@/api/lib/s3";
 
 /** Bound on the object-storage calls one supplement's raw move makes. */
@@ -252,33 +267,44 @@ const ABSORPTION_WITHDRAWAL: unique symbol = Symbol("absorptionWithdrawalEnd");
 /**
  * Lets the documented revert of an absorbed row (the supplement written as a
  * decision of its own again, `keepSupplementStandalone`) end the withdrawal
- * the absorption wrote on that row and no other: the instant its record
- * holds (`OwnWithdrawalEnd` in pipeline/types.ts).
+ * an absorption holds on that row and no other: the instant its hold names
+ * (`OwnWithdrawalEnd` in pipeline/types.ts).
  */
 export type AbsorptionWithdrawalEnd = {
   readonly [ABSORPTION_WITHDRAWAL]: true;
   readonly decisionId: SafeId<"caseLawDecision">;
   readonly since: TimestampCasToken;
+  readonly owner: WithdrawalHoldOwnerRef;
 };
 
 /**
- * The end of the withdrawal the absorption recorded on this row, or none
- * when the row carries no absorption record with an instant.
+ * The end of the withdrawal an absorption holds on this row, read from the
+ * absorption's own hold at the instant the row is withdrawn at; none when no
+ * absorption holds it there.
  */
-export const absorptionWithdrawalEnd = (row: {
-  id: SafeId<"caseLawDecision">;
-  absorption: unknown;
-}): AbsorptionWithdrawalEnd | undefined => {
-  const since = readDecisionAbsorption(row.absorption)?.withdrawnSince;
-  return since === undefined
+export const absorptionWithdrawalEnd = async (
+  scopedDb: ScopedDb,
+  rowId: SafeId<"caseLawDecision">,
+): Promise<AbsorptionWithdrawalEnd | undefined> => {
+  const hold = await scopedDb(
+    async (tx) => await readAbsorptionHoldTx(tx, rowId),
+  );
+  return hold === undefined
     ? undefined
-    : { [ABSORPTION_WITHDRAWAL]: true, decisionId: row.id, since };
+    : {
+        [ABSORPTION_WITHDRAWAL]: true,
+        decisionId: rowId,
+        since: hold.since,
+        owner: {
+          ownerKind: hold.ownerKind,
+          ownerDecisionId: hold.ownerDecisionId,
+        },
+      };
 };
 
 /**
  * How many times an absorption marks the row again when the emptying finds
- * it changed after the mark, before it leaves the row standing for the next
- * placement of the supplement to retry.
+ * it changed after the mark, before it leaves the row to its hold's retry.
  */
 const ABSORPTION_WITHDRAWAL_ATTEMPTS = 3;
 
@@ -329,17 +355,20 @@ type AbsorptionWithdrawal =
  * the emptying finds the row changed after the mark, as the erasure does
  * (`supplement-erasure.ts`). A later observation that took the row over ends
  * the attempts (`superseded`); so does the attempt limit, which leaves the
- * row standing (`withdraw-incomplete`) for the supplement's next placement.
- * Either way the row stays withdrawn: only this absorption's revert ends it.
+ * row standing (`withdraw-incomplete`). Either way the row stays withdrawn
+ * under the absorption's hold, which its retry works: only an absorption's
+ * revert ends it.
  */
 const withdrawFromAbsorptionMark = async ({
   rowId,
+  judgmentId,
   reason,
   observationOrder,
   scopedDb,
   withdraw,
 }: {
   rowId: SafeId<"caseLawDecision">;
+  judgmentId: SafeId<"caseLawDecision">;
   reason: string;
   observationOrder: bigint;
   scopedDb: ScopedDb;
@@ -373,7 +402,17 @@ const withdrawFromAbsorptionMark = async ({
       removal: DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED,
       reason,
       scopedDb,
-      recordMark: (_tx, { since }) => {
+      recordMark: async (tx, { since }) => {
+        await recordWithdrawalHoldTx(tx, {
+          key: {
+            decisionId: rowId,
+            ownerKind: WITHDRAWAL_HOLD_OWNER.ABSORPTION,
+            ownerDecisionId: judgmentId,
+          },
+          since,
+          state: WITHDRAWAL_HOLD_STATE.PENDING,
+          now: new Date(),
+        });
         marked.since = since;
       },
     });
@@ -457,6 +496,7 @@ export const absorbStandaloneSupplementRow = async ({
 
   const withdrawn = await withdrawFromAbsorptionMark({
     rowId: row.id,
+    judgmentId,
     reason: `${kind} ${sourceDocumentId} absorbed into decision ${judgmentId}`,
     observationOrder,
     scopedDb,
@@ -521,8 +561,7 @@ export const absorbStandaloneSupplementRow = async ({
         .where(eq(caseLawDecisions.id, row.id))
         .limit(1)
     ).at(0);
-    // The record names the withdrawal its revert may end, so it is written
-    // only over the absorption's own mark.
+    // The absorption completes only over the mark its hold names.
     if (
       !observationStillOwns(locked, observationOrder) ||
       mark?.withdrawn !== since
@@ -551,12 +590,7 @@ export const absorbStandaloneSupplementRow = async ({
         sourceRawContentType: null,
         metadata: metadataWithDecisionAbsorption(
           metadataMarkedListingOnly(caseLawDecisions.metadata),
-          {
-            decisionId: judgmentId,
-            kind,
-            sourceDocumentId,
-            withdrawnSince: since,
-          },
+          { decisionId: judgmentId, kind, sourceDocumentId },
         ),
       },
       { modifiedAt: { column: caseLawDecisions.updatedAt, value: new Date() } },
@@ -565,6 +599,15 @@ export const absorbStandaloneSupplementRow = async ({
       .update(caseLawDecisions)
       .set(write.set)
       .where(and(write.setWhere, eq(caseLawDecisions.id, row.id)));
+    // The hold is the record the revert reads; an absorption into another
+    // judgment the supplement left holds the row no longer.
+    const hold = {
+      decisionId: row.id,
+      ownerKind: WITHDRAWAL_HOLD_OWNER.ABSORPTION,
+      ownerDecisionId: judgmentId,
+    };
+    await markAbsorptionHoldAbsorbedTx(tx, hold);
+    await releaseOtherAbsorptionHoldsTx(tx, hold);
     // Leaving the docket is what can make the judgment its only holder:
     // citations that gave up on the key as ambiguous are asked again.
     if (locked.citationKey !== null) {

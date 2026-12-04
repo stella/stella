@@ -41,7 +41,6 @@ import {
 import type { SupplementTargetKey } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
-import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
 import {
   replayWrite,
   replayWriteOutcome,
@@ -481,7 +480,6 @@ export const keepSupplementStandalone = async (
         .select({
           id: caseLawDecisions.id,
           decisionType: caseLawDecisions.decisionType,
-          absorption: decisionAbsorptionSql(caseLawDecisions.metadata),
         })
         .from(caseLawDecisions)
         .where(
@@ -494,9 +492,11 @@ export const keepSupplementStandalone = async (
     )
   ).at(0);
   // An absorbed row written as a decision again is the absorption's
-  // documented revert, which ends the withdrawal the absorption wrote.
+  // documented revert, which ends the withdrawal an absorption holds.
   const endsWithdrawal =
-    storedType === undefined ? undefined : absorptionWithdrawalEnd(storedType);
+    storedType === undefined
+      ? undefined
+      : await absorptionWithdrawalEnd(scopedDb, storedType.id);
   const written = await processDecision(
     {
       input: supplement.document,

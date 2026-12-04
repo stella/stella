@@ -19,6 +19,7 @@ import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import type { RawSourceUploadAdmission } from "@/api/lib/legal-search/raw-source-storage";
+import type { WithdrawalHoldOwnerRef } from "@/api/lib/legal-search/withdrawal-hold-store";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 export const CONTENTION_RECONCILIATION = {
@@ -206,8 +207,13 @@ export type OwnWithdrawalEnd = ErasureWithdrawalEnd | AbsorptionWithdrawalEnd;
 
 /** Which withdrawal of the row, if any, this attempt's document may end. */
 export type WithdrawalEnd =
-  /** Only the one its owner wrote at `since`. */
-  { type: "own-mark"; since: TimestampCasToken } | { type: "none" };
+  /** Only the one `owner` holds at `since`. */
+  | {
+      type: "own-mark";
+      since: TimestampCasToken;
+      owner: WithdrawalHoldOwnerRef;
+    }
+  | { type: "none" };
 
 /** The end an attempt carries, for the one row its owner built it for. */
 export const withdrawalEndFor = (
@@ -215,7 +221,7 @@ export const withdrawalEndFor = (
   decisionId: SafeId<"caseLawDecision"> | undefined,
 ): WithdrawalEnd =>
   end !== undefined && decisionId !== undefined && end.decisionId === decisionId
-    ? { type: "own-mark", since: end.since }
+    ? { type: "own-mark", since: end.since, owner: end.owner }
     : { type: "none" };
 
 export type ProcessDecisionAttemptOptions = {

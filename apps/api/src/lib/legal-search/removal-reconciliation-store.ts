@@ -13,13 +13,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawRemovalSource } from "@/api/lib/db/aggregate-lock";
-import {
-  isTimestampCasToken,
-  timestampCasTokenText,
-} from "@/api/lib/db/timestamp-cas";
-import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   REMOVAL_PENDING_REASON,
   REMOVAL_RETRY_KIND,
@@ -192,8 +186,7 @@ export const retainClaimedErasureTx = async (
       ],
       set: {
         kind: REMOVAL_RETRY_KIND.ERASURE,
-        // A resumed claim keeps the withdrawal instants its holders carry.
-        payload: sql`excluded.payload || jsonb_strip_nulls(jsonb_build_object('holderWithdrawals', ${caseLawRemovalReconciliationItems.payload} -> 'holderWithdrawals'))`,
+        payload,
         attempts:
           retryItem === undefined
             ? sql`${caseLawRemovalReconciliationItems.attempts} + 1`
@@ -211,79 +204,6 @@ export const retainClaimedErasureTx = async (
   return row.id === proposedId
     ? { type: "owned", id: row.id, attempts: row.attempts }
     : { type: "external" };
-};
-
-const HOLDER_WITHDRAWALS = v.object({
-  holderWithdrawals: v.record(v.string(), v.string()),
-});
-
-/** The accepted erasure of `decisionId`, which holds its holder instants. */
-const claimedErasureOf = (decisionId: SafeId<"caseLawDecision">) =>
-  and(
-    eq(caseLawRemovalReconciliationItems.decisionId, decisionId),
-    eq(caseLawRemovalReconciliationItems.kind, REMOVAL_RETRY_KIND.ERASURE),
-    sql`${caseLawRemovalReconciliationItems.payload}->>'claim' = 'accepted'`,
-  );
-
-/**
- * Record, in the transaction that wrote it, the withdrawal an accepted
- * erasure wrote on one holding judgment; null forgets it, for a holder whose
- * withdrawal the erasure did not write.
- */
-export const recordErasureHolderWithdrawalTx = async (
-  tx: Pick<Transaction, "update">,
-  {
-    decisionId,
-    holderId,
-    since,
-  }: {
-    decisionId: SafeId<"caseLawDecision">;
-    holderId: SafeId<"caseLawDecision">;
-    since: TimestampCasToken | null;
-  },
-) => {
-  const holders = sql`coalesce(${caseLawRemovalReconciliationItems.payload} -> 'holderWithdrawals', '{}'::jsonb)`;
-  const next =
-    since === null
-      ? sql`${holders} - ${holderId}::text`
-      : sql`${holders} || jsonb_build_object(${holderId}::text, ${timestampCasTokenText(since)}::text)`;
-  const write = replayWrite(caseLawRemovalReconciliationItems, {
-    payload: sql`jsonb_set(${caseLawRemovalReconciliationItems.payload}, '{holderWithdrawals}', ${next})`,
-  });
-  // audit: skip - durable recovery state of the accepted erasure, audited by the redaction owner.
-  await tx
-    .update(caseLawRemovalReconciliationItems)
-    .set(write.set)
-    .where(and(write.setWhere, claimedErasureOf(decisionId)));
-};
-
-/** The withdrawals an accepted erasure wrote, by holding judgment. */
-export const readErasureHolderWithdrawals = async (
-  scopedDb: ScopedDb,
-  decisionId: SafeId<"caseLawDecision">,
-): Promise<Map<string, TimestampCasToken>> => {
-  const row = (
-    await scopedDb(
-      async (tx) =>
-        await tx
-          .select({ payload: caseLawRemovalReconciliationItems.payload })
-          .from(caseLawRemovalReconciliationItems)
-          .where(claimedErasureOf(decisionId))
-          .limit(1),
-    )
-  ).at(0);
-  const parsed = v.safeParse(removalRetryPayloadSchema, row?.payload);
-  const recorded =
-    parsed.success &&
-    parsed.output.type === "pending" &&
-    parsed.output.operation === "erase"
-      ? (parsed.output.holderWithdrawals ?? {})
-      : {};
-  return new Map(
-    Object.entries(recorded).flatMap(([holderId, since]) =>
-      isTimestampCasToken(since) ? [[holderId, since] as const] : [],
-    ),
-  );
 };
 
 type PersistRemovalOutcomeOptions = {
@@ -337,11 +257,6 @@ const removalOutcomePayload = ({
             outcome.claim ??
             (v.is(v.object({ claim: v.literal("accepted") }), previousPayload)
               ? previousPayload.claim
-              : undefined),
-          holderWithdrawals:
-            outcome.holderWithdrawals ??
-            (v.is(HOLDER_WITHDRAWALS, previousPayload)
-              ? previousPayload.holderWithdrawals
               : undefined),
         } as const satisfies RemovalRetryPayload;
       }
@@ -550,20 +465,6 @@ export const selectDueErasureSources = async ({
         .limit(limit),
   );
 
-/**
- * An erasure item with a judgment that still carries the withdrawal the
- * erasure wrote (`recordErasureHolderWithdrawalTx`), until its retry rebuilds
- * it. Any document written onto such a judgment meanwhile is stored and not
- * served, so the wait is reported, not silent. A judgment already rebuilt, or
- * under a later withdrawal, is not this erasure's wait.
- */
-const withholdsJudgments = sql`EXISTS (
-  SELECT 1
-  FROM jsonb_each_text(coalesce(${caseLawRemovalReconciliationItems.payload} -> 'holderWithdrawals', '{}'::jsonb)) AS held(holder_id, since)
-  JOIN ${caseLawDecisions} ON ${caseLawDecisions.id} = held.holder_id::uuid
-  WHERE ${caseLawDecisions.textWithdrawnAt} = held.since::timestamptz
-)`;
-
 /** The store owns health reads as well as durable retry transitions. */
 export const removalReconciliationCountsQuery = (
   db: Transaction,
@@ -576,41 +477,24 @@ export const removalReconciliationCountsQuery = (
         sql<number>`count(*) filter (where ${caseLawRemovalReconciliationItems.kind} = ${REMOVAL_RETRY_KIND.UNPROBEABLE})::int`.as(
           "unprobeable",
         ),
-    })
-    .from(caseLawRemovalReconciliationItems)
-    .where(eq(caseLawRemovalReconciliationItems.sourceId, caseLawSources.id))
-    .as("removal_counts");
-  // Only erasure items can hold judgments, and only they read the payload,
-  // so the counts above stay on the index alone.
-  const holds = db
-    .select({
-      erasuresWithholdingJudgments: sql<number>`count(*)::int`.as(
-        "erasures_withholding_judgments",
-      ),
+      // An erasure item stays while its work does: its next retry is when the
+      // holds it left pending are next worked (`withdrawal-hold-store.ts`).
       nextErasureRetryAt:
-        sql<Date | null>`min(${caseLawRemovalReconciliationItems.nextAttemptAt})`
+        sql<Date | null>`min(${caseLawRemovalReconciliationItems.nextAttemptAt}) filter (where ${caseLawRemovalReconciliationItems.kind} = ${REMOVAL_RETRY_KIND.ERASURE})`
           .mapWith(caseLawRemovalReconciliationItems.nextAttemptAt)
           .as("next_erasure_retry_at"),
     })
     .from(caseLawRemovalReconciliationItems)
-    .where(
-      and(
-        eq(caseLawRemovalReconciliationItems.sourceId, caseLawSources.id),
-        eq(caseLawRemovalReconciliationItems.kind, REMOVAL_RETRY_KIND.ERASURE),
-        withholdsJudgments,
-      ),
-    )
-    .as("erasure_holds");
+    .where(eq(caseLawRemovalReconciliationItems.sourceId, caseLawSources.id))
+    .as("removal_counts");
   return db
     .select({
       sourceId: caseLawSources.id,
       pendingRemovals: counts.pendingRemovals,
       unprobeable: counts.unprobeable,
-      erasuresWithholdingJudgments: holds.erasuresWithholdingJudgments,
-      nextErasureRetryAt: holds.nextErasureRetryAt,
+      nextErasureRetryAt: counts.nextErasureRetryAt,
     })
     .from(caseLawSources)
     .innerJoinLateral(counts, sql`true`)
-    .innerJoinLateral(holds, sql`true`)
     .where(inArray(caseLawSources.id, sourceIds));
 };

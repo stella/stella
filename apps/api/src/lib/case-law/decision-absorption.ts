@@ -22,11 +22,6 @@ import {
 } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  isTimestampCasToken,
-  timestampCasTokenText,
-} from "@/api/lib/db/timestamp-cas";
-import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -43,12 +38,6 @@ type DecisionAbsorption = {
    * judgment without being granted the row's publisher id column.
    */
   sourceDocumentId: string;
-  /**
-   * The withdrawal from publication the absorption wrote on the row, as an
-   * exact token: the one withdrawal its documented revert may end
-   * (`AbsorptionWithdrawalEnd`). Absent on a record that predates it.
-   */
-  withdrawnSince?: TimestampCasToken;
 };
 
 const isDecisionSupplementKind = (
@@ -63,7 +52,7 @@ export const readDecisionAbsorption = (
   if (!isRecord(marker)) {
     return null;
   }
-  const { decisionId, kind, sourceDocumentId, withdrawnSince } = marker;
+  const { decisionId, kind, sourceDocumentId } = marker;
   return typeof decisionId === "string" &&
     isDecisionSupplementKind(kind) &&
     typeof sourceDocumentId === "string"
@@ -71,10 +60,6 @@ export const readDecisionAbsorption = (
         decisionId: brandPersistedCaseLawDecisionId(decisionId),
         kind,
         sourceDocumentId,
-        ...(typeof withdrawnSince === "string" &&
-        isTimestampCasToken(withdrawnSince)
-          ? { withdrawnSince }
-          : {}),
       }
     : null;
 };
@@ -86,9 +71,9 @@ export const decisionAbsorptionSql = (metadata: Column): SQL =>
 /** The metadata with the record written, as a SQL value. */
 export const metadataWithDecisionAbsorption = (
   metadata: SQL,
-  { decisionId, kind, sourceDocumentId, withdrawnSince }: DecisionAbsorption,
+  { decisionId, kind, sourceDocumentId }: DecisionAbsorption,
 ): SQL =>
-  sql`jsonb_set(${metadata}, ${sql.raw(`'{${ABSORBED_INTO_METADATA_KEY}}'`)}, jsonb_strip_nulls(jsonb_build_object('decisionId', ${decisionId}::text, 'kind', ${kind}::text, 'sourceDocumentId', ${sourceDocumentId}::text, 'withdrawnSince', ${withdrawnSince === undefined ? null : timestampCasTokenText(withdrawnSince)}::text)))`;
+  sql`jsonb_set(${metadata}, ${sql.raw(`'{${ABSORBED_INTO_METADATA_KEY}}'`)}, jsonb_build_object('decisionId', ${decisionId}::text, 'kind', ${kind}::text, 'sourceDocumentId', ${sourceDocumentId}::text))`;
 
 type SupplementAnchorPrefixOptions = Pick<
   DecisionAbsorption,

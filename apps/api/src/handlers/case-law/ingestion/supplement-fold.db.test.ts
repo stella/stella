@@ -32,6 +32,7 @@ import {
   caseLawDecisions,
   caseLawDecisionSupplements,
   caseLawSources,
+  caseLawWithdrawalHolds,
   relations,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
@@ -369,14 +370,25 @@ test("the fold merges every reasons row into the ruling it explains and keeps th
     expect(judgment.fulltext).toContain(text);
     expect(absorbed.fulltext).toBeNull();
     expect(absorbed.citationKey).toBeNull();
-    // The record names the absorption's own withdrawal, which its revert ends.
-    expect(absorbed.withdrawn).not.toBeNull();
     expect(absorbed.metadata?.[ABSORBED_INTO_METADATA_KEY]).toEqual({
       decisionId: judgment.id,
       kind: "reasons",
       sourceDocumentId: String(reasons),
-      withdrawnSince: absorbed.withdrawn,
     });
+    // The absorption's hold names its own withdrawal, which its revert ends.
+    const instant = absorbed.withdrawn ?? panic("expected a withdrawal");
+    expect(
+      await db
+        .select({
+          ownerDecisionId: caseLawWithdrawalHolds.ownerDecisionId,
+          since: timestampCasToken(caseLawWithdrawalHolds.since),
+          state: caseLawWithdrawalHolds.state,
+        })
+        .from(caseLawWithdrawalHolds)
+        .where(eq(caseLawWithdrawalHolds.decisionId, absorbed.id)),
+    ).toEqual([
+      { ownerDecisionId: judgment.id, since: instant, state: "absorbed" },
+    ]);
     expect(await citationsOf(absorbed.id)).toEqual([]);
   }
   // The citations moved with the text.

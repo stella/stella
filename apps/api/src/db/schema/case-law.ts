@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import type { ExtraConfigColumn, PgColumn } from "drizzle-orm/pg-core";
 
 import {
   CASE_LAW_ANALYSIS_FAILURE_CODES,
@@ -160,6 +160,12 @@ import { REMOVAL_RETRY_KINDS } from "@/api/lib/legal-search/removal-reconciliati
 import type { RemovalCheckpoint } from "@/api/lib/legal-search/removal-reconciliation-state";
 import { documentFetchParked } from "@/api/lib/legal-search/sk-document-parking-sql";
 import { pendingDeferredDocumentSql } from "@/api/lib/legal-search/sk-document-pending-sql";
+import {
+  CANNOT_REBUILD_REASONS,
+  WITHDRAWAL_HOLD_OWNERS,
+  WITHDRAWAL_HOLD_STATE,
+  WITHDRAWAL_HOLD_STATES,
+} from "@/api/lib/legal-search/withdrawal-hold-state";
 
 import {
   caseLawAnalysisReaderDecisionPolicies,
@@ -809,6 +815,40 @@ const sourceWithheldIndex = (t: {
     .where(
       sql`${t.sourceRedistribution} = ${sql.raw(`'${DECISION_SOURCE_REDISTRIBUTION.withheld}'`)}`,
     );
+
+/**
+ * The source-keyed partial indexes over decisions open to a deferred
+ * document, and over withdrawn decisions.
+ */
+const openDocumentAndWithdrawalIndexes = (
+  t: Parameters<typeof pendingDeferredDocumentSql>[0] & {
+    sourceId: PgColumn;
+    decisionDate: ExtraConfigColumn;
+    id: PgColumn;
+  },
+) => [
+  // Date-led drain: exclude corpus-served rows from the ordered backlog,
+  // using the same outstanding predicate as every document queue read.
+  p
+    .index("case_law_decisions_document_open_outstanding_date_idx")
+    .on(t.sourceId, t.decisionDate.desc().nullsLast(), t.id)
+    .where(pendingDeferredDocumentSql(t)),
+  // Presence probe for every unfilled deferred document, including rows
+  // cooling down or parked. Its exact predicate excludes corpus-served
+  // trimmed rows, so an empty probe ranges over this index rather than the
+  // decisions table.
+  p
+    .index("case_law_decisions_document_open_outstanding_idx")
+    .on(t.sourceId, t.id)
+    .where(pendingDeferredDocumentSql(t)),
+  // Withdrawn decisions, few by design: the per-source census of
+  // withdrawals and their holds (`withdrawalHoldCensusQuery`) ranges over
+  // this index rather than the decisions table.
+  p
+    .index("case_law_decisions_withdrawn_source_idx")
+    .on(t.sourceId, t.id)
+    .where(sql`${t.textWithdrawnAt} IS NOT NULL`),
+];
 
 const listedDateIndexes = (
   t: PublishedCourtDateColumns & {
@@ -1466,20 +1506,7 @@ export const caseLawDecisions = p.pgTable(
       .where(
         sql`${t.fulltext} is null and ${t.documentUrl} is not null and ${t.documentFetchRequestedAt} is not null`,
       ),
-    // Date-led drain: exclude corpus-served rows from the ordered backlog,
-    // using the same outstanding predicate as every document queue read.
-    p
-      .index("case_law_decisions_document_open_outstanding_date_idx")
-      .on(t.sourceId, t.decisionDate.desc().nullsLast(), t.id)
-      .where(pendingDeferredDocumentSql(t)),
-    // Presence probe for every unfilled deferred document, including rows
-    // cooling down or parked. Its exact predicate excludes corpus-served
-    // trimmed rows, so an empty probe ranges over this index rather than the
-    // decisions table.
-    p
-      .index("case_law_decisions_document_open_outstanding_idx")
-      .on(t.sourceId, t.id)
-      .where(pendingDeferredDocumentSql(t)),
+    ...openDocumentAndWithdrawalIndexes(t),
     // Deferred-document queue, parked decisions: the pending rows that used
     // up their attempts. The pending index above holds every decision whose
     // text lives outside `fulltext`, so counting or requeueing parked rows
@@ -2809,6 +2836,108 @@ export const caseLawRemovalReconciliationItems = p.pgTable(
     ),
     p.check(
       "case_law_removal_items_attempts_nonnegative",
+      sql`${t.attempts} >= 0`,
+    ),
+    ...globalCaseLawPolicies(),
+  ],
+);
+
+/**
+ * Who holds a withdrawn decision's text back: one row per owner and decision,
+ * written in the mark's own transaction (`withdraw-document.ts`). Several
+ * owners may hold one decision, all at its one withdrawal instant (a later
+ * mark joins the first). Only an owner's own end clears the mark, and it
+ * removes the holds at that instant with it, so every withdrawn row is named
+ * by a hold at its instant and every hold names a row withdrawn at it
+ * (`withdrawalHoldCensusQuery`).
+ */
+export const caseLawWithdrawalHolds = p.pgTable(
+  "case_law_withdrawal_holds",
+  {
+    id: pUuid<"caseLawWithdrawalHold">().primaryKey(),
+    /** The withdrawn decision. */
+    decisionId: safeUuid<"caseLawDecision">("decision_id").notNull(),
+    /** Its source, for the per-source counts. */
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    /** The withdrawal instant the owner holds, exactly as the row carries it. */
+    since: timestamptz("since").notNull(),
+    ownerKind: p
+      .varchar("owner_kind", { length: 32, enum: WITHDRAWAL_HOLD_OWNERS })
+      .notNull(),
+    /**
+     * The erased decision (an erasure), or the judgment the row went into (an
+     * absorption).
+     */
+    ownerDecisionId: safeUuid<"caseLawDecision">("owner_decision_id").notNull(),
+    state: p.varchar({ length: 32, enum: WITHDRAWAL_HOLD_STATES }).notNull(),
+    /** Present exactly on a hold that cannot be rebuilt. */
+    cannotRebuildReason: p.varchar("cannot_rebuild_reason", {
+      length: 32,
+      enum: CANNOT_REBUILD_REASONS,
+    }),
+    attempts: p.integer().default(0).notNull(),
+    nextAttemptAt: timestamptz("next_attempt_at").notNull(),
+    lastError: p.text("last_error"),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p
+      .foreignKey({
+        columns: [t.decisionId],
+        foreignColumns: [caseLawDecisions.id],
+        name: "case_law_withdrawal_holds_decision_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [t.sourceId],
+        foreignColumns: [caseLawSources.id],
+        name: "case_law_withdrawal_holds_source_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [t.ownerDecisionId],
+        foreignColumns: [caseLawDecisions.id],
+        name: "case_law_withdrawal_holds_owner_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .uniqueIndex("case_law_withdrawal_holds_owner_decision_idx")
+      .on(t.decisionId, t.ownerKind, t.ownerDecisionId),
+    p
+      .index("case_law_withdrawal_holds_owner_idx")
+      .on(t.ownerKind, t.ownerDecisionId),
+    p
+      .index("case_law_withdrawal_holds_due_idx")
+      .on(t.sourceId, t.ownerKind, t.state, t.nextAttemptAt, t.id),
+    p.check(
+      "case_law_withdrawal_holds_owner_values",
+      sql`${t.ownerKind} IN (${sql.join(
+        WITHDRAWAL_HOLD_OWNERS.map((owner) => sql`${owner}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "case_law_withdrawal_holds_state_values",
+      sql`${t.state} IN (${sql.join(
+        WITHDRAWAL_HOLD_STATES.map((state) => sql`${state}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "case_law_withdrawal_holds_reason_values",
+      sql`${t.cannotRebuildReason} IS NULL OR ${t.cannotRebuildReason} IN (${sql.join(
+        CANNOT_REBUILD_REASONS.map((reason) => sql`${reason}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "case_law_withdrawal_holds_reason_state",
+      sql`(${t.state} = ${WITHDRAWAL_HOLD_STATE.CANNOT_REBUILD}) = (${t.cannotRebuildReason} IS NOT NULL)`,
+    ),
+    p.check(
+      "case_law_withdrawal_holds_attempts_nonnegative",
       sql`${t.attempts} >= 0`,
     ),
     ...globalCaseLawPolicies(),

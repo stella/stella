@@ -33,6 +33,7 @@ import {
   SOURCE_REPORT_FEATURE,
   sourceRegistryMembership,
 } from "@/api/lib/legal-search/source-registry-membership";
+import { withdrawalHoldCensusQuery } from "@/api/lib/legal-search/withdrawal-hold-store";
 
 /**
  * Durable listing and removal reconciliation for one source.
@@ -55,13 +56,27 @@ type SourceReconciliationStatus = {
   terminal: number;
   pendingRemovals: number;
   unprobeable: number;
-  /**
-   * Erasures holding judgments withdrawn until their retry rebuilds them. A
-   * document written onto such a judgment meanwhile is stored, not served.
-   */
-  erasuresWithholdingJudgments: number;
-  /** When the earliest of those erasures is next retried. */
+  /** When the earliest erasure still at work is next retried. */
   nextErasureRetryAt: string | null;
+  /** Decisions whose text is withdrawn from publication. */
+  withdrawnDecisions: number;
+  /** Withdrawn decisions no owner's hold names at their instant; expected 0. */
+  unownedWithdrawals: number;
+  /** Holds naming a decision not withdrawn at their instant; expected 0. */
+  staleWithdrawalHolds: number;
+  /**
+   * Holds whose owner's work is unfinished, each retried by its owner. A
+   * document written onto such a decision meanwhile is stored, not served.
+   */
+  pendingWithdrawalHolds: number;
+  /**
+   * Holds on judgments that cannot be rebuilt from what is stored (no stored
+   * payload, or no adapter that rebuilds one): withdrawn, counted, not
+   * retried.
+   */
+  cannotRebuildWithdrawalHolds: number;
+  /** When the earliest pending absorption is next retried. */
+  nextAbsorptionRetryAt: string | null;
   lastCheckedAt: string | null;
 };
 
@@ -166,8 +181,13 @@ type SourceAggregate = {
   terminal: number;
   pendingRemovals: number;
   unprobeable: number;
-  erasuresWithholdingJudgments: number;
   nextErasureRetryAt: string | null;
+  withdrawnDecisions: number;
+  unownedWithdrawals: number;
+  staleWithdrawalHolds: number;
+  pendingWithdrawalHolds: number;
+  cannotRebuildWithdrawalHolds: number;
+  nextAbsorptionRetryAt: string | null;
 };
 
 type SourceAggregates = Map<SafeId<"caseLawSource">, SourceAggregate>;
@@ -187,8 +207,13 @@ const emptyAggregate = (): SourceAggregate => ({
   terminal: 0,
   pendingRemovals: 0,
   unprobeable: 0,
-  erasuresWithholdingJudgments: 0,
   nextErasureRetryAt: null,
+  withdrawnDecisions: 0,
+  unownedWithdrawals: 0,
+  staleWithdrawalHolds: 0,
+  pendingWithdrawalHolds: 0,
+  cannotRebuildWithdrawalHolds: 0,
+  nextAbsorptionRetryAt: null,
 });
 
 /**
@@ -262,6 +287,9 @@ export const reconciliationCountsQuery = (
   const removalCounts = removalReconciliationCountsQuery(db, sourceIds).as(
     "removal_reconciliation_counts",
   );
+  const holdCensus = withdrawalHoldCensusQuery(db, sourceIds).as(
+    "withdrawal_hold_census",
+  );
   return db
     .select({
       sourceId: caseLawSources.id,
@@ -269,12 +297,18 @@ export const reconciliationCountsQuery = (
       terminal: counts.terminal,
       pendingRemovals: removalCounts.pendingRemovals,
       unprobeable: removalCounts.unprobeable,
-      erasuresWithholdingJudgments: removalCounts.erasuresWithholdingJudgments,
       nextErasureRetryAt: removalCounts.nextErasureRetryAt,
+      withdrawnDecisions: holdCensus.withdrawnDecisions,
+      unownedWithdrawals: holdCensus.unownedWithdrawals,
+      staleWithdrawalHolds: holdCensus.staleHolds,
+      pendingWithdrawalHolds: holdCensus.pendingHolds,
+      cannotRebuildWithdrawalHolds: holdCensus.cannotRebuildHolds,
+      nextAbsorptionRetryAt: holdCensus.nextAbsorptionRetryAt,
     })
     .from(caseLawSources)
     .innerJoinLateral(counts, sql`true`)
     .innerJoin(removalCounts, eq(removalCounts.sourceId, caseLawSources.id))
+    .innerJoin(holdCensus, eq(holdCensus.sourceId, caseLawSources.id))
     .where(inArray(caseLawSources.id, sourceIds));
 };
 
@@ -458,9 +492,15 @@ const readSourceAggregates = async ({
     aggregate.terminal = row.terminal;
     aggregate.pendingRemovals = row.pendingRemovals;
     aggregate.unprobeable = row.unprobeable;
-    aggregate.erasuresWithholdingJudgments = row.erasuresWithholdingJudgments;
     aggregate.nextErasureRetryAt =
       row.nextErasureRetryAt?.toISOString() ?? null;
+    aggregate.withdrawnDecisions = row.withdrawnDecisions;
+    aggregate.unownedWithdrawals = row.unownedWithdrawals;
+    aggregate.staleWithdrawalHolds = row.staleWithdrawalHolds;
+    aggregate.pendingWithdrawalHolds = row.pendingWithdrawalHolds;
+    aggregate.cannotRebuildWithdrawalHolds = row.cannotRebuildWithdrawalHolds;
+    aggregate.nextAbsorptionRetryAt =
+      row.nextAbsorptionRetryAt?.toISOString() ?? null;
   }
 
   return aggregates;
@@ -519,7 +559,9 @@ export const getIngestionStatus = async (
         aggregate.slices === 0 &&
         aggregate.parked === 0 &&
         aggregate.terminal === 0 &&
-        aggregate.pendingRemovals === 0
+        aggregate.pendingRemovals === 0 &&
+        aggregate.withdrawnDecisions === 0 &&
+        aggregate.staleWithdrawalHolds === 0
           ? null
           : {
               slices: aggregate.slices,
@@ -529,9 +571,14 @@ export const getIngestionStatus = async (
               terminal: aggregate.terminal,
               pendingRemovals: aggregate.pendingRemovals,
               unprobeable: aggregate.unprobeable,
-              erasuresWithholdingJudgments:
-                aggregate.erasuresWithholdingJudgments,
               nextErasureRetryAt: aggregate.nextErasureRetryAt,
+              withdrawnDecisions: aggregate.withdrawnDecisions,
+              unownedWithdrawals: aggregate.unownedWithdrawals,
+              staleWithdrawalHolds: aggregate.staleWithdrawalHolds,
+              pendingWithdrawalHolds: aggregate.pendingWithdrawalHolds,
+              cannotRebuildWithdrawalHolds:
+                aggregate.cannotRebuildWithdrawalHolds,
+              nextAbsorptionRetryAt: aggregate.nextAbsorptionRetryAt,
               lastCheckedAt: aggregate.lastCheckedAt,
             };
 

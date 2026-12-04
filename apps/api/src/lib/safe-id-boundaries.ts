@@ -272,6 +272,10 @@ export const brandPersistedCaseLawSourceId = (
   caseLawSourceId: string,
 ): SafeId<"caseLawSource"> => toSafeId<"caseLawSource">(caseLawSourceId);
 
+export const brandPersistedCaseLawWithdrawalHoldId = (
+  holdId: string,
+): SafeId<"caseLawWithdrawalHold"> => toSafeId<"caseLawWithdrawalHold">(holdId);
+
 export const brandPersistedLegislationDocumentId = (
   legislationDocumentId: string,
 ): SafeId<"legislationDocument"> =>

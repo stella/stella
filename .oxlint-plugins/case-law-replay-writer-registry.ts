@@ -179,17 +179,17 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
-    line: 677,
+    line: 682,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 399,
+    line: 401,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 465,
+    line: 476,
     kind: "pending",
   },
   {
@@ -364,7 +364,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/removal-reconciliation-store.ts",
-    line: 176,
+    line: 170,
     kind: "transition",
     invariant: {
       file: "apps/api/src/handlers/case-law/ingestion/removal-retry-lane.postgres.test.ts",
@@ -373,11 +373,47 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/removal-reconciliation-store.ts",
-    line: 452,
+    line: 367,
     kind: "transition",
     invariant: {
       file: "apps/api/src/handlers/case-law/ingestion/removal-retry-lane.postgres.test.ts",
       test: "bounded retries leave the remainder due for the next run",
+    },
+  },
+  {
+    file: "apps/api/src/lib/legal-search/withdrawal-hold-store.ts",
+    line: 131,
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/handlers/case-law/ingestion/supplement-ingestion.db.test.ts",
+      test: "a ruling already withdrawn is joined at its instant, and the erasure's rebuild ends that withdrawal",
+    },
+  },
+  {
+    file: "apps/api/src/lib/legal-search/withdrawal-hold-store.ts",
+    line: 238,
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/handlers/case-law/ingestion/supplement-ingestion.db.test.ts",
+      test: "erased after joining a ruling with no stored payload leave it withdrawn, counted as one that cannot be rebuilt",
+    },
+  },
+  {
+    file: "apps/api/src/lib/legal-search/withdrawal-hold-store.ts",
+    line: 254,
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/handlers/case-law/ingestion/supplement-ingestion.db.test.ts",
+      test: "by a raw delete that fails is held, and its retry completes it",
+    },
+  },
+  {
+    file: "apps/api/src/lib/legal-search/withdrawal-hold-store.ts",
+    line: 292,
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/handlers/case-law/ingestion/supplement-ingestion.db.test.ts",
+      test: "a pending absorption hold whose supplement is placed in no judgment waits for its next placement",
     },
   },
 ] as const satisfies readonly ReplayWriterOwner[];
