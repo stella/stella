@@ -1204,6 +1204,72 @@ describe("MCP adversarial runtime isolation", () => {
       }
     });
 
+    test("save_document refuses a delivery URL it did not issue to the caller before reading storage", async () => {
+      resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+      onTestFinished(() => resetWorkAdmissionForTesting());
+      const { ownerA, ownerB, matterA_accessible } = fx;
+      const bytes = await minimalDocx(
+        "<w:p><w:r><w:t>Delivered agreement</w:t></w:r></w:p>",
+      );
+      const deliveryFor = (owner: Actor) =>
+        describeFileDelivery({
+          fileName: "agreement.docx",
+          contentType: DOCX_MIME_TYPE,
+          sizeBytes: bytes.byteLength,
+          sha256: sha256Hex(bytes),
+          downloadUrl: "https://storage.example.test/agreement",
+          expiresAt: DELIVERY_FIXTURE_EXPIRY,
+          owner: {
+            organizationId: owner.organizationId,
+            userId: owner.userId,
+            source: {
+              type: "temporary",
+              uploadId: createSafeId<"fileComparisonUpload">(),
+              workspaceId: matterA_accessible,
+            },
+          },
+        }).downloadUrl;
+      const own = new URL(deliveryFor(ownerA));
+      const grant = own.pathname.split("/").at(-1) ?? "";
+      const middle = Math.floor(grant.length / 2);
+      const flipped = `${grant.slice(0, middle)}${grant[middle] === "A" ? "B" : "A"}${grant.slice(middle + 1)}`;
+      const bitFlipped = new URL(own);
+      bitFlipped.pathname = `${own.pathname.slice(0, -grant.length)}${flipped}`;
+      const refused: readonly [string, string][] = [
+        ["foreign organization grant", deliveryFor(ownerB)],
+        ["external URL", "https://files.example.invalid/agreement.docx"],
+        ["bit-flipped grant", bitFlipped.href],
+      ];
+      const store = startFakeS3();
+      try {
+        for (const [label, downloadUrl] of refused) {
+          const result = await callTool(ownerA, "save_document", {
+            download_url: downloadUrl,
+            matter_id: matterA_accessible,
+          });
+          const payload: unknown = JSON.parse(textOf(result));
+          const error =
+            typeof payload === "object" &&
+            payload !== null &&
+            "error" in payload
+              ? payload.error
+              : undefined;
+          const code =
+            typeof error === "object" && error !== null && "code" in error
+              ? error.code
+              : undefined;
+          expect({ label, isError: result.isError === true, code }).toEqual({
+            label,
+            isError: true,
+            code: "validation_error",
+          });
+        }
+        expect(store.requests).toEqual([]);
+      } finally {
+        store.stop();
+      }
+    });
+
     test("org A owner pinned to matterA_accessible cannot access matterA_restricted or spanning invoice", async () => {
       const pinned = { tokenWorkspaceIds: [fx.matterA_accessible] };
 
