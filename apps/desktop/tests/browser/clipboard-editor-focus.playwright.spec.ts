@@ -114,3 +114,41 @@ for (const item of [
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
   });
 }
+
+// The clipboard sanitizer keeps cell widths up to 800pt, so cells can add up
+// to more than the editor body.
+const WIDE_TABLE_HTML = `<table><tbody><tr>${["First", "Second", "Third"]
+  .map((cell) => `<td style="width: 300pt">${cell}</td>`)
+  .join("")}</tr></tbody></table>`;
+
+test("a table wider than the editor body stays reachable by scrolling", async ({
+  page,
+}) => {
+  await openEditor(page, {
+    ...EDITOR_CONTEXT,
+    item: {
+      ...EDITOR_CONTEXT.item,
+      html: WIDE_TABLE_HTML,
+      plainText: "First\tSecond\tThird",
+      type: "formattedText",
+    },
+  });
+  const text = page.getByRole("textbox", { name: "Clip text" });
+  const lastCell = text.getByRole("cell", { name: "Third" });
+  await expect(lastCell).toBeAttached();
+
+  const layout = await text.evaluate((body) => {
+    const style = getComputedStyle(body);
+    return {
+      clientWidth: body.clientWidth,
+      overflowX: style.overflowX,
+      scrollWidth: body.scrollWidth,
+    };
+  });
+  expect(layout.scrollWidth).toBeGreaterThan(layout.clientWidth);
+  expect(layout.overflowX).not.toBe("hidden");
+  expect(layout.overflowX).not.toBe("clip");
+
+  await lastCell.scrollIntoViewIfNeeded();
+  await expect(lastCell).toBeInViewport();
+});

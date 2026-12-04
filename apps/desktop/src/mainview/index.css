@@ -528,9 +528,11 @@ body:has(.clipboard-editor-window) .font-sans {
   font-family: var(--font-mono);
 }
 
-/* The editor body wraps instead of scrolling sideways: preformatted text
- * keeps its line breaks and spacing but wraps at the edge, and media shrink
- * to the body's width. */
+/* Text in the editor body wraps instead of scrolling sideways:
+ * preformatted text keeps its line breaks and spacing but wraps at the edge,
+ * and media shrink to the body's width. A table whose cell widths add up to
+ * more than the body still scrolls sideways, so every column stays
+ * reachable. */
 .clipboard-rich-editor pre {
   white-space: pre-wrap;
 }
