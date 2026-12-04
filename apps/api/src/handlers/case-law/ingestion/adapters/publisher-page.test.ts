@@ -70,7 +70,7 @@ describe("publisher response failure grading inputs", () => {
     "unexpected-format": () =>
       readPublisherTextPage({
         ...context,
-        body: "<h1>Maintenance</h1>",
+        body: "<h1>Przerwa techniczna</h1>",
         inspect: missingContent,
       }),
     "invalid-syntax": () =>
@@ -83,7 +83,7 @@ describe("publisher response failure grading inputs", () => {
       readPublisherTextPage({
         ...context,
         body: "{}",
-        inspect: missingContent,
+        inspect: () => Result.err({ type: "expected-content-invalid" }),
       }),
   } satisfies Record<
     PublisherPageError["reason"],
@@ -212,10 +212,25 @@ describe("publisher response contracts", () => {
       reason: "invalid-syntax",
     },
     {
+      name: "truncated JSON with an HTML content type",
+      body: '{"items":[',
+      headers: new Headers({ "content-type": "text/html" }),
+      kind: "json",
+      reason: "invalid-syntax",
+    },
+    {
       name: "missing listing field",
       body: "{}",
       kind: "json",
       shape: (value: unknown) => Array.isArray(value),
+      reason: "invalid-shape",
+    },
+    {
+      name: "wrong JSON shape with an HTML content type",
+      body: "{}",
+      kind: "json",
+      shape: Array.isArray,
+      headers: new Headers({ "content-type": "text/html" }),
       reason: "invalid-shape",
     },
     {
@@ -348,7 +363,7 @@ test("inherited publisher failures preserve their finite rejection reason", () =
       readPublisherTextPage({
         ...context,
         body: reason === "too-small" ? "" : "{}",
-        inspect: () => Result.err({ type: "expected-content-missing" }),
+        inspect: () => Result.err({ type: "expected-content-invalid" }),
       }),
     );
     expect(readEvidence(error).nodes.at(0)?.discriminators).toEqual({
@@ -479,16 +494,40 @@ describe("a bot-management challenge in place of the publisher", () => {
     ).toEqual({ title: "Published decision" });
   });
 
-  test("Retry-After does not override a valid JSON listing", () => {
+  test.each([
+    ["[]", true],
+    ['[{"id":1}]', false],
+  ] as const)("Retry-After checks whether %s is empty", (body, empty) => {
+    const result = validatePublisherPage({
+      ...context,
+      body,
+      headers: new Headers({ "retry-after": "30" }),
+      httpStatus: 200,
+      expectation: {
+        kind: "json",
+        shape: Array.isArray,
+        isEmpty: (value) => Array.isArray(value) && value.length === 0,
+      },
+    });
+    if (empty) {
+      expect(pageError(result).classification).toBe("refusal");
+    } else {
+      expect(result.unwrap()).toEqual([{ id: 1 }]);
+    }
+  });
+
+  test("a challenge header vetoes validated content before inspection", () => {
     expect(
-      validatePublisherPage({
-        ...context,
-        body: "[]",
-        headers: new Headers({ "retry-after": "30" }),
-        httpStatus: 200,
-        expectation: { kind: "json", shape: Array.isArray },
-      }).unwrap(),
-    ).toEqual([]);
+      pageError(
+        readPublisherTextPage({
+          ...context,
+          body: '[{"id":1}]',
+          headers: new Headers({ "cf-mitigated": "challenge" }),
+          httpStatus: 200,
+          inspect: () => panic("The challenge header must veto inspection"),
+        }),
+      ).classification,
+    ).toBe("refusal");
   });
 
   test("a header-only challenge takes precedence over an empty-body fallback", () => {

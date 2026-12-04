@@ -1,4 +1,4 @@
-// parser-output-unchanged: classify the flat view's response before parsing its existing JSON contract.
+// parser-output-unchanged: validate the publisher's listing evidence while preserving accepted Domino records.
 // parser-output-unchanged: [pl-uokik] a view answer that is not JSON is typed as the source being unavailable; parsed decisions are unchanged.
 // parser-output-unchanged: [pl-uokik] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -624,7 +624,14 @@ export const readPlUokikView = (
   if (!isRecord(value)) {
     return null;
   }
-  const total = Number(value["@toplevelentries"]);
+  const rawTotal = value["@toplevelentries"];
+  if (
+    typeof rawTotal !== "number" &&
+    (typeof rawTotal !== "string" || !/^\d+$/u.test(rawTotal))
+  ) {
+    return null;
+  }
+  const total = Number(rawTotal);
   if (!Number.isSafeInteger(total) || total < 0) {
     return null;
   }
@@ -729,7 +736,6 @@ const readView = async ({
     httpStatus: answer.status,
     adapterKey: ADAPTER_KEYS.PL_UOKIK,
     cursor,
-    expectedFormat: "domino-json",
     inspect: (text) => {
       const parsed = Result.try({
         try: (): unknown => JSON.parse(text),
@@ -747,7 +753,7 @@ const readView = async ({
       const view = readPlUokikView(parsed.value);
       if (view === null) {
         return Result.err({
-          type: "expected-content-missing",
+          type: "expected-content-invalid",
           message:
             "decyzje.uokik.gov.pl: view answered JSON that is not a view",
         });
@@ -768,6 +774,7 @@ const readView = async ({
       }
       return Result.ok({ ...view, url: answer.url });
     },
+    isEmpty: (view) => view.rows.length === 0,
   });
 };
 

@@ -324,6 +324,18 @@ describe("createPagePaginatedFetch", () => {
       stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
     },
     {
+      label: "an empty listing with Retry-After after a syntax retry",
+      responses: [
+        () => new Response("{"),
+        () =>
+          Response.json(
+            { results: [], total: 0 },
+            { headers: { "retry-after": "30" } },
+          ),
+      ],
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    },
+    {
       label: "an invalid envelope after a syntax retry",
       responses: [() => new Response("{"), () => Response.json({})],
       stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
@@ -1127,6 +1139,40 @@ describe("walks configured by the source", () => {
 
     expect(page.unwrap().nextCursor).toBe("second:0");
   });
+
+  test.each([
+    ["Retry-After with an empty listing", { "retry-after": "30" }, 0],
+    [
+      "a challenge header with a nonempty listing",
+      { "cf-mitigated": "challenge" },
+      1,
+    ],
+  ] as const)(
+    "holds the active walk for %s",
+    async (_label, headers, count) => {
+      let attempts = 0;
+      testFetchState.set(
+        asFetchMock(async () => {
+          attempts++;
+          const items = count === 0 ? [] : [{ id: 1 }];
+          return Response.json({ results: items, total: count }, { headers });
+        }),
+      );
+      restore = () => {
+        testFetchState.restore();
+      };
+
+      const result = await configurableFetch()("first:0", {
+        walks: [windowWalk("first", "a"), windowWalk("second", "b")],
+      });
+
+      expect(result.isErr() && result.error).toMatchObject({
+        stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+        cursor: "first:0",
+      });
+      expect(attempts).toBe(1);
+    },
+  );
 
   /**
    * Parking past the end of the list would leave the crawl re-reading the

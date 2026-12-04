@@ -956,10 +956,12 @@ const runScopedIngestionPipeline = async ({
       }
     }
 
-    // Stop when the adapter signals exhaustion: null cursor
-    // or a cursor we've already visited (stagnation / ping-pong
-    // between two parked positions).
-    if (!page.nextCursor || recentCursors.has(page.nextCursor)) {
+    // Stop on a deferred checkpoint, exhaustion, or a cursor already visited.
+    if (
+      page.endCycle === true ||
+      !page.nextCursor ||
+      recentCursors.has(page.nextCursor)
+    ) {
       break;
     }
 

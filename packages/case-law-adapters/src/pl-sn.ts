@@ -322,22 +322,37 @@ export const readPlSnEnvelope = (value: unknown): unknown => {
   return isRecord(inner) && "data" in inner ? inner["data"] : null;
 };
 
-type PlSnRelayError = { error: string; status: number | undefined };
+type PlSnRelayError =
+  | { type: "error-envelope"; error: string; status: number | undefined }
+  | { type: "http-problem"; error: string; status: number };
 
 /**
  * The proxy puts upstream errors where a payload belongs. Preserve its error
  * text and optional upstream status for classification.
  */
 const readPlSnRelayError = (payload: unknown): PlSnRelayError | null => {
-  if (!isRecord(payload) || typeof payload["error"] !== "string") {
+  if (!isRecord(payload)) {
     return null;
   }
-  const debug = payload["debug"];
-  const status = isRecord(debug) ? debug["json_status"] : undefined;
-  return {
-    error: payload["error"],
-    status: typeof status === "number" ? status : undefined,
-  };
+  if (typeof payload["error"] === "string") {
+    const debug = payload["debug"];
+    const status = isRecord(debug) ? debug["json_status"] : undefined;
+    return {
+      type: "error-envelope",
+      error: payload["error"],
+      status: typeof status === "number" ? status : undefined,
+    };
+  }
+  const { type, title, status } = payload;
+  return typeof type === "string" &&
+    type.startsWith("https://tools.ietf.org/html/rfc9110#section-") &&
+    typeof title === "string" &&
+    typeof status === "number" &&
+    Number.isInteger(status) &&
+    status >= 400 &&
+    status <= 599
+    ? { type: "http-problem", error: title, status }
+    : null;
 };
 
 // ── Requests ─────────────────────────────────────────────
@@ -362,10 +377,57 @@ type ProxyRequestOptions = {
 type ProxyResponse = {
   /** The response body verbatim, for the stored raw envelope. */
   raw: string;
-  /** The value inside the envelopes, or null for a documented missing record. */
+  /** The value inside the envelopes. */
   payload: unknown;
   /** The URL that answered, for a recorded fixture's provenance. */
   url: string;
+};
+
+const isExpectedProxyContent = (payload: unknown, task: ProxyTask): boolean => {
+  if (Array.isArray(payload)) {
+    return task === PROXY_TASK.SEARCH || payload.length === 0;
+  }
+  if (!isRecord(payload)) {
+    return false;
+  }
+  switch (task) {
+    case PROXY_TASK.SEARCH:
+      return false;
+    case PROXY_TASK.DETAILS:
+      return SOURCE_FIELDS.some((field) => Object.hasOwn(payload, field));
+    case PROXY_TASK.DOCUMENT:
+      return typeof payload["raw"] === "string";
+    default:
+      task satisfies never;
+      return panic("Unhandled PL-SN proxy task");
+  }
+};
+
+const isEmptyProxyContent = (payload: unknown, task: ProxyTask): boolean => {
+  if (Array.isArray(payload)) {
+    return !payload.some(
+      (row: unknown) =>
+        isRecord(row) &&
+        plSnListingIdentity(normalizePlSnListingItem(row)).type !==
+          "unidentifiable",
+    );
+  }
+  if (!isRecord(payload)) {
+    return false;
+  }
+  switch (task) {
+    case PROXY_TASK.SEARCH:
+      return false;
+    case PROXY_TASK.DETAILS:
+      return Object.values(normalizePlSnDetail(payload)).every(
+        (value) => value === undefined,
+      );
+    case PROXY_TASK.DOCUMENT:
+      return decodePlSnDocument(payload) === undefined;
+    default:
+      task satisfies never;
+      return panic("Unhandled PL-SN proxy task");
+  }
 };
 
 const inspectProxyBody = (
@@ -385,18 +447,10 @@ const inspectProxyBody = (
   const payload = readPlSnEnvelope(outer);
   const relay = readPlSnRelayError(payload ?? outer?.["data"]);
   if (relay !== null) {
-    if (
-      task !== PROXY_TASK.SEARCH &&
-      relay.status === undefined &&
-      /^(?:no such record|nie znaleziono orzeczenia)\.?$/iu.test(
-        relay.error.trim(),
-      )
-    ) {
-      return Result.ok({ raw, payload: null, url });
-    }
     // The documented token refusal occurs in the nested envelope or in the
     // proxy's object-shaped response with message 401.
     const documentedRefusal =
+      relay.type === "error-envelope" &&
       relay.error === "Brak tokenu" &&
       (payload !== null || outer?.["message"] === 401);
     return Result.err({
@@ -406,13 +460,9 @@ const inspectProxyBody = (
       ...(documentedRefusal ? { refusalEvidence: "documented" } : {}),
     });
   }
-  const expectedContent =
-    task === PROXY_TASK.SEARCH
-      ? Array.isArray(payload)
-      : isRecord(payload) || (Array.isArray(payload) && payload.length === 0);
-  return expectedContent
+  return isExpectedProxyContent(payload, task)
     ? Result.ok({ raw, payload, url })
-    : Result.err({ type: "expected-content-missing", message });
+    : Result.err({ type: "expected-content-invalid", message });
 };
 
 /**
@@ -477,6 +527,7 @@ const requestProxy = async ({
       adapterKey: ADAPTER_KEYS.PL_SN,
       cursor,
       inspect: (raw) => inspectProxyBody(raw, task, target.toString()),
+      isEmpty: ({ payload }) => isEmptyProxyContent(payload, task),
     });
   }
   const error = unreadPublisherError({

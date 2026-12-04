@@ -64,6 +64,7 @@ import {
   sourceBinaryRef,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { isRecord } from "@/api/lib/type-guards";
+import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -805,6 +806,19 @@ describe("what the register does not serve", () => {
           headers: { "cf-mitigated": "challenge" },
         }),
     ],
+    [
+      "challenge header with valid results",
+      () =>
+        Response.json(
+          {
+            "@toplevelentries": "1",
+            viewentry: [
+              syntheticEntry("ABCDEFABCDEFABCDEFABCDEFABCDEF01", "23.09.2026"),
+            ],
+          },
+          { headers: { "cf-mitigated": "challenge" } },
+        ),
+    ],
   ] as const)(
     "a view %s is a publisher refusal on the first request",
     async (_, reply) => {
@@ -825,7 +839,52 @@ describe("what the register does not serve", () => {
   );
 
   test.each([
+    [
+      "a truncated JSON object",
+      '  {"@toplevelentries":',
+      "invalid-syntax",
+      INGESTION_STOP_KIND.ADAPTER_ERROR,
+    ],
+    [
+      "a truncated JSON array",
+      " [",
+      "invalid-syntax",
+      INGESTION_STOP_KIND.ADAPTER_ERROR,
+    ],
+    [
+      "an HTML page",
+      "<html><title>Przerwa techniczna</title></html>",
+      "unexpected-format",
+      INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+    ],
+  ] as const)(
+    "classifies %s by its body even with a JSON header",
+    async (_label, body, reason, stopKind) => {
+      let attempts = 0;
+      testFetchState.set(
+        asFetchMock(async () => {
+          attempts++;
+          return new Response(body, {
+            headers: { "content-type": "application/json" },
+          });
+        }),
+      );
+
+      const result = await plUokikAdapter.fetchPage(null, {});
+
+      expect(result.isErr() && result.error).toMatchObject({
+        reason,
+        stopKind,
+      });
+      expect(attempts).toBe(1);
+    },
+  );
+
+  test.each([
     ["a view without its total", { viewentry: [] }],
+    ["a view with a null total", { "@toplevelentries": null }],
+    ["a view with an empty total", { "@toplevelentries": "" }],
+    ["a view with a boolean total", { "@toplevelentries": false }],
     ["another shape", { rows: [] }],
     ["a bare list", []],
   ])(
@@ -1024,23 +1083,50 @@ describe("the year census", () => {
     });
   });
 
-  test("a valid empty slice is read with a Retry-After header", async () => {
+  test("a Retry-After header refuses an otherwise valid empty view", async () => {
+    let attempts = 0;
+    testFetchState.set(
+      asFetchMock(async () => {
+        attempts += 1;
+        return Response.json(
+          { "@toplevelentries": "0", viewentry: [] },
+          { headers: { "Retry-After": "30" } },
+        );
+      }),
+    );
+    const error = await rejectionOf(
+      plUokikAdapter.reconciliation.listSlicePage({
+        slice: "0000",
+        page: 0,
+      }),
+    );
+    expect(error).toMatchObject({
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      retryAfter: "30",
+    });
+    expect(attempts).toBe(1);
+  });
+
+  test("a Retry-After header accepts a validated nonempty view", async () => {
     testFetchState.set(
       asFetchMock(async () =>
         Response.json(
-          { "@toplevelentries": "0", viewentry: [] },
+          {
+            "@toplevelentries": "1",
+            viewentry: [
+              syntheticEntry("ABCDEFABCDEFABCDEFABCDEFABCDEF01", "23.09.2026"),
+            ],
+          },
           { headers: { "Retry-After": "30" } },
         ),
       ),
     );
     expect(
-      await plUokikAdapter.reconciliation.listSlicePage({
-        slice: "0000",
-        page: 0,
-      }),
+      await plUokikAdapter.getTotalCount(new AbortController().signal),
     ).toEqual({
-      items: [],
-      totalPages: 0,
+      type: "count",
+      total: 1,
+      basis: "publisher-stated",
     });
   });
 

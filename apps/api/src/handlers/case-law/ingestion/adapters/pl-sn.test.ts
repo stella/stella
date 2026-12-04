@@ -71,6 +71,12 @@ const recordedDecision = async (): Promise<IngestionResult> => {
 const envelope = (payload: unknown): string =>
   JSON.stringify({ success: true, data: [{ success: true, data: payload }] });
 
+const UPSTREAM_PROBLEM = {
+  type: "https://tools.ietf.org/html/rfc9110#section-15.6.1",
+  title: "An error occurred while processing your request.",
+  status: 500,
+};
+
 const jsonResponse = (body: string): Response =>
   new Response(body, {
     headers: { "Content-Type": "application/json; charset=utf-8" },
@@ -302,15 +308,7 @@ describe("listing one decision date", () => {
     // Past 10,000 matches the upstream answers an Elasticsearch window error
     // with `status: 500` inside a 200. Read as an empty page it would settle
     // the slice over records nobody listed.
-    answerWith(() =>
-      jsonResponse(
-        envelope({
-          type: "https://tools.ietf.org/html/rfc9110#section-15.6.1",
-          title: "An error occurred while processing your request.",
-          status: 500,
-        }),
-      ),
-    );
+    answerWith(() => jsonResponse(envelope(UPSTREAM_PROBLEM)));
 
     // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
     // type-aware lint; capture the rejection explicitly instead.
@@ -649,6 +647,79 @@ describe("walking decision-date months oldest first", () => {
     },
   );
 
+  test.each([
+    ["Retry-After", "30"],
+    ["cf-mitigated", "challenge"],
+  ])("holds a zero-result listing carrying %s", async (header, value) => {
+    let requests = 0;
+    testFetchState.set(
+      asFetchMock(async () => {
+        requests += 1;
+        const response = jsonResponse(envelope([]));
+        response.headers.set(header, value);
+        return await Promise.resolve(response);
+      }),
+    );
+
+    const cursor = "1994-03:0";
+    const page = await plSnAdapter.fetchPage(cursor, {});
+    expect(Result.isError(page) && page.error).toMatchObject({
+      stopKind: "publisher_refusal",
+      cursor,
+    });
+    expect(requests).toBe(1);
+  });
+
+  test.each([
+    ["searchOrzeczenia", [null, {}]],
+    ["OrzeczeniePlikPdf", { raw: " " }],
+  ] as const)(
+    "holds %s when Retry-After accompanies a shell with no usable content",
+    async (blockedTask, shell) => {
+      const tasks: (string | null)[] = [];
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          const task = url.searchParams.get("task");
+          tasks.push(task);
+          if (task === blockedTask) {
+            const response = jsonResponse(envelope(shell));
+            response.headers.set("Retry-After", "30");
+            return response;
+          }
+          return jsonResponse(
+            envelope(
+              task === "searchOrzeczenia"
+                ? [
+                    {
+                      id: "x",
+                      sygnatura_sprawy: "I CSK 1/94",
+                      forma_orzeczenia: "wyrok SN",
+                    },
+                  ]
+                : [],
+            ),
+          );
+        }),
+      );
+
+      const cursor = "1994-03:0";
+      const page = await plSnAdapter.fetchPage(cursor, {});
+      expect(page.isErr() && page.error).toMatchObject({
+        stopKind: "publisher_refusal",
+        cursor,
+        retryAfter: "30",
+      });
+      expect(tasks).toEqual(
+        blockedTask === "searchOrzeczenia"
+          ? ["searchOrzeczenia"]
+          : ["searchOrzeczenia", "detailsOrzeczenie", "OrzeczeniePlikPdf"],
+      );
+    },
+  );
+
   // The publisher's bot management answers in the proxy's place, at 200 and
   // as HTML, for every task. That is sn.pl refusing automated clients, which
   // the source's health must say, not an envelope this adapter misread.
@@ -703,47 +774,61 @@ describe("walking decision-date months oldest first", () => {
     expect(decision?.sourceDocumentId).toBe("x");
   });
 
-  test.each(["detailsOrzeczenie", "OrzeczeniePlikPdf"])(
-    "keeps a statusless missing record scoped to %s",
-    async (missingTask) => {
-      const tasks: (string | null)[] = [];
-      testFetchState.set(
-        asFetchMock(async (input: string | URL | Request) => {
-          const url = new URL(
-            input instanceof Request ? input.url : String(input),
+  describe.each(["detailsOrzeczenie", "OrzeczeniePlikPdf"])(
+    "%s",
+    (failedTask) => {
+      test.each([
+        ["an RFC 9110 problem", UPSTREAM_PROBLEM, "source_unreachable", 500],
+        [
+          "a statusless error",
+          { error: "No such record" },
+          "adapter_error",
+          undefined,
+        ],
+        ["a wrong-shape object", { status: 500 }, "adapter_error", undefined],
+      ])(
+        "fails the page on %s",
+        async (_label, payload, stopKind, httpStatus) => {
+          const tasks: (string | null)[] = [];
+          testFetchState.set(
+            asFetchMock(async (input: string | URL | Request) => {
+              const url = new URL(
+                input instanceof Request ? input.url : String(input),
+              );
+              const task = url.searchParams.get("task");
+              tasks.push(task);
+              if (task === failedTask) {
+                return await Promise.resolve(jsonResponse(envelope(payload)));
+              }
+              const rows = [
+                {
+                  id: "x",
+                  sygnatura_sprawy: "I CSK 1/94",
+                  forma_orzeczenia: "wyrok SN",
+                },
+              ];
+              return await Promise.resolve(
+                jsonResponse(envelope(task === "searchOrzeczenia" ? rows : [])),
+              );
+            }),
           );
-          const task = url.searchParams.get("task");
-          tasks.push(task);
-          if (task === missingTask) {
-            return await Promise.resolve(
-              jsonResponse(envelope({ error: "No such record" })),
-            );
-          }
-          const rows = [
-            {
-              id: "x",
-              sygnatura_sprawy: "I CSK 1/94",
-              forma_orzeczenia: "wyrok SN",
-            },
-          ];
-          return await Promise.resolve(
-            jsonResponse(envelope(task === "searchOrzeczenia" ? rows : [])),
-          );
-        }),
-      );
 
-      const page = await walk("1994-03:0");
-      expect(page.decisions).toHaveLength(1);
-      expect(page.decisions.at(0)).toMatchObject({
-        isListingOnly: true,
-        sourceDocumentId: "x",
-      });
-      expect(page.nextCursor).toBe("1994-04:0");
-      expect(tasks).toEqual([
-        "searchOrzeczenia",
-        "detailsOrzeczenie",
-        "OrzeczeniePlikPdf",
-      ]);
+          const cursor = "1994-03:0";
+          const page = await plSnAdapter.fetchPage(cursor, {});
+          expect(Result.isError(page) && page.error).toMatchObject({
+            stopKind,
+            cursor,
+          });
+          expect(Result.isError(page) && page.error.httpStatus).toBe(
+            httpStatus,
+          );
+          expect(tasks).toEqual(
+            failedTask === "detailsOrzeczenie"
+              ? ["searchOrzeczenia", "detailsOrzeczenie"]
+              : ["searchOrzeczenia", "detailsOrzeczenie", "OrzeczeniePlikPdf"],
+          );
+        },
+      );
     },
   );
 });

@@ -910,7 +910,7 @@ const buildDecision = async ({
       body: compressed,
       adapterKey: ADAPTER_KEYS.AT_FINDOK,
       cursor,
-      inspect: () => Result.err({ type: "expected-content-missing" }),
+      inspect: () => Result.err({ type: "expected-content-invalid" }),
     });
     if (invalidArchive.isErr()) {
       throw invalidArchive.error;

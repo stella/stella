@@ -38,6 +38,7 @@ import {
   fitsDecisionSearchCandidateRow,
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
+import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -859,6 +860,14 @@ describe("walking a month", () => {
           headers: { "cf-mitigated": "challenge" },
         }),
     ],
+    [
+      "challenge header with valid results",
+      () =>
+        new Response(
+          listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
+          { headers: { "cf-mitigated": "challenge" } },
+        ),
+    ],
   ] as const)(
     "a listing %s stops after the first request",
     async (_, listingResponse) => {
@@ -872,17 +881,39 @@ describe("walking a month", () => {
   );
 
   test("a maintenance page is unavailable and leaves the listing checkpoint untouched", async () => {
+    const cursor = "2025-09:0+0";
     const seen = await stubPublisher({
       listingResponse: () =>
         html(
-          "<html><head><title>Maintenance</title></head><body>Try again later.</body></html>",
+          "<html><head><title>Przerwa techniczna</title></head><body>Prosimy spróbować później.</body></html>",
         ),
     });
 
-    const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
-    expect(result.isErr() ? result.error.stopKind : null).toBe(
-      INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-    );
+    const result = await plKioAdapter.fetchPage(cursor, {});
+    expect(result.isErr() ? result.error : null).toMatchObject({
+      cursor,
+      stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+    });
+    expect(listingRequests(seen)).toHaveLength(1);
+  });
+
+  test.each([
+    ["missing count", '<div class="search-list-heading"></div>'],
+    ["invalid count", '<input id="resultCounts" value=",0,0,0,0">'],
+    ["count contradicting rows", listingPage(1, [])],
+    [
+      "zero total contradicting a court count",
+      '<input id="resultCounts" value="0,1,0,0,0">',
+    ],
+  ])("a listing skeleton with a %s is unusable", async (_, body) => {
+    const cursor = "2025-09:0+0";
+    const seen = await stubPublisher({ listingResponse: () => html(body) });
+
+    const result = await plKioAdapter.fetchPage(cursor, {});
+    expect(result.isErr() ? result.error : null).toMatchObject({
+      cursor,
+      stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+    });
     expect(listingRequests(seen)).toHaveLength(1);
   });
 
@@ -927,6 +958,44 @@ describe("walking a month", () => {
       true,
     );
   });
+
+  test.each([
+    ["no refusal header", "", {}, "unusable"],
+    [
+      "Retry-After",
+      "<label>Przewodniczący</label>",
+      { "Retry-After": "30" },
+      "refusal",
+    ],
+  ] as const)(
+    "holds an empty detail shell with %s",
+    async (_label, metrics, headers, classification) => {
+      const seen = await stubPublisher({
+        monthPages: {
+          "1": listingPage(1, [
+            listingRow("30308", "KIO 2845/25", "01-09-2025"),
+          ]),
+        },
+        detailResponse: () =>
+          new Response(`<div class="details-metrics">${metrics}</div>`, {
+            headers,
+          }),
+      });
+
+      const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+
+      expect(result.isErr() && result.error).toMatchObject({
+        classification,
+        refusalScope: "document",
+      });
+      expect(
+        seen.filter(({ url }) => url.includes("/Home/Details/")),
+      ).toHaveLength(1);
+      expect(seen.some(({ url }) => url.includes("/Home/ContentHtml/"))).toBe(
+        false,
+      );
+    },
+  );
 
   test("a page yielding fewer rows than its count promises fails rather than advancing", async () => {
     const full = await fixtureText("pl-kio-listing-2025-09-01-p1.html");
@@ -1314,7 +1383,6 @@ describe("listing one issue date for reconciliation", () => {
     ["a protection script", protectionScript, {}],
     ["a login field", '<form><input type="password"></form>', {}],
     ["a refresh element", '<meta http-equiv="refresh" content="30">', {}],
-    ["a Retry-After header", "", { "Retry-After": "30" }],
   ] as const)(
     "a zero-result listing can carry %s",
     async (_, markup, headers) => {
@@ -1332,6 +1400,61 @@ describe("listing one issue date for reconciliation", () => {
       expect(listingRequests(seen)).toHaveLength(1);
     },
   );
+
+  test("a Retry-After header vetoes a zero so reconciliation records no count", async () => {
+    const seen = await stubPublisher({
+      listingResponse: () =>
+        new Response(listingPage(0, []), { headers: { "Retry-After": "30" } }),
+    });
+
+    const error = await rejectionOf(
+      plKioAdapter.reconciliation.listSlicePage({
+        slice: "2025-09-01",
+        page: 0,
+      }),
+    );
+    expect(error).toMatchObject({
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      retryAfter: "30",
+    });
+    expect(listingRequests(seen)).toHaveLength(1);
+  });
+
+  test("reconciliation refuses a zero total that contradicts a court count", async () => {
+    const seen = await stubPublisher({
+      listingResponse: () =>
+        html('<input id="resultCounts" value="0,1,0,0,0">'),
+    });
+
+    const error = await rejectionOf(
+      plKioAdapter.reconciliation.listSlicePage({
+        slice: "2025-09-01",
+        page: 0,
+      }),
+    );
+    expect(error).toMatchObject({
+      stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+    });
+    expect(listingRequests(seen)).toHaveLength(1);
+  });
+
+  test("a Retry-After header accepts validated nonempty results", async () => {
+    const seen = await stubPublisher({
+      listingResponse: () =>
+        new Response(
+          listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
+          { headers: { "Retry-After": "30" } },
+        ),
+    });
+
+    const page = await plKioAdapter.reconciliation.listSlicePage({
+      slice: "2025-09-01",
+      page: 0,
+    });
+    expect(page.publisherCount).toBe(1);
+    expect(page.items).toHaveLength(1);
+    expect(listingRequests(seen)).toHaveLength(1);
+  });
 
   test("pages come from the stated count, and a page past it lists nothing", async () => {
     const seen = await stubPublisher();

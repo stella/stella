@@ -664,6 +664,8 @@ export type SyncPage = {
    */
   unreadItems?: readonly UnreadListedItem[] | undefined;
   nextCursor: string | null;
+  /** Commit this page's checkpoint and resume from it in the next cycle. */
+  endCycle?: true | undefined;
   /**
    * The listing request whose response these decisions were read from.
    *

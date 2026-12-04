@@ -941,11 +941,20 @@ export const createPagePaginatedFetch = <TResponse>(
               signal,
             }),
             headers: response.headers,
+            httpStatus: response.status,
             adapterKey: opts.adapterKey,
             cursor,
             expectation: {
               kind: "json",
               shape: opts.isResponse,
+              isEmpty: (value) => {
+                if (!opts.isResponse(value)) {
+                  return panic(
+                    "Validated publisher page has an invalid envelope",
+                  );
+                }
+                return opts.extractItems(value).items.length === 0;
+              },
               contentType:
                 opts.unparseablePage === "retry-once" ? "advisory" : undefined,
             },
@@ -956,7 +965,8 @@ export const createPagePaginatedFetch = <TResponse>(
             opts.unparseablePage !== "retry-once" ||
             checked.isOk() ||
             (checked.error.reason !== "invalid-syntax" &&
-              checked.error.reason !== "content-type") ||
+              checked.error.reason !== "content-type" &&
+              checked.error.reason !== "unexpected-format") ||
             signal?.aborted
           ) {
             return checked;
