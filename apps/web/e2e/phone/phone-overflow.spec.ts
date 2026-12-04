@@ -127,6 +127,52 @@ test("an individual transform holds an absolute box inside its clip", async ({
   expect(overflow.widest?.right).toBe(370);
 });
 
+test("a box about to transform (will-change) holds an absolute box inside its clip", async ({
+  page,
+}) => {
+  // safe-html: static fixture markup.
+  await setPhoneContent(
+    page,
+    `${RESET}<div style="overflow: hidden; height: 20px"><div style="will-change: transform"><span style="position: absolute; left: 0; top: 0; width: 600px; height: 10px"></span></div></div><div data-testid="wide" style="width: 370px; height: 10px"></div>`,
+  );
+  const overflow = await measureSidewaysOverflowAt(
+    page,
+    PHONE_OVERFLOW_WIDTH_PX,
+  );
+  expect(overflows(overflow)).toBe(true);
+  expect(overflow.widest?.element).toBe('[data-testid="wide"]');
+  expect(overflow.widest?.right).toBe(370);
+});
+
+test("a fixed box inside a transformed wrapper does not widen the page", async ({
+  page,
+}) => {
+  // safe-html: static fixture markup.
+  await setPhoneContent(
+    page,
+    `${RESET}<div style="width: 360px; transform: translateX(0)"><div style="position: fixed; left: 0; top: 0; width: 500px; height: 10px"></div></div>`,
+  );
+  const overflow = await measureSidewaysOverflowAt(
+    page,
+    PHONE_OVERFLOW_WIDTH_PX,
+  );
+  expect(overflows(overflow)).toBe(false);
+  expect(overflow.widest).toBeNull();
+});
+
+test("a page whose width never settles is refused, not measured", async ({
+  page,
+}) => {
+  // safe-html: static fixture markup.
+  await setPhoneContent(
+    page,
+    `${RESET}<div id="flip" style="height: 10px"></div><script>let frames = 0; const flip = () => { document.getElementById("flip").style.width = frames++ % 2 === 0 ? "350px" : "370px"; requestAnimationFrame(flip); }; requestAnimationFrame(flip);</script>`,
+  );
+  await expect(
+    measureSidewaysOverflowAt(page, PHONE_OVERFLOW_WIDTH_PX),
+  ).rejects.toThrow(/kept changing/u);
+});
+
 test("text running straight out of the body names the body", async ({
   page,
 }) => {

@@ -100,25 +100,47 @@ const measureSidewaysOverflow = (): SidewaysOverflow => {
   };
 
   // A box that clips or scrolls sideways keeps its content from widening the
-  // page, and a fixed box is laid out against the screen, not the page. An
+  // page, and a fixed box never widens the page, even inside a transformed
+  // ancestor (measured in Chromium). An
   // absolutely positioned box escapes every clip below its containing block.
   // The body's own overflow belongs to the screen, so it holds nothing.
   const holdsContent = new Map<Element, boolean>();
   const depths = new Map<Element, number>();
+  // An absolute box's containing block is its nearest positioned,
+  // transformed, filtered, contained or about-to-be-transformed
+  // (will-change) ancestor.
+  const isContainingBlock = (style: CSSStyleDeclaration) =>
+    style.position !== "static" ||
+    style.transform !== "none" ||
+    style.translate !== "none" ||
+    style.rotate !== "none" ||
+    style.scale !== "none" ||
+    style.perspective !== "none" ||
+    style.filter !== "none" ||
+    style.backdropFilter !== "none" ||
+    style.containerType !== "normal" ||
+    /\b(?:layout|paint|strict|content)\b/u.test(style.contain) ||
+    style.willChange
+      .split(",")
+      .some((property) =>
+        [
+          "transform",
+          "translate",
+          "rotate",
+          "scale",
+          "perspective",
+          "filter",
+          "backdrop-filter",
+          "contain",
+        ].includes(property.trim()),
+      );
   const containingBlock = (element: Element) => {
     for (
       let current = element.parentElement;
       current !== null && current !== document.body;
       current = current.parentElement
     ) {
-      const style = getComputedStyle(current);
-      if (
-        style.position !== "static" ||
-        style.transform !== "none" ||
-        style.translate !== "none" ||
-        style.rotate !== "none" ||
-        style.scale !== "none"
-      ) {
+      if (isContainingBlock(getComputedStyle(current))) {
         return current;
       }
     }
@@ -226,7 +248,7 @@ export const measureSidewaysOverflowAt = async (
   // over the next frames: wait until the page width holds still.
   await page.evaluate(
     async ({ stableMs, timeoutMs }) =>
-      await new Promise<void>((resolve) => {
+      await new Promise<void>((resolve, reject) => {
         const start = performance.now();
         let pageWidth = document.documentElement.scrollWidth;
         let since = start;
@@ -236,8 +258,16 @@ export const measureSidewaysOverflowAt = async (
             pageWidth = current;
             since = now;
           }
-          if (now - since >= stableMs || now - start >= timeoutMs) {
+          if (now - since >= stableMs) {
             resolve();
+            return;
+          }
+          if (now - start >= timeoutMs) {
+            reject(
+              new Error(
+                `the page width kept changing for ${timeoutMs} ms after the resize; find what re-renders it on every frame`,
+              ),
+            );
             return;
           }
           requestAnimationFrame(frame);
