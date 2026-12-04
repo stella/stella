@@ -19,13 +19,13 @@
  * time, and the operator reading the report must see that rather than infer
  * it from a failed last event.
  */
-import { and, desc, eq, gt, inArray, isNull, min, or, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 import { DAY_IN_MS } from "@stll/time";
 
-import { caseLawIngestionEvents, caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { typedPgArray } from "@/api/lib/search/sql";
 
 const HOUR_IN_MS = 60 * 60 * 1000;
 
@@ -37,14 +37,12 @@ export const ADAPTER_PARK_MIN_DURATION_MS = 6 * HOUR_IN_MS;
 export const ADAPTER_PARK_ATTEMPT_INTERVAL_MS = DAY_IN_MS;
 
 export type AdapterFailureRun = {
-  errorMessage: string;
   cycles: number;
   startedAtMs: number;
   lastAtMs: number;
 };
 
 export type AdapterPark = {
-  errorMessage: string;
   cycles: number;
   /** When the run of identical failures that parked the source began. */
   failingSinceMs: number;
@@ -66,7 +64,6 @@ export const adapterParkOf = (
   const untilMs = run.lastAtMs + ADAPTER_PARK_ATTEMPT_INTERVAL_MS;
   return untilMs > nowMs
     ? {
-        errorMessage: run.errorMessage,
         cycles: run.cycles,
         failingSinceMs: run.startedAtMs,
         untilMs,
@@ -77,11 +74,10 @@ export const adapterParkOf = (
 /**
  * The unbroken run of identical failed cycles each source's latest event
  * ends, for every source whose latest event failed, stored no page and
- * carries a message; any other source is absent from the map. One statement
- * for the whole set: each source reads its latest event, its latest event
- * outside the run, and the run between them, all on the latest-first index
- * on source and finish time. The boundary is compared in Postgres, at the
- * column's microsecond precision, never as a millisecond JS Date.
+ * carries a message; any other source is absent from the map. The run is
+ * defined once, in `case_law_source_failure_runs`, which the public coverage
+ * read shares; the boundary is compared there, at the column's microsecond
+ * precision, never as a millisecond JS Date.
  */
 export const readAdapterFailureRunsIn = async (
   tx: Transaction,
@@ -90,83 +86,24 @@ export const readAdapterFailureRunsIn = async (
   if (sourceIds.length === 0) {
     return new Map();
   }
-  const events = caseLawIngestionEvents;
-  const latest = tx
-    .select({
-      status: events.status,
-      pagesProcessed: events.pagesProcessed,
-      errorMessage: events.errorMessage,
-      finishedAt: events.finishedAt,
-    })
-    .from(events)
-    .where(eq(events.sourceId, caseLawSources.id))
-    .orderBy(desc(events.finishedAt), desc(events.id))
-    .limit(1)
-    .as("latest_event");
-  const lastOther = tx
-    .select({ finishedAt: events.finishedAt })
-    .from(events)
-    .where(
-      and(
-        eq(events.sourceId, caseLawSources.id),
-        sql`NOT (${events.status} = 'failed'
-          AND ${events.pagesProcessed} = 0
-          AND ${events.errorMessage} IS NOT DISTINCT FROM ${latest.errorMessage})`,
-      ),
-    )
-    .orderBy(desc(events.finishedAt), desc(events.id))
-    .limit(1)
-    .as("last_other_event");
-  const run = tx
-    .select({
-      cycles: sql<number>`count(*)::int`.as("cycles"),
-      startedAt: min(events.finishedAt).as("started_at"),
-    })
-    .from(events)
-    .where(
-      and(
-        eq(events.sourceId, caseLawSources.id),
-        or(
-          isNull(lastOther.finishedAt),
-          // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- column against column inside one statement; no Date is round-tripped
-          gt(events.finishedAt, lastOther.finishedAt),
-        ),
-      ),
-    )
-    .as("failure_run");
-
   const rows = await tx
     .select({
-      sourceId: caseLawSources.id,
-      status: latest.status,
-      pagesProcessed: latest.pagesProcessed,
-      errorMessage: latest.errorMessage,
-      lastAt: latest.finishedAt,
-      cycles: run.cycles,
-      startedAt: run.startedAt,
+      sourceId: sql<SafeId<"caseLawSource">>`run.source_id`,
+      cycles: sql<number>`run.cycles`,
+      startedAt: sql<string>`run.started_at`,
+      lastAt: sql<string>`run.last_at`,
     })
-    .from(caseLawSources)
-    .innerJoinLateral(latest, sql`true`)
-    .leftJoinLateral(lastOther, sql`true`)
-    .innerJoinLateral(run, sql`true`)
-    .where(inArray(caseLawSources.id, [...sourceIds]));
-
-  const runs = new Map<SafeId<"caseLawSource">, AdapterFailureRun>();
-  for (const row of rows) {
-    if (
-      row.status !== "failed" ||
-      row.pagesProcessed > 0 ||
-      row.errorMessage === null ||
-      row.startedAt === null
-    ) {
-      continue;
-    }
-    runs.set(row.sourceId, {
-      errorMessage: row.errorMessage,
-      cycles: row.cycles,
-      startedAtMs: new Date(row.startedAt).getTime(),
-      lastAtMs: new Date(row.lastAt).getTime(),
-    });
-  }
-  return runs;
+    .from(
+      sql`public.case_law_source_failure_runs(${typedPgArray(sourceIds, "uuid")}) AS run`,
+    );
+  return new Map(
+    rows.map((row) => [
+      row.sourceId,
+      {
+        cycles: row.cycles,
+        startedAtMs: new Date(row.startedAt).getTime(),
+        lastAtMs: new Date(row.lastAt).getTime(),
+      },
+    ]),
+  );
 };

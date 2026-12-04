@@ -29,7 +29,7 @@ import {
   PUBLISHER_REQUEST,
   readStoredRawListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  sourceTotalRead,
+  sourceTotalListed,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -2065,7 +2065,7 @@ export const plTkAdapter = defineSourceAdapter({
       }
       total += counted.value.value.total;
     }
-    return sourceTotalRead(total);
+    return sourceTotalListed(total);
   },
 
   reconciliation: {

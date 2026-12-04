@@ -715,6 +715,9 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     reported_total: "required",
     reported_total_as_of: "required",
     reported_total_origin: "required",
+    // Since when the publisher's total cannot be read; the error tag is not.
+    reported_total_read_at: "required",
+    reported_total_unreadable_since: "required",
     stored_total: "required",
     stored_total_as_of: "required",
     import_snapshot_date: "required",

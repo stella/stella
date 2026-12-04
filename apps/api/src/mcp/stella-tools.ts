@@ -40,6 +40,12 @@ import { workspaces } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import {
+  caseLawCompletenessReasonSentence,
+  caseLawIngestionRunSentence,
+  caseLawSourceCompletenessSentence,
+  caseLawSourceHealthSentence,
+} from "@/api/handlers/case-law/decisions/coverage-verdict-sentences";
+import {
   DECISION_DOCUMENT_STATE,
   type DecisionDocumentHydration,
   decisionDocumentState,
@@ -3216,6 +3222,42 @@ const handleSetPracticeJurisdictionsTool: TypedMcpToolHandler<
   );
 };
 
+type CaseLawCoverageToolSource = Exclude<
+  Awaited<ReturnType<typeof defaultReadCaseLawCoverageHandler>>,
+  { message: string }
+>["countries"][number]["sources"][number];
+
+/**
+ * One source as the agent tool states it: every typed state with its English
+ * sentence beside it, the verdict first and then one sentence per reason.
+ */
+const caseLawCoverageToolSource = (source: CaseLawCoverageToolSource) => ({
+  adapterKey: source.adapterKey,
+  name: source.name,
+  edition: source.edition,
+  lastSyncAt: source.lastSyncAt,
+  health: source.health,
+  healthSentence: caseLawSourceHealthSentence(source.health),
+  completeness:
+    source.completeness.state === "unverified"
+      ? { ...source.completeness, reasons: [...source.completeness.reasons] }
+      : source.completeness,
+  completenessSentences: [
+    caseLawSourceCompletenessSentence(source.completeness),
+    ...(source.completeness.state === "unverified"
+      ? source.completeness.reasons.map(caseLawCompletenessReasonSentence)
+      : []),
+  ],
+  decisionYearFrom: source.decisionYearFrom,
+  decisionYearTo: source.decisionYearTo,
+  pendingTextCount: source.pendingTextCount,
+  publisherCensus: source.publisherCensus,
+  knownGaps:
+    source.knownGaps.type === "reconciled"
+      ? { ...source.knownGaps, years: [...source.knownGaps.years] }
+      : source.knownGaps,
+});
+
 const handleCaseLawCoverageTool: TypedMcpToolHandler<
   v.InferInput<typeof CASE_LAW_COVERAGE_PROJECTION>
 > = async ({ args, context }) => {
@@ -3254,6 +3296,8 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
   return toolDataResult({
     asOf: coverage.generatedAt,
     freshness: coverage.freshness,
+    ingestionRun: coverage.ingestionRun,
+    ingestionRunSentence: caseLawIngestionRunSentence(coverage.ingestionRun),
     countries: countries.map((entry) => {
       switch (entry.availability) {
         case "in-preparation":
@@ -3264,20 +3308,7 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
             decisions: entry.stored.decisions,
             decisionYearFrom: null,
             decisionYearTo: null,
-            sources: entry.sources.map((source) => ({
-              adapterKey: source.adapterKey,
-              name: source.name,
-              edition: source.edition,
-              lastSyncAt: source.lastSyncAt,
-              decisionYearFrom: source.decisionYearFrom,
-              decisionYearTo: source.decisionYearTo,
-              pendingTextCount: source.pendingTextCount,
-              publisherCensus: source.publisherCensus,
-              knownGaps:
-                source.knownGaps.type === "reconciled"
-                  ? { ...source.knownGaps, years: [...source.knownGaps.years] }
-                  : source.knownGaps,
-            })),
+            sources: entry.sources.map(caseLawCoverageToolSource),
             courts: null,
           };
         case "searchable":
@@ -3288,20 +3319,7 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
             decisions: entry.searchable,
             decisionYearFrom: entry.decisionYearFrom,
             decisionYearTo: entry.decisionYearTo,
-            sources: entry.sources.map((source) => ({
-              adapterKey: source.adapterKey,
-              name: source.name,
-              edition: source.edition,
-              lastSyncAt: source.lastSyncAt,
-              decisionYearFrom: source.decisionYearFrom,
-              decisionYearTo: source.decisionYearTo,
-              pendingTextCount: source.pendingTextCount,
-              publisherCensus: source.publisherCensus,
-              knownGaps:
-                source.knownGaps.type === "reconciled"
-                  ? { ...source.knownGaps, years: [...source.knownGaps.years] }
-                  : source.knownGaps,
-            })),
+            sources: entry.sources.map(caseLawCoverageToolSource),
             courts:
               entry.courts === null
                 ? null

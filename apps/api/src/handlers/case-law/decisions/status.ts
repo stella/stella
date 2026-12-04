@@ -11,14 +11,22 @@ import type { AdapterEdition } from "@stll/case-law-ingestion-core/adapter-manif
 import { CASE_LAW_SOURCE_ROWS_BOUND } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
-import { caseLawSourcePlacement } from "@/api/handlers/case-law/decisions/coverage";
+import {
+  caseLawSourcePlacement,
+  coverageFailureRunOf,
+  coverageSourceAttempts,
+} from "@/api/handlers/case-law/decisions/coverage";
 import {
   CASE_LAW_COVERAGE_HEALTH,
   caseLawCountryFreshness,
-  type CaseLawCoverageHealth,
+  type CaseLawCountryHealth,
+  type CaseLawIngestionRun,
+  caseLawIngestionRun,
+  type CaseLawSourceHealth,
   caseLawSourceHealth,
 } from "@/api/handlers/case-law/decisions/coverage-health";
 import { readBrowseFacetsUnderPolicy } from "@/api/handlers/case-law/decisions/facets";
+import type { AdapterFailureRun } from "@/api/handlers/case-law/ingestion/adapter-park";
 import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
@@ -67,9 +75,14 @@ export type CaseLawCorpusStatus = {
    * the same windows and the same decision-weighted rule, so the badge and
    * the page cannot disagree about whether the country is current.
    */
-  health: CaseLawCoverageHealth;
+  health: CaseLawCountryHealth;
   /** The instant `health` speaks for; see `CaseLawCountryFreshness`. */
   syncedAt: string | null;
+  /**
+   * Whether ingestion is reaching the sources at all; null when the status
+   * could not be read, which states nothing about it.
+   */
+  ingestionRun: CaseLawIngestionRun | null;
   /**
    * The country's sources, each with its own state, so the badge can name
    * the ones behind the headline instead of leaving them to the coverage page.
@@ -82,7 +95,7 @@ type CaseLawCorpusStatusSource = {
   /** The publisher as it names itself; never translated. */
   name: string;
   publicHomeUrl: string;
-  health: CaseLawCoverageHealth;
+  health: CaseLawSourceHealth;
   /** ISO 8601; null before the first sync. */
   lastSyncAt: string | null;
 };
@@ -157,6 +170,9 @@ type CaseLawSourceHealthRow = {
   importSnapshotDate: string | null;
   /** Searchable decisions, as the coverage page counts them: the source's weight. */
   publishedDecisions: number;
+  failureRun: AdapterFailureRun | null;
+  /** When any shown source last recorded a cycle; the same on every row. */
+  lastEventAt: Date | null;
 };
 
 /**
@@ -173,7 +189,7 @@ export const readCaseLawSourceHealthQuery = definePublicLawSharedQuery(
     excludedSourceIds: readonly string[],
   ): Promise<BoundedReadResult<CaseLawSourceHealthRow>> => {
     const population = caseLawPopulationRows(tx, excludedSourceIds);
-    return await readBounded(
+    const read = await readBounded(
       tx
         .select({
           id: caseLawSources.id,
@@ -181,6 +197,7 @@ export const readCaseLawSourceHealthQuery = definePublicLawSharedQuery(
           enabled: caseLawSources.enabled,
           lastSyncAt: caseLawSources.lastSyncAt,
           importSnapshotDate: caseLawSources.importSnapshotDate,
+          attempts: coverageSourceAttempts,
           // The court partition, as the coverage page sums a source's
           // published decisions, so the two weigh a source alike.
           publishedDecisions: sql<number>`coalesce(sum(${population.total})
@@ -193,6 +210,19 @@ export const readCaseLawSourceHealthQuery = definePublicLawSharedQuery(
         .orderBy(caseLawSources.adapterKey),
       CASE_LAW_SOURCE_ROWS_BOUND,
     );
+    return read.type === "overflow"
+      ? read
+      : {
+          type: "complete",
+          rows: read.rows.map(({ attempts, ...row }) => ({
+            ...row,
+            failureRun: coverageFailureRunOf(attempts, row.id),
+            lastEventAt:
+              attempts.lastEventAt === null
+                ? null
+                : new Date(attempts.lastEventAt),
+          })),
+        };
   },
 );
 
@@ -220,11 +250,17 @@ type CorpusStatusLoad = CorpusUpdatedAtRead & {
  */
 export type CaseLawCorpusSnapshot = Omit<
   CaseLawCorpusStatus,
-  "health" | "sources" | "syncedAt"
+  "health" | "ingestionRun" | "sources" | "syncedAt"
 > & {
+  /** When any shown source last recorded a cycle. */
+  lastEventAt: Date | null;
   sources: readonly (Pick<
     CaseLawSourceHealthRow,
-    "adapterKey" | "enabled" | "lastSyncAt" | "publishedDecisions"
+    | "adapterKey"
+    | "enabled"
+    | "failureRun"
+    | "lastSyncAt"
+    | "publishedDecisions"
   > &
     Pick<CaseLawCorpusStatusSource, "name" | "publicHomeUrl"> & {
       /** What the source's manifest declares it reads. */
@@ -307,10 +343,12 @@ export const loadCaseLawCorpusSnapshot = async ({
       : {}),
     decisions: bucket?.count ?? 0,
     updatedAt: updatedAt.value,
+    lastEventAt: sources.value.rows[0]?.lastEventAt ?? null,
     sources: sources.value.rows.flatMap(
       ({
         adapterKey,
         enabled,
+        failureRun,
         id,
         importSnapshotDate,
         lastSyncAt,
@@ -331,6 +369,7 @@ export const loadCaseLawCorpusSnapshot = async ({
                 adapterKey,
                 edition: placement.edition,
                 enabled,
+                failureRun,
                 lastSyncAt,
                 name: placement.publisher,
                 publicHomeUrl: placement.publicHomeUrl,
@@ -344,7 +383,13 @@ export const loadCaseLawCorpusSnapshot = async ({
 
 /** The snapshot as the badge states it at `now`. */
 export const caseLawCorpusStatusAt = (
-  { decisions, updatedAt, sources, countsFreshness }: CaseLawCorpusSnapshot,
+  {
+    decisions,
+    updatedAt,
+    sources,
+    countsFreshness,
+    lastEventAt,
+  }: CaseLawCorpusSnapshot,
   now: Date,
 ): CaseLawCorpusStatus => {
   const judged = sources.map(
@@ -361,7 +406,8 @@ export const caseLawCorpusStatusAt = (
     ...(countsFreshness ? { countsFreshness } : {}),
     decisions,
     updatedAt,
-    ...caseLawCountryFreshness(judged),
+    ingestionRun: caseLawIngestionRun({ lastEventAt, now }),
+    ...caseLawCountryFreshness(judged, now),
     sources: judged.map(
       ({ adapterKey, health, lastSyncAt, name, publicHomeUrl }) => ({
         adapterKey,
@@ -400,6 +446,7 @@ const EMPTY_STATUS: CaseLawCorpusStatus = {
   updatedAt: null,
   health: CASE_LAW_COVERAGE_HEALTH.UNKNOWN,
   syncedAt: null,
+  ingestionRun: null,
   sources: [],
 };
 

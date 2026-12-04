@@ -4,6 +4,13 @@ import type { AdapterEdition } from "@stll/case-law-ingestion-core/adapter-manif
 import { compareCodeUnit } from "@stll/collation";
 import { DAY_IN_MS } from "@stll/time";
 
+import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
+import type { SourceTotalOrigin } from "@/api/db/schema";
+import {
+  type AdapterFailureRun,
+  adapterParkOf,
+} from "@/api/handlers/case-law/ingestion/adapter-park";
+
 /**
  * How current a source is, and how complete it is, as named states.
  *
@@ -31,10 +38,61 @@ export const CASE_LAW_COVERAGE_HEALTH = {
   SNAPSHOT: "snapshot",
   /** The source has never recorded a sync, so there is nothing to judge. */
   UNKNOWN: "unknown",
+  /** The source's latest attempts are a run of identical failures. */
+  FAILING: "failing",
+  /**
+   * The run of failures is long enough that the source now asks the
+   * publisher once a day ({@link adapterParkOf}).
+   */
+  PARKED: "parked",
 } as const;
 
-export type CaseLawCoverageHealth =
+type CaseLawCoverageHealth =
   (typeof CASE_LAW_COVERAGE_HEALTH)[keyof typeof CASE_LAW_COVERAGE_HEALTH];
+
+/** A country's headline: a failing source is weighed by its last sync. */
+export type CaseLawCountryHealth = Exclude<
+  CaseLawCoverageHealth,
+  | typeof CASE_LAW_COVERAGE_HEALTH.FAILING
+  | typeof CASE_LAW_COVERAGE_HEALTH.PARKED
+>;
+
+/**
+ * One source's health with what it speaks for: the sync a timed state is
+ * measured from, and when a failing source began to fail.
+ */
+export type CaseLawSourceHealth =
+  | {
+      state:
+        | typeof CASE_LAW_COVERAGE_HEALTH.CURRENT
+        | typeof CASE_LAW_COVERAGE_HEALTH.DELAYED
+        | typeof CASE_LAW_COVERAGE_HEALTH.STALLED;
+      /** ISO 8601. */
+      lastSyncAt: string;
+    }
+  | {
+      state: typeof CASE_LAW_COVERAGE_HEALTH.FAILING;
+      /** When the run of identical failures began. ISO 8601. */
+      since: string;
+      sameFailureCycles: number;
+      /** The last successful sync, ISO 8601; null when there was none. */
+      lastSyncAt: string | null;
+    }
+  | {
+      state: typeof CASE_LAW_COVERAGE_HEALTH.PARKED;
+      /** When the run of identical failures began. ISO 8601. */
+      since: string;
+      /** When the source next asks the publisher. ISO 8601. */
+      nextAttemptAt: string;
+      /** The last successful sync, ISO 8601; null when there was none. */
+      lastSyncAt: string | null;
+    }
+  | {
+      state:
+        | typeof CASE_LAW_COVERAGE_HEALTH.DISABLED
+        | typeof CASE_LAW_COVERAGE_HEALTH.SNAPSHOT
+        | typeof CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
+    };
 
 /**
  * How recently a source must have synced to read as current.
@@ -65,31 +123,17 @@ type SourceHealthRead = {
   edition: AdapterEdition;
   /** `case_law_sources.last_sync_at`; null before the first run. */
   lastSyncAt: Date | null;
+  /**
+   * The run of identical failures the source's latest attempt ends, from
+   * its ingestion events; null when its latest attempt did not fail.
+   */
+  failureRun: AdapterFailureRun | null;
   /** The instant the windows are measured back from. */
   now: Date;
 };
 
-export const caseLawSourceHealth = ({
-  edition,
-  enabled,
-  lastSyncAt,
-  now,
-}: SourceHealthRead): CaseLawCoverageHealth => {
-  if (!enabled) {
-    return CASE_LAW_COVERAGE_HEALTH.DISABLED;
-  }
-  switch (edition.type) {
-    case "snapshot":
-      return CASE_LAW_COVERAGE_HEALTH.SNAPSHOT;
-    case "live":
-      break;
-    default:
-      edition satisfies never;
-      return panic("Unhandled adapter edition");
-  }
-  if (lastSyncAt === null) {
-    return CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
-  }
+/** How long ago a sync was, as the timed states read it. */
+const syncedState = (lastSyncAt: Date, now: Date) => {
   // A sync stamped ahead of `now` (clock skew between the ingestion host and
   // this one) is negative here and reads as current, which is the honest
   // answer: the source has just run.
@@ -102,6 +146,92 @@ export const caseLawSourceHealth = ({
   }
   return CASE_LAW_COVERAGE_HEALTH.STALLED;
 };
+
+/**
+ * A source's health. The latest attempt is read apart from the last
+ * success: a source whose latest attempts fail is never "current" on the
+ * strength of a sync that came before them.
+ */
+export const caseLawSourceHealth = ({
+  edition,
+  enabled,
+  failureRun,
+  lastSyncAt,
+  now,
+}: SourceHealthRead): CaseLawSourceHealth => {
+  if (!enabled) {
+    return { state: CASE_LAW_COVERAGE_HEALTH.DISABLED };
+  }
+  switch (edition.type) {
+    case "snapshot":
+      return { state: CASE_LAW_COVERAGE_HEALTH.SNAPSHOT };
+    case "live":
+      break;
+    default:
+      edition satisfies never;
+      return panic("Unhandled adapter edition");
+  }
+  const lastSync = lastSyncAt?.toISOString() ?? null;
+  if (failureRun !== null) {
+    const park = adapterParkOf(failureRun, now.getTime());
+    return park === null
+      ? {
+          state: CASE_LAW_COVERAGE_HEALTH.FAILING,
+          since: new Date(failureRun.startedAtMs).toISOString(),
+          sameFailureCycles: failureRun.cycles,
+          lastSyncAt: lastSync,
+        }
+      : {
+          state: CASE_LAW_COVERAGE_HEALTH.PARKED,
+          since: new Date(park.failingSinceMs).toISOString(),
+          nextAttemptAt: new Date(park.untilMs).toISOString(),
+          lastSyncAt: lastSync,
+        };
+  }
+  if (lastSyncAt === null) {
+    return { state: CASE_LAW_COVERAGE_HEALTH.UNKNOWN };
+  }
+  return {
+    state: syncedState(lastSyncAt, now),
+    lastSyncAt: lastSyncAt.toISOString(),
+  };
+};
+
+/**
+ * How long ingestion may record nothing at all, for any source, before the
+ * page says it is not running. Every running worker records an event per
+ * source each day, a parked source's daily attempt included.
+ */
+export const COVERAGE_INGESTION_SILENT_AFTER_MS = 2 * DAY_IN_MS;
+
+/**
+ * Whether ingestion is reaching the sources at all, stated once for the
+ * whole page. While it is not, no source can read current either: a sync
+ * writes an event, so none is within the current window.
+ */
+export type CaseLawIngestionRun =
+  | { state: "running" }
+  | {
+      state: "not-running";
+      /** The latest event of any source, ISO 8601; null when there is none. */
+      lastEventAt: string | null;
+    };
+
+export const caseLawIngestionRun = ({
+  lastEventAt,
+  now,
+}: {
+  /** `max(finished_at)` over every source's ingestion events. */
+  lastEventAt: Date | null;
+  now: Date;
+}): CaseLawIngestionRun =>
+  lastEventAt !== null &&
+  now.getTime() - lastEventAt.getTime() <= COVERAGE_INGESTION_SILENT_AFTER_MS
+    ? { state: "running" }
+    : {
+        state: "not-running",
+        lastEventAt: lastEventAt?.toISOString() ?? null,
+      };
 
 /**
  * The share of a country's decisions that may sit in sources past `current`
@@ -123,24 +253,53 @@ const COUNTRY_BEHIND_TOLERANCE = { numerator: 1, denominator: 10 } as const;
  */
 const COUNTRY_STALLED_MAJORITY = { numerator: 1, denominator: 2 } as const;
 
-/** A health that is measured from a sync, so it carries one. */
-const TIMED_HEALTH = new Set<CaseLawCoverageHealth>([
-  CASE_LAW_COVERAGE_HEALTH.CURRENT,
-  CASE_LAW_COVERAGE_HEALTH.DELAYED,
-  CASE_LAW_COVERAGE_HEALTH.STALLED,
-]);
-
 type CountrySourceRead = {
-  health: CaseLawCoverageHealth;
-  /** The source's last sync, ISO 8601 UTC; set for every timed state. */
-  lastSyncAt: string | null;
+  health: CaseLawSourceHealth;
   /** Searchable decisions the source holds: its weight in the headline. */
   publishedDecisions: number;
 };
 
+/**
+ * How a source weighs in its country's headline: by its last sync, and
+ * never as current while its latest attempts fail. Null for a source no
+ * sync judges.
+ */
+const countryWeighing = (
+  health: CaseLawSourceHealth,
+  now: Date,
+): { lastSyncAt: string; state: CaseLawCountryHealth } | null => {
+  switch (health.state) {
+    case CASE_LAW_COVERAGE_HEALTH.CURRENT:
+    case CASE_LAW_COVERAGE_HEALTH.DELAYED:
+    case CASE_LAW_COVERAGE_HEALTH.STALLED:
+      return { lastSyncAt: health.lastSyncAt, state: health.state };
+    case CASE_LAW_COVERAGE_HEALTH.FAILING:
+    case CASE_LAW_COVERAGE_HEALTH.PARKED: {
+      if (health.lastSyncAt === null) {
+        return null;
+      }
+      const synced = syncedState(new Date(health.lastSyncAt), now);
+      return {
+        lastSyncAt: health.lastSyncAt,
+        state:
+          synced === CASE_LAW_COVERAGE_HEALTH.STALLED
+            ? CASE_LAW_COVERAGE_HEALTH.STALLED
+            : CASE_LAW_COVERAGE_HEALTH.DELAYED,
+      };
+    }
+    case CASE_LAW_COVERAGE_HEALTH.DISABLED:
+    case CASE_LAW_COVERAGE_HEALTH.SNAPSHOT:
+    case CASE_LAW_COVERAGE_HEALTH.UNKNOWN:
+      return null;
+    default:
+      health satisfies never;
+      return panic("Unhandled case-law source health");
+  }
+};
+
 /** One country's headline: its state and the instant that state speaks for. */
 type CaseLawCountryFreshness = {
-  health: CaseLawCoverageHealth;
+  health: CaseLawCountryHealth;
   /**
    * When the sources holding at least nine tenths of the country's decisions
    * had all synced, ISO 8601; null when no source is judged by its sync.
@@ -164,17 +323,19 @@ const exceeds = (
  */
 const unsyncedCountryHealth = (
   sources: readonly CountrySourceRead[],
-): CaseLawCoverageHealth => {
+): CaseLawCountryHealth => {
   if (sources.length === 0) {
     return CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
   }
   if (
-    sources.every(({ health }) => health === CASE_LAW_COVERAGE_HEALTH.DISABLED)
+    sources.every(
+      ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.DISABLED,
+    )
   ) {
     return CASE_LAW_COVERAGE_HEALTH.DISABLED;
   }
   return sources.some(
-    ({ health }) => health === CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
+    ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
   )
     ? CASE_LAW_COVERAGE_HEALTH.SNAPSHOT
     : CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
@@ -203,20 +364,20 @@ const unsyncedCountryHealth = (
  */
 export const caseLawCountryFreshness = (
   sources: readonly CountrySourceRead[],
+  now: Date,
 ): CaseLawCountryFreshness => {
-  const judged = sources.flatMap(
-    ({ health, lastSyncAt, publishedDecisions }) =>
-      TIMED_HEALTH.has(health)
-        ? [
-            {
-              health,
-              lastSyncAt:
-                lastSyncAt ?? panic("A source judged by its sync has no sync"),
-              publishedDecisions,
-            },
-          ]
-        : [],
-  );
+  const judged = sources.flatMap(({ health, publishedDecisions }) => {
+    const weighing = countryWeighing(health, now);
+    return weighing === null
+      ? []
+      : [
+          {
+            health: weighing.state,
+            lastSyncAt: weighing.lastSyncAt,
+            publishedDecisions,
+          },
+        ];
+  });
   if (judged.length === 0) {
     return { health: unsyncedCountryHealth(sources), syncedAt: null };
   }
@@ -224,7 +385,7 @@ export const caseLawCountryFreshness = (
   const unweighted = judged.every(
     ({ publishedDecisions }) => publishedDecisions === 0,
   );
-  const weightOf = ({ publishedDecisions }: CountrySourceRead) =>
+  const weightOf = ({ publishedDecisions }: { publishedDecisions: number }) =>
     unweighted ? 1 : publishedDecisions;
   let total = 0;
   let behind = 0;
@@ -281,17 +442,93 @@ export const CASE_LAW_TOTAL_REPORTER = {
   OPERATOR: "operator",
 } as const;
 
-export type CaseLawTotalReporter =
+type CaseLawTotalReporter =
   (typeof CASE_LAW_TOTAL_REPORTER)[keyof typeof CASE_LAW_TOTAL_REPORTER];
+
+/** The one mapping from a stored total's origin to who stated it. */
+const caseLawTotalReporterOf = (
+  origin: SourceTotalOrigin,
+): CaseLawTotalReporter => {
+  switch (origin) {
+    case SOURCE_TOTAL_ORIGIN.ADAPTER_POLL:
+      return CASE_LAW_TOTAL_REPORTER.PUBLISHER;
+    case SOURCE_TOTAL_ORIGIN.LISTING_CENSUS:
+      return CASE_LAW_TOTAL_REPORTER.LISTING;
+    case SOURCE_TOTAL_ORIGIN.OPERATOR:
+      return CASE_LAW_TOTAL_REPORTER.OPERATOR;
+    default:
+      origin satisfies never;
+      return panic("Unhandled source total origin");
+  }
+};
+
+/**
+ * How recently the corpus must have been counted for a completeness to be
+ * stated from that count. The count is refreshed inside every ingestion
+ * cycle, so three days without one means the refresh is not running.
+ */
+export const COVERAGE_STORED_TOTAL_FRESH_WITHIN_MS = 3 * DAY_IN_MS;
+
+/**
+ * A publisher total that is a whole multiple of this reads as a count the
+ * publisher's own query may have capped (a page or window limit), never as
+ * a holding; it is shown, but not trusted as the denominator.
+ */
+const COVERAGE_ROUND_TOTAL_MULTIPLE = 1000;
+
+/** Why a ratio is shown but not stated as complete or incomplete. */
+export const CASE_LAW_COMPLETENESS_REASON = {
+  /** The total is the length of the source's own listing, counted by us. */
+  SELF_MEASURED: "self-measured",
+  /** The total belongs to the fixed release the source reads. */
+  SNAPSHOT_DENOMINATOR: "snapshot-denominator",
+  /** The total was recorded by hand. */
+  OPERATOR_STATED: "operator-stated",
+  /** The total is a round figure the publisher's query may have capped. */
+  WINDOW_SUSPECT: "window-suspect",
+  /** More decisions are held than the total says exist. */
+  HELD_EXCEEDS_PUBLISHED: "held-exceeds-published",
+  /** The adapter declares that its publisher counts another unit. */
+  UNITS_DIFFER: "units-differ",
+  /** The corpus count is older than its freshness window. */
+  HELD_COUNT_STALE: "held-count-stale",
+  /** The publisher's total is older than its freshness window. */
+  PUBLISHED_COUNT_STALE: "published-count-stale",
+  /** The latest attempts to read the publisher's total failed. */
+  PUBLISHED_COUNT_UNREADABLE: "published-count-unreadable",
+} as const;
+
+export type CaseLawCompletenessReason =
+  | {
+      type:
+        | typeof CASE_LAW_COMPLETENESS_REASON.SELF_MEASURED
+        | typeof CASE_LAW_COMPLETENESS_REASON.SNAPSHOT_DENOMINATOR
+        | typeof CASE_LAW_COMPLETENESS_REASON.OPERATOR_STATED
+        | typeof CASE_LAW_COMPLETENESS_REASON.WINDOW_SUSPECT
+        | typeof CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED
+        | typeof CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER;
+    }
+  | {
+      type:
+        | typeof CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE
+        | typeof CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_STALE;
+      /** When the stale count was taken. ISO 8601. */
+      asOf: string;
+    }
+  | {
+      type: typeof CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE;
+      /** The first failed read of the current run. ISO 8601. */
+      since: string;
+    };
 
 /**
  * The numbers a completeness is computed from, and when each was observed.
  *
  * Both as-of instants travel with the pair because the two are observed
- * independently and can be far apart: the corpus is counted every few hours on
- * the ingestion side, the publisher's total whenever its count endpoint is
- * polled. A ratio whose halves were observed months apart is still worth
- * showing, but not without saying so.
+ * independently and can be far apart: the corpus is counted inside the
+ * ingestion cycle, the publisher's total whenever it is polled. A ratio whose
+ * halves were observed apart is still worth showing, but not without saying
+ * so.
  */
 type CaseLawCompletenessMeasurement = {
   /**
@@ -311,51 +548,108 @@ type CaseLawCompletenessMeasurement = {
 };
 
 /**
- * Completeness of one source, as a total state.
+ * Completeness of one source, as a verdict that can say complete only when
+ * every condition for it holds: both counts fresh, a total the publisher
+ * states in the unit the corpus stores, the publisher's latest read
+ * succeeded, no round figure, and as many held as published. Anything else
+ * with both numbers is `unverified`, its ratio still shown with every reason.
  *
  * Two independent things can be unknown and they are kept apart: nobody has
- * asked the publisher what it holds, and nobody has counted what we hold. A
- * reader checking whether a corpus is being kept up needs to know which,
- * because they are different jobs to go and do.
+ * asked the publisher what it holds, and nobody has counted what we hold.
  */
 export type CaseLawSourceCompleteness =
-  | ({ state: "measured" } & CaseLawCompletenessMeasurement)
-  /** The publisher's total is older than the freshness window. */
-  | ({ state: "stale" } & CaseLawCompletenessMeasurement)
+  | ({ state: "complete" } & CaseLawCompletenessMeasurement)
+  | ({
+      state: "incomplete";
+      /** Published decisions the corpus does not hold. */
+      missing: number;
+    } & CaseLawCompletenessMeasurement)
+  | ({
+      state: "unverified";
+      reasons: [CaseLawCompletenessReason, ...CaseLawCompletenessReason[]];
+    } & CaseLawCompletenessMeasurement)
   /** No publisher total has ever been recorded for this source. */
   | { state: "not-measured-yet" }
   /** A publisher total exists, but the corpus has never been counted. */
   | { state: "not-counted-yet" };
 
+/** Whether the publisher's latest total read succeeded. */
+export type CaseLawPublishedTotalRead =
+  | { state: "read" }
+  | { state: "unreadable"; since: Date }
+  /** No read has been recorded since reads were recorded. */
+  | { state: "not-recorded" };
+
+/** The publisher-read outcome, from the source row's read columns. */
+export const caseLawPublishedTotalReadOf = ({
+  reportedTotalReadAt,
+  reportedTotalUnreadableSince,
+}: {
+  reportedTotalReadAt: Date | null;
+  reportedTotalUnreadableSince: Date | null;
+}): CaseLawPublishedTotalRead => {
+  if (reportedTotalUnreadableSince !== null) {
+    return { state: "unreadable", since: reportedTotalUnreadableSince };
+  }
+  return reportedTotalReadAt === null
+    ? { state: "not-recorded" }
+    : { state: "read" };
+};
+
 type SourceCompletenessRead = {
+  edition: AdapterEdition;
+  /** The adapter declares that its publisher counts another unit. */
+  unitsDiffer: boolean;
   /** The persisted trio; all three are set together or all three are null. */
   reportedTotal: number | null;
   reportedTotalAsOf: Date | null;
-  reportedBy: CaseLawTotalReporter | null;
+  reportedTotalOrigin: SourceTotalOrigin | null;
+  publishedTotalRead: CaseLawPublishedTotalRead;
   /** The persisted pair; both set together or both null. */
   storedTotal: number | null;
   storedTotalAsOf: Date | null;
   now: Date;
 };
 
+/** The basis of a total, as a reason when it is not the publisher's. */
+const basisReasons = (
+  reportedBy: CaseLawTotalReporter,
+): CaseLawCompletenessReason[] => {
+  switch (reportedBy) {
+    case CASE_LAW_TOTAL_REPORTER.PUBLISHER:
+      return [];
+    case CASE_LAW_TOTAL_REPORTER.LISTING:
+      return [{ type: CASE_LAW_COMPLETENESS_REASON.SELF_MEASURED }];
+    case CASE_LAW_TOTAL_REPORTER.OPERATOR:
+      return [{ type: CASE_LAW_COMPLETENESS_REASON.OPERATOR_STATED }];
+    default:
+      reportedBy satisfies never;
+      return panic("Unhandled case-law total reporter");
+  }
+};
+
 export const caseLawSourceCompleteness = ({
+  edition,
   now,
-  reportedBy,
+  publishedTotalRead,
   reportedTotal,
   reportedTotalAsOf,
+  reportedTotalOrigin,
   storedTotal,
   storedTotalAsOf,
+  unitsDiffer,
 }: SourceCompletenessRead): CaseLawSourceCompleteness => {
   if (
     reportedTotal === null ||
     reportedTotalAsOf === null ||
-    reportedBy === null
+    reportedTotalOrigin === null
   ) {
     return { state: "not-measured-yet" };
   }
   if (storedTotal === null || storedTotalAsOf === null) {
     return { state: "not-counted-yet" };
   }
+  const reportedBy = caseLawTotalReporterOf(reportedTotalOrigin);
   const measurement = {
     stored: storedTotal,
     storedAsOf: storedTotalAsOf.toISOString(),
@@ -363,22 +657,69 @@ export const caseLawSourceCompleteness = ({
     reportedAsOf: reportedTotalAsOf.toISOString(),
     reportedBy,
   } satisfies CaseLawCompletenessMeasurement;
-  const observedMsAgo = now.getTime() - reportedTotalAsOf.getTime();
-  return observedMsAgo <= COVERAGE_REPORTED_TOTAL_FRESH_WITHIN_MS
-    ? { state: "measured", ...measurement }
-    : { state: "stale", ...measurement };
+  const reasons: CaseLawCompletenessReason[] = [
+    ...basisReasons(reportedBy),
+    ...(edition.type === "snapshot"
+      ? [{ type: CASE_LAW_COMPLETENESS_REASON.SNAPSHOT_DENOMINATOR } as const]
+      : []),
+    ...(unitsDiffer
+      ? [{ type: CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER } as const]
+      : []),
+    ...(reportedTotal > 0 && reportedTotal % COVERAGE_ROUND_TOTAL_MULTIPLE === 0
+      ? [{ type: CASE_LAW_COMPLETENESS_REASON.WINDOW_SUSPECT } as const]
+      : []),
+    ...(storedTotal > reportedTotal
+      ? [{ type: CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED } as const]
+      : []),
+    ...(now.getTime() - storedTotalAsOf.getTime() >
+    COVERAGE_STORED_TOTAL_FRESH_WITHIN_MS
+      ? [
+          {
+            type: CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+            asOf: measurement.storedAsOf,
+          } as const,
+        ]
+      : []),
+    ...(now.getTime() - reportedTotalAsOf.getTime() >
+    COVERAGE_REPORTED_TOTAL_FRESH_WITHIN_MS
+      ? [
+          {
+            type: CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_STALE,
+            asOf: measurement.reportedAsOf,
+          } as const,
+        ]
+      : []),
+    ...(publishedTotalRead.state === "unreadable"
+      ? [
+          {
+            type: CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE,
+            since: publishedTotalRead.since.toISOString(),
+          } as const,
+        ]
+      : []),
+  ];
+  const [first, ...rest] = reasons;
+  if (first !== undefined) {
+    return { state: "unverified", reasons: [first, ...rest], ...measurement };
+  }
+  return storedTotal < reportedTotal
+    ? {
+        state: "incomplete",
+        missing: reportedTotal - storedTotal,
+        ...measurement,
+      }
+    : { state: "complete", ...measurement };
 };
 
 /**
  * A country's completeness, kept as counts per state rather than as one
- * percentage.
- *
- * Only the sources that carry both numbers are summed; the rest are counted
- * beside the sum. Folding an unmeasured source into a ratio would make a
- * corpus nobody has checked look as complete as one that has been.
+ * percentage. It is complete only when every one of its sources is: a
+ * source nobody has measured or counted makes the country unverified, never
+ * silently complete.
  */
 export type CaseLawCountryCompleteness = {
-  /** Sources whose totals are summed below. */
+  state: "complete" | "incomplete" | "unverified" | "not-measured-yet";
+  /** Sources whose totals are summed below: every source with both numbers. */
   measuredSources: number;
   /** Sum of `stored` over those sources. */
   stored: number;
@@ -389,31 +730,51 @@ export type CaseLawCountryCompleteness = {
    * only as current as its stalest part. Null when nothing was summed.
    */
   storedAsOf: string | null;
-  /** Sources whose publisher total is older than the freshness window. */
-  staleSources: number;
+  completeSources: number;
+  incompleteSources: number;
+  unverifiedSources: number;
   /** Sources no publisher total has ever been recorded for. */
   notMeasuredSources: number;
   /** Sources with a publisher total whose corpus has never been counted. */
   notCountedSources: number;
 };
 
+const countryCompletenessState = (
+  totals: Omit<CaseLawCountryCompleteness, "state">,
+): CaseLawCountryCompleteness["state"] => {
+  if (totals.measuredSources === 0) {
+    return "not-measured-yet";
+  }
+  if (
+    totals.unverifiedSources > 0 ||
+    totals.notMeasuredSources > 0 ||
+    totals.notCountedSources > 0
+  ) {
+    return "unverified";
+  }
+  return totals.incompleteSources > 0 ? "incomplete" : "complete";
+};
+
 export const caseLawCountryCompleteness = (
   sources: readonly CaseLawSourceCompleteness[],
 ): CaseLawCountryCompleteness => {
-  const totals: CaseLawCountryCompleteness = {
+  const totals: Omit<CaseLawCountryCompleteness, "state"> = {
     measuredSources: 0,
     stored: 0,
     reported: 0,
     storedAsOf: null,
-    staleSources: 0,
+    completeSources: 0,
+    incompleteSources: 0,
+    unverifiedSources: 0,
     notMeasuredSources: 0,
     notCountedSources: 0,
   };
 
   for (const source of sources) {
     switch (source.state) {
-      case "measured":
-      case "stale": {
+      case "complete":
+      case "incomplete":
+      case "unverified": {
         totals.measuredSources += 1;
         totals.stored += source.stored;
         totals.reported += source.reported;
@@ -424,8 +785,12 @@ export const caseLawCountryCompleteness = (
         ) {
           totals.storedAsOf = source.storedAsOf;
         }
-        if (source.state === "stale") {
-          totals.staleSources += 1;
+        if (source.state === "complete") {
+          totals.completeSources += 1;
+        } else if (source.state === "incomplete") {
+          totals.incompleteSources += 1;
+        } else {
+          totals.unverifiedSources += 1;
         }
         break;
       }
@@ -444,5 +809,5 @@ export const caseLawCountryCompleteness = (
     }
   }
 
-  return totals;
+  return { state: countryCompletenessState(totals), ...totals };
 };

@@ -5,29 +5,45 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
 
+import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import {
+  CASE_LAW_COMPLETENESS_REASON,
   CASE_LAW_COVERAGE_HEALTH,
   CASE_LAW_TOTAL_REPORTER,
   caseLawCountryCompleteness,
   caseLawCountryFreshness,
-  type CaseLawCoverageHealth,
+  type CaseLawCountryHealth,
+  caseLawIngestionRun,
+  caseLawPublishedTotalReadOf,
   type CaseLawSourceCompleteness,
   caseLawSourceCompleteness,
   caseLawSourceHealth,
   COVERAGE_CURRENT_WITHIN_MS,
   COVERAGE_DELAYED_WITHIN_MS,
+  COVERAGE_INGESTION_SILENT_AFTER_MS,
   COVERAGE_REPORTED_TOTAL_FRESH_WITHIN_MS,
+  COVERAGE_STORED_TOTAL_FRESH_WITHIN_MS,
 } from "@/api/handlers/case-law/decisions/coverage-health";
+import {
+  ADAPTER_PARK_ATTEMPT_INTERVAL_MS,
+  ADAPTER_PARK_MIN_CYCLES,
+  ADAPTER_PARK_MIN_DURATION_MS,
+} from "@/api/handlers/case-law/ingestion/adapter-park";
 
 const NOW = new Date("2026-09-19T12:00:00.000Z");
 const ago = (ms: number): Date => new Date(NOW.getTime() - ms);
 const LIVE = { type: "live" } as const;
 const SNAPSHOT = { type: "snapshot", snapshotDate: "2025-03-06" } as const;
 
+/** A source with no failing run: the timed states alone. */
+const sourceState = (
+  read: Omit<Parameters<typeof caseLawSourceHealth>[0], "failureRun">,
+) => caseLawSourceHealth({ ...read, failureRun: null }).state;
+
 describe("source health", () => {
   test("a source that synced on time is current however little it found", () => {
     expect(
-      caseLawSourceHealth({
+      sourceState({
         edition: LIVE,
         enabled: true,
         lastSyncAt: ago(0),
@@ -38,7 +54,7 @@ describe("source health", () => {
 
   test("the current window includes its own boundary and excludes the next millisecond", () => {
     expect(
-      caseLawSourceHealth({
+      sourceState({
         edition: LIVE,
         enabled: true,
         lastSyncAt: ago(COVERAGE_CURRENT_WITHIN_MS),
@@ -46,7 +62,7 @@ describe("source health", () => {
       }),
     ).toBe(CASE_LAW_COVERAGE_HEALTH.CURRENT);
     expect(
-      caseLawSourceHealth({
+      sourceState({
         edition: LIVE,
         enabled: true,
         lastSyncAt: ago(COVERAGE_CURRENT_WITHIN_MS + 1),
@@ -57,7 +73,7 @@ describe("source health", () => {
 
   test("the delayed window includes its own boundary and stalls past it", () => {
     expect(
-      caseLawSourceHealth({
+      sourceState({
         edition: LIVE,
         enabled: true,
         lastSyncAt: ago(COVERAGE_DELAYED_WITHIN_MS),
@@ -65,7 +81,7 @@ describe("source health", () => {
       }),
     ).toBe(CASE_LAW_COVERAGE_HEALTH.DELAYED);
     expect(
-      caseLawSourceHealth({
+      sourceState({
         edition: LIVE,
         enabled: true,
         lastSyncAt: ago(COVERAGE_DELAYED_WITHIN_MS + 1),
@@ -76,7 +92,7 @@ describe("source health", () => {
 
   test("a disabled source reads as disabled whatever its last sync says", () => {
     expect(
-      caseLawSourceHealth({
+      sourceState({
         edition: LIVE,
         enabled: false,
         lastSyncAt: ago(COVERAGE_DELAYED_WITHIN_MS * 10),
@@ -84,7 +100,7 @@ describe("source health", () => {
       }),
     ).toBe(CASE_LAW_COVERAGE_HEALTH.DISABLED);
     expect(
-      caseLawSourceHealth({
+      sourceState({
         edition: LIVE,
         enabled: false,
         lastSyncAt: NOW,
@@ -102,7 +118,7 @@ describe("source health", () => {
       ago(COVERAGE_DELAYED_WITHIN_MS * 10),
     ]) {
       expect(
-        caseLawSourceHealth({
+        sourceState({
           edition: SNAPSHOT,
           enabled: true,
           lastSyncAt,
@@ -111,7 +127,7 @@ describe("source health", () => {
       ).toBe(CASE_LAW_COVERAGE_HEALTH.SNAPSHOT);
     }
     expect(
-      caseLawSourceHealth({
+      sourceState({
         edition: SNAPSHOT,
         enabled: false,
         lastSyncAt: ago(0),
@@ -122,7 +138,7 @@ describe("source health", () => {
 
   test("a source that has never synced is unknown, not stalled", () => {
     expect(
-      caseLawSourceHealth({
+      sourceState({
         edition: LIVE,
         enabled: true,
         lastSyncAt: null,
@@ -133,7 +149,7 @@ describe("source health", () => {
 
   test("a sync stamped ahead of now reads as current rather than as a negative age", () => {
     expect(
-      caseLawSourceHealth({
+      sourceState({
         edition: LIVE,
         enabled: true,
         lastSyncAt: new Date(NOW.getTime() + COVERAGE_DELAYED_WITHIN_MS),
@@ -156,6 +172,7 @@ const countrySource = (spec: CountrySourceSpec) => {
     health: caseLawSourceHealth({
       edition: spec.state === "snapshot" ? SNAPSHOT : LIVE,
       enabled: spec.state !== "disabled",
+      failureRun: null,
       lastSyncAt,
       now: NOW,
     }),
@@ -165,7 +182,7 @@ const countrySource = (spec: CountrySourceSpec) => {
 };
 
 const countryOf = (specs: readonly CountrySourceSpec[]) =>
-  caseLawCountryFreshness(specs.map(countrySource));
+  caseLawCountryFreshness(specs.map(countrySource), NOW);
 
 const live = (days: number, decisions: number): CountrySourceSpec => ({
   state: "live",
@@ -302,7 +319,7 @@ const COUNTRY_SEVERITY = {
   stalled: 2,
 } as const;
 
-const timedSeverity = (health: CaseLawCoverageHealth) => {
+const timedSeverity = (health: CaseLawCountryHealth) => {
   switch (health) {
     case CASE_LAW_COVERAGE_HEALTH.CURRENT:
     case CASE_LAW_COVERAGE_HEALTH.DELAYED:
@@ -460,7 +477,7 @@ describe("country health properties", () => {
       "the headline time and the headline state never disagree",
       fc.property(syncedCountryArbitrary, (specs) => {
         const { health, syncedAt } = countryOf(specs);
-        const timeReads = caseLawSourceHealth({
+        const timeReads = sourceState({
           edition: LIVE,
           enabled: true,
           lastSyncAt: new Date(
@@ -480,171 +497,445 @@ describe("country health properties", () => {
   });
 });
 
-describe("source completeness", () => {
-  const measured = {
-    reportedTotal: 1000,
-    reportedTotalAsOf: ago(0),
-    reportedBy: CASE_LAW_TOTAL_REPORTER.PUBLISHER,
-    storedTotal: 950,
-    storedTotalAsOf: ago(0),
-    now: NOW,
-  } as const;
+/** A run of identical failed cycles, ending `lastAgoMs` before now. */
+const failureRun = ({
+  cycles,
+  spanMs,
+  lastAgoMs = 0,
+}: {
+  cycles: number;
+  spanMs: number;
+  lastAgoMs?: number;
+}) => ({
+  cycles,
+  startedAtMs: NOW.getTime() - lastAgoMs - spanMs,
+  lastAtMs: NOW.getTime() - lastAgoMs,
+});
 
-  test("a source with both numbers recorded is measured and carries both as-of instants", () => {
-    expect(caseLawSourceCompleteness(measured)).toEqual({
-      state: "measured",
-      stored: 950,
+describe("a source whose latest attempts fail", () => {
+  test("is failing from the run's first failure, never current on an older sync", () => {
+    const run = failureRun({ cycles: 3, spanMs: 2 * 60 * 60 * 1000 });
+    expect(
+      caseLawSourceHealth({
+        edition: LIVE,
+        enabled: true,
+        failureRun: run,
+        lastSyncAt: ago(60 * 60 * 1000),
+        now: NOW,
+      }),
+    ).toEqual({
+      state: CASE_LAW_COVERAGE_HEALTH.FAILING,
+      since: new Date(run.startedAtMs).toISOString(),
+      sameFailureCycles: 3,
+      lastSyncAt: ago(60 * 60 * 1000).toISOString(),
+    });
+  });
+
+  test("is parked once the run is long enough, with its next attempt", () => {
+    const run = failureRun({
+      cycles: ADAPTER_PARK_MIN_CYCLES,
+      spanMs: ADAPTER_PARK_MIN_DURATION_MS,
+    });
+    expect(
+      caseLawSourceHealth({
+        edition: LIVE,
+        enabled: true,
+        failureRun: run,
+        lastSyncAt: null,
+        now: NOW,
+      }),
+    ).toEqual({
+      state: CASE_LAW_COVERAGE_HEALTH.PARKED,
+      since: new Date(run.startedAtMs).toISOString(),
+      nextAttemptAt: new Date(
+        run.lastAtMs + ADAPTER_PARK_ATTEMPT_INTERVAL_MS,
+      ).toISOString(),
+      lastSyncAt: null,
+    });
+  });
+
+  test("reads failing again once its daily attempt is due", () => {
+    const run = failureRun({
+      cycles: ADAPTER_PARK_MIN_CYCLES,
+      spanMs: ADAPTER_PARK_MIN_DURATION_MS,
+      lastAgoMs: ADAPTER_PARK_ATTEMPT_INTERVAL_MS,
+    });
+    expect(
+      caseLawSourceHealth({
+        edition: LIVE,
+        enabled: true,
+        failureRun: run,
+        lastSyncAt: null,
+        now: NOW,
+      }).state,
+    ).toBe(CASE_LAW_COVERAGE_HEALTH.FAILING);
+  });
+
+  test("switched off or a snapshot, says so before any failure", () => {
+    const run = failureRun({ cycles: 9, spanMs: DAY_IN_MS });
+    expect(
+      caseLawSourceHealth({
+        edition: LIVE,
+        enabled: false,
+        failureRun: run,
+        lastSyncAt: null,
+        now: NOW,
+      }).state,
+    ).toBe(CASE_LAW_COVERAGE_HEALTH.DISABLED);
+    expect(
+      caseLawSourceHealth({
+        edition: SNAPSHOT,
+        enabled: true,
+        failureRun: run,
+        lastSyncAt: null,
+        now: NOW,
+      }).state,
+    ).toBe(CASE_LAW_COVERAGE_HEALTH.SNAPSHOT);
+  });
+
+  test("weighs on its country by its last sync, and never as current", () => {
+    const failing = (lastSyncAgoMs: number) => ({
+      health: caseLawSourceHealth({
+        edition: LIVE,
+        enabled: true,
+        failureRun: failureRun({ cycles: 2, spanMs: 60 * 60 * 1000 }),
+        lastSyncAt: ago(lastSyncAgoMs),
+        now: NOW,
+      }),
+      publishedDecisions: 1000,
+    });
+    // Synced an hour ago, failing since: delayed, not current.
+    expect(caseLawCountryFreshness([failing(60 * 60 * 1000)], NOW).health).toBe(
+      CASE_LAW_COVERAGE_HEALTH.DELAYED,
+    );
+    expect(
+      caseLawCountryFreshness([failing(COVERAGE_DELAYED_WITHIN_MS + 1)], NOW)
+        .health,
+    ).toBe(CASE_LAW_COVERAGE_HEALTH.STALLED);
+  });
+});
+
+describe("whether ingestion is running at all", () => {
+  test("runs while some source recorded a cycle within the window", () => {
+    expect(
+      caseLawIngestionRun({
+        lastEventAt: ago(COVERAGE_INGESTION_SILENT_AFTER_MS),
+        now: NOW,
+      }),
+    ).toEqual({ state: "running" });
+  });
+
+  test("is not running past the window, and says since when", () => {
+    const lastEventAt = ago(COVERAGE_INGESTION_SILENT_AFTER_MS + 1);
+    expect(caseLawIngestionRun({ lastEventAt, now: NOW })).toEqual({
+      state: "not-running",
+      lastEventAt: lastEventAt.toISOString(),
+    });
+    expect(caseLawIngestionRun({ lastEventAt: null, now: NOW })).toEqual({
+      state: "not-running",
+      lastEventAt: null,
+    });
+  });
+});
+
+describe("the publisher-read outcome", () => {
+  test("a run of failed reads outranks the last good one", () => {
+    expect(
+      caseLawPublishedTotalReadOf({
+        reportedTotalReadAt: ago(0),
+        reportedTotalUnreadableSince: ago(DAY_IN_MS),
+      }),
+    ).toEqual({ state: "unreadable", since: ago(DAY_IN_MS) });
+    expect(
+      caseLawPublishedTotalReadOf({
+        reportedTotalReadAt: ago(0),
+        reportedTotalUnreadableSince: null,
+      }),
+    ).toEqual({ state: "read" });
+    expect(
+      caseLawPublishedTotalReadOf({
+        reportedTotalReadAt: null,
+        reportedTotalUnreadableSince: null,
+      }),
+    ).toEqual({ state: "not-recorded" });
+  });
+});
+
+/** A live source the publisher counts in rows, both counts fresh. */
+const measuredRead = {
+  edition: LIVE,
+  unitsDiffer: false,
+  reportedTotal: 1001,
+  reportedTotalAsOf: ago(0),
+  reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+  publishedTotalRead: { state: "read" },
+  storedTotal: 1001,
+  storedTotalAsOf: ago(0),
+  now: NOW,
+} as const satisfies Parameters<typeof caseLawSourceCompleteness>[0];
+
+const reasonsOf = (read: Parameters<typeof caseLawSourceCompleteness>[0]) => {
+  const verdict = caseLawSourceCompleteness(read);
+  return verdict.state === "unverified"
+    ? verdict.reasons.map(({ type }) => type)
+    : [];
+};
+
+describe("source completeness", () => {
+  test("complete only when the publisher's fresh, readable total in our unit is all held", () => {
+    expect(caseLawSourceCompleteness(measuredRead)).toEqual({
+      state: "complete",
+      stored: 1001,
       storedAsOf: NOW.toISOString(),
-      reported: 1000,
+      reported: 1001,
       reportedAsOf: NOW.toISOString(),
       reportedBy: CASE_LAW_TOTAL_REPORTER.PUBLISHER,
     });
   });
 
-  test("the freshness window includes its own boundary and goes stale past it", () => {
+  test("incomplete names how many published decisions are missing", () => {
+    expect(
+      caseLawSourceCompleteness({ ...measuredRead, storedTotal: 990 }),
+    ).toMatchObject({ state: "incomplete", missing: 11 });
+  });
+
+  test("a total that is not the publisher's own is shown, never stated complete", () => {
+    expect(
+      reasonsOf({
+        ...measuredRead,
+        reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.LISTING_CENSUS,
+      }),
+    ).toEqual([CASE_LAW_COMPLETENESS_REASON.SELF_MEASURED]);
+    expect(
+      reasonsOf({
+        ...measuredRead,
+        reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.OPERATOR,
+      }),
+    ).toEqual([CASE_LAW_COMPLETENESS_REASON.OPERATOR_STATED]);
+  });
+
+  test("a snapshot's total, another unit, a round figure or more held than listed each unverify", () => {
+    expect(reasonsOf({ ...measuredRead, edition: SNAPSHOT })).toEqual([
+      CASE_LAW_COMPLETENESS_REASON.SNAPSHOT_DENOMINATOR,
+    ]);
+    expect(reasonsOf({ ...measuredRead, unitsDiffer: true })).toEqual([
+      CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER,
+    ]);
+    expect(
+      reasonsOf({
+        ...measuredRead,
+        reportedTotal: 10_000,
+        storedTotal: 10_000,
+      }),
+    ).toEqual([CASE_LAW_COMPLETENESS_REASON.WINDOW_SUSPECT]);
+    expect(reasonsOf({ ...measuredRead, storedTotal: 1002 })).toEqual([
+      CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED,
+    ]);
+  });
+
+  test("a publisher stating none holds is not a round figure", () => {
     expect(
       caseLawSourceCompleteness({
-        ...measured,
+        ...measuredRead,
+        reportedTotal: 0,
+        storedTotal: 0,
+      }).state,
+    ).toBe("complete");
+  });
+
+  test("each count's freshness window includes its boundary and is stale past it", () => {
+    expect(
+      reasonsOf({
+        ...measuredRead,
+        storedTotalAsOf: ago(COVERAGE_STORED_TOTAL_FRESH_WITHIN_MS),
         reportedTotalAsOf: ago(COVERAGE_REPORTED_TOTAL_FRESH_WITHIN_MS),
-      }).state,
-    ).toBe("measured");
-    expect(
-      caseLawSourceCompleteness({
-        ...measured,
-        reportedTotalAsOf: ago(COVERAGE_REPORTED_TOTAL_FRESH_WITHIN_MS + 1),
-      }).state,
-    ).toBe("stale");
+      }),
+    ).toEqual([]);
+    const storedAsOf = ago(COVERAGE_STORED_TOTAL_FRESH_WITHIN_MS + 1);
+    const reportedAsOf = ago(COVERAGE_REPORTED_TOTAL_FRESH_WITHIN_MS + 1);
+    const verdict = caseLawSourceCompleteness({
+      ...measuredRead,
+      storedTotalAsOf: storedAsOf,
+      reportedTotalAsOf: reportedAsOf,
+    });
+    expect(verdict).toMatchObject({
+      state: "unverified",
+      reasons: [
+        {
+          type: CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+          asOf: storedAsOf.toISOString(),
+        },
+        {
+          type: CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_STALE,
+          asOf: reportedAsOf.toISOString(),
+        },
+      ],
+    });
   });
 
-  test("staleness is the publisher total's age, not the corpus count's", () => {
-    // The corpus count is refreshed by ingestion on its own schedule; an old
-    // count does not make the publisher's number out of date.
+  test("a publisher total that can no longer be read unverifies, with since when", () => {
+    const since = ago(2 * DAY_IN_MS);
     expect(
       caseLawSourceCompleteness({
-        ...measured,
-        storedTotalAsOf: ago(COVERAGE_REPORTED_TOTAL_FRESH_WITHIN_MS * 4),
-      }).state,
-    ).toBe("measured");
+        ...measuredRead,
+        publishedTotalRead: { state: "unreadable", since },
+      }),
+    ).toMatchObject({
+      state: "unverified",
+      reasons: [
+        {
+          type: CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE,
+          since: since.toISOString(),
+        },
+      ],
+    });
   });
 
-  test("a source nobody has asked the publisher about says so", () => {
+  test("an unmeasured source and an uncounted one stay apart", () => {
     expect(
       caseLawSourceCompleteness({
-        ...measured,
+        ...measuredRead,
         reportedTotal: null,
         reportedTotalAsOf: null,
-        reportedBy: null,
+        reportedTotalOrigin: null,
       }),
     ).toEqual({ state: "not-measured-yet" });
-  });
-
-  test("a source whose corpus was never counted is distinct from one never asked about", () => {
     expect(
       caseLawSourceCompleteness({
-        ...measured,
+        ...measuredRead,
         storedTotal: null,
         storedTotalAsOf: null,
       }),
     ).toEqual({ state: "not-counted-yet" });
   });
+});
 
-  test("a counted but empty source reports zero held, not unknown", () => {
-    expect(
-      caseLawSourceCompleteness({ ...measured, storedTotal: 0 }),
-    ).toMatchObject({ state: "measured", stored: 0 });
-  });
+const instantArbitrary = fc
+  .integer({ min: 0, max: 60 * DAY_IN_MS })
+  .map((ageMs) => ago(ageMs));
+const completenessReadArbitrary = fc.record({
+  edition: fc.constantFrom(LIVE, SNAPSHOT),
+  unitsDiffer: fc.boolean(),
+  reportedTotal: fc.integer({ min: 0, max: 50_000 }),
+  reportedTotalAsOf: instantArbitrary,
+  reportedTotalOrigin: fc.constantFrom(...Object.values(SOURCE_TOTAL_ORIGIN)),
+  publishedTotalRead: fc.oneof(
+    fc.constant({ state: "read" } as const),
+    fc.constant({ state: "not-recorded" } as const),
+    instantArbitrary.map((since) => ({ state: "unreadable" as const, since })),
+  ),
+  storedTotal: fc.integer({ min: 0, max: 50_000 }),
+  storedTotalAsOf: instantArbitrary,
+  now: fc.constant(NOW),
+});
 
-  test("an operator-supplied total is carried as such", () => {
-    expect(
-      caseLawSourceCompleteness({
-        ...measured,
-        reportedBy: CASE_LAW_TOTAL_REPORTER.OPERATOR,
+describe("source completeness properties", () => {
+  test("complete or incomplete only when every condition holds; otherwise every failed one is named", () => {
+    assertProperty(
+      "complete or incomplete only when every condition holds",
+      fc.property(completenessReadArbitrary, (read) => {
+        const verdict = caseLawSourceCompleteness(read);
+        const conditionsHold =
+          read.edition.type === "live" &&
+          !read.unitsDiffer &&
+          read.reportedTotalOrigin === SOURCE_TOTAL_ORIGIN.ADAPTER_POLL &&
+          read.publishedTotalRead.state !== "unreadable" &&
+          !(read.reportedTotal > 0 && read.reportedTotal % 1000 === 0) &&
+          read.storedTotal <= read.reportedTotal &&
+          NOW.getTime() - read.storedTotalAsOf.getTime() <=
+            COVERAGE_STORED_TOTAL_FRESH_WITHIN_MS &&
+          NOW.getTime() - read.reportedTotalAsOf.getTime() <=
+            COVERAGE_REPORTED_TOTAL_FRESH_WITHIN_MS;
+        expect(verdict.state === "unverified").toBe(!conditionsHold);
+        if (verdict.state === "complete") {
+          expect(verdict.stored).toBe(verdict.reported);
+        }
+        if (verdict.state === "incomplete") {
+          expect(verdict.missing).toBe(read.reportedTotal - read.storedTotal);
+          expect(verdict.missing).toBeGreaterThan(0);
+        }
+        if (verdict.state === "unverified") {
+          const types = verdict.reasons.map(({ type }) => type);
+          expect(new Set(types).size).toBe(types.length);
+        }
       }),
-    ).toMatchObject({
-      state: "measured",
-      reportedBy: CASE_LAW_TOTAL_REPORTER.OPERATOR,
-    });
+    );
   });
 });
 
 describe("country completeness", () => {
-  const at = (iso: string) => new Date(iso).toISOString();
-  const measured = (
-    stored: number,
-    reported: number,
-    storedAsOf = at("2026-09-19T12:00:00.000Z"),
-  ) =>
+  const complete = (n: number) =>
     ({
-      state: "measured",
-      stored,
-      storedAsOf,
-      reported,
+      state: "complete",
+      stored: n,
+      storedAsOf: NOW.toISOString(),
+      reported: n,
       reportedAsOf: NOW.toISOString(),
       reportedBy: CASE_LAW_TOTAL_REPORTER.PUBLISHER,
     }) satisfies CaseLawSourceCompleteness;
 
-  test("only measured sources are summed and the rest are counted beside the sum", () => {
+  test("complete only when every source is", () => {
+    expect(
+      caseLawCountryCompleteness([complete(10), complete(5)]),
+    ).toMatchObject({ state: "complete", measuredSources: 2, stored: 15 });
+  });
+
+  test("an incomplete source makes the country incomplete", () => {
     expect(
       caseLawCountryCompleteness([
-        measured(100, 120),
-        measured(50, 50),
-        { state: "not-measured-yet" },
-        { state: "not-counted-yet" },
+        complete(10),
+        { ...complete(5), state: "incomplete", missing: 2, reported: 7 },
       ]),
-    ).toEqual({
-      measuredSources: 2,
-      stored: 150,
-      reported: 170,
-      storedAsOf: at("2026-09-19T12:00:00.000Z"),
-      staleSources: 0,
-      notMeasuredSources: 1,
-      notCountedSources: 1,
+    ).toMatchObject({
+      state: "incomplete",
+      incompleteSources: 1,
+      reported: 17,
     });
   });
 
-  test("the summed count is stamped with its oldest part, never its newest", () => {
-    const { storedAsOf } = caseLawCountryCompleteness([
-      measured(10, 10, at("2026-09-19T12:00:00.000Z")),
-      measured(20, 20, at("2026-06-01T00:00:00.000Z")),
-      measured(30, 30, at("2026-08-15T00:00:00.000Z")),
-    ]);
-    expect(storedAsOf).toBe(at("2026-06-01T00:00:00.000Z"));
+  test("an unverified, unmeasured or uncounted source makes it unverified", () => {
+    for (const other of [
+      {
+        ...complete(5),
+        state: "unverified",
+        reasons: [{ type: CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER }],
+      },
+      { state: "not-measured-yet" },
+      { state: "not-counted-yet" },
+    ] satisfies CaseLawSourceCompleteness[]) {
+      expect(caseLawCountryCompleteness([complete(10), other]).state).toBe(
+        "unverified",
+      );
+    }
   });
 
-  test("a stale source is summed and counted as stale", () => {
-    expect(
-      caseLawCountryCompleteness([
-        { ...measured(10, 10), state: "stale" },
-        measured(5, 5),
-      ]),
-    ).toMatchObject({ measuredSources: 2, stored: 15, staleSources: 1 });
-  });
-
-  test("a country holding only unmeasured sources reports no ratio at all", () => {
+  test("a country with nothing measured states no ratio", () => {
     expect(
       caseLawCountryCompleteness([
         { state: "not-measured-yet" },
         { state: "not-counted-yet" },
       ]),
     ).toEqual({
+      state: "not-measured-yet",
       measuredSources: 0,
       stored: 0,
       reported: 0,
       storedAsOf: null,
-      staleSources: 0,
+      completeSources: 0,
+      incompleteSources: 0,
+      unverifiedSources: 0,
       notMeasuredSources: 1,
       notCountedSources: 1,
     });
   });
 
-  // The API states the counts and never a ratio: a publisher total that lags
-  // the corpus leaves stored above reported, and capping that here would hide
-  // the lag from every reader instead of only from the percentage.
-  test("a stored count above the publisher total survives the roll-up unchanged", () => {
-    const { reported, stored } = caseLawCountryCompleteness([
-      measured(120, 100),
-    ]);
-    expect(stored).toBe(120);
-    expect(reported).toBe(100);
+  test("the summed count is stamped with its oldest part", () => {
+    const older = "2026-06-01T00:00:00.000Z";
+    expect(
+      caseLawCountryCompleteness([
+        complete(10),
+        { ...complete(20), storedAsOf: older },
+      ]).storedAsOf,
+    ).toBe(older);
   });
 });

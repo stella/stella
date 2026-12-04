@@ -27,6 +27,7 @@ import {
   countSourceOnDedicatedConnection,
   countSourceThroughIngestionRole,
   readSourceReportedTotals,
+  recordSourceReportedTotalUnreadable,
   refreshNextSourceStoredTotal,
   refreshSourceStoredTotal,
   setSourceReportedTotal,
@@ -149,6 +150,58 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       reportedTotal: 903_412,
       reportedTotalAsOf: asOf,
       reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.OPERATOR,
+    });
+  });
+
+  test("an unreadable total keeps since when, and the next read clears it", async () => {
+    const adapterKey = await seedSource();
+    const readOutcome = async () =>
+      (
+        await db
+          .select({
+            readAt: caseLawSources.reportedTotalReadAt,
+            unreadableSince: caseLawSources.reportedTotalUnreadableSince,
+            errorTag: caseLawSources.reportedTotalErrorTag,
+          })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.adapterKey, adapterKey))
+          .limit(1)
+      ).at(0);
+    const first = new Date("2026-08-01T00:00:00.000Z");
+    const later = new Date("2026-08-02T00:00:00.000Z");
+
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: first,
+      errorTag: "http-status",
+    });
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: later,
+      errorTag: "x".repeat(100),
+    });
+    // The run started at the first failure; the latest attempt and its tag,
+    // bounded to the column, are what changed.
+    expect(await readOutcome()).toEqual({
+      readAt: later,
+      unreadableSince: first,
+      errorTag: "x".repeat(64),
+    });
+
+    const read = new Date("2026-08-03T00:00:00.000Z");
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 12,
+      asOf: read,
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: read,
+      unreadableSince: null,
+      errorTag: null,
     });
   });
 

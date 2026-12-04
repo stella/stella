@@ -965,10 +965,10 @@ test(
     const czeSources = new Map(
       (cze?.sources ?? []).map((source) => [source.adapterKey, source]),
     );
-    expect(czeSources.get(ADAPTER_KEYS.CZ_NS)?.health).toBe(
+    expect(czeSources.get(ADAPTER_KEYS.CZ_NS)?.health.state).toBe(
       CASE_LAW_COVERAGE_HEALTH.CURRENT,
     );
-    expect(czeSources.get(ADAPTER_KEYS.CZ_NSS)?.health).toBe(
+    expect(czeSources.get(ADAPTER_KEYS.CZ_NSS)?.health.state).toBe(
       CASE_LAW_COVERAGE_HEALTH.DISABLED,
     );
     // The disabled feed has never had a total recorded, and says so rather
@@ -986,8 +986,10 @@ test(
 
     const aut = byCountry.get("AUT");
     expect(aut?.health).toBe(CASE_LAW_COVERAGE_HEALTH.STALLED);
+    // A total recorded by hand is shown, never stated complete.
     expect(aut?.sources.at(0)?.completeness).toMatchObject({
-      state: "measured",
+      state: "unverified",
+      reasons: [{ type: "operator-stated" }],
       reportedBy: "operator",
       reported: 4,
       stored: 1,
@@ -1377,7 +1379,7 @@ test("a fixed-snapshot source reports its release date, not a recent run, as its
     const source = poland?.sources.find(
       ({ adapterKey }) => adapterKey === ADAPTER_KEYS.PL_NSA,
     );
-    expect(source?.health).toBe(CASE_LAW_COVERAGE_HEALTH.SNAPSHOT);
+    expect(source?.health.state).toBe(CASE_LAW_COVERAGE_HEALTH.SNAPSHOT);
     expect(source?.edition).toEqual({
       type: "snapshot",
       snapshotDate: PL_NSA_SNAPSHOT.snapshotDate,

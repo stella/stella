@@ -14,7 +14,10 @@ import type { TransactionOf } from "@/api/db/scoped";
 import { setSharedQueryTimeouts } from "@/api/db/shared-pool-timeouts";
 import { createDatabase } from "@/api/db/sql-client";
 import type { Transaction } from "@/api/db/types";
-import { computeCaseLawCoverageAnswer } from "@/api/handlers/case-law/decisions/coverage";
+import {
+  computeCaseLawCoverageAnswer,
+  storedCoverageAnswerReadable,
+} from "@/api/handlers/case-law/decisions/coverage";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resetLocalCaseLawConfigForTesting } from "@/api/lib/case-law/local-case-law-config";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
@@ -772,6 +775,7 @@ export const measureScheduledJobRun = async ({
     createSchedulerTaskRegistry(
       noopTask,
       createCaseLawCoverageRefreshTask({
+        storedAnswerReadable: storedCoverageAnswerReadable,
         compute: computeCaseLawCoverageAnswer,
         createRuntime: (options) =>
           createScriptBackfillRuntime({

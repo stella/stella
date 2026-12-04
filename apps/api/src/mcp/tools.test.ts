@@ -8593,6 +8593,80 @@ describe("OpenAI-compatible MCP tools", () => {
       walk(result.structuredContent);
     });
 
+    test("states each typed state with its English sentence beside it", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        ingestionRun: {
+          state: "not-running",
+          lastEventAt: "2026-09-28T06:00:00.000Z",
+        },
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                health: {
+                  state: "failing",
+                  since: "2026-09-29T06:00:00.000Z",
+                  sameFailureCycles: 3,
+                  lastSyncAt: "2026-09-28T06:00:00.000Z",
+                },
+                completeness: {
+                  state: "unverified",
+                  reasons: [
+                    { type: "operator-stated" },
+                    {
+                      type: "published-count-unreadable",
+                      since: "2026-09-29T06:00:00.000Z",
+                    },
+                  ],
+                  stored: 150,
+                  storedAsOf: "2026-09-30T12:00:00.000Z",
+                  reported: 200,
+                  reportedAsOf: "2026-09-01T00:00:00.000Z",
+                  reportedBy: "operator",
+                },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        ingestionRun: {
+          state: "not-running",
+          lastEventAt: "2026-09-28T06:00:00.000Z",
+        },
+        ingestionRunSentence:
+          "Updates are not running. Figures date from 2026-09-28.",
+        countries: [
+          {
+            sources: [
+              {
+                health: { state: "failing", sameFailureCycles: 3 },
+                healthSentence: "Updates failing since 2026-09-29",
+                completeness: {
+                  state: "unverified",
+                  reasons: [
+                    { type: "operator-stated" },
+                    { type: "published-count-unreadable" },
+                  ],
+                },
+                completenessSentences: [
+                  "Not verified",
+                  "Total recorded by hand",
+                  "The publisher's total cannot be read since 2026-09-29",
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    });
+
     test("reads a localized country through the shared convention and filters to it", async () => {
       const result = await call({ country: "Česká republika" });
       expect(result.structuredContent).toMatchObject({

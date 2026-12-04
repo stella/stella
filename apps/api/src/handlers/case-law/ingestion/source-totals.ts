@@ -76,6 +76,9 @@ type SourceTotalValues = Pick<
   | "storedTotalNextRefreshAt"
   | "storedTotalHeldSince"
   | "storedTotalWarnedSlot"
+  | "reportedTotalReadAt"
+  | "reportedTotalUnreadableSince"
+  | "reportedTotalErrorTag"
 >;
 
 type SourceTotalsWrite = {
@@ -298,11 +301,52 @@ export const setSourceReportedTotal = async ({
         reportedTotal: total,
         reportedTotalAsOf: asOf,
         reportedTotalOrigin: origin,
+        // A good read ends any run of failed ones.
+        reportedTotalReadAt: asOf,
+        reportedTotalUnreadableSince: null,
+        reportedTotalErrorTag: null,
       },
       where: eq(caseLawSources.adapterKey, adapterKey),
     });
 
     return updated.length > 0;
+  });
+};
+
+/** The longest error tag the source row keeps. */
+const REPORTED_TOTAL_ERROR_TAG_LENGTH = 64;
+
+type RecordSourceReportedTotalUnreadableOptions = {
+  scopedDb: ScopedDb;
+  adapterKey: string;
+  at: Date;
+  errorTag: string;
+};
+
+/**
+ * Record that the publisher's total could not be read, leaving the last
+ * good total standing. The run's first failure is kept, so a total that
+ * keeps failing says since when.
+ */
+export const recordSourceReportedTotalUnreadable = async ({
+  scopedDb,
+  adapterKey,
+  at,
+  errorTag,
+}: RecordSourceReportedTotalUnreadableOptions): Promise<void> => {
+  await scopedDb(async (tx) => {
+    await writeSourceTotals({
+      tx,
+      values: {
+        reportedTotalReadAt: at,
+        reportedTotalUnreadableSince: sql`coalesce(${caseLawSources.reportedTotalUnreadableSince}, ${at.toISOString()}::timestamptz)`,
+        reportedTotalErrorTag: errorTag.slice(
+          0,
+          REPORTED_TOTAL_ERROR_TAG_LENGTH,
+        ),
+      },
+      where: eq(caseLawSources.adapterKey, adapterKey),
+    });
   });
 };
 

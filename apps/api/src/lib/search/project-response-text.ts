@@ -78,8 +78,9 @@ type DeepMutable<T> =
     ? T
     : T extends Response | string | number | boolean | bigint | null | undefined
       ? T
-      : T extends readonly (infer Item)[]
-        ? DeepMutable<Item>[]
+      : // Mapped over the array type itself, so a tuple stays a tuple.
+        T extends readonly unknown[]
+        ? { -readonly [Key in keyof T]: DeepMutable<T[Key]> }
         : T extends object
           ? { -readonly [Key in keyof T]: DeepMutable<T[Key]> }
           : T;

@@ -528,6 +528,21 @@ export const caseLawSources = p.pgTable(
     /** Unavailable indicators preserve the first hold and its warning slot. */
     storedTotalHeldSince: timestamptz("stored_total_held_since"),
     storedTotalWarnedSlot: timestamptz("stored_total_warned_slot"),
+    /**
+     * The publisher total's latest read, kept apart from the total itself:
+     * a failed read leaves the last good total standing and says since when
+     * the publisher's count cannot be read. Written by the total poll on
+     * every answer; null before the first one.
+     */
+    reportedTotalReadAt: timestamptz("reported_total_read_at"),
+    /** The first failed read of the current run; null after a good read. */
+    reportedTotalUnreadableSince: timestamptz(
+      "reported_total_unreadable_since",
+    ),
+    /** The latest failed read's error tag, for operators; never public. */
+    reportedTotalErrorTag: p.varchar("reported_total_error_tag", {
+      length: 64,
+    }),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
     updatedAt: timestamptz("updated_at")
       .defaultNow()
@@ -551,6 +566,11 @@ export const caseLawSources = p.pgTable(
       "case_law_sources_reported_total_trio",
       sql`(${t.reportedTotal} IS NULL) = (${t.reportedTotalAsOf} IS NULL)
         AND (${t.reportedTotal} IS NULL) = (${t.reportedTotalOrigin} IS NULL)`,
+    ),
+    p.check(
+      "case_law_sources_reported_total_unreadable_pair",
+      sql`(${t.reportedTotalUnreadableSince} IS NULL) = (${t.reportedTotalErrorTag} IS NULL)
+        AND (${t.reportedTotalUnreadableSince} IS NULL OR ${t.reportedTotalReadAt} IS NOT NULL)`,
     ),
     p.check(
       "case_law_sources_reported_total_positive",

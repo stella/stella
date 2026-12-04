@@ -27,7 +27,7 @@ import {
   toCaseLawCountryParam,
 } from "@/features/case-law/case-law-jurisdiction";
 import { caseLawSourceQualifiers } from "@/features/case-law/case-law-source-label.logic";
-import { CaseLawHealthSignal } from "@/features/case-law/components/case-law-health-signal";
+import { CaseLawSourceHealthSignal } from "@/features/case-law/components/case-law-health-signal";
 import { caseLawCompletenessPercent } from "@/features/case-law/coverage-completeness";
 import { caseLawCoverageOptions } from "@/features/case-law/queries/decisions";
 import {
@@ -35,6 +35,7 @@ import {
   useFormattingLocale,
   useRelativeTime,
 } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
 import { caseLawCountryName } from "@/lib/case-law-route";
 import { detached } from "@/lib/detached";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
@@ -204,6 +205,16 @@ export const CaseLawCoveragePage = ({
           })}
         </CoverageGeneratedAt>
       </CoverageHeading>
+      {/* Stated once for the page: every figure below dates from then. */}
+      {coverage.ingestionRun.state === "not-running" && (
+        <p className="text-muted-foreground text-sm">
+          {coverage.ingestionRun.lastEventAt === null
+            ? t("caseLaw.coverage.ingestionNotRunning")
+            : t("caseLaw.coverage.ingestionNotRunningSince", {
+                date: observedDate(coverage.ingestionRun.lastEventAt, format),
+              })}
+        </p>
+      )}
 
       <CoverageHero
         headline={
@@ -226,7 +237,8 @@ export const CaseLawCoveragePage = ({
                 current: format.number(
                   countries
                     .flatMap((country) => country.sources)
-                    .filter((source) => source.health === "current").length,
+                    .filter((source) => source.health.state === "current")
+                    .length,
                 ),
                 total: format.number(
                   countries.flatMap((country) => country.sources).length,
@@ -435,12 +447,17 @@ const SourceHealth = ({ source }: { source: CaseLawCoverageSource }) => {
 
   switch (edition.type) {
     case "live":
-      return <CaseLawHealthSignal className="text-sm" health={source.health} />;
+      return (
+        <CaseLawSourceHealthSignal className="text-sm" health={source.health} />
+      );
     case "snapshot": {
       const taken = parseDeterministicDate(edition.snapshotDate);
       return (
         <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
-          <CaseLawHealthSignal className="text-sm" health={source.health} />
+          <CaseLawSourceHealthSignal
+            className="text-sm"
+            health={source.health}
+          />
           <time
             className="text-muted-foreground text-xs"
             dateTime={edition.snapshotDate}
@@ -556,7 +573,7 @@ const CountryFreshness = ({
     return null;
   }
   const exceptions = sources.filter(
-    (source) => source.health !== "current",
+    (source) => source.health.state !== "current",
   ).length;
   // The oldest source is the freshness of the entire group; a never-run source has no sync time.
   const oldest = sources.some((source) => source.lastSyncAt === null)
@@ -717,7 +734,7 @@ const SourceRows = ({
                 </span>
               )}
             </a>
-            {source.health !== "current" && (
+            {source.health.state !== "current" && (
               <div className="mt-1 ps-1 text-xs">
                 <SourceHealth source={source} />
               </div>
@@ -825,8 +842,9 @@ const SourceCompleteness = ({
           {t("caseLaw.coverage.notCountedYet")}
         </span>
       );
-    case "measured":
-    case "stale":
+    case "complete":
+    case "incomplete":
+    case "unverified":
       return (
         <MeasuredCompleteness
           completeness={completeness}
@@ -885,11 +903,106 @@ const MeasuredCompleteness = ({
           />
         </span>
       )}
-      {completeness.state === "stale" && (
-        <ObservedOn asOf={completeness.reportedAsOf} />
-      )}
+      <CompletenessVerdict completeness={completeness} />
     </div>
   );
+};
+
+type CaseLawCompletenessReason = Extract<
+  CaseLawSourceCompleteness,
+  { state: "unverified" }
+>["reasons"][number];
+
+const COMPLETENESS_REASON_KEYS = {
+  "self-measured": "caseLaw.coverage.reasonSelfMeasured",
+  "snapshot-denominator": "caseLaw.coverage.reasonSnapshotTotal",
+  "operator-stated": "caseLaw.coverage.reasonOperatorStated",
+  "window-suspect": "caseLaw.coverage.reasonRoundFigure",
+  "held-exceeds-published": "caseLaw.coverage.reasonHeldExceedsPublished",
+  "units-differ": "caseLaw.coverage.reasonUnitsDiffer",
+} as const satisfies Record<
+  Exclude<
+    CaseLawCompletenessReason,
+    { asOf: string } | { since: string }
+  >["type"],
+  TranslationKey
+>;
+
+/** Why a measured source is not stated complete, one line per reason. */
+const CompletenessReasonLabel = ({
+  reason,
+}: {
+  reason: CaseLawCompletenessReason;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  switch (reason.type) {
+    case "self-measured":
+    case "snapshot-denominator":
+    case "operator-stated":
+    case "window-suspect":
+    case "held-exceeds-published":
+    case "units-differ":
+      return t(COMPLETENESS_REASON_KEYS[reason.type]);
+    case "held-count-stale":
+      return t("caseLaw.coverage.reasonHeldCountStale", {
+        date: observedDate(reason.asOf, format),
+      });
+    case "published-count-stale":
+      return t("caseLaw.coverage.reasonPublishedCountStale", {
+        date: observedDate(reason.asOf, format),
+      });
+    case "published-count-unreadable":
+      return t("caseLaw.coverage.reasonPublishedCountUnreadable", {
+        date: observedDate(reason.since, format),
+      });
+    default:
+      reason satisfies never;
+      return panic("Unhandled case-law completeness reason");
+  }
+};
+
+/**
+ * The verdict beside the ratio: complete, how many are missing, or not
+ * verified with every reason. A ratio alone never states completeness.
+ */
+const CompletenessVerdict = ({
+  completeness,
+}: {
+  completeness: CaseLawMeasuredCompleteness;
+}) => {
+  const t = useTranslations();
+
+  switch (completeness.state) {
+    case "complete":
+      return (
+        <span className="text-xs">{t("caseLaw.coverage.censusComplete")}</span>
+      );
+    case "incomplete":
+      return (
+        <span className="text-xs">
+          {t("caseLaw.coverage.decisionsMissing", {
+            count: completeness.missing,
+          })}
+        </span>
+      );
+    case "unverified":
+      return (
+        <div className="flex flex-col gap-0.5 text-xs">
+          <span>{t("caseLaw.coverage.notVerified")}</span>
+          <ul className="text-muted-foreground wrap-break-word">
+            {completeness.reasons.map((reason) => (
+              <li key={reason.type}>
+                <CompletenessReasonLabel reason={reason} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    default:
+      completeness satisfies never;
+      return panic("Unhandled case-law measured completeness state");
+  }
 };
 
 /** When the publisher's total was read, which is not when the corpus was counted. */

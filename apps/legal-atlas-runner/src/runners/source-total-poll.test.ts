@@ -22,9 +22,11 @@ import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/sour
 
 import {
   type RecordSourceTotalOptions,
+  type RecordUnreadableTotalOptions,
   runSourceTotalPoll,
   type SourceTotalPollSummary,
   type SourceTotalPollTiming,
+  UNDECLARED_TOTAL_BASIS,
 } from "./source-total-poll";
 
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -104,6 +106,7 @@ type HarnessResult = {
   reports: SourceTotalPollSummary[];
   slept: number[];
   written: RecordSourceTotalOptions[];
+  unreadable: RecordUnreadableTotalOptions[];
 };
 
 /**
@@ -122,6 +125,7 @@ const runHarness = async ({
   const reports: SourceTotalPollSummary[] = [];
   const slept: number[] = [];
   const written: RecordSourceTotalOptions[] = [];
+  const unreadable: RecordUnreadableTotalOptions[] = [];
   const drainAt = NOW + sweeps * TIMING.wakeIntervalMs;
   let clock = NOW;
 
@@ -136,6 +140,9 @@ const runHarness = async ({
         written.push(options);
         return true;
       }),
+    recordUnreadable: async (options) => {
+      unreadable.push(options);
+    },
     report: (summary) => {
       reports.push(summary);
     },
@@ -146,10 +153,54 @@ const runHarness = async ({
     timing: TIMING,
   });
 
-  return { reports, slept, written };
+  return { reports, slept, written, unreadable };
 };
 
 describe("runSourceTotalPoll", () => {
+  test("a read that fails records since when, and leaves the total as it is", async () => {
+    const { written, unreadable } = await runHarness({
+      adapters: [
+        adapter(ADAPTER_KEYS.CZ_US, async () => ({
+          type: "probe-failed",
+          errorTag: "HttpStatus",
+        })),
+      ],
+      sweeps: 1,
+      totals: [unmeasured(ADAPTER_KEYS.CZ_US)],
+    });
+    expect(written).toEqual([]);
+    expect(unreadable).toEqual([
+      {
+        adapterKey: ADAPTER_KEYS.CZ_US,
+        at: new Date(NOW),
+        errorTag: "HttpStatus",
+      },
+    ]);
+  });
+
+  test("a count on a basis the manifest does not declare is not used", async () => {
+    const { written, unreadable } = await runHarness({
+      adapters: [
+        // The manifest declares the publisher's own count for this source.
+        adapter(ADAPTER_KEYS.CZ_US, async () => ({
+          type: "count",
+          total: 8000,
+          basis: "own-listing",
+        })),
+      ],
+      sweeps: 1,
+      totals: [unmeasured(ADAPTER_KEYS.CZ_US)],
+    });
+    expect(written).toEqual([]);
+    expect(unreadable).toEqual([
+      {
+        adapterKey: ADAPTER_KEYS.CZ_US,
+        at: new Date(NOW),
+        errorTag: UNDECLARED_TOTAL_BASIS,
+      },
+    ]);
+  });
+
   test("records what a publisher states, once, and stays quiet while it is fresh", async () => {
     const sweeps = 3;
     const { reports, slept, written } = await runHarness({
@@ -369,6 +420,7 @@ describe("runSourceTotalPoll", () => {
         return [];
       },
       recordTotal: async () => true,
+      recordUnreadable: async () => undefined,
       report: () => undefined,
       sleep: async () => undefined,
       timing: TIMING,

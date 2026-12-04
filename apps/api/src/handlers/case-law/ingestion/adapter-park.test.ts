@@ -13,8 +13,6 @@ const NOW = 1_800_000_000_000;
 const run = (
   overrides: Partial<AdapterFailureRun> = {},
 ): AdapterFailureRun => ({
-  errorMessage:
-    "Page fetch failed: Invalid type: Expected Array but received null",
   cycles: ADAPTER_PARK_MIN_CYCLES,
   startedAtMs: NOW - ADAPTER_PARK_MIN_DURATION_MS,
   lastAtMs: NOW,
@@ -23,7 +21,6 @@ const run = (
 
 test("the same failure for many cycles and hours parks until the next daily attempt", () => {
   expect(adapterParkOf(run(), NOW)).toEqual({
-    errorMessage: run().errorMessage,
     cycles: ADAPTER_PARK_MIN_CYCLES,
     failingSinceMs: NOW - ADAPTER_PARK_MIN_DURATION_MS,
     untilMs: NOW + ADAPTER_PARK_ATTEMPT_INTERVAL_MS,

@@ -55,6 +55,7 @@ import {
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
   installPgliteCaseLawSitemapChanges,
+  installPgliteCaseLawSourceAttempts,
   installPgliteCaseLawSourceRedistribution,
   installPgliteChatMessageRevisionsRls,
   installPgliteChatRunLogRls,
@@ -304,6 +305,9 @@ export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
   "reported_total",
   "reported_total_as_of",
   "reported_total_origin",
+  "reported_total_read_at",
+  "reported_total_unreadable_since",
+  "reported_total_error_tag",
   "stored_total",
   "stored_total_as_of",
   "stored_total_attempted_at",
@@ -1033,6 +1037,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawRankingSignalChanges(db);
   await installPgliteCorpusProjectionDeleteTasks(db);
   await installPgliteCaseLawPopulationCounts(db);
+  await installPgliteCaseLawSourceAttempts(db);
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);
   await installPgliteInvoiceLinks(db);

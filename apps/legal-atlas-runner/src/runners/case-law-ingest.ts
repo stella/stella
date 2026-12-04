@@ -63,6 +63,7 @@ import {
 import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
+  recordSourceReportedTotalUnreadable,
   setSourceReportedTotal,
   sourceTotalOriginOf,
 } from "@/api/handlers/case-law/ingestion/source-totals";
@@ -1665,6 +1666,12 @@ export const runCaseLawIngest = async (
           asOf,
           origin: sourceTotalOriginOf(basis),
         }),
+      recordUnreadable: async (unreadable) => {
+        await recordSourceReportedTotalUnreadable({
+          scopedDb: ingestionDb,
+          ...unreadable,
+        });
+      },
       report: (summary) => {
         // An adapter the sources table does not carry is registry drift: a
         // number was read from a publisher and then had nowhere to go. That

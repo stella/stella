@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { ReviewStatusDot } from "@stll/ui/review-severity-dot";
@@ -5,18 +6,31 @@ import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 import { cn } from "@stll/ui/utils";
 
 import type { caseLawCorpusStatusOptions } from "@/features/case-law/queries/decisions";
+import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { parseDeterministicDate } from "@/lib/deterministic-date";
+import { CALENDAR_DATE_FORMAT } from "@/lib/relative-time";
 
 /**
  * How current a country's or a source's case law is. The API derives it once,
  * for the coverage page and for the badge beside the search box alike, so the
  * two can never disagree about the same country.
  */
-export type CaseLawHealth = Awaited<
+export type CaseLawHealth = CaseLawCorpusStatus["health"];
+
+type CaseLawCorpusStatus = Awaited<
   ReturnType<
     NonNullable<ReturnType<typeof caseLawCorpusStatusOptions>["queryFn"]>
   >
->["health"];
+>;
+
+/**
+ * One source's state, with what each state is dated by: a failing source
+ * since when, a paused one when it asks again. The coverage page and the
+ * badge receive the same value.
+ */
+export type CaseLawSourceHealth =
+  CaseLawCorpusStatus["sources"][number]["health"];
 
 /**
  * One word per freshness state. The dot beside it carries the same state as a
@@ -45,7 +59,49 @@ export const CASE_LAW_HEALTH_TONES = {
   snapshot: "neutral",
   stalled: "destructive",
   unknown: "neutral",
-} as const satisfies Record<CaseLawHealth, ReviewStatusTone>;
+  // A source whose latest cycles fail is a fault, whatever its last
+  // success; a paused one waits for its daily attempt.
+  failing: "destructive",
+  parked: "warning",
+} as const satisfies Record<CaseLawSourceHealth["state"], ReviewStatusTone>;
+
+/** An instant as the calendar day a state is dated by; unreadable, as given. */
+export const caseLawStateDay = (
+  format: ReturnType<typeof useFormatter>,
+  instant: string,
+): string => {
+  const date = parseDeterministicDate(instant);
+  return date === null ? instant : format.dateTime(date, CALENDAR_DATE_FORMAT);
+};
+
+/** A source's state as words, dated where the state carries a date. */
+export const CaseLawSourceHealthLabel = ({
+  health,
+}: {
+  health: CaseLawSourceHealth;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const day = (instant: string) => caseLawStateDay(format, instant);
+  switch (health.state) {
+    case "current":
+    case "delayed":
+    case "stalled":
+    case "disabled":
+    case "snapshot":
+    case "unknown":
+      return t(CASE_LAW_HEALTH_LABEL_KEYS[health.state]);
+    case "failing":
+      return t("caseLaw.coverage.healthFailing", { date: day(health.since) });
+    case "parked":
+      return t("caseLaw.coverage.healthParked", {
+        date: day(health.nextAttemptAt),
+      });
+    default:
+      health satisfies never;
+      return panic("Unhandled case-law source health");
+  }
+};
 
 /** Freshness as a word, with the dot as its second reading and never its only one. */
 export const CaseLawHealthSignal = ({
@@ -69,3 +125,22 @@ export const CaseLawHealthSignal = ({
     </span>
   );
 };
+
+/** A source's state as words, with the dot as its second reading. */
+export const CaseLawSourceHealthSignal = ({
+  className,
+  health,
+}: {
+  className?: string;
+  health: CaseLawSourceHealth;
+}) => (
+  <span
+    className={cn(
+      "inline-flex items-center gap-1.5 whitespace-nowrap",
+      className,
+    )}
+  >
+    <ReviewStatusDot tone={CASE_LAW_HEALTH_TONES[health.state]} />
+    <CaseLawSourceHealthLabel health={health} />
+  </span>
+);
