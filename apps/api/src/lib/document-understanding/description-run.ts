@@ -83,12 +83,12 @@ export type DescriptionRunOutcome =
  * The organization's stored AI settings could not be read. Unlike a member
  * whose settings do not allow AI, this fails the attempt, which retries.
  */
-export class DescriptionSettingsUnreadableError extends TaggedError(
+class DescriptionSettingsUnreadableError extends TaggedError(
   "DescriptionSettingsUnreadableError",
 )<{ message: string; cause: unknown }> {}
 
 /** The model action was refused or its generation failed; the attempt retries. */
-export class DescriptionGenerationError extends TaggedError(
+class DescriptionGenerationError extends TaggedError(
   "DescriptionGenerationError",
 )<{ message: string; cause: unknown }> {}
 

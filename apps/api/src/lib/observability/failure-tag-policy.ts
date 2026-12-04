@@ -226,6 +226,8 @@ export const TAGGED_FAILURE_REASON = {
   DeletedStyleSetCleanupError: "tagged_failure",
   DeliverabilityEventError: "tagged_failure",
   DerivativeAdmissionError: "tagged_failure",
+  DescriptionGenerationError: "tagged_failure",
+  DescriptionSettingsUnreadableError: "organization_state_unreadable",
   DesktopRunnerCommandInvalid: "tagged_failure",
   DesktopRunnerCommandUnreadable: "tagged_failure",
   DesktopRunnerUnavailable: "tagged_failure",

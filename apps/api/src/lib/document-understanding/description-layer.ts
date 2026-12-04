@@ -113,7 +113,7 @@ export type DocumentDescription = v.InferOutput<
   typeof documentDescriptionSchema
 >;
 
-export type DocumentTypeChoice = { key: string; label: string };
+type DocumentTypeChoice = { key: string; label: string };
 
 /**
  * The organization's document types as read for a prompt: the whole list, or
