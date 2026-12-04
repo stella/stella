@@ -552,10 +552,17 @@ const grantsRequiredPrivileges = ({
     return (
       privileges.isSupersetOf(COLUMN_MUTABLE_TABLE_PRIVILEGES) &&
       privileges.isSubsetOf(COLUMN_MUTABLE_TABLE_PRIVILEGES) &&
+      columnInserts === undefined &&
       columnUpdates !== undefined &&
       columnUpdates.isSupersetOf(mutableColumns) &&
       columnUpdates.isSubsetOf(mutableColumns)
     );
+  }
+  // Column-scoped INSERT and UPDATE are stripped from `privileges` by the
+  // parser, so a table outside the two column-scoped classes above would
+  // otherwise pass on its table-level privileges alone.
+  if (columnInserts !== undefined || columnUpdates !== undefined) {
+    return false;
   }
   if (POST_BOOTSTRAP_SELECT_ONLY_TABLES.has(table)) {
     return (
@@ -1105,6 +1112,37 @@ describe("RLS table grants", () => {
     ]) {
       expect(explicitStellaGrantTables(widened)).toEqual([]);
     }
+  });
+
+  test("a column-scoped write never counts as the grant of a table outside the column-scoped classes", () => {
+    expect(
+      explicitStellaGrantTables(
+        'GRANT SELECT, INSERT ("x") ON TABLE "time_entry_timer_states" TO stella',
+      ),
+    ).toEqual([]);
+    // select-only table
+    expect(
+      explicitStellaGrantTables(
+        `GRANT SELECT, INSERT ("x") ON TABLE "organization_file_usage" TO stella`,
+      ),
+    ).toEqual([]);
+    // insert-only table
+    expect(
+      explicitStellaGrantTables(
+        'GRANT INSERT ("x") ON TABLE "system_audit_runs" TO stella',
+      ),
+    ).toEqual([]);
+    expect(
+      explicitStellaGrantTables(
+        'GRANT INSERT, UPDATE ("x") ON TABLE "system_audit_runs" TO stella',
+      ),
+    ).toEqual([]);
+    // full-DML table
+    expect(
+      explicitStellaGrantTables(
+        'GRANT SELECT, INSERT ("x"), UPDATE, DELETE ON TABLE "some_table" TO stella',
+      ),
+    ).toEqual([]);
   });
 
   test("post-bootstrap RLS tables explicitly grant stella table privileges", () => {
