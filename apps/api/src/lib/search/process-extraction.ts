@@ -985,7 +985,8 @@ export const requestDocumentDescriptionRunsAsOwner = async (
 ): Promise<SafeId<"documentProcessingRun">[]> => {
   const requested = await withAggregateTransaction(
     extractionOwnerDb,
-    async (tx) => await requestDocumentDescriptionRuns({ requests, tx }),
+    async (tx) =>
+      await requestDocumentDescriptionRuns({ requests, tx, now: new Date() }),
   );
   await Promise.all(requested.queuedRunIds.map(enqueueRun));
   return requested.runIds;
