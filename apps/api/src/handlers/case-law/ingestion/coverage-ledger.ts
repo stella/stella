@@ -20,12 +20,16 @@ import { caseLawCoverageSlices } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { PUBLICATION_RANGE_PREFIX } from "@/api/lib/case-law/publication-ranges";
+import {
+  PUBLICATION_LISTING_TIMEOUT_LIMIT,
+  PUBLICATION_RANGE_PREFIX,
+  publicationRecheckKey,
+} from "@/api/lib/case-law/publication-ranges";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { escapeLike } from "@/api/lib/escape-like";
 
-/** Includes split and deadline markers, using only public coverage columns. */
+/** Includes range markers. The scheduler alone reads errors and retry times. */
 export const readPublicationCoverageRows = async (
   tx: Pick<Transaction, "select">,
   sourceId: SafeId<"caseLawSource">,
@@ -39,7 +43,10 @@ export const readPublicationCoverageRows = async (
         collected: caseLawCoverageSlices.collected,
         checkedAt: caseLawCoverageSlices.checkedAt,
         ...(includeWalkError
-          ? { walkError: caseLawCoverageSlices.walkError }
+          ? {
+              walkError: caseLawCoverageSlices.walkError,
+              proofObservedAt: caseLawCoverageSlices.proofObservedAt,
+            }
           : {}),
       })
       .from(caseLawCoverageSlices)
@@ -71,7 +78,7 @@ export const recordSliceCoverage = async (
       reported: coverage.reported,
       collected: coverage.collected,
       proofObservedAt,
-      checkedAt: sql`now()`,
+      checkedAt: proofObservedAt ?? sql`now()`,
       // A slice that lists again is no longer failed, whatever it was.
       walkError: null,
     });
@@ -84,6 +91,7 @@ export const recordSliceCoverage = async (
         reported: coverage.reported,
         collected: coverage.collected,
         proofObservedAt,
+        checkedAt: proofObservedAt,
       })
       .onConflictDoUpdate({
         target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
@@ -138,6 +146,7 @@ export type RecordSliceWalkFailureInput = {
   slice: string;
   /** Why the walk failed, as the retry arm and an operator will read it. */
   walkError: string;
+  publicationAttempt?: { failedAt: Date; listingTimedOut: boolean };
 };
 
 /**
@@ -152,30 +161,91 @@ export type RecordSliceWalkFailureInput = {
  */
 export const recordSliceWalkFailure = async (
   scopedDb: ScopedDb,
-  { slice, sourceId, walkError }: RecordSliceWalkFailureInput,
-): Promise<void> => {
+  {
+    slice,
+    sourceId,
+    walkError,
+    publicationAttempt,
+  }: RecordSliceWalkFailureInput,
+): Promise<boolean> =>
   await scopedDb(async (tx) => {
+    // The marker keeps the first failure time, last attempt and timeout
+    // streak. A newer successful proof supersedes it.
+    const markerSlice = publicationRecheckKey(slice);
+    const failedAt = publicationAttempt?.failedAt;
+    const prior =
+      failedAt === undefined
+        ? []
+        : await tx
+            .select({
+              slice: caseLawCoverageSlices.slice,
+              checkedAt: caseLawCoverageSlices.checkedAt,
+              reported: caseLawCoverageSlices.reported,
+            })
+            .from(caseLawCoverageSlices)
+            .where(
+              and(
+                eq(caseLawCoverageSlices.sourceId, sourceId),
+                inArray(caseLawCoverageSlices.slice, [slice, markerSlice]),
+              ),
+            )
+            .limit(2);
+    const proof = prior.find((row) => row.slice === slice);
+    const marker = prior.find((row) => row.slice === markerSlice);
+    const active =
+      marker !== undefined &&
+      (proof === undefined ||
+        proof.reported === null ||
+        marker.checkedAt >= proof.checkedAt)
+        ? marker
+        : undefined;
+    const timeouts = publicationAttempt?.listingTimedOut
+      ? Math.min((active?.reported ?? 0) + 1, PUBLICATION_LISTING_TIMEOUT_LIMIT)
+      : 0;
+    const needsWiderBudget = timeouts >= PUBLICATION_LISTING_TIMEOUT_LIMIT;
     // audit: skip — crawl bookkeeping, not a user action
     const write = replayWrite(caseLawCoverageSlices, {
-      walkError,
-      checkedAt: sql`now()`,
+      walkError: sql`excluded.walk_error`,
+      checkedAt: sql`excluded.checked_at`,
+      reported: sql`coalesce(excluded.reported, ${caseLawCoverageSlices.reported})`,
+      collected: sql`coalesce(excluded.collected, ${caseLawCoverageSlices.collected})`,
+      proofObservedAt: sql`coalesce(excluded.proof_observed_at, ${caseLawCoverageSlices.proofObservedAt})`,
     });
     await tx
       .insert(caseLawCoverageSlices)
-      .values({
-        id: createSafeId<"caseLawCoverageSlice">(),
-        sourceId,
-        slice,
-        reported: null,
-        collected: null,
-        walkError,
-      })
+      .values([
+        {
+          id: createSafeId<"caseLawCoverageSlice">(),
+          sourceId,
+          slice,
+          reported: null,
+          collected: null,
+          walkError: needsWiderBudget ? "needs-wider-budget" : walkError,
+          checkedAt:
+            proof !== undefined && proof.reported !== null
+              ? proof.checkedAt
+              : failedAt,
+        },
+        ...(failedAt === undefined
+          ? []
+          : [
+              {
+                id: createSafeId<"caseLawCoverageSlice">(),
+                sourceId,
+                slice: markerSlice,
+                reported: timeouts,
+                collected: timeouts,
+                checkedAt: active?.checkedAt ?? failedAt,
+                proofObservedAt: failedAt,
+              },
+            ]),
+      ])
       .onConflictDoUpdate({
         target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
         ...write,
       });
+    return needsWiderBudget;
   });
-};
 
 /** What is left of the day's document requests for a whole-source slice. */
 export const documentRequestsLeft = ({

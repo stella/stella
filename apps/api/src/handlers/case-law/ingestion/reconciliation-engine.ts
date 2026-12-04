@@ -342,6 +342,11 @@ export type ReconciliationUnitOutcome =
             adapterKey: string;
             slice: string;
             split: boolean;
+          }
+        | {
+            type: "needs-wider-budget";
+            adapterKey: string;
+            slice: string;
           };
     }
   /**
@@ -1804,6 +1809,7 @@ type WalkSliceOptions = {
 };
 
 const PUBLICATION_LISTING_CANNOT_FIT = Symbol("publication listing cannot fit");
+const PUBLICATION_LISTING_TIMEOUT = Symbol("publication listing timeout");
 
 const listSliceForReconciliation = async ({
   adapterKey,
@@ -1840,6 +1846,7 @@ const listSliceForReconciliation = async ({
     message: "Publication listing reached its time limit",
     adapterKey,
     cursor: slice,
+    cause: PUBLICATION_LISTING_TIMEOUT,
   });
   let proofObservedAt: Date | undefined;
   const listing = Result.flatten(
@@ -1897,7 +1904,10 @@ const listSliceForReconciliation = async ({
       catch: (error) => error,
     }),
   );
-  if (!signal.aborted && listingTimeout?.aborted) {
+  if (
+    !signal.aborted &&
+    (listingTimeout?.aborted || stopListing.signal.reason === timeoutError)
+  ) {
     return Result.err(timeoutError);
   }
   if (Result.isError(listing)) {
@@ -2627,11 +2637,23 @@ const executeSliceUnit = async (
     // walk can spend most of the runner's deadline before it throws,
     // which would leave the hold shorter than it says or already
     // expired.
+    let needsWiderBudget: boolean;
     try {
-      await recordSliceWalkFailure(lease.fencedDb, {
+      needsWiderBudget = await recordSliceWalkFailure(lease.fencedDb, {
         sourceId,
         slice,
         walkError: describeWalkError(error),
+        ...(options.publicationTurnStartedAt === undefined
+          ? {}
+          : {
+              publicationAttempt: {
+                failedAt: now(),
+                listingTimedOut:
+                  options.publicationListingMs === PUBLICATION_LISTING_MS &&
+                  AdapterFetchError.is(error) &&
+                  error.cause === PUBLICATION_LISTING_TIMEOUT,
+              },
+            }),
       });
     } finally {
       if (!isSignalAborted(signal)) {
@@ -2651,6 +2673,12 @@ const executeSliceUnit = async (
       ...errorSystemFields(error),
       ...pgErrorFields(error),
     });
+    if (needsWiderBudget) {
+      return Result.ok({
+        type: "aborted",
+        cause: { type: "needs-wider-budget", adapterKey, slice },
+      });
+    }
   }
   return Result.err(walked.error);
 };

@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-us] Range keys bound listing requests and track coverage without changing parsed decisions.
 import { panic } from "better-result";
 
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
@@ -8,7 +9,6 @@ import { Temporal } from "@stll/time";
 const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/u;
 // Below every legacy decision-year floor, including on an older writer.
 export const PUBLICATION_RANGE_PREFIX = "0000pub:";
-export const PUBLICATION_COVERAGE_BASIS = "publication-month";
 const RANGE =
   /^0000pub:(\d{4}-(?:0[1-9]|1[0-2]))(?:-(0[1-9]|[12][0-9]|3[01]|first|last))?$/u;
 
@@ -99,12 +99,18 @@ export const publicationFailureKey = (
   failure: PublicationRangeFailure,
 ): string => `${slice}:${failure}`;
 
+export const publicationRecheckKey = (slice: string): string =>
+  `${slice}:recheck`;
+
+export const PUBLICATION_LISTING_TIMEOUT_LIMIT = 2;
+
 export type PublicationCoverageRow = {
   slice: string;
   reported: number | null;
   collected: number | null;
   checkedAt: Date;
   walkError?: string | null | undefined;
+  proofObservedAt?: Date | null | undefined;
 };
 
 /** A split replaces the parent proof. Only unsplit ranges can answer for dates. */
@@ -116,6 +122,8 @@ export const publicationCoverageLeaves = <Row extends PublicationCoverageRow>(
   row: Row | undefined;
   cannotFit: boolean;
   wideDay: boolean;
+  recheck: Row | undefined;
+  needsWiderBudget: boolean;
 }[] =>
   roots.flatMap((slice) => {
     if (
@@ -132,12 +140,23 @@ export const publicationCoverageLeaves = <Row extends PublicationCoverageRow>(
       (observed === undefined ||
         observed.reported === null ||
         refused.checkedAt >= observed.checkedAt);
+    const attempt = rows.get(publicationRecheckKey(slice));
+    const recheck =
+      attempt !== undefined &&
+      (observed === undefined ||
+        observed.reported === null ||
+        attempt.checkedAt >= observed.checkedAt)
+        ? attempt
+        : undefined;
     return [
       {
         slice,
         row: observed ?? refused,
         cannotFit,
         wideDay: refused !== undefined,
+        recheck,
+        needsWiderBudget:
+          (recheck?.reported ?? 0) >= PUBLICATION_LISTING_TIMEOUT_LIMIT,
       },
     ];
   });

@@ -6,6 +6,7 @@ import {
   latestClosedPublicationMonth,
   publicationMonthKey,
   publicationRange,
+  publicationRecheckKey,
 } from "./publication-ranges";
 
 test("closed months split into disjoint calendar dates, including leap day", () => {
@@ -22,6 +23,46 @@ test("closed months split into disjoint calendar dates, including leap day", () 
   expect(latestClosedPublicationMonth(new Date("2024-03-01T00:00:00Z"))).toBe(
     "2024-02",
   );
+});
+
+test("publication coverage keeps proof dates and qualifies incomplete rechecks", () => {
+  const slice = publicationMonthKey("1993-01");
+  const firstProof = new Date("1993-02-02T00:00:00Z");
+  const firstFailure = new Date("1993-02-03T00:00:00Z");
+  const now = new Date("1993-02-05T00:00:00Z");
+  const proof = { slice, reported: 4, collected: 4, checkedAt: firstProof };
+  const failure = {
+    slice: publicationRecheckKey(slice),
+    reported: 2,
+    collected: 2,
+    checkedAt: firstFailure,
+  };
+  expect(summarizePublicationCoverage([proof, failure], now)).toMatchObject({
+    summary: {
+      proofObservedAt: firstProof.toISOString(),
+      provedWithIncompleteRecheck: 1,
+      needsWiderBudgetSlices: 1,
+    },
+    years: [
+      {
+        type: "rechecks_incomplete",
+        incompleteRechecks: [
+          {
+            slice: "1993-01",
+            type: "needs-wider-budget",
+            proofObservedAt: firstProof.toISOString(),
+            incompleteSince: firstFailure.toISOString(),
+          },
+        ],
+      },
+    ],
+  });
+  expect(
+    summarizePublicationCoverage([{ ...proof, checkedAt: now }, failure], now),
+  ).toMatchObject({
+    summary: { proofObservedAt: now.toISOString() },
+    years: [{ type: "complete", proofObservedAt: now.toISOString() }],
+  });
 });
 
 test("an annual row cannot cover a publication month and an oversized child stays visible", () => {

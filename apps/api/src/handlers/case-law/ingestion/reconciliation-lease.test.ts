@@ -162,14 +162,37 @@ const leaseFixture = (pilot = false) => {
         await state.beforePublicationPlanning();
         return {
           rows: state.publicationRows.map(
-            ({ slice: key, reported, collected, checkedAt, walkError }) => [
+            ({
+              slice: key,
+              reported,
+              collected,
+              checkedAt,
+              walkError,
+              proofObservedAt,
+            }) => [
               key,
               reported,
               collected,
               checkedAt,
               walkError ?? null,
+              proofObservedAt ?? null,
             ],
           ),
+        };
+      }
+      if (
+        pilot &&
+        query.startsWith('select "slice", "checked_at", "reported"')
+      ) {
+        expect(fence).toBe(true);
+        return {
+          rows: state.publicationRows
+            .filter((row) => params.includes(row.slice))
+            .map(({ slice: key, checkedAt, reported }) => [
+              key,
+              checkedAt,
+              reported,
+            ]),
         };
       }
       expect(query).toStartWith("select ");
@@ -502,6 +525,55 @@ test("a timed-out publication month stays whole and retries", async () => {
       totalPages: 0,
     }));
     expect(retried).toMatchObject({ type: "worked", summary: { slice } });
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a second listing timeout pauses the publication range", async () => {
+  const fixture = leaseFixture(true);
+  const slice = publicationMonthKey("2025-12");
+  const priorFailure = new Date("2026-01-01T00:15:00Z");
+  const marker = {
+    slice: `${slice}:recheck`,
+    reported: 1,
+    collected: 1,
+    checkedAt: priorFailure,
+    proofObservedAt: priorFailure,
+  };
+  try {
+    fixture.state.publicationRows = [
+      {
+        ...marker,
+        slice,
+        reported: null,
+        collected: null,
+        walkError: "timeout",
+      },
+      marker,
+    ];
+    await fixture.advance(25 * 60);
+    const result = await fixture.run(async () => {
+      await fixture.advance(15);
+      return { items: [], publisherCount: 400, totalPages: 5 };
+    });
+    expect(result).toMatchObject({
+      type: "aborted",
+      cause: { type: "needs-wider-budget", slice },
+    });
+    expect(fixture.ledgerWrites).toContain(`${slice}:recheck`);
+    expect(fixture.ledgerWrites).not.toContain(`${slice}:split`);
+    fixture.state.publicationRows[1] = {
+      ...marker,
+      reported: 2,
+      collected: 2,
+    };
+    await fixture.advance(25 * 60);
+    const next = await fixture.run(async (options) => {
+      expect(options.slice).not.toBe(slice);
+      return { items: [], totalPages: 0 };
+    });
+    expect(next).toMatchObject({ type: "worked" });
   } finally {
     fixture.clock.mockRestore();
   }

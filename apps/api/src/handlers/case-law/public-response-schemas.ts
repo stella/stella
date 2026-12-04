@@ -65,6 +65,11 @@ import {
   populationCountsFreshnessSchema,
   populationCountsReadFreshnessSchema,
 } from "@/api/lib/case-law/population-count-freshness";
+import {
+  publicationCoverageBasisField,
+  publicationProofSummaryFields,
+  publicationProofYearFields,
+} from "@/api/lib/case-law/publication-coverage-contract";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -463,8 +468,9 @@ const countryCoverage = {
           }),
           v.object({
             type: v.literal("reconciled"),
-            basis: v.optional(v.literal("publication-month")),
+            basis: publicationCoverageBasisField,
             summary: v.object({
+              ...publicationProofSummaryFields,
               missing: v.number(),
               shortSlices: v.number(),
               unlistedSlices: v.number(),
@@ -473,14 +479,25 @@ const countryCoverage = {
             years: v.pipe(
               v.array(
                 v.union([
-                  v.object({ year: v.number(), type: v.literal("complete") }),
                   v.object({
+                    ...publicationProofYearFields,
+                    year: v.number(),
+                    type: v.literal("complete"),
+                  }),
+                  v.object({
+                    ...publicationProofYearFields,
+                    year: v.number(),
+                    type: v.literal("rechecks_incomplete"),
+                  }),
+                  v.object({
+                    ...publicationProofYearFields,
                     year: v.number(),
                     type: v.literal("gaps"),
                     missing: v.number(),
                     shortSlices: v.number(),
                   }),
                   v.object({
+                    ...publicationProofYearFields,
                     year: v.number(),
                     type: v.literal("unlisted"),
                     missing: v.number(),
@@ -490,6 +507,7 @@ const countryCoverage = {
                     notYetSurveyedSlices: v.optional(v.number()),
                   }),
                   v.object({
+                    ...publicationProofYearFields,
                     year: v.number(),
                     type: v.literal("not_yet_surveyed"),
                     missing: v.number(),

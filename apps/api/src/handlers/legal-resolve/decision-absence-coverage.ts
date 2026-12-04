@@ -26,7 +26,7 @@ import {
   type AdapterKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
-import { PUBLICATION_COVERAGE_BASIS } from "@/api/lib/case-law/publication-ranges";
+import { PUBLICATION_COVERAGE_BASIS } from "@/api/lib/case-law/publication-coverage-contract";
 
 /**
  * A source's reconciled-listing state, as the coverage snapshot reports it

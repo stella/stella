@@ -58,6 +58,11 @@ import {
   DECISION_READ_ABSENCE_STATUSES,
   DECISION_READ_STATUS,
 } from "@/api/lib/case-law/decision-read-vocabulary";
+import {
+  publicationCoverageBasisField,
+  publicationProofSummaryFields,
+  publicationProofYearFields,
+} from "@/api/lib/case-law/publication-coverage-contract";
 import { DECISION_QUERY_WARNING_CODES } from "@/api/lib/case-law/search-warnings";
 import { MANAGED_AI_RESIDENCIES } from "@/api/lib/chat/ai-data-policy";
 import { publicReadRunningFields } from "@/api/lib/chat/projection-fields";
@@ -1585,8 +1590,9 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
               projectionBranch(
                 v.strictObject({
                   type: v.literal("reconciled"),
-                  basis: v.optional(v.literal("publication-month")),
+                  basis: publicationCoverageBasisField,
                   summary: v.strictObject({
+                    ...publicationProofSummaryFields,
                     missing: v.number(),
                     shortSlices: v.number(),
                     unlistedSlices: v.number(),
@@ -1596,12 +1602,21 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
                     v.variant("type", [
                       projectionBranch(
                         v.strictObject({
+                          ...publicationProofYearFields,
                           year: v.number(),
                           type: v.literal("complete"),
                         }),
                       ),
                       projectionBranch(
                         v.strictObject({
+                          ...publicationProofYearFields,
+                          year: v.number(),
+                          type: v.literal("rechecks_incomplete"),
+                        }),
+                      ),
+                      projectionBranch(
+                        v.strictObject({
+                          ...publicationProofYearFields,
                           year: v.number(),
                           type: v.literal("gaps"),
                           missing: v.number(),
@@ -1610,6 +1625,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
                       ),
                       projectionBranch(
                         v.strictObject({
+                          ...publicationProofYearFields,
                           year: v.number(),
                           type: v.literal("unlisted"),
                           missing: v.number(),
@@ -1621,6 +1637,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
                       ),
                       projectionBranch(
                         v.strictObject({
+                          ...publicationProofYearFields,
                           year: v.number(),
                           type: v.literal("not_yet_surveyed"),
                           missing: v.number(),

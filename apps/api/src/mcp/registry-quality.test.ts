@@ -753,6 +753,13 @@ describe("MCP hosted-client policy guard self-tests", () => {
 // literal type, which does not have `annotations` at all on tools that omit
 // it and fails these checks' property access at the type level.
 const defaultTools: readonly McpToolDefinition[] = DEFAULT_MCP_TOOL_DEFINITIONS;
+
+test("case-law coverage describes the publication year basis", () => {
+  const tool = defaultTools.find(({ name }) => name === "case_law_coverage");
+  expect(tool?.description).toContain(
+    "publication year (the year the court published the decision), not the decision's year",
+  );
+});
 const anonymizedTools: readonly McpToolDefinition[] =
   ANONYMIZED_MCP_TOOL_DEFINITIONS;
 

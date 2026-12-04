@@ -2879,6 +2879,7 @@ const CZ_US_TIP_WINDOW_SLICES = 2;
  * for — is an empty slice. A missing count banner, a 5xx, a page that moved
  * underneath the request: all throw, and the engine retries on a later pass.
  */
+// parser-output-unchanged: [cz-us] Publication bounds select listing rows without changing parsed decisions.
 const listCzUsSlicePage = async ({
   slice,
   page,

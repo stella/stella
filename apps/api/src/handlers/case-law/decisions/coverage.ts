@@ -84,7 +84,7 @@ import {
   unavailableProvisionPendingCounts,
 } from "@/api/lib/case-law/provision-pending";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
-import { PUBLICATION_COVERAGE_BASIS } from "@/api/lib/case-law/publication-ranges";
+import { PUBLICATION_COVERAGE_BASIS } from "@/api/lib/case-law/publication-coverage-contract";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readPgFtsBrowseFacets } from "@/api/lib/legal-search/pg-fts-browse-facets";
@@ -625,10 +625,21 @@ const coverageError = (fallback: string) => (cause: unknown) =>
 const publisherCensusForSource = (
   census: ReadonlyMap<string, SourceCensus>,
   source: Pick<CaseLawCoverageSourceRow, "id" | "adapterKey">,
-) =>
-  publisherCensusOf(
-    census.get(String(source.id)) ?? unmeasuredSourceCensus(source.adapterKey),
+  knownGaps: CaseLawKnownGaps,
+) => {
+  const measurement =
+    census.get(String(source.id)) ?? unmeasuredSourceCensus(source.adapterKey);
+  const publicationProofIncomplete =
+    source.adapterKey === ADAPTER_KEYS.CZ_US &&
+    (knownGaps.type !== "reconciled" ||
+      (knownGaps.summary.provedWithIncompleteRecheck ?? 0) > 0 ||
+      (knownGaps.summary.needsWiderBudgetSlices ?? 0) > 0);
+  return publisherCensusOf(
+    publicationProofIncomplete
+      ? { ...measurement, verdict: "unmeasured" }
+      : measurement,
   );
+};
 
 type ReadYearLedgerOptions = {
   readYearCompleteness: CoverageLoad["readYearCompleteness"];
@@ -801,6 +812,9 @@ export const loadCaseLawCoverage = async ({
       stored: 0,
       storedAsOf: null,
     };
+    const knownGaps = Result.isError(yearCompleteness)
+      ? UNREAD_YEAR_COMPLETENESS
+      : (yearCompleteness.value.get(String(source.id)) ?? NO_YEAR_COMPLETENESS);
     entry.sources.push({
       adapterKey: source.adapterKey,
       name: placement.publisher,
@@ -816,14 +830,11 @@ export const loadCaseLawCoverage = async ({
       decisionYearFrom: source.decisionYearFrom,
       decisionYearTo: source.decisionYearTo,
       pendingTextCount: source.pendingTextCount,
-      publisherCensus: publisherCensusForSource(censusRows, source),
+      publisherCensus: publisherCensusForSource(censusRows, source, knownGaps),
       courts: source.courts,
       publishedDecisions: source.publishedDecisions,
       storedDecisions: source.storedTotalAsOf ? source.storedTotal : null,
-      knownGaps: Result.isError(yearCompleteness)
-        ? UNREAD_YEAR_COMPLETENESS
-        : (yearCompleteness.value.get(String(source.id)) ??
-          NO_YEAR_COMPLETENESS),
+      knownGaps,
       completeness: caseLawSourceCompleteness({
         reportedTotal: source.reportedTotal,
         reportedTotalAsOf: source.reportedTotalAsOf,

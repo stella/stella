@@ -70,13 +70,27 @@ export const planPublicationUnit = async ({
   const rows = new Map(read.rows.map((row) => [row.slice, row]));
   const months = publicationMonths(walk.firstSlice, walk.sliceOf(now));
   const leaves = publicationCoverageLeaves(months, rows);
+  const unavailable = new Set(heldSlices);
+  for (const { slice, needsWiderBudget } of leaves) {
+    if (needsWiderBudget) {
+      unavailable.add(slice);
+    }
+  }
   const tips = publicationCoverageLeaves(tipWindowSlices(walk, now), rows);
   const tipSlices = new Set(tips.map(({ slice }) => slice));
-  const attempted = leaves.flatMap(({ row, slice }) =>
-    row === undefined ? [] : [{ ...row, slice }],
+  const attempted = leaves.flatMap(({ row, slice, recheck }) =>
+    row === undefined
+      ? []
+      : [
+          {
+            ...row,
+            slice,
+            checkedAt: recheck?.proofObservedAt ?? row.checkedAt,
+          },
+        ],
   );
   const oldest = attempted
-    .filter(({ slice }) => !heldSlices.has(slice))
+    .filter(({ slice }) => !unavailable.has(slice))
     .toSorted(
       (left, right) => left.checkedAt.getTime() - right.checkedAt.getTime(),
     );
@@ -114,14 +128,14 @@ export const planPublicationUnit = async ({
       leaves.find(
         ({ row, slice, wideDay }) =>
           (row === undefined || (wideDay && row.slice !== slice)) &&
-          !heldSlices.has(slice),
+          !unavailable.has(slice),
       )?.slice ?? null,
     recheckCandidate:
       counted.find(
         ({ slice, reported, collected }) =>
           !tipSlices.has(slice) && collected >= reported,
       ) ?? null,
-    slicesHeldForRetry: heldSlices,
+    slicesHeldForRetry: unavailable,
     staleAfterMs: RECONCILIATION_SLICE_STALE_MS,
     failedRetryAfterMs: RECONCILIATION_FAILED_SLICE_RETRY_MS,
     recheckAfterMs: RECONCILIATION_SETTLED_RECHECK_MS,

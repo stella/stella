@@ -14,10 +14,10 @@ import { caseLawCoverageSlices } from "@/api/db/schema";
 import { readPublicationCoverageRows } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { PUBLICATION_COVERAGE_BASIS } from "@/api/lib/case-law/publication-coverage-contract";
 import {
   CZ_US_FIRST_PUBLICATION_SLICE,
   latestClosedPublicationMonth,
-  PUBLICATION_COVERAGE_BASIS,
   PUBLICATION_RANGE_PREFIX,
   publicationCoverageLeaves,
   type PublicationCoverageRow,
@@ -26,8 +26,23 @@ import {
 } from "@/api/lib/case-law/publication-ranges";
 import { readBounded } from "@/api/lib/db/read-bounded";
 
-type CaseLawCoverageYear =
+type PublicationRecheck = {
+  slice: string;
+  type: "recheck-incomplete" | "needs-wider-budget";
+  proofObservedAt: string | null;
+  incompleteSince: string;
+};
+
+type PublicationProofSummary = {
+  /** Oldest proof used by these counts. */
+  proofObservedAt?: string | undefined;
+  provedWithIncompleteRecheck?: number | undefined;
+  needsWiderBudgetSlices?: number | undefined;
+};
+
+type CaseLawCoverageYear = (
   | { year: number; type: "complete" }
+  | { year: number; type: "rechecks_incomplete" }
   | { year: number; type: "gaps"; missing: number; shortSlices: number }
   | {
       year: number;
@@ -44,13 +59,15 @@ type CaseLawCoverageYear =
       missing: number;
       shortSlices: number;
       notYetSurveyedSlices: number;
-    };
+    }
+) &
+  PublicationProofSummary & { incompleteRechecks?: PublicationRecheck[] };
 
 export type CaseLawKnownGaps =
   | {
       type: "reconciled";
       basis?: typeof PUBLICATION_COVERAGE_BASIS | undefined;
-      summary: {
+      summary: PublicationProofSummary & {
         missing: number;
         shortSlices: number;
         unlistedSlices: number;
@@ -143,14 +160,21 @@ export const CASE_LAW_COVERAGE_YEARS_PER_SOURCE_BOUND = 10_000;
 const COVERAGE_YEAR_ROWS_BOUND =
   CASE_LAW_SOURCE_ROWS_BOUND * CASE_LAW_COVERAGE_YEARS_PER_SOURCE_BOUND;
 
-type CoverageYearAggregate = {
+type CoverageYearAggregate = PublicationProofSummary & {
   year: number;
   missing: number;
   shortSlices: number;
   unlistedSlices: number;
   cannotFitSlices?: number;
   notYetSurveyedSlices?: number;
+  incompleteRechecks?: PublicationRecheck[];
 };
+
+const oldestProof = (
+  left: string | undefined,
+  right: string | undefined,
+): string | undefined =>
+  left === undefined || (right !== undefined && right < left) ? right : left;
 
 export const summarizeCaseLawCoverageYears = (
   rows: readonly CoverageYearAggregate[],
@@ -159,6 +183,9 @@ export const summarizeCaseLawCoverageYears = (
   let shortSlices = 0;
   let unlistedSlices = 0;
   let notYetSurveyedSlices = 0;
+  let proofObservedAt: string | undefined;
+  let provedWithIncompleteRecheck = 0;
+  let needsWiderBudgetSlices = 0;
   const years: CaseLawCoverageYear[] = [];
 
   for (const row of rows) {
@@ -167,11 +194,29 @@ export const summarizeCaseLawCoverageYears = (
     unlistedSlices += row.unlistedSlices;
     const unsurveyed = row.notYetSurveyedSlices ?? 0;
     notYetSurveyedSlices += unsurveyed;
+    proofObservedAt = oldestProof(proofObservedAt, row.proofObservedAt);
+    provedWithIncompleteRecheck += row.provedWithIncompleteRecheck ?? 0;
+    needsWiderBudgetSlices += row.needsWiderBudgetSlices ?? 0;
+    const proof = {
+      ...(row.proofObservedAt === undefined
+        ? {}
+        : { proofObservedAt: row.proofObservedAt }),
+      ...(row.provedWithIncompleteRecheck
+        ? { provedWithIncompleteRecheck: row.provedWithIncompleteRecheck }
+        : {}),
+      ...(row.needsWiderBudgetSlices
+        ? { needsWiderBudgetSlices: row.needsWiderBudgetSlices }
+        : {}),
+      ...(row.incompleteRechecks === undefined
+        ? {}
+        : { incompleteRechecks: row.incompleteRechecks }),
+    };
     // A slice with no reported count is one whose listing walk failed (the
     // ledger's counted-or-failed check). Why it failed is operator state:
     // the walk error text never leaves the ledger.
     if (row.unlistedSlices > 0) {
       years.push({
+        ...proof,
         year: row.year,
         type: "unlisted",
         missing: row.missing,
@@ -186,6 +231,7 @@ export const summarizeCaseLawCoverageYears = (
     }
     if (unsurveyed > 0) {
       years.push({
+        ...proof,
         year: row.year,
         type: "not_yet_surveyed",
         missing: row.missing,
@@ -196,6 +242,7 @@ export const summarizeCaseLawCoverageYears = (
     }
     if (row.missing > 0) {
       years.push({
+        ...proof,
         year: row.year,
         type: "gaps",
         missing: row.missing,
@@ -203,7 +250,13 @@ export const summarizeCaseLawCoverageYears = (
       });
       continue;
     }
-    years.push({ year: row.year, type: "complete" });
+    years.push({
+      ...proof,
+      year: row.year,
+      type: row.provedWithIncompleteRecheck
+        ? "rechecks_incomplete"
+        : "complete",
+    });
   }
 
   return {
@@ -213,6 +266,11 @@ export const summarizeCaseLawCoverageYears = (
       shortSlices,
       unlistedSlices,
       ...(notYetSurveyedSlices > 0 ? { notYetSurveyedSlices } : {}),
+      ...(proofObservedAt === undefined ? {} : { proofObservedAt }),
+      ...(provedWithIncompleteRecheck > 0
+        ? { provedWithIncompleteRecheck }
+        : {}),
+      ...(needsWiderBudgetSlices > 0 ? { needsWiderBudgetSlices } : {}),
     },
     years,
   };
@@ -233,10 +291,13 @@ export const summarizePublicationCoverage = (
     publicationMonthKey(latestClosedPublicationMonth(now)),
   );
   const ledger = new Map(rows.map((row) => [row.slice, row]));
-  for (const { slice, row, cannotFit } of publicationCoverageLeaves(
-    roots,
-    ledger,
-  )) {
+  for (const {
+    slice,
+    row,
+    cannotFit,
+    recheck,
+    needsWiderBudget,
+  } of publicationCoverageLeaves(roots, ledger)) {
     const start = PUBLICATION_RANGE_PREFIX.length;
     const year = Temporal.PlainYearMonth.from(
       slice.slice(start, start + 7),
@@ -247,6 +308,35 @@ export const summarizePublicationCoverage = (
       shortSlices: 0,
       unlistedSlices: 0,
     };
+    const proofObservedAt =
+      row !== undefined && row.reported !== null && row.collected !== null
+        ? row.checkedAt.toISOString()
+        : null;
+    if (
+      recheck !== undefined &&
+      (proofObservedAt !== null || needsWiderBudget)
+    ) {
+      counts.incompleteRechecks ??= [];
+      counts.incompleteRechecks.push({
+        slice: slice.slice(start),
+        type: needsWiderBudget ? "needs-wider-budget" : "recheck-incomplete",
+        proofObservedAt,
+        incompleteSince: recheck.checkedAt.toISOString(),
+      });
+    }
+    if (needsWiderBudget) {
+      counts.needsWiderBudgetSlices = (counts.needsWiderBudgetSlices ?? 0) + 1;
+    }
+    if (proofObservedAt !== null) {
+      counts.proofObservedAt = oldestProof(
+        counts.proofObservedAt,
+        proofObservedAt,
+      );
+      if (recheck !== undefined) {
+        counts.provedWithIncompleteRecheck =
+          (counts.provedWithIncompleteRecheck ?? 0) + 1;
+      }
+    }
     if (row === undefined) {
       counts.notYetSurveyedSlices = (counts.notYetSurveyedSlices ?? 0) + 1;
     } else if (cannotFit || row.reported === null || row.collected === null) {
