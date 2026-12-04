@@ -271,19 +271,15 @@ export const lookupByCompanyNumber = async (
     );
   }
   const url = `${COMPANIES_HOUSE_BASE}/company/${encodeRegistryComponent(normalized)}`;
-  const raw = await companiesHouseGet<CompaniesHouseRawCompanyProfile>(url, {
+  const raw = await companiesHouseGet(url, {
     ...config,
-    isExpectedShape: isCompaniesHouseRawCompanyProfile,
+    // A profile for another company is an unexpected answer, never a match.
+    isExpectedShape: (value): value is CompaniesHouseRawCompanyProfile =>
+      isCompaniesHouseRawCompanyProfile(value) &&
+      value.company_number === normalized,
   });
   if (!raw) {
     return null;
-  }
-  if (raw.company_number !== normalized) {
-    throw new CompaniesHouseAPIError({
-      message:
-        "Companies House response did not match the requested company number",
-      httpStatus: 200,
-    });
   }
   return parseCompanyProfile(raw);
 };

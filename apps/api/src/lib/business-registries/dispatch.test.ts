@@ -704,8 +704,8 @@ describe("Companies House full lookup", () => {
           },
         },
         async () => {
-          const limitedLookup = () =>
-            handler.lookup(companyNumber, {
+          const limitedLookup = async () =>
+            await handler.lookup(companyNumber, {
               ...options,
               detail: "full",
               credential: "limited-key",
