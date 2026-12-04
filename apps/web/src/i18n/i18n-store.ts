@@ -375,7 +375,8 @@ type State = {
   // True while `messages` is the whole catalog of `lang`; false while a
   // locale streams in and before the first one has loaded (the shell).
   isLoaded: boolean;
-  // True once the first locale has loaded. Latches on and never resets, so a
+  // True once the first locale has loaded; false only while the store holds
+  // the shell. Latches on and never resets, so a
   // later language switch (which flips isLoaded false while the new locale
   // streams in) cannot send the app back to the boot spinner and unmount it.
   hasLoadedOnce: boolean;
@@ -547,7 +548,7 @@ const browserI18nStore = create<I18nState>()((set, get) => ({
         // Before any locale has loaded the store still holds the shell,
         // which stays unloaded so the next attempt loads again.
         isLoaded: fallback.hasLoadedOnce,
-        hasLoadedOnce: true,
+        hasLoadedOnce: fallback.hasLoadedOnce,
       });
       // The UI stays in the previous language; tell the user the switch
       // did not happen. The toast renders in that previous language.

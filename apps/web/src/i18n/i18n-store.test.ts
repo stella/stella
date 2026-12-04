@@ -326,6 +326,43 @@ const expectFailedSwitchIsReported = async (
   }
 };
 
+test("a failed first load leaves the store on the unloaded shell", async () => {
+  // Before any locale has loaded, the store holds the shell catalog.
+  useI18nStore.setState({
+    lang: "en",
+    messages: en,
+    loadedLang: "en",
+    isLoaded: false,
+    hasLoadedOnce: false,
+  });
+  const bundleError = new TypeError(
+    "Failed to fetch dynamically imported module",
+  );
+  const loaderSpy = spyOn(domainMessageLoaders.hu, "auth").mockRejectedValue(
+    bundleError,
+  );
+  const toastSpy = spyOn(stellaToast, "add").mockReturnValue("toast-1");
+  const captureSpy = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  try {
+    await useI18nStore.getState().loadMessages("hu");
+
+    const state = useI18nStore.getState();
+    expect(state.loadedLang).toBe("en");
+    expect(state.isLoaded).toBe(false);
+    expect(state.hasLoadedOnce).toBe(false);
+    expect(captureSpy).toHaveBeenCalledWith(bundleError, {
+      fingerprintKey: "loadMessages:failure",
+      scope: { type: "handler", handlerId: "loadMessages:failure" },
+    });
+  } finally {
+    loaderSpy.mockRestore();
+    toastSpy.mockRestore();
+    captureSpy.mockRestore();
+  }
+});
+
 test("reports a language bundle that fails to load and keeps the previous language", async () => {
   const bundleError = new TypeError(
     "Failed to fetch dynamically imported module",

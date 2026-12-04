@@ -32,7 +32,9 @@ import {
   loadDocumentPresentation,
 } from "@/i18n/document-presentation";
 import {
+  applyClientDocumentLocale,
   getLangDir,
+  loadLocaleMessages,
   RenderedI18nStoreProvider,
   useI18nStore,
 } from "@/i18n/i18n-store";
@@ -106,8 +108,15 @@ export const Route = createRootRouteWithContext<{
     // Development fixtures supply their own auth providers without an API,
     // and render in English with every catalog domain.
     if (isDev && location.pathname === "/dev") {
-      await useI18nStore.getState().loadMessages("en");
-      return { presentationPrefs: getBrowserPresentationPrefs() };
+      // A failed load throws to the root error view instead of leaving the
+      // fixtures on the shell.
+      const presentationPrefs = getBrowserPresentationPrefs();
+      applyClientDocumentLocale({
+        locale: "en",
+        messages: await loadLocaleMessages("en"),
+        prefs: presentationPrefs,
+      });
+      return { presentationPrefs };
     }
     await requireProfessionalUseForSignedInRoute({
       queryClient: context.queryClient,
