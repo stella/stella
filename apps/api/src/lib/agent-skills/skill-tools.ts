@@ -36,9 +36,9 @@ import type { ChatToolSetPurpose } from "@/api/lib/chat/chat-tool-types";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
-import type { LibraryUseOperationKey } from "@/api/lib/library-usage/record";
 import { LIMITS } from "@/api/lib/limits";
 import { toTanStackValibotSchema as toTanStackToolSchema } from "@/api/lib/tanstack-ai-schema";
+import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 import { BOUND_TEXT_CURSOR_MAX_CHARS } from "@/api/mcp/bound-text-window";
 
 import { auditedSkillBody } from "./audited-body";

@@ -32,10 +32,6 @@ import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
-import {
-  libraryUseOperationKey,
-  recordLibraryUses,
-} from "@/api/lib/library-usage/record";
 import { snapshotOperationInput } from "@/api/lib/proofs/checked-transaction";
 import {
   type AdmittedModelAction,
@@ -47,6 +43,10 @@ import {
   sanitizeFilename,
 } from "@/api/lib/sanitize-filename";
 import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/templates/library-usage/record";
 import { recordTemplateFill } from "@/api/lib/templates/record-use";
 import { containsNull } from "@/api/lib/templates/template-data";
 import {

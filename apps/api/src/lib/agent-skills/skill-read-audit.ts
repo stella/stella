@@ -6,13 +6,13 @@ import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { recordLibraryUses } from "@/api/lib/library-usage/record";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { recordLibraryUses } from "@/api/lib/templates/library-usage/record";
 import type {
   LibraryUse,
   LibraryUseOperationKey,
-} from "@/api/lib/library-usage/record";
-import { failureSink } from "@/api/lib/observability/failure";
-import { observeFailure } from "@/api/lib/observability/observe-failure";
+} from "@/api/lib/templates/library-usage/record";
 
 /** The agent surface that served a skill read. */
 export const SKILL_READ_SURFACE = {

@@ -18,9 +18,9 @@ import {
 } from "@/api/lib/document-review/playbook-run-start";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
-import { recordLibraryUsesAfterCommit } from "@/api/lib/library-usage/record";
-import type { LibraryUse } from "@/api/lib/library-usage/record";
 import { LIMITS } from "@/api/lib/limits";
+import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
+import type { LibraryUse } from "@/api/lib/templates/library-usage/record";
 import { startWorkflow } from "@/api/lib/workflow-queue";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 import {

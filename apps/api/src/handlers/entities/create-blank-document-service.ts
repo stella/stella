@@ -19,8 +19,8 @@ import {
 import {
   libraryUseOperationKey,
   recordLibraryUses,
-} from "@/api/lib/library-usage/record";
-import type { LibraryStyleItem } from "@/api/lib/library-usage/record";
+} from "@/api/lib/templates/library-usage/record";
+import type { LibraryStyleItem } from "@/api/lib/templates/library-usage/record";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 type CreateBlankDocumentOptions = {

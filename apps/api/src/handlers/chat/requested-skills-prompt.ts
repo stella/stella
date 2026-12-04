@@ -9,8 +9,8 @@ import type { ChatMessage } from "@/api/handlers/chat/types";
 import { resolveRequestedSkills } from "@/api/lib/agent-skills/requested-skills";
 import type { ResolveRequestedSkillsOptions } from "@/api/lib/agent-skills/requested-skills";
 import { extractSkillRefSlugs } from "@/api/lib/agent-skills/skill-refs";
-import { tryLibraryUseOperationKey } from "@/api/lib/library-usage/record";
-import type { LibraryUseOperationKey } from "@/api/lib/library-usage/record";
+import { tryLibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
+import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 
 type RequestedSkillsPromptOptions = Omit<
   ResolveRequestedSkillsOptions,

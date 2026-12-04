@@ -16,13 +16,13 @@ import {
 } from "@/api/lib/agent-skills/skill-read-audit";
 import type { SkillReadOutcome } from "@/api/lib/agent-skills/skill-read-audit";
 import { chatSkillId, chatSkillOrigin } from "@/api/lib/agent-skills/skills";
-import { freshLibraryUseOperationKey } from "@/api/lib/library-usage/record";
-import type { LibraryUse } from "@/api/lib/library-usage/record";
 import {
   isExternalMcpToolName,
   isSkillToolName,
 } from "@/api/lib/mcp-upstream/namespace";
 import { projectionPayload } from "@/api/lib/projection-totality";
+import { freshLibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
+import type { LibraryUse } from "@/api/lib/templates/library-usage/record";
 import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestResources } from "@/api/mcp/context";
 import {

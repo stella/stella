@@ -22,7 +22,6 @@ import {
   isSearchIndexUnavailable,
   isSearchIndexUnavailableBody,
 } from "@/api/lib/legal-search/search-index-unavailable";
-import { recordLibraryUsesAfterCommit } from "@/api/lib/library-usage/record";
 import {
   isExternalMcpToolName,
   isSkillToolName,
@@ -34,6 +33,7 @@ import {
   mcpPublicReadCallerKey,
   withMcpPublicReadAdmission,
 } from "@/api/lib/rate-limit/mcp-public-read-admission";
+import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import type { McpMode } from "@/api/mcp/constants";
 import {
   bindApprovedMcpAuditContext,

@@ -1,10 +1,10 @@
+import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import {
   LIBRARY_USAGE_PURGE_BATCH_SIZE,
   LIBRARY_USAGE_RECOUNT_BATCH_SIZE,
   purgeExpiredLibraryUses,
   recountDueLibraryUsage,
-} from "@/api/lib/library-usage/recount";
-import type { SchedulerTask } from "@/api/lib/scheduler/types";
+} from "@/api/lib/templates/library-usage/recount";
 
 export const RECOUNT_LIBRARY_USAGE_TASK = "library.recountUsage" as const;
 

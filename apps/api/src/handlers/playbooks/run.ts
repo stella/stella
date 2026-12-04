@@ -24,11 +24,11 @@ import { PLAYBOOK_RUN_DOCUMENTS_MAX } from "@/api/lib/document-review/table-run-
 import type { CreatePlaybookTableRunsResult } from "@/api/lib/document-review/table-run-create";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
-import { recordLibraryUsesAfterCommit } from "@/api/lib/library-usage/record";
 import {
   createModelActionAdmitter,
   modelActionRefusal,
 } from "@/api/lib/rate-limit/model-action-admission";
+import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import { startWorkflow } from "@/api/lib/workflow-queue";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 

@@ -70,13 +70,6 @@ import {
 import { observeScanFailures } from "@/api/lib/file-scan/scan-upload-handler";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
-import {
-  freshLibraryUseOperationKey,
-  libraryUseOperationKey,
-  recordLibraryUses,
-  recordLibraryUsesAfterCommit,
-  templateUse,
-} from "@/api/lib/library-usage/record";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { createCursorPage } from "@/api/lib/pagination";
@@ -99,6 +92,13 @@ import {
   fieldConfigurationIssuePath,
 } from "@/api/lib/templates/configure-field-input";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
+import {
+  freshLibraryUseOperationKey,
+  libraryUseOperationKey,
+  recordLibraryUses,
+  recordLibraryUsesAfterCommit,
+  templateUse,
+} from "@/api/lib/templates/library-usage/record";
 import {
   recordTemplateExecution,
   recordTemplateFill,

@@ -12,7 +12,7 @@ import {
   SKILL_READ_OUTCOME,
   SKILL_READ_SURFACE,
 } from "@/api/lib/agent-skills/skill-read-audit";
-import { freshLibraryUseOperationKey } from "@/api/lib/library-usage/record";
+import { freshLibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestResources } from "@/api/mcp/context";
 import { toDynamicToolTitle } from "@/api/mcp/gateway/list-tools";

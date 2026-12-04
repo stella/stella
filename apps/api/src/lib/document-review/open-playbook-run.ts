@@ -24,8 +24,8 @@ import type {
 import type { PinnedPlaybook } from "@/api/lib/document-review/run-contract";
 import { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
 import type { CreatePlaybookTableRunsResult } from "@/api/lib/document-review/table-run-create";
-import { libraryUseOperationKey } from "@/api/lib/library-usage/record";
-import type { LibraryUse } from "@/api/lib/library-usage/record";
+import { libraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
+import type { LibraryUse } from "@/api/lib/templates/library-usage/record";
 import {
   materializePlaybookRun,
   resolveScopedGate,

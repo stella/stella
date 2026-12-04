@@ -144,10 +144,10 @@ import {
   type FeatureRegistry,
 } from "@/api/lib/feature-access/registry";
 import { FIELD_VALUE_WRITE_PERMISSIONS } from "@/api/lib/fields/write-field";
-import type { LibraryUseOperationKey } from "@/api/lib/library-usage/record";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,

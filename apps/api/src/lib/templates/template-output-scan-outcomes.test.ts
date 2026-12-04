@@ -23,7 +23,7 @@ import {
 } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import * as conversionModule from "@/api/lib/files/gotenberg";
-import * as libraryUsageModule from "@/api/lib/library-usage/record";
+import * as libraryUsageModule from "@/api/lib/templates/library-usage/record";
 import * as recordModule from "@/api/lib/templates/record-use";
 import * as inputScanModule from "@/api/lib/templates/scan-template-upload";
 import * as fillModule from "@/api/lib/templates/template-fill-service";

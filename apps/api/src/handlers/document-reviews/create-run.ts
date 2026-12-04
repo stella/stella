@@ -47,12 +47,12 @@ import type {
 import { planReviewRun } from "@/api/lib/document-review/run-plan";
 import { enqueueDocumentReviewRun } from "@/api/lib/document-review/run-queue";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { hasMemberPermission } from "@/api/lib/permission-authorization";
+import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
 import {
   libraryUseOperationKey,
   recordLibraryUsesAfterCommit,
-} from "@/api/lib/library-usage/record";
-import { hasMemberPermission } from "@/api/lib/permission-authorization";
-import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
+} from "@/api/lib/templates/library-usage/record";
 import {
   ModelRunCapError,
   modelRunCapRefusal,

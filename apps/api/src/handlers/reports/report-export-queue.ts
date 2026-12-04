@@ -64,10 +64,6 @@ import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
-import {
-  libraryUseOperationKey,
-  recordLibraryUses,
-} from "@/api/lib/library-usage/record";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { startNonOverlappingInterval } from "@/api/lib/non-overlapping-interval";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -93,6 +89,10 @@ import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { brandPersistedReportExportId } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/templates/library-usage/record";
 import { recordTemplateUse } from "@/api/lib/templates/record-use";
 import type { FillDiagnosticSources } from "@/api/lib/templates/template-fill-completion";
 import {

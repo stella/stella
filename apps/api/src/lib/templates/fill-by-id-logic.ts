@@ -15,14 +15,14 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
 import {
-  freshLibraryUseOperationKey,
-  recordLibraryUses,
-} from "@/api/lib/library-usage/record";
-import {
   DOCX_EXT_RE,
   sanitizeFilenamePreservingExtension,
 } from "@/api/lib/sanitize-filename";
 import type { RenderedTemplateFill } from "@/api/lib/templates/fill-delivery";
+import {
+  freshLibraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/templates/library-usage/record";
 import {
   recordTemplateFill,
   recordTemplateUse,

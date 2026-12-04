@@ -17,17 +17,17 @@ import type { Transaction } from "@/api/db/types";
 import { deleteLibraryUsage } from "@/api/lib/account-deletion-steps";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import {
   libraryUseOperationKey,
   recordLibraryUses,
-} from "@/api/lib/library-usage/record";
-import type { LibraryUse } from "@/api/lib/library-usage/record";
+} from "@/api/lib/templates/library-usage/record";
+import type { LibraryUse } from "@/api/lib/templates/library-usage/record";
 import {
   purgeExpiredLibraryUses,
   recountDueLibraryUsage,
   recountLibraryUsageItems,
-} from "@/api/lib/library-usage/recount";
-import type { SchedulerDb } from "@/api/lib/scheduler/types";
+} from "@/api/lib/templates/library-usage/recount";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 

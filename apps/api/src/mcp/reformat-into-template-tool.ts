@@ -41,11 +41,6 @@ import {
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
-import {
-  libraryUseOperationKey,
-  recordLibraryUses,
-  templateUse,
-} from "@/api/lib/library-usage/record";
 import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import {
@@ -61,6 +56,11 @@ import {
 } from "@/api/lib/sanitize-filename";
 import type { TemplatePlanEngine } from "@/api/lib/templates/house-style/folio-contract";
 import { folioTemplatePlanEngine } from "@/api/lib/templates/house-style/folio-engine";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+  templateUse,
+} from "@/api/lib/templates/library-usage/record";
 import { recordTemplateUse } from "@/api/lib/templates/record-use";
 import {
   CHANGES_NOT_KEEPABLE_REASON,
