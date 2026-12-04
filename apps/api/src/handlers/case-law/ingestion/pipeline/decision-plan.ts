@@ -694,7 +694,7 @@ const preparedCitationMetadata = (
  * the scope envelope of that document. The one owner of this step: replay
  * compares what a write would store through it too.
  */
-export const prepareDecisionResult = ({
+const prepareDecisionResult = ({
   metadataUrlSchema,
   result,
 }: Pick<PlanDecisionWriteOptions, "metadataUrlSchema" | "result">): Result<

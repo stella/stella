@@ -934,7 +934,6 @@ export const REPLAY_NOT_COMPARED = [
   "search-projection-state",
   "anchor-redirects",
 ] as const;
-export type ReplayNotCompared = (typeof REPLAY_NOT_COMPARED)[number];
 
 export type ReplayRowReport = {
   id: SafeId<"caseLawDecision">;
@@ -956,7 +955,7 @@ export type ReplayRowReport = {
  * A column the write describes and compares with the stored row: which ones
  * is the writer's projection ({@link describeDecisionRow}), never a list here.
  */
-export type ReplayChangedColumn = RefreshComparedColumn;
+type ReplayChangedColumn = RefreshComparedColumn;
 
 /** One part of a held or would-be document, as counts. */
 export type ReplayDocumentSide = {
@@ -974,7 +973,7 @@ export type ReplayDocumentSide = {
 };
 
 /** How the write would leave one of the row's stated text fields. */
-export type ReplayTextFieldChange =
+type ReplayTextFieldChange =
   /** The re-parse states what the row holds. */
   | "unchanged"
   /** The re-parse states something else, and the write keeps the held one. */
