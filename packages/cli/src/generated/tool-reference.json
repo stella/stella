@@ -205,7 +205,7 @@
   {
     "access": "read",
     "command": ["contact", "lookup-registry"],
-    "description": "Look up a company in a public business register. Returned IDs identify register records. Full KRS records include representation, filing mentions and recent history. ARES includes statutory bodies (VR) when available; full detail adds trade licences (RŽP). Use save_contact before read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs identify register records. Full KRS records include representation, filing mentions and recent history. Use save_contact before read_contact.",
     "name": "lookup_business_registry",
     "title": "Look up business registry"
   },

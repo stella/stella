@@ -162,9 +162,9 @@
       "default": {"title": 17, "description": 587, "inputSchema": 1522, "outputSchema": 2111, "annotations": 95, "payloadUtf8Bytes": 4479}
     },
     "lookup_business_registry": {
-      "advanced": {"title": 25, "description": 294, "inputSchema": 821, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2721},
-      "anonymized": {"title": 25, "description": 256, "inputSchema": 821, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2683},
-      "default": {"title": 25, "description": 294, "inputSchema": 821, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2721}
+      "advanced": {"title": 25, "description": 203, "inputSchema": 821, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2629},
+      "anonymized": {"title": 25, "description": 165, "inputSchema": 821, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2591},
+      "default": {"title": 25, "description": 203, "inputSchema": 821, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2629}
     },
     "lookup_court_proceeding": {
       "advanced": {"title": 32, "description": 446, "inputSchema": 1358, "outputSchema": 1210, "annotations": 109, "payloadUtf8Bytes": 3313},
