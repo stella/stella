@@ -409,7 +409,7 @@ export const researchTextFailure = (
   CaseLawResearchAnswerFailureReason,
   "decision_unavailable" | "decision_changed"
 > | null => {
-  if (current === undefined || current.availability.type !== "shown") {
+  if (current?.availability.type !== "shown") {
     return "decision_unavailable";
   }
   return current.revision === revision ? null : "decision_changed";
