@@ -16,6 +16,7 @@ import {
   cycleMadeProgress,
   type CycleResult,
   cycleStopKind,
+  failureBackoffMs,
   INITIAL_CADENCE_STREAKS,
   INITIAL_STALL_ALERT,
   QUIET_THRESHOLD,
@@ -645,5 +646,56 @@ describe("stalled-source causes", () => {
         stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
       }),
     ).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);
+  });
+});
+
+describe("failure backoff by stop kind", () => {
+  const SECOND = 1000;
+  const HOUR = 60 * 60 * SECOND;
+  const ladder = (stopKind: IngestionStopKind | null, cycles: number) =>
+    Array.from({ length: cycles }, (_unused, index) =>
+      failureBackoffMs({ failures: index + 1, stopKind }),
+    );
+
+  test("a transient stop asks again at 5, 10, 20, 40 seconds and then every minute", () => {
+    for (const stopKind of [
+      INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+      INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      INGESTION_STOP_KIND.DEADLINE,
+      INGESTION_STOP_KIND.INTERNAL_ERROR,
+      null,
+    ]) {
+      expect(ladder(stopKind, 8)).toEqual(
+        [5, 10, 20, 40, 60, 60, 60, 60].map((seconds) => seconds * SECOND),
+      );
+    }
+  });
+
+  test("an answer the adapter could not use doubles up to an hour and stays there", () => {
+    const delays = ladder(INGESTION_STOP_KIND.ADAPTER_ERROR, 40);
+    expect(delays.slice(0, 11)).toEqual(
+      [5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560, 3600].map(
+        (seconds) => seconds * SECOND,
+      ),
+    );
+    expect(delays.slice(10).every((delayMs) => delayMs === HOUR)).toBe(true);
+    // Never shorter than the transient ladder at the same count.
+    const transient = ladder(INGESTION_STOP_KIND.SOURCE_UNREACHABLE, 40);
+    for (const [index, delayMs] of delays.entries()) {
+      expect(delayMs).toBeGreaterThanOrEqual(transient[index] ?? 0);
+    }
+  });
+
+  test("every stop kind has a ceiling, and a count below one is refused", () => {
+    for (const stopKind of Object.values(INGESTION_STOP_KIND)) {
+      expect(
+        failureBackoffMs({ failures: 1000, stopKind }),
+      ).toBeLessThanOrEqual(HOUR);
+    }
+    for (const failures of [0, -1, 1.5, Number.NaN]) {
+      expect(() => failureBackoffMs({ failures, stopKind: null })).toThrow(
+        "A failure backoff needs at least one failed cycle",
+      );
+    }
   });
 });

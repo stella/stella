@@ -6,6 +6,7 @@
 // parser-output-unchanged: ReadonlyMap court-name lookup preserves identical runtime output
 // parser-output-unchanged: source-fields-pl: Additional publisher categories and inventory targets leave existing parsed decisions unchanged.
 // parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
+// parser-output-unchanged: [pl-ncourt] a challenge page in front of the API is classified as a refusal; parsed output is unchanged.
 import { panic, Result } from "better-result";
 
 import {
@@ -132,6 +133,7 @@ import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
@@ -151,6 +153,7 @@ import {
   PL_COURTS_RULING_DECISION_TYPES,
   PL_COURTS_STANDALONE_REASONS_DECISION_TYPE,
 } from "./pl-courts";
+import { readBotChallenge } from "./publisher-page";
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import { readPublisher, unreadPublisherError } from "./publisher-read";
 import { readCappedPublisherBytes } from "./read-capped-publisher-bytes";
@@ -1487,7 +1490,13 @@ const publisherError = (
     ...(httpStatus === undefined ? {} : { httpStatus }),
   });
 
-type Answered = { status: number; body: string; url: string; xml: boolean };
+type Answered = {
+  status: number;
+  body: string;
+  headers: Headers;
+  url: string;
+  xml: boolean;
+};
 
 /**
  * The most one response may hold. A full listing window is a few hundred
@@ -1556,6 +1565,7 @@ const request = async ({
     outcome: readPresent({
       status,
       body: new TextDecoder().decode(bytesOutcome.value),
+      headers,
       url,
       xml: XML_MEDIA_TYPES.has(mediaTypeOf(headers.get("content-type"))),
     }),
@@ -1567,14 +1577,26 @@ const request = async ({
  * Refuse anything that is not the API speaking XML. A page in front of the
  * API answering for it (a challenge, a maintenance page), a server error, a
  * rate-limit refusal: each fails the page so its cursor is asked again, and
- * none is worked around.
+ * none is worked around. A challenge is the publisher refusing automated
+ * clients, so it is classified as that before the status decides.
  */
-const notXml = (cursor: string, answered: Answered): AdapterFetchError =>
-  publisherError(
+const notXml = (cursor: string, answered: Answered): AdapterFetchError => {
+  const challenge = readBotChallenge(answered.body, answered.headers);
+  if (challenge !== null) {
+    return new AdapterFetchError({
+      message: `ncourt-api: answered a bot challenge (${challenge})`,
+      adapterKey: ADAPTER_KEYS.PL_NCOURT,
+      cursor,
+      httpStatus: answered.status,
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    });
+  }
+  return publisherError(
     cursor,
     `answered ${answered.status} with a body that is not the API's XML`,
     answered.status,
   );
+};
 
 type Listed =
   | { type: "listed"; listing: PlNcourtListing; url: string }

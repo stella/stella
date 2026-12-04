@@ -15,6 +15,7 @@ import {
   ADAPTER_TIMEOUT,
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { readCappedBytes } from "@stll/skills/streaming";
 
 import {
@@ -211,6 +212,18 @@ export const createSkCourtRegistryReader = (
           message: `Court registry temporarily unavailable: ${registreGuid}`,
         }),
       );
+    // An empty answer is no evidence the next one will be empty too, so the
+    // record is asked for again soon, as when the registry is unreachable.
+    const answeredEmpty = (httpStatus: number) =>
+      Result.err(
+        new AdapterFetchError({
+          adapterKey: ADAPTER_KEYS.SK_COURTS,
+          cursor: null,
+          httpStatus,
+          message: `Court registry answered an empty record: ${registreGuid}`,
+          stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+        }),
+      );
     const pending = (async () => {
       const fetched = await Result.tryPromise({
         try: async () =>
@@ -277,7 +290,7 @@ export const createSkCourtRegistryReader = (
           // court; the page is read again rather than stored without it.
           case "no-content":
           case "empty-body":
-            return temporarilyUnavailable(cause.status);
+            return answeredEmpty(cause.status);
           case "status":
             return isTransientRegistryStatus(cause.status)
               ? temporarilyUnavailable(cause.status)
@@ -319,7 +332,7 @@ export const createSkCourtRegistryReader = (
         return unavailable(response.status, "response-too-large");
       }
       if (bytes.length === 0) {
-        return temporarilyUnavailable(response.status);
+        return answeredEmpty(response.status);
       }
       const parsed = Result.try({
         try: (): unknown => JSON.parse(new TextDecoder().decode(bytes)),

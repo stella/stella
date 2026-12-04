@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  AdapterFetchError,
+  ingestionStopKindOf,
+} from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
   CYCLE_HALT_REASON,
   CYCLE_OUTCOME,
   INGESTION_PAUSE_REASON,
@@ -11,9 +15,12 @@ import {
 
 import { executeIngestionCycle } from "./cycle-execution";
 import {
+  CYCLE_CADENCE,
+  CYCLE_CADENCE_DELAY_MS,
   INITIAL_STALL_ALERT,
   type StallAlertState,
   stepAdapterCycleHealth,
+  stepLoopWait,
 } from "./cycle-progress";
 import { ingestionHealthRecord } from "./ingestion-health";
 
@@ -197,5 +204,96 @@ describe("runner cycle and loop wiring", () => {
       },
     });
     expect(deadline.cycle.stopKind).toBe(INGESTION_STOP_KIND.DEADLINE);
+  });
+});
+
+describe("the adapter loop's wait after failed cycles", () => {
+  const HOUR_MS = 60 * 60 * 1000;
+  const unusableAnswer = () =>
+    new AdapterFetchError({
+      adapterKey: "test-source",
+      cursor: "cursor-1",
+      httpStatus: 200,
+      message: "served a page the adapter could not read",
+    });
+
+  /** Loop rounds on a fake clock, each cycle failing with `error`. */
+  const waitsAfterFailures = async (error: Error, rounds: number) => {
+    let failures = 0;
+    const waits: number[] = [];
+    for (let round = 0; round < rounds; round++) {
+      const execution = await executeIngestionCycle({
+        runPipeline: async () => {
+          throw error;
+        },
+        cursorBefore: "cursor-1",
+        recordPages: () => undefined,
+        // The runner's own classification of a thrown cycle.
+        describeFailure: (cause) => ({
+          stopKind: ingestionStopKindOf(cause),
+          message: String(cause),
+        }),
+      });
+      const wait = stepLoopWait({
+        failures,
+        pass: { type: "cycle", cycle: execution.cycle },
+        cadenceDelayMs: CYCLE_CADENCE_DELAY_MS[CYCLE_CADENCE.FAST],
+      });
+      failures = wait.failures;
+      waits.push(wait.delayMs);
+    }
+    return waits;
+  };
+
+  test("an answer the adapter cannot use backs off until it waits an hour", async () => {
+    const waits = await waitsAfterFailures(unusableAnswer(), 14);
+    expect(waits.slice(0, 3)).toEqual([5000, 10_000, 20_000]);
+    expect(waits.indexOf(HOUR_MS)).toBe(10);
+    expect(waits.slice(10)).toEqual([HOUR_MS, HOUR_MS, HOUR_MS, HOUR_MS]);
+    // About 85 minutes of doubling before the hourly wait holds.
+    const elapsed = waits.slice(0, 10).reduce((sum, wait) => sum + wait, 0);
+    expect(elapsed).toBe(5115 * 1000);
+  });
+
+  test("an unreachable publisher keeps being asked within a minute", async () => {
+    const waits = await waitsAfterFailures(
+      new AdapterFetchError({
+        adapterKey: "test-source",
+        cursor: "cursor-1",
+        httpStatus: 503,
+        message: "unavailable",
+      }),
+      14,
+    );
+    expect(Math.max(...waits)).toBe(60_000);
+  });
+
+  test("a cycle that stores a page ends the run and waits its cadence", () => {
+    const recovered = stepLoopWait({
+      failures: 6,
+      pass: {
+        type: "cycle",
+        cycle: {
+          outcome: CYCLE_OUTCOME.FAILED,
+          stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+          inserted: 3,
+          skipped: 0,
+          pagesProcessed: 1,
+          cursorAdvanced: true,
+        },
+      },
+      cadenceDelayMs: 7000,
+    });
+    expect(recovered).toEqual({ failures: 0, delayMs: 7000 });
+  });
+
+  test("a source another task holds is retried promptly and keeps the run", () => {
+    expect(
+      stepLoopWait({
+        failures: 6,
+        pass: { type: "lease-busy" },
+        cadenceDelayMs: 7000,
+      }),
+    ).toEqual({ failures: 6, delayMs: 5000 });
   });
 });

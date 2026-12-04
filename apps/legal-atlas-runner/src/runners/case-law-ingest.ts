@@ -63,7 +63,9 @@ import {
 import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
+  runSourceStoredTotalMaintenanceTurn,
   setSourceReportedTotal,
+  SOURCE_STORED_TOTAL_GLOBAL_SPACING,
   sourceTotalOriginOf,
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { backfillLegislationSearchIndex } from "@/api/handlers/legislation/search-index";
@@ -118,6 +120,7 @@ import {
   type CycleResult,
   INITIAL_CADENCE_STREAKS,
   stepCadence,
+  stepLoopWait,
 } from "./cycle-progress";
 import {
   createIngestionAlertHealth,
@@ -216,8 +219,6 @@ type SourceDef = {
 };
 
 const HEARTBEAT_PATH = "/tmp/ingestion.lock";
-/** Base of the failure backoff, and the cadence a healthy adapter runs at. */
-const CYCLE_DELAY_MS = CYCLE_CADENCE_DELAY_MS[CYCLE_CADENCE.FAST];
 const HEALTH_INTERVAL_MS = 30_000;
 const SUSTAINED_FAILURE_THRESHOLD = 5;
 const SEARCH_INDEX_INTERVAL_MS = 10_000;
@@ -856,10 +857,9 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
           const madeProgress = cycleMadeProgress(cycle);
           finishedCycle = cycle;
 
-          if (outcome === CYCLE_OUTCOME.FAILED && !madeProgress) {
-            backoffFailures++;
-          } else {
-            backoffFailures = 0;
+          // A failed cycle that advanced nothing extends the failure run
+          // (`stepLoopWait`) and folds no cadence evidence.
+          if (outcome !== CYCLE_OUTCOME.FAILED || madeProgress) {
             // How the cycle ended does not decide the cadence; what it wrote
             // does. An adapter whose page budget outlasts its cycle deadline
             // times out every cycle, so keying the cadence on a clean outcome
@@ -889,7 +889,6 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
           pagesProcessed: 0,
           cursorAdvanced: false,
         };
-        backoffFailures++;
         const msg = error instanceof Error ? error.message : String(error);
         if (isTransientConnectionError(error)) {
           logError(`[${adapterKey}] DB connection error (will retry): ${msg}`);
@@ -934,18 +933,21 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
       }
 
       writeHeartbeat();
-      // Failure backoff wins when active (5s, 10s, 20s, 40s, cap 60s).
-      // Otherwise the cadence the last returned cycle earned.
-      let delayMs = CYCLE_CADENCE_DELAY_MS[cadence];
-      if (leaseBusy) {
-        delayMs = CYCLE_DELAY_MS;
-      } else if (backoffFailures > 0) {
-        delayMs = backoffDelay(backoffFailures, {
-          baseMs: CYCLE_DELAY_MS,
-          maxMs: 60_000,
-        });
+      // Failure backoff wins when active, by why the latest cycle stopped;
+      // otherwise the cadence the last returned cycle earned.
+      if (finishedCycle === null && !leaseBusy) {
+        panic("A loop pass ended with neither a cycle nor a busy lease");
       }
-      await Bun.sleep(delayMs);
+      const wait = stepLoopWait({
+        failures: backoffFailures,
+        pass:
+          finishedCycle === null
+            ? { type: "lease-busy" }
+            : { type: "cycle", cycle: finishedCycle },
+        cadenceDelayMs: CYCLE_CADENCE_DELAY_MS[cadence],
+      });
+      backoffFailures = wait.failures;
+      await Bun.sleep(wait.delayMs);
     }
   });
 
@@ -1692,9 +1694,32 @@ export const runCaseLawIngest = async (
     });
   })();
 
+  // Stored counts: one refresh turn per pass on a deadline of its own, so a
+  // count does not wait for a cycle that happens to end with time to spare.
+  // The cycle-tail refresh stays; the global spacing keeps the two apart.
+  const storedTotalLoop = (async () => {
+    while (true) {
+      if (isDraining()) {
+        return;
+      }
+      await Bun.sleep(SOURCE_STORED_TOTAL_GLOBAL_SPACING);
+      if (isDraining()) {
+        return;
+      }
+      try {
+        await runSourceStoredTotalMaintenanceTurn(getStoredTotalMaintenance(), {
+          abortEarlyOn: [drainController.signal],
+        });
+      } catch (error) {
+        logError("[stored-total] Refresh turn failed:", error);
+      }
+    }
+  })();
+
   await Promise.all([
     ...adapterLoops,
     healthLoop,
+    storedTotalLoop,
     searchIndexLoop,
     citationResolutionLoop,
     citationAuthorityLoop,

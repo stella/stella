@@ -39,8 +39,11 @@ const ingestionFailureStopKind = (
       return failure.stopKind;
     case "publisher-response": {
       const { httpStatus } = failure;
-      // A successful HTTP response rejected at the fetch boundary supplied no data.
-      if (httpStatus >= 500 || httpStatus === 408 || httpStatus < 300) {
+      // A successful HTTP response rejected at the fetch boundary is an answer
+      // the publisher served and the adapter could not use, so it falls to
+      // adapter_error below. A refusal served as a page, and an empty answer
+      // worth asking again soon, are classified where they are read.
+      if (httpStatus >= 500 || httpStatus === 408) {
         return INGESTION_STOP_KIND.SOURCE_UNREACHABLE;
       }
       if (httpStatus === 401 || httpStatus === 403 || httpStatus === 429) {

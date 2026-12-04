@@ -24,6 +24,7 @@ import {
   listingIdentityKey,
   parseListingIdentityKey,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import type { SkApiItem } from "@/api/handlers/case-law/ingestion/adapters/sk-courts";
 import {
@@ -36,7 +37,10 @@ import {
 import { tipWindowSlices } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import { storeDecisionTextFields } from "@/api/lib/case-law/decision-text";
 import { toUtcDateString } from "@/api/lib/dates";
-import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import {
+  AdapterFetchError,
+  ingestionStopKindOf,
+} from "@/api/lib/errors/tagged-errors";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
@@ -433,6 +437,14 @@ describe("sk-courts listSlicePage", () => {
     mockJustice({ list: { body: "Service Unavailable", status: 503 } });
 
     expect(await sliceRejection(SLICE)).toBeInstanceOf(AdapterFetchError);
+  });
+
+  test("an empty listing answer is refused as unreachable, to be asked again soon", async () => {
+    mockJustice({ list: { body: "" } });
+
+    expect(ingestionStopKindOf(await sliceRejection(SLICE), "adapter")).toBe(
+      INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+    );
   });
 });
 

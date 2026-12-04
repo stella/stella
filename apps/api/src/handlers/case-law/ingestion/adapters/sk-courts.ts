@@ -86,6 +86,7 @@ import {
 } from "@stll/case-law-parsers/sanitize-url";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { sanitizeErrorForOutput, sanitizeQueryErrorText } from "@stll/errors";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import {
   skDocumentErrorDiagnostics,
   skDocumentResponseDiagnostics,
@@ -1419,6 +1420,25 @@ const listingStatusError = ({
     httpStatus: status,
   });
 
+/**
+ * An empty listing answer is no evidence the next one will be empty too, so
+ * the page is asked for again soon, as when the API is unreachable.
+ */
+const listingEmptyError = ({
+  status,
+  cursor,
+}: {
+  status: number;
+  cursor: string;
+}): AdapterFetchError =>
+  new AdapterFetchError({
+    message: `SK courts listing answered ${status} with no body`,
+    adapterKey: ADAPTER_KEYS.SK_COURTS,
+    cursor,
+    httpStatus: status,
+    stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+  });
+
 const listingFailureError = ({
   cause,
   cursor,
@@ -1436,9 +1456,10 @@ const listingFailureError = ({
         cursor,
       });
     case "status":
+      return listingStatusError({ status: cause.status, cursor });
     case "no-content":
     case "empty-body":
-      return listingStatusError({ status: cause.status, cursor });
+      return listingEmptyError({ status: cause.status, cursor });
     default:
       cause satisfies never;
       return panic(`Unhandled read cause: ${String(cause)}`);

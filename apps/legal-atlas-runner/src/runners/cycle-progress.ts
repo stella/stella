@@ -8,6 +8,7 @@
 
 import { panic } from "better-result";
 
+import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import {
   CYCLE_OUTCOME,
   INGESTION_STOP_KIND,
@@ -174,6 +175,86 @@ export const CYCLE_CADENCE_DELAY_MS = {
   [CYCLE_CADENCE.CAUGHT_UP]: DAY_IN_MS,
   [CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF]: HOURLY_DELAY_MS,
 } as const satisfies Record<CycleCadence, number>;
+
+/** A transient stop clears by itself, so asking again within a minute is cheap. */
+const TRANSIENT_FAILURE_MAX_DELAY_MS = 60_000;
+
+/**
+ * The delay before the next cycle after `failures` failed cycles in a row,
+ * by why the latest one stopped: 5 s, then doubling.
+ *
+ * A source that was unreachable, refused, ran out of time or hit our own
+ * error is asked again within a minute: each clears without a change on our
+ * side. An answer the publisher served and the adapter could not use is the
+ * same answer next time, so its delay keeps doubling up to an hour, and only
+ * a deployed fix or a changed answer ends it. The park reads the stored
+ * events apart from this delay, which lives only in the loop.
+ */
+export const failureBackoffMs = ({
+  failures,
+  stopKind,
+}: {
+  /** Failed cycles in a row, at least one. */
+  failures: number;
+  /** Why the latest failed cycle stopped; null when nothing says. */
+  stopKind: IngestionStopKind | null;
+}): number => {
+  if (!Number.isSafeInteger(failures) || failures < 1) {
+    return panic("A failure backoff needs at least one failed cycle");
+  }
+  return backoffDelay(failures - 1, {
+    baseMs: FAST_DELAY_MS,
+    maxMs: failureBackoffCeilingMs(stopKind),
+  });
+};
+
+const failureBackoffCeilingMs = (stopKind: IngestionStopKind | null) => {
+  switch (stopKind) {
+    case INGESTION_STOP_KIND.ADAPTER_ERROR:
+      return HOURLY_DELAY_MS;
+    case INGESTION_STOP_KIND.SOURCE_UNREACHABLE:
+    case INGESTION_STOP_KIND.PUBLISHER_REFUSAL:
+    case INGESTION_STOP_KIND.DEADLINE:
+    case INGESTION_STOP_KIND.INTERNAL_ERROR:
+    case null:
+      return TRANSIENT_FAILURE_MAX_DELAY_MS;
+    default:
+      stopKind satisfies never;
+      return panic("Unhandled ingestion stop kind");
+  }
+};
+
+/** What a loop pass ended on: a cycle, or another task holding the source. */
+type LoopPass = { type: "cycle"; cycle: CycleResult } | { type: "lease-busy" };
+
+/**
+ * The failed cycles in a row after one pass, and the wait before the next.
+ * A failed cycle that advanced no page extends the run and backs off by why
+ * it stopped; any other cycle ends the run and waits its earned cadence. A
+ * source another task holds is retried promptly and changes neither.
+ */
+export const stepLoopWait = ({
+  failures,
+  pass,
+  cadenceDelayMs,
+}: {
+  failures: number;
+  pass: LoopPass;
+  cadenceDelayMs: number;
+}): { failures: number; delayMs: number } => {
+  if (pass.type === "lease-busy") {
+    return { failures, delayMs: FAST_DELAY_MS };
+  }
+  const { cycle } = pass;
+  if (cycle.outcome !== CYCLE_OUTCOME.FAILED || cycleMadeProgress(cycle)) {
+    return { failures: 0, delayMs: cadenceDelayMs };
+  }
+  const run = failures + 1;
+  return {
+    failures: run,
+    delayMs: failureBackoffMs({ failures: run, stopKind: cycle.stopKind }),
+  };
+};
 
 /**
  * Consecutive cycles an adapter has spent caught up, and consecutive cycles it

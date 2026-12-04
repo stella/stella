@@ -49,6 +49,7 @@ import type {
   PlNcourtBuild,
   PlNcourtComponent,
 } from "@stll/case-law-adapters/pl-ncourt";
+import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import type {
   IngestionResult,
@@ -70,6 +71,7 @@ import {
   validateAndLog,
   validateAst,
 } from "@stll/case-law-parsers/validate-ast";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import { projectPlNcourtSourceRaw } from "@/api/handlers/case-law/ingestion/retention/sources/pl-ncourt";
 import { DOCUMENT_ROLE_UNMAPPED } from "@/api/lib/legal-search/document-role-diagnostics";
@@ -2322,10 +2324,44 @@ describe("a page answered by something other than the API's XML", () => {
           ),
       ),
     );
-    expect(Result.isError(await plNcourtAdapter.fetchPage(null, {}))).toBe(
-      true,
-    );
+    const page = await plNcourtAdapter.fetchPage(null, {});
+    expect(Result.isError(page)).toBe(true);
+    if (Result.isError(page)) {
+      // A served answer the adapter cannot use is not the network failing.
+      expect(ingestionStopKindOf(page.error, "adapter")).toBe(
+        INGESTION_STOP_KIND.ADAPTER_ERROR,
+      );
+    }
   });
+
+  test.each([
+    {
+      name: "a challenge script in the body",
+      body: '<html><head><script src="/_Incapsula_Resource?x=1"></script></head></html>',
+      headers: { "Content-Type": "text/html" },
+    },
+    {
+      name: "a challenge header on the answer",
+      body: "<html><body>Just a moment</body></html>",
+      headers: { "Content-Type": "text/html", "cf-mitigated": "challenge" },
+    },
+  ])(
+    "keeps a challenge page ($name) as the publisher refusing",
+    async ({ body, headers }) => {
+      testFetchState.set(
+        asFetchMock(
+          async () => await Promise.resolve(new Response(body, { headers })),
+        ),
+      );
+      const page = await plNcourtAdapter.fetchPage(null, {});
+      expect(Result.isError(page)).toBe(true);
+      if (Result.isError(page)) {
+        expect(ingestionStopKindOf(page.error, "adapter")).toBe(
+          INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+        );
+      }
+    },
+  );
 });
 
 // ── Reconciliation ───────────────────────────────────────
