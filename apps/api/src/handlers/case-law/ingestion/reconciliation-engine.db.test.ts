@@ -3546,9 +3546,7 @@ test("a HUDOC document the parser rejects is stored for replay and stays due for
   const sourceId = await seedSource();
   const row = hudocListing("001-181821");
   const docx = await unreadableHudocDocx();
-  const recheck =
-    coeEchrAdapter.reconciliation.textlessHeldRecheck ??
-    panic("HUDOC declares a textless recheck");
+  const recheck = coeEchrAdapter.reconciliation.textlessHeldRecheck;
   try {
     await seedWalkableSlice(sourceId);
     testFetchState.set(asFetchMock(async () => new Response(docx)));
