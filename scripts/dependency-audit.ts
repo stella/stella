@@ -47,6 +47,7 @@ import { repoRelativePath } from "@stll/portable-path";
 
 import { BASELINE_PATHS } from "./baseline-paths";
 import { readLockedPackages } from "./check-standalone-lockfiles";
+import { extendTemporaryExclude } from "./check-stll-quarantine-excludes";
 import {
   expiringAcceptances,
   type LapsedAcceptance,
@@ -623,8 +624,9 @@ const applyRemediationProposal = async (
 };
 
 /**
- * `bunfig` with a quarantine exclusion for each package it does not list yet.
- * With `lockedPackages`, only the packages that lockfile resolves are added.
+ * `bunfig` with a quarantine exclusion for each package it does not list yet,
+ * and an existing temporary exclusion extended to a later expiry. With
+ * `lockedPackages`, only the packages that lockfile resolves are touched.
  */
 export const withQuarantineExclusions = ({
   bunfig,
@@ -649,10 +651,15 @@ export const withQuarantineExclusions = ({
   }
   let current = bunfig;
   for (const [name, quarantineExpires] of latestExpiry) {
-    if (
-      (lockedPackages !== undefined && !lockedPackages.has(name)) ||
-      current.includes(`"${name}"`)
-    ) {
+    if (lockedPackages !== undefined && !lockedPackages.has(name)) {
+      continue;
+    }
+    if (current.includes(`"${name}"`)) {
+      current = extendTemporaryExclude({
+        bunfig: current,
+        name,
+        expiresAt: quarantineExpires,
+      });
       continue;
     }
     current = addQuarantineExclusion(

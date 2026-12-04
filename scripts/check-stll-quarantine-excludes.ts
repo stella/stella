@@ -515,6 +515,47 @@ export const checkQuarantineExcludes = ({
   };
 };
 
+type ExtendTemporaryExcludeOptions = {
+  bunfig: string;
+  name: string;
+  expiresAt: string;
+};
+
+/**
+ * Moves the expiry of `name`'s temporary entries to `expiresAt` when that is
+ * later. A permanent entry, or one that already lasts longer, is kept as is.
+ */
+export const extendTemporaryExclude = ({
+  bunfig,
+  name,
+  expiresAt,
+}: ExtendTemporaryExcludeOptions): string => {
+  const range = findExcludeBlockRange(bunfig);
+  if (range === undefined) {
+    return bunfig;
+  }
+  const block = bunfig
+    .slice(range.start, range.end)
+    .split("\n")
+    .map((line) => {
+      if (!line.includes(EXPIRY_MARKER)) {
+        return line;
+      }
+      const parsed = parseTemporaryExcludeLine(line);
+      // A malformed annotation is the guard's to report, not this to rewrite.
+      if (
+        parsed.kind !== "entry" ||
+        parsed.name !== name ||
+        Date.parse(parsed.expiresAt) >= Date.parse(expiresAt)
+      ) {
+        return line;
+      }
+      return `${line.slice(0, line.indexOf(EXPIRY_MARKER) + EXPIRY_MARKER.length)} ${expiresAt}`;
+    })
+    .join("\n");
+  return bunfig.slice(0, range.start) + block + bunfig.slice(range.end);
+};
+
 export type PruneResult = {
   bunfig: string;
   pruned: string[];

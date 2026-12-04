@@ -823,6 +823,30 @@ test("a package excluded for several release lines lasts until its last release 
   ).toBe(expected);
 });
 
+test("a later proposal extends an existing temporary exclusion, never a permanent one", () => {
+  const bunfig = `minimumReleaseAgeExcludes = [
+  "permanent",
+  "ws", # quarantine-expires: 2026-12-03T00:00:00.000Z
+  "later", # quarantine-expires: 2026-12-09T00:00:00.000Z
+]
+`;
+  expect(
+    withQuarantineExclusions({
+      bunfig,
+      exclusions: [
+        { package: "permanent", quarantineExpires: "2026-12-05T00:00:00.000Z" },
+        { package: "ws", quarantineExpires: "2026-12-05T00:00:00.000Z" },
+        { package: "later", quarantineExpires: "2026-12-05T00:00:00.000Z" },
+      ],
+    }),
+  ).toBe(`minimumReleaseAgeExcludes = [
+  "permanent",
+  "ws", # quarantine-expires: 2026-12-05T00:00:00.000Z
+  "later", # quarantine-expires: 2026-12-09T00:00:00.000Z
+]
+`);
+});
+
 test("a non-empty inline exclusion array is refused instead of rewritten", () => {
   expect(() =>
     addQuarantineExclusion(
