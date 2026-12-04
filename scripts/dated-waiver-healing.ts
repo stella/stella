@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { attachTestProcessShutdown } from "../packages/scripts/src/process-shutdown";
 import { waiverKey } from "./dated-waiver-core";
 import {
   createPrivateTaskSink,
@@ -551,24 +552,37 @@ export const executeProbeCommand = async ({
   secrets,
 }: ExecuteProbeCommandOptions) => {
   const controller = new AbortController();
+  // The probe owns a process group, not a PID: launchers such as
+  // `bun <package-bin>` run the real tool as a child, which a PID kill would
+  // orphan to keep running beside every later attempt.
   const proc = Bun.spawn([...command], {
     cwd,
     env,
     stdout: "pipe",
     stderr: "pipe",
-    timeout: timeoutMs,
-    killSignal: "SIGKILL",
+    detached: true,
   });
-  // Bound inherited output pipes as well as the process. Descendants can
-  // retain them after the direct command exits.
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const group = attachTestProcessShutdown({
+    child: proc,
+    termination: "group",
+    onWarning: (message) => {
+      console.warn(redactProbeOutput(message, secrets));
+    },
+  });
+  // Bound inherited output pipes as well as the process group. A descendant
+  // that leaves the group could still hold them after the group is gone.
+  const timer = setTimeout(() => {
+    controller.abort();
+    group.dispose();
+  }, timeoutMs);
   try {
     const [stdout, stderr, exit] = await Promise.all([
       boundedOutput(proc.stdout, controller.signal),
       boundedOutput(proc.stderr, controller.signal),
-      proc.exited,
+      // Once the command exits, nothing it started may outlive the attempt.
+      proc.exited.finally(group.dispose),
     ]);
-    const timedOut = controller.signal.aborted || proc.signalCode === "SIGKILL";
+    const timedOut = controller.signal.aborted;
     return {
       passed: exit === 0 && !timedOut,
       output: redactProbeOutput(
@@ -578,6 +592,7 @@ export const executeProbeCommand = async ({
     };
   } finally {
     clearTimeout(timer);
+    group.dispose();
   }
 };
 

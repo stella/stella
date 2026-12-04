@@ -367,6 +367,56 @@ test("twenty hanging Bun commands become recorded timeout failures", async () =>
   expect(result.output.match(/Probe attempt timed out\./gu)).toHaveLength(20);
 });
 
+// A launcher whose work runs in a child, as `bun <package-bin>` runs a
+// linter. The child keeps a FIFO open for writing, and `cat` on its read end
+// exits only once every writer has exited.
+const withDescendant = async (
+  launcher: string,
+  probe: (command: string[], cwd: string) => Promise<void>,
+) => {
+  const directory = mkdtempSync(path.join(tmpdir(), "dated-waiver-group-"));
+  const fifo = path.join(directory, "descendant");
+  expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
+  const descendantGone = Bun.spawn(["cat", fifo], { stdout: "ignore" });
+  try {
+    await probe(
+      ["sh", "-c", `exec 3>"$0"; sleep 600 & ${launcher}`, fifo],
+      directory,
+    );
+    expect(await descendantGone.exited).toBe(0);
+  } finally {
+    descendantGone.kill();
+    rmSync(directory, { recursive: true, force: true });
+  }
+};
+
+test("a timed-out probe ends every process it started, not only its launcher", async () => {
+  await withDescendant("wait", async (command, cwd) => {
+    const result = await executeProbeCommand({
+      command,
+      timeoutMs: 1000,
+      cwd,
+      env: { PATH: process.env["PATH"] },
+      secrets: [],
+    });
+    expect(result.passed).toBe(false);
+    expect(result.output).toContain("Probe attempt timed out.");
+  });
+});
+
+test("a finished probe leaves no descendant holding its output open", async () => {
+  await withDescendant("exit 0", async (command, cwd) => {
+    const result = await executeProbeCommand({
+      command,
+      timeoutMs: PROBE_PHASE_BUDGET_MS,
+      cwd,
+      env: { PATH: process.env["PATH"] },
+      secrets: [],
+    });
+    expect(result).toEqual({ passed: true, output: "\n" });
+  });
+});
+
 test("expiry lapses without probing, removal, renewal or duplicate fix creation", async () => {
   const expired = scenario([{ entry, outcome: { status: "expired" } }]);
   await expired.run("2026-10-15T00:00:00Z");
