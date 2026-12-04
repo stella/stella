@@ -748,7 +748,10 @@
     "registryCredentialUserAgent": "Kontaktné údaje pre SEC",
     "registryCredentialUserAgentHint": "Zadajte názov organizácie a kontaktný e-mail. Údaje sa bezpečne uložia pre všetkých kolegov v organizácii.",
     "registryDetails": {
-      "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné"
+      "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné",
+      "tradeLicence": "Živnosť",
+      "tradeLicencesAbsent": "ARES neuvádza žiadne živnosti.",
+      "tradeRegisterUnavailable": "Údaje zo živnostenského registra sú dočasne nedostupné."
     },
     "registryKrsHint": "KRS vyhľadáva podľa registračného čísla, nie podľa názvu spoločnosti. Zadajte desaťmiestne číslo KRS vrátane úvodných núl (napr. 0000006865).",
     "registryNameSearchNotFound": "Tomuto názvu nezodpovedá žiadna overená spoločnosť. Nasledujúci kandidáti boli zamietnutí:",

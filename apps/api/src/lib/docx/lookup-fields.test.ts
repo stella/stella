@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { parseResRecord } from "@stll/business-registries/ares";
-import { ARES_DEFAULT_FORMAT } from "@stll/business-registries/ares/default-format";
+import {
+  type AresTradeLicence,
+  parseResRecord,
+} from "@stll/business-registries/ares";
+import {
+  ARES_ACTIVE_TRADE_LICENCES_TOKEN,
+  ARES_DEFAULT_FORMAT,
+} from "@stll/business-registries/ares/default-format";
 import {
   BUSINESS_REGISTRY_FORMAT_CAPABILITIES,
   PREVIOUS_DEFAULT_FORMATS,
@@ -412,6 +418,87 @@ describe("renderLookupOutput", () => {
       );
     },
   );
+  test("renders each active ARES licence once and leaves unavailable licences empty", () => {
+    const company = parseResRecord({
+      ico: "99000016",
+      obchodniJmeno: "Lomnická servisní, a. s.",
+      primarniZaznam: true,
+    });
+    const licence = (
+      subject: string | null,
+      status: AresTradeLicence["status"],
+    ): AresTradeLicence => ({
+      subject,
+      status,
+      kindCode: null,
+      startsOn: null,
+      endsOn: null,
+      validTo: null,
+      activities: [],
+      interruptions: [],
+      suspensions: [],
+      responsibleRepresentatives: [],
+      establishments: [],
+    });
+    const hit = {
+      registry: "ares",
+      id: company.ico,
+      name: company.name,
+      legalForm: company.legalForm,
+      address: null,
+      registryUrl: company.registryUrl,
+    } as const;
+    const template = `[company name] [${ARES_ACTIVE_TRADE_LICENCES_TOKEN}]`;
+    expect(
+      renderLookupTemplate(template, {
+        ...hit,
+        details: {
+          registry: "ares",
+          company: {
+            ...company,
+            rzp: {
+              status: "complete",
+              asOf: "2026-12-02",
+              licences: [
+                licence("Obráběčství", "active"),
+                licence("Masérské služby", "interrupted"),
+                licence("Obráběčství", "active"),
+                licence("Projektová činnost ve výstavbě", "active"),
+              ],
+            },
+          },
+        },
+      }),
+    ).toBe(
+      "Lomnická servisní, a. s. Obráběčství; Projektová činnost ve výstavbě",
+    );
+    expect(
+      renderLookupTemplate(template, {
+        ...hit,
+        details: {
+          registry: "ares",
+          company: { ...company, rzp: { status: "unavailable" } },
+        },
+      }),
+    ).toBe("Lomnická servisní, a. s.");
+    expect(
+      renderLookupTemplate(template, {
+        ...hit,
+        details: {
+          registry: "ares",
+          company: {
+            ...company,
+            rzp: {
+              status: "complete",
+              asOf: "2026-12-02",
+              licences: [licence(null, "active"), licence(null, "active")],
+            },
+          },
+        },
+      }),
+    ).toBe("Lomnická servisní, a. s. předmět podnikání neuveden");
+  });
+
   test.each([
     ["Městský soud v Praze", "B", "8573"],
     [null, "", ""],

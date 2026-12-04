@@ -63,14 +63,17 @@ const ARES_COMPANY_FIXTURE: AresCompany = {
   legalForm: "Akciová společnost",
   address: null,
   dateEstablished: null,
+  dateDissolved: null,
   dateRegistered: null,
   czNace: [],
   registryUrl: "https://example.invalid/27082440",
+  source: "res",
   status: null,
   courtFile: null,
   shareCapital: null,
   statutoryBodies: [{ organName: "Představenstvo", members: [] }],
   actingClause: null,
+  rzp: { status: "complete", asOf: "2026-12-02", licences: [] },
   vrEnrichmentStatus: "complete",
 };
 
@@ -176,6 +179,70 @@ describe("executeRegistryLookup — details channel", () => {
     }
     expect(result.message).not.toContain("sensitive transport detail");
   });
+});
+
+describe("ARES lookup detail", () => {
+  test.each([
+    { detail: undefined, rzpStatus: "not_requested" },
+    { detail: "standard", rzpStatus: "not_requested" },
+    { detail: "full", rzpStatus: "complete" },
+  ] as const)(
+    "reads RŽP only for full detail ($detail)",
+    async ({ detail, rzpStatus }) => {
+      const ico = "99000016";
+      const paths: string[] = [];
+      testFetchState.set(
+        Object.assign(
+          async (input: URL | Request | string) => {
+            const path = new URL(input instanceof Request ? input.url : input)
+              .pathname;
+            paths.push(path);
+            if (path.endsWith(`/ekonomicke-subjekty-vr/${ico}`)) {
+              return Response.json({
+                icoId: ico,
+                zaznamy: [{ primarniZaznam: true }],
+              });
+            }
+            return Response.json({
+              icoId: ico,
+              zaznamy: [
+                {
+                  ico,
+                  obchodniJmeno: "Lomnická servisní, a. s.",
+                  primarniZaznam: true,
+                },
+              ],
+            });
+          },
+          { preconnect: globalThis.fetch.preconnect },
+        ),
+      );
+      try {
+        const result = await executeRegistryLookup({
+          loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+          observer: "unobserved",
+          permit,
+          handler: BUSINESS_REGISTRY_DISPATCH.ares,
+          query: ico,
+          detail,
+        });
+        expect(result).toMatchObject({
+          type: "lookup",
+          hit: { details: { company: { rzp: { status: rzpStatus } } } },
+        });
+        expect(
+          paths.some((path) => path.endsWith(`/ekonomicke-subjekty-vr/${ico}`)),
+        ).toBe(true);
+        expect(
+          paths.some((path) =>
+            path.endsWith(`/ekonomicke-subjekty-rzp/${ico}`),
+          ),
+        ).toBe(detail === "full");
+      } finally {
+        testFetchState.restore();
+      }
+    },
+  );
 });
 
 describe("ORSR lookup detail", () => {

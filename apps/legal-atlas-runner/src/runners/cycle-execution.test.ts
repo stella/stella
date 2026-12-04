@@ -15,25 +15,33 @@ import {
 
 import { executeIngestionCycle } from "./cycle-execution";
 import {
+  type CadenceStreaks,
   CYCLE_CADENCE,
   CYCLE_CADENCE_DELAY_MS,
+  CYCLE_PRODUCTIVITY,
   type FailureRun,
+  INITIAL_CADENCE_STREAKS,
   INITIAL_STALL_ALERT,
   NO_FAILURE_RUN,
   type StallAlertState,
   stepAdapterCycleHealth,
+  stepCadence,
   stepLoopWait,
 } from "./cycle-progress";
 import { ingestionHealthRecord } from "./ingestion-health";
 
-const pipelineStop = (
-  stopKind: IngestionStopKind,
-): IngestionPipelineResult => ({
+const emptyPipelineCounts = {
   inserted: 0,
   skipped: 0,
   searchVectorFailures: 0,
   s3UploadFailures: 0,
   pagesProcessed: 0,
+};
+
+const pipelineStop = (
+  stopKind: IngestionStopKind,
+): IngestionPipelineResult => ({
+  ...emptyPipelineCounts,
   nextCursor: "cursor-1",
   outcome: CYCLE_OUTCOME.FAILED,
   haltReason: "Page fetch failed",
@@ -41,6 +49,68 @@ const pipelineStop = (
 });
 
 describe("runner cycle and loop wiring", () => {
+  test("two held checkpoints wait for scheduled cycles and the third failure continues their stall", async () => {
+    const stalledAdapters = new Map<string, IngestionStopKind>();
+    let stallAlert: StallAlertState = INITIAL_STALL_ALERT;
+    let streaks: CadenceStreaks = INITIAL_CADENCE_STREAKS;
+    const stopKind = INGESTION_STOP_KIND.ADAPTER_ERROR;
+    const deferred = (
+      cursorBefore: string,
+      nextCursor: string,
+    ): IngestionPipelineResult => ({
+      ...emptyPipelineCounts,
+      outcome: CYCLE_OUTCOME.COMPLETED,
+      haltReason: null,
+      nextCursor,
+      holdCheckpoint: { cursorBefore, stopKind },
+    });
+    const record = async (
+      cursorBefore: string,
+      result: IngestionPipelineResult,
+    ) => {
+      const { cycle } = await executeIngestionCycle({
+        runPipeline: async () => result,
+        cursorBefore,
+        recordPages: () => undefined,
+        describeFailure: () => {
+          throw new Error("Resolved pipeline must not classify a failure");
+        },
+      });
+      expect(cycle.cursorAdvanced).toBe(false);
+      const cadence = stepCadence(streaks, cycle);
+      streaks = cadence.streaks;
+      const step = stepAdapterCycleHealth({
+        adapterKey: "cz-nss",
+        cycle,
+        stallAlert,
+        stalledAdapters,
+        threshold: 5,
+      });
+      expect(step.madeProgress).toBe(false);
+      expect(step.stopKind).toBe(stopKind);
+      stallAlert = step.stall.state;
+      return cadence;
+    };
+
+    const first = await record("day:0", deferred("day:0", "attempt-1"));
+    expect(first.productivity).toBe(CYCLE_PRODUCTIVITY.INCONCLUSIVE);
+    expect(CYCLE_CADENCE_DELAY_MS[first.cadence]).toBe(3_600_000);
+    expect(stallAlert.noProgressStreak).toBe(1);
+
+    const second = await record(
+      "attempt-1",
+      deferred("attempt-1", "attempt-2"),
+    );
+    expect(second.cadence).toBe(CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF);
+    expect(stallAlert.noProgressStreak).toBe(2);
+
+    await record("attempt-2", {
+      ...pipelineStop(stopKind),
+      nextCursor: "attempt-2",
+    });
+    expect(stallAlert.noProgressStreak).toBe(3);
+  });
+
   test("pipeline stop kinds reach the live loop's latest stalled-source bucket", async () => {
     const stalledAdapters = new Map<string, IngestionStopKind>();
     let stallAlert: StallAlertState = INITIAL_STALL_ALERT;

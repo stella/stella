@@ -9,12 +9,14 @@ import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { buildPlDecision } from "@stll/case-law-adapters/pl-courts";
+import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { sha256Hex as hashContent } from "@stll/sha256/node";
 
 import {
@@ -36,6 +38,7 @@ import {
   fitsDecisionSearchCandidateRow,
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
+import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -97,6 +100,8 @@ const listingRow = (id: string, signature: string, date: string): string =>
 
 const listingPage = (total: number, rows: readonly string[]): string =>
   `<input type="hidden" value="${total},${total},0,0,0" id="resultCounts" />${rows.join("")}`;
+
+const protectionScript = '<script src="/_Incapsula_Resource"></script>';
 
 // ── The listing ──────────────────────────────────────────
 
@@ -692,11 +697,13 @@ type Seen = { url: string; body: string };
 type StubOverrides = {
   detailStatus?: number;
   detailHtml?: string;
+  detailResponse?: () => Response;
   contentStatus?: number;
   contentHtml?: string;
   /** Serves a document body of this many bytes instead of the fixture. */
   contentBytes?: number;
   listingStatus?: number;
+  listingResponse?: () => Response;
   /** Replaces the captured month listing, keyed by page number. */
   monthPages?: Readonly<Record<string, string>>;
 };
@@ -722,6 +729,9 @@ const stubPublisher = async (
       const body = typeof init?.body === "string" ? init.body : "";
       seen.push({ url, body });
       if (url.endsWith("/Home/GetResults")) {
+        if (overrides.listingResponse !== undefined) {
+          return overrides.listingResponse();
+        }
         if (overrides.listingStatus !== undefined) {
           return html("", overrides.listingStatus);
         }
@@ -733,6 +743,9 @@ const stubPublisher = async (
         return html(pages[form.get("Pg") ?? ""] ?? pages["2"] ?? "");
       }
       if (url.includes("/Home/Details/")) {
+        if (overrides.detailResponse !== undefined) {
+          return overrides.detailResponse();
+        }
         if (overrides.detailHtml !== undefined) {
           return html(overrides.detailHtml);
         }
@@ -838,6 +851,152 @@ describe("walking a month", () => {
     expect(listingRequests(seen)).toHaveLength(6);
   });
 
+  test.each([
+    ["challenge page", () => html(protectionScript)],
+    [
+      "challenge header with no body",
+      () =>
+        new Response(null, {
+          headers: { "cf-mitigated": "challenge" },
+        }),
+    ],
+    [
+      "challenge header with valid results",
+      () =>
+        new Response(
+          listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
+          { headers: { "cf-mitigated": "challenge" } },
+        ),
+    ],
+  ] as const)(
+    "a listing %s stops after the first request",
+    async (_, listingResponse) => {
+      const seen = await stubPublisher({ listingResponse });
+      const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+      expect(result.isErr() ? result.error.stopKind : null).toBe(
+        INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      );
+      expect(listingRequests(seen)).toHaveLength(1);
+    },
+  );
+
+  test("a maintenance page is unavailable and leaves the listing checkpoint untouched", async () => {
+    const cursor = "2025-09:0+0";
+    const seen = await stubPublisher({
+      listingResponse: () =>
+        html(
+          "<html><head><title>Przerwa techniczna</title></head><body>Prosimy spróbować później.</body></html>",
+        ),
+    });
+
+    const result = await plKioAdapter.fetchPage(cursor, {});
+    expect(result.isErr() ? result.error : null).toMatchObject({
+      cursor,
+      stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+    });
+    expect(listingRequests(seen)).toHaveLength(1);
+  });
+
+  test.each([
+    ["missing count", '<div class="search-list-heading"></div>'],
+    ["invalid count", '<input id="resultCounts" value=",0,0,0,0">'],
+    ["count contradicting rows", listingPage(1, [])],
+    [
+      "zero total contradicting a court count",
+      '<input id="resultCounts" value="0,1,0,0,0">',
+    ],
+  ])("a listing skeleton with a %s is unusable", async (_, body) => {
+    const cursor = "2025-09:0+0";
+    const seen = await stubPublisher({ listingResponse: () => html(body) });
+
+    const result = await plKioAdapter.fetchPage(cursor, {});
+    expect(result.isErr() ? result.error : null).toMatchObject({
+      cursor,
+      stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+    });
+    expect(listingRequests(seen)).toHaveLength(1);
+  });
+
+  test("a detail challenge records a document refusal and skips the content request", async () => {
+    const seen = await stubPublisher({
+      monthPages: {
+        "1": listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
+      },
+      detailResponse: () =>
+        new Response(null, {
+          headers: { "cf-mitigated": "challenge" },
+        }),
+    });
+    const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+    const error = result.isErr() ? result.error : undefined;
+    expect(error).toBeInstanceOf(PublisherPageError);
+    expect(error).toMatchObject({
+      classification: "refusal",
+      refusalScope: "document",
+    });
+    expect(
+      seen.filter(({ url }) => url.includes("/Home/Details/")),
+    ).toHaveLength(1);
+    expect(seen.some(({ url }) => url.includes("/Home/ContentHtml/"))).toBe(
+      false,
+    );
+  });
+
+  test("a short detail carrying the protection script still reaches the document", async () => {
+    const seen = await stubPublisher({
+      monthPages: {
+        "1": listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
+      },
+      detailHtml: `<div class="details-metrics"><p><label>Przewodniczący</label>A. Testowa</p></div>${protectionScript}`,
+    });
+
+    const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+    expect(result.isOk() ? result.value.decisions : []).toMatchObject([
+      { metadata: { presiding: "A. Testowa" } },
+    ]);
+    expect(seen.some(({ url }) => url.includes("/Home/ContentHtml/"))).toBe(
+      true,
+    );
+  });
+
+  test.each([
+    ["no refusal header", "", {}, "unusable"],
+    [
+      "Retry-After",
+      "<label>Przewodniczący</label>",
+      { "Retry-After": "30" },
+      "refusal",
+    ],
+  ] as const)(
+    "holds an empty detail shell with %s",
+    async (_label, metrics, headers, classification) => {
+      const seen = await stubPublisher({
+        monthPages: {
+          "1": listingPage(1, [
+            listingRow("30308", "KIO 2845/25", "01-09-2025"),
+          ]),
+        },
+        detailResponse: () =>
+          new Response(`<div class="details-metrics">${metrics}</div>`, {
+            headers,
+          }),
+      });
+
+      const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+
+      expect(result.isErr() && result.error).toMatchObject({
+        classification,
+        refusalScope: "document",
+      });
+      expect(
+        seen.filter(({ url }) => url.includes("/Home/Details/")),
+      ).toHaveLength(1);
+      expect(seen.some(({ url }) => url.includes("/Home/ContentHtml/"))).toBe(
+        false,
+      );
+    },
+  );
+
   test("a page yielding fewer rows than its count promises fails rather than advancing", async () => {
     const full = await fixtureText("pl-kio-listing-2025-09-01-p1.html");
     // The count still says twenty; one row's markup is gone.
@@ -858,6 +1017,18 @@ describe("walking a month", () => {
     expect(
       Result.isError(await plKioAdapter.fetchPage("2025-09:0+0", {})),
     ).toBe(true);
+  });
+
+  test("a count with missing rows remains a shape failure when the page carries a protection script", async () => {
+    const seen = await stubPublisher({
+      listingResponse: () => html(`${protectionScript}${listingPage(1, [])}`),
+    });
+
+    const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+    expect(result.isErr() ? result.error.stopKind : null).toBe(
+      INGESTION_STOP_KIND.ADAPTER_ERROR,
+    );
+    expect(listingRequests(seen)).toHaveLength(1);
   });
 
   test("a record answering 404 is stored listing-only; any other refusal fails the page", async () => {
@@ -1208,6 +1379,83 @@ describe("walking the tail past the present month", () => {
 // ── Reconciliation and counts ────────────────────────────
 
 describe("listing one issue date for reconciliation", () => {
+  test.each([
+    ["a protection script", protectionScript, {}],
+    ["a login field", '<form><input type="password"></form>', {}],
+    ["a refresh element", '<meta http-equiv="refresh" content="30">', {}],
+  ] as const)(
+    "a zero-result listing can carry %s",
+    async (_, markup, headers) => {
+      const seen = await stubPublisher({
+        listingResponse: () =>
+          new Response(`${markup}${listingPage(0, [])}`, {
+            headers: { "Content-Type": "text/html", ...headers },
+          }),
+      });
+      const page = await plKioAdapter.reconciliation.listSlicePage({
+        slice: "2025-09-01",
+        page: 0,
+      });
+      expect(page).toEqual({ items: [], totalPages: 0, publisherCount: 0 });
+      expect(listingRequests(seen)).toHaveLength(1);
+    },
+  );
+
+  test("a Retry-After header vetoes a zero so reconciliation records no count", async () => {
+    const seen = await stubPublisher({
+      listingResponse: () =>
+        new Response(listingPage(0, []), { headers: { "Retry-After": "30" } }),
+    });
+
+    const error = await rejectionOf(
+      plKioAdapter.reconciliation.listSlicePage({
+        slice: "2025-09-01",
+        page: 0,
+      }),
+    );
+    expect(error).toMatchObject({
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      retryAfter: "30",
+    });
+    expect(listingRequests(seen)).toHaveLength(1);
+  });
+
+  test("reconciliation refuses a zero total that contradicts a court count", async () => {
+    const seen = await stubPublisher({
+      listingResponse: () =>
+        html('<input id="resultCounts" value="0,1,0,0,0">'),
+    });
+
+    const error = await rejectionOf(
+      plKioAdapter.reconciliation.listSlicePage({
+        slice: "2025-09-01",
+        page: 0,
+      }),
+    );
+    expect(error).toMatchObject({
+      stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+    });
+    expect(listingRequests(seen)).toHaveLength(1);
+  });
+
+  test("a Retry-After header accepts validated nonempty results", async () => {
+    const seen = await stubPublisher({
+      listingResponse: () =>
+        new Response(
+          listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
+          { headers: { "Retry-After": "30" } },
+        ),
+    });
+
+    const page = await plKioAdapter.reconciliation.listSlicePage({
+      slice: "2025-09-01",
+      page: 0,
+    });
+    expect(page.publisherCount).toBe(1);
+    expect(page.items).toHaveLength(1);
+    expect(listingRequests(seen)).toHaveLength(1);
+  });
+
   test("pages come from the stated count, and a page past it lists nothing", async () => {
     const seen = await stubPublisher();
     // The stub keys its answer on the month; a day slice asks for one day.

@@ -748,7 +748,10 @@
     "registryCredentialUserAgent": "SEC contact identification",
     "registryCredentialUserAgentHint": "Enter an organization name and contact email. Saved securely for everyone in your organization.",
     "registryDetails": {
-      "enrichmentUnavailable": "Commercial-register details are temporarily unavailable"
+      "enrichmentUnavailable": "Commercial-register details are temporarily unavailable",
+      "tradeLicence": "Trade licence",
+      "tradeLicencesAbsent": "No trade licences are listed in ARES.",
+      "tradeRegisterUnavailable": "Trade register details are temporarily unavailable."
     },
     "registryKrsHint": "KRS searches by registration number, not company name. Enter a 10-digit KRS number, including leading zeros (e.g. 0000006865).",
     "registryNameSearchNotFound": "No verified company matched that name. The following candidates were rejected:",

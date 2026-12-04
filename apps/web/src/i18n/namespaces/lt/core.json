@@ -748,7 +748,10 @@
     "registryCredentialUserAgent": "SEC kontaktiniai duomenys",
     "registryCredentialUserAgentHint": "Įveskite organizacijos pavadinimą ir kontaktinį el. paštą. Duomenys bus saugiai išsaugoti visiems jūsų organizacijoje.",
     "registryDetails": {
-      "enrichmentUnavailable": "Įmonių registro duomenys laikinai nepasiekiami"
+      "enrichmentUnavailable": "Įmonių registro duomenys laikinai nepasiekiami",
+      "tradeLicence": "Veiklos leidimas",
+      "tradeLicencesAbsent": "ARES sistemoje nenurodyta jokių veiklos leidimų.",
+      "tradeRegisterUnavailable": "Veiklos leidimų registro duomenys laikinai nepasiekiami."
     },
     "registryKrsHint": "KRS ieško pagal registracijos numerį, o ne įmonės pavadinimą. Įveskite 10 skaitmenų KRS numerį su nuliais pradžioje (pvz., 0000006865).",
     "registryNameSearchNotFound": "Nė viena patikrinta įmonė neatitiko šio pavadinimo. Šie kandidatai buvo atmesti:",

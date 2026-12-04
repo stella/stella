@@ -748,7 +748,10 @@
     "registryCredentialUserAgent": "Kapcsolattartási adatok a SEC számára",
     "registryCredentialUserAgentHint": "Adja meg a szervezet nevét és egy kapcsolattartási e-mail-címet. Az adatokat biztonságosan mentjük a szervezet minden tagja számára.",
     "registryDetails": {
-      "enrichmentUnavailable": "A cégnyilvántartás adatai átmenetileg nem érhetők el"
+      "enrichmentUnavailable": "A cégnyilvántartás adatai átmenetileg nem érhetők el",
+      "tradeLicence": "Tevékenységi engedély",
+      "tradeLicencesAbsent": "Az ARES nem tart nyilván tevékenységi engedélyt.",
+      "tradeRegisterUnavailable": "A tevékenységi engedélyek nyilvántartási adatai átmenetileg nem érhetők el."
     },
     "registryKrsHint": "A KRS nyilvántartási szám, nem cégnév alapján keres. Adjon meg egy 10 számjegyű KRS-számot a kezdő nullákkal együtt (pl. 0000006865).",
     "registryNameSearchNotFound": "Egy ellenőrzött cég sem felelt meg ennek a névnek. A következő jelölteket elutasítottuk:",

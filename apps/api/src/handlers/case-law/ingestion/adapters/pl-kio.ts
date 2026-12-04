@@ -1,3 +1,4 @@
+// parser-output-unchanged: classify missing page structure and invalid counts without changing accepted publisher records.
 // parser-output-unchanged: [pl-kio] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -17,6 +18,7 @@ import { Buffer } from "node:buffer";
 import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day-slice-walk";
 import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
+import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisher,
@@ -96,7 +98,7 @@ import {
   readPresent,
   readUnavailable,
 } from "@/api/lib/errors/read-outcome";
-import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 /**
  * Polish public-procurement rulings from the UZP decision database.
@@ -337,6 +339,9 @@ type PlKioListingPage = {
   rows: PlKioListingItem[];
 };
 
+type PlKioContentFailure =
+  "expected-content-missing" | "expected-content-invalid";
+
 const readPlKioListingItem = (
   node: cheerio.Cheerio<AnyNode>,
   readText = visibleHtmlText,
@@ -362,35 +367,50 @@ const readPlKioListingItem = (
   };
 };
 
-/**
- * Read a listing page, or `null` for anything that is not one.
- *
- * A page carries its count in a hidden input whatever it lists; a response
- * without it is an error page or a challenge, never an empty listing.
- */
-export const readPlKioListing = (html: string): PlKioListingPage | null => {
+const inspectPlKioListing = (
+  html: string,
+): Result<PlKioListingPage, PlKioContentFailure> => {
   const parsed = readPlKioHtml(html, {
     maxBytes: PL_KIO_RESPONSE_BYTE_CAP.listing,
   });
   if (parsed.type !== "accepted") {
-    return null;
+    return Result.err("expected-content-invalid");
   }
   const $ = parsed.document;
-  const rawCounts = $("#resultCounts").attr("value");
-  const counts = rawCounts?.split(",").map((part) => Number(part.trim()));
+  const countInput = $("#resultCounts");
+  if (
+    countInput.length === 0 &&
+    $(".search-list-heading, .result-count-info, .search-list-item").length ===
+      0
+  ) {
+    return Result.err("expected-content-missing");
+  }
+  const rawCounts = countInput.attr("value");
+  const counts = rawCounts?.split(",").map((part) => part.trim());
   if (
     counts?.length !== 5 ||
-    !counts.every((count) => Number.isSafeInteger(count) && count >= 0)
+    !counts.every(
+      (count) => /^\d+$/u.test(count) && Number.isSafeInteger(Number(count)),
+    )
   ) {
-    return null;
+    return Result.err("expected-content-invalid");
   }
-  const [all = 0, kio = 0, so = 0, sa = 0, sn = 0] = counts;
+  const [all = 0, kio = 0, so = 0, sa = 0, sn = 0] = counts.map(Number);
+  if (all !== kio + so + sa + sn) {
+    return Result.err("expected-content-invalid");
+  }
 
   const rows = $(".search-list-item")
     .toArray()
     .map((element) => readPlKioListingItem($(element)));
 
-  return { counts: [all, kio, so, sa, sn], rows };
+  return Result.ok({ counts: [all, kio, so, sa, sn], rows });
+};
+
+/** A page must state the count even when the listing is empty. */
+export const readPlKioListing = (html: string): PlKioListingPage | null => {
+  const inspected = inspectPlKioListing(html);
+  return inspected.isOk() ? inspected.value : null;
 };
 
 /** Renormalize a stored or parked listing row; nothing is taken on faith. */
@@ -536,21 +556,24 @@ export const plKioCaseOf = (
 
 const KIND_HREF = /[?&]Kind=(?<kind>[A-Z]+)/u;
 
-/**
- * Read the record page, or `null` for a page that is not one (the database's
- * "no such page" answer is a full HTML page under a 404, handled before).
- */
-export const readPlKioDetail = (html: string): PlKioDetail | null => {
+const inspectPlKioDetail = (
+  html: string,
+): Result<PlKioDetail, PlKioContentFailure> => {
   const parsed = readPlKioHtml(html, {
     maxBytes: PL_KIO_RESPONSE_BYTE_CAP.detail,
   });
   if (parsed.type !== "accepted") {
-    return null;
+    return Result.err("expected-content-invalid");
   }
   const $ = parsed.document;
   const metrics = $(".details-metrics");
+  const metricsLink = $('a[href^="/Home/PdfMetrics/"]');
   if (metrics.length === 0) {
-    return null;
+    return Result.err(
+      metricsLink.length === 0 && $('a[href^="/Home/PdfContent/"]').length === 0
+        ? "expected-content-missing"
+        : "expected-content-invalid",
+    );
   }
 
   const heading = presentText(
@@ -563,7 +586,7 @@ export const readPlKioDetail = (html: string): PlKioDetail | null => {
         .end(),
     ),
   );
-  const kindHref = $('a[href^="/Home/PdfMetrics/"]').attr("href");
+  const kindHref = metricsLink.attr("href");
   const kindText =
     kindHref === undefined
       ? undefined
@@ -608,7 +631,22 @@ export const readPlKioDetail = (html: string): PlKioDetail | null => {
     lists.set(title, items);
   });
 
-  return { kind, heading, fields, cases, lists };
+  if (
+    kind === undefined &&
+    heading === undefined &&
+    cases.length === 0 &&
+    ![...fields.values()].some((value) => value.length > 0) &&
+    ![...lists.values()].some((items) => items.length > 0)
+  ) {
+    return Result.err("expected-content-invalid");
+  }
+  return Result.ok({ kind, heading, fields, cases, lists });
+};
+
+/** Read the record's metrics when its detail page is present. */
+export const readPlKioDetail = (html: string): PlKioDetail | null => {
+  const inspected = inspectPlKioDetail(html);
+  return inspected.isOk() ? inspected.value : null;
 };
 
 // ── Source-field inventory ───────────────────────────────
@@ -1276,18 +1314,6 @@ export const assemblePlKioDecision = ({
 
 // ── Requests ─────────────────────────────────────────────
 
-const publisherError = (
-  cursor: string,
-  message: string,
-  httpStatus?: number,
-): AdapterFetchError =>
-  new AdapterFetchError({
-    message: `orzeczenia.uzp.gov.pl: ${message}`,
-    adapterKey: ADAPTER_KEYS.PL_KIO,
-    cursor,
-    ...(httpStatus === undefined ? {} : { httpStatus }),
-  });
-
 type RequestOptions = {
   fetchStage: DocumentFetchStage;
   cursor: string;
@@ -1299,7 +1325,14 @@ type RequestOptions = {
 };
 
 /** A response read up to the cap, typed by what the publisher established. */
-type Received = { outcome: ReadOutcome<Uint8Array>; url: string };
+type Received = {
+  outcome: ReadOutcome<{
+    bytes: Uint8Array;
+    headers: Headers;
+    httpStatus: number;
+  }>;
+  url: string;
+};
 
 const receive = async ({
   cursor,
@@ -1338,10 +1371,17 @@ const receive = async ({
   if (responseOutcome.type !== "present") {
     return { outcome: responseOutcome, url };
   }
-  const { body, status } = responseOutcome.value;
+  const { body, headers, status } = responseOutcome.value;
   if (body === null) {
     return {
-      outcome: readUnavailable({ kind: "empty-body", status }),
+      outcome:
+        responseKind === "document"
+          ? readUnavailable({ kind: "empty-body", status })
+          : readPresent({
+              bytes: new Uint8Array(),
+              headers,
+              httpStatus: status,
+            }),
       url,
     };
   }
@@ -1372,21 +1412,34 @@ const receive = async ({
       url,
     };
   }
-  if (read.value.length === 0) {
+  if (read.value.length === 0 && responseKind === "document") {
     return {
       outcome: readUnavailable({ kind: "empty-body", status }),
       url,
     };
   }
-  return { outcome: readPresent(read.value), url };
+  return {
+    outcome: readPresent({ bytes: read.value, headers, httpStatus: status }),
+    url,
+  };
 };
 
 const request = async (
   options: RequestOptions,
-): Promise<{ outcome: ReadOutcome<string>; url: string }> => {
+): Promise<{
+  outcome: ReadOutcome<{ body: string; headers: Headers; httpStatus: number }>;
+  url: string;
+}> => {
   const { outcome, url } = await receive(options);
   return outcome.type === "present"
-    ? { outcome: readPresent(new TextDecoder().decode(outcome.value)), url }
+    ? {
+        outcome: readPresent({
+          body: new TextDecoder().decode(outcome.value.bytes),
+          headers: outcome.value.headers,
+          httpStatus: outcome.value.httpStatus,
+        }),
+        url,
+      }
     : { outcome, url };
 };
 
@@ -1455,29 +1508,37 @@ const listPage = async ({
       }),
     );
   }
-  const listing = readPlKioListing(requested.outcome.value);
-  if (listing === null) {
-    return Result.err(
-      publisherError(cursor, "listing answered a page with no result count"),
-    );
-  }
-  const total = listing.counts[RESULT_COUNT_INDEX.ALL];
-  const expected = expectedRows(total, page);
-  if (listing.rows.length !== expected) {
-    // The count promises rows the markup did not yield: unknown markup, not
-    // a shorter window, so nothing past them may be checkpointed.
-    return Result.err(
-      publisherError(
-        cursor,
-        `listing page ${page} held ${listing.rows.length} rows where its count of ${total} promises ${expected}`,
-      ),
-    );
-  }
-  return Result.ok({
-    ...listing,
-    total,
-    url: requested.url,
-    form: form.toString(),
+  return readPublisherTextPage({
+    ...requested.outcome.value,
+    adapterKey: ADAPTER_KEYS.PL_KIO,
+    cursor,
+    inspect: (body) => {
+      const read = inspectPlKioListing(body);
+      if (read.isErr()) {
+        return Result.err({
+          type: read.error,
+          message:
+            "orzeczenia.uzp.gov.pl: listing answered a page without a usable result count",
+        });
+      }
+      const listing = read.value;
+      const total = listing.counts[RESULT_COUNT_INDEX.ALL];
+      const expected = expectedRows(total, page);
+      if (listing.rows.length !== expected) {
+        // A short answer cannot checkpoint past the rows its count promises.
+        return Result.err({
+          type: "expected-content-invalid",
+          message: `orzeczenia.uzp.gov.pl: listing page ${page} held ${listing.rows.length} rows where its count of ${total} promises ${expected}`,
+        });
+      }
+      return Result.ok({
+        ...listing,
+        total,
+        url: requested.url,
+        form: form.toString(),
+      });
+    },
+    isEmpty: (listing) => listing.total === 0,
   });
 };
 
@@ -1548,13 +1609,26 @@ export const fetchPlKioDecision = async ({
       }),
     );
   }
-  const detailBody = detailRequested.outcome.value;
-  const record = readPlKioDetail(detailBody);
-  if (record === null) {
-    return Result.err(
-      publisherError(cursor, `record ${id} answered unreadable detail`, 200),
-    );
+  const detail = readPublisherTextPage({
+    ...detailRequested.outcome.value,
+    adapterKey: ADAPTER_KEYS.PL_KIO,
+    cursor,
+    refusalScope: "document",
+    isEmpty: () => false,
+    inspect: (body) => {
+      const read = inspectPlKioDetail(body);
+      return read.isErr()
+        ? Result.err({
+            type: read.error,
+            message: `orzeczenia.uzp.gov.pl: record ${id} answered unreadable detail`,
+          })
+        : Result.ok({ record: read.value, body });
+    },
+  });
+  if (detail.isErr()) {
+    return detail;
   }
+  const { record, body: detailBody } = detail.value;
   const content = await receive({
     cursor,
     fetchStage: "document",
@@ -1602,7 +1676,7 @@ export const fetchPlKioDecision = async ({
       detailHtml: detailBody,
       document: {
         type: "read",
-        html: new TextDecoder().decode(content.outcome.value),
+        html: new TextDecoder().decode(content.outcome.value.bytes),
       },
     }),
   );

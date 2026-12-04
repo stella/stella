@@ -561,6 +561,34 @@ const renderComposite = (
   return blocks.join("\n\n");
 };
 
+const ARES_TRADE_LICENCE_VIEW = {
+  summary: ["hit.details.company.rzp.asOf"],
+  sections: [
+    {
+      title: "Trade licences (RŽP)",
+      rows: "hit.details.company.rzp.licences",
+      columns: ["subject", "kindCode", "status", "startsOn", "endsOn"],
+    },
+  ],
+} satisfies CompositeView;
+
+const renderSingle = (payload: unknown, width: number | undefined): string => {
+  const overview = renderKeyValue(payload, width);
+  if (valueAtPath(payload, "hit.details.registry") !== "ares") {
+    return overview;
+  }
+  switch (valueAtPath(payload, "hit.details.company.rzp.status")) {
+    case "complete":
+      return `${overview}\n\n${renderComposite(payload, ARES_TRADE_LICENCE_VIEW, width)}`;
+    case "not_found":
+      return `${overview}\n\nTrade register (RŽP)  No registration found`;
+    case "unavailable":
+      return `${overview}\n\nTrade register (RŽP)  Temporarily unavailable`;
+    default:
+      return overview;
+  }
+};
+
 export type Writers = {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
@@ -640,7 +668,7 @@ export const renderResult = ({
     } else if (format === "jsonl") {
       writers.stdout(jsonlLine(plan.payload));
     } else {
-      writers.stdout(`${renderKeyValue(plan.payload, width)}\n`);
+      writers.stdout(`${renderSingle(plan.payload, width)}\n`);
     }
     return;
   }

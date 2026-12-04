@@ -25,7 +25,7 @@ type CycleCounts = {
   skipped: number;
   pagesProcessed: number;
   /**
-   * Whether the persisted cursor ended the cycle somewhere new.
+   * Whether the cursor ended the cycle at a new listing position.
    *
    * Distance travelled, which `pagesProcessed` deliberately is not: an adapter
    * that re-returns its current cursor walks a page per poll without moving
@@ -33,6 +33,8 @@ type CycleCounts = {
    * source with nothing left from one still working through it.
    */
   cursorAdvanced: boolean;
+  /** The reason a completed cycle left a listing position unsettled. */
+  holdCheckpointStopKind?: IngestionStopKind;
 };
 
 export type CycleResult = CycleCounts & IngestionCycleTermination;
@@ -58,14 +60,16 @@ export type CycleResult = CycleCounts & IngestionCycleTermination;
  * streak and the backoff forever, silencing the alert on the one case it
  * exists to catch and hot-looping the adapter over a page it cannot pass.
  *
- * A "completed" cycle counts even with nothing to show for it: an adapter that
- * is caught up legitimately walks no pages and inserts nothing.
+ * A completed cycle counts even if the source is caught up. A held checkpoint
+ * counts only when the cycle settled earlier pages.
  */
 export const cycleMadeProgress = ({
   outcome,
   pagesProcessed,
+  holdCheckpointStopKind,
 }: CycleResult): boolean =>
-  outcome === CYCLE_OUTCOME.COMPLETED || pagesProcessed > 0;
+  pagesProcessed > 0 ||
+  (outcome === CYCLE_OUTCOME.COMPLETED && holdCheckpointStopKind === undefined);
 
 /**
  * What a cycle says about the source's productivity, independent of how the
@@ -134,7 +138,8 @@ export const classifyCycleProductivity = (
   if (cycle.cursorAdvanced) {
     return CYCLE_PRODUCTIVITY.PRODUCTIVE;
   }
-  return cycle.outcome === CYCLE_OUTCOME.COMPLETED
+  return cycle.outcome === CYCLE_OUTCOME.COMPLETED &&
+    cycle.holdCheckpointStopKind === undefined
     ? CYCLE_PRODUCTIVITY.QUIET
     : CYCLE_PRODUCTIVITY.INCONCLUSIVE;
 };
@@ -144,7 +149,7 @@ export const CYCLE_CADENCE = {
   FAST: "fast",
   /** Caught up: poll once a day instead of hammering court servers. */
   CAUGHT_UP: "caught_up",
-  /** Re-fetching stored decisions: hold the slot for adapters with work. */
+  /** Defer a held listing or repeated reads that yield no writes. */
   UNPRODUCTIVE_BACKOFF: "unproductive_backoff",
 } as const;
 
@@ -379,7 +384,10 @@ export const stepCadence = (
   return {
     productivity,
     streaks: next,
-    cadence: cadenceForStreaks(next),
+    cadence:
+      cycle.holdCheckpointStopKind === undefined
+        ? cadenceForStreaks(next)
+        : CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF,
     unproductiveRescan:
       next.unproductiveCycles >= UNPRODUCTIVE_THRESHOLD
         ? {
@@ -473,7 +481,7 @@ export const cycleStopKind = (
 ): IngestionStopKind => {
   switch (cycle.outcome) {
     case CYCLE_OUTCOME.COMPLETED:
-      return INGESTION_STOP_KIND.INTERNAL_ERROR;
+      return cycle.holdCheckpointStopKind ?? INGESTION_STOP_KIND.INTERNAL_ERROR;
     case CYCLE_OUTCOME.FAILED:
     case CYCLE_OUTCOME.TIMEOUT:
       return cycle.stopKind;
