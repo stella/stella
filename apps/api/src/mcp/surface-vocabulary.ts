@@ -216,7 +216,7 @@ export const parseSurfaceVocabulary = (
     return { ok: true, value: parsed.output };
   }
   const [issue] = parsed.issues;
-  const at = (issue.path ?? []).map((item) => String(item.key)).join(".");
+  const at = v.getDotPath(issue) ?? "";
   return { ok: false, issue: `${at}: ${issue.message}` };
 };
 
@@ -243,7 +243,7 @@ export const SURFACE_ECHOES: Readonly<
   Record<
     string,
     v.InferOutput<typeof echoedSubtree> & {
-      looserThanInput?: v.InferOutput<typeof looserPlace>[];
+      looserThanInput: v.InferOutput<typeof looserPlace>[];
     }
   >
 > = (() => {
@@ -255,7 +255,8 @@ export const SURFACE_ECHOES: Readonly<
       looser.delete(key);
       return [
         echo,
-        places === undefined ? entry : { ...entry, looserThanInput: places },
+        // An echo with no stated exception is as tight as its input.
+        { ...entry, looserThanInput: places === undefined ? [] : places },
       ];
     }),
   );

@@ -754,8 +754,10 @@ describe("MCP surface vocabulary", () => {
     for (const [echo, entry] of Object.entries(
       SURFACE_VOCABULARY.echoedInputSubtrees,
     )) {
+      const stated =
+        SURFACE_EXCEPTIONS.echoesLooserThanInput[echoLooserKey(echo, entry)];
       expect(SURFACE_ECHOES[echo]?.looserThanInput).toEqual(
-        SURFACE_EXCEPTIONS.echoesLooserThanInput[echoLooserKey(echo, entry)],
+        stated === undefined ? [] : stated,
       );
     }
     const echoKeys = new Set(

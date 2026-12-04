@@ -11,6 +11,7 @@ import {
   capabilityInputProperties,
   ECHO_ANNOTATION_KEYWORDS,
   ECHO_COMPARED_KEYWORDS,
+  type EchoedSubtree,
   echoedSubtreeGaps,
   inspectCapabilityInputs,
   inspectSchema,
@@ -678,14 +679,24 @@ describe("echoed inputs", () => {
       ["thing_id"],
     ),
   };
+  /** Echoes that state no looser place are as tight as their input. */
   const gaps = (
     output: Record<string, unknown>,
-    echoes: Parameters<typeof echoedSubtreeGaps>[0]["echoes"],
+    echoes: Record<
+      string,
+      Omit<EchoedSubtree, "looserThanInput"> &
+        Partial<Pick<EchoedSubtree, "looserThanInput">>
+    >,
   ) =>
     echoedSubtreeGaps({
       senders: [{ name: "make_thing", outputSchema: object(output) }],
       receivers: [receiver],
-      echoes,
+      echoes: Object.fromEntries(
+        Object.entries(echoes).map(([subtree, echo]) => [
+          subtree,
+          { looserThanInput: [], ...echo },
+        ]),
+      ),
     });
   const whole = { "make_thing.next": { tool: "save_thing" } };
   const asFields = {
@@ -771,7 +782,7 @@ describe("echoed inputs", () => {
     taken: unknown,
     {
       defs = {},
-      looserThanInput,
+      looserThanInput = [],
     }: {
       defs?: Record<string, unknown>;
       looserThanInput?: { at: string; keyword: string }[];
@@ -964,7 +975,13 @@ describe("echoed inputs", () => {
               },
             },
           ],
-          echoes: { "make_thing.value": { tool: "save_thing", at: "value" } },
+          echoes: {
+            "make_thing.value": {
+              tool: "save_thing",
+              at: "value",
+              looserThanInput: [],
+            },
+          },
         }),
       ).toEqual([
         "make_thing.value.second (echoed as null; the input takes string)",
@@ -976,7 +993,7 @@ describe("echoed inputs", () => {
       const shared = (
         { sent: echoed, taken }: { sent: unknown; taken: unknown },
         defs: { sent: unknown; taken: unknown },
-        looserThanInput?: { at: string; keyword: string }[],
+        looserThanInput: { at: string; keyword: string }[] = [],
       ) =>
         echoedSubtreeGaps({
           senders: [
