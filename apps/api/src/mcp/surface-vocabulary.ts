@@ -247,20 +247,23 @@ export const SURFACE_ECHOES: Readonly<
     }
   >
 > = (() => {
-  const looser = new Map(Object.entries(file.exceptions.echoesLooserThanInput));
+  const stated = Object.entries(file.exceptions.echoesLooserThanInput);
+  const echoKeys = new Set<string>();
   const echoes = Object.fromEntries(
     Object.entries(file.vocabulary.echoedInputSubtrees).map(([echo, entry]) => {
       const key = echoLooserKey(echo, entry);
-      const places = looser.get(key);
-      looser.delete(key);
-      return [
-        echo,
-        // An echo with no stated exception is as tight as its input.
-        { ...entry, looserThanInput: places === undefined ? [] : places },
-      ];
+      echoKeys.add(key);
+      // The places stated for this echo; one stated for none is as tight as
+      // its input.
+      const looserThanInput = stated
+        .filter(([statedKey]) => statedKey === key)
+        .flatMap(([, places]) => places);
+      return [echo, { ...entry, looserThanInput }];
     }),
   );
-  const [orphan] = looser.keys();
+  const orphan = stated
+    .map(([statedKey]) => statedKey)
+    .find((statedKey) => !echoKeys.has(statedKey));
   return orphan === undefined
     ? echoes
     : panic(
