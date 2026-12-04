@@ -17,6 +17,7 @@
 // parser-output-unchanged: fetch-stage telemetry and document-stage metadata only; parser decision fields are unchanged.
 // parser-output-unchanged: Reconciliation revision projections classify listing inputs without changing parsed decision output.
 // parser-output-unchanged: Publisher availability uses the shared contract without changing parsed values.
+// parser-output-unchanged: search refusals retain their typed transport cause before retry decisions.
 // parser-output-unchanged: [sk-us] failed and refused publisher reads are typed outcomes; served and 404 reads build the same decision.
 // parser-output-unchanged: [sk-us] a search row with no usable document id was never stored; keyed rows only gain a repair alias, which identity resolution reads and no stored field holds.
 import { panic, Result } from "better-result";
@@ -27,8 +28,10 @@ import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
+  publisherReadStatusError,
   readPublisherBytes,
   readPublisherText,
+  unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import {
   adapterCatch,
@@ -420,11 +423,7 @@ const readFailureError = ({
     case "status":
     case "no-content":
     case "empty-body":
-      return new FetchBoundaryError({
-        url,
-        status: cause.status,
-        message: `${label}: ${cause.status}`,
-      });
+      return publisherReadStatusError(cause, url, label);
     case "too-large":
       return new FetchBoundaryError({
         url,
@@ -1039,24 +1038,6 @@ export type SkUsListingFetchOutcome =
 /** A search request that established no listing. */
 type SearchReadFailure = Exclude<ReadOutcome<string>, { type: "present" }>;
 
-/** The status an HTTP absence was stated with. */
-const absenceStatus = (evidence: AbsenceEvidence): number => {
-  switch (evidence) {
-    case "http-404":
-      return 404;
-    case "http-410":
-      return 410;
-    case "stated-zero":
-    case "publisher-typed-absence":
-      return panic(
-        `A publisher request stated a non-HTTP absence: ${evidence}`,
-      );
-    default:
-      evidence satisfies never;
-      return panic(`Unhandled absence evidence: ${String(evidence)}`);
-  }
-};
-
 type SearchReadFailureOptions = {
   read: SearchReadFailure;
   url: string;
@@ -1074,19 +1055,14 @@ const searchReadFailure = ({
   label,
 }: SearchReadFailureOptions): Error => {
   switch (read.type) {
-    case "absent": {
-      const status = absenceStatus(read.evidence);
-      return new FetchBoundaryError({
-        url,
-        status,
-        message: `${label}: ${status}`,
-      });
-    }
+    case "absent":
+      return publisherReadStatusError(read, url, label);
     case "refused":
-      return new FetchBoundaryError({
-        url,
-        status: read.status,
-        message: `${label}: ${read.status}`,
+      return unreadPublisherError({
+        outcome: read,
+        message: label,
+        adapterKey: ADAPTER_KEYS.SK_US,
+        cursor: null,
       });
     case "unavailable":
       return readFailureError({ url, cause: read.cause, label });
@@ -1121,6 +1097,7 @@ export const fetchSkUsListing = async ({
         const listed = await read(SEARCH_URL, {
           adapterKey: ADAPTER_KEYS.SK_US,
           fetchStage: "listing",
+          refusalScope: "source",
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -2049,14 +2026,6 @@ export const buildSkUsDecision = async (
 
 // ── Search helper ───────────────────────────────────────
 
-/** HTTP statuses that mean "authenticate", which this adapter cannot. */
-const AUTH_FAILURE_STATUSES = new Set([401, 403]);
-
-const isAuthFailure = (error: unknown): boolean =>
-  error instanceof FetchBoundaryError &&
-  error.status !== undefined &&
-  AUTH_FAILURE_STATUSES.has(error.status);
-
 /**
  * A closed decision-date window, `YYYY-MM-DD` on both ends, as the DMS
  * `DATE_RANGE` filter states it. The crawl windows by year to stay under the
@@ -2084,6 +2053,7 @@ const executeSearch = async ({
 }: ExecuteSearchOptions): Promise<SearchRead> => {
   const read = await readPublisherText(SEARCH_URL, {
     fetchStage: "listing",
+    refusalScope: "source",
     adapterKey: ADAPTER_KEYS.SK_US,
     method: "POST",
     headers: {
@@ -2173,7 +2143,8 @@ const executeSearchWithRetry = async ({
         delayMs: SEARCH_RETRY_DELAY_MS,
         backoff: "constant",
         shouldRetry: (error) =>
-          !(error.cause instanceof DOMException) && !isAuthFailure(error.cause),
+          !(error.cause instanceof DOMException) &&
+          error.stopKind !== "publisher_refusal",
       },
     },
   );

@@ -1517,6 +1517,21 @@ describe("cz-nss fetchPage", () => {
     });
   });
 
+  test("a caught-up day still returns its decisions at the current cursor", async () => {
+    installStub({
+      search: [
+        htmlResponse(searchPage({ statedCount: 1, rows: [MUNICIPAL_ROW] })),
+      ],
+    });
+    const cursor = "2026-08-11:0";
+    const page = (await czNssAdapter.fetchPage(cursor, {})).unwrap();
+    expect(page.nextCursor).toBe(cursor);
+    expect(
+      page.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
+    ).toEqual([MUNICIPAL_ROW.documentId]);
+    expect(page.orderedDocumentHold).toBeUndefined();
+  });
+
   test("accepts a counted non-empty listing carrying Retry-After", async () => {
     installStub({
       search: [

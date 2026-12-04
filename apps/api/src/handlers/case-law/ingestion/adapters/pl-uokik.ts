@@ -1,15 +1,4 @@
-// parser-output-unchanged: validate the publisher's listing evidence while preserving accepted Domino records.
-// parser-output-unchanged: [pl-uokik] a view answer that is not JSON is typed as the source being unavailable; parsed decisions are unchanged.
-// parser-output-unchanged: [pl-uokik] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
-// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
-// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
-// parser-output-unchanged: replacing static Record lookup tables with Map preserves identical parser output.
-// parser-output-unchanged: source-fields-pl: Additional publisher categories and inventory targets leave existing parsed decisions unchanged.
-// parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
+// parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
 import { panic, Result } from "better-result";
 
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
@@ -25,6 +14,7 @@ import {
 } from "@stll/case-law-adapters/publisher-read";
 import { rethrowCycleStop } from "@stll/case-law-adapters/retry";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
+import { relayAdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
@@ -156,6 +146,20 @@ import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
+// parser-output-unchanged: The transport relay keeps the existing cause and stop kind and does not change accepted listings.
+// parser-output-unchanged: validate the publisher's listing evidence while preserving accepted Domino records.
+// parser-output-unchanged: [pl-uokik] a view answer that is not JSON is typed as the source being unavailable; parsed decisions are unchanged.
+// parser-output-unchanged: [pl-uokik] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: replacing static Record lookup tables with Map preserves identical parser output.
+// parser-output-unchanged: source-fields-pl: Additional publisher categories and inventory targets leave existing parsed decisions unchanged.
+// parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256, sha256Hex as hashContent } from "@stll/sha256/bun";
 import { readCappedBytes } from "@stll/skills/streaming";
@@ -365,18 +369,9 @@ const request = async ({
     const { error } = requested;
     if (error instanceof AdapterFetchError) {
       return Result.err(
-        new AdapterFetchError({
-          message: error.message,
+        relayAdapterFetchError(error, {
           adapterKey: ADAPTER_KEYS.PL_UOKIK,
           cursor,
-          cause: error,
-          ...(error.retryAfter === undefined
-            ? {}
-            : { retryAfter: error.retryAfter }),
-          ...(error.httpStatus === undefined
-            ? {}
-            : { httpStatus: error.httpStatus }),
-          stopKind: error.stopKind,
         }),
       );
     }
@@ -3038,7 +3033,8 @@ const countPlUokikDecisions = async (
     signal,
   });
   if (Result.isError(probe)) {
-    return probe.error.httpStatus === undefined
+    return probe.error.stopKind !== INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
+      probe.error.httpStatus === undefined
       ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
       : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
   }

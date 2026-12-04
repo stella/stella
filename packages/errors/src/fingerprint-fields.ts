@@ -1,3 +1,4 @@
+// parser-output-unchanged: The class prototype constraint accepts an owner-only constructor and keeps fingerprint data unchanged.
 import { Result } from "better-result";
 
 import { MAX_EXCEPTION_CAUSE_DEPTH } from "./exception-cause-chain";
@@ -27,9 +28,9 @@ type FingerprintField<
 export type FingerprintFields<TInstance> =
   readonly FingerprintField<TInstance>[];
 
-type ErrorClass<TInstance extends object> = abstract new (
-  ...args: never
-) => TInstance;
+type ErrorClass<TInstance extends object> = {
+  readonly prototype: TInstance;
+};
 
 const declarations = new WeakMap<object, readonly string[]>();
 
