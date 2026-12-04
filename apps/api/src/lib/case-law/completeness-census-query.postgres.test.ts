@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
@@ -91,6 +91,22 @@ describe.skipIf(!enabled)("census query plans", () => {
         publisher: 15,
         stored: 15,
         withText: 15,
+        years: [{ year: 2024, basis: "publication" }],
+      });
+      await db
+        .update(caseLawCompletenessCensus)
+        .set({ storedCount: 0, textCount: 0 })
+        .where(
+          and(
+            eq(caseLawCompletenessCensus.sourceId, id),
+            eq(caseLawCompletenessCensus.slice, days[0] ?? "missing"),
+          ),
+        );
+      expect(
+        (await readCompletenessCensusQuery(db, [{ id, scope }])).get(id),
+      ).toMatchObject({
+        verdict: "incomplete",
+        worstSlices: [{ slice: "2024-02", year: 2024 }],
       });
     });
   }, 120_000);

@@ -57,6 +57,7 @@ const createSourceCensusSchema = <
       v.array(
         v.strictObject({
           year: integer,
+          basis: v.picklist(["publication", "decision"]),
           slices: integer,
           publisher: integer,
           stored: integer,

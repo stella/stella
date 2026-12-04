@@ -90,7 +90,7 @@ export type ReconciliationWorkUnit =
       type: "slice";
       slice: string;
       reason: SliceWalkReason;
-      publicationWideDay?: boolean;
+      publicationWideListing?: boolean;
     }
   | { type: "textless-detail-rechecks" }
   | { type: "idle" };

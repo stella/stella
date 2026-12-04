@@ -32,6 +32,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { PUBLICATION_RANGE_PREFIX } from "@/api/lib/case-law/publication-ranges";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { readCursorPage } from "@/api/lib/db/read-bounded";
 import {
   defineScopedTransitions,
   transitionScopedCount,
@@ -111,16 +112,24 @@ export const closeLegacyAnnualItems = async (
     if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
       return;
     }
-    const items = tx
-      .select({ id: caseLawReconciliationItems.id })
-      .from(caseLawReconciliationItems)
-      .where(legacyAnnualItems(sourceId))
-      .orderBy(caseLawReconciliationItems.id)
-      .limit(250);
+    const { items } = await readCursorPage(
+      tx
+        .select({ id: caseLawReconciliationItems.id })
+        .from(caseLawReconciliationItems)
+        .where(legacyAnnualItems(sourceId))
+        .orderBy(caseLawReconciliationItems.id),
+      { limit: 250, cursorForItem: ({ id }) => id },
+    );
+    if (items.length === 0) {
+      return;
+    }
     await transitionScopedCount({
       tx,
       spec: ANNUAL_RETIREMENT_TRANSITIONS,
-      where: sql`${legacyAnnualItems(sourceId)} AND ${inArray(caseLawReconciliationItems.id, items)}`,
+      where: sql`${legacyAnnualItems(sourceId)} AND ${inArray(
+        caseLawReconciliationItems.id,
+        items.map(({ id }) => id),
+      )}`,
       options: {
         from: ["parked", "terminal"],
         to: "terminal",

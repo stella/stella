@@ -24,6 +24,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   PUBLICATION_LISTING_TIMEOUT_LIMIT,
   PUBLICATION_RANGE_PREFIX,
+  PUBLICATION_WIDE_LISTING_FAILED,
   publicationRecheckKey,
 } from "@/api/lib/case-law/publication-ranges";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -147,7 +148,11 @@ export type RecordSliceWalkFailureInput = {
   slice: string;
   /** Why the walk failed, as the retry arm and an operator will read it. */
   walkError: string;
-  publicationAttempt?: { failedAt: Date; listingTimedOut: boolean };
+  publicationAttempt?: {
+    failedAt: Date;
+    listingTimedOut: boolean;
+    wideListing: boolean;
+  };
 };
 
 /**
@@ -196,19 +201,24 @@ export const recordSliceWalkFailure = async (
     if (read?.type === "overflow") {
       panic("Publication coverage and its recheck marker exceed two rows");
     }
-    const prior = read?.rows ?? [];
-    const proof = prior.find((row) => row.slice === slice);
-    const marker = prior.find((row) => row.slice === markerSlice);
+    const proof = read?.rows.find((row) => row.slice === slice);
+    const marker = read?.rows.find((row) => row.slice === markerSlice);
     const proofAt = proof?.reported === null ? undefined : proof?.checkedAt;
     const active =
       marker !== undefined &&
       (proofAt === undefined || marker.checkedAt >= proofAt)
         ? marker
         : undefined;
-    const timeouts = publicationAttempt?.listingTimedOut
-      ? Math.min((active?.reported ?? 0) + 1, PUBLICATION_LISTING_TIMEOUT_LIMIT)
-      : 0;
+    let timeouts = active?.reported ?? 0;
+    if (timeouts < PUBLICATION_LISTING_TIMEOUT_LIMIT) {
+      timeouts =
+        publicationAttempt?.listingTimedOut === true ? timeouts + 1 : 0;
+    }
     const needsWiderBudget = timeouts >= PUBLICATION_LISTING_TIMEOUT_LIMIT;
+    const widerBudgetReason =
+      publicationAttempt?.wideListing === true
+        ? PUBLICATION_WIDE_LISTING_FAILED
+        : "needs-wider-budget";
     // audit: skip — crawl bookkeeping, not a user action
     const write = replayWrite(caseLawCoverageSlices, {
       walkError: sql`excluded.walk_error`,
@@ -226,7 +236,7 @@ export const recordSliceWalkFailure = async (
           slice,
           reported: null,
           collected: null,
-          walkError: needsWiderBudget ? "needs-wider-budget" : walkError,
+          walkError: needsWiderBudget ? widerBudgetReason : walkError,
           checkedAt: proofAt ?? failedAt,
         },
         ...(failedAt === undefined

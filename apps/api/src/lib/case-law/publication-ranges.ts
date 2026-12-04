@@ -9,6 +9,10 @@ import { Temporal } from "@stll/time";
 const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/u;
 // Below every legacy decision-year floor, including on an older writer.
 export const PUBLICATION_RANGE_PREFIX = "0000pub:";
+export const publicationRangeLabel = (slice: string): string =>
+  slice.startsWith(PUBLICATION_RANGE_PREFIX)
+    ? slice.slice(PUBLICATION_RANGE_PREFIX.length)
+    : slice;
 const RANGE =
   /^0000pub:(\d{4}-(?:0[1-9]|1[0-2]))(?:-(0[1-9]|[12][0-9]|3[01]|first|last))?$/u;
 
@@ -73,7 +77,7 @@ export const publicationRange = (key: string) => {
       return `${publicationMonthKey(month)}-${day}`;
     });
   } else if (part !== undefined) {
-    start = Number(part);
+    start = Temporal.PlainDate.from(`${month}-${part}`).day;
     end = start;
     children = [];
   }
@@ -103,6 +107,7 @@ export const publicationRecheckKey = (slice: string): string =>
   `${slice}:recheck`;
 
 export const PUBLICATION_LISTING_TIMEOUT_LIMIT = 2;
+export const PUBLICATION_WIDE_LISTING_FAILED = "wide-listing-failed";
 
 export type PublicationCoverageRow = {
   slice: string;

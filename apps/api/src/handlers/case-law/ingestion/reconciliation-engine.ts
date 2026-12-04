@@ -344,7 +344,7 @@ export type ReconciliationUnitOutcome =
             split: boolean;
           }
         | {
-            type: "needs-wider-budget";
+            type: "needs-wider-budget" | "wide-listing-failed";
             adapterKey: string;
             slice: string;
           };
@@ -2623,6 +2623,7 @@ const executeSliceUnit = async (
   }
   if (!isSignalAborted(signal)) {
     const { error } = walked;
+    const wideListing = options.publicationListingMs !== PUBLICATION_LISTING_MS;
     // The walk is all-or-nothing by design: a listing that failed part
     // way through writes no counts, so the slice is owed exactly as
     // much as before. Recorded as failed, so the sweep's frontier and
@@ -2648,8 +2649,9 @@ const executeSliceUnit = async (
           : {
               publicationAttempt: {
                 failedAt: now(),
+                wideListing,
                 listingTimedOut:
-                  options.publicationListingMs === PUBLICATION_LISTING_MS &&
+                  !wideListing &&
                   AdapterFetchError.is(error) &&
                   error.cause === PUBLICATION_LISTING_TIMEOUT,
               },
@@ -2676,7 +2678,11 @@ const executeSliceUnit = async (
     if (needsWiderBudget) {
       return Result.ok({
         type: "aborted",
-        cause: { type: "needs-wider-budget", adapterKey, slice },
+        cause: {
+          type: wideListing ? "wide-listing-failed" : "needs-wider-budget",
+          adapterKey,
+          slice,
+        },
       });
     }
   }
@@ -2708,7 +2714,7 @@ const executeReconciliationUnit = async ({
     return Result.ok({ type: "idle" });
   }
   const publicationListingMs =
-    unit.type === "slice" && unit.publicationWideDay === true
+    unit.type === "slice" && unit.publicationWideListing === true
       ? RECONCILIATION_LISTING_WORST_CASE_MS
       : PUBLICATION_LISTING_MS;
   const remainingTurnMs =

@@ -40,6 +40,7 @@ import {
   PUBLICATION_RANGE_FAILURE,
   PUBLICATION_RANGE_PREFIX,
   publicationMonthWalk,
+  publicationRangeLabel,
 } from "@/api/lib/case-law/publication-ranges";
 import { readBounded } from "@/api/lib/db/read-bounded";
 
@@ -373,6 +374,10 @@ export const readCompletenessCensusQuery = async (
         return panic("Census aggregate has no current source scope");
       }
       const expectedSlices = scope?.expectedSlices ?? null;
+      const basis =
+        scope?.first.startsWith(PUBLICATION_RANGE_PREFIX) === true
+          ? "publication"
+          : "decision";
       return [
         String(row.sourceId),
         {
@@ -399,13 +404,14 @@ export const readCompletenessCensusQuery = async (
                 sourceId === row.sourceId && year !== null,
             )
             .flatMap(({ year, sourceId: _, ...rest }) =>
-              year === null ? [] : [{ year, ...rest }],
+              year === null ? [] : [{ year, basis, ...rest }],
             )
             .slice(0, CENSUS_YEAR_SUMMARIES_LIMIT),
           worstSlices: worst
             .filter(({ sourceId }) => sourceId === row.sourceId)
-            .map(({ sourceId: _, rank: __, observedAt, ...slice }) => ({
-              ...slice,
+            .map(({ sourceId: _, rank: __, observedAt, slice, ...rest }) => ({
+              ...rest,
+              slice: publicationRangeLabel(slice),
               observedAt: new Date(observedAt).toISOString(),
             })),
         } satisfies SourceCensus,

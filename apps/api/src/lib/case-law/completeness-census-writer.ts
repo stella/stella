@@ -15,7 +15,7 @@ import {
   measureCensusCounts,
   type SourceCensus,
 } from "@/api/lib/case-law/completeness-census-contract";
-import { PUBLICATION_RANGE_PREFIX } from "@/api/lib/case-law/publication-ranges";
+import { publicationRangeLabel } from "@/api/lib/case-law/publication-ranges";
 import {
   CENSUS_IDENTITY_BATCH_SIZE,
   readStoredListingIdentities,
@@ -98,9 +98,7 @@ export const recordCompletenessCensus = async (
     );
     return;
   }
-  const sliceDate = options.slice.startsWith(PUBLICATION_RANGE_PREFIX)
-    ? options.slice.slice(PUBLICATION_RANGE_PREFIX.length)
-    : options.slice;
+  const sliceDate = publicationRangeLabel(options.slice);
   const yearToken = /^\d{4}/u.exec(sliceDate)?.at(0);
   if (capability.type !== "none-exposed" && yearToken === undefined) {
     panic(`Census slice lacks a year: ${options.adapterKey}/${options.slice}`);

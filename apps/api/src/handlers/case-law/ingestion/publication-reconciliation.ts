@@ -6,6 +6,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   isPublicationMonth,
+  PUBLICATION_WIDE_LISTING_FAILED,
   publicationCoverageLeaves,
   publicationMonthKey,
   publicationMonths,
@@ -19,6 +20,7 @@ import {
   RECONCILIATION_SETTLED_RECHECK_MS,
   RECONCILIATION_SLICE_STALE_MS,
   selectReconciliationWorkUnit,
+  SLICE_WALK_REASON,
   tipWindowSlices,
 } from "./reconciliation-plan";
 
@@ -71,10 +73,34 @@ export const planPublicationUnit = async ({
   const months = publicationMonths(walk.firstSlice, walk.sliceOf(now));
   const leaves = publicationCoverageLeaves(months, rows);
   const unavailable = new Set(heldSlices);
-  for (const { slice, needsWiderBudget } of leaves) {
+  let wideRetry: { slice: string; attemptedAt: number } | undefined;
+  for (const { slice, needsWiderBudget, recheck, row } of leaves) {
     if (needsWiderBudget) {
       unavailable.add(slice);
+      if (heldSlices.has(slice) || recheck === undefined) {
+        continue;
+      }
+      const attemptedAt = (
+        recheck.proofObservedAt ?? recheck.checkedAt
+      ).getTime();
+      if (
+        row?.walkError === PUBLICATION_WIDE_LISTING_FAILED &&
+        now.getTime() - attemptedAt < RECONCILIATION_FAILED_SLICE_RETRY_MS
+      ) {
+        continue;
+      }
+      if (wideRetry === undefined || attemptedAt < wideRetry.attemptedAt) {
+        wideRetry = { slice, attemptedAt };
+      }
     }
+  }
+  if (wideRetry !== undefined) {
+    return {
+      type: "slice",
+      slice: wideRetry.slice,
+      reason: SLICE_WALK_REASON.RETRY,
+      publicationWideListing: true,
+    } as const;
   }
   const tips = publicationCoverageLeaves(tipWindowSlices(walk, now), rows);
   const tipSlices = new Set(tips.map(({ slice }) => slice));
@@ -145,7 +171,7 @@ export const planPublicationUnit = async ({
   }
   return {
     ...unit,
-    publicationWideDay: leaves.some(
+    publicationWideListing: leaves.some(
       ({ slice, wideDay }) => slice === unit.slice && wideDay,
     ),
   };

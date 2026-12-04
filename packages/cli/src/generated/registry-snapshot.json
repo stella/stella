@@ -1039,7 +1039,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "case_law_coverage",
-    "description": "Check case-law years, sync, courts, pending text and knownGaps. Publisher, stored and text counts may overlap across slices. Completeness requires a measured census. Unadmitted countries return unavailable. In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
+    "description": "Check years, sync, courts, pending text and knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known. Slice counts may overlap. Unmeasured cannot prove completeness. Admitted countries only. In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
     "inputSchema": {
       "type": "object",
       "required": [],

@@ -85,6 +85,7 @@ import {
 } from "@/api/lib/case-law/provision-pending";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
 import { PUBLICATION_COVERAGE_BASIS } from "@/api/lib/case-law/publication-coverage-contract";
+import { publicationRangeLabel } from "@/api/lib/case-law/publication-ranges";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readPgFtsBrowseFacets } from "@/api/lib/legal-search/pg-fts-browse-facets";
@@ -106,7 +107,7 @@ import {
 } from "@/api/lib/public-law-shared-query";
 import { projectResponseText } from "@/api/lib/search/project-response-text";
 import { typedPgArray } from "@/api/lib/search/sql";
-import { isRecord } from "@/api/lib/type-guards";
+import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
 /**
  * How much case law the corpus holds, per country and per source, and whether
@@ -989,6 +990,39 @@ const storedCoverageSchema = v.object({
 type StoredCaseLawCoverage =
   v.InferOutput<typeof storedCoverageSchema> | CaseLawCoverageUnavailable;
 
+const withCurrentCensusYearBasis = (
+  census: unknown,
+  adapterKey: string,
+): unknown => {
+  if (!isRecord(census) || !isRecord(census["measurement"])) {
+    return census;
+  }
+  const measurement = census["measurement"];
+  const years = measurement["years"];
+  const worstSlices = measurement["worstSlices"];
+  const basis = adapterKey === ADAPTER_KEYS.CZ_US ? "publication" : "decision";
+  return {
+    ...census,
+    measurement: {
+      ...measurement,
+      years: isUnknownArray(years)
+        ? years.map((row: unknown) =>
+            isRecord(row) && row["basis"] === undefined
+              ? { ...row, basis }
+              : row,
+          )
+        : years,
+      worstSlices: isUnknownArray(worstSlices)
+        ? worstSlices.map((row: unknown) =>
+            isRecord(row) && typeof row["slice"] === "string"
+              ? { ...row, slice: publicationRangeLabel(row["slice"]) }
+              : row,
+          )
+        : worstSlices,
+    },
+  };
+};
+
 /**
  * Preserve other coverage in a stored snapshot while retiring any old
  * decision-year claims for the publication-month pilot.
@@ -998,7 +1032,7 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
     return summary;
   }
   const countries = summary["answer"]["countries"];
-  if (!Array.isArray(countries)) {
+  if (!isUnknownArray(countries)) {
     return summary;
   }
   return {
@@ -1012,9 +1046,9 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
         const sources = country["sources"];
         let updatedSources = sources;
         let retiredYearCoverage = false;
-        if (Array.isArray(sources)) {
+        if (isUnknownArray(sources)) {
           const normalized: unknown[] = [];
-          for (const source of sources as unknown[]) {
+          for (const source of sources) {
             if (!isRecord(source) || typeof source["adapterKey"] !== "string") {
               normalized.push(source);
               continue;
@@ -1038,17 +1072,17 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
               });
               continue;
             }
-            normalized.push(
-              source["publisherCensus"] === undefined &&
+            const census = source["publisherCensus"];
+            normalized.push({
+              ...source,
+              publisherCensus:
+                census === undefined &&
                 censusCapabilityFor(source["adapterKey"]) !== undefined
-                ? {
-                    ...source,
-                    publisherCensus: publisherCensusOf(
+                  ? publisherCensusOf(
                       unmeasuredSourceCensus(source["adapterKey"]),
-                    ),
-                  }
-                : source,
-            );
+                    )
+                  : withCurrentCensusYearBasis(census, source["adapterKey"]),
+            });
           }
           updatedSources = normalized;
         }

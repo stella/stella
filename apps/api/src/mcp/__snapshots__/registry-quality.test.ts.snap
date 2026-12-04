@@ -412,7 +412,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read case-law coverage is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check case-law years, sync, courts, pending text and knownGaps. Publisher, stored and text counts may overlap across slices. Completeness requires a measured census. Unadmitted countries return unavailable. In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
+    "description": "Check years, sync, courts, pending text and knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known. Slice counts may overlap. Unmeasured cannot prove completeness. Admitted countries only. In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
     "annotations": {
       "title": "Read case-law coverage",
       "destructiveHint": false,
@@ -8464,7 +8464,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read case-law coverage is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check case-law years, sync, courts, pending text and knownGaps. Publisher, stored and text counts may overlap across slices. Completeness requires a measured census. Unadmitted countries return unavailable. In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
+    "description": "Check years, sync, courts, pending text and knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known. Slice counts may overlap. Unmeasured cannot prove completeness. Admitted countries only. In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
     "annotations": {
       "title": "Read case-law coverage",
       "destructiveHint": false,
@@ -17252,7 +17252,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read case-law coverage is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check case-law years, sync, courts, pending text and knownGaps. Publisher, stored and text counts may overlap across slices. Completeness requires a measured census. Unadmitted countries return unavailable. In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
+    "description": "Check years, sync, courts, pending text and knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known. Slice counts may overlap. Unmeasured cannot prove completeness. Admitted countries only. In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
     "annotations": {
       "title": "Read case-law coverage",
       "destructiveHint": false,
@@ -19664,7 +19664,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read case-law coverage is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check case-law years, sync, courts, pending text and knownGaps. Publisher, stored and text counts may overlap across slices. Completeness requires a measured census. Unadmitted countries return unavailable. In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
+    "description": "Check years, sync, courts, pending text and knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known. Slice counts may overlap. Unmeasured cannot prove completeness. Admitted countries only. In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
     "annotations": {
       "title": "Read case-law coverage",
       "destructiveHint": false,

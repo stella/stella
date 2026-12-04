@@ -12,6 +12,7 @@ import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
 import {
+  publicationCoverageLeaves,
   type PublicationCoverageRow,
   publicationMonthKey,
   publicationRange,
@@ -538,7 +539,7 @@ test("a timed-out publication month stays whole and retries", async () => {
   }
 });
 
-test("a second listing timeout pauses the publication range", async () => {
+test("the next eligible wide listing replaces the proof marker after two timeouts", async () => {
   const fixture = leaseFixture(true);
   const slice = publicationMonthKey("2025-12");
   const priorFailure = new Date("2026-01-01T00:15:00Z");
@@ -571,17 +572,101 @@ test("a second listing timeout pauses the publication range", async () => {
     });
     expect(fixture.ledgerWrites).toContain(`${slice}:recheck`);
     expect(fixture.ledgerWrites).not.toContain(`${slice}:split`);
-    fixture.state.publicationRows[1] = {
+    const failedAt = new Date(Temporal.Now.instant().epochMilliseconds);
+    const paused = {
       ...marker,
       reported: 2,
       collected: 2,
+      proofObservedAt: failedAt,
     };
-    await fixture.advance(25 * 60);
+    const other = publicationMonthKey("2025-11");
+    fixture.state.publicationRows = [
+      {
+        ...paused,
+        slice,
+        reported: null,
+        collected: null,
+        walkError: "needs-wider-budget",
+      },
+      paused,
+      {
+        ...paused,
+        slice: `${other}:recheck`,
+        proofObservedAt: new Date(failedAt.getTime() + 1),
+      },
+    ];
+    await fixture.advance(61);
+    const proofAt = new Date(Temporal.Now.instant().epochMilliseconds);
     const next = await fixture.run(async (options) => {
-      expect(options.slice).not.toBe(slice);
+      expect(options.slice).toBe(slice);
+      await fixture.advance(16);
       return { items: [], totalPages: 0 };
     });
-    expect(next).toMatchObject({ type: "worked" });
+    expect(next).toMatchObject({ type: "worked", summary: { slice } });
+    expect(fixture.ledgerWrites).toContain(proofAt.toISOString());
+    const proved = { slice, reported: 0, collected: 0, checkedAt: proofAt };
+    expect(
+      publicationCoverageLeaves(
+        [slice],
+        new Map([
+          [slice, proved],
+          [paused.slice, paused],
+        ]),
+      ),
+    ).toMatchObject([
+      { row: proved, recheck: undefined, needsWiderBudget: false },
+    ]);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a failed wide listing keeps the range out of the ordinary arms", async () => {
+  const fixture = leaseFixture(true);
+  const slice = publicationMonthKey("2025-12");
+  const checkedAt = new Date("2026-01-01T00:15:00Z");
+  const marker = {
+    slice: `${slice}:recheck`,
+    reported: 2,
+    collected: 2,
+    checkedAt,
+    proofObservedAt: checkedAt,
+  };
+  const row = { ...marker, slice, reported: null, collected: null };
+  try {
+    fixture.state.publicationRows = [
+      { ...row, walkError: "needs-wider-budget" },
+      marker,
+    ];
+    expect(
+      await fixture.run(async (options) => {
+        expect(options.slice).toBe(slice);
+        throw new AdapterFetchError({
+          message: "listing unavailable",
+          adapterKey: ADAPTER_KEY,
+          cursor: slice,
+        });
+      }),
+    ).toMatchObject({
+      type: "aborted",
+      cause: { type: "wide-listing-failed", slice },
+    });
+    expect(fixture.ledgerWrites).toContain("wide-listing-failed");
+    expect(fixture.ledgerWrites).toContain(marker.slice);
+    expect(fixture.ledgerWrites).not.toContain(`${slice}:split`);
+
+    const failedAt = new Date(Temporal.Now.instant().epochMilliseconds);
+    fixture.state.publicationRows = [
+      { ...row, walkError: "wide-listing-failed" },
+      { ...marker, proofObservedAt: failedAt },
+    ];
+    await fixture.advance(61);
+    expect(
+      await fixture.run(async (options) => {
+        expect(options.slice).not.toBe(slice);
+        return { items: [], totalPages: 0 };
+      }),
+    ).toMatchObject({ type: "worked" });
   } finally {
     fixture.clock.mockRestore();
   }

@@ -635,7 +635,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       readOnlyHint: true,
       openWorldHint: false,
     },
-    description: `Check case-law years, sync, courts, pending text and knownGaps. Publisher, stored and text counts may overlap across slices. Completeness requires a measured census. Unadmitted countries return unavailable. ${PUBLICATION_YEAR_DESCRIPTION}`,
+    description: `Check years, sync, courts, pending text and knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known. Slice counts may overlap. Unmeasured cannot prove completeness. Admitted countries only. ${PUBLICATION_YEAR_DESCRIPTION}`,
     inputSchema: caseLawCoverageArgsSchema,
     inputNormalization: {
       country: countryNormalization({

@@ -23,6 +23,7 @@ import {
   type PublicationCoverageRow,
   publicationMonthKey,
   publicationMonths,
+  publicationRangeLabel,
 } from "@/api/lib/case-law/publication-ranges";
 import { readBounded } from "@/api/lib/db/read-bounded";
 
@@ -317,7 +318,7 @@ export const summarizePublicationCoverage = (
     ) {
       counts.incompleteRechecks ??= [];
       counts.incompleteRechecks.push({
-        slice: slice.slice(start),
+        slice: publicationRangeLabel(slice),
         type: needsWiderBudget ? "needs-wider-budget" : "recheck-incomplete",
         proofObservedAt,
         incompleteSince: recheck.checkedAt.toISOString(),

@@ -11,7 +11,9 @@ export const createPublicationProofFields = <
   text: (maxBytes: number) => TText,
 ) => {
   const summary = {
-    proofObservedAt: v.optional(text(128)),
+    proofObservedAt: v.optional(
+      v.pipe(text(128), v.description("Oldest proof used by these counts.")),
+    ),
     provedWithIncompleteRecheck: v.optional(v.number()),
     needsWiderBudgetSlices: v.optional(v.number()),
   };

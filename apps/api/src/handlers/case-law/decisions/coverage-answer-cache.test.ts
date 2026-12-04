@@ -316,6 +316,93 @@ describe("coverage summary publication eligibility", () => {
 });
 
 describe("publisher census remains independent of the gap ledger", () => {
+  test.each([
+    { adapterKey: ADAPTER_KEYS.CZ_NS, basis: "decision", slice: "2026" },
+    {
+      adapterKey: ADAPTER_KEYS.CZ_US,
+      basis: "publication",
+      slice: "0000pub:2026-09",
+    },
+  ])(
+    "labels census years in cached $basis coverage",
+    async ({ adapterKey, basis, slice }) => {
+      const readers = answeringReaders();
+      const { answer } = await assembleCaseLawCoverageAnswer(readers);
+      if ("message" in answer) {
+        panic("Expected a coverage answer");
+      }
+      const stored = {
+        policyCurrent: true,
+        answer: {
+          ...answer,
+          countries: answer.countries.map((country) => ({
+            ...country,
+            sources: country.sources.map((source) => ({
+              ...source,
+              adapterKey,
+              knownGaps: {
+                type: "reconciled",
+                ...(basis === "publication"
+                  ? { basis: "publication-month" }
+                  : {}),
+                summary: { missing: 0, shortSlices: 0, unlistedSlices: 0 },
+                years: [],
+              },
+              publisherCensus: {
+                ...source.publisherCensus,
+                measurement: {
+                  ...source.publisherCensus.measurement,
+                  years: [
+                    {
+                      year: 2026,
+                      slices: 1,
+                      publisher: 1,
+                      stored: 0,
+                      withText: 0,
+                    },
+                  ],
+                  worstSlices: [
+                    {
+                      slice,
+                      year: 2026,
+                      outcome: "publisher-count",
+                      publisher: 1,
+                      stored: 0,
+                      withText: 0,
+                      observedAt: "2026-10-25T12:00:00Z",
+                      evidenceRef: "fixture",
+                    },
+                  ],
+                },
+              },
+            })),
+          })),
+        },
+      };
+      const readDb = asTestRaw<CaseLawPublicReadDb>(
+        async (read: Parameters<CaseLawPublicReadDb>[0]) =>
+          await read(
+            asTestRaw<CaseLawPublicReadTransaction>({
+              execute: async () => [{ summary: stored }],
+            }),
+          ),
+      );
+      const restored = await readCaseLawCoverageHandler(
+        readDb,
+        readers.load.now,
+      );
+      if ("message" in restored) {
+        panic("Expected cached coverage");
+      }
+      expect(
+        restored.countries.at(0)?.sources.at(0)?.publisherCensus.measurement,
+      ).toMatchObject({
+        years: [{ year: 2026, basis }],
+        worstSlices: [{ slice: basis === "publication" ? "2026-09" : "2026" }],
+      });
+    },
+  );
+
   for (const { type, verdict, shortSlices, stored } of [
     { type: "unknown", verdict: "unmeasured", shortSlices: 0, stored: 0 },
     { type: "none-recorded", verdict: "complete", shortSlices: 0, stored: 10 },
