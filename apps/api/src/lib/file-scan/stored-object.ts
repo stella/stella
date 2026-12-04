@@ -77,13 +77,18 @@ type WrittenScannedObject = {
   object: ScannedObject;
 };
 
-/** Stores a scanned file's bytes; the reference is what its row records. */
+/**
+ * Stores a scanned file's bytes; the reference is what its row records. The
+ * store keeps the full-object SHA-256 it verified, so a download states the
+ * digest from the object's head without reading the body.
+ */
 export const writeScannedObject = async (
   { file, key, write = writeS3ObjectWithRetry }: WriteScannedObjectInput,
   ownership: S3ObjectWriteOwnership,
 ): Promise<WrittenScannedObject> => ({
   certainty: await write(
     {
+      checksumAlgorithm: "SHA256",
       key,
       data: new Uint8Array(file.bytes),
       contentType: file.mimeType,

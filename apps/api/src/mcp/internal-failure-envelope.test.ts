@@ -419,7 +419,7 @@ describe("internalFailureResult preserves expected handler errors", () => {
       unrecognisedEruPage(DB_INTERNAL_LEAK_TOKEN),
     );
     const result = internalFailureResult(mapped, "mcp.result.failure");
-    const envelope: { error: { hint?: string } } = JSON.parse(
+    const envelope: { error: Record<string, unknown> } = JSON.parse(
       envelopeText(result),
     );
     expect(envelope.error).toEqual({

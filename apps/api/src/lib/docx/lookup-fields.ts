@@ -106,6 +106,8 @@ import type {
   RichPatchValue,
   RichRun,
 } from "@stll/docx-engine/types";
+import { validateGleifLei } from "@stll/registry-protocols/gleif";
+import { normalizeFdicCertificate } from "@stll/registry-protocols/us-fdic";
 import { assertNever, resolvePath } from "@stll/template-conditions";
 import { parseIsoDateLocal } from "@stll/time";
 
@@ -146,11 +148,13 @@ const LOOKUP_VALUE_VALIDATORS: Record<
   edgar: validateCik,
   eru: validateLicenceNumber,
   gcis: validateTaxId,
+  gleif: validateGleifLei,
   krs: validateKrsNumber,
   orsr: validateOrsrIco,
   prh: validateBusinessId,
   "recherche-entreprises": hasRechercheEntreprisesShape,
   rpo: isRpoIcoShape,
+  "us-fdic": (input) => normalizeFdicCertificate(input) !== null,
   vies: validateVatFormat,
 };
 
@@ -394,6 +398,13 @@ export const renderLookupHit = (hit: BusinessRegistryHit): string => {
       return renderEruLookupHit(hit);
     case "gcis":
       return renderGcisLookupHit(hit);
+    case "gleif":
+      return renderLabelledParts(hit.name, [`LEI ${hit.id}`, addressText(hit)]);
+    case "us-fdic":
+      return renderLabelledParts(hit.name, [
+        `FDIC certificate ${hit.id}`,
+        addressText(hit),
+      ]);
     case "rpo":
       return renderRpoLookupHit(hit);
     case "vies":
@@ -458,6 +469,11 @@ const orsrDetailTokens = (
     "acting clause": company.actingClause,
   };
 };
+
+const lookupTokenDetails = (details: BusinessRegistryHit["details"]) =>
+  details?.registry === "gleif" || details?.registry === "us-fdic"
+    ? undefined
+    : details;
 
 const addAresCompanyTokens = (
   tokens: Map<string, string | null | undefined>,
@@ -562,7 +578,7 @@ const lookupTemplateTokens = (
   if (hit.registry === "companies-house") {
     tokens.set("legal form", companiesHouseLegalFormName(hit.legalForm));
   }
-  const details = hit.details;
+  const details = lookupTokenDetails(hit.details);
   if (details === undefined) {
     return Object.fromEntries(tokens);
   }

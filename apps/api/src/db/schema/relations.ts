@@ -86,6 +86,7 @@ import {
   taskAssignees,
 } from "./entities";
 import { entityViews } from "./entity-views";
+import { fileComparisonUploads } from "./file-comparisons";
 import {
   userFiles,
   workspaceViews,
@@ -149,6 +150,7 @@ import {
 
 export const relations = defineRelations(
   {
+    fileComparisonUploads,
     sharepointConnections,
     legalReaderAnswers,
     legalReaderAnswerMessages,

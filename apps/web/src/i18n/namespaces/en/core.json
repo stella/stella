@@ -662,6 +662,7 @@
   "navigation": {
     "chat": "Chat",
     "contacts": "Contacts",
+    "goToMatters": "Go to matters",
     "inbox": "Inbox",
     "knowledge": "Intelligence",
     "openClipboardHistory": "Open clipboard history",
@@ -791,6 +792,16 @@
       "month": "Last 30 days",
       "week": "Last 7 days",
       "year": "Last year"
+    }
+  },
+  "session": {
+    "expired": "Session expired",
+    "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
+    "signIn": "Sign in",
+    "sso": {
+      "continueWithSso": "Continue with SSO",
+      "signInRequiredDescription": "This organization requires signing in through its identity provider. Your sessions in other organizations stay active.",
+      "signInRequiredTitle": "SSO sign-in required"
     }
   },
   "success": {

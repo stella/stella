@@ -169,6 +169,19 @@ import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import type { CountryCode } from "@stll/country-codes";
 import { classifyFailure } from "@stll/errors";
+import {
+  type GleifCompany,
+  isGleifLei,
+  lookupGleifCompany,
+  searchGleifCompanies,
+} from "@stll/registry-protocols/gleif";
+import type { RegistryFailure } from "@stll/registry-protocols/transport";
+import {
+  type FdicInstitution,
+  isFdicCertificate,
+  lookupFdicInstitution,
+  searchFdicInstitutions,
+} from "@stll/registry-protocols/us-fdic";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { captureError } from "@/api/lib/analytics/capture";
@@ -192,6 +205,7 @@ import {
 } from "@/api/lib/business-registries/nbs-licences";
 import { reserveOrsrRequest } from "@/api/lib/business-registries/orsr-lookup-budget";
 import { reserveKrsEnrichmentRequest } from "@/api/lib/business-registries/pl-request-budget";
+import { authorizedRegistryTransport } from "@/api/lib/business-registries/public-registry-transport";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -216,15 +230,16 @@ export const parseRpoIco = (input: string): string | null =>
 // ---------------------------------------------------------------------------
 // Jurisdiction codes
 //
-// VIES is an EU-wide pseudo-jurisdiction, not a real country. We widen
-// the registry jurisdiction type to `CountryCode | "EU"` so the unified
-// dispatch + chat tool can route to the VIES adapter without polluting
-// `CountryCode` (which is structurally the ISO 3166-1 alpha-2 set).
+// VIES and GLEIF use regional and global routing codes. Keep these out
+// of the ISO country-code vocabulary used elsewhere.
 // ---------------------------------------------------------------------------
 
 const EU_PSEUDO_JURISDICTION = "EU" as const;
+const WORLD_PSEUDO_JURISDICTION = "001" as const;
 export type RegistryJurisdictionCode =
-  CountryCode | typeof EU_PSEUDO_JURISDICTION;
+  | CountryCode
+  | typeof EU_PSEUDO_JURISDICTION
+  | typeof WORLD_PSEUDO_JURISDICTION;
 
 // ---------------------------------------------------------------------------
 // Normalised cross-registry shapes
@@ -286,6 +301,8 @@ type BusinessRegistryHitDetails =
   | { registry: "edgar"; company: EdgarCompany }
   | { registry: "eru"; licence: EruLicence }
   | { registry: "gcis"; company: GcisCompany }
+  | { registry: "gleif"; company: GleifCompany }
+  | { registry: "us-fdic"; institution: FdicInstitution }
   | { registry: "krs"; entity: KrsEntity; full?: KrsFullDetails }
   | { registry: "orsr"; detail: "standard"; company: OrsrCompany }
   | ({ registry: "orsr"; detail: "full" } & OrsrFullRecord)
@@ -344,7 +361,7 @@ export type RegistryLookupResponse =
 
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
-  "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, RŽP trade licences for ARES, or Companies House officers, PSCs and charges. Default: standard.";
+  "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator. Default: standard.";
 
 const RPO_REGISTRY_GUIDANCE = "Use rpo for ordinary Slovak company lookups.";
 const ORSR_REGISTRY_GUIDANCE =
@@ -355,6 +372,9 @@ const ERU_REGISTRY_GUIDANCE = `Select eru for Czech energy licences by IČO, lic
 /** Why an energy licence search counts matches it does not return. */
 export const ERU_WITHHELD_MATCHES_NOTE =
   "The register withholds natural-person holders, so their licences are counted and not returned.";
+const GLEIF_REGISTRY_GUIDANCE =
+  "Select gleif for an LEI or legal name worldwide.";
+const FDIC_REGISTRY_GUIDANCE = "Select us-fdic for FDIC-insured banks.";
 
 export const describeRegistrySelection = (
   slugs: readonly BusinessRegistrySlug[],
@@ -415,6 +435,11 @@ type WebCandidateNameSearch = {
   identifyingWords: string;
 };
 
+export type RegistryNameSearchFilters = {
+  legalJurisdiction?: string | undefined;
+  location?: string | undefined;
+};
+
 /** Name search: the hits, or with a register that withholds some matches, the hits and their count. */
 type RegistryNameSearch = (
   input: string,
@@ -423,9 +448,10 @@ type RegistryNameSearch = (
     organizationId: SafeId<"organization">;
     permit: ThirdPartyOutboundPermit;
     limit?: number;
+    searchFilters?: RegistryNameSearchFilters;
     credential?: string;
   },
-) => Promise<BusinessRegistryHit[] | RegistrySearchHits>;
+) => Promise<BusinessRegistryHit[] | RegistrySearchHits | HandlerError>;
 
 /**
  * A register's search answer: its hits, and the further matches it withholds
@@ -471,17 +497,15 @@ type RegistryHandlerBase<Slug extends BusinessRegistrySlug> = {
    * route a user-supplied jurisdiction to the right adapter
    * (CZ → ares, NO → brreg, EU → vies, ...).
    *
-   * Normally an ISO 3166-1 alpha-2 country code. The special "EU"
-   * value is reserved for EU-wide pseudo-jurisdictions (currently
-   * just VIES, which validates VAT numbers across all member states
-   * from a single endpoint).
+   * Usually an ISO 3166-1 alpha-2 country code. EU and 001 identify
+   * the regional VIES and worldwide GLEIF sources.
    */
   country: RegistryJurisdictionCode;
   /**
    * Whether this is the jurisdiction's default register or an additional
    * one. Routing by jurisdiction alone (the chat tool without a `registry`,
-   * the desktop default) resolves to the primary register; a supplementary
-   * register is reached by its slug. Each jurisdiction has one primary.
+   * the desktop default) resolves to the primary register; an explicit-only
+   * register is reached by its slug. A jurisdiction has at most one primary.
    */
   jurisdictionRole: RegistryJurisdictionRole;
   /** Catalog slug used by `isNativeToolEnabledForOrg`. */
@@ -506,7 +530,7 @@ type RegistryHandlerBase<Slug extends BusinessRegistrySlug> = {
   lookup: (
     input: string,
     options: RegistryLookupOptions,
-  ) => Promise<BusinessRegistryHit | null>;
+  ) => Promise<BusinessRegistryHit | HandlerError | null>;
   /** Deployment-level gate for adapters that require server config. */
   isDeployAvailable: (credential?: string) => boolean;
   /**
@@ -552,6 +576,119 @@ const settleRegistryResult = <T>(result: Result<T, unknown>): T => {
     throw result.error;
   }
   return result.value;
+};
+
+const publicRegistryHandlerError = (failure: RegistryFailure): HandlerError =>
+  failure.type === "validation"
+    ? new HandlerError({
+        status: 400,
+        code: "validation_error",
+        message: failure.message,
+      })
+    : new HandlerError({
+        status: 502,
+        code: "upstream_unavailable",
+        retryable: true,
+        ...(failure.type === "rate-limited" &&
+        failure.retryAfterMs !== undefined
+          ? { retryAfterMs: failure.retryAfterMs }
+          : {}),
+        message: failure.message,
+      });
+
+const mapPublicRegistryError = (error: unknown): HandlerError | null =>
+  HandlerError.is(error) ? error : null;
+
+const gleifCompanyToHit = (company: GleifCompany): BusinessRegistryHit => ({
+  registry: "gleif",
+  id: company.lei,
+  name: company.name,
+  legalForm: company.legalForm,
+  address: company.address,
+  registryUrl: company.registryUrl,
+  details: { registry: "gleif", company },
+});
+
+const GLEIF_HANDLER: RegistryHandler<"gleif"> = {
+  slug: "gleif",
+  displayName: "GLEIF",
+  country: WORLD_PSEUDO_JURISDICTION,
+  jurisdictionRole: {
+    type: "explicit-only",
+    guidance: GLEIF_REGISTRY_GUIDANCE,
+  },
+  nativeToolSlug: "gleif",
+  isCanonicalId: isGleifLei,
+  lookup: async (input, { detail, observer, permit }) => {
+    const result = await lookupGleifCompany(input, {
+      ...(detail === undefined ? {} : { detail }),
+      transport: authorizedRegistryTransport("gleif", permit, observer),
+    });
+    if (result.isErr()) {
+      return publicRegistryHandlerError(result.error);
+    }
+    return result.value === null ? null : gleifCompanyToHit(result.value);
+  },
+  search: async (input, { observer, searchFilters, limit, permit }) => {
+    const jurisdiction = searchFilters?.legalJurisdiction;
+    const result = await searchGleifCompanies(input, {
+      ...(jurisdiction === undefined ? {} : { jurisdiction }),
+      ...(limit === undefined ? {} : { limit }),
+      transport: authorizedRegistryTransport("gleif", permit, observer),
+    });
+    return result.isErr()
+      ? publicRegistryHandlerError(result.error)
+      : result.value.map(gleifCompanyToHit);
+  },
+  isDeployAvailable: isAlwaysDeployAvailable,
+  mapError: mapPublicRegistryError,
+};
+
+const fdicInstitutionToHit = (
+  institution: FdicInstitution,
+): BusinessRegistryHit => ({
+  registry: "us-fdic",
+  id: institution.certificate,
+  name: institution.name,
+  legalForm: institution.legalForm,
+  address: institution.address,
+  registryUrl: institution.registryUrl,
+  details: { registry: "us-fdic", institution },
+});
+
+const FDIC_HANDLER: RegistryHandler<"us-fdic"> = {
+  slug: "us-fdic",
+  displayName: "FDIC BankFind",
+  country: "US",
+  jurisdictionRole: {
+    type: "explicit-only",
+    guidance: FDIC_REGISTRY_GUIDANCE,
+  },
+  nativeToolSlug: "us-fdic",
+  isCanonicalId: isFdicCertificate,
+  lookup: async (input, { detail, observer, permit }) => {
+    const result = await lookupFdicInstitution(input, {
+      ...(detail === undefined ? {} : { detail }),
+      transport: authorizedRegistryTransport("us-fdic", permit, observer),
+    });
+    if (result.isErr()) {
+      return publicRegistryHandlerError(result.error);
+    }
+    return result.value === null ? null : fdicInstitutionToHit(result.value);
+  },
+  search: async (input, { observer, searchFilters, limit, permit }) => {
+    const location = searchFilters?.location;
+    const result = await searchFdicInstitutions(input, {
+      ...(location === undefined ? {} : { location }),
+      ...(limit === undefined ? {} : { limit }),
+      transport: authorizedRegistryTransport("us-fdic", permit, observer),
+    });
+    return result.isErr()
+      ? publicRegistryHandlerError(result.error)
+      : result.value.map(fdicInstitutionToHit);
+  },
+  isDeployAvailable: isAlwaysDeployAvailable,
+  mapError: mapPublicRegistryError,
 };
 
 // ---------------------------------------------------------------------------
@@ -2382,11 +2519,13 @@ export const BUSINESS_REGISTRY_DISPATCH: {
   edgar: EDGAR_HANDLER,
   eru: ERU_HANDLER,
   gcis: GCIS_HANDLER,
+  gleif: GLEIF_HANDLER,
   krs: KRS_HANDLER,
   orsr: ORSR_HANDLER,
   prh: PRH_HANDLER,
   "recherche-entreprises": RECHERCHE_ENTREPRISES_HANDLER,
   rpo: RPO_HANDLER,
+  "us-fdic": FDIC_HANDLER,
   vies: VIES_HANDLER,
 };
 
@@ -2477,6 +2616,33 @@ const searchResponse = (
     : { withheldMatches: withheld.matches, withheldNote: withheld.note }),
 });
 
+/** A facility-filtered search, refused by registers without one. */
+const searchByFacility = async ({
+  handler,
+  query,
+  facility,
+  options,
+}: {
+  handler: RegistryHandler;
+  query: string;
+  facility: RegistryFacilityFilter;
+  options: Parameters<RegistryFacilitySearch>[2];
+}): Promise<RegistryLookupResponse | HandlerError> => {
+  const { facilitySearch } = handler;
+  if (facilitySearch === undefined) {
+    return unsupportedFacilityFilter(handler.slug);
+  }
+  const found = await facilitySearch(
+    query.length === 0 ? undefined : query,
+    facility,
+    options,
+  );
+  return found.isOk()
+    ? searchResponse(handler.slug, found.value)
+    : (handler.mapError(found.error) ??
+        unexpectedRegistryLookupFailure(handler.slug, found.error));
+};
+
 /**
  * Run the dispatch flow for a registry handler: detect lookup vs.
  * search by canonical-ID shape, run the upstream call, normalise the
@@ -2494,6 +2660,7 @@ export const executeRegistryLookup = async ({
   facility,
   limit,
   detail,
+  searchFilters,
   observer,
   organizationId,
   permit,
@@ -2518,23 +2685,17 @@ export const executeRegistryLookup = async ({
    * silently clamped to the adapter's max.
    */
   limit?: number;
+  searchFilters?: RegistryNameSearchFilters;
   loadWebSearch: LoadRegistryWebSearch;
 }): Promise<RegistryLookupResponse | HandlerError> => {
   const trimmed = query?.trim() ?? "";
   if (facility !== undefined) {
-    const { facilitySearch } = handler;
-    if (facilitySearch === undefined) {
-      return unsupportedFacilityFilter(handler.slug);
-    }
-    const found = await facilitySearch(
-      trimmed.length === 0 ? undefined : trimmed,
+    return await searchByFacility({
+      handler,
+      query: trimmed,
       facility,
-      { observer, organizationId, permit },
-    );
-    return found.isOk()
-      ? searchResponse(handler.slug, found.value)
-      : (handler.mapError(found.error) ??
-          unexpectedRegistryLookupFailure(handler.slug, found.error));
+      options: { observer, organizationId, permit },
+    });
   }
   if (trimmed.length === 0) {
     return new HandlerError({
@@ -2547,14 +2708,37 @@ export const executeRegistryLookup = async ({
   // `isCanonicalId` runs inside the guard: adapters validate through native
   // checksum bindings, and a binding failure must map like any adapter error.
   try {
-    if (handler.isCanonicalId(trimmed)) {
+    const canonicalId = handler.isCanonicalId(trimmed);
+    if (
+      searchFilters?.legalJurisdiction !== undefined &&
+      (handler.slug !== "gleif" || canonicalId)
+    ) {
+      return new HandlerError({
+        status: 400,
+        code: "validation_error",
+        message: "Use legal_jurisdiction with a GLEIF name search.",
+      });
+    }
+    if (
+      searchFilters?.location !== undefined &&
+      (handler.slug !== "us-fdic" || canonicalId)
+    ) {
+      return new HandlerError({
+        status: 400,
+        code: "validation_error",
+        message: "Use location with an FDIC BankFind name search.",
+      });
+    }
+    if (canonicalId) {
       const hit = await handler.lookup(trimmed, {
         detail,
         observer,
         organizationId,
         permit,
       });
-      return { type: "lookup", registry: handler.slug, hit };
+      return HandlerError.is(hit)
+        ? hit
+        : { type: "lookup", registry: handler.slug, hit };
     }
     if (!searchFn && handler.webCandidateNameSearch) {
       const availability = await loadWebSearch();
@@ -2596,7 +2780,11 @@ export const executeRegistryLookup = async ({
       organizationId,
       permit,
       ...(limit === undefined ? {} : { limit }),
+      ...(searchFilters === undefined ? {} : { searchFilters }),
     });
+    if (HandlerError.is(found)) {
+      return found;
+    }
     return searchResponse(
       handler.slug,
       Array.isArray(found) ? { hits: found, withheld: null } : found,
@@ -2689,6 +2877,9 @@ const searchRegistryByWebCandidates = async ({
   const candidates: NameSearchCandidateFailure[] = [];
   for (const id of candidateIds) {
     const hit = await handler.lookup(id, { observer, organizationId, permit });
+    if (HandlerError.is(hit)) {
+      return hit;
+    }
     if (!hit) {
       candidates.push({ id, reason: "no-official-record" });
       continue;

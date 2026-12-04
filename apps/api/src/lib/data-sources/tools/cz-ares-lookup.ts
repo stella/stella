@@ -13,6 +13,7 @@ import {
   textInput,
 } from "@/api/lib/data-sources/contract";
 import { checkCzCompanyIdInput } from "@/api/lib/data-sources/tools/cz-company-id";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const CZ_ARES_LOOKUP_TOOL_ID = "cz.ares.lookup";
 
@@ -121,6 +122,16 @@ export const createCzAresLookupTool = ({
       return Result.err(looked.error);
     }
     const hit = looked.value;
+    if (HandlerError.is(hit)) {
+      return Result.err(
+        new DataSourceUnavailableError({
+          message: hit.message,
+          toolId: CZ_ARES_LOOKUP_TOOL_ID,
+          reason: "source-error",
+          cause: hit,
+        }),
+      );
+    }
     const url = `${ARES_PUBLIC_URL}?ico=${companyId}`;
     if (hit === null) {
       return Result.ok({ type: "not-found", url });

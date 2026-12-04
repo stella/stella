@@ -12,6 +12,7 @@ import { createScopedDb } from "@/api/db/scoped";
 import {
   ACCOUNT_EXPORT_ARCHIVE_LIMITS,
   AccountExportArchiveError,
+  type ArchivePublisher,
   spoolAndPublishZip,
 } from "@/api/lib/account-export/archive";
 import type { AccountExportDataDb } from "@/api/lib/account-export/pages";
@@ -25,7 +26,7 @@ import {
 import type { AuditLogExportRow } from "@/api/lib/audit-log-export";
 import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import type { SafeId } from "@/api/lib/branded-types";
-import { putTemporaryS3ObjectWithSignal } from "@/api/lib/s3";
+import { putTemporaryS3Object } from "@/api/lib/s3";
 
 const ORGANIZATION_AUDIT_ARCHIVE_PAGE_SIZE = 500;
 
@@ -39,7 +40,7 @@ type BuildOrganizationAuditArchiveOptions = {
   objectKey: string;
   signal: AbortSignal;
   scopedDatabase?: typeof rlsDb;
-  publish?: typeof putTemporaryS3ObjectWithSignal;
+  publish?: ArchivePublisher;
 };
 
 const resolveScopedDatabase = async () => {
@@ -87,7 +88,7 @@ export const buildOrganizationAuditArchive = async ({
   objectKey,
   signal,
   scopedDatabase,
-  publish = putTemporaryS3ObjectWithSignal,
+  publish = putTemporaryS3Object,
 }: BuildOrganizationAuditArchiveOptions): Promise<OrganizationAuditCoverage> => {
   await requireOwner(db, { organizationId, userId });
   // The owner's own matter authorization, as their activity log reads it.

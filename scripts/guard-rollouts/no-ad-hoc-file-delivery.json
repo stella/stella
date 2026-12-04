@@ -1,0 +1,19 @@
+{
+  "id": "no-ad-hoc-file-delivery",
+  "rules": ["no-ad-hoc-file-delivery/no-ad-hoc-file-delivery"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-09T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-ad-hoc-file-delivery/no-ad-hoc-file-delivery",
+    "apps/api/src/mcp",
+    "apps/api/src/handlers"
+  ]
+}

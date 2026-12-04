@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { and, desc, eq, lt } from "drizzle-orm";
 
+import { Temporal } from "@stll/time";
+
 import { member, user } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -13,8 +15,11 @@ import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import type { SafeId } from "@/api/lib/branded-types";
 import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { storedKeyForOrganization } from "@/api/lib/file-key";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
+import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import {
   createCursorPage,
   decodePaginationCursor,
@@ -26,6 +31,7 @@ import {
   readStoredTemplateFile,
   STORED_TEMPLATE_FILE_COLUMNS,
 } from "@/api/lib/templates/stored-template-file";
+import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /** Presigned download URLs expire after 15 minutes, matching every
  *  other read path (`templates/get.ts`, `files/read-by-id.ts`). */
@@ -156,6 +162,7 @@ export const listTemplateVersionsHandler = async ({
 // ── Get version ──────────────────────────────────────
 
 type GetVersionProps = {
+  signal: AbortSignal;
   userId: SafeId<"user">;
   source: SignedDownloadSource;
   scopedDb: ScopedDb;
@@ -166,6 +173,7 @@ type GetVersionProps = {
 };
 
 export const getTemplateVersionHandler = async ({
+  signal,
   userId,
   source,
   scopedDb,
@@ -203,7 +211,7 @@ export const getTemplateVersionHandler = async ({
       return { type: "version-not-found" as const };
     }
 
-    const downloadUrl = await auditedPresignDownload({
+    const signedUrl = await auditedPresignDownload({
       readSessionAuthority: ownerSyntheticSessionAuthorityReader,
       tx,
       recordAuditEvent,
@@ -224,19 +232,53 @@ export const getTemplateVersionHandler = async ({
       version: version.version,
       fieldCount: version.fieldCount,
       createdAt: version.createdAt,
-      downloadUrl,
+      signedUrl,
+      fileName: template.fileName,
+      s3Key,
     };
   });
 
   switch (result.type) {
-    case "found":
+    case "found": {
+      const metadata = await readDownloadFileMetadata({
+        key: result.s3Key,
+        signal,
+        message: "Failed to verify the template version file.",
+      });
+      if (Result.isError(metadata)) {
+        return metadata.error;
+      }
+      if (metadata.value === null) {
+        return status(404, { message: "Version file not found" });
+      }
+      const download = describeFileDelivery({
+        ...metadata.value,
+        fileName: result.fileName,
+        contentType: DOCX_MIME_TYPE,
+        downloadUrl: result.signedUrl,
+        owner: {
+          organizationId,
+          userId,
+          source: {
+            type: "stored",
+            workspaceId: null,
+            key: result.s3Key,
+            keyspace: "tenant",
+          },
+        },
+        expiresAt: Temporal.Now.instant()
+          .add({ seconds: PRESIGN_EXPIRES_IN })
+          .toString(),
+      });
       return {
         id: result.id,
         version: result.version,
         fieldCount: result.fieldCount,
         createdAt: result.createdAt,
-        downloadUrl: result.downloadUrl,
+        download,
+        ...fileDeliveryOutputAliases.downloadUrl.project(download),
       };
+    }
     case "template-not-found":
       return status(404, { message: "Template not found" });
     case "version-not-found":

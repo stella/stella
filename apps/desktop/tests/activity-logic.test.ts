@@ -277,6 +277,15 @@ describe("activity contract", () => {
       stoppedReason: null,
       retention: "month",
       excludedApps: [],
+      scopedExclusions: [
+        {
+          app: {
+            identifier: "com.microsoft.outlook",
+            name: "Microsoft Outlook",
+          },
+          keyword: "Osobní",
+        },
+      ],
       otherAccountHistoryDays: 0,
       captureDetails: false,
       detectCalls: true,
@@ -312,6 +321,15 @@ describe("activity contract", () => {
     expect(
       isActivitySettingsSnapshot({ ...settings, apps: [{ name: "App" }] }),
     ).toBe(false);
+    for (const scopedExclusions of [
+      undefined,
+      [{ app: settings.scopedExclusions[0]?.app, keyword: "  " }],
+      [{ keyword: "Osobní" }],
+    ]) {
+      expect(
+        isActivitySettingsSnapshot({ ...settings, scopedExclusions }),
+      ).toBe(false);
+    }
     expect(
       isActivitySettingsSnapshot({ ...settings, deletionStatus: "gone" }),
     ).toBe(false);

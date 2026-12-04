@@ -264,6 +264,7 @@ const REGISTRY_DATE_FIELDS = {
   dateRegistered: true,
   deletedAt: true,
   dissolvedAt: true,
+  effectiveDate: true,
   effectiveFrom: true,
   endedAt: true,
   establishedAt: true,
@@ -296,6 +297,7 @@ const getRegistryRecord = (details: RegistryDetailsValue) => {
     case "companies-house":
     case "edgar":
     case "gcis":
+    case "gleif":
     case "orsr":
     case "prh":
     case "recherche-entreprises":
@@ -308,6 +310,8 @@ const getRegistryRecord = (details: RegistryDetailsValue) => {
       return details.establishment;
     case "eru":
       return details.licence;
+    case "us-fdic":
+      return details.institution;
     case "vies":
       return details.validation;
     default: {

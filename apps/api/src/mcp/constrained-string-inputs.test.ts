@@ -211,6 +211,16 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
   // same grammar the reader tests (`compat-ids.ts`), so there is nothing here
   // for a value-kind reader to normalize.
   ["fetch.id", "an id `search` minted, echoed back verbatim"],
+  // A file delivery downloadUrl is minted by a stella file tool and echoed
+  // back verbatim; the grant reader checks its origin and path.
+  [
+    "read_file_delivery_text.download_url",
+    "a downloadUrl a stella file tool minted, echoed back verbatim",
+  ],
+  [
+    "save_document.download_url",
+    "a downloadUrl a stella file tool minted, echoed back verbatim",
+  ],
 
   // Court paragraph grammar rather than a value kind: the shared range parser
   // is the reader, and its typed issue names the accepted spellings.

@@ -77,7 +77,7 @@ export const SignInDialog = ({
     <Dialog onOpenChange={handleOpenChange} open={open}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{t("auth.signIn")}</DialogTitle>
+          <DialogTitle>{t("session.signIn")}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
           {step.status === "sign-in" ? (

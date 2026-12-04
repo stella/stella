@@ -28,6 +28,8 @@ export const RESULT_CONVENTION_SOURCE_GLOBS = [
 // oxlint.config.ts spreads this list rather than restating it, so the lint
 // scope and the enrolment guard cannot drift apart.
 export const RESULT_CONVENTION_ENABLED_GLOBS = [
+  "apps/api/src/lib/file-delivery/**/*.ts",
+  "packages/registry-protocols/src/**/*.ts",
   "packages/deadlines/src/**/*.ts",
   "packages/html/src/**/*.{ts,tsx}",
   "apps/api/src/lib/data-sources/**/*.ts",

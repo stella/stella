@@ -662,6 +662,7 @@
   "navigation": {
     "chat": "Conversation",
     "contacts": "Contacts",
+    "goToMatters": "Accéder aux dossiers",
     "inbox": "Boîte de réception",
     "knowledge": "Intelligence",
     "openClipboardHistory": "Ouvrir l’historique du presse-papiers",
@@ -791,6 +792,16 @@
       "month": "30 derniers jours",
       "week": "7 derniers jours",
       "year": "Dernière année"
+    }
+  },
+  "session": {
+    "expired": "Votre session a expiré",
+    "expiredDescription": "Reconnectez-vous dans un nouvel onglet. Votre saisie reste sur cette page.",
+    "signIn": "Se connecter",
+    "sso": {
+      "continueWithSso": "Continuer avec SSO",
+      "signInRequiredDescription": "Cette organisation exige une connexion via son fournisseur d'identité. Vos sessions dans d'autres organisations restent actives.",
+      "signInRequiredTitle": "Connexion SSO requise"
     }
   },
   "success": {

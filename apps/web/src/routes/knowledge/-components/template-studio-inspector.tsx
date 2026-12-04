@@ -478,7 +478,7 @@ const TemplateFillFacet = ({
       ? templateClauseSourceStamp(clauseSources.links)
       : undefined;
 
-  const presignedUrl = detail?.presignedUrl;
+  const presignedUrl = detail?.download.downloadUrl;
   const fileName = detail?.fileName;
   const discoveredQuery = useQuery(
     templateFillDiscoverOptions({

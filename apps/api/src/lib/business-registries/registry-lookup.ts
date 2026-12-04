@@ -16,6 +16,7 @@ import type {
   BusinessRegistrySlug,
   LoadRegistryWebSearch,
   RegistryLookupResponse,
+  RegistryNameSearchFilters,
 } from "@/api/lib/business-registries/dispatch";
 import type { RegistryFacilityFilter } from "@/api/lib/business-registries/facility-filter";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -30,6 +31,7 @@ type LookupBusinessRegistryProps = {
   q?: string | undefined;
   facility?: RegistryFacilityFilter | undefined;
   detail?: BusinessRegistryLookupDetail | undefined;
+  searchFilters?: RegistryNameSearchFilters | undefined;
   executeLookup?: typeof executeRegistryLookup | undefined;
   loadWebSearch: LoadRegistryWebSearch;
 };
@@ -44,6 +46,7 @@ export const lookupBusinessRegistryShared = async ({
   q,
   facility,
   detail,
+  searchFilters,
   executeLookup = executeRegistryLookup,
   loadWebSearch,
 }: LookupBusinessRegistryProps): Promise<
@@ -90,6 +93,7 @@ export const lookupBusinessRegistryShared = async ({
     query: q,
     facility,
     detail,
+    ...(searchFilters === undefined ? {} : { searchFilters }),
     observer,
     organizationId,
     permit,

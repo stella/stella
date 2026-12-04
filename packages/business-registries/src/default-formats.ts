@@ -45,11 +45,13 @@ export const REGISTRY_FORMAT_SLUGS: readonly [
   "edgar",
   "eru",
   "gcis",
+  "gleif",
   "krs",
   "orsr",
   "prh",
   "recherche-entreprises",
   "rpo",
+  "us-fdic",
   "vies",
 ] = [
   "ares",
@@ -59,11 +61,13 @@ export const REGISTRY_FORMAT_SLUGS: readonly [
   "edgar",
   "eru",
   "gcis",
+  "gleif",
   "krs",
   "orsr",
   "prh",
   "recherche-entreprises",
   "rpo",
+  "us-fdic",
   "vies",
 ];
 
@@ -162,6 +166,11 @@ export const BUSINESS_REGISTRY_FORMAT_CAPABILITIES: Readonly<
       "**[company name]**，統一編號 [registry number]，公司所在地 [address]，登記機關 [registering authority]",
     resultShape: "full-record",
   },
+  gleif: {
+    type: "registry-reference",
+    defaultFormat: "**[company name]**, LEI [registry number], [address]",
+    resultShape: "search-result",
+  },
   krs: {
     type: "registry-reference",
     defaultFormat: KRS_DEFAULT_FORMAT,
@@ -189,6 +198,12 @@ export const BUSINESS_REGISTRY_FORMAT_CAPABILITIES: Readonly<
     defaultFormat:
       "**[company name]**, [legal form], sídlo: [address], IČO: [registry number]",
     resultShape: "full-record",
+  },
+  "us-fdic": {
+    type: "registry-reference",
+    defaultFormat:
+      "**[company name]**, FDIC certificate [registry number], [address]",
+    resultShape: "search-result",
   },
   vies: {
     type: "registry-reference",
@@ -221,7 +236,9 @@ const NON_CLAUSE_DRIVEN_REGISTRY_SLUGS = [
   "edgar",
   "eru",
   "gcis",
+  "gleif",
   "rpo",
+  "us-fdic",
   "vies",
 ] as const;
 

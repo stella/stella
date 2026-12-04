@@ -4,7 +4,7 @@ import { panic, Result } from "better-result";
 import { runEntityCheck } from "@stll/business-registries/entity-checks";
 
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import { createSafeId } from "@/api/lib/branded-types";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
   BUSINESS_REGISTRY_DISPATCH,
   NO_REGISTRY_WEB_SEARCH,
@@ -12,7 +12,7 @@ import {
 } from "@/api/lib/business-registries/dispatch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
-const TEST_ORGANIZATION_ID = createSafeId<"organization">();
+const TEST_ORGANIZATION_ID = mintAuthProviderId<"organization">();
 
 type ReplayOptions<T> = {
   body: string;

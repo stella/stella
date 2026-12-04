@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 
 import {
@@ -48,6 +48,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import {
   BUSINESS_REGISTRY_DISPATCH,
   BUSINESS_REGISTRY_SLUGS,
+  type BusinessRegistryHit,
   type BusinessRegistrySlug,
   ERU_WITHHELD_MATCHES_NOTE,
   executeRegistryLookup,
@@ -69,6 +70,11 @@ const testState = createTestState({ file: import.meta.path, config: {} });
 const testFetchState = createTestFetch();
 
 const permit = grantThirdPartyOutboundPermit();
+
+const registryHit = (
+  hit: BusinessRegistryHit | HandlerError | null,
+): BusinessRegistryHit | null =>
+  HandlerError.is(hit) ? panic(`Registry lookup failed: ${hit.message}`) : hit;
 
 const ARES_COMPANY_FIXTURE: AresCompany = {
   ico: "27082440",
@@ -395,14 +401,16 @@ describe("ORSR lookup detail", () => {
 });
 
 describe("jurisdiction routing", () => {
-  test("every jurisdiction has exactly one primary register", () => {
+  test("jurisdictions with implicit routing have one primary register", () => {
     const primaries = new Map<string, string[]>();
     for (const handler of Object.values(BUSINESS_REGISTRY_DISPATCH)) {
-      const slugs = primaries.get(handler.country) ?? [];
-      if (handler.jurisdictionRole.type === "primary") {
-        slugs.push(handler.slug);
+      if (handler.jurisdictionRole.type === "explicit-only") {
+        continue;
       }
-      primaries.set(handler.country, slugs);
+      primaries.set(handler.country, [
+        ...(primaries.get(handler.country) ?? []),
+        handler.slug,
+      ]);
     }
     for (const [country, slugs] of primaries) {
       expect({ country, primaries: slugs.length }).toEqual({
@@ -410,6 +418,13 @@ describe("jurisdiction routing", () => {
         primaries: 1,
       });
     }
+  });
+
+  test("the worldwide GLEIF register requires explicit selection", () => {
+    expect(getRegistryHandlerByCountry("001")).toBeUndefined();
+    expect(BUSINESS_REGISTRY_DISPATCH.gleif.jurisdictionRole.type).toBe(
+      "explicit-only",
+    );
   });
 
   test("Slovakia resolves to RPO and ORSR is explicit-only", () => {
@@ -569,11 +584,13 @@ describe("Companies House hit address", () => {
     });
     try {
       const handler = BUSINESS_REGISTRY_DISPATCH["companies-house"];
-      const hit = await handler.lookup("12345678", {
-        organizationId: TEST_ORGANIZATION_ID,
-        observer: "unobserved",
-        permit,
-      });
+      const hit = registryHit(
+        await handler.lookup("12345678", {
+          organizationId: TEST_ORGANIZATION_ID,
+          observer: "unobserved",
+          permit,
+        }),
+      );
       expect(hit?.address?.line1).toBe(
         "c/o Acme Secretaries Limited PO Box 5000 1 Imaginary Street",
       );
@@ -648,14 +665,18 @@ describe("Companies House full lookup", () => {
         permit,
         credential: "organization-key",
       } as const;
-      const standard = await handler.lookup(companyNumber, options);
+      const standard = registryHit(
+        await handler.lookup(companyNumber, options),
+      );
       expect(standard?.details).not.toHaveProperty("full");
       expect(sections).not.toHaveBeenCalled();
 
-      const full = await handler.lookup(companyNumber, {
-        ...options,
-        detail: "full",
-      });
+      const full = registryHit(
+        await handler.lookup(companyNumber, {
+          ...options,
+          detail: "full",
+        }),
+      );
       expect(full?.name).toBe("TESCO PLC");
       expect(full?.details).toMatchObject({
         full: {
@@ -724,11 +745,13 @@ describe("Companies House full lookup", () => {
         },
         async () => {
           const limitedLookup = async () =>
-            await handler.lookup(companyNumber, {
-              ...options,
-              detail: "full",
-              credential: "limited-key",
-            });
+            registryHit(
+              await handler.lookup(companyNumber, {
+                ...options,
+                detail: "full",
+                credential: "limited-key",
+              }),
+            );
 
           expect((await limitedLookup())?.details).toMatchObject({
             full: {
@@ -744,10 +767,12 @@ describe("Companies House full lookup", () => {
           });
           expect(sections).not.toHaveBeenCalled();
 
-          const other = await handler.lookup(companyNumber, {
-            ...options,
-            detail: "full",
-          });
+          const other = registryHit(
+            await handler.lookup(companyNumber, {
+              ...options,
+              detail: "full",
+            }),
+          );
           expect(other?.details).toMatchObject({
             full: {
               officers: { status: "not-registered" },
@@ -814,11 +839,13 @@ describe("DENUE deployment gating", () => {
       }),
     );
     try {
-      const hit = await BUSINESS_REGISTRY_DISPATCH.denue.lookup("6281106", {
-        organizationId: TEST_ORGANIZATION_ID,
-        observer: "unobserved",
-        permit,
-      });
+      const hit = registryHit(
+        await BUSINESS_REGISTRY_DISPATCH.denue.lookup("6281106", {
+          organizationId: TEST_ORGANIZATION_ID,
+          observer: "unobserved",
+          permit,
+        }),
+      );
       expect(hit?.registry).toBe("denue");
       expect(hit?.legalForm).toBeNull();
       expect(hit?.address?.city).toBe("MUNICIPIO");
@@ -1228,6 +1255,30 @@ const UPSTREAM_FAILURES = {
       "https://gcis.example.invalid",
       "request failed",
     ),
+  },
+  gleif: {
+    api: new HandlerError({
+      status: 502,
+      code: "upstream_unavailable",
+      message: "GLEIF unavailable",
+    }),
+    request: new HandlerError({
+      status: 502,
+      code: "upstream_unavailable",
+      message: "GLEIF request failed",
+    }),
+  },
+  "us-fdic": {
+    api: new HandlerError({
+      status: 502,
+      code: "upstream_unavailable",
+      message: "BankFind unavailable",
+    }),
+    request: new HandlerError({
+      status: 502,
+      code: "upstream_unavailable",
+      message: "BankFind request failed",
+    }),
   },
   krs: {
     api: new KrsAPIError({ message: "KRS 503", httpStatus: 503 }),

@@ -70,8 +70,7 @@ type CreateBusinessRegistryToolsArgs = {
    * Organization-bound registry handlers permitted on this chat turn.
    * Discovery and execution consume these exact handlers.
    *
-   * Accepts the special "EU" pseudo-jurisdiction for EU-wide adapters
-   * such as VIES; see `RegistryJurisdictionCode`.
+   * Accepts EU for VIES and 001 for GLEIF.
    *
    * Empty array → the tool is not registered (do not surface a
    * jurisdiction picker the model cannot use).
@@ -106,8 +105,7 @@ const lookupInputSchema = ({
       v.picklist(jurisdictions),
       v.description(
         "ISO 3166-1 alpha-2 country code for the registry to query, or " +
-          "the special 'EU' code for the EU-wide VIES VAT-validation " +
-          "service.",
+          "'EU' for VIES VAT validation or '001' for the worldwide GLEIF register.",
       ),
     ),
     query: v.pipe(v.string(), v.description(queryDescription)),
@@ -236,6 +234,17 @@ export const createBusinessRegistryTools = ({
         registry: scoped.value,
       });
       if (!handler) {
+        const explicit = enabledHandlers.find(
+          (entry) =>
+            entry.country === jurisdiction &&
+            entry.jurisdictionRole.type === "explicit-only",
+        );
+        if (registry === undefined && explicit) {
+          return {
+            error: `Select a registry for jurisdiction ${jurisdiction}.`,
+            hint: `Pass registry: "${explicit.slug}".`,
+          };
+        }
         return {
           error:
             registry === undefined
@@ -299,26 +308,16 @@ export const createBusinessRegistryTools = ({
           }),
         );
       }
-      // A register that asked for a pause says when to retry.
-      if (
-        HandlerError.is(result) &&
-        result.retryAfterMs !== undefined &&
-        (result.code === "rate_limited" ||
-          result.code === "upstream_unavailable")
-      ) {
-        return raiseChatToolError(
-          toRegistryChatToolError({
-            type: "structured",
-            code: result.code,
-            message: result.message,
-            ...(result.hint === undefined ? {} : { hint: result.hint }),
-            retryable: result.retryable ?? true,
-            retryAfterMs: result.retryAfterMs,
-          }),
-        );
-      }
-      if (result instanceof Error) {
-        return { error: result.message };
+      if (HandlerError.is(result)) {
+        return {
+          error: result.message,
+          ...(result.retryable === undefined
+            ? {}
+            : { retryable: result.retryable }),
+          ...(result.retryAfterMs === undefined
+            ? {}
+            : { retryAfterMs: result.retryAfterMs }),
+        };
       }
       return result;
     }),

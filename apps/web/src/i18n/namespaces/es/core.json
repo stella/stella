@@ -662,6 +662,7 @@
   "navigation": {
     "chat": "Chat",
     "contacts": "Contactos",
+    "goToMatters": "Ir a asuntos",
     "inbox": "Bandeja de entrada",
     "knowledge": "Inteligencia",
     "openClipboardHistory": "Abrir el historial del portapapeles",
@@ -791,6 +792,16 @@
       "month": "Últimos 30 días",
       "week": "Últimos 7 días",
       "year": "Último año"
+    }
+  },
+  "session": {
+    "expired": "Su sesión ha caducado",
+    "expiredDescription": "Inicie sesión en una pestaña nueva. Lo que ha escrito se mantiene en esta página.",
+    "signIn": "Iniciar sesión",
+    "sso": {
+      "continueWithSso": "Continuar con SSO",
+      "signInRequiredDescription": "Esta organización requiere iniciar sesión mediante el proveedor de identidad correspondiente. Tus sesiones en otras organizaciones siguen activas.",
+      "signInRequiredTitle": "Se requiere inicio de sesión con SSO"
     }
   },
   "success": {

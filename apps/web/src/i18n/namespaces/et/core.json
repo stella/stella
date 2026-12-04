@@ -662,6 +662,7 @@
   "navigation": {
     "chat": "Vestlus",
     "contacts": "Kontaktid",
+    "goToMatters": "Mine toimikutesse",
     "inbox": "Postkast",
     "knowledge": "Analüütika",
     "openClipboardHistory": "Ava lõikelaua ajalugu",
@@ -791,6 +792,16 @@
       "month": "Viimased 30 päeva",
       "week": "Viimased 7 päeva",
       "year": "Viimane aasta"
+    }
+  },
+  "session": {
+    "expired": "Teie seanss on aegunud",
+    "expiredDescription": "Logige sisse uuel vahekaardil. Sisestatud tekst jääb sellele lehele alles.",
+    "signIn": "Logi sisse",
+    "sso": {
+      "continueWithSso": "Jätka SSO-ga",
+      "signInRequiredDescription": "See organisatsioon nõuab sisselogimist oma identiteedipakkuja kaudu. Teie seansid teistes organisatsioonides jäävad aktiivseks.",
+      "signInRequiredTitle": "Nõutav on SSO sisselogimine"
     }
   },
   "success": {
