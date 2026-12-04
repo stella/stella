@@ -30,6 +30,7 @@ import {
   unavailableSanctionsScreening,
 } from "@/api/lib/lists/sanctions/screening-service";
 import type {
+  SanctionsPossibleMatch,
   SanctionsScreeningSubject,
   SignedInSanctionsScreening,
 } from "@/api/lib/lists/sanctions/screening-service";
@@ -97,24 +98,31 @@ type SanctionsCheckedSubject =
       country: SanctionsCompanyIdCountry;
     };
 
+type PublisherLinkedMatch = Omit<SanctionsPossibleMatch, "sourceUrl"> & {
+  source_url: string;
+};
+
 /** One list's answer with each match's publisher link under `source_url`. */
-type PublisherLinkedList<TList> = TList extends {
-  possibleMatches: readonly (infer TMatch)[];
-}
+type PublisherLinkedList<TList> = TList extends unknown
   ? Omit<TList, "possibleMatches"> & {
-      possibleMatches: (Omit<TMatch, "sourceUrl"> & { source_url: string })[];
+      possibleMatches: PublisherLinkedMatch[];
     }
   : never;
 
+/** One list's answer as the counterparty check states it. */
+export type SanctionsCheckListOutcome = PublisherLinkedList<
+  SignedInSanctionsScreening["lists"][number]
+>;
+
 type PublisherLinkedScreening = Omit<SignedInSanctionsScreening, "lists"> & {
-  lists: PublisherLinkedList<SignedInSanctionsScreening["lists"][number]>[];
+  lists: SanctionsCheckListOutcome[];
 };
 
 /**
  * A screening as the counterparty check states it: a payload names a
  * publisher link `source_url`, here as beside a register finding.
  */
-const withPublisherLinkKeys = (
+export const withPublisherLinkKeys = (
   screening: SignedInSanctionsScreening,
 ): PublisherLinkedScreening => ({
   ...screening,
