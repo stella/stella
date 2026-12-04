@@ -249,6 +249,7 @@ const REGISTRY_DATE_FIELDS = {
   ceasedOn: true,
   closedAt: true,
   createdAt: true,
+  dateDissolved: true,
   dateEstablished: true,
   dateOfCessation: true,
   dateOfCreation: true,

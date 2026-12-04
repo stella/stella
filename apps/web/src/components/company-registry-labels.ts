@@ -36,6 +36,7 @@ const DETAIL_LABELS = {
     country: "Stát",
     textAddress: "Textová adresa",
     dateEstablished: "Datum vzniku",
+    dateDissolved: "Datum zániku",
     dateRegistered: "Datum zápisu",
     czNace: "CZ-NACE",
     registryUrl: "Zdroj",
