@@ -309,7 +309,8 @@ const { filePartContentOptions } =
 const { fileChatThreadOptions } = await import("@/features/chat/queries");
 const { mcpConnectorsOptions } = await import("@/lib/knowledge/queries");
 const { entityOptions } = await import("@/lib/workspaces/queries/entities");
-const { bundledEnglishMessages } = await import("@/i18n/i18n-store");
+const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+const englishMessages = await loadLocaleMessages("en");
 
 class ResizeObserverStub implements ResizeObserver {
   disconnect() {}
@@ -817,11 +818,9 @@ test("a detached signature lists its signers and links the signed document", asy
   ).toBeTruthy();
   expect(mounted.getByRole("button", { name: "smlouva.pdf" })).toBeTruthy();
   expect(
-    mounted.getByText(bundledEnglishMessages.signedFile.bindingMatches),
+    mounted.getByText(englishMessages.signedFile.bindingMatches),
   ).toBeTruthy();
-  expect(
-    mounted.getByText(bundledEnglishMessages.signedFile.digestNote),
-  ).toBeTruthy();
+  expect(mounted.getByText(englishMessages.signedFile.digestNote)).toBeTruthy();
   expect(mounted.getByText("příloha.pdf")).toBeTruthy();
   expect(pdfEngineCommitCount).toBe(0);
 });
@@ -1747,7 +1746,7 @@ function renderFileTab(
   seed?: (client: QueryClientInstance) => void,
   locale: "ar" | "en" = "en",
 ) {
-  const messages = locale === "ar" ? arabicMessages : bundledEnglishMessages;
+  const messages = locale === "ar" ? arabicMessages : englishMessages;
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -1877,21 +1876,21 @@ function renderFileTab(
                 onClick={() => setParentRender((value) => value + 1)}
                 type="button"
               >
-                {bundledEnglishMessages.common.retry}
+                {englishMessages.common.retry}
               </button>
               <button
                 data-testid="report-scroll-top"
                 onClick={() => setDocxScrollTopByTab((current) => current)}
                 type="button"
               >
-                {bundledEnglishMessages.common.retry}
+                {englishMessages.common.retry}
               </button>
               <button
                 data-testid="toggle-panel"
                 onClick={() => setPanelOpen((open) => !open)}
                 type="button"
               >
-                {bundledEnglishMessages.common.retry}
+                {englishMessages.common.retry}
               </button>
               {panelOpen && (
                 <FileTabPanel

@@ -417,6 +417,68 @@ test("outbound transport identities only shrink within each owner", () => {
   }
 });
 
+test("a registry subpath that gains a transport in the head grows its importer's capabilities", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "ratchet-outbound-registry-"));
+  const importer = "apps/api/src/handlers/registry-format.ts";
+  const subpath = "packages/business-registries/src/legal-forms.ts";
+  const census = "scripts/outbound-transport-census.ts";
+  const metrics = RATCHET_METRICS.filter(
+    ({ id }) => id === "api-legacy-outbound-transports",
+  );
+  const write = (file: string, text: string) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  };
+  try {
+    write(
+      "packages/business-registries/package.json",
+      JSON.stringify({
+        name: "@stll/business-registries",
+        exports: { "./legal-forms": "./src/legal-forms.ts" },
+      }),
+    );
+    write(
+      importer,
+      'import { form } from "@stll/business-registries/legal-forms";\nexport const label = form;\n',
+    );
+    write(subpath, 'export const form = "s.r.o.";\n');
+    write(census, "export const OUTBOUND_TRANSPORT_CENSUS = [];\n");
+    const base = scanTree({
+      tree: openSourceTree(root, { role: "base" }),
+      metrics,
+    });
+    expect(base.snapshot["api-legacy-outbound-transports"]?.count).toBe(0);
+
+    // The head adds a request to the subpath and lists it in its census;
+    // the importer's text is unchanged, so only the graph can tell.
+    write(
+      subpath,
+      'export const form = () => fetch("https://registry.example");\n',
+    );
+    write(
+      census,
+      'export const OUTBOUND_TRANSPORT_CENSUS = [{ path: "packages/business-registries/src/legal-forms.ts" }];\n',
+    );
+    const head = scanTree({
+      tree: openSourceTree(root),
+      metrics,
+      previous: base,
+    });
+    expect(head.snapshot["api-legacy-outbound-transports"]?.files).toEqual({
+      [`${importer}#module:@stll/business-registries/legal-forms`]: 1,
+    });
+    expect(
+      assessMeasurements({
+        current: head.snapshot,
+        baseline: base.snapshot,
+        metrics,
+      }).allowed,
+    ).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("reusing a prior scan preserves outbound transport results and invalidates on edits", () => {
   const root = mkdtempSync(path.join(tmpdir(), "ratchet-outbound-reuse-"));
   const file = "apps/api/src/handlers/transport-reuse.ts";

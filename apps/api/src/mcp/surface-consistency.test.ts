@@ -285,7 +285,9 @@ const isInsideEchoedInput = (path: string): boolean =>
  * The FileDelivery change took the tool count from 77 to 80 and the
  * estimate from 56,550 to 59,670 tokens: its three new tools
  * (compare_documents_download, reformat_into_template_download,
- * read_file_delivery_text) and its new inputs on existing tools.
+ * read_file_delivery_text) and its new inputs on existing tools. The
+ * registry lookup changes merged after it bring the estimate to 59,690
+ * tokens.
  */
 const {
   modelVisibleTools: MODEL_VISIBLE_TOOL_CEILING,

@@ -662,6 +662,7 @@
   "navigation": {
     "chat": "Tērzēšana",
     "contacts": "Kontakti",
+    "goToMatters": "Doties uz lietām",
     "inbox": "Iesūtne",
     "knowledge": "Analītika",
     "openClipboardHistory": "Atvērt starpliktuves vēsturi",
@@ -789,6 +790,16 @@
       "month": "Pēdējās 30 dienas",
       "week": "Pēdējās 7 dienas",
       "year": "Pēdējais gads"
+    }
+  },
+  "session": {
+    "expired": "Jūsu sesija ir beigusies",
+    "expiredDescription": "Pierakstieties jaunā cilnē. Ievadītais paliek šajā lapā.",
+    "signIn": "Pieslēgties",
+    "sso": {
+      "continueWithSso": "Turpināt ar SSO",
+      "signInRequiredDescription": "Šī organizācija pieprasa pieteikšanos ar tās identitātes nodrošinātāju. Jūsu sesijas citās organizācijās paliek aktīvas.",
+      "signInRequiredTitle": "Nepieciešama SSO pieteikšanās"
     }
   },
   "success": {

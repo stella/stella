@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 3,
+  "reason": "The new @stll/registry-protocols package (GLEIF and FDIC request construction and response parsing) declares three packages the repository already depends on: @stll/stdnum and better-result, at the versions packages/business-registries declares, and bun-types, the catalog version every Bun package declares. No new third-party dependency is added to the repository."
+}
