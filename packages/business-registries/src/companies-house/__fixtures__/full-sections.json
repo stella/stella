@@ -1,0 +1,85 @@
+{
+  "officers": {
+    "kind": "officer-list",
+    "start_index": 0,
+    "items_per_page": 35,
+    "total_results": 2,
+    "active_count": 1,
+    "resigned_count": 1,
+    "inactive_count": 0,
+    "items": [
+      {
+        "name": "EXAMPLE, Alex",
+        "officer_role": "director",
+        "appointed_on": "2019-03-01",
+        "person_number": "990000010001",
+        "date_of_birth": { "month": 1, "year": 1970 },
+        "nationality": "Example",
+        "occupation": "Director",
+        "country_of_residence": "Example",
+        "address": {
+          "address_line_1": "1 Example Street",
+          "locality": "Exampleton",
+          "postal_code": "EX1 1AA"
+        },
+        "links": { "officer": { "appointments": "/officers/example/appointments" } }
+      },
+      {
+        "name": "SAMPLE, Jordan",
+        "officer_role": "secretary",
+        "appointed_on": "2012-06-15",
+        "resigned_on": "2019-02-28",
+        "person_number": "990000010002",
+        "address": {
+          "address_line_1": "2 Sample Road",
+          "locality": "Exampleton",
+          "postal_code": "EX1 1AB"
+        },
+        "links": { "officer": { "appointments": "/officers/sample/appointments" } }
+      }
+    ]
+  },
+  "reportedControl": {
+    "start_index": 0,
+    "total_results": 2,
+    "items": [
+      {
+        "kind": "corporate-entity-person-with-significant-control",
+        "name": "EXAMPLE PARENT HOLDINGS LIMITED",
+        "notified_on": "2019-04-01",
+        "ceased_on": "2024-10-01",
+        "natures_of_control": ["ownership-of-shares-75-to-100-percent"]
+      },
+      {
+        "kind": "corporate-entity-person-with-significant-control",
+        "name": "EXAMPLE GROUP PLC",
+        "notified_on": "2016-04-06",
+        "ceased_on": "2019-04-01",
+        "natures_of_control": ["ownership-of-shares-75-to-100-percent"]
+      }
+    ]
+  },
+  "pscStatements": {
+    "start_index": 0,
+    "total_results": 1,
+    "items": [
+      {
+        "kind": "persons-with-significant-control-statement",
+        "statement": "no-individual-or-entity-with-signficant-control",
+        "notified_on": "2024-10-01"
+      }
+    ]
+  },
+  "charges": {
+    "total_count": 18,
+    "items": [
+      {
+        "charge_number": 18,
+        "charge_code": "990000010018",
+        "status": "outstanding",
+        "created_on": "2025-06-30",
+        "delivered_on": "2025-07-08"
+      }
+    ]
+  }
+}

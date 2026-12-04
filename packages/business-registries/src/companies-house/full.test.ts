@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 
-import excerpts from "./__fixtures__/full-public-excerpts.json" with { type: "json" };
-import officers from "./__fixtures__/officers-tesco.json" with { type: "json" };
+import sections from "./__fixtures__/full-sections.json" with { type: "json" };
 import {
   companiesHouseChargesPage,
   companiesHouseOfficersPage,
@@ -10,15 +9,15 @@ import {
 } from "./full.js";
 
 test("keeps ceased reported control and statements as separate records", () => {
-  const reported = companiesHousePscPage.parse(excerpts.reportedControl, 0);
+  const reported = companiesHousePscPage.parse(sections.reportedControl, 0);
   expect(reported?.items.map(({ name, ceasedOn }) => [name, ceasedOn])).toEqual(
     [
-      ["National Grid Electricity System Operator Limited", "2024-10-01"],
-      ["National Grid Electricity Transmission Plc", "2019-04-01"],
+      ["EXAMPLE PARENT HOLDINGS LIMITED", "2024-10-01"],
+      ["EXAMPLE GROUP PLC", "2019-04-01"],
     ],
   );
   expect(
-    companiesHousePscStatementsPage.parse(excerpts.pscStatements, 0),
+    companiesHousePscStatementsPage.parse(sections.pscStatements, 0),
   ).toEqual({
     total: 1,
     items: [
@@ -58,30 +57,34 @@ test("retains protected PSC and beneficial-owner statuses with identity withheld
 });
 
 test("projects officer names, roles and dates without forwarding private fields", () => {
-  const result = companiesHouseOfficersPage.parse(officers, 0);
-  expect(result?.items.map((item) => item.name)).toEqual(
-    officers.items.map((item) => item.name),
-  );
-  const first = officers.items.at(0);
-  if (!first) {
-    throw new Error("Recorded officer fixture must contain an appointment");
-  }
-  expect(result?.items[0]).toEqual({
-    name: first.name,
-    role: first.officer_role,
-    appointedOn: first.appointed_on,
-    appointedBefore: null,
-    resignedOn: null,
+  expect(companiesHouseOfficersPage.parse(sections.officers, 0)).toEqual({
+    total: 2,
+    items: [
+      {
+        name: "EXAMPLE, Alex",
+        role: "director",
+        appointedOn: "2019-03-01",
+        appointedBefore: null,
+        resignedOn: null,
+      },
+      {
+        name: "SAMPLE, Jordan",
+        role: "secretary",
+        appointedOn: "2012-06-15",
+        appointedBefore: null,
+        resignedOn: "2019-02-28",
+      },
+    ],
   });
 });
 
 test("reads charge status and rejects a page that cannot be complete", () => {
-  expect(companiesHouseChargesPage.parse(excerpts.charges, 0)).toEqual({
+  expect(companiesHouseChargesPage.parse(sections.charges, 0)).toEqual({
     total: 18,
     items: [
       {
         chargeNumber: 18,
-        chargeCode: "110316320018",
+        chargeCode: "990000010018",
         status: "outstanding",
         createdOn: "2025-06-30",
         deliveredOn: "2025-07-08",
@@ -92,7 +95,7 @@ test("reads charge status and rejects a page that cannot be complete", () => {
   expect(
     companiesHouseChargesPage.parse({ total_count: 18, items: [] }, 1),
   ).toBeNull();
-  expect(companiesHousePscPage.parse(excerpts.reportedControl, 1)).toBeNull();
+  expect(companiesHousePscPage.parse(sections.reportedControl, 1)).toBeNull();
   expect(companiesHousePscPage.parse({ total_results: 0 }, 0)).toEqual({
     total: 0,
     items: [],

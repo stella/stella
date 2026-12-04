@@ -24,10 +24,8 @@ re-run the requests with HTTP Basic auth — the API key is the
 username, the password is empty. Any standard HTTP client works
 (curl, httpie, fetch).
 
-`full-public-excerpts.json` transcribes selected public company records into
-their documented REST field names. It is an excerpt assembled from the
-publisher's public browser pages. The response wrappers are fixture data.
-
-- [Elexon Limited PSC entries and statement](https://find-and-update.company-information.service.gov.uk/company/03782949/persons-with-significant-control)
-- [Supermarket Income Investments UK (No4) Limited charge 0018](https://find-and-update.company-information.service.gov.uk/company/11031632/charges)
-- [Companies House Public Data API](https://developer-specs.company-information.service.gov.uk/companies-house-public-data-api/reference)
+`full-sections.json` is synthetic: invented officers, reported control,
+PSC statements and charges in the documented REST field names of the
+[Companies House Public Data API](https://developer-specs.company-information.service.gov.uk/companies-house-public-data-api/reference).
+Officer rows carry the private fields the API returns so tests can check
+they are not forwarded.

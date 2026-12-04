@@ -149,7 +149,7 @@ describe("lookupByCompanyNumber mocked", () => {
     restore = ctx.restore;
 
     const error = await captureThrown(
-      lookupByCompanyNumber("00243011", {
+      lookupByCompanyNumber("99000001", {
         observer: "unobserved",
         apiKey: TEST_API_KEY,
       }),
