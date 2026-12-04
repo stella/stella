@@ -15,6 +15,7 @@ import { createSafeDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
+import type { DocumentDescription } from "@/api/lib/document-understanding/description-layer";
 import {
   composeDocumentStructure,
   DOCUMENT_STRUCTURE_VERSION,
@@ -291,9 +292,10 @@ describe("the structure layer of a document understanding record", () => {
           readChars: 8,
           textTruncated: false,
           headingsOmitted: 0,
+          documentTypes: "listed",
         },
         execution: null,
-      }),
+      } satisfies DocumentDescription),
     );
     await db
       .update(documentUnderstandingRecords)

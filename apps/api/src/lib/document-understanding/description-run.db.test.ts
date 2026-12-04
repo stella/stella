@@ -7,7 +7,12 @@ import {
   expect,
   test,
 } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
+
+import {
+  UNTRUSTED_CONTENT_CLOSE,
+  UNTRUSTED_CONTENT_OPEN,
+} from "@stll/api-contract/untrusted-content-fence";
 
 import {
   documentTypes,
@@ -299,6 +304,11 @@ describe("a description run", () => {
     expect(asked?.prompt).toContain("The rent is paid monthly.");
     expect(asked?.prompt).toContain("# Lease agreement");
     expect(asked?.prompt).toContain("- lease: Lease");
+    // The file's text reaches the model fenced as data.
+    expect(asked?.prompt).toContain(
+      `${UNTRUSTED_CONTENT_OPEN}\n${TEXT}\n${UNTRUSTED_CONTENT_CLOSE}`,
+    );
+    expect(asked?.system).toContain(UNTRUSTED_CONTENT_OPEN);
 
     const description = await storedDescription("A");
     expect(description).toMatchObject({
@@ -348,7 +358,43 @@ describe("a description run", () => {
       readChars: DOCUMENT_DESCRIPTION_LIMITS.inputTextChars,
       textTruncated: true,
       headingsOmitted: 0,
+      documentTypes: "listed",
     });
+  });
+
+  test("records that the types were not offered when the organization has too many", async () => {
+    const extra = Array.from(
+      { length: DOCUMENT_DESCRIPTION_LIMITS.documentTypes },
+      (_, index) => ({
+        id: createSafeId<"documentType">(),
+        organizationId: ids.orgA,
+        key: `extra-${String(index)}`,
+        label: `Extra ${String(index)}`,
+      }),
+    );
+    await testDb.insert(documentTypes).values(extra);
+    try {
+      // The model names a real type; with the list cut it must not stick.
+      const answer = desktopAnswer();
+      expect(await describeAs("A", { describe: answer.describe })).toEqual({
+        type: "described",
+      });
+      expect(answer.asked[0]?.prompt).toContain("Document types: not listed");
+      expect(answer.asked[0]?.prompt).not.toContain("- lease: Lease");
+      const description = await storedDescription("A");
+      expect(
+        description?.state === "ready"
+          ? {
+              documentType: description.content.documentType,
+              offered: description.content.input.documentTypes,
+            }
+          : "missing",
+      ).toEqual({ documentType: null, offered: "too_many" });
+    } finally {
+      await testDb
+        .delete(documentTypes)
+        .where(like(documentTypes.key, "extra-%"));
+    }
   });
 
   test("waits for the period to reset when the allowance is exhausted", async () => {

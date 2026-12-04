@@ -4,7 +4,7 @@
  * AI action owner (the member's connected computer when it can take the
  * action, the cloud otherwise). It never reads the source file.
  */
-import { Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { asc, eq } from "drizzle-orm";
 
 import type { PermissionInput } from "@stll/permissions";
@@ -37,7 +37,7 @@ import {
   type DocumentDescription,
   documentDescriptionOf,
   documentDescriptionOutputSchema,
-  type DocumentTypeChoice,
+  type DocumentTypeList,
 } from "@/api/lib/document-understanding/description-layer";
 import { readDocumentUnderstandingRecords } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
@@ -78,6 +78,22 @@ export type DescriptionRunOutcome =
   | { type: "period_exhausted"; until: Date }
   /** The action is switched off; the run waits without using an attempt. */
   | { type: "switched_off" };
+
+/**
+ * The organization's stored AI settings could not be read. Unlike a member
+ * whose settings do not allow AI, this fails the attempt, which retries.
+ */
+export class DescriptionSettingsUnreadableError extends TaggedError(
+  "DescriptionSettingsUnreadableError",
+)<{ message: string; cause: unknown }> {}
+
+/** The model action was refused or its generation failed; the attempt retries. */
+export class DescriptionGenerationError extends TaggedError(
+  "DescriptionGenerationError",
+)<{ message: string; cause: unknown }> {}
+
+type DescriptionRunError =
+  DescriptionSettingsUnreadableError | DescriptionGenerationError;
 
 const DESCRIPTION_PERMISSIONS = {
   workspace: ["read"],
@@ -132,13 +148,14 @@ const DEFAULT_DEPENDENCIES: DescriptionRunDependencies = {
 
 /**
  * The organization's document types, the only list a match may name. An
- * organization with more types than a prompt lists is described without a
- * match rather than against an arbitrary part of its list.
+ * organization with more types than a prompt lists reads as `too_many`: it is
+ * described without a match, and the layer records why, rather than against
+ * an arbitrary part of its list.
  */
 const readDocumentTypes = async (
   database: Pick<RootDatabase, "select">,
   organizationId: SafeId<"organization">,
-): Promise<DocumentTypeChoice[]> => {
+): Promise<DocumentTypeList> => {
   const read = await readBounded(
     database
       .select({ key: documentTypes.key, label: documentTypes.label })
@@ -147,7 +164,15 @@ const readDocumentTypes = async (
       .orderBy(asc(documentTypes.sortOrder), asc(documentTypes.key)),
     DOCUMENT_DESCRIPTION_LIMITS.documentTypes,
   );
-  return read.type === "complete" ? read.rows : [];
+  switch (read.type) {
+    case "complete":
+      return { type: "listed", types: read.rows };
+    case "overflow":
+      return { type: "too_many", cap: read.cap };
+    default:
+      read satisfies never;
+      return panic("Unknown bounded read outcome");
+  }
 };
 
 /** A file with no stored text: described as unread, with no model call. */
@@ -155,7 +180,13 @@ const unreadDescription = (textChars: number): DocumentDescription => ({
   summary: "",
   sections: [],
   documentType: null,
-  input: { textChars, readChars: 0, textTruncated: false, headingsOmitted: 0 },
+  input: {
+    textChars,
+    readChars: 0,
+    textTruncated: false,
+    headingsOmitted: 0,
+    documentTypes: "not_offered",
+  },
   execution: null,
 });
 
@@ -169,7 +200,7 @@ export const executeDescriptionRun = async ({
   dependencies?: DescriptionRunDependencies;
   run: DescriptionRun;
   source: CurrentDocumentSource | null;
-}): Promise<Result<DescriptionRunOutcome, unknown>> => {
+}): Promise<Result<DescriptionRunOutcome, DescriptionRunError>> => {
   if (!isCurrentStructureSource(run, source)) {
     return Result.ok({ type: "source_superseded" });
   }
@@ -212,7 +243,21 @@ export const executeDescriptionRun = async ({
     return Result.ok({ type: "no_actor" });
   }
   if (Result.isError(settings)) {
-    return Result.ok({ type: "ai_unavailable" });
+    const { error } = settings;
+    switch (error.status) {
+      case 403:
+        return Result.ok({ type: "ai_unavailable" });
+      case 503:
+        return Result.err(
+          new DescriptionSettingsUnreadableError({
+            message: error.message,
+            cause: error,
+          }),
+        );
+      default:
+        error.status satisfies never;
+        return panic("Unknown AI settings refusal");
+    }
   }
   const { orgAIConfig, managedAIResidency } = settings.value;
   const target = {
@@ -317,7 +362,15 @@ export const executeDescriptionRun = async ({
     }
     // Any other refusal or a failed generation fails the attempt, which
     // retries like any other failure.
-    return Result.err(error);
+    return Result.err(
+      new DescriptionGenerationError({
+        message:
+          error instanceof Error
+            ? error.message
+            : "Description generation failed",
+        cause: error,
+      }),
+    );
   }
   await dependencies.recordDescription(database, {
     description: documentDescriptionOf({

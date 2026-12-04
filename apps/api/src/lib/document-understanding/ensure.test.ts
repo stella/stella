@@ -28,6 +28,7 @@ const description = {
     readChars: 8,
     textTruncated: false,
     headingsOmitted: 0,
+    documentTypes: "listed" as const,
   },
   execution: null,
 };
