@@ -1,0 +1,73 @@
+{
+  "accounts": {
+    "accounting_reference_date": {
+      "day": "30",
+      "month": "06"
+    },
+    "last_accounts": {
+      "made_up_to": "2024-06-30",
+      "period_end_on": "2024-06-30",
+      "period_start_on": "2023-07-01",
+      "type": "group"
+    },
+    "next_accounts": {
+      "due_on": "2026-03-31",
+      "overdue": false,
+      "period_end_on": "2025-06-30",
+      "period_start_on": "2024-07-01"
+    },
+    "next_due": "2026-03-31",
+    "next_made_up_to": "2025-06-30",
+    "overdue": false
+  },
+  "can_file": true,
+  "company_name": "HALLOWBY TRADING PLC",
+  "company_number": "99000001",
+  "company_status": "active",
+  "confirmation_statement": {
+    "last_made_up_to": "2025-01-20",
+    "next_due": "2026-02-03",
+    "next_made_up_to": "2026-01-20",
+    "overdue": false
+  },
+  "date_of_creation": "1950-01-02",
+  "etag": "00000000000000000000000000000000000000e1",
+  "has_been_liquidated": false,
+  "has_charges": false,
+  "has_insolvency_history": false,
+  "jurisdiction": "england-wales",
+  "last_full_members_list_date": "2014-01-01",
+  "links": {
+    "self": "/company/99000001",
+    "charges": "/company/99000001/charges",
+    "filing_history": "/company/99000001/filing-history",
+    "officers": "/company/99000001/officers",
+    "exemptions": "/company/99000001/exemptions"
+  },
+  "previous_company_names": [
+    {
+      "ceased_on": "1985-06-30",
+      "effective_from": "1980-01-01",
+      "name": "HALLOWBY STORES (HOLDINGS) PUBLIC LIMITED COMPANY"
+    },
+    {
+      "ceased_on": "1980-01-01",
+      "effective_from": "1950-01-02",
+      "name": "HALLOWBY STORES (HOLDINGS) LIMITED"
+    }
+  ],
+  "registered_office_address": {
+    "address_line_1": "Fenwick House, 1 Tanner Street",
+    "address_line_2": "Mercer Way",
+    "country": "United Kingdom",
+    "locality": "Linchester",
+    "postal_code": "ZZ99 1AA"
+  },
+  "registered_office_is_in_dispute": false,
+  "sic_codes": [
+    "70100"
+  ],
+  "type": "plc",
+  "undeliverable_registered_office_address": false,
+  "has_super_secure_pscs": false
+}

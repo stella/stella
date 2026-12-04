@@ -193,8 +193,7 @@ const listClausesArgsSchema = nullAsAbsent(
         ),
       ),
       cursor: cursorInput({
-        description:
-          "Opaque cursor from a previous list_clauses call to fetch the next page",
+        description: "nextCursor from the previous page",
       }),
     }),
     // version_id selects one version of a specific clause, so it needs clause_id.
@@ -935,8 +934,7 @@ const listPlaybooksArgsSchema = nullAsAbsent(
         ),
       ),
       cursor: cursorInput({
-        description:
-          "Opaque cursor from a previous list_playbooks call to fetch the next page",
+        description: "nextCursor from the previous page",
       }),
     }),
     // limit/cursor page the list; they have no meaning for a single playbook_id.

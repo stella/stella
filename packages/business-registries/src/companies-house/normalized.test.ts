@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import companyFixture from "./__fixtures__/company-tesco.json" with { type: "json" };
-import officersFixture from "./__fixtures__/officers-tesco.json" with { type: "json" };
-import searchFixture from "./__fixtures__/search-tesco.json" with { type: "json" };
+import companyFixture from "./__fixtures__/company-active.json" with { type: "json" };
+import officersFixture from "./__fixtures__/officers.json" with { type: "json" };
+import searchFixture from "./__fixtures__/search.json" with { type: "json" };
 import { toNormalizedEntity, toNormalizedSearchResult } from "./normalized.js";
 import {
   parseCompanyProfile,
@@ -15,7 +15,7 @@ import type {
   CompaniesHouseRawSearchResponse,
 } from "./types.js";
 
-/* oxlint-disable typescript/no-unsafe-type-assertion -- captured official fixtures */
+/* oxlint-disable typescript/no-unsafe-type-assertion -- synthetic API-shaped fixtures */
 const companyRaw = companyFixture as unknown as CompaniesHouseRawCompanyProfile;
 const officersRaw =
   officersFixture as unknown as CompaniesHouseRawOfficersResponse;
@@ -169,7 +169,7 @@ describe("Companies House normalized projection", () => {
 
   test("preserves a known cessation date for removed companies", () => {
     const company = parseCompanyProfile(companyRaw);
-    const removedAt = "2015-05-05";
+    const removedAt = "2015-06-30";
     expect(
       toNormalizedEntity({
         ...company,

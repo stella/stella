@@ -153,7 +153,7 @@ describe("reformat_into_template", () => {
     const { context, deliveries, dependencies } = await harness();
     const result = await handleReformatIntoTemplateTool(
       {
-        args: { entity_id: ENTITY_ID },
+        args: { document_id: ENTITY_ID },
         context: {
           ...context,
           credentialPermissions: {
@@ -181,7 +181,7 @@ describe("reformat_into_template", () => {
       accessible: false,
     });
     const result = await handleReformatIntoTemplateDownloadTool(
-      { args: { entity_id: ENTITY_ID }, context },
+      { args: { document_id: ENTITY_ID }, context },
       dependencies,
     );
 
@@ -193,7 +193,7 @@ describe("reformat_into_template", () => {
     const { context, deliveries, dependencies, recordTemplateUseUpdate } =
       await harness({ matterStatus: "archived" });
     const result = await handleReformatIntoTemplateDownloadTool(
-      { args: { entity_id: ENTITY_ID }, context },
+      { args: { document_id: ENTITY_ID }, context },
       dependencies,
     );
 
@@ -245,7 +245,7 @@ describe("reformat_into_template", () => {
       tracked: true,
     });
     const result = await handleReformatIntoTemplateDownloadTool(
-      { args: { entity_id: ENTITY_ID, template_id: TEMPLATE_ID }, context },
+      { args: { document_id: ENTITY_ID, template_id: TEMPLATE_ID }, context },
       dependencies,
     );
 
@@ -263,7 +263,7 @@ describe("reformat_into_template", () => {
   test("the refusal of a document with tracked changes names the three choices", async () => {
     const { context, dependencies } = await harness({ tracked: true });
     const result = await handleReformatIntoTemplateDownloadTool(
-      { args: { entity_id: ENTITY_ID, template_id: TEMPLATE_ID }, context },
+      { args: { document_id: ENTITY_ID, template_id: TEMPLATE_ID }, context },
       dependencies,
     );
 
@@ -289,7 +289,7 @@ describe("reformat_into_template", () => {
       const result = await handleReformatIntoTemplateDownloadTool(
         {
           args: {
-            entity_id: ENTITY_ID,
+            document_id: ENTITY_ID,
             template_id: TEMPLATE_ID,
             tracked_changes: choice,
           },
@@ -340,7 +340,7 @@ describe("reformat_into_template", () => {
       })),
     });
     const result = await handleReformatIntoTemplateDownloadTool(
-      { args: { entity_id: ENTITY_ID }, context },
+      { args: { document_id: ENTITY_ID }, context },
       dependencies,
     );
 

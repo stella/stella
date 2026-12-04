@@ -317,6 +317,7 @@ const REFRESH_OUTCOMES = {
   "notice-missing": true,
   "formex-not-located": true,
   "formex-gone": true,
+  "formex-unreadable": true,
   "formex-refused": true,
   "retryable-exhausted": true,
   "write-rejected": true,

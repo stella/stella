@@ -66,8 +66,8 @@ import { bindApprovedMcpAuditContext } from "@/api/mcp/context";
 import type { McpRequestContext } from "@/api/mcp/context";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import {
+  classifyHandlerRefusal,
   projectMcpRefusal,
-  statusCodeToErrorCode,
 } from "@/api/mcp/error-codes";
 import type { McpValidationIssue } from "@/api/mcp/error-codes";
 import {
@@ -814,7 +814,12 @@ const mapStatusResponse = (
   ) {
     return searchIndexUnavailableEnvelope();
   }
-  const code = statusCodeToErrorCode(statusCode);
+  const code = classifyHandlerRefusal(
+    statusCode,
+    isRecord(responseBody) && typeof responseBody["code"] === "string"
+      ? responseBody["code"]
+      : undefined,
+  );
   const message = statusResponseMessage(responseBody);
   if (code === "internal_error") {
     return structuredErrorResult({

@@ -1,5 +1,7 @@
+import "@/api/lib/rate-limit/publisher-request-gate";
 import { panic, Result, TaggedError } from "better-result";
 
+import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
 import type { Verdict } from "@stll/db-load-gate/health";
 import { declareFingerprintFields } from "@stll/errors";
 
@@ -29,6 +31,7 @@ type CompletionStopReason =
 export class EuCompletionStop extends TaggedError("EuCompletionStop")<{
   message: string;
   reason: CompletionStopReason;
+  publisherCooldownUntil?: number;
 }> {
   static {
     declareFingerprintFields(this, ["reason"]);
@@ -52,7 +55,7 @@ export type EuCompletionRowOutcome =
         | "mirror-repair-required"
         | "waiting-for-mirror";
     }
-  | { type: "publisher-refused"; retryAt: Date }
+  | { type: "publisher-refused" }
   | { type: "stopped"; reason: CompletionStopReason };
 
 export type EuCompletionReport = {
@@ -72,6 +75,7 @@ export type EuCompletionReport = {
   cursorMoved: number;
   noProgress: number;
   durationMs: number;
+  publisherCooldownUntil?: number;
 };
 
 export type EuCompletionRowOptions = {
@@ -157,6 +161,16 @@ const recordOutcome = (
   }
 };
 
+const recordStoppedTick = (report: EuCompletionReport, error: unknown) => {
+  report.status = error instanceof EuCompletionStop ? error.reason : "failed";
+  if (
+    error instanceof EuCompletionStop &&
+    error.publisherCooldownUntil !== undefined
+  ) {
+    report.publisherCooldownUntil = error.publisherCooldownUntil;
+  }
+};
+
 const createCompletionChecks = (
   {
     sourceId,
@@ -203,6 +217,16 @@ const createCompletionChecks = (
         new EuCompletionStop({
           message: "Completion is disabled",
           reason: "off",
+        }),
+      );
+    }
+    const cooldown = await readPublisherCooldown("cellar-eu");
+    if (cooldown !== null) {
+      return Result.err(
+        new EuCompletionStop({
+          message: "Completion is held by the publisher cooldown",
+          reason: "publisher-refused",
+          publisherCooldownUntil: cooldown,
         }),
       );
     }
@@ -338,10 +362,7 @@ export const runEuCompletionTick = async ({
   );
   const admission = await checkAdmission();
   if (admission.isErr()) {
-    report.status =
-      admission.error instanceof EuCompletionStop
-        ? admission.error.reason
-        : "failed";
+    recordStoppedTick(report, admission.error);
     return await finish();
   }
   if (
@@ -360,10 +381,7 @@ export const runEuCompletionTick = async ({
   for (const [index, receipt] of rows.entries()) {
     const admitted = index === 0 ? await check() : await checkAdmission();
     if (admitted.isErr()) {
-      report.status =
-        admitted.error instanceof EuCompletionStop
-          ? admitted.error.reason
-          : "failed";
+      recordStoppedTick(report, admitted.error);
       break;
     }
     // db-await-in-loop: Each row is picked up just before its paced publisher request; rows are processed one at a time at 1 request per second, bounded by maxRows.
@@ -428,6 +446,12 @@ export const runEuCompletionTick = async ({
       healthyCompleted++;
     }
     recordOutcome(report, outcome);
+    if (outcome.type === "publisher-refused") {
+      const deadline = await readPublisherCooldown("cellar-eu");
+      if (deadline !== null) {
+        report.publisherCooldownUntil = deadline;
+      }
+    }
     if (report.status !== "completed") {
       break;
     }

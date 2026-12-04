@@ -20,6 +20,15 @@ const report = (declaration: string) =>
     },
   }) as const satisfies ApiReport;
 
+// The comparison parses the installed libraries and dependency types once per
+// process. Doing it here keeps that one-time cost out of the first case's
+// time limit.
+breakingApiChanges({
+  before: report("export interface Client { warm(): string; }"),
+  after: report("export interface Client { warm(): number; }"),
+  packageDir: process.cwd(),
+});
+
 test.each([
   "export interface Client { convert(input: INPUT): string; }",
   "export declare class Client { convert(input: INPUT): string; }",
@@ -77,6 +86,16 @@ test("normalization is stable and preserves unchanged overloaded contracts", () 
   ).toEqual([]);
 });
 
+// The consumer programs share one set of options, so the TypeScript library
+// files parse once for the file instead of once per program.
+const consumerOptions: ts.CompilerOptions = {
+  strict: true,
+  noEmit: true,
+  types: [],
+  target: ts.ScriptTarget.ESNext,
+};
+const parsedLibraries = new Map<string, ts.SourceFile>();
+
 const consumerDiagnostics = (declaration: string, consumer: string) => {
   const file = path.join(import.meta.dir, "__api-consumer__.ts");
   const source = ts.createSourceFile(
@@ -85,16 +104,23 @@ const consumerDiagnostics = (declaration: string, consumer: string) => {
     ts.ScriptTarget.ESNext,
     true,
   );
-  const options: ts.CompilerOptions = {
-    strict: true,
-    noEmit: true,
-    types: [],
-    target: ts.ScriptTarget.ESNext,
-  };
+  const options = consumerOptions;
   const host = ts.createCompilerHost(options);
   const getSourceFile = host.getSourceFile.bind(host);
-  host.getSourceFile = (name, ...args) =>
-    name === file ? source : getSourceFile(name, ...args);
+  host.getSourceFile = (name, ...args) => {
+    if (name === file) {
+      return source;
+    }
+    const cached = parsedLibraries.get(name);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const parsed = getSourceFile(name, ...args);
+    if (parsed !== undefined) {
+      parsedLibraries.set(name, parsed);
+    }
+    return parsed;
+  };
   const program = ts.createProgram({ rootNames: [file], options, host });
   return [
     ...program.getSyntacticDiagnostics(source),

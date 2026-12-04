@@ -61,7 +61,6 @@ import {
   protectEcjLegacyDocument,
 } from "./eu-completion-protection";
 import {
-  capRefusalHold,
   CompletionPayloadTooLarge,
   euCompletionDecisionNotWithdrawn,
 } from "./eu-completion-store";
@@ -200,7 +199,7 @@ type CompletionPublisherState = {
   requests: number;
   publisherSuccess: boolean;
   bytes: number;
-  refusal: number | null;
+  refused: boolean;
   publisherFailure: { error: unknown } | null;
 };
 type CompletionContext = CompletionRunnerOptions &
@@ -451,10 +450,7 @@ const fetchCompletionCandidate = async (
           type: "unchanged",
         } satisfies EuCompletionRowOutcome);
       case "rate-limited":
-        state.refusal = capRefusalHold(
-          refreshed.cooldownUntilEpochMs,
-          Temporal.Now.instant().epochMilliseconds,
-        );
+        state.refused = true;
         return Result.err(
           new EuCompletionStop({
             message: "Publisher refused completion",
@@ -470,6 +466,15 @@ const fetchCompletionCandidate = async (
             cause: null,
           }),
         );
+      case "formex-unreadable":
+        return Result.err(
+          new CompletionStageFailure({
+            message: "Selected Formex manifestation could not be read",
+            code: "publisher",
+            scope: "row",
+            cause: null,
+          }),
+        );
       case "formex-gone":
         return Result.err(
           new CompletionPublisherGone({
@@ -481,7 +486,10 @@ const fetchCompletionCandidate = async (
       case "formex-refused":
         return Result.err(
           new CompletionStageFailure({
-            message: `Publisher refused the Formex part (${String(refreshed.status)})`,
+            message:
+              refreshed.status === undefined
+                ? "Publisher refused the Formex part"
+                : `Publisher refused the Formex part (${String(refreshed.status)})`,
             code: "publisher",
             scope: "row",
             cause: null,
@@ -1209,7 +1217,7 @@ const chargeCompletionRequest = async (context: CompletionContext) =>
 const checkCompletionBeforeSend = (
   context: CompletionContext,
 ): Result<void, unknown> => {
-  if (context.state.refusal !== null) {
+  if (context.state.refused) {
     return Result.err(
       new EuCompletionStop({
         message: "Publisher refused this run",
@@ -1267,11 +1275,8 @@ const runControlledCompletionRow = async (
                 rememberStop(checkCompletionBeforeSend(context)),
               chargeRequest: async () =>
                 rememberStop(await chargeCompletionRequest(context)),
-              onRefusal: (deadline) => {
-                state.refusal = capRefusalHold(
-                  deadline,
-                  Temporal.Now.instant().epochMilliseconds,
-                );
+              onRefusal: () => {
+                state.refused = true;
               },
               onFailure: (error) => {
                 state.publisherFailure = {
@@ -1412,7 +1417,7 @@ export const createEuCompletionRunner = (options: CompletionRunnerOptions) => {
     requests: 0,
     publisherSuccess: false,
     bytes: 0,
-    refusal: null,
+    refused: false,
     publisherFailure: null,
   };
   const runRow = async (
@@ -1428,7 +1433,7 @@ export const createEuCompletionRunner = (options: CompletionRunnerOptions) => {
       );
       const ensure = async () =>
         await Result.gen(async function* () {
-          if (state.refusal !== null) {
+          if (state.refused) {
             return Result.err(
               new EuCompletionStop({
                 message: "Publisher refused this run",
@@ -1453,23 +1458,19 @@ export const createEuCompletionRunner = (options: CompletionRunnerOptions) => {
         });
       const context = { ...options, ...rowOptions, receipt, state, ensure };
       const attempted = await runControlledCompletionRow(context);
-      if (state.refusal !== null) {
-        const refusalDeadline = new Date(state.refusal);
-        const settled = yield* Result.await(
+      if (state.refused) {
+        yield* Result.await(
           legacyOperation(
             async () =>
               await options.store.finish({
                 id: receipt.id,
                 status: "publisher-refused",
-                retryAt: refusalDeadline,
                 healthyEvidence: rowOptions.healthyEvidence,
               }),
           ),
         );
-        const retryAt = settled?.refusalHoldUntil ?? refusalDeadline;
         return Result.ok({
           type: "publisher-refused",
-          retryAt,
         } satisfies EuCompletionRowOutcome);
       }
       if (state.publisherFailure !== null) {

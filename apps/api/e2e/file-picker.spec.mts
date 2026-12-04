@@ -59,7 +59,7 @@ const mountPicker = async ({ page, app }: MountPickerOptions) => {
             reply({
               jsonrpc: "2.0",
               method: "ui/notifications/tool-input",
-              params: { arguments: { entity_id: "fixture-document" } },
+              params: { arguments: { document_id: "fixture-document" } },
             });
             reply({
               jsonrpc: "2.0",
