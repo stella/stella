@@ -109,9 +109,9 @@ const PG_CANCELLATION_CAUSE_DEPTH = 8;
 /**
  * Why PostgreSQL cancelled a statement (57014), or nothing when it did not.
  * A statement timeout and a cancel by request share the SQLSTATE; only the
- * server's own diagnostic on the driver error, below any wrapper, tells them
- * apart, and an unrecognised (including localised) one is `unknown`. The one
- * owner of that question.
+ * server's own diagnostic tells them apart. It is read from the error that
+ * carries the SQLSTATE, never from a wrapper's text, and an unrecognised
+ * (including localised) one is `unknown`. The one owner of that question.
  */
 export const pgCancellation = (error: unknown): PgCancellation | undefined => {
   if (!isPgError(error, PG_ERROR.QUERY_CANCELED)) {
@@ -123,9 +123,8 @@ export const pgCancellation = (error: unknown): PgCancellation | undefined => {
     depth < PG_CANCELLATION_CAUSE_DEPTH && node instanceof Error;
     depth++
   ) {
-    const diagnosed = PG_CANCELLATION_DIAGNOSTIC.get(node.message);
-    if (diagnosed !== undefined) {
-      return diagnosed;
+    if (readEvidence(node).nodes[0]?.sqlState === PG_ERROR.QUERY_CANCELED) {
+      return PG_CANCELLATION_DIAGNOSTIC.get(node.message) ?? "unknown";
     }
     node = node.cause;
   }

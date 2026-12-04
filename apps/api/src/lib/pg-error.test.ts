@@ -557,4 +557,25 @@ describe("pgCancellation", () => {
     );
     expect(isPgStatementTimeout(new Error(TIMEOUT))).toBe(false);
   });
+
+  it("takes the diagnostic from the error carrying 57014, never a wrapper's text", async () => {
+    // A wrapper that repeats one diagnostic around a driver that reports the
+    // other: the driver decides, in both directions.
+    const timeoutWrappingRequest = new Error(TIMEOUT, {
+      cause: cancelled(REQUEST),
+    });
+    const requestWrappingTimeout = new Error(REQUEST, {
+      cause: cancelled(TIMEOUT),
+    });
+    expect(pgCancellation(timeoutWrappingRequest)).toBe("user_request");
+    expect(isPgStatementTimeout(timeoutWrappingRequest)).toBe(false);
+    expect(pgCancellation(requestWrappingTimeout)).toBe("statement_timeout");
+    expect(isPgStatementTimeout(requestWrappingTimeout)).toBe(true);
+    const wrapped = await Result.tryPromise(async () => {
+      throw timeoutWrappingRequest;
+    });
+    expect(wrapped.isErr() && pgCancellation(wrapped.error)).toBe(
+      "user_request",
+    );
+  });
 });
