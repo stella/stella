@@ -1,3 +1,4 @@
+import { PDF, StandardFonts } from "@libpdf/core";
 import { type InferOk, panic, Result } from "better-result";
 import {
   afterEach,
@@ -25,12 +26,18 @@ import {
   SEARCH_TOTAL_TYPE,
 } from "@stll/api-contract/search";
 import type { BoeSearchResponse, getLawTextBlock } from "@stll/boe";
+import type {
+  SbirkaDownload,
+  SbirkaFiling,
+  SbirkaFilingDetail,
+} from "@stll/business-registries/sbirka";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
 import type { ReaderTextQuoteSelector } from "@stll/legal-ast/reader-text-quote";
 import { cents } from "@stll/money";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
+import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -53,6 +60,7 @@ import type { readWorkspaceMembersHandler } from "@/api/handlers/workspaces/work
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { RegistryLookupResponse } from "@/api/lib/business-registries/dispatch";
+import type { sbirkaClientForActor } from "@/api/lib/business-registries/sbirka-access";
 import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import {
   deriveRefMediationEntry,
@@ -62,7 +70,11 @@ import * as projectionModule from "@/api/lib/chat/projection-schema";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
-import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import {
+  describeFileDelivery,
+  type FileDelivery,
+} from "@/api/lib/file-delivery/delivery";
+import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
@@ -165,6 +177,9 @@ const readVersionBlocksMock = mock();
 const searchConsolidatedLegislationMock = mock();
 const getLawTextBlockMock = mock();
 const executeRegistryLookupMock = mock();
+const listSbirkaFilingsMock = mock();
+const sbirkaClientForActorMock = mock();
+const storeFileDeliveryMock = mock();
 const readDataBoxFileMock = mock();
 const resolveDecisionMock = mock();
 const resolveLawCitationMock = mock();
@@ -330,6 +345,9 @@ const buildContext = (tx: unknown): AuthorizedMcpRequestContext => {
         searchConsolidatedLegislation: searchConsolidatedLegislationMock,
         getLawTextBlock: getLawTextBlockMock,
         executeRegistryLookup: executeRegistryLookupMock,
+        listSbirkaFilings: listSbirkaFilingsMock,
+        sbirkaClientForActor: sbirkaClientForActorMock,
+        storeFileDelivery: storeFileDeliveryMock,
         legalFileReaders: {
           ...LEGAL_FILE_READERS,
           dataBox: readDataBoxFileMock,
@@ -474,6 +492,95 @@ const readPathValues = (root: unknown, path: string): unknown[] => {
     cursors = next;
   }
   return cursors;
+};
+
+const SBIRKA_FILING = {
+  id: "cz-sbirka:90000001:10001:70001",
+  reference: "B 99999/SL315/MSPH",
+  types: ["účetní závěrka [2025]", "výroční zpráva [2025]"],
+  createdOn: "2025-12-31",
+  receivedOn: "2026-07-08",
+  filedOn: "2026-07-13",
+  pages: null,
+  hasDigitalCopy: true,
+  sourceUrl:
+    "https://or.justice.cz/ias/ui/vypis-sl-detail?dokument=90000001&subjektId=10001&spis=70001",
+} satisfies SbirkaFiling;
+const SBIRKA_PDF_TEXT = "Annual financial statement 2025";
+const SBIRKA_PDF_FILENAME = "Vyrocni zprava 2025.pdf";
+const SBIRKA_XHTML_FILENAME = "99990000LHOTICE00042-2025-12-31-1-cs.xhtml";
+const SBIRKA_DELIVERY_URL =
+  "https://files.example.test/v1/file-content/delivery/annual-report";
+const SBIRKA_FIXTURE_TIME = "2026-12-02T11:50:00.000Z";
+
+type SbirkaReadFixture = {
+  fileName: string;
+  contentType: SbirkaDownload["contentType"];
+  readBytes: () => Uint8Array<ArrayBuffer> | Promise<Uint8Array<ArrayBuffer>>;
+  text: NonNullable<FileDelivery["text"]>;
+};
+
+const configureSbirkaReading = ({
+  fileName,
+  contentType,
+  readBytes,
+  text,
+}: SbirkaReadFixture) => {
+  const detail = {
+    id: SBIRKA_FILING.id,
+    reference: SBIRKA_FILING.reference,
+    sourceUrl: SBIRKA_FILING.sourceUrl,
+    attachments: [
+      {
+        id: `cz-sbirka-attachment:${"1".repeat(64)}`,
+        filename: fileName,
+        pages: null,
+        advertisedSizeBytes: null,
+        downloadUrl:
+          "https://or.justice.cz/ias/content/download?id=11111111111111111111111111111111",
+      },
+    ],
+  } satisfies SbirkaFilingDetail;
+  sbirkaClientForActorMock.mockReturnValue({
+    findSubject: async () => Result.ok("10001"),
+    listFilings: async () => Result.ok([SBIRKA_FILING]),
+    resolveFiling: async () => Result.ok(detail),
+    download: async () => {
+      const bytes = await readBytes();
+      return Result.ok({
+        bytes,
+        contentType,
+        filename: fileName,
+        sha256: sha256Hex(bytes),
+        retrievedAt: SBIRKA_FIXTURE_TIME,
+      } satisfies SbirkaDownload);
+    },
+  } satisfies ReturnType<typeof sbirkaClientForActor>);
+  storeFileDeliveryMock.mockImplementation(
+    async (options: StoreFileDeliveryOptions) => {
+      expect(options).toMatchObject({
+        fileName,
+        contentType,
+        includeText: true,
+        sourceUrl: SBIRKA_FILING.sourceUrl,
+      });
+      return Result.ok({
+        delivery: {
+          fileName: options.fileName,
+          contentType: options.contentType,
+          sizeBytes: options.bytes.byteLength,
+          sha256: sha256Hex(options.bytes),
+          downloadUrl: SBIRKA_DELIVERY_URL,
+          expiresAt: SBIRKA_FIXTURE_TIME,
+          ...(options.sourceUrl === undefined
+            ? {}
+            : { source_url: options.sourceUrl }),
+          text,
+        } satisfies FileDelivery,
+        uploadId: toSafeId<"fileComparisonUpload">(uid(114)),
+      });
+    },
+  );
 };
 
 // --- Corpus -------------------------------------------------------------------
@@ -2640,6 +2747,74 @@ const CONTRACT_CORPUS = {
       expectRefPaths: [],
     },
   ],
+  list_business_registry_filings: [
+    {
+      mode: "Czech filing metadata",
+      buildArgs: () => ({ registry: "cz-sbirka-listin", query: "99000008" }),
+      setup: () =>
+        listSbirkaFilingsMock.mockResolvedValue(Result.ok([SBIRKA_FILING])),
+      expectRefPaths: [],
+      expectPayloadContains: [
+        SBIRKA_FILING.id,
+        SBIRKA_FILING.reference,
+        '"hasDigitalCopy":true',
+      ],
+    },
+  ],
+  read_business_registry_filing: [
+    {
+      mode: "PDF text window and file delivery",
+      buildArgs: () => ({ filing_id: SBIRKA_FILING.id }),
+      setup: () =>
+        configureSbirkaReading({
+          fileName: SBIRKA_PDF_FILENAME,
+          contentType: "application/pdf",
+          readBytes: async () => {
+            const pdf = PDF.create();
+            const page = pdf.addPage({ width: 612, height: 792 });
+            page.drawText(SBIRKA_PDF_TEXT, {
+              x: 72,
+              y: 740,
+              size: 18,
+              font: StandardFonts.Helvetica,
+            });
+            return new Uint8Array(await pdf.save());
+          },
+          text: {
+            status: "available",
+            content: SBIRKA_PDF_TEXT,
+            nextCursor: null,
+          },
+        }),
+      expectRefPaths: [],
+      expectPayloadContains: [
+        `"downloadUrl":"${SBIRKA_DELIVERY_URL}"`,
+        `"source_url":"${SBIRKA_FILING.sourceUrl}"`,
+        `"fileName":"${SBIRKA_PDF_FILENAME}"`,
+        `"content":"${SBIRKA_PDF_TEXT}"`,
+      ],
+    },
+    {
+      mode: "XHTML download without text",
+      buildArgs: () => ({ filing_id: SBIRKA_FILING.id }),
+      setup: () =>
+        configureSbirkaReading({
+          fileName: SBIRKA_XHTML_FILENAME,
+          contentType: "application/xhtml+xml",
+          readBytes: () =>
+            new TextEncoder().encode(
+              '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Výroční zpráva za rok 2025</p></body></html>',
+            ),
+          text: { status: "unsupported_format" },
+        }),
+      expectRefPaths: [],
+      expectPayloadContains: [
+        `"downloadUrl":"${SBIRKA_DELIVERY_URL}"`,
+        `"fileName":"${SBIRKA_XHTML_FILENAME}"`,
+        '"text":{"status":"unsupported_format"}',
+      ],
+    },
+  ],
   list_templates: [
     {
       mode: "list",
@@ -2773,6 +2948,9 @@ const ALL_MOCKS = [
   searchConsolidatedLegislationMock,
   getLawTextBlockMock,
   executeRegistryLookupMock,
+  listSbirkaFilingsMock,
+  sbirkaClientForActorMock,
+  storeFileDeliveryMock,
   readDataBoxFileMock,
   resolveDecisionMock,
   resolveLawCitationMock,
@@ -2800,6 +2978,9 @@ afterEach(() => {
 beforeEach(() => {
   describeStoredTemplateMock.mockReset();
   executeRegistryLookupMock.mockReset();
+  listSbirkaFilingsMock.mockReset();
+  sbirkaClientForActorMock.mockReset();
+  storeFileDeliveryMock.mockReset();
   readDataBoxFileMock.mockReset();
   getLawTextBlockMock.mockReset();
   listStatuteVersionsHandlerMock.mockReset();

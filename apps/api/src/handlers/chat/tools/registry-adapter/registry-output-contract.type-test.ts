@@ -25,7 +25,10 @@ type ProjectableWriteToolName = ChatProjectableToolName<
 >;
 
 expectTypeOf<
-  "search_boe_legislation" | "lookup_business_registry"
+  | "search_boe_legislation"
+  | "lookup_business_registry"
+  | "list_business_registry_filings"
+  | "read_business_registry_filing"
 >().toExtend<ThirdPartyOutboundReadToolName>();
 
 expectTypeOf<

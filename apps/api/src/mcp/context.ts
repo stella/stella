@@ -87,6 +87,10 @@ import type {
   executeRegistryLookup,
 } from "@/api/lib/business-registries/dispatch";
 import type { runSanctionsCheck } from "@/api/lib/business-registries/sanctions-check";
+import type {
+  listSbirkaFilings,
+  sbirkaClientForActor,
+} from "@/api/lib/business-registries/sbirka-access";
 import type { readDecisionReviews } from "@/api/lib/case-law/decision-reviews";
 import type { readPreferredLanguageVersionIds } from "@/api/lib/case-law/language-alternates";
 import type {
@@ -103,6 +107,7 @@ import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-ru
 import type { createEntityFromBufferOnce } from "@/api/lib/entities/create-from-buffer";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import type { storeFileDelivery } from "@/api/lib/file-delivery/store";
+import type { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import type { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import type { lookupInfoSoudCase } from "@/api/lib/infosoud/client";
 import type { CorpusIndexQueryVariant } from "@/api/lib/legal-search/corpus-query-variant-policy";
@@ -193,6 +198,9 @@ export type McpRequestContext = {
   /** Explicit seams used by focused MCP tests; production contexts leave these unset. */
   featureAccessSnapshot?: FeatureAccessSnapshot | undefined;
   testDependencies?: {
+    listSbirkaFilings?: typeof listSbirkaFilings;
+    sbirkaClientForActor?: typeof sbirkaClientForActor;
+    scanUpload?: typeof scanUpload;
     loadCapabilityEndpoint?: LoadCapabilityEndpoint;
     readWithdrawnCopies?: typeof readWithdrawnCopyProjection | undefined;
     admitPublicRead?: typeof withMcpPublicReadAdmission;

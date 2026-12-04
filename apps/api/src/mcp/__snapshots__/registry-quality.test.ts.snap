@@ -5778,6 +5778,112 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     }
   },
   {
+    "name": "list_business_registry_filings",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "List Czech business registry filings only retrieves or computes data.",
+      "destructiveHint": "List Czech business registry filings does not change state.",
+      "openWorldHint": "List Czech business registry filings can access public or external entities outside the private workspace."
+    },
+    "description": "List a Czech company's Collection of Deeds (Sbírka listin) by IČO. Use lookup_business_registry to find the company identifier. Optionally filter by filing type and filing year. Returns references, types, dates, pages, and digital-copy availability. Pass a returned id as filing_id to read_business_registry_filing. Continue with nextCursor and the same filters.",
+    "annotations": {
+      "title": "List Czech business registry filings",
+      "destructiveHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "registry",
+        "query"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "registry": {
+          "enum": [
+            "cz-sbirka-listin"
+          ],
+          "type": "string",
+          "description": "Business register to query."
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Czech company number (IČO), including any leading zero."
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Filter by a Czech filing type label or part of one, for example účetní závěrka. Omit it to search without this filter; a placeholder such as \\"all\\" or \\"-\\" reads as no filter.",
+          "x-stella-agent-input": {
+            "kind": "filter"
+          }
+        },
+        "year": {
+          "type": "integer",
+          "minimum": 1900,
+          "maximum": 9999,
+          "description": "Calendar year of the filing date."
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "nextCursor from the previous page. Keep the same IČO and filters."
+        }
+      }
+    }
+  },
+  {
+    "name": "read_business_registry_filing",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Read Czech business registry filing only retrieves or computes data.",
+      "destructiveHint": "Read Czech business registry filing does not change state.",
+      "openWorldHint": "Read Czech business registry filing can access public or external entities outside the private workspace."
+    },
+    "description": "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. To file it into a matter, pass downloadUrl as download_url to save_document.",
+    "annotations": {
+      "title": "Read Czech business registry filing",
+      "destructiveHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "filing_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "filing_id": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "The filing id returned by list_business_registry_filings."
+        },
+        "attachment_id": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Attachment id from an attachment_required response. Omit for a filing with one attachment."
+        },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        },
+        "text_cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Pass the prior text.nextCursor with include_text to read the next window."
+        }
+      }
+    }
+  },
+  {
     "name": "list_clauses",
     "scope": "stella:read",
     "access": "read",
@@ -14185,6 +14291,112 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "format": "uuid",
           "description": "Existing matter-contact link ID to remove, from list_matters"
+        }
+      }
+    }
+  },
+  {
+    "name": "list_business_registry_filings",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "List Czech business registry filings only retrieves or computes data.",
+      "destructiveHint": "List Czech business registry filings does not change state.",
+      "openWorldHint": "List Czech business registry filings can access public or external entities outside the private workspace."
+    },
+    "description": "List a Czech company's Collection of Deeds (Sbírka listin) by IČO. Use lookup_business_registry to find the company identifier. Optionally filter by filing type and filing year. Returns references, types, dates, pages, and digital-copy availability. Pass a returned id as filing_id to read_business_registry_filing. Continue with nextCursor and the same filters.",
+    "annotations": {
+      "title": "List Czech business registry filings",
+      "destructiveHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "registry",
+        "query"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "registry": {
+          "enum": [
+            "cz-sbirka-listin"
+          ],
+          "type": "string",
+          "description": "Business register to query."
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Czech company number (IČO), including any leading zero."
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Filter by a Czech filing type label or part of one, for example účetní závěrka. Omit it to search without this filter; a placeholder such as \\"all\\" or \\"-\\" reads as no filter.",
+          "x-stella-agent-input": {
+            "kind": "filter"
+          }
+        },
+        "year": {
+          "type": "integer",
+          "minimum": 1900,
+          "maximum": 9999,
+          "description": "Calendar year of the filing date."
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "nextCursor from the previous page. Keep the same IČO and filters."
+        }
+      }
+    }
+  },
+  {
+    "name": "read_business_registry_filing",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Read Czech business registry filing only retrieves or computes data.",
+      "destructiveHint": "Read Czech business registry filing does not change state.",
+      "openWorldHint": "Read Czech business registry filing can access public or external entities outside the private workspace."
+    },
+    "description": "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. To file it into a matter, pass downloadUrl as download_url to save_document.",
+    "annotations": {
+      "title": "Read Czech business registry filing",
+      "destructiveHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "filing_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "filing_id": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "The filing id returned by list_business_registry_filings."
+        },
+        "attachment_id": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Attachment id from an attachment_required response. Omit for a filing with one attachment."
+        },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        },
+        "text_cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Pass the prior text.nextCursor with include_text to read the next window."
         }
       }
     }

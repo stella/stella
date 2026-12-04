@@ -64,6 +64,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@stll/legal-morphology/dictionary";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
+import { sha256Hex as hashBytes } from "@stll/sha256/bun";
 import { waitFor } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 import { slugify } from "@stll/text-normalize";
@@ -94,6 +95,7 @@ import type {
   runSanctionsCheck as runSanctionsCheckForTest,
   SanctionsCheckResult,
 } from "@/api/lib/business-registries/sanctions-check";
+import { createSbirkaClient } from "@/api/lib/business-registries/sbirka-access";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import {
   CITATION_READ_DIRECTIONS,
@@ -112,7 +114,10 @@ import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { activeStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { readPresent } from "@/api/lib/errors/read-outcome";
 import { DatabaseError, TimeoutError } from "@/api/lib/errors/tagged-errors";
-import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import {
+  deliverFile,
+  describeFileDelivery,
+} from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { createFileKey } from "@/api/lib/file-key";
 import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
@@ -14390,6 +14395,101 @@ test("reports the text size limit for an owned file delivery", async () => {
     toolName: "read_file_delivery_text",
   });
   expect(result.structuredContent).toEqual({ text: { status: "too_large" } });
+});
+
+const REGISTRY_DOWNLOAD_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
+
+test("lists and reads a business registry filing through the read-only MCP contracts", async () => {
+  const filing = {
+    id: "cz-sbirka:90000001:10001:70001",
+    reference: "B 99999/SL315/MSPH",
+    types: ["výroční zpráva"],
+    createdOn: null,
+    receivedOn: null,
+    filedOn: "2026-03-10",
+    pages: 1,
+    hasDigitalCopy: true,
+    sourceUrl:
+      "https://or.justice.cz/ias/ui/vypis-sl-detail?dokument=90000001&subjektId=10001&spis=70001",
+  };
+  const filename = "annual-report.xhtml";
+  const bytes = new TextEncoder().encode(
+    '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Annual report</p></body></html>',
+  );
+  const context = createContext({
+    accessibleWorkspaceIds: [],
+    testDependencies: {
+      listSbirkaFilings: async () => Result.ok([filing]),
+      sbirkaClientForActor: () => ({
+        ...createSbirkaClient({
+          sha256Hex: hashBytes,
+          send: () => panic("The fixture does not access the network"),
+          reserveRequest: async () => ({ allowed: true }),
+        }),
+        resolveFiling: async () =>
+          Result.ok({
+            id: filing.id,
+            reference: filing.reference,
+            sourceUrl: filing.sourceUrl,
+            attachments: [
+              {
+                id: `cz-sbirka-attachment:${hashBytes(filename)}`,
+                filename,
+                pages: 1,
+                advertisedSizeBytes: bytes.byteLength,
+                downloadUrl:
+                  "https://or.justice.cz/ias/content/download?id=11111111111111111111111111111111",
+              },
+            ],
+          }),
+        download: async () =>
+          Result.ok({
+            bytes,
+            filename,
+            contentType: "application/xhtml+xml",
+            sha256: hashBytes(bytes),
+            retrievedAt: "2026-12-02T00:00:00.000Z",
+          }),
+      }),
+      storeFileDelivery: async ({
+        bytes: scanned,
+        contentType,
+        fileName,
+        sourceUrl,
+      }) =>
+        Result.ok({
+          delivery: await deliverFile({
+            bytes: scanned,
+            contentType,
+            fileName,
+            source_url: sourceUrl,
+            downloadUrl: "https://files.example.test/filing",
+            expiresAt: REGISTRY_DOWNLOAD_FIXTURE_EXPIRY,
+          }),
+          uploadId: toSafeId<"fileComparisonUpload">(
+            "00000000-0000-4000-8000-000000000001",
+          ),
+        }),
+    },
+  });
+  const listing = await handleMcpToolCall({
+    toolName: "list_business_registry_filings",
+    args: { registry: "cz-sbirka-listin", query: "99000008" },
+    context,
+  });
+  expect(listing.structuredContent).toMatchObject({
+    filings: [{ id: filing.id, source_url: filing.sourceUrl }],
+  });
+  const delivery = await handleMcpToolCall({
+    toolName: "read_business_registry_filing",
+    args: { filing_id: filing.id, include_text: false },
+    context,
+  });
+  expect(delivery.structuredContent).toMatchObject({
+    fileName: filename,
+    contentType: "application/xhtml+xml",
+    source_url: filing.sourceUrl,
+  });
 });
 
 // Tests may run in any order (a seeded shuffle runs them out of order), so

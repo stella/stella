@@ -231,6 +231,20 @@
     "title": "Check counterparty"
   },
   {
+    "access": "read",
+    "command": ["contact", "registry-filings", "list"],
+    "description": "List a Czech company's Collection of Deeds (Sbírka listin) by IČO. Use lookup_business_registry to find the company identifier. Optionally filter by filing type and filing year. Returns references, types, dates, pages, and digital-copy availability. Pass a returned id as filing_id to read_business_registry_filing. Continue with nextCursor and the same filters.",
+    "name": "list_business_registry_filings",
+    "title": "List Czech business registry filings"
+  },
+  {
+    "access": "read",
+    "command": ["contact", "registry-filings", "read"],
+    "description": "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. To file it into a matter, pass downloadUrl as download_url to save_document.",
+    "name": "read_business_registry_filing",
+    "title": "Read Czech business registry filing"
+  },
+  {
     "access": "destructive",
     "command": ["organization", "set-jurisdictions"],
     "description": "Set the practice jurisdictions for the user's stella organization. Call this when the org's practice jurisdictions are empty (e.g., the user signed up via an OAuth client and skipped onboarding). Pass an array of {country_code, is_primary}; exactly one entry should be primary.",
@@ -569,7 +583,7 @@
   {
     "access": "read",
     "command": ["capability", "account-exports", "download-get"],
-    "description": "Get the file delivery for your ready personal data export. Open its expiring URL in a browser signed in to the same account, or fetch it with an OAuth token that has stella:account_export_read consent. Poll account-exports.status.get while building; call account-exports.create for an expired or failed export.",
+    "description": "Get an expiring authenticated download URL for your ready personal data export. Returns downloadUrl and expiresAt, never archive bytes. Open the URL in a browser signed in to the same account, or fetch it with an OAuth token that has stella:account_export_read consent. Poll account-exports.status.get while building; call account-exports.create for an expired or failed export.",
     "name": "capability:account-exports.download.get",
     "title": "account-exports.download.get"
   },
@@ -716,7 +730,7 @@
   {
     "access": "write",
     "command": ["capability", "chat", "export-create"],
-    "description": "Export one assistant chat message as a DOCX document with the selected citation style. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
+    "description": "Export one assistant chat message as a DOCX document with the selected citation style. Returns a short-lived download URL.",
     "name": "capability:chat.export.create",
     "title": "chat.export.create"
   },
@@ -982,7 +996,7 @@
   {
     "access": "read",
     "command": ["capability", "contacts", "business-registries-check"],
-    "description": "Screen a company or person against an official source, such as the Czech insolvency or VAT register, Slovak tax lists, Polish VAT register, or supported sanctions lists. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown. A register check returns one outcome: clear (the source answered and holds nothing adverse), found (with matching records, which can include an unassessed Slovak tax reliability grade), not-registered (the source holds no record of the subject), unavailable (the source could not answer; never read this as clear), or not-covered (the source cannot answer for this subject type). The sanctions check returns one outcome per list (clear, possible-match, incomplete or unavailable) with the edition screened, and is clear only when every applicable supported list was fully screened and clear. Incomplete means only a bounded subset of the list was screened and nothing matched; it is not a clearance.",
+    "description": "Screen a company or person against an official source, such as the Czech insolvency or VAT register, or against every sanctions list. A register check returns one outcome: clear (the source answered and holds nothing adverse), found (with the adverse records), not-registered (the source holds no record of the subject), unavailable (the source could not answer; never read this as clear), or not-covered (the source cannot answer for this subject type). The sanctions check returns one outcome per list (clear, possible-match, incomplete or unavailable) with the edition screened, and is clear only when every list was fully screened and clear. Incomplete means only a bounded subset of the list was screened and nothing matched; it is not a clearance.",
     "name": "capability:contacts.business-registries.check",
     "title": "contacts.business-registries.check"
   },
@@ -1591,7 +1605,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "export"],
-    "description": "Export a matter's issued invoices, advance invoices and credit notes (drafts and void invoices excluded) as a spreadsheet, an accounting import file (POHODA, Money S3, ABRA Flexi, ESO9), ISDOC, UBL (EN 16931), Peppol BIS Billing 3.0 for Slovak sellers or Polish KSeF FA(3) e-invoices, or a LEDES 1998B e-billing file. Pass invoiceIds to export a selection; one export holds at most 500 invoices. Refused when a format cannot hold the data. Returns file metadata and a short-lived download URL.",
+    "description": "Export a matter's issued invoices, advance invoices and credit notes (drafts and void invoices excluded) as a spreadsheet, an accounting import file (POHODA, Money S3, ABRA Flexi, ESO9), ISDOC, UBL (EN 16931), Peppol BIS Billing 3.0 for Slovak sellers or Polish KSeF FA(3) e-invoices, or a LEDES 1998B e-billing file. Pass invoiceIds to export a selection; one export holds at most 500 invoices. Refused when a format cannot hold the data. Returns a short-lived downloadUrl, fileName and expiresAt; hand the URL to the user without reading the file bytes.",
     "name": "capability:invoices.export",
     "title": "invoices.export"
   },
@@ -1654,7 +1668,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "pdf-export"],
-    "description": "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
+    "description": "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns a short-lived downloadUrl, fileName and expiresAt; hand the URL to the user without reading the file bytes.",
     "name": "capability:invoices.pdf.export",
     "title": "invoices.pdf.export"
   },
@@ -3304,7 +3318,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "export"],
-    "description": "Export one agent skill the caller can read as a portable skill package: a folder named after the skill's slug holding SKILL.md (frontmatter with its settings, then the instructions), every file of the skill (an uploaded or imported file byte for byte as it was stored, text kept from a PDF or DOCX without its original as .md), and .stella/manifest.json (format version, display name, slash command, and a SHA-256 per file). `format` is `zip` or `skill`: the same archive under a .zip or .skill file name, which skills.upload imports again. A skill bound to a matter or client exports without that binding. Returns a download with file metadata and a short-lived URL.",
+    "description": "Export one agent skill the caller can read as a portable skill package: a folder named after the skill's slug holding SKILL.md (frontmatter with its settings, then the instructions), every file of the skill (an uploaded or imported file byte for byte as it was stored, text kept from a PDF or DOCX without its original as .md), and .stella/manifest.json (format version, display name, slash command, and a SHA-256 per file). `format` is `zip` or `skill`: the same archive under a .zip or .skill file name, which skills.upload imports again. A skill bound to a matter or client exports without that binding. Returns a short-lived downloadUrl, fileName and expiresAt; hand the URL to the user without reading the archive bytes.",
     "name": "capability:skills.export",
     "title": "skills.export"
   },
@@ -3794,13 +3808,6 @@
     "description": "Fill a stored template and save the result as a new document in a matter rather than returning bytes. Same values and clauseOverrides contract as templates.fills.download, plus an optional document name (the .docx extension is appended when missing) and a parent folder; the created entity is returned.",
     "name": "capability:templates.fills.create",
     "title": "templates.fills.create"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "templates", "fills-download"],
-    "description": "Fill a stored template and return an expiring download for the finished DOCX (the default) or PDF, plus fill diagnostics. values maps each field path to its value; clauseOverrides replaces a clause slot's body for this fill only. Registry lookups, formulas, composite fields, AI-drafted fields, and conditional sections resolve server-side. Use templates.fills.create to save the same fill into a matter instead of downloading it, and templates.fills.preview to see the text without producing a file.",
-    "name": "capability:templates.fills.download",
-    "title": "templates.fills.download"
   },
   {
     "access": "read",

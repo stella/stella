@@ -12,6 +12,10 @@ import {
   measureWebHandoff,
 } from "@/api/tests/read-scaling/handoff";
 
+import {
+  measureBusinessRegistryFilingRead,
+  measureBusinessRegistryFilings,
+} from "./business-registry-filings";
 import { measureCourtCatalogTool } from "./case-law-courts";
 import { measureInfoSoudLookup } from "./infosoud";
 import { measureCompareDocumentsDownload } from "./mcp-compare-download";
@@ -29,6 +33,16 @@ export const mcpScalingScenarios = [
     name: "lookup_court_proceeding" satisfies McpToolName,
     kind: "external-read" as const,
     measure: measureInfoSoudLookup,
+  },
+  {
+    name: "list_business_registry_filings" satisfies McpToolName,
+    kind: "upstream-page" as const,
+    measure: measureBusinessRegistryFilings,
+  },
+  {
+    name: "read_business_registry_filing" satisfies McpToolName,
+    kind: "upstream-file" as const,
+    measure: measureBusinessRegistryFilingRead,
   },
   {
     name: "create_organization" satisfies McpToolName,

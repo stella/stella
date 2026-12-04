@@ -7,7 +7,13 @@ import {
   type BusinessRegistrySlug,
 } from "@stll/api-contract";
 
+import {
+  buildMcpContextFromChat,
+  type ChatRegistryContextDeps,
+} from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
 import { toRegistryChatToolError } from "@/api/handlers/chat/tools/registry-adapter/registry-tool-error";
+import { runRegistryReadTool } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
+import { toToolInputSchema } from "@/api/handlers/chat/tools/registry-adapter/tool-input-schema";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -20,15 +26,22 @@ import {
   SLOVAK_REGISTRY_GUIDANCE,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
+import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   type ChatToolError,
   HandlerError,
 } from "@/api/lib/errors/tagged-errors";
+import { isRecord } from "@/api/lib/type-guards";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
 } from "@/api/lib/usage/action-costs/context";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
+import {
+  LIST_BUSINESS_REGISTRY_FILINGS_DEFINITION,
+  READ_BUSINESS_REGISTRY_FILING_DEFINITION,
+} from "@/api/mcp/business-registry-filing-tools";
+import { hasMcpToolAuthority } from "@/api/mcp/write-tool-authority";
 
 const BUSINESS_REGISTRY_LOOKUP_TOOL_NAME = "business_registry_lookup" as const;
 
@@ -361,3 +374,51 @@ const canonicalOnlyQueryGuidanceFor = (
 };
 
 export { BUSINESS_REGISTRY_LOOKUP_TOOL_NAME };
+
+type CreateFilingToolsOptions = {
+  contextDeps: ChatRegistryContextDeps;
+  refRegistry: ChatRefRegistry;
+};
+
+export const createBusinessRegistryFilingReadTools = ({
+  contextDeps,
+  refRegistry,
+}: CreateFilingToolsOptions) => {
+  const context = buildMcpContextFromChat(contextDeps);
+  const listDefinition = LIST_BUSINESS_REGISTRY_FILINGS_DEFINITION;
+  const readDefinition = READ_BUSINESS_REGISTRY_FILING_DEFINITION;
+  if (
+    !hasMcpToolAuthority(context, listDefinition) ||
+    !hasMcpToolAuthority(context, readDefinition)
+  ) {
+    return {};
+  }
+  const register = <
+    const TDefinition extends typeof listDefinition | typeof readDefinition,
+  >(
+    definition: TDefinition,
+  ) =>
+    toolDefinition({
+      name: definition.name,
+      description: definition.description,
+      inputSchema: toToolInputSchema(definition.inputSchema),
+    }).server(async (args: unknown) => {
+      const result = await runRegistryReadTool({
+        toolName: definition.name,
+        args: isRecord(args) ? args : {},
+        context: {
+          ...context,
+          thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
+        },
+        refRegistry,
+      });
+      if (Result.isError(result)) {
+        throw result.error;
+      }
+      return result.value;
+    });
+  return {
+    [listDefinition.name]: register(listDefinition),
+    [readDefinition.name]: register(readDefinition),
+  };
+};

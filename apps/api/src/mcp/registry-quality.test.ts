@@ -208,6 +208,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "name": "list_audit_log",
       },
       {
+        "kind": "all",
+        "name": "list_business_registry_filings",
+      },
+      {
         "kind": "open-read",
         "name": "list_capabilities",
         "reason": "reads the static capability catalog metadata",
@@ -288,6 +292,10 @@ test("every read tool permission declaration stays visible in review", () => {
       {
         "kind": "all",
         "name": "preview_template_conditions",
+      },
+      {
+        "kind": "all",
+        "name": "read_business_registry_filing",
       },
       {
         "kind": "delegated",

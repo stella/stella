@@ -2006,6 +2006,7 @@
       "inputs": [
         "$TURBO_ROOT$/packages/html/src/email.ts",
         "$TURBO_ROOT$/packages/business-registries/src/entity-checks/__fixtures__/isir-file-found.xml",
+        "$TURBO_ROOT$/packages/business-registries/src/sbirka/__fixtures__/**",
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",
         "$TURBO_ROOT$/scripts/shared-test-postgres.sh",

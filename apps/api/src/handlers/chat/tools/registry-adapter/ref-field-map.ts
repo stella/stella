@@ -3,6 +3,10 @@ import type { GenericSchema, InferInput } from "valibot";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 
 import {
+  LIST_SBIRKA_FILINGS_PROJECTION,
+  SBIRKA_FILE_DELIVERY_CHAT_PROJECTION,
+} from "@/api/lib/business-registries/sbirka-tool-contract";
+import {
   LEGAL_RESOLVE_PROJECTION,
   VERIFY_QUOTE_PROJECTION,
 } from "@/api/lib/chat/legal-verification-projections";
@@ -378,6 +382,16 @@ export const READ_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     inputRefs: [],
     projection: READ_GUIDANCE_PROJECTION,
+  },
+  read_business_registry_filing: {
+    chatProjectable: true,
+    inputRefs: [],
+    projection: SBIRKA_FILE_DELIVERY_CHAT_PROJECTION,
+  },
+  list_business_registry_filings: {
+    chatProjectable: true,
+    inputRefs: [],
+    projection: LIST_SBIRKA_FILINGS_PROJECTION,
   },
   lookup_business_registry: {
     chatProjectable: true,

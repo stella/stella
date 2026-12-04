@@ -30,7 +30,10 @@ import { createAutoApplySuggestChangesTools } from "@/api/handlers/chat/tools/au
 import { createBoeTools } from "@/api/handlers/chat/tools/boe-tools";
 import { createBrowserControlTool } from "@/api/handlers/chat/tools/browser-control-tool";
 import { createBrowserSiteNotesTools } from "@/api/handlers/chat/tools/browser-site-notes-tools";
-import { createBusinessRegistryTools } from "@/api/handlers/chat/tools/business-registry-tools";
+import {
+  createBusinessRegistryFilingReadTools,
+  createBusinessRegistryTools,
+} from "@/api/handlers/chat/tools/business-registry-tools";
 import { createChatHistoryTools } from "@/api/handlers/chat/tools/chat-history-tools";
 import { auditChatToolExecutions } from "@/api/handlers/chat/tools/chat-tool-execution-audit";
 import { createConnectorTools } from "@/api/handlers/chat/tools/connector-tools";
@@ -418,6 +421,7 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   SkillPackageTools &
   CurrentSkillEditTools &
   BusinessRegistryTools &
+  ReturnType<typeof createBusinessRegistryFilingReadTools> &
   CounterpartyCheckTools &
   BoeTools &
   BrowserControlTools &
@@ -1545,7 +1549,9 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   // write permissions gate its registration; handlers keep their
   // input-specific role checks. Real per-workspace statuses are threaded through so the
   // handlers' `ensureActiveWorkspace` gate keeps archived matters read-only.
-  const registryWriteTools = buildChatWriteTools({
+  const allowFilingTools =
+    thirdPartyBoundary.type === "raw" && sourceScopes.length === 0;
+  const registryContextDeps = {
     featureAccessSnapshot,
     testDependencies,
     memberRole,
@@ -1563,7 +1569,14 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     userId,
     userEmail,
     workspaceStatusById,
-  });
+  };
+  const registryWriteTools = buildChatWriteTools(registryContextDeps);
+  const filingReadTools = allowFilingTools
+    ? createBusinessRegistryFilingReadTools({
+        contextDeps: registryContextDeps,
+        refRegistry,
+      })
+    : {};
 
   // Delegation is capped at one level: a subagent's own toolset (built by
   // re-invoking `getChatTools` at `delegationDepth + 1`) never registers
@@ -1619,6 +1632,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ...skillTools,
       ...skillPackageTools,
       ...businessRegistryTools,
+      ...filingReadTools,
       ...counterpartyCheckTools,
       ...boeTools,
       ...browserControlTools,
