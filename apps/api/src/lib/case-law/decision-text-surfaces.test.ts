@@ -8,6 +8,8 @@ import {
   DECISION_TEXT_SURFACES,
 } from "./decision-text-surfaces";
 import type { DecisionTextSurface } from "./decision-text-surfaces";
+import * as publisherSummary from "./publisher-summary";
+import { PUBLISHER_METADATA_TEXT_ACCESSORS } from "./publisher-summary";
 
 const apiSrc = path.resolve(import.meta.dir, "../..");
 
@@ -16,7 +18,8 @@ const TEXT_READ_PATTERNS = [
   /\b(?:publishedCaseLawDecisions|caseLawDecisions|unredactedCaseLawDecisions)\.(?:fulltext|documentAst|textS3Key|astS3Key|normalizedS3Key|sections|analysis)\b/u,
   // The citing sentence, as a column or interpolated through an alias.
   /\bcaseLawProvisionCitations\.sentenceText\b|\$\{\s*\w+\.sentenceText\s*\}/u,
-  /\bpublisher(?:Headnote|Keywords)MetadataSql\(/u,
+  // Publisher text read out of `metadata`, by any accessor of the one list.
+  new RegExp(`\\b(?:${PUBLISHER_METADATA_TEXT_ACCESSORS.join("|")})\\(`, "u"),
   /\breadDecisionAnalysisAst\(|\breadDecisionVersionedPayloads?\(/u,
 ];
 /** Raw SQL over the decision views that names a text column. */
@@ -85,6 +88,14 @@ describe("decision text surfaces", () => {
       }
     }
     expect(unproven).toEqual([]);
+  });
+
+  test("the census matches every metadata text accessor the owner exports", () => {
+    const exported = Object.entries(publisherSummary)
+      .filter(([, value]) => typeof value === "function")
+      .map(([name]) => name)
+      .toSorted();
+    expect(exported).toEqual(PUBLISHER_METADATA_TEXT_ACCESSORS.toSorted());
   });
 
   test("surface keys are unique", () => {

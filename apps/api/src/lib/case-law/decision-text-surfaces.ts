@@ -113,6 +113,11 @@ export const DECISION_TEXT_SURFACES = [
     ],
   },
   {
+    key: "lookup-by-identity",
+    state: "fenced",
+    modules: ["handlers/case-law/decisions/lookup-by-identity.ts"],
+  },
+  {
     key: "search-results",
     state: "fenced",
     modules: [
@@ -145,6 +150,8 @@ export const DECISION_TEXT_SURFACES = [
     modules: [
       "lib/legal-search/case-law-search-index.ts",
       "lib/legal-search/corpus-index-projection-materials.ts",
+      "lib/legal-search/corpus-index-projection-builder.ts",
+      "lib/legal-search/corpus-index-projection-descriptor.ts",
       "lib/legal-search/case-law-corpus-upload-intents.ts",
     ],
     reason:

@@ -24,6 +24,7 @@ import {
 } from "@/api/handlers/case-law/decisions/citation-passages";
 import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import { readLatestDecisionsByCourt } from "@/api/handlers/case-law/decisions/latest";
+import { lookupDecisionsByIdentity } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import {
   caseLawSearchPlan,
   readCaseLawSearchHits,
@@ -132,6 +133,9 @@ const astOf = (decisionId: string): DocumentAst => ({
   ],
 });
 
+/** A synthetic ECLI, one per fixture decision. */
+const ecliOf = (id: string) => `ECLI:CZ:SYNTH:2026:${id}`;
+
 const seedDecision = async () => {
   const id = createSafeId<"caseLawDecision">();
   await db.insert(caseLawDecisions).values({
@@ -142,6 +146,7 @@ const seedDecision = async () => {
     country: "CZE",
     language: "cs",
     decisionDate: "2026-01-02",
+    ecli: ecliOf(id),
     fulltext: PASSAGE,
     documentAst: astOf(id),
     sections: [{ index: 0, text: PASSAGE, type: "argumentation", title: null }],
@@ -287,6 +292,12 @@ const PROBES = {
       )
     ).entries(),
   ],
+  "lookup-by-identity": async (id) =>
+    await lookupDecisionsByIdentity({
+      caseLawDb,
+      country: "CZE",
+      locator: { kind: "ecli", value: ecliOf(id) },
+    }),
   "search-results": async () => {
     const configs = await createFtsConfigCache(async () => [
       { language: "cs", regconfig: "simple", useUnaccent: false },
@@ -441,6 +452,7 @@ const PUBLISHER_METADATA_PROBES = [
   "decision-row-columns",
   "matter-link-decisions",
   "latest-decisions",
+  "lookup-by-identity",
 ] as const satisfies readonly ProbedDecisionTextSurfaceKey[];
 
 /** The probes that serve sentences cut from the document (provision citations). */
