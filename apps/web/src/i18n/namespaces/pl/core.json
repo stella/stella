@@ -748,7 +748,10 @@
     "registryCredentialUserAgent": "Dane kontaktowe dla SEC",
     "registryCredentialUserAgentHint": "Podaj nazwę organizacji i kontaktowy adres e-mail. Dane zostaną bezpiecznie zapisane dla wszystkich osób w organizacji.",
     "registryDetails": {
-      "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne"
+      "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne",
+      "tradeLicence": "Uprawnienie do prowadzenia działalności",
+      "tradeLicencesAbsent": "ARES nie wykazuje żadnych uprawnień do prowadzenia działalności.",
+      "tradeRegisterUnavailable": "Dane z rejestru uprawnień do prowadzenia działalności są tymczasowo niedostępne."
     },
     "registryKrsHint": "KRS wyszukuje według numeru rejestrowego, a nie nazwy firmy. Wpisz 10-cyfrowy numer KRS, włącznie z zerami na początku (np. 0000006865).",
     "registryNameSearchNotFound": "Żadna zweryfikowana firma nie odpowiada tej nazwie. Odrzucono następujących kandydatów:",

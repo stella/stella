@@ -9786,7 +9786,7 @@
         "detail": {
           "enum": ["standard", "full"],
           "type": "string",
-          "description": "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard."
+          "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, or trade licences (RŽP) for ARES. Default: standard."
         }
       }
     },

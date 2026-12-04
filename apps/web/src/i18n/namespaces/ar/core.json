@@ -748,7 +748,10 @@
     "registryCredentialUserAgent": "بيانات الاتصال لهيئة SEC",
     "registryCredentialUserAgentHint": "أدخل اسم المؤسسة وبريدًا إلكترونيًا للتواصل. ستُحفظ البيانات بأمان لجميع أعضاء مؤسستك.",
     "registryDetails": {
-      "enrichmentUnavailable": "تفاصيل السجل التجاري غير متاحة مؤقتًا"
+      "enrichmentUnavailable": "تفاصيل السجل التجاري غير متاحة مؤقتًا",
+      "tradeLicence": "ترخيص مزاولة النشاط",
+      "tradeLicencesAbsent": "لا يتضمن نظام ARES أي تراخيص لمزاولة النشاط.",
+      "tradeRegisterUnavailable": "بيانات سجل تراخيص مزاولة النشاط غير متاحة مؤقتًا."
     },
     "registryKrsHint": "يبحث KRS برقم التسجيل، وليس باسم الشركة. أدخل رقم KRS المكوّن من 10 أرقام، بما في ذلك الأصفار في البداية (مثل 0000006865).",
     "registryNameSearchNotFound": "لم تتطابق أي شركة موثّقة مع هذا الاسم. رُفض المرشحون الآتون:",

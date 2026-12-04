@@ -747,8 +747,11 @@ const CreateContactDialog = ({
     birthDateDraft(null),
   );
   const [nationalityCodes, setNationalityCodes] = useState<string[]>([]);
-  const [aresBillingAddress, setAresBillingAddress] =
-    useState<BillingAddress | null>(null);
+  const [aresMatch, setAresMatch] = useState<{
+    id: string;
+    address: BillingAddress | null;
+  } | null>(null);
+  const aresBillingAddress = aresMatch?.address ?? null;
   const createContact = useCreateContact();
   const submitOnce = useSingleFlight();
   const extraction = useProcuracaoExtraction();
@@ -820,7 +823,7 @@ const CreateContactDialog = ({
         formApi.reset();
         setBirthDate(birthDateDraft(null));
         setNationalityCodes([]);
-        setAresBillingAddress(null);
+        setAresMatch(null);
         setIsAresLoading(false);
       },
     }),
@@ -875,7 +878,7 @@ const CreateContactDialog = ({
     form.setFieldValue("registrationNumber", hit.id);
     form.setFieldValue("organizationName", hit.name);
     form.setFieldValue("displayName", hit.name);
-    setAresBillingAddress(toBillingAddress(hit.address));
+    setAresMatch({ id: hit.id, address: toBillingAddress(hit.address) });
 
     stellaToast.add({
       title: t("contacts.create.aresApplied"),
@@ -904,7 +907,7 @@ const CreateContactDialog = ({
           form.reset();
           setBirthDate(birthDateDraft(null));
           setNationalityCodes([]);
-          setAresBillingAddress(null);
+          setAresMatch(null);
           setIsAresLoading(false);
           extraction.reset();
         }
@@ -921,14 +924,14 @@ const CreateContactDialog = ({
             birthDate.month !== "" ||
             birthDate.day !== "" ||
             nationalityCodes.length > 0 ||
-            aresBillingAddress !== null ||
+            aresMatch !== null ||
             extraction.review.isDirty
           }
           onDiscard={() => {
             form.reset();
             setBirthDate(birthDateDraft(null));
             setNationalityCodes([]);
-            setAresBillingAddress(null);
+            setAresMatch(null);
             extraction.reset();
           }}
           layout="sections"
@@ -976,7 +979,7 @@ const CreateContactDialog = ({
                         onClick={() => {
                           field.handleChange("person");
                           form.setFieldValue("displayName", "");
-                          setAresBillingAddress(null);
+                          setAresMatch(null);
                         }}
                         size="sm"
                         type="button"
@@ -1101,7 +1104,7 @@ const CreateContactDialog = ({
                                   field.handleChange(
                                     normalizeIcoInput(e.target.value),
                                   );
-                                  setAresBillingAddress(null);
+                                  setAresMatch(null);
                                 }}
                                 placeholder={t(
                                   "contacts.create.icoPlaceholder",
@@ -1126,6 +1129,26 @@ const CreateContactDialog = ({
                           </Field>
                         )}
                       </form.Field>
+                      {aresMatch ? (
+                        <Button
+                          className="self-start"
+                          render={
+                            <Link
+                              to="/knowledge/company-formats/$registry/$companyId"
+                              params={{
+                                registry: "ares",
+                                companyId: aresMatch.id,
+                              }}
+                              target="_blank"
+                              rel="noopener"
+                            />
+                          }
+                          size="sm"
+                          variant="outline"
+                        >
+                          {t("common.details")}
+                        </Button>
+                      ) : null}
                       {aresBillingAddress?.line1 && (
                         <p className="text-muted-foreground text-xs">
                           {[

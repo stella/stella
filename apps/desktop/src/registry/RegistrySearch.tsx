@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
@@ -823,6 +824,9 @@ export const RegistrySearch = ({
                       },
                     )}
                   </p>
+                  {card.tradeRegister ? (
+                    <TradeRegisterPreview preview={card.tradeRegister} />
+                  ) : null}
                 </div>
               </Button>
               <footer className="clipboard-card-footer flex h-12 shrink-0 items-center px-2">
@@ -994,4 +998,46 @@ const DefaultFormatItem = ({
       {t("registryUseAsDefaultFormat")}
     </MenuItem>
   );
+};
+
+const TradeRegisterPreview = ({
+  preview,
+}: {
+  preview: NonNullable<ResultCard["tradeRegister"]>;
+}) => {
+  const t = useTranslations("clipboard");
+  switch (preview.status) {
+    case "complete":
+      return (
+        <div className="text-foreground-muted mt-2 text-xs">
+          <p>{t("registryActiveTradeLicences")}</p>
+          {preview.activeLicences.length > 0 ? (
+            <ul className="list-disc ps-4">
+              {preview.activeLicences.map((subject) => (
+                <li key={subject ?? ""}>
+                  <bdi>{subject ?? t("registryTradeLicence")}</bdi>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{t("registryNoActiveTradeLicences")}</p>
+          )}
+        </div>
+      );
+    case "not_found":
+      return (
+        <p className="text-foreground-muted mt-2 text-xs">
+          {t("registryNoActiveTradeLicences")}
+        </p>
+      );
+    case "unavailable":
+      return (
+        <p className="text-foreground-muted mt-2 text-xs">
+          {t("registryTradeRegisterUnavailable")}
+        </p>
+      );
+    default:
+      preview satisfies never;
+      return panic("Unexpected trade register status");
+  }
 };

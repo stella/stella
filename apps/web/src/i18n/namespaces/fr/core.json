@@ -748,7 +748,10 @@
     "registryCredentialUserAgent": "Coordonnées pour la SEC",
     "registryCredentialUserAgentHint": "Saisissez le nom de votre organisation et une adresse e-mail de contact. Ces informations seront enregistrées de manière sécurisée pour toute votre organisation.",
     "registryDetails": {
-      "enrichmentUnavailable": "Les informations du registre du commerce sont temporairement indisponibles"
+      "enrichmentUnavailable": "Les informations du registre du commerce sont temporairement indisponibles",
+      "tradeLicence": "Autorisation d’exercer",
+      "tradeLicencesAbsent": "ARES ne répertorie aucune autorisation d’exercer.",
+      "tradeRegisterUnavailable": "Les données du registre des autorisations d’exercer sont temporairement indisponibles."
     },
     "registryKrsHint": "KRS recherche par numéro d’immatriculation, et non par nom de société. Saisissez un numéro KRS à 10 chiffres, avec les zéros initiaux (par ex. 0000006865).",
     "registryNameSearchNotFound": "Aucune entreprise vérifiée ne correspond à ce nom. Les candidats suivants ont été écartés :",

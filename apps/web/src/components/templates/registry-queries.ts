@@ -18,24 +18,27 @@ export const businessRegistryQueryOptions = ({
   registry,
   query,
   purpose,
-}: BusinessRegistryQueryOptions) =>
-  queryOptions({
+}: BusinessRegistryQueryOptions) => {
+  const request = {
+    registry,
+    q: query,
+    detail: registry === "ares" ? "full" : undefined,
+    ...(purpose === undefined ? {} : { purpose }),
+  } as const;
+  return queryOptions({
     queryKey: [
       ...contactsKeys.scoped(organizationId),
       "business-registry",
-      { registry, q: query, ...(purpose === undefined ? {} : { purpose }) },
+      request,
     ],
     queryFn: async ({ signal }) =>
       unwrapApiResponse(
         await api.contacts["business-registries"].get({
-          query: {
-            registry,
-            q: query,
-            ...(purpose === undefined ? {} : { purpose }),
-          },
+          query: request,
           fetch: { signal },
         }),
       ),
     retry: false,
     staleTime: ROUTE_QUERY_STALE_TIME_MS,
   });
+};

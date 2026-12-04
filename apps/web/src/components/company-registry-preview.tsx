@@ -6,10 +6,23 @@ import {
   isBusinessRegistryCredentialSlug,
   isBusinessRegistryExplicitOnly,
 } from "@stll/api-contract";
-import type { AresCompany } from "@stll/business-registries/ares";
+import type {
+  AresCompany,
+  AresTradeLicence,
+} from "@stll/business-registries/ares";
 import { getAresCourtName } from "@stll/business-registries/ares/court-names";
 import { getAresLegalFormName } from "@stll/business-registries/ares/legal-forms";
+import {
+  getAresSourceName,
+  parseAresSource,
+} from "@stll/business-registries/ares/sources";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
+import {
+  Accordion,
+  AccordionItem,
+  AccordionPanel,
+  AccordionTrigger,
+} from "@stll/ui/accordion";
 import { Button } from "@stll/ui/button";
 import { ExternalLinkIcon } from "@stll/ui/icons";
 import {
@@ -231,10 +244,12 @@ const CompanyIdentity = ({
 type RegistryDetailsValue = NonNullable<RegistryHit["details"]>;
 
 const REGISTRY_DATE_FIELDS = {
+  asOf: true,
   ceasedAt: true,
   ceasedOn: true,
   closedAt: true,
   createdAt: true,
+  dateDissolved: true,
   dateEstablished: true,
   dateOfCessation: true,
   dateOfCreation: true,
@@ -244,6 +259,7 @@ const REGISTRY_DATE_FIELDS = {
   effectiveFrom: true,
   endedAt: true,
   establishedAt: true,
+  endsOn: true,
   filingDate: true,
   from: true,
   lastChangeDate: true,
@@ -258,8 +274,11 @@ const REGISTRY_DATE_FIELDS = {
   requestDate: true,
   setupDate: true,
   since: true,
+  startsOn: true,
   terminatedAt: true,
   to: true,
+  validFrom: true,
+  validTo: true,
 } as const;
 
 const getRegistryRecord = (details: RegistryDetailsValue) => {
@@ -301,7 +320,7 @@ const RegistryDetails = ({ details }: { details: RegistryDetailsValue }) => {
       ) &&
       !(
         details.registry === "ares" &&
-        (key === "statutoryBodies" || key === "actingClause")
+        (key === "statutoryBodies" || key === "actingClause" || key === "rzp")
       ),
   );
   const enrichmentUnavailable =
@@ -358,7 +377,10 @@ const RegistryDetails = ({ details }: { details: RegistryDetailsValue }) => {
         </TableBody>
       </Table>
       {details.registry === "ares" ? (
-        <AresGovernance company={details.company} />
+        <>
+          <AresGovernance company={details.company} />
+          <AresTradeRegister rzp={details.company.rzp} />
+        </>
       ) : null}
     </section>
   );
@@ -433,6 +455,63 @@ const AresGovernance = ({ company }: { company: AresCompany }) => (
   </div>
 );
 
+// Register vocabulary, like DETAIL_LABELS: stays Czech in every UI language.
+const ARES_LICENCE_STATUS_LABELS = {
+  active: "Aktivní",
+  ended: "Zaniklá",
+  interrupted: "Přerušená",
+  pending: "Dosud nevzniklá",
+  suspended: "Pozastavená",
+  unknown: "Neznámý stav",
+} satisfies Record<AresTradeLicence["status"], string>;
+
+const AresTradeRegister = ({ rzp }: { rzp: AresCompany["rzp"] }) => {
+  const t = useTranslations();
+  if (rzp.status === "not_requested") {
+    return null;
+  }
+
+  const licences = new Map(
+    rzp.status === "complete"
+      ? rzp.licences.map((licence) => [JSON.stringify(licence), licence])
+      : [],
+  );
+  return (
+    <section className="space-y-2">
+      <h3 className="text-sm font-medium">
+        <RegistryDetailLabel registry="ares" detailKey="rzp" />
+      </h3>
+      {licences.size > 0 ? (
+        <Accordion hiddenUntilFound={false}>
+          {[...licences].map(([key, { subject, status, ...fields }]) => (
+            <AccordionItem value={key} key={key}>
+              <AccordionTrigger
+                size="sm"
+                trailing={ARES_LICENCE_STATUS_LABELS[status]}
+              >
+                <bdi>{subject ?? t("search.registryDetails.tradeLicence")}</bdi>
+              </AccordionTrigger>
+              <AccordionPanel size="sm">
+                <RegistryDetailValue
+                  registry="ares"
+                  detailKey="licences"
+                  value={fields}
+                />
+              </AccordionPanel>
+            </AccordionItem>
+          ))}
+        </Accordion>
+      ) : (
+        <p className="text-muted-foreground text-sm" role="status">
+          {rzp.status === "unavailable"
+            ? t("search.registryDetails.tradeRegisterUnavailable")
+            : t("search.registryDetails.tradeLicencesAbsent")}
+        </p>
+      )}
+    </section>
+  );
+};
+
 const RegistryDetailValue = ({
   value,
   detailKey,
@@ -450,6 +529,10 @@ const RegistryDetailValue = ({
     }
     if (registry === "ares" && detailKey === "legalForm") {
       return <bdi>{getAresLegalFormName(value) ?? value}</bdi>;
+    }
+    if (registry === "ares" && detailKey === "source") {
+      const source = parseAresSource(value);
+      return <bdi>{source ? getAresSourceName(source) : value}</bdi>;
     }
     const date = Object.hasOwn(REGISTRY_DATE_FIELDS, detailKey)
       ? parseRegistryCalendarDate(value)
@@ -499,7 +582,9 @@ const RegistryDetailValue = ({
     <Table className="table-fixed">
       <TableBody>
         {registryDetailEntries(value).map(([key, child]) =>
-          child === null || child === "" ? null : (
+          child === null ||
+          child === "" ||
+          (Array.isArray(child) && child.length === 0) ? null : (
             <TableRow className="border-0 hover:bg-transparent" key={key}>
               <TableHead
                 scope="row"
