@@ -78,7 +78,7 @@ const dispatchSearch = async (args: Record<string, unknown>) => {
     mode: "default",
     toolName: uncheckedMcpToolName(
       "search_case_law",
-      "sends model calls with keys and countries the tool tolerates",
+      "sends each MODEL_CALLS row, typed Record<string, unknown> because the rows carry keys and countries the schema does not declare but the tool tolerates",
     ),
   });
   const text = result.content.at(0);

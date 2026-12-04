@@ -2961,12 +2961,12 @@ describe("registry projection contract", () => {
             ? uncheckedMcpToolHandler(
                 STELLA_TOOL_SET,
                 "search_case_law",
-                "sends the citation fixture's args, built at run time",
+                "sends the contract corpus fixture's buildArgs output, which is Record<string, unknown> because one corpus serves every read tool",
               )
             : uncheckedMcpToolHandler(
                 LEGISLATION_TOOL_SET,
                 "search_legislation",
-                "sends the citation fixture's args, built at run time",
+                "sends the contract corpus fixture's buildArgs output, which is Record<string, unknown> because one corpus serves every read tool",
               );
         // The advertised registry hides disabled tools. Exercise the handler's
         // shared output projection directly to reach its deployment fallback.

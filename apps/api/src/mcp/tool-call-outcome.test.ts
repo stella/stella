@@ -195,7 +195,7 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
           await handleMcpToolCall({
             toolName: uncheckedMcpToolName(
               "list_matters",
-              "sends an input the tool refuses",
+              "sends query, a key the list_matters schema refuses",
             ),
             args: { query: PRIVATE_TEXT },
             context,
@@ -293,7 +293,7 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
     const result = await handleMcpToolCall({
       toolName: uncheckedMcpToolName(
         "list_matters",
-        "sends an input the tool refuses",
+        "sends query, a key the list_matters schema refuses",
       ),
       args: { query: PRIVATE_TEXT },
       context: contextFor(),

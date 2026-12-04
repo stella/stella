@@ -359,7 +359,7 @@ describe("registry narrowing is resolved only for discovery", () => {
       context,
       toolName: uncheckedMcpToolName(
         "lookup_business_registry",
-        "sends a key the schema refuses",
+        "sends unexpected, a key the business registry lookup schema refuses",
       ),
     });
     expect(call.isError).toBe(true);

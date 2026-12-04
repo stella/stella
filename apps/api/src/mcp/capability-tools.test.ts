@@ -322,7 +322,7 @@ const handleCapabilityCall = async (
     ...options,
     toolName: uncheckedMcpToolName(
       capabilityExecutorFor(options.args),
-      "executor picked from the capability id, which may be unknown",
+      "the executor name is picked at run time from the arguments' capability id, and an unknown id must still reach the write executor",
     ),
   });
 const callCapability = async (args: Record<string, unknown>) =>

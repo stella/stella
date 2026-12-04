@@ -372,7 +372,7 @@ describe("matter membership and organization settings", () => {
       const handler = uncheckedMcpToolHandler(
         RESEARCH_ADMIN_TOOL_SET,
         name,
-        "sends inputs the member tools refuse",
+        "omits user_id and sends a settings key and the retired action discriminator, which the member schemas refuse",
       );
       expect(
         errorText(
@@ -444,7 +444,7 @@ describe("matter membership and organization settings", () => {
         await uncheckedMcpToolHandler(
           RESEARCH_ADMIN_TOOL_SET,
           "update_organization_settings",
-          "sends AI instructions the curated tool refuses",
+          "sends ai_instructions, which the curated settings schema leaves out",
         )({
           args: { ai_instructions: "Use concise language." },
           context: createContext(),
@@ -476,7 +476,7 @@ describe("matter membership and organization settings", () => {
     const handler = uncheckedMcpToolHandler(
       RESEARCH_ADMIN_TOOL_SET,
       "update_organization_settings",
-      "sends settings the tool refuses",
+      "sends matter_id and an out-of-enum document_processing_mode, which the settings schema refuses",
     );
     expect(
       errorMessage(await handler({ args: {}, context: createContext() })),

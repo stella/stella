@@ -194,7 +194,7 @@ describe("document file upload surface", () => {
     const result = await uncheckedMcpToolHandler(
       DOCUMENT_TOOL_SET,
       "upload_document_version",
-      "omits the required file",
+      "omits file, which the upload_document_version schema requires",
     )({
       args: {
         document_id: "00000000-0000-4000-8000-000000000010",

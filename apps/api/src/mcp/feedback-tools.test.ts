@@ -103,7 +103,7 @@ describe("MCP prepare_feedback tool", () => {
       await uncheckedMcpToolHandler(
         FEEDBACK_TOOL_SET,
         "prepare_feedback",
-        "sends an unknown area",
+        'sends area "invoicing", outside the area enum',
       )({ args: { ...MINIMAL_ARGS, area: "invoicing" }, context }),
     );
 
@@ -218,7 +218,7 @@ describe("submit_feedback approval binding", () => {
     const result = await uncheckedMcpToolHandler(
       FEEDBACK_TOOL_SET,
       "submit_feedback",
-      "sends reports the approval binding refuses",
+      "spreads a prepared report, which prepare_feedback's payload types only as an object, with changes the approval binding refuses",
     )({
       args: { ...args, confirm: true },
       context,
@@ -247,7 +247,7 @@ describe("submit_feedback approval binding", () => {
     const result = await uncheckedMcpToolHandler(
       FEEDBACK_TOOL_SET,
       "submit_feedback",
-      "replays a prepared report, read at run time, as another user",
+      "replays a prepared report, which prepare_feedback's payload types only as an object, as another user",
     )({
       args: { ...report, approval_token: approvalToken, confirm: true },
       context: { ...context, userId: toSafeId<"user">("user_2") },

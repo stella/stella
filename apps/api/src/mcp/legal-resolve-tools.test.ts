@@ -253,7 +253,7 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
     await uncheckedMcpToolHandler(
       LEGAL_RESOLVE_TOOL_SET,
       "resolve_case_law_decision",
-      "sends the boundary-normalized input, typed at run time",
+      "sends normalizeObjectInputAtBoundary's output, which is Record<string, unknown> because the normalizer takes any tool's JSON schema",
     )({
       args: normalized.value,
       context: contextWith({
@@ -298,7 +298,7 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
         await uncheckedMcpToolHandler(
           LEGAL_RESOLVE_TOOL_SET,
           definition.name,
-          "sends an unparseable country",
+          "sends normalizeObjectInputAtBoundary's output, Record<string, unknown> for any tool's JSON schema, with an unparseable country to each tool in the loop",
         )({
           args: normalized.value,
           context: contextWith({
@@ -380,7 +380,7 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
       await uncheckedMcpToolHandler(
         LEGAL_RESOLVE_TOOL_SET,
         "resolve_law_citation",
-        "sends contradictory statute sources",
+        "sends a citation source that also carries collection, year and number, which the source union refuses",
       )({
         args: {
           country: "CZE",
@@ -400,7 +400,7 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
       await uncheckedMcpToolHandler(
         LEGAL_RESOLVE_TOOL_SET,
         "resolve_case_law_decision",
-        "sends a batch of decision identities",
+        "sends identifiers, a batch key the single-decision schema refuses",
       )({
         args: { country: "CZE", identifiers: [identity.identifier] },
         context,
@@ -520,7 +520,7 @@ describe("resolve_case_law_decision keeps its court promise", () => {
       await uncheckedMcpToolHandler(
         LEGAL_RESOLVE_TOOL_SET,
         "resolve_case_law_decision",
-        "sends the boundary-normalized input, typed at run time",
+        "sends normalizeObjectInputAtBoundary's output, which is Record<string, unknown> because the normalizer takes any tool's JSON schema",
       )({
         args: normalized.value,
         context: contextWith({
