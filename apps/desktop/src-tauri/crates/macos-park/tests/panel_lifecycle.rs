@@ -153,11 +153,17 @@ fn main() {
   // A GUI test that blocks (a modal tracking loop, a window server that never
   // answers) would otherwise hold its CI job until the job's own timeout and
   // report only a cancellation.
+  // The watchdog ends as soon as `finished` drops: when the test returns or
+  // panics.
   const WATCHDOG: std::time::Duration = std::time::Duration::from_secs(300);
-  std::thread::spawn(|| {
-    std::thread::sleep(WATCHDOG);
-    eprintln!("panel_lifecycle did not finish within {WATCHDOG:?}; aborting");
-    std::process::exit(1);
+  let (finished, watched) = std::sync::mpsc::channel::<()>();
+  std::thread::spawn(move || {
+    if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+      watched.recv_timeout(WATCHDOG)
+    {
+      eprintln!("panel_lifecycle did not finish within {WATCHDOG:?}; aborting");
+      std::process::exit(1);
+    }
   });
 
   autoreleasepool(|_| {
@@ -554,6 +560,7 @@ fn main() {
     std::mem::forget(webview);
     std::mem::forget(panel);
   });
+  drop(finished);
 }
 
 #[cfg(not(target_os = "macos"))]
