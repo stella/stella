@@ -24,7 +24,7 @@ const PSC_STATEMENTS = {
 } as const;
 const CHARGES = { path: "charges", totalField: "total_count" } as const;
 
-export const COMPANIES_HOUSE_SECTION_PAGE_SIZE = 50;
+const COMPANIES_HOUSE_SECTION_PAGE_SIZE = 50;
 
 const stringValue = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value.trim() : null;
