@@ -407,7 +407,7 @@ export const documentProcessingRuns = p.pgTable(
       })
       .onDelete("cascade"),
     p.check(
-      "document_processing_runs_kind_check",
+      "document_processing_runs_kind_values_check",
       sql`${table.kind} IN (${sql.join(DOCUMENT_PROCESSING_KIND_SQL_VALUES, sql`, `)})`,
     ),
     p.check(
