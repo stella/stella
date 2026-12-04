@@ -40,7 +40,7 @@ const CLASS_ATTRIBUTE = /\sclass="[^"]*"/gu;
  * element structure, ids, anchors, aria-* and data-* attributes. Styling
  * (`class`) is owned by the UI suites and deliberately left out.
  */
-export const oracleComparableHtml = (html: string): string =>
+const oracleComparableHtml = (html: string): string =>
   html.replaceAll(CLASS_ATTRIBUTE, "");
 
 const surfaceWithWebViews = v.looseObject({

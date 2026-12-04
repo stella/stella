@@ -909,6 +909,75 @@ const resolveDecisionBody = async (
   };
 };
 
+type ReaderDocumentStateOptions = {
+  tx: CaseLawPublicReadTransaction;
+  decision: NonNullable<Awaited<ReturnType<typeof readDecisionRecord>>>;
+  decisionId: string;
+  body: Awaited<ReturnType<typeof resolveDecisionBody>>;
+};
+
+const deriveBodyDocumentState = async ({
+  tx,
+  decision,
+  decisionId,
+  body: {
+    documentAst,
+    fulltext,
+    hasReadableDocument,
+    hasLegacyReadableDocument,
+    preserveLegacyCollectionState,
+    corpusPayloadUnavailable,
+    bodyPayload,
+  },
+}: ReaderDocumentStateOptions) => {
+  // Nothing readable resolved, and there is a document to fetch. Which
+  // of the two that is decides everything downstream: a decision nobody
+  // has fetched yet is worth fetching for this reader
+  // (`get-deferred-document.ts` turns `documentPending` into that
+  // fetch), while one the source had nothing for is terminal, and
+  // re-entering the fetch path on every view would cost a claim that can
+  // never succeed. Kept as derived booleans rather than a call so this
+  // module stays a read.
+  const normalizesEmptyAst = v.is(emptyAstSchema, documentAst);
+  let textColumnWritten: Promise<boolean | null> | undefined;
+  const legacyDocumentState = await resolveReadDocumentStates({
+    redacted: decision.redactedAt !== null,
+    hasReadableDocument,
+    hasLegacyReadableDocument,
+    readerPayloadUnavailable: bodyPayload.unavailable,
+    preserveLegacyReader:
+      preserveLegacyCollectionState ||
+      bodyPayload.projection.supplementDiagnostic !== null ||
+      (hasLegacyReadableDocument &&
+        bodyPayload.projection.content.type !== "absent" &&
+        (bodyPayload.ast === null ||
+          bodyPayload.projection.content.type === "ast")),
+    corpusPayloadUnavailable,
+    documentUrl: decision.documentUrl,
+    corpusServed:
+      corpusReadEnabled() &&
+      decision.textS3Key !== null &&
+      decision.contentHash !== null,
+    contentHash: decision.contentHash,
+    pgAstPresent: decision.pgAstPresent,
+    resolvedFulltext: fulltext,
+    readTextColumnWritten: async () =>
+      (textColumnWritten ??= readDecisionTextColumnWritten(tx, decisionId)),
+  });
+
+  const documentState = normalizesEmptyAst
+    ? {
+        ...legacyDocumentState,
+        ...decisionBodyAvailability(
+          hasReadableDocument
+            ? null
+            : DECISION_BODY_UNAVAILABLE_REASON.unavailable,
+        ),
+      }
+    : legacyDocumentState;
+  return { documentState, normalizesEmptyAst };
+};
+
 export const readDecisionHandler = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawDecisionRead,
   async ({
@@ -996,71 +1065,32 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       to: citationStreamCursorFromNext(citationsToPage.nextCursor),
     });
 
-    const {
-      documentAst,
-      sections,
-      fulltext,
-      bodySource,
-      hasReadableDocument,
-      hasLegacyReadableDocument,
-      preserveLegacyCollectionState,
-      corpusPayloadUnavailable,
-      projectionDigest,
-      documentAstSource,
-      bodyPayload,
-    } = await resolveDecisionBody({
+    const resolvedBody = await resolveDecisionBody({
       tx,
       decision,
       decisionId,
       astProjection,
       textFields,
     });
-
-    // Nothing readable resolved, and there is a document to fetch. Which
-    // of the two that is decides everything downstream: a decision nobody
-    // has fetched yet is worth fetching for this reader
-    // (`get-deferred-document.ts` turns `documentPending` into that
-    // fetch), while one the source had nothing for is terminal, and
-    // re-entering the fetch path on every view would cost a claim that can
-    // never succeed. Kept as derived booleans rather than a call so this
-    // module stays a read.
-    const normalizesEmptyAst = v.is(emptyAstSchema, documentAst);
-    let textColumnWritten: Promise<boolean | null> | undefined;
-    const legacyDocumentState = await resolveReadDocumentStates({
-      redacted: decision.redactedAt !== null,
-      hasReadableDocument,
+    const {
+      documentAst,
+      sections,
+      bodySource,
+      fulltext,
+      bodyPayload,
       hasLegacyReadableDocument,
-      readerPayloadUnavailable: bodyPayload.unavailable,
-      preserveLegacyReader:
-        preserveLegacyCollectionState ||
-        bodyPayload.projection.supplementDiagnostic !== null ||
-        (hasLegacyReadableDocument &&
-          bodyPayload.projection.content.type !== "absent" &&
-          (bodyPayload.ast === null ||
-            bodyPayload.projection.content.type === "ast")),
-      corpusPayloadUnavailable,
-      documentUrl: decision.documentUrl,
-      corpusServed:
-        corpusReadEnabled() &&
-        decision.textS3Key !== null &&
-        decision.contentHash !== null,
-      contentHash: decision.contentHash,
-      pgAstPresent: decision.pgAstPresent,
-      resolvedFulltext: fulltext,
-      readTextColumnWritten: async () =>
-        (textColumnWritten ??= readDecisionTextColumnWritten(tx, decisionId)),
-    });
+      projectionDigest,
+      documentAstSource,
+    } = resolvedBody;
 
-    const documentState = normalizesEmptyAst
-      ? {
-          ...legacyDocumentState,
-          ...decisionBodyAvailability(
-            hasReadableDocument
-              ? null
-              : DECISION_BODY_UNAVAILABLE_REASON.unavailable,
-          ),
-        }
-      : legacyDocumentState;
+    const { documentState, normalizesEmptyAst } = await deriveBodyDocumentState(
+      {
+        tx,
+        decision,
+        decisionId,
+        body: resolvedBody,
+      },
+    );
 
     const presentation = courtPresentation(courtWeights, {
       country: decision.country,
