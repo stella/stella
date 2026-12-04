@@ -117,16 +117,15 @@ setTranslators(preloadTranslators);
 
 // The store starts on the shell and installs the shell's translators when it
 // loads. For the same reason the preload does not import it; once a test file
-// has, each test starts from the whole English catalog unless the store has
-// left the shell. Only the store and `@/testing/i18n-catalog`, which imports
-// it, replace the preload's translators, so a replacement means the store has
-// loaded. A test that needs the shell calls `startFromShell` from there.
+// has, every test starts from the whole English catalog, whatever locale or
+// in-flight load an earlier test (in this file or another one sharing the
+// process) left behind. Only the store and `@/testing/i18n-catalog`, which
+// imports it, replace the preload's translators, so a replacement is the
+// signal that the store has loaded: the module registry is not readable here
+// without a lint-banned `require.cache`. A test that needs the shell calls
+// `startFromShell` from there.
 const startFromReadyEnglishCatalog = async () => {
   if (getTranslator() === preloadTranslators.full) {
-    return;
-  }
-  const { useI18nStore } = await import("@/i18n/i18n-store");
-  if (useI18nStore.getState().catalog.status !== "shell") {
     return;
   }
   const { startFromReadyEnglish } = await import("@/testing/i18n-catalog");

@@ -1,8 +1,9 @@
-import { useI18nStore } from "@/i18n/i18n-store";
+import { applyClientDocumentLocale, useI18nStore } from "@/i18n/i18n-store";
 import type { LocaleMessages } from "@/i18n/i18n-store";
 import { intlErrorHandlers } from "@/i18n/intl-errors";
 import englishMessages from "@/i18n/langs/en.json";
 import { createTranslators, setTranslators } from "@/i18n/translator";
+import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 
 /**
  * The non-React translators on one locale's whole catalog, for a test that
@@ -21,15 +22,17 @@ export const installReadyTranslators = (
 };
 
 /**
- * The store and the non-React translators on the whole English catalog, as
- * the app is once its root has loaded a locale. The test preload applies it
- * before each test; the formatter keeps its own state.
+ * The store, the non-React translators and the formatter on the whole English
+ * catalog with default presentation preferences, as the app is once its root
+ * has loaded a locale. A load still in flight can no longer land. The test
+ * preload applies it before each test.
  */
 export const startFromReadyEnglish = (): void => {
-  useI18nStore.setState({
-    catalog: { status: "ready", lang: "en", messages: englishMessages },
+  applyClientDocumentLocale({
+    locale: "en",
+    messages: englishMessages,
+    prefs: defaultPresentationPrefs,
   });
-  installReadyTranslators("en", englishMessages);
 };
 
 /**
