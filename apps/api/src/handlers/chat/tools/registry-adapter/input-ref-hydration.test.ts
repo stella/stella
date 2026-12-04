@@ -199,6 +199,40 @@ describe("registry tool input ref hydration", () => {
     },
   );
 
+  test("replays a call through a list tool's earlier id input as the model made it", () => {
+    // The tool runs it as `ids: [42]` with `detail: "full"`; the model's own
+    // call stays what it sent, so a later request repeats it byte for byte.
+    const rejected = { template_id: 42 };
+    const hydrated = hydrateRegistryToolInputRefs({
+      input: rejected,
+      inputState: CHAT_REF_INPUT_STATE.PERSISTED_RESOURCE_REFS_V2,
+      refRegistry: createChatRefRegistry(),
+      toolName: "list_templates",
+    });
+    expect(JSON.stringify(hydrated)).toBe(JSON.stringify(rejected));
+  });
+
+  test("persists and replays a matter ref under a list tool's earlier id input", () => {
+    const firstTurn = createChatRefRegistry();
+    const matterRef = firstTurn.toMatterRef(toSafeId<"workspace">(WS_UUID));
+    const modelInput = { matter_id: matterRef, limit: 5 };
+
+    const persisted = resolveRegistryToolInputRefs({
+      input: modelInput,
+      refRegistry: firstTurn,
+      toolName: "list_matters",
+    });
+    expect(persisted).toEqual({ matter_id: WS_UUID, limit: 5 });
+
+    const hydrated = hydrateRegistryToolInputRefs({
+      input: persisted,
+      inputState: CHAT_REF_INPUT_STATE.PERSISTED_RESOURCE_REFS_V2,
+      refRegistry: createChatRefRegistry(),
+      toolName: "list_matters",
+    });
+    expect(JSON.stringify(hydrated)).toBe(JSON.stringify(modelInput));
+  });
+
   test("reuses the ref a matter already has this turn", () => {
     const registry = createChatRefRegistry();
     const existingRef = registry.toMatterRef(toSafeId<"workspace">(WS_UUID));

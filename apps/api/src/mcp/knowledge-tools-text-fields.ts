@@ -355,7 +355,7 @@ type PlaybookDetailPayload = {
  * Deriving the declared `textFields` path list from these specs keeps the
  * documented paths and the runtime redaction in lockstep.
  */
-export const playbookDetailTextFieldSpecs = (
+const playbookDetailTextFieldSpecs = (
   organizationId: string,
 ): readonly McpTextFieldSpec<PlaybookDetailPayload>[] => [
   defineTextFieldSpec({

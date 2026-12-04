@@ -60,7 +60,10 @@ describe("a full read of one listed record", () => {
       {
         id: "m1",
         name: "Probe",
-        detail: { clientName: "Acme", overview: { entityCount: 3 } },
+        detail: {
+          clientName: "Brennick Freight",
+          overview: { entityCount: 3 },
+        },
       },
     ],
     nextCursor: null,
@@ -85,7 +88,7 @@ describe("a full read of one listed record", () => {
     });
     const text = out.join("");
     expect(text).toContain("clientName");
-    expect(text).toContain("Acme");
+    expect(text).toContain("Brennick Freight");
     expect(text).toContain("overview.entityCount");
     expect(text).not.toContain("detail");
   });
