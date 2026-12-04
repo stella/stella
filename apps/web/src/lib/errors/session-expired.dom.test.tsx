@@ -116,9 +116,7 @@ test("failed saves of an expired session show one notice and keep the form", asy
   await save();
   await save();
 
-  expect(view.getAllByText(englishMessages.auth.sessionExpired)).toHaveLength(
-    1,
-  );
+  expect(view.getAllByText(englishMessages.session.expired)).toHaveLength(1);
   expect(view.queryByText(englishMessages.errors.actionFailed)).toBeNull();
   expect(view.queryByText(englishMessages.errors.api.unauthorized)).toBeNull();
   expect(view.getByLabelText("Name")).toHaveProperty("value", "Test contact");
@@ -133,7 +131,7 @@ test("the sign-in action opens the way back in a new tab and runs nothing", asyn
   typeName("Test contact");
   await save();
 
-  fireEvent.click(view.getByText(englishMessages.auth.signIn));
+  fireEvent.click(view.getByText(englishMessages.session.signIn));
 
   expect(open).toHaveBeenCalledTimes(1);
   expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
@@ -156,7 +154,9 @@ test("a member's session read clears the notice and saving is left to the person
   });
 
   await waitFor(() => {
-    expect(view.queryByText(englishMessages.auth.signIn) === null).toBe(true);
+    expect(view.queryByText(englishMessages.session.signIn) === null).toBe(
+      true,
+    );
   });
   expect(requests).toBe(1);
   stopNotice();
@@ -172,9 +172,7 @@ test("a session read that comes back empty leaves the notice available", async (
   });
   await save();
 
-  expect(view.getAllByText(englishMessages.auth.sessionExpired)).toHaveLength(
-    1,
-  );
+  expect(view.getAllByText(englishMessages.session.expired)).toHaveLength(1);
   stopNotice();
 });
 
@@ -206,9 +204,7 @@ test("a failed read of an expired session shows the notice", async () => {
   await readWithEndedSession(queryClient);
   await readWithEndedSession(queryClient);
 
-  expect(view.getAllByText(englishMessages.auth.sessionExpired)).toHaveLength(
-    1,
-  );
+  expect(view.getAllByText(englishMessages.session.expired)).toHaveLength(1);
   stopNotice();
 });
 
@@ -217,7 +213,7 @@ test("a visitor's refused read shows no session notice", async () => {
 
   await readWithEndedSession(queryClient);
 
-  expect(view.queryByText(englishMessages.auth.sessionExpired)).toBeNull();
+  expect(view.queryByText(englishMessages.session.expired)).toBeNull();
   stopNotice();
 });
 
@@ -226,7 +222,7 @@ test("a visitor who never signed in gets the plain message, no session notice", 
 
   await save();
 
-  expect(view.queryByText(englishMessages.auth.sessionExpired)).toBeNull();
+  expect(view.queryByText(englishMessages.session.expired)).toBeNull();
   expect(view.getByText(englishMessages.errors.api.unauthorized)).toBeTruthy();
   stopNotice();
 });
@@ -241,7 +237,7 @@ test("a 401 that refuses something else is not an expired session", async () => 
 
   await save();
 
-  expect(view.queryByText(englishMessages.auth.sessionExpired)).toBeNull();
+  expect(view.queryByText(englishMessages.session.expired)).toBeNull();
   expect(view.getByText(englishMessages.errors.actionFailed)).toBeTruthy();
   stopNotice();
 });

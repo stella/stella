@@ -3,7 +3,7 @@
 // The initial graph is the Start manifest's `__root__` preloads: the client
 // entry and every chunk it imports statically. Those chunks hold the route
 // tree, so every route file and everything a route file imports is paid on
-// every cold visit, whichever page the visitor opened. Four gates keep that
+// every cold visit, whichever page the visitor opened. Five gates keep that
 // graph to the shell and the loading views:
 //
 //   1. Initial JS ratchet: the gzip of the initial chunks stays within
@@ -22,8 +22,12 @@
 //      counts wherever the route's code issues it: the route file, its split
 //      component, and every app module the component reaches statically (its
 //      page module and what that imports).
+//   5. Message catalogs load by domain: the initial chunks hold no merged
+//      `src/i18n/langs/<locale>.json` and no domain catalog but the English
+//      shell (SHELL_CATALOG_MODULE); the root loads the rest before it
+//      renders.
 //
-// Gates 3 and 4 allow no offender.
+// Gates 3, 4 and 5 allow no offender.
 //
 // The gates are pure functions over a StartupGraph; bundle-startup-build.ts
 // reads one from a production build.
@@ -342,6 +346,28 @@ export const coldLoadHops = (graph: StartupGraph): ColdLoadHop[] => {
   );
 };
 
+// --- Gate 5: message catalogs load by domain --------------------------------------
+
+/** The one catalog the startup bundle carries: the English `core` domain. */
+export const SHELL_CATALOG_MODULE = "src/i18n/namespaces/en/core.json";
+
+const MERGED_CATALOG = /^src\/i18n\/langs\/[^/]+\.json$/u;
+const DOMAIN_CATALOG = /^src\/i18n\/namespaces\/[^/]+\/[^/]+\.json$/u;
+
+export type StartupCatalog = { module: string; bytes: number };
+
+export const startupCatalogs = (graph: StartupGraph): StartupCatalog[] =>
+  [...initialModules(graph)]
+    .filter(([id]) => {
+      const file = modulePath(id);
+      return (
+        MERGED_CATALOG.test(file) ||
+        (DOMAIN_CATALOG.test(file) && file !== SHELL_CATALOG_MODULE)
+      );
+    })
+    .map(([module, bytes]) => ({ module, bytes: Math.round(bytes) }))
+    .toSorted((a, b) => b.bytes - a.bytes || byCodeUnit(a.module, b.module));
+
 // --- Evaluation ----------------------------------------------------------------------
 
 export type GateFailure = { title: string; message: string };
@@ -352,6 +378,7 @@ export type StartupEvaluation = {
   pendingBudget: RatchetResult;
   pageCode: readonly StartupOffender[];
   hops: readonly ColdLoadHop[];
+  catalogs: readonly StartupCatalog[];
   failures: readonly GateFailure[];
   /** Not failures: a ratchet the budget can take. */
   notices: readonly string[];
@@ -368,7 +395,7 @@ export type StartupBudget = {
   pending: number;
 };
 
-/** Runs all four gates; a run passes when `failures` is empty. */
+/** Runs all five gates; a run passes when `failures` is empty. */
 export const evaluateStartup = (
   graph: StartupGraph,
   budget: StartupBudget,
@@ -432,12 +459,21 @@ export const evaluateStartup = (
     });
   }
 
+  const catalogs = startupCatalogs(graph);
+  for (const catalog of catalogs) {
+    failures.push({
+      title: `Message catalog at startup: ${catalog.module}`,
+      message: `${catalog.module} puts ${kib(catalog.bytes)} minified into the initial chunks. Load catalogs through the generated loaders in src/i18n/langs/loaders.gen.ts (loadLocaleMessages in @/i18n/i18n-store); only ${SHELL_CATALOG_MODULE} is eager.`,
+    });
+  }
+
   return {
     initial,
     pending,
     pendingBudget,
     pageCode,
     hops,
+    catalogs,
     failures,
     notices,
   };
@@ -445,7 +481,8 @@ export const evaluateStartup = (
 
 /** The job summary: one row per gate, then every offender. */
 export const startupSummary = (evaluation: StartupEvaluation): string => {
-  const { initial, pending, pendingBudget, pageCode, hops } = evaluation;
+  const { initial, pending, pendingBudget, pageCode, hops, catalogs } =
+    evaluation;
   const result = (ok: boolean): string => (ok ? "pass" : "**fail**");
   const lines = [
     "### Startup bundle gates",
@@ -456,6 +493,7 @@ export const startupSummary = (evaluation: StartupEvaluation): string => {
     `| Pending layer (minified) | ${kib(pending.totalBytes)} in ${pending.modules.length} module(s) | ${kib(pendingBudget.budget)} + ${kib(PENDING_SLACK_BYTES)}, ${kib(PENDING_MODULE_LIMIT_BYTES)} each | ${result(pending.oversized.length === 0 && pendingBudget.status !== "over")} |`,
     `| Page code at startup | ${pageCode.length} | 0 | ${result(pageCode.length === 0)} |`,
     `| Cold-load hops | ${hops.length} | 0 | ${result(hops.length === 0)} |`,
+    `| Message catalogs at startup | ${catalogs.length} | 0 | ${result(catalogs.length === 0)} |`,
     "",
   ];
   const rows = [
@@ -467,6 +505,9 @@ export const startupSummary = (evaluation: StartupEvaluation): string => {
     ...pending.oversized.map(
       (p) =>
         `| \`${p.module}\` | pending view over the cap | ${kib(p.bytes)} |`,
+    ),
+    ...catalogs.map(
+      (c) => `| \`${c.module}\` | message catalog | ${kib(c.bytes)} |`,
     ),
   ];
   if (rows.length > 0) {

@@ -530,6 +530,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/boe/src/*",
     "packages/brand/src/*",
     "packages/business-registries/src/default-formats.ts",
+    "packages/registry-protocols/src/**",
     "packages/business-registries/src/format-clauses.ts",
     "packages/business-registries/src/ares/*",
     "packages/business-registries/src/brreg/*",

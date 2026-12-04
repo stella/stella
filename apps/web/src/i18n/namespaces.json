@@ -50,6 +50,7 @@
   "routeError": "core",
   "search": "core",
   "selfhost": "settings",
+  "session": "core",
   "settings": "settings",
   "sharepoint": "workspaces",
   "signedFile": "workspaces",

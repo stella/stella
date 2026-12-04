@@ -1154,7 +1154,19 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
     query: v.pipe(
       businessRegistryQuerySchema,
       v.description(
-        "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)",
+        "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified",
+      ),
+    ),
+    legal_jurisdiction: v.optional(
+      v.pipe(
+        businessRegistryQuerySchema,
+        v.description("GLEIF name search: ISO country or subdivision code."),
+      ),
+    ),
+    location: v.optional(
+      v.pipe(
+        businessRegistryQuerySchema,
+        v.description("FDIC name search: HQ city, state code or both."),
       ),
     ),
     detail: v.optional(
@@ -1201,6 +1213,13 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     registry: parsed.output.registry,
     q: parsed.output.query,
     detail: parsed.output.detail,
+    ...((parsed.output.legal_jurisdiction !== undefined ||
+      parsed.output.location !== undefined) && {
+      searchFilters: {
+        legalJurisdiction: parsed.output.legal_jurisdiction,
+        location: parsed.output.location,
+      },
+    }),
     executeLookup: context.testDependencies?.executeRegistryLookup,
     loadWebSearch: async () => {
       const webSearch = await context.loadWebSearchProvider?.();
@@ -1250,7 +1269,7 @@ const checkCounterpartySubjectSchema = v.variant("type", [
     ),
     country: v.optional(
       countryInputSchema(
-        "ID country: CZ (default), SK, PL or GB. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening.",
+        "ID country: CZ (default), SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number.",
       ),
     ),
   }),
@@ -1327,7 +1346,7 @@ const checkCounterpartyInputSchema = v.strictObject({
     v.pipe(
       boundedApiDateSchema,
       v.description(
-        "Date (YYYY-MM-DD) for pl-vat-status only. Defaults to today in Poland.",
+        "Date for pl-vat-status only. Defaults to today in Poland.",
       ),
     ),
   ),
@@ -2831,8 +2850,7 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: true,
     },
     description:
-      "Look up a company in a public business register. Returned IDs identify register records. " +
-      "Full KRS records include representation, filing mentions and recent history. " +
+      "Look up a company in a public business register. Returned IDs are register IDs. " +
       "Use save_contact before read_contact.",
     inputSchema: lookupBusinessRegistryArgsSchema,
     access: "read",
@@ -2855,7 +2873,7 @@ const MATTER_TOOL_DEFINITIONS = [
       "Unavailable and absent results give no clearance. Sanctions clears only when " +
       "every list is fully screened and clear. Verify name and birth date. Slovak tax checks " +
       "include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat." +
-      " For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date." +
+      " The Ministry request ID documents the checked date." +
       ` ${POLISH_SANCTIONS_COVERAGE_NOTE}`,
     inputSchema: CHECK_COUNTERPARTY_ARGS_SCHEMA,
     inputNormalization: {

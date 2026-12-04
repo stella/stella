@@ -12,13 +12,21 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  CHUNK_MODULES_FILE,
+  type ChunkModules,
+} from "../apps/web/scripts/chunk-modules-plugin";
+import {
   componentDeclarationLines,
   parseStartManifest,
   readStartupGraph,
   resolveModuleImports,
   staticSpecifiers,
 } from "./bundle-startup-build";
-import { coldLoadHops, startupPageCode } from "./bundle-startup-gates";
+import {
+  coldLoadHops,
+  startupCatalogs,
+  startupPageCode,
+} from "./bundle-startup-gates";
 
 describe("module imports", () => {
   test("type-only imports load nothing, re-exports and side effects do", () => {
@@ -294,6 +302,8 @@ describe("reading a production build", () => {
   };
   const entryMap = (dist: string) =>
     path.join(dist, "client/assets", `${entryChunk}.map`);
+  /** The record the client build writes: here, every chunk without modules. */
+  let chunkModules: ChunkModules = {};
 
   beforeAll(async () => {
     // The real path: the bundler writes map sources relative to the real
@@ -364,6 +374,10 @@ describe("reading a production build", () => {
     entryChunk = path.basename(entry.path);
     routesDir = path.join(dir, "src/routes");
     write(manifestFile, manifestText([entryChunk]));
+    chunkModules = Object.fromEntries(
+      outputs.map((output) => [`assets/${path.basename(output.path)}`, {}]),
+    );
+    write(`dist/${CHUNK_MODULES_FILE}`, JSON.stringify(chunkModules));
   });
 
   afterAll(() => {
@@ -392,6 +406,34 @@ describe("reading a production build", () => {
         bytes: expect.any(Number),
       },
     ]);
+  });
+
+  test("a module only the build record lists is in its chunk", () => {
+    // A JSON module has no mapped source, so only the record shows it.
+    const catalog = "src/i18n/namespaces/en/auth.json";
+    const read = readDamaged((dist) => {
+      writeFileSync(
+        path.join(dist, CHUNK_MODULES_FILE),
+        JSON.stringify({
+          ...chunkModules,
+          [`assets/${entryChunk}`]: {
+            "src/routes/statutes.tsx": 1,
+            [catalog]: 4096,
+          },
+        }),
+      );
+    });
+    if (!read.ok) {
+      throw new Error(read.error);
+    }
+
+    expect(startupCatalogs(read.graph)).toEqual([
+      { module: catalog, bytes: 4096 },
+    ]);
+    // A mapped module keeps the bytes its map attributes to it.
+    expect(
+      read.graph.chunks.get(entryChunk)?.modules.get("src/routes/statutes.tsx"),
+    ).toBeGreaterThan(1);
   });
 
   test("a build without a Start manifest is refused, not passed", () => {
@@ -426,6 +468,22 @@ describe("reading a production build", () => {
     ).toEqual({
       ok: false,
       error: expect.stringContaining("route preloads nothing"),
+    });
+    expect(
+      readDamaged((dist) => {
+        rmSync(path.join(dist, CHUNK_MODULES_FILE));
+      }),
+    ).toEqual({
+      ok: false,
+      error: expect.stringContaining(`${CHUNK_MODULES_FILE} is missing`),
+    });
+    expect(
+      readDamaged((dist) => {
+        writeFileSync(path.join(dist, CHUNK_MODULES_FILE), "{}");
+      }),
+    ).toEqual({
+      ok: false,
+      error: `${CHUNK_MODULES_FILE} has no entry for the initial chunk ${entryChunk}; rebuild the web app.`,
     });
     expect(
       readDamaged((dist) => {

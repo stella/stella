@@ -17,7 +17,8 @@ const { HeadnoteBlock } = await import("@stll/decision-reader/headnote-block");
 const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { messageLoaders } = await import("@/i18n/i18n-store");
+const { loadLocaleMessages, supportedLanguages } =
+  await import("@/i18n/i18n-store");
 const { AnalysisLayers } =
   await import("@/features/case-law/components/case-viewer/analysis/analysis-layers");
 const { ReaderAiLabel } = await import("@stll/decision-reader/reader-ai-label");
@@ -147,8 +148,8 @@ describe("ReaderAiLabel", () => {
   });
 
   test("every locale says it in its own words", async () => {
-    for (const [locale, load] of Object.entries(messageLoaders)) {
-      const catalogue = await load();
+    for (const locale of supportedLanguages) {
+      const catalogue = await loadLocaleMessages(locale);
       const sentence = catalogue.aiDisclosure.caseLaw;
 
       expect(sentence.trim().length).toBeGreaterThan(0);

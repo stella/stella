@@ -662,6 +662,7 @@
   "navigation": {
     "chat": "Czat",
     "contacts": "Kontakty",
+    "goToMatters": "Przejdź do spraw",
     "inbox": "Skrzynka",
     "knowledge": "Analityka",
     "openClipboardHistory": "Otwórz historię schowka",
@@ -789,6 +790,16 @@
       "month": "Ostatnie 30 dni",
       "week": "Ostatnie 7 dni",
       "year": "Ostatni rok"
+    }
+  },
+  "session": {
+    "expired": "Twoja sesja wygasła",
+    "expiredDescription": "Zaloguj się w nowej karcie. Wpisana treść pozostanie na tej stronie.",
+    "signIn": "Zaloguj się",
+    "sso": {
+      "continueWithSso": "Kontynuuj przez SSO",
+      "signInRequiredDescription": "Ta organizacja wymaga logowania przez własnego dostawcę tożsamości. Sesje w innych organizacjach pozostają aktywne.",
+      "signInRequiredTitle": "Wymagane logowanie SSO"
     }
   },
   "success": {

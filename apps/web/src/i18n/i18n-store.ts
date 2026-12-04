@@ -5,18 +5,26 @@ import { createIsomorphicFn } from "@tanstack/react-start";
 import { createFormatter, createTranslator } from "use-intl/core";
 import { create, useStore } from "zustand";
 
-import folioEn from "@stll/folio-react/messages/en";
+import type folioEn from "@stll/folio-react/messages/en";
 import type { FolioLocale } from "@stll/folio-react/messages/locales";
 import { getUiLocaleDirection } from "@stll/locales";
 import type { UiLocale } from "@stll/locales";
 
-import en from "@/i18n/langs/en.json";
+import { intlErrorHandlers } from "@/i18n/intl-errors";
+import {
+  assembleCatalog,
+  domainMessageLoaders,
+} from "@/i18n/langs/loaders.gen";
+import type { DomainCatalogs, MessageDomain } from "@/i18n/langs/loaders.gen";
 import {
   getRequestI18nStore,
   initializeRequestI18n,
 } from "@/i18n/request-i18n.server";
+import { shellMessages } from "@/i18n/shell-messages";
+import type { LocaleMessages } from "@/i18n/shell-messages";
 import { resolveAppTimeZone, SERVER_I18N_TIME_ZONE } from "@/i18n/time-zone";
 import {
+  createShellTranslator,
   getTranslator as getBrowserTranslator,
   setTranslator,
 } from "@/i18n/translator";
@@ -53,24 +61,35 @@ type MissingSupportedLanguage = Exclude<
 true satisfies MissingSupportedLanguage extends never ? true : never;
 
 export type SupportedLanguage = UiLocale;
-export type LocaleMessages = typeof en;
-type MessageLoader = () => LocaleMessages | Promise<LocaleMessages>;
+export type { LocaleMessages };
 
-export const messageLoaders = {
-  en: () => en,
-  ar: async () => (await import("@/i18n/langs/ar.json")).default,
-  cs: async () => (await import("@/i18n/langs/cs.json")).default,
-  de: async () => (await import("@/i18n/langs/de.json")).default,
-  es: async () => (await import("@/i18n/langs/es.json")).default,
-  et: async () => (await import("@/i18n/langs/et.json")).default,
-  fr: async () => (await import("@/i18n/langs/fr.json")).default,
-  hu: async () => (await import("@/i18n/langs/hu.json")).default,
-  lt: async () => (await import("@/i18n/langs/lt.json")).default,
-  lv: async () => (await import("@/i18n/langs/lv.json")).default,
-  pl: async () => (await import("@/i18n/langs/pl.json")).default,
-  "pt-BR": async () => (await import("@/i18n/langs/pt-BR.json")).default,
-  sk: async () => (await import("@/i18n/langs/sk.json")).default,
-} as const satisfies Record<SupportedLanguage, MessageLoader>;
+type DomainLoaders = {
+  [Domain in MessageDomain]: () => Promise<DomainCatalogs[Domain]>;
+};
+
+// The generated table is the only place a locale's domain files are
+// imported. Typing it here checks every locale's files against the English
+// shape (a missing key fails typecheck), and the companion check below
+// rejects a locale directory the app does not support.
+const localeDomainLoaders: Record<SupportedLanguage, DomainLoaders> =
+  domainMessageLoaders;
+
+true satisfies Exclude<
+  keyof typeof domainMessageLoaders,
+  SupportedLanguage
+> extends never
+  ? true
+  : never;
+
+/**
+ * One locale's domain catalog. The loaders are dynamic imports, so the
+ * module map already shares one fetch between concurrent and repeated calls
+ * and every call resolves to the same catalog object.
+ */
+export const loadDomainMessages = async <Domain extends MessageDomain>(
+  lang: SupportedLanguage,
+  domain: Domain,
+): Promise<DomainCatalogs[Domain]> => await localeDomainLoaders[lang][domain]();
 
 // Every app language needs a folio editor catalog; a language folio does not
 // ship fails typecheck here instead of rendering English editor strings.
@@ -81,10 +100,10 @@ true satisfies MissingFolioLocale extends never ? true : never;
 type FolioCatalog = typeof folioEn;
 type FolioCatalogLoader = () => FolioCatalog | Promise<FolioCatalog>;
 
-// One module per locale keeps the other catalogs out of the eager graph; the
+// One module per locale keeps every catalog out of the eager graph; the
 // all-locales entry is banned in apps/web by oxlint.config.ts.
 export const folioMessageLoaders = {
-  en: () => folioEn,
+  en: async () => (await import("@stll/folio-react/messages/en")).default,
   ar: async () => (await import("@stll/folio-react/messages/ar")).default,
   cs: async () => (await import("@stll/folio-react/messages/cs")).default,
   de: async () => (await import("@stll/folio-react/messages/de")).default,
@@ -164,33 +183,26 @@ const withFolioMessages = (
 
 const defaultLanguage = "en";
 const defaultRegion = defaultPresentationPrefs.region;
-const defaultMessages = withFolioMessages(en, folioEn);
 
 /**
- * The statically bundled English messages. Server-rendered public pages
- * render with these until hydration completes, so client markup can
- * match the server's regardless of the persisted locale.
+ * Every domain of one locale, with the folio editor catalog merged in. All
+ * of them load in parallel and are merged before the store applies them, so
+ * a language switch never renders a partial catalog or English editor
+ * strings in between.
  */
-export const bundledEnglishMessages = defaultMessages;
-
-// Both catalogs load in parallel and are merged before the store applies them,
-// so a language switch never renders English editor strings in between.
 export const loadLocaleMessages = async (
   lang: SupportedLanguage,
 ): Promise<LocaleMessages> => {
+  const loadDomain = async <Domain extends MessageDomain>(domain: Domain) =>
+    await loadDomainMessages(lang, domain);
   const [messages, folioCatalog] = await Promise.all([
-    messageLoaders[lang](),
+    assembleCatalog(loadDomain),
     folioMessageLoaders[lang](),
   ]);
   return withFolioMessages(messages, folioCatalog);
 };
 
-setTranslator(
-  createTranslator({
-    locale: "en",
-    messages: defaultMessages,
-  }),
-);
+setTranslator(createShellTranslator(intlErrorHandlers("en")));
 
 export const getTranslator = createIsomorphicFn()
   .server(() => {
@@ -202,6 +214,7 @@ export const getTranslator = createIsomorphicFn()
     const translator = createTranslator({
       locale: state.loadedLang,
       messages: state.messages,
+      ...intlErrorHandlers(state.loadedLang),
     });
     requestTranslators.set(state, translator);
     return translator;
@@ -359,8 +372,11 @@ type State = {
   lang: SupportedLanguage;
   messages: LocaleMessages;
   loadedLang: SupportedLanguage;
+  // True while `messages` is the whole catalog of `lang`; false while a
+  // locale streams in and before the first one has loaded (the shell).
   isLoaded: boolean;
-  // True once the first locale has loaded. Latches on and never resets, so a
+  // True once the first locale has loaded; false only while the store holds
+  // the shell. Latches on and never resets, so a
   // later language switch (which flips isLoaded false while the new locale
   // streams in) cannot send the app back to the boot spinner and unmount it.
   hasLoadedOnce: boolean;
@@ -432,6 +448,7 @@ const applyMessages = ({
         numberingSystem,
       }),
       messages,
+      ...intlErrorHandlers(lang),
     }),
   );
   refreshFormatter(
@@ -458,6 +475,7 @@ const recomputeFormatterForState = (state: State): void => {
         numberingSystem: state.numberingSystem,
       }),
       messages: state.messages,
+      ...intlErrorHandlers(state.loadedLang),
     }),
   );
   refreshFormatter(
@@ -476,9 +494,10 @@ export type I18nState = State & Actions;
 
 const browserI18nStore = create<I18nState>()((set, get) => ({
   lang: defaultLanguage,
-  messages: defaultMessages,
+  // Only the shell (`core`) until a locale loads; see shellMessages.
+  messages: shellMessages,
   loadedLang: "en",
-  isLoaded: true,
+  isLoaded: false,
   // Router hydration supplies the request catalogue before the first render.
   // The default store stays unready until that snapshot exists.
   hasLoadedOnce: false,
@@ -495,7 +514,7 @@ const browserI18nStore = create<I18nState>()((set, get) => ({
     const state = get();
     if (state.loadedLang === lang && state.isLoaded) {
       set({ lang, hasLoadedOnce: true });
-      // The bundle is already loaded (e.g. English on boot), but rehydrated
+      // The catalog is already loaded (e.g. restored on boot), but rehydrated
       // formatting prefs still need to reach the shared formatter, which
       // was initialized as plain English/UTC.
       recomputeFormatterForState(get());
@@ -526,8 +545,10 @@ const browserI18nStore = create<I18nState>()((set, get) => ({
       });
       set({
         lang: fallback.loadedLang,
-        isLoaded: true,
-        hasLoadedOnce: true,
+        // Before any locale has loaded the store still holds the shell,
+        // which stays unloaded so the next attempt loads again.
+        isLoaded: fallback.hasLoadedOnce,
+        hasLoadedOnce: fallback.hasLoadedOnce,
       });
       // The UI stays in the previous language; tell the user the switch
       // did not happen. The toast renders in that previous language.

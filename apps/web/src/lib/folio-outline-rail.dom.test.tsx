@@ -19,7 +19,8 @@ const probe = installRenderProbe();
 const { act, cleanup, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { folioUIComponents } = await import("@/lib/folio-ui-components");
-const { bundledEnglishMessages } = await import("@/i18n/i18n-store");
+const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+const englishMessages = await loadLocaleMessages("en");
 
 type FolioOutlineRailProps = ComponentProps<
   NonNullable<typeof folioUIComponents.OutlineRail>
@@ -69,7 +70,7 @@ const Outline = ({
   items: FolioOutlineItem[];
   activeId: string | null;
 }) => (
-  <IntlProvider locale="en" messages={bundledEnglishMessages} timeZone="UTC">
+  <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
     <FolioOutlineRail
       activeId={activeId}
       ariaLabel="Document outline"

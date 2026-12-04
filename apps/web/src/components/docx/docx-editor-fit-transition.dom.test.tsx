@@ -16,7 +16,8 @@ const { panelLayoutThresholds } = await import("@stll/folio-core/panel-layout");
 const { DocxEditor } = await import("./app-docx-editor");
 const { releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
-const { bundledEnglishMessages } = await import("@/i18n/i18n-store");
+const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+const englishMessages = await loadLocaleMessages("en");
 
 class ResizeObserverProbe implements ResizeObserver {
   static instances = new Set<ResizeObserverProbe>();
@@ -81,11 +82,7 @@ test("numeric zoom transitions to fit-width and refits when the editor viewport 
     const Harness = ({
       initialZoom,
     }: Required<Pick<DocxEditorProps, "initialZoom">>) => (
-      <IntlProvider
-        locale="en"
-        messages={bundledEnglishMessages}
-        timeZone="UTC"
-      >
+      <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <DocxEditor
           accessibleName="Test document"
           document={document}
@@ -186,11 +183,7 @@ test("a narrow real editor starts with a collapsed outline, fits the page, and o
       }),
     );
     const mounted = render(
-      <IntlProvider
-        locale="en"
-        messages={bundledEnglishMessages}
-        timeZone="UTC"
-      >
+      <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <DocxEditor
           accessibleName="Test document"
           document={document}

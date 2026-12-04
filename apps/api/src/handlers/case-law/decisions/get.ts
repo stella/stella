@@ -50,6 +50,7 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import {
   readDecisionReviewsWithin,
@@ -742,9 +743,10 @@ export const readDecisionHandler = definePublicLawSharedQuery(
 
     const source =
       decision.source ?? panic("Case-law decision has no source relation");
-    const { metadata, textFields } = readDecisionTextMetadata(
+    const { metadata: storedMetadata, textFields } = readDecisionTextMetadata(
       decision.metadata,
     );
+    const metadata = publicDateObservationMetadata(storedMetadata);
     // Both citation streams list the citations of every language version.
     const work = decisionWorkOf(subject);
 
