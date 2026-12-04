@@ -24,6 +24,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { chat: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -108,6 +109,7 @@ const updateThreadModel = createSafeRootHandler(
         (reasoningEffort !== null &&
           !isChatModelReasoningEffortAvailable({
             ...decoded,
+            orgAIConfig,
             reasoningEffort,
           }))
       ) {

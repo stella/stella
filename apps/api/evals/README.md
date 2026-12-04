@@ -15,7 +15,8 @@ CI, and they resolve models from the instance credentials in `.env`.
 cd apps/api
 bun run eval:create-document
 bun run eval:create-document -- --models claude-haiku-4-5-20251001,openrouter::google/gemini-2.5-flash --runs 3
-bun run eval:create-document -- --task en-nda --json /tmp/out.json --sources-dir /tmp/sources
+bun run eval:create-document -- --scenario en-nda --json /tmp/out.json --sources-dir /tmp/sources
+bun run eval:playbook-builder -- --models gpt-5.6-luna --scenario 'discovery@*'
 ```
 
 Model ids take the `provider::modelId` form or a bare id resolved through
@@ -47,24 +48,35 @@ await runEvalCli({
 ```
 
 Every harness eval takes `--models a,b`, `--runs n` (1 to 20), `--scenario
-id` and `--json path`. The JSON holds one record per run in the same shape
-for every eval (`evalId`, `modelId`, `scenarioId`, `repeat`, `outcome`,
-`issues`, `latencyMs`, `usage`, `detail`) plus a per-model summary. A run
-that could not be scored exits non-zero.
+id` and `--json path`. A `*` in the scenario id stands for any text and
+selects a group (`--scenario '*@chat'`); quote it so the shell leaves it
+alone. An eval that needs a flag of its own declares it
+(`flags: ["sources-dir"]`) and reads the value in `run`; `checkFlags` rejects
+a bad value once, before any run starts. An eval with no
+default models runs only with an explicit `--models` list. The JSON holds one
+record per run in the same shape for every eval (`evalId`, `modelId`,
+`scenarioId`, `repeat`, `outcome`, `issues`, `latencyMs`, `usage`, `detail`)
+plus a per-model summary. Stdout carries only the report; progress and
+anything a library logs go to stderr. A run that could not be scored exits
+non-zero.
 
 A scenario is data, and scoring is code in the eval: a scenario holds only
 values JSON can hold (a pattern is its source and flags, not a `RegExp`), and
 the eval's `run` function decides what they mean. The compiler holds `detail`
-to the same rule.
+to the same rule. One exception: the `playbook-builder.ts` scenarios carry
+their scripted answers and checks as functions
+(`lib/playbook-builder-scenarios.ts`).
 
 Resolve models with `resolveModelTargets` (`lib/org-model-targets.ts`) when
 the code under test picks its model by role, or `resolveChatModelTargets`
 (`lib/chat-model-targets.ts`) when the eval calls `chat()` itself. Both read
 the provider keys in `.env` and accept the same model ids.
 
-On the harness so far: `extraction.ts`, `suggest-changes-precision.ts`. The
-other evals still carry their own command line (`--task` instead of
-`--scenario`).
+On the harness so far: `extraction.ts`, `suggest-changes-precision.ts`,
+`graph-tools.ts`, `template-fill.ts`, `create-document-drafting.ts`,
+`playbook-clause-extraction.ts`, `playbook-authoring.ts` and
+`playbook-builder.ts`. `template-authoring.ts` and `agent-orientation.ts`
+still carry their own command line (`--task` instead of `--scenario`).
 
 Outside the harness for good: the `-local` evals, which call no provider (a
 person runs the prompts through a local agent and the script scores the
@@ -90,10 +102,14 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   are parsed by the handlers' own schemas and answered by the handlers over a
   synthetic case in an in-process database; scores looking up first,
   navigating by returned ids only, the direct filter, and quoting the exact
-  text. Runs only with an explicit `--models` list.
+  text. A run passes when every step that applies to its scenario holds. Runs
+  only with an explicit `--models` list.
 - `create-document-drafting.ts`: can a model write legal source the
   docx-core compiler accepts, how much does the compiler normalize, and does
-  literal markdown leak into the document?
+  literal markdown leak into the document? A run passes when the source
+  compiles, no markdown leaks and the structure the request asks for is
+  there; compiler fixes, warnings and whole-bold paragraphs are reported, not
+  failed.
 - `suggest-changes-precision.ts`: given a DOCX and an edit request, does a
   model change exactly what was asked (no collateral edits), guard its
   operations with block hashes, and do the reviewer's skips match its intent?
@@ -111,17 +127,20 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   values, `source_id` to change a position and its absence to add one, sending
   only what changed, and recovering from a duplicate-issue refusal and a stale
   `expected_updated_at`? Calls run through the production tool pipeline over an
-  in-memory store. Run a small model beside a large one. Its behavior tier
-  (`--tier behavior`) activates the shipped `playbook-builder` skill and
-  answers `ask-user` from a script: does the model ask side, governing law,
+  in-memory store. Run a small model beside a large one. A run passes when
+  all four steps hold: accepted, saved, minimal, untouched.
+- `playbook-builder.ts`: with the shipped `playbook-builder` skill active and
+  `ask-user` answered from a script, does the model ask side, governing law,
   and language before drafting, search only matters the user named, read only
   the contracts the user confirmed, ask only where the contracts disagree,
   set `scope.perspective` only for a side that maps to one, save one
   position first and later ones in groups of at most five, and never resend
   an unchanged position? A scenario's follow-up messages run as later turns
   over the conversation so far, so a user who declines contracts and asks for
-  their matters mid-flow is scored too. Each scenario runs on two surfaces
-  (`--surface mcp|chat`): the matter reads as direct MCP tools, and as the
+  their matters mid-flow is scored too. Each scenario runs on two surfaces,
+  as `<scenario>@mcp` and `<scenario>@chat` (`--scenario 'discovery@*'` for
+  one scenario on both, `--scenario '*@chat'` for one surface): the matter
+  reads as direct MCP tools, and as the
   chat surface, where they are `external_*` functions inside the real
   `execute_typescript` and `discover_tools` tools, the reads the skill's
   frontmatter documents are stubbed up front as chat stubs them, the
@@ -140,8 +159,9 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   least one, and a scenario with nothing to pick (no contracts, or attached
   ones, which have no document id) stores none. On the chat surface the
   playbook read and the save run through chat's ref mediation, so a source is
-  a document ref there and an id on the MCP surface. The
-  behavior tier is a pass criterion on `gpt-5.6-luna` and `gpt-6-sol`;
+  a document ref there and an id on the MCP surface. A run
+  passes when it has no defects. The eval is a pass criterion on
+  `gpt-5.6-luna` and `gpt-6-sol`;
   `gpt-5.4-mini` stays in the default set to track the floor, not to gate.
 - `extraction.ts`: does the structured-extraction path (`generateWorkflowData`)
   match ground truth across text, date, int, and select fields, and does it
@@ -150,8 +170,10 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   the extraction, to the verdict, does a model-graded position get the expected
   verdict from an answer that covers every term of its rules, does a term the
   contract never states come back empty rather than as prose, and does a
-  constraint position still read a number? Scored on `gpt-5.6-luna` and
-  `gpt-6-sol`.
+  constraint position still read a number? A scenario is one contract: a run
+  extracts every case of that contract in one request, as a production run
+  does, and passes when every case passes; the per-case scores are in the
+  JSON record. Scored on `gpt-5.6-luna` and `gpt-6-sol`.
 - `e2e/playbook-journey.ts`: the same path end to end, through the HTTP API of a
   running stack. It saves a playbook with a position per check kind, runs it
   from the table and from the review panel on two fixture contracts (a long

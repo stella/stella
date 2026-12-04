@@ -9,6 +9,7 @@ import {
   describeError,
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import type { DesktopTelemetryWindow } from "../telemetry/desktop-telemetry";
@@ -123,10 +124,11 @@ export const useAppliedDesktopAppearance = (
       onSubscribed: () => {
         void read();
       },
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+          ...rejectionReason(rejection),
           window: telemetryWindow,
         });
         // Without live changes the window still takes the saved choice once.

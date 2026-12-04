@@ -6,6 +6,10 @@ import type { InvoiceDocumentType } from "@stll/invoicing";
 
 import { INVOICE_STATUS, invoiceLines, invoices } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  advanceDeductedError,
+  liveDeductedAmount,
+} from "@/api/lib/billing/invoice-advance-deductions";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockOriginalInvoice } from "@/api/lib/db/aggregate-lock";
@@ -117,6 +121,16 @@ export const validateInvoiceDocument = async (
         status: 422,
         message: "Credit note currency must match its original invoice",
       }),
+    );
+  }
+  if (
+    original.documentType === "advance" &&
+    (await liveDeductedAmount(tx, originalInvoiceId)) > 0
+  ) {
+    return Result.err(
+      advanceDeductedError(
+        "An advance deducted on a live invoice cannot be credited",
+      ),
     );
   }
   if (totalAmount === undefined) {

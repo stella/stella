@@ -12,6 +12,7 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { getPossibleDuplicateMatters } from "@stll/api-contract/matter-duplicates";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { ContactMark } from "@stll/ui/contact-mark";
 import { CONTROL_SIZE } from "@stll/ui/control-size";
 import {
   Dialog,
@@ -24,7 +25,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
-import { BuildingIcon, UserIcon, XIcon } from "@stll/ui/icons";
+import { XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -34,6 +35,7 @@ import {
   CONTACT_PICKER_SUGGESTIONS,
   ContactPicker,
 } from "@/components/contact-picker";
+import { MatterOptionLabel } from "@/components/matter-option-label";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { MatterVisibilitySelect } from "@/components/workspaces/matter-visibility-select";
 import { MATTER_VISIBILITY_COPY } from "@/components/workspaces/matter-visibility.logic";
@@ -62,11 +64,7 @@ export const SelectedClient = ({
   clearLabel: string;
 }) => (
   <div className="bg-muted/40 flex items-center gap-2 rounded-lg border px-3 py-2">
-    {client.type === "person" ? (
-      <UserIcon className="text-muted-foreground size-4" />
-    ) : (
-      <BuildingIcon className="text-muted-foreground size-4" />
-    )}
+    <ContactMark name={client.displayName} type={client.type} />
     <TruncatedText
       className="text-sm font-medium"
       render={<BidiText as="span" />}
@@ -322,7 +320,7 @@ const CreateMatterDialogBody = ({
           ) : null}
         </Field>
 
-        <Field className="gap-3">
+        <Field>
           <FieldLabel>{t("workspaces.parties.client")}</FieldLabel>
           {selectedClient ? (
             <SelectedClient
@@ -359,7 +357,7 @@ const CreateMatterDialogBody = ({
           ) : null}
         </Field>
 
-        <Field className="gap-2">
+        <Field>
           <FieldLabel>{t("workspaces.visibility.label")}</FieldLabel>
           <MatterVisibilitySelect
             disabled={createWorkspace.isPending}
@@ -387,9 +385,7 @@ const CreateMatterDialogBody = ({
                   className="flex items-center gap-2 text-sm"
                   key={workspace.id}
                 >
-                  <TruncatedText className="font-medium">
-                    {workspace.name}
-                  </TruncatedText>
+                  <MatterOptionLabel matter={workspace} />
                   <span className="text-muted-foreground text-xs">
                     {workspace.reference}
                   </span>

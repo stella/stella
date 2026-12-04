@@ -172,11 +172,7 @@ export const MatterCombobox = ({
           placeholder={t("common.selectAMatter")}
           showClear={value !== null}
           startAddon={
-            value === null ? (
-              <SearchIcon />
-            ) : (
-              <MatterIcon matter={{ id: value.id, color: value.color }} />
-            )
+            value === null ? <SearchIcon /> : <MatterIcon matter={value} />
           }
         />
         <ComboboxPopup>

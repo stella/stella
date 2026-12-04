@@ -19,7 +19,10 @@ import {
 import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import { decisionDateSortKeySql } from "@/api/lib/case-law/decision-date-order";
+import {
+  decisionDateSortKeySql,
+  rawDecisionDate,
+} from "@/api/lib/case-law/decision-date-order";
 import { languageVersionRankSql } from "@/api/lib/case-law/decision-language-sql";
 import {
   type PublicDecisionLanguageAlternate,
@@ -163,7 +166,7 @@ export const readLatestDecisionsByCourt = async ({
           d.country,
           d.language,
           d.language_group_key,
-          d.decision_date,
+          d.decision_date::text AS decision_date,
           d.decision_type,
           d.citation_count,
           ${publisherHeadnoteMetadataSql(sql.raw("d.metadata"))} AS headnote,
@@ -248,7 +251,7 @@ export const readLatestDecisionsByCourt = async ({
       languageAlternates: alternatesByGroupKey.alternatesFor(
         toNullableString(row["language_group_key"]),
       ),
-      decisionDate: toNullableString(row["decision_date"]),
+      decisionDate: rawDecisionDate(row["decision_date"]),
       decisionType: toNullableString(row["decision_type"]),
       headnote: readDecisionHeadnote({
         headnote: row["headnote"],
@@ -286,7 +289,8 @@ const loadLatestDecisions = async ({
         caseLawDb,
         country,
         entries: await loadShelfCourtEntries(country),
-        readFacets: readBrowseFacets,
+        readFacets: async (jurisdiction) =>
+          await readBrowseFacets(jurisdiction, caseLawDb),
       });
       const groups = await readLatestDecisionsByCourt({
         caseLawDb,
@@ -304,6 +308,14 @@ const loadLatestDecisions = async ({
         cause,
       }),
   });
+
+/**
+ * Forget every shelf this process kept, so a test that repeats a read reads
+ * it again instead of reading the previous answer.
+ */
+export const resetLatestDecisionsForTesting = (): void => {
+  latestDecisions.clear();
+};
 
 const latestDecisions = createTtlResultCache({
   load: loadLatestDecisions,
@@ -342,7 +354,8 @@ export const listLatestDecisionsHandler = async (
   const jurisdiction = publicCountry;
   const empty: LatestDecisions = { country: jurisdiction, courts: [] };
 
-  const excludedSourceIds = await readNonRedistributableCaseLawSourceIds();
+  const excludedSourceIds =
+    await readNonRedistributableCaseLawSourceIds(caseLawDb);
   if (Result.isError(excludedSourceIds)) {
     logger.warn("case_law.latest_decisions.unavailable", {
       "error.type": errorTag(excludedSourceIds.error),

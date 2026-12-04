@@ -1,5 +1,5 @@
 /**
- * An in-memory organization for the playbook-authoring eval: the smallest
+ * An in-memory organization for the two playbook evals: the smallest
  * `McpRequestResources` the production `list_playbooks` and `save_playbook`
  * handlers run over. The eval calls `handleMcpToolCall`, so the schema parse,
  * the lenient value readers, the merge, the shared create and update paths,

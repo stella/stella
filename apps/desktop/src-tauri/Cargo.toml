@@ -130,6 +130,7 @@ keyring-core = "1"
 minisign-verify = "0.3"
 opener = "0.9"
 notify = "9"
+regex = "1"
 ring = "0.17"
 reqwest = { version = "0.13", features = [
   "json",
@@ -205,6 +206,11 @@ stella-desktop-macos-signing = { path = "crates/macos-signing", version = "0.0.1
 [target.'cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "windows"))'.dependencies]
 cpal = "0.18"
 transcribe-cpp = "=0.5.1"
+
+# The speech engine runs on the graphics card through Vulkan where it can
+# (`dictation_gpu`); ARM64 Windows stays on the processor.
+[target.'cfg(all(target_os = "windows", target_arch = "x86_64"))'.dependencies]
+transcribe-cpp = { version = "=0.5.1", features = ["vulkan"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 clipboard-win = "5.4.1"

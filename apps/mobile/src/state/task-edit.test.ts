@@ -88,6 +88,22 @@ describe("changing a task", () => {
     ]);
   });
 
+  test("clearing a task name sends an empty name", async () => {
+    const { request, sent } = server({});
+    const saved = await updateTask({
+      ...request,
+      change: { type: "name", value: "" },
+      taskId: "task-1",
+    });
+    expect(saved.isOk()).toBe(true);
+    expect(sent).toEqual([
+      {
+        route: "PATCH /v1/tasks/matter%2F1",
+        body: { taskId: "task-1", name: "" },
+      },
+    ]);
+  });
+
   test("a refusal keeps the server's reason", async () => {
     const { request } = server({ message: "Task is read-only" }, 409);
     const saved = await updateTask({

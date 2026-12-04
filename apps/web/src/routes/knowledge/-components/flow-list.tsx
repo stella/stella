@@ -125,7 +125,7 @@ const FlowEmptyState = ({
             <h3 className="text-muted-foreground text-sm font-medium">
               {t("flows.emptyState.examplesTitle")}
             </h3>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
               {FLOW_EXAMPLE_KEYS.map((key) => (
                 <FlowExampleCard
                   key={key}

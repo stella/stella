@@ -1,0 +1,6 @@
+/* The tile renderers read these variables at runtime. Keep them available
+   even when the host never uses either colour in a utility class. */
+@theme static {
+  --color-matter-tile-light: var(--color-white);
+  --color-matter-tile-dark: var(--color-neutral-950);
+}

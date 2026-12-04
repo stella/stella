@@ -8,6 +8,7 @@ import type {
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
+  SkillProposalReviewRefusal,
 } from "./agent-skills";
 import type { AIFailureCode } from "./ai-errors";
 import type { InvoiceIssueBlockerCode } from "./billing";
@@ -40,6 +41,7 @@ import type {
   ChatLocalRunSteerRefusal,
 } from "./chat-run-target";
 import type { CHAT_THREAD_SCOPE_MISMATCH_CODE } from "./chat-thread-scope";
+import type { ChatThreadShareRefusalCode } from "./chat-thread-shares";
 import type { ChatTurnFailureCode } from "./chat-turn-errors";
 import type { CONFLICT_CHECK_REFUSAL_CODE } from "./conflict-checks";
 import type { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "./correspondence";
@@ -71,6 +73,7 @@ import type {
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "./error";
+import type { FEATURE_ENROLMENT_REFUSAL_CODE } from "./feature-enrolments";
 import type { FOLIO_COLLAB_SEED_PREPARING_CODE } from "./folio-collab";
 import type { HOSTED_CHECKOUT_REFUSAL_CODE } from "./hosted-checkout";
 import type {
@@ -136,6 +139,7 @@ export type DomainApiRefusalCode =
   | ChatMessageEditErrorCode
   | ChatQueueErrorCode
   | ChatSendQueuesInsteadCode
+  | ChatThreadShareRefusalCode
   | ChatTransportErrorCode
   | ChatTurnFailureCode
   | DesktopRunnerFolderRestoreRefusal
@@ -159,6 +163,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof CHAT_QUEUE_SEND_REFUSAL>
   | ValueOf<typeof CONFLICT_CHECK_REFUSAL_CODE>
   | ValueOf<typeof DESKTOP_BILLING_DRAFT_REFUSAL_CODE>
+  | ValueOf<typeof FEATURE_ENROLMENT_REFUSAL_CODE>
   | ValueOf<typeof HOSTED_CHECKOUT_REFUSAL_CODE>
   | ValueOf<typeof LEGAL_HOLD_ERROR_CODE>
   | ValueOf<typeof MATTER_CONTACT_CAPACITY_CODE>
@@ -167,6 +172,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof OUTBOUND_ACTION_REFUSAL_CODE>
   | ValueOf<typeof SKILL_FROM_CHAT_REFUSAL_CODE>
   | ValueOf<typeof SKILL_PACKAGE_REFUSAL_CODE>
+  | SkillProposalReviewRefusal
   | ValueOf<typeof SKILL_RESOURCE_REFUSAL_CODE>
   | typeof AI_MONEY_COLUMN_UNAVAILABLE_CODE
   | typeof API_FILE_SECURITY_REJECTED_ERROR_CODE
@@ -244,6 +250,8 @@ export type StructuralApiRefusalCode =
   | "account_export_account_missing"
   | "account_export_download_unavailable"
   | "account_export_request_limited"
+  | "advance_deducted"
+  | "advance_deduction_refused"
   | "agent_run_refused"
   | "ai-column-input-required"
   | "ai_config_decision_invalid"
@@ -356,6 +364,7 @@ export type StructuralApiRefusalCode =
   | "invoice_e_invoice_unavailable"
   | "invoice_email_failed"
   | "invoice_email_limit"
+  | "invoice_export_advance_deduction_unsupported"
   | "invoice_export_empty"
   | "invoice_export_home_currency_vat"
   | "invoice_export_missing_seller"
@@ -390,6 +399,7 @@ export type StructuralApiRefusalCode =
   | "mcp_oauth_discovery_failed"
   | "mcp_oauth_discovery_timeout"
   | "mcp_oauth_invalid_grant"
+  | "mcp_oauth_registration_refused"
   | "missing_file_field"
   | "missing_scope"
   | "model_output_invalid"
@@ -451,7 +461,6 @@ export type StructuralApiRefusalCode =
   | "provider_key_rejected"
   | "provider_not_found"
   | "provider_rate_limited"
-  | "provider_required_to_enforce"
   | "rate_entry_activity_code_not_found"
   | "rate_entry_invalid_range"
   | "rate_entry_limit_reached"
@@ -490,10 +499,13 @@ export type StructuralApiRefusalCode =
   | "source_changed"
   | "source_version_not_found"
   | "sso_domain_dns_failed"
+  | "sso_members_not_signed_in"
   | "sso_oidc_fetch_failed"
   | "sso_oidc_invalid_document"
   | "sso_oidc_invalid_url"
   | "sso_oidc_issuer_mismatch"
+  | "sso_oidc_unsupported_issuer"
+  | "sso_provider_required"
   | "sso_saml_metadata_fetch_failed"
   | "sso_saml_metadata_invalid_document"
   | "sso_saml_metadata_invalid_url"
@@ -502,6 +514,7 @@ export type StructuralApiRefusalCode =
   | "target_file_not_found"
   | "time_entry_invoiced"
   | "time_entry_limit"
+  | "time_entry_narrative_input_required"
   | "time_entry_rate_required"
   | "time_entry_selection_changed"
   | "time_entry_timekeeper_required"

@@ -55,6 +55,9 @@ export const TASK_CLOSED_STATUSES = [
   TASK_STATUS.CANCELLED,
 ] as const satisfies readonly TaskStatus[];
 
+export const isClosedTaskStatus = (value: string | null): boolean =>
+  TASK_CLOSED_STATUSES.some((status) => status === value);
+
 export const isTaskStatus = (value: unknown): value is TaskStatus =>
   typeof value === "string" && TASK_STATUSES.some((status) => status === value);
 

@@ -18,7 +18,6 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { proveCorpusProjectionRevisionsPresent } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import {
-  type CorpusProjectionProofTiming,
   proveAcceptedCorpusProjectionAppendsTx,
   recordAcceptedCorpusProjectionAppendsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
@@ -26,6 +25,7 @@ import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -33,9 +33,6 @@ const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 /** A manifest generation no other gated suite registers. */
 const GENERATION = "case_law_v8";
 const DOCUMENTS = 2;
-const PROOF_CYCLE_TIMING = {
-  type: "after_barrier",
-} as const satisfies CorpusProjectionProofTiming;
 
 type Fixture = {
   indexId: string;
@@ -209,7 +206,8 @@ if (!databaseUrl || !runPostgresTests) {
               const outcome = await proveAcceptedCorpusProjectionAppendsTx(tx, {
                 indexId: fixture.indexId,
                 census,
-                timing: PROOF_CYCLE_TIMING,
+                // A census dated at the barrier, with no publication evidence.
+                timing: await proofTimingAt(tx, { testNow: barrier }),
                 testNow: barrier,
               });
               await hold?.();

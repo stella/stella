@@ -16,7 +16,7 @@ const server = serveForTest(
     routes: routes({
       "/correspondence": {
         GET: defineEndpoint.public(
-          { query: listCorrespondence.config.query },
+          { effect: "read", query: listCorrespondence.config.query },
           ({ query }) => query,
         ),
       },

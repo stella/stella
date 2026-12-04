@@ -20,6 +20,7 @@ import type {
   contacts,
   entities,
   expenses,
+  invoiceAdvanceDeductions,
   invoiceLines,
   invoicePayments,
   invoices,
@@ -379,6 +380,21 @@ export const INVOICE_PAYMENT_COLUMNS = {
   voidedAt: "export",
   voidedBy: "export",
 } as const satisfies ColumnMap<typeof invoicePayments>;
+
+export const INVOICE_ADVANCE_DEDUCTION_COLUMNS = {
+  id: "export",
+  organizationId: "omit",
+  invoiceId: "export",
+  advanceInvoiceId: "export",
+  advanceNumber: "export",
+  advanceIssueDate: "export",
+  vatRateBps: "export",
+  vatTreatment: "export",
+  netAmount: "export",
+  vatAmount: "export",
+  grossAmount: "export",
+  createdAt: "export",
+} as const satisfies ColumnMap<typeof invoiceAdvanceDeductions>;
 
 export const EXPENSE_COLUMNS = {
   id: "export",

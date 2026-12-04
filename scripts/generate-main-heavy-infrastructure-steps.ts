@@ -37,6 +37,10 @@ const isInfrastructureAction = (uses: string) => {
     (local !== undefined && LOCAL_INFRASTRUCTURE_ACTIONS.has(local))
   );
 };
+// A job may pull the browser image ahead of setup-playwright with the
+// action's prepare mode; the pull stays infrastructure either way.
+const isBrowserImagePull = (run: string) =>
+  /setup-playwright\/run-in-image\.sh"? --prepare$/u.test(run.trim());
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -83,6 +87,13 @@ export const generateMainHeavyInfrastructureSteps = async (source: string) => {
         ) {
           names.add(step["name"]);
           names.add(`Post ${step["name"]}`);
+        }
+        if (
+          typeof step["name"] === "string" &&
+          typeof step["run"] === "string" &&
+          isBrowserImagePull(step["run"])
+        ) {
+          names.add(step["name"]);
         }
       }
       return [

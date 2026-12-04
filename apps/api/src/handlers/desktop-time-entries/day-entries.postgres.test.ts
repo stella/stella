@@ -31,13 +31,8 @@ import { readScalingViolations } from "@/api/tests/read-scaling/measurement";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
-const grantActivityTimeline = (fixture: DesktopDayEntriesFixture) => {
+const enableTimeBilling = () => {
   testState.setConfig("FEATURE_TIME_BILLING", true);
-  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-    "activity-timeline": [
-      { type: "organization", organizationId: fixture.organizationId },
-    ],
-  });
 };
 
 const entryRow = (
@@ -79,7 +74,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           const fixture = await seedDesktopDayEntriesScaling(db, 12);
           const colleagueId = mintAuthProviderId<"user">();
           try {
-            grantActivityTimeline(fixture);
+            enableTimeBilling();
             await db.insert(user).values({
               id: colleagueId,
               name: "Colleague",
@@ -202,7 +197,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             10,
           );
           try {
-            grantActivityTimeline(fixture);
+            enableTimeBilling();
             const response = await readFixtureDayEntries(fixture, {
               date: DAY_ENTRIES_DATE,
               memberRole: authorizedMemberRole({
@@ -238,7 +233,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           const measureAt = async (size: number) => {
             const fixture = await seedDesktopDayEntriesScaling(db, size);
             try {
-              grantActivityTimeline(fixture);
+              enableTimeBilling();
               return await desktopDayEntriesScalingScenario.measure(fixture);
             } finally {
               await fixture.cleanup();

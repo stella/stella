@@ -4,6 +4,8 @@
  * model, no store; the eval script gathers the evidence and this judges it.
  */
 
+import { panic } from "better-result";
+
 import type {
   PlaybookScope,
   Position,
@@ -16,6 +18,139 @@ export type SaveCallRecord = {
   input: unknown;
   /** The envelope code of a refused call; `null` when the call saved. */
   refusal: string | null;
+};
+
+type GradedPosition = Extract<Position, { mode: "graded" }>;
+type TierName = "acceptable" | "fallback" | "notAcceptable";
+
+/** One thing a graded tiers position must hold; `defect` reports its absence. */
+type TierPositionCheck =
+  /** The defect is followed by the severity that was saved. */
+  | { kind: "severity"; severity: GradedPosition["severity"]; defect: string }
+  /** Every listed tier holds a rule containing its fragment, without case. */
+  | {
+      kind: "rules";
+      rules: readonly { tier: TierName; fragment: string }[];
+      defect: string;
+    }
+  | { kind: "escalation"; fragment: string; defect: string }
+  | { kind: "sourceId"; sourceId: string; defect: string }
+  | { kind: "purpose"; equals?: string; defect: string };
+
+type PositionCheck =
+  /** `missing` is the only defect when the issue is not a graded tiers position. */
+  | {
+      kind: "gradedTiers";
+      issue: string;
+      missing: string;
+      checks: readonly TierPositionCheck[];
+    }
+  | {
+      kind: "gradedSeverity";
+      issue: string;
+      severity: GradedPosition["severity"];
+      defect: string;
+    }
+  | { kind: "extract"; issue: string; contentType: string };
+
+const gradedTiers = (positions: readonly Position[], issue: string) => {
+  const position = positions.find(
+    (candidate) => candidate.issue.trim().toLowerCase() === issue.toLowerCase(),
+  );
+  return position?.mode === "graded" && position.standard.source === "tiers"
+    ? { position, tiers: position.standard.tiers }
+    : null;
+};
+
+type GradedTiers = NonNullable<ReturnType<typeof gradedTiers>>;
+
+const tierRules = (
+  tiers: GradedTiers["tiers"],
+  tier: TierName,
+): readonly { text: string }[] => {
+  switch (tier) {
+    case "acceptable":
+      return tiers.acceptable.rules;
+    case "fallback":
+      return tiers.fallback.entries;
+    case "notAcceptable":
+      return tiers.notAcceptable.rules;
+    default:
+      tier satisfies never;
+      return panic(`Unhandled tier: ${String(tier)}`);
+  }
+};
+
+const hasRule = (rules: readonly { text: string }[], fragment: string) =>
+  rules.some(({ text }) => text.toLowerCase().includes(fragment.toLowerCase()));
+
+const tierPositionDefects = (
+  check: TierPositionCheck,
+  { position, tiers }: GradedTiers,
+): string[] => {
+  switch (check.kind) {
+    case "severity":
+      return position.severity === check.severity
+        ? []
+        : [`${check.defect} ${position.severity}`];
+    case "rules":
+      return check.rules.every(({ tier, fragment }) =>
+        hasRule(tierRules(tiers, tier), fragment),
+      )
+        ? []
+        : [check.defect];
+    case "escalation":
+      return (position.negotiation?.escalation ?? "")
+        .toLowerCase()
+        .includes(check.fragment.toLowerCase())
+        ? []
+        : [check.defect];
+    case "sourceId":
+      return position.sourceId === check.sourceId ? [] : [check.defect];
+    case "purpose":
+      return position.purpose !== undefined &&
+        (check.equals === undefined || position.purpose === check.equals)
+        ? []
+        : [check.defect];
+    default:
+      check satisfies never;
+      return panic(`Unhandled tier position check: ${String(check)}`);
+  }
+};
+
+const positionDefects = (
+  check: PositionCheck,
+  positions: readonly Position[],
+): string[] => {
+  switch (check.kind) {
+    case "gradedTiers": {
+      const graded = gradedTiers(positions, check.issue);
+      return graded === null
+        ? [check.missing]
+        : check.checks.flatMap((inner) => tierPositionDefects(inner, graded));
+    }
+    case "gradedSeverity":
+      return gradedTiers(positions, check.issue)?.position.severity ===
+        check.severity
+        ? []
+        : [check.defect];
+    case "extract": {
+      const position = positions.find(
+        ({ issue }) => issue.trim().toLowerCase() === check.issue.toLowerCase(),
+      );
+      if (position?.mode !== "extract") {
+        return [`${check.issue} is not an extract position`];
+      }
+      return position.ask.content.type === check.contentType
+        ? []
+        : [
+            `${check.issue} captures ${position.ask.content.type}, not a ${check.contentType}`,
+          ];
+    }
+    default:
+      check satisfies never;
+      return panic(`Unhandled position check: ${String(check)}`);
+  }
 };
 
 export type PlaybookExpectation = {
@@ -38,8 +173,8 @@ export type PlaybookExpectation = {
    * playbook keeps its stored value.
    */
   perspectives: readonly (PlaybookPerspective | undefined)[];
-  /** Scenario-specific defects in the final positions; empty when clean. */
-  check: (positions: readonly Position[]) => string[];
+  /** What the final positions must hold, as data; a miss is a defect. */
+  checks: readonly PositionCheck[];
 };
 
 export const PLAYBOOK_STEP_NAMES = [
@@ -59,6 +194,8 @@ export type PlaybookRunScore = {
   steps: PlaybookSteps;
   /** Save calls the tool refused, in order, by envelope code. */
   refusals: string[];
+  /** The refusals no planted one excuses; any of them fails `accepted`. */
+  unplantedRefusals: string[];
   defects: string[];
 };
 
@@ -94,7 +231,7 @@ export const scorePlaybookRun = ({
   // Each planted refusal excuses one refusal of its code; the rest are the
   // contract (or the model) failing, and are what `accepted` reports.
   const excusable = [...expectation.plantedRefusals];
-  const unplanted = refusals.filter((code) => {
+  const unplantedRefusals = refusals.filter((code) => {
     const index = excusable.indexOf(code);
     if (index === -1) {
       return true;
@@ -120,7 +257,11 @@ export const scorePlaybookRun = ({
     defects.push("two positions share an issue");
   }
   if (finalPositions !== null) {
-    defects.push(...expectation.check(finalPositions));
+    defects.push(
+      ...expectation.checks.flatMap((check) =>
+        positionDefects(check, finalPositions),
+      ),
+    );
     if (!expectation.perspectives.includes(finalPerspective)) {
       defects.push(
         `saved scope.perspective ${String(finalPerspective)}; the side maps to ${expectation.perspectives.map(String).join(" or ")}`,
@@ -138,7 +279,7 @@ export const scorePlaybookRun = ({
   );
 
   const steps: PlaybookSteps = {
-    accepted: calls.length > 0 && unplanted.length === 0,
+    accepted: calls.length > 0 && unplantedRefusals.length === 0,
     saved: finalPositions !== null && defects.length === 0,
     minimal: calls.length > 0 && oversized.length === 0,
     untouched: finalPositions !== null && altered.length === 0,
@@ -155,15 +296,22 @@ export const scorePlaybookRun = ({
   }
 
   if (turnError !== null) {
-    return { outcome: "error", steps, refusals, defects: [turnError] };
+    return {
+      outcome: "error",
+      steps,
+      refusals,
+      unplantedRefusals,
+      defects: [turnError],
+    };
   }
   if (calls.length === 0) {
-    return { outcome: "no-call", steps, refusals, defects };
+    return { outcome: "no-call", steps, refusals, unplantedRefusals, defects };
   }
   return {
     outcome: Object.values(steps).every(Boolean) ? "pass" : "partial",
     steps,
     refusals,
+    unplantedRefusals,
     defects,
   };
 };

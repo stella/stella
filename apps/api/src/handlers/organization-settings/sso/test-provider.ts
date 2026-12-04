@@ -10,6 +10,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import { mapOidcDiscoveryError } from "./sso-error-map";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
@@ -24,7 +25,7 @@ const config = {
 const testOrganizationSsoProviderHandler = createSafeRootHandler(
   config,
   async function* ({ body }) {
-    const value = yield* Result.await(
+    const discovery = yield* Result.await(
       probeOidcDiscovery({
         issuer: body.issuer,
         ...(body.discoveryEndpoint !== undefined
@@ -33,7 +34,13 @@ const testOrganizationSsoProviderHandler = createSafeRootHandler(
         permit: grantThirdPartyOutboundPermit(),
       }).then((result) => result.mapError(mapOidcDiscoveryError)),
     );
-    return Result.ok(value);
+    return Result.ok({
+      issuer: discovery.issuer,
+      discoveryEndpoint: discovery.discoveryEndpoint,
+      authorizationEndpoint: discovery.authorizationEndpoint,
+      tokenEndpoint: discovery.tokenEndpoint,
+      jwksUri: discovery.jwksUri,
+    });
   },
 );
 

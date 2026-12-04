@@ -17,6 +17,7 @@ import {
  * abused to mutate state.
  */
 const config = {
+  effect: "write",
   contract: "patch",
   // A SET is a signed JWT delivered as application/secevent+jwt. We accept
   // the compact serialization as an opaque string and bound its size.

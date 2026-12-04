@@ -90,7 +90,11 @@ const MAX_ATTEMPTS = 5;
 const MAX_BACKOFF_MS = 5000;
 const BACKOFF_MULTIPLIER = 1.5;
 const BACKOFF_JITTER = 0.2;
-const ATTRIBUTE_COUNT_LIMIT = 128;
+/**
+ * Attributes one exported record keeps; the rest are dropped and only
+ * counted. A record that must arrive whole stays within it.
+ */
+export const OTLP_LOG_ATTRIBUTE_LIMIT = 128;
 
 type OtlpAnyValue =
   | { readonly arrayValue: { readonly values: readonly OtlpAnyValue[] } }
@@ -140,9 +144,12 @@ const nowUnixNano = (): string =>
 const toQueuedRecord = (record: OtlpLogRecordInput): QueuedRecord => {
   const entries = toKeyValues(record.attributes ?? {});
   return {
-    attributes: entries.slice(0, ATTRIBUTE_COUNT_LIMIT),
+    attributes: entries.slice(0, OTLP_LOG_ATTRIBUTE_LIMIT),
     body: record.body,
-    droppedAttributesCount: Math.max(0, entries.length - ATTRIBUTE_COUNT_LIMIT),
+    droppedAttributesCount: Math.max(
+      0,
+      entries.length - OTLP_LOG_ATTRIBUTE_LIMIT,
+    ),
     severityNumber: record.severityNumber,
     severityText: record.severityText,
     timeUnixNano: nowUnixNano(),

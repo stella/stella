@@ -67,7 +67,9 @@ type RecordSeed = Partial<Omit<InvoiceExportRecord, "lines" | "totals">> & {
 export const exportRecord = (seed: RecordSeed): InvoiceExportRecord => {
   const documentType: InvoiceDocumentType = seed.documentType ?? "invoice";
   const lines = seed.lines.map((entry, index) => line(entry, index + 1));
+  const advanceDeductions = seed.advanceDeductions ?? [];
   const { totals } = calculateDocumentTotals({
+    advanceDeductions,
     documentType,
     lines: lines.map((entry) => ({
       description: entry.description,
@@ -104,6 +106,7 @@ export const exportRecord = (seed: RecordSeed): InvoiceExportRecord => {
     },
     ...seed,
     lines,
+    advanceDeductions,
     totals,
   };
 };

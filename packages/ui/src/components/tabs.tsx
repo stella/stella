@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 
 import { useObservedValue } from "../effects/dom";
 import { useLayoutSyncEffect } from "../effects/effects";
 import { useComposedRefs } from "../effects/refs";
+import { SIDEWAYS_SCROLLER_PROPS } from "../lib/sideways-scroller";
 import { hasTabOrderChanged, revealActiveTab } from "../lib/tab-order";
 import { cn } from "../lib/utils";
 import {
@@ -14,9 +15,14 @@ import {
   TABS_LIST_BASE_CLASS,
   TABS_LIST_DEFAULT_CLASS,
   TABS_TAB_CLASS,
+  TABS_TAB_SIZE_CLASS,
 } from "./tabs-classes";
+import type { TabsSize } from "./tabs-classes";
 
 type TabsVariant = "default" | "underline";
+
+/** The size the strip gives its tabs. */
+const TabsSizeContext = createContext<TabsSize>("default");
 
 const Tabs = ({ className, ...props }: TabsPrimitive.Root.Props) => (
   <TabsPrimitive.Root
@@ -31,12 +37,15 @@ const Tabs = ({ className, ...props }: TabsPrimitive.Root.Props) => (
 
 const TabsList = ({
   variant = "default",
+  size = "default",
   className,
   children,
   ref,
   ...props
 }: TabsPrimitive.List.Props & {
   variant?: TabsVariant;
+  /** `sm`: the strip of a toolbar row, as tall as its `sm` search field. */
+  size?: TabsSize;
 }) => {
   const [list, setList] = useState<HTMLDivElement | null>(null);
   const composedListRef = useComposedRefs(setList, ref);
@@ -110,11 +119,14 @@ const TabsList = ({
           : "*:data-[slot=tabs-tab]:hover:bg-accent data-[orientation=horizontal]:py-1 data-[orientation=vertical]:px-1",
         className,
       )}
+      data-size={size}
       data-slot="tabs-list"
       ref={composedListRef}
+      // The strip scrolls along its own axis by design (see above).
+      {...SIDEWAYS_SCROLLER_PROPS}
       {...props}
     >
-      {children}
+      <TabsSizeContext value={size}>{children}</TabsSizeContext>
       <TabsPrimitive.Indicator
         className={cn(
           "absolute bottom-0 left-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom) transition-[width,translate] duration-200 ease-in-out",
@@ -132,13 +144,16 @@ const TabsList = ({
 // container, and a ring painted outside the tab's box is ink overflow, which a
 // scroll container clips rather than scrolls to. Inset is the one placement
 // that survives whatever padding a consumer gives the list.
-const TabsTab = ({ className, ...props }: TabsPrimitive.Tab.Props) => (
-  <TabsPrimitive.Tab
-    className={cn(TABS_TAB_CLASS, className)}
-    data-slot="tabs-tab"
-    {...props}
-  />
-);
+const TabsTab = ({ className, ...props }: TabsPrimitive.Tab.Props) => {
+  const size = useContext(TabsSizeContext);
+  return (
+    <TabsPrimitive.Tab
+      className={cn(TABS_TAB_CLASS, TABS_TAB_SIZE_CLASS[size], className)}
+      data-slot="tabs-tab"
+      {...props}
+    />
+  );
+};
 
 const TabsPanel = ({ className, ...props }: TabsPrimitive.Panel.Props) => (
   <TabsPrimitive.Panel

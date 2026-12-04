@@ -10,6 +10,7 @@
  */
 
 import { panic, Result } from "better-result";
+import * as v from "valibot";
 
 import {
   legalFileFormat,
@@ -21,6 +22,12 @@ import { MBOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 import { OFFICE_ARCHIVE_FORMATS } from "@stll/docx-utils/office-formats";
 
 import { captureError } from "@/api/lib/analytics/capture";
+import { documentStructureReadingSchema } from "@/api/lib/document-understanding/layers";
+import type { DocumentStructureReading } from "@/api/lib/document-understanding/layers";
+import {
+  DOCUMENT_STRUCTURE_WORKER_MODE,
+  hasDocumentStructureReader,
+} from "@/api/lib/document-understanding/structure-protocol";
 import {
   EXTRACTION_WORKER_ERROR_CODE,
   ExtractionWorkerError,
@@ -208,6 +215,7 @@ type ExtractFileTextResultOptions = {
    * character past its own limit and refuses when it gets that many.
    */
   maxChars?: number;
+  maxRssBytes?: number;
   /** Standalone chat uploads have no separately filed attachment documents. */
   includeContainerAttachments?: boolean;
   signal?: AbortSignal;
@@ -242,10 +250,72 @@ export const extractOfficeDocumentTextResult = async (
     ? await extractTextInWorker(file, { ...options, zipNameCodePage: null })
     : panic("Only an Office document is read without a ZIP name code page");
 
+/**
+ * A file's structural reading (pages, sheets, headings, block ids), read in
+ * the extraction worker; null when its format has no structural reading.
+ * Output that does not match the reading's schema is a parser failure.
+ */
+export const readDocumentStructureResult = async ({
+  bytes,
+  mimeType,
+  signal,
+  timeoutMs = LIMITS.extractionTimeoutMs,
+}: {
+  bytes: ArrayBuffer;
+  mimeType: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}): Promise<Result<DocumentStructureReading | null, ExtractionWorkerError>> => {
+  const normalizedMimeType = normalizeMimeType(mimeType);
+  if (!hasDocumentStructureReader(normalizedMimeType)) {
+    return Result.ok(null);
+  }
+  const result = await runExtractionWorker({
+    // Office documents are read by the Office reader, which opens no ZIP
+    // archive's names.
+    zipNameCodePage: null,
+    args: [
+      DOCUMENT_STRUCTURE_WORKER_MODE,
+      String(LIMITS.extractedContentMaxChars),
+      normalizedMimeType,
+    ],
+    ...(signal ? { signal } : {}),
+    stdin: new Blob([bytes]),
+    timeoutMs,
+  });
+  if (Result.isError(result)) {
+    return Result.err(
+      extractionWorkerError(result.error, {
+        mimeType: normalizedMimeType,
+        sizeBytes: bytes.byteLength,
+      }),
+    );
+  }
+  const parsed = Result.try((): unknown => JSON.parse(result.value));
+  const reading = parsed.isOk()
+    ? v.safeParse(v.nullable(documentStructureReadingSchema), parsed.value)
+    : null;
+  if (!reading?.success) {
+    return Result.err(
+      new ExtractionWorkerError({
+        code: EXTRACTION_WORKER_ERROR_CODE.parser,
+        message: "The structure reading did not match its schema",
+        exitCode: 0,
+        mimeType: normalizedMimeType,
+        sizeBytes: bytes.byteLength,
+        termination: null,
+        workerErrorClass: null,
+      }),
+    );
+  }
+  return Result.ok(reading.output);
+};
+
 const extractTextInWorker = async (
   file: ScannedFile,
   {
     maxChars = LIMITS.extractedContentMaxChars,
+    maxRssBytes,
     includeContainerAttachments = false,
     signal,
     timeoutMs = LIMITS.extractionTimeoutMs,
@@ -285,6 +355,7 @@ const extractTextInWorker = async (
     ],
     ...(signal ? { signal } : {}),
     stdin: new Blob([buffer]),
+    maxRssBytes,
     timeoutMs,
     onStderr: (stderr) => {
       reportAttachmentIssues(stderr, normalizedMimeType);

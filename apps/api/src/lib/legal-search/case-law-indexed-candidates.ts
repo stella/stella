@@ -73,20 +73,19 @@ const boundedInteger = (
     ? value
     : null;
 
+/** The ranking signals a passage carries, without the copy they rank. */
+export type CaseLawRankingSignals = Omit<
+  IndexedCaseLawCandidateRow,
+  "id" | "appliedRevision" | "appliedGeneration"
+>;
+
 /**
- * The candidate row a servable copy stands for, read off the stored fields of
- * that copy's best scanned passage, or null when the passage does not carry a
- * well-formed signal set: such a hit is excluded, as a row the database read
- * did not return is, rather than ranked on a guess.
- *
- * Can recur exactly when the database read says it can: a decision of more
- * than one passage, or one whose language group another published decision
- * shares.
+ * The ranking signals stored on a passage, or null when it does not carry a
+ * well-formed set.
  */
-export const indexedCaseLawCandidateRow = (
-  copy: ServableCaseLawCopy,
+export const caseLawRankingSignalsOf = (
   fields: CorpusIndexHit,
-): IndexedCaseLawCandidateRow | null => {
+): CaseLawRankingSignals | null => {
   const bucket = boundedInteger(
     fields[CASE_LAW_RANKING_SIGNAL_FIELDS.citationAuthorityBucket],
     UNCITED_AUTHORITY_BUCKET,
@@ -116,14 +115,36 @@ export const indexedCaseLawCandidateRow = (
     return null;
   }
   return {
-    id: copy.id,
     citationAuthority: citationAuthorityOfBucket(bucket),
     court,
     country,
     courtId,
     languageGroupKey,
-    appliedRevision: copy.appliedRevision,
-    appliedGeneration: copy.appliedGeneration,
     canRecur: passageCount !== 1 || shared,
   };
+};
+
+/**
+ * The candidate row a servable copy stands for, read off the stored fields of
+ * that copy's best scanned passage, or null when the passage does not carry a
+ * well-formed signal set: such a hit is excluded, as a row the database read
+ * did not return is, rather than ranked on a guess.
+ *
+ * Can recur exactly when the database read says it can: a decision of more
+ * than one passage, or one whose language group another published decision
+ * shares.
+ */
+export const indexedCaseLawCandidateRow = (
+  copy: ServableCaseLawCopy,
+  fields: CorpusIndexHit,
+): IndexedCaseLawCandidateRow | null => {
+  const signals = caseLawRankingSignalsOf(fields);
+  return signals === null
+    ? null
+    : {
+        id: copy.id,
+        ...signals,
+        appliedRevision: copy.appliedRevision,
+        appliedGeneration: copy.appliedGeneration,
+      };
 };

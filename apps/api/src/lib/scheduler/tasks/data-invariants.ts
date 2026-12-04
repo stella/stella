@@ -1,5 +1,12 @@
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import {
+  caseLawRedistributionUnlistedInvariant,
+  caseLawRedistributionWithheldListedInvariant,
+  type RedistributionInvariantDb,
+} from "@/api/lib/observability/data-invariants/case-law-redistribution";
 import { productionDataInvariants } from "@/api/lib/observability/data-invariants/catalog";
 import {
+  DATA_INVARIANT_ID,
   type DataInvariantOutcome,
   runDataInvariants,
 } from "@/api/lib/observability/data-invariants/invariant";
@@ -19,10 +26,20 @@ export const checkDataInvariants: SchedulerTask = async ({
   logger,
   signal,
 }) => {
-  const reports = await runDataInvariants(productionDataInvariants(db), {
-    now: dueAt.claimedAtDate(),
-    signal,
-  });
+  // The system connection, one transaction per check: counts per source,
+  // no row content.
+  const systemDb: RedistributionInvariantDb = async (read) =>
+    await withAggregateTransaction(db, async (tx) => await read(tx));
+  const systemInvariants = {
+    [DATA_INVARIANT_ID.caseLawRedistributionUnlisted]:
+      caseLawRedistributionUnlistedInvariant({ db: systemDb }),
+    [DATA_INVARIANT_ID.caseLawRedistributionWithheldListed]:
+      caseLawRedistributionWithheldListedInvariant({ db: systemDb }),
+  };
+  const reports = await runDataInvariants(
+    productionDataInvariants(db, systemInvariants),
+    { now: dueAt.claimedAtDate(), signal },
+  );
   const count = (status: DataInvariantOutcome["status"]) =>
     reports.filter(({ outcome }) => outcome.status === status).length;
   logger.info("scheduler.data_invariants_checked", {

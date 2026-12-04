@@ -141,6 +141,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "PUBLIC_CORPUS_SITEMAP_GLOBAL_MAX",
   "CORPUS_INDEX_Q09_ENDPOINT",
   "CORPUS_INDEX_Q09_SEARCH_ENDPOINT",
+  "CORPUS_INDEX_Q09_INGEST_TOPOLOGY",
   "CORPUS_INDEX_S3_BUCKET",
   "CORPUS_STORAGE_ENABLED",
   "MANAGED_PROVIDER_CHECK_INTERVAL_MS",
@@ -365,6 +366,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Maximum queued and running document reviews a person started, per organization (1–100; default 2). Playbook runs over a table are not counted.",
   DOCUMENT_REVIEW_DAILY_STARTS_MAX:
     "Maximum document review starts per organization per Europe/Prague day (1–1000; default 20). Playbook runs over a table are not counted.",
+  CASE_LAW_CANDIDATE_ADMISSION:
+    'How case-law search admits the candidates it ranks: "lazy" probes them in rank order only until the page is settled, "eager" probes every one. Both give the same results; "eager" is the fallback while lazy admission is new.',
   CASE_LAW_DERIVED_AI:
     'Model calls for case-law derived layers: "on" generates a missing decision analysis when a reader opens it and refreshes its significance from the citation graph; "off" (the default) serves stored analyses only, so local, seeded and CI stacks never reach a model by serving a decision.',
   CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH:
@@ -445,6 +448,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
   PUBLIC_LAW_DATABASE_URL:
     "Local-development-only read-only Postgres URL for the shared public-law corpus. Unset uses DATABASE_URL.",
   CORPUS_INDEX_Q09_ENDPOINT: "Corpus index mutation endpoint.",
+  CORPUS_INDEX_Q09_INGEST_TOPOLOGY:
+    "How the corpus index behind CORPUS_INDEX_Q09_ENDPOINT persists an ingest: single_ingester when the router and the only ingester share one process, multi_ingester otherwise. Only under single_ingester is an engine refusal read as nothing persisted and sent again.",
   CORPUS_INDEX_Q09_SEARCH_ENDPOINT:
     "Corpus index read endpoint, accepted on a private corpus-index-v09 service host and otherwise only in local development. Unset uses CORPUS_INDEX_Q09_ENDPOINT; never used for mutations.",
   DATA_INVARIANT_CASE_LAW_CANARIES:
@@ -713,8 +718,10 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "s3://bucket/prefix/ of extra report specs in the REPORT_SPECS_DIR layout, read once at boot. Exclusive with REPORT_SPECS_DIR.",
   TEMPLATE_PACKS_CONTENT_DIR:
     "Directory holding the template-pack content. Set by the container image; unset in a source tree.",
+  SECURITY_EMAIL_FROM:
+    "Optional verified sender address on a dedicated security-mail subdomain for OTPs, new-device notices, and account security alerts. Falls back to TRANSACTIONAL_EMAIL_FROM.",
   TRANSACTIONAL_EMAIL_FROM:
-    "Verified sender address used for every transactional email.",
+    "Verified sender address used for transactional email (and security mail when SECURITY_EMAIL_FROM is unset).",
   TYPESAFE_API_KEY:
     "Instance decision model key (TypeSafe System One). An organization may set its own in AI settings; unset and without one, typed decisions fall back to the generative model.",
   TYPESAFE_MODEL:
@@ -766,6 +773,7 @@ const CONDITIONAL_REQUIREMENT_NOTES: Record<string, string> = {
     "the database is RDS and DB_LOAD_GATE_EBS_SIGNAL is unset",
   CORPUS_INDEX_Q09_ENDPOINT:
     "LEGAL_SEARCH_PROVIDER is corpus-index and CORPUS_INDEX_Q09_SEARCH_ENDPOINT is unset",
+  CORPUS_INDEX_Q09_INGEST_TOPOLOGY: "the process appends to the corpus index",
   CORPUS_PROJECTION_OWNER: "CORPUS_STORAGE_MODE is canonical",
   EMAIL_EVENTS_DEAD_LETTER_QUEUE_URL: "another EMAIL_EVENTS_* key is set",
   EMAIL_EVENTS_QUEUE_URL: "another EMAIL_EVENTS_* key is set",
@@ -866,6 +874,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DEPLOY_ENVIRONMENT: ENV_CREDENTIAL_KIND.notCredential,
   BETTER_AUTH_SECRET: ENV_CREDENTIAL_KIND.credential,
   BETTER_AUTH_URL: ENV_CREDENTIAL_KIND.notCredential,
+  CASE_LAW_CANDIDATE_ADMISSION: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_DERIVED_AI: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH:
     ENV_CREDENTIAL_KIND.notCredential,
@@ -879,6 +888,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   COMPANIES_HOUSE_API_KEY: ENV_CREDENTIAL_KIND.credential,
   CONTENT_ENCRYPTION_KEY: ENV_CREDENTIAL_KIND.credential,
   CORPUS_INDEX_Q09_ENDPOINT: ENV_CREDENTIAL_KIND.notCredential,
+  CORPUS_INDEX_Q09_INGEST_TOPOLOGY: ENV_CREDENTIAL_KIND.notCredential,
   CORPUS_INDEX_Q09_SEARCH_ENDPOINT: ENV_CREDENTIAL_KIND.notCredential,
   CORPUS_INDEX_QUERY_VARIANT: ENV_CREDENTIAL_KIND.notCredential,
   CORPUS_INDEX_RANKING_MODE: ENV_CREDENTIAL_KIND.notCredential,
@@ -1119,6 +1129,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   STELLA_YARA_RULES_DIR: ENV_CREDENTIAL_KIND.notCredential,
   TAVILY_API_KEY: ENV_CREDENTIAL_KIND.credential,
   TEMPLATE_PACKS_CONTENT_DIR: ENV_CREDENTIAL_KIND.notCredential,
+  SECURITY_EMAIL_FROM: ENV_CREDENTIAL_KIND.notCredential,
   TRANSACTIONAL_EMAIL_FROM: ENV_CREDENTIAL_KIND.notCredential,
   TYPESAFE_API_KEY: ENV_CREDENTIAL_KIND.credential,
   TYPESAFE_MODEL: ENV_CREDENTIAL_KIND.notCredential,
@@ -1477,10 +1488,10 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "STELLA_SIDECAR_VERSION",
   "STELLA_TIMING",
   "STELLA_WEB_PORT",
-  // Web runtime only, read once at start: how many requests the server
-  // renderer handles at once before it answers 503 with Retry-After (a whole
-  // number from 2 to 1024; unset uses the default sized for a 512 MB-1 GB
-  // task). apps/web/src/ssr-admission.ts parses it.
+  // Web server only, read once at start: how many page renders run at once
+  // before further requests wait briefly or are answered 503 with Retry-After
+  // (a whole number from 2 to 1024; unset uses the default sized for a 1 GB
+  // task). apps/web/src/ssr-admission.server.ts reads it.
   "STELLA_WEB_SSR_MAX_IN_FLIGHT",
   // Set by the API for each extraction worker run, never deployed: the code
   // page a tie between readings of a ZIP archive's undeclared file names
@@ -1667,9 +1678,17 @@ export const TOOLING_ENV_KEYS = new Set([
   "SCOPE_UNKNOWN",
   // CI image resolution and smoke tooling; product defaults remain upstream.
   "CI_IMAGE_MIRROR_ENABLED",
+  "CI_MIRROR_MAX_NEW_BYTES",
   "CI_PLAYWRIGHT_IMAGE",
   "POSTGRES_IMAGE",
+  "POSTGRES_CLEAN_IMAGE",
+  "DEV_SEED_POSTGRES_IMAGE",
+  "DEV_SEED_RUSTFS_IMAGE",
+  "GOTENBERG_IMAGE",
   "REDIS_IMAGE",
+  "REDIS_PORT",
+  "REDIS_HEALTH_INTERVAL",
+  "VALKEY_IMAGE",
   // The merge group's base revision.
   "BRIDGE_BASE_SHA",
   "MERGE_GROUP_BASE_SHA",
@@ -1985,6 +2004,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "REPOSITORY",
   // Main PR-depth status publisher inputs.
   "RESULTS",
+  // Route tests append the declared reads they proved read only to this file.
+  "ROUTE_EFFECT_PROOF_FILE",
   "RETRY_ATTEMPTS",
   "RETRY_DELAYS_SECONDS",
   // scripts/retry.sh: `warning` for callers that tolerate the failure.
@@ -2047,6 +2068,17 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_RUN_POSTGRES_TESTS",
   "QUERY_PERF_SHARD",
   "STELLA_RUN_QUERY_PERF_TESTS",
+  // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.
+  "SEARCH_SCORE_OUTPUT",
+  "SEARCH_SCORE_ONLY",
+  // The search timing mode (`search-timing.test.ts`): on, where it writes, its label,
+  // engine delay, repeats, and concurrent callers.
+  "SEARCH_TIMING",
+  "SEARCH_TIMING_OUTPUT",
+  "SEARCH_TIMING_LABEL",
+  "SEARCH_TIMING_DELAY_MS",
+  "SEARCH_TIMING_REPEATS",
+  "SEARCH_TIMING_CONCURRENT",
   "STELLA_RUN_VALKEY_TESTS",
   "STELLA_SEED_ID_NAMESPACE",
   "STELLA_SEED_LOCALE",
@@ -2167,6 +2199,8 @@ export const AMBIENT_ENV_KEYS = new Set([
   "CARGO_MANIFEST_DIR",
   "CARGO_PKG_VERSION",
   "CI",
+  // Windows sets it; the desktop reports it as the computer's name.
+  "COMPUTERNAME",
   // Captured by the Docker transport owner and consumed by the Docker CLI.
   "DOCKER_CONFIG",
   "DOCKER_HOST",
@@ -2191,4 +2225,7 @@ export const AMBIENT_ENV_KEYS = new Set([
   "TAURI_ENV_TARGET_TRIPLE",
   "TMPDIR",
   "TZ",
+  // The Vulkan SDK's installer sets it (scripts/ci/vulkan-sdk.sh in CI); the
+  // Windows x64 desktop build links the speech engine against its Lib.
+  "VULKAN_SDK",
 ]);

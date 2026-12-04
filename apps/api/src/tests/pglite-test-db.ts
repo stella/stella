@@ -13,6 +13,7 @@ import {
 import type { SQLWrapper } from "drizzle-orm";
 import { getViewConfig, isPgView, PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
+import { appendFileSync } from "node:fs";
 
 import * as agentAuthSchema from "@/api/db/agent-auth-schema";
 import * as authSchema from "@/api/db/auth-schema";
@@ -21,7 +22,10 @@ import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import * as schema from "@/api/db/schema";
 import type { AnyDrizzle } from "@/api/db/scoped";
+import { installRouteEffectProbe } from "@/api/http/route-effect-probe";
 import {
+  CASE_LAW_DECISION_PENDING_VIEW_COLUMNS,
+  CASE_LAW_DECISION_VIEWS,
   caseLawDecisionViewGrantStatement,
   CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
@@ -31,7 +35,11 @@ import {
   ROLLOUT_CASE_LAW_SOURCE_RELATION,
   ROLLOUT_CASE_LAW_WHOLE_RELATIONS,
 } from "@/api/lib/public-law-relations";
-import { readPgliteTestSnapshotPath } from "@/api/tests/env";
+import { isRecord } from "@/api/lib/type-guards";
+import {
+  readPgliteTestSnapshotPath,
+  readRouteEffectProofFile,
+} from "@/api/tests/env";
 import { installCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -47,10 +55,12 @@ import {
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
   installPgliteCaseLawSitemapChanges,
+  installPgliteCaseLawSourceRedistribution,
   installPgliteChatMessageRevisionsRls,
   installPgliteChatRunLogRls,
   installPgliteChatSecretRls,
   installPgliteChatStoredContentEgress,
+  installPgliteChatThreadShareInviter,
   installPgliteChatTurnOrdinal,
   installPgliteChatTurnRunIdLookup,
   installPgliteCitationDoctrineRls,
@@ -69,6 +79,7 @@ import {
   installPgliteFileObjectReconciliationFill,
   installPgliteFindingDecisionHistory,
   installPgliteFlowTransitions,
+  installPgliteInvoiceAdvanceDeductions,
   installPgliteInvoiceLinks,
   installPgliteInvoiceObjects,
   installPgliteLegalHoldDeleteBackstop,
@@ -412,7 +423,13 @@ export const grantedPublicLawColumns = (
         }
         break;
       case "permitted":
-        if (!installedColumns?.has(column)) {
+        // A pending decision view column waits for the migration that
+        // grants it, as the view grant generator does.
+        if (
+          !installedColumns?.has(column) ||
+          (CASE_LAW_DECISION_VIEWS.some((view) => view === relation) &&
+            CASE_LAW_DECISION_PENDING_VIEW_COLUMNS.has(column))
+        ) {
           return [];
         }
         break;
@@ -432,6 +449,13 @@ export const grantedPublicLawColumns = (
 export const availableSchemaRelationNames = new Set(
   installedSchemaColumns.keys(),
 );
+
+const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
+  getTableName(schema.caseLawDecisionAliases),
+  getTableName(schema.caseLawCalendarCounts),
+  getTableName(schema.caseLawCalendarDeltas),
+  getViewConfig(schema.caseLawCalendarCountsLive).name,
+]);
 
 /**
  * Role grants the harness runs after `stella`'s table privileges are set from
@@ -776,11 +800,12 @@ export const ROLE_GRANT_STATEMENTS = [
   `
     GRANT USAGE ON SCHEMA public TO stella_public_law_reader
   `,
-  // Alias reader grants land only after the release declaring them optional.
+  // Alias and calendar reader grants land only after the release declaring
+  // them optional; a suite that reads them as the reader grants them itself.
   ...Object.entries(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION)
     .filter(
       ([relation, columns]) =>
-        relation !== getTableName(schema.caseLawDecisionAliases) &&
+        !READER_GRANTS_IN_A_LATER_RELEASE.has(relation) &&
         grantedPublicLawColumns(
           relation,
           columns,
@@ -985,6 +1010,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteAgentSkillRevisionTrigger(db);
   await installPgliteSyntheticMembershipTrigger(db);
   await installPgliteSharepointPolicyFence(db);
+  await installPgliteChatThreadShareInviter(db);
   await installPgliteUserFileOrganizationKeyGuard(db);
   await installPgliteConflictCheckRoutines(db);
   await installPgliteAiMemoryActiveUserGuard(db);
@@ -1010,6 +1036,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);
   await installPgliteInvoiceLinks(db);
+  await installPgliteInvoiceAdvanceDeductions(db);
   await installPgliteDesktopPresenceRls(db);
   await installPgliteChatTurnRunIdLookup(db);
   await installPgliteOrganizationMemberCapacity(db);
@@ -1037,6 +1064,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteSanctionsMonitoringTriggers(db);
   await installPgliteSearchHistoryClearFence(db);
   await installPgliteChatTurnOrdinal(db);
+  await installPgliteCaseLawSourceRedistribution(db);
   await installPglitePlaybookDocumentTypeKey(db);
   await installPgliteFindingDecisionHistory(db);
   await db.transaction(async (tx) => {
@@ -1056,6 +1084,14 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
  * supply its own snapshot with additional DDL and seed data baked in.
  */
 export const createTestPglite = async (snapshot?: Blob): Promise<PGlite> => {
+  const client = await openTestPglite(snapshot);
+  observeReadOnlyRefusals(client);
+  readOnlyProbeClients.add(client);
+  installReadOnlyRouteProbe();
+  return client;
+};
+
+const openTestPglite = async (snapshot?: Blob): Promise<PGlite> => {
   if (snapshot !== undefined) {
     return await PGlite.create({
       extensions: { pg_trgm },
@@ -1069,6 +1105,152 @@ export const createTestPglite = async (snapshot?: Blob): Promise<PGlite> => {
   return await PGlite.create({
     extensions: { pg_trgm },
     loadDataDir: Bun.file(snapshotPath),
+  });
+};
+
+/** The test databases a declared read runs against, read only while it runs. */
+const readOnlyProbeClients = new Set<PGlite>();
+/** The declared reads that ran read only in this process, `METHOD path`. */
+const provenReads = new Set<string>();
+/**
+ * Where to append each newly proven read, one `METHOD path` per line, when a
+ * run collects them for `route-effect-read-only-runs.json`. A route table a
+ * test mounts without its prefix proves the mounted route its path ends.
+ */
+const proofFile = readRouteEffectProofFile();
+let readOnlyProbeInstalled = false;
+/**
+ * The first write refused under read only since a probed read began. Seen at
+ * the connection, so a handler that catches the refusal and answers anyway
+ * still shows it wrote.
+ */
+let refusedWrite: string | undefined;
+
+const READ_ONLY_REFUSAL = "25006";
+
+const isReadOnlyRefusal = (value: unknown) =>
+  isRecord(value) && value["code"] === READ_ONLY_REFUSAL;
+
+const noteRefusal = (refusal: unknown) => {
+  refusedWrite ??=
+    isRecord(refusal) && typeof refusal["message"] === "string"
+      ? refusal["message"]
+      : "a write refused under read only";
+};
+
+/**
+ * Every statement a PGlite client runs passes through `execProtocolStream`,
+ * which throws a refusal or, without `throwOnError`, returns it as a message.
+ */
+const observeReadOnlyRefusals = (client: PGlite) => {
+  const stream = client.execProtocolStream.bind(client);
+  client.execProtocolStream = async (message, options) => {
+    try {
+      const messages = await stream(message, options);
+      const refusal = messages.find(isReadOnlyRefusal);
+      if (refusal !== undefined) {
+        noteRefusal(refusal);
+      }
+      return messages;
+    } catch (error) {
+      if (isReadOnlyRefusal(error)) {
+        noteRefusal(error);
+      }
+      throw error;
+    }
+  };
+};
+
+const setReadOnly = async (readOnly: boolean) => {
+  for (const client of readOnlyProbeClients) {
+    if (client.closed) {
+      readOnlyProbeClients.delete(client);
+      continue;
+    }
+    // db-await-in-loop: a handful of embedded databases, set one at a time.
+    await client.exec(
+      `SET default_transaction_read_only = ${readOnly ? "on" : "off"}`,
+    );
+  }
+};
+
+/**
+ * Every route a test drives through the HTTP app that declares a read runs
+ * with the test databases read only: a write in it fails the test where it
+ * runs. The reads that ran are logged once per process, so the share of
+ * declared reads the route tests prove can be counted from the run's output.
+ */
+const installReadOnlyRouteProbe = () => {
+  if (readOnlyProbeInstalled) {
+    return;
+  }
+  readOnlyProbeInstalled = true;
+  // A declared read runs read only only while it is the one route running:
+  // the embedded database is one connection, so a request already in flight
+  // (an OAuth flow fetching a document mid-write) must keep writing. A route
+  // that starts during a probed read lifts it, and that read proves nothing.
+  const probe: {
+    active: number;
+    owner: object | null;
+    interrupted: boolean;
+  } = { active: 0, owner: null, interrupted: false };
+  installRouteEffectProbe({
+    run: async (route, work) => {
+      probe.active += 1;
+      const run = {};
+      if (probe.owner !== null) {
+        probe.interrupted = true;
+        probe.owner = null;
+        await setReadOnly(false);
+      }
+      if (route.effect === "read" && probe.active === 1) {
+        probe.owner = run;
+        probe.interrupted = false;
+        refusedWrite = undefined;
+        await setReadOnly(true);
+      }
+      try {
+        const answer = await work();
+        if (probe.owner === run && refusedWrite !== undefined) {
+          // The route declares a read and wrote, whatever it answered.
+          return panic(
+            `${route.method} ${route.path} declares a read but wrote: ${refusedWrite}`,
+          );
+        }
+        // Only an answered request proves its read: a write refused under
+        // read only usually comes back as an error status, not a throw.
+        if (probe.owner === run && !probe.interrupted && answer.status < 400) {
+          const key = `${route.method} ${route.path}`;
+          if (!provenReads.has(key)) {
+            provenReads.add(key);
+            if (proofFile !== undefined) {
+              appendFileSync(proofFile, `${key}\n`);
+            }
+          }
+        }
+        return answer;
+      } finally {
+        probe.active -= 1;
+        if (probe.owner === run) {
+          probe.owner = null;
+          await setReadOnly(false);
+        }
+      }
+    },
+    outside: async (work) => {
+      const owner = probe.owner;
+      if (owner === null) {
+        return await work();
+      }
+      await setReadOnly(false);
+      try {
+        return await work();
+      } finally {
+        if (probe.owner === owner) {
+          await setReadOnly(true);
+        }
+      }
+    },
   });
 };
 

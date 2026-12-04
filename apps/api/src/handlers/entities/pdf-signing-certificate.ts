@@ -111,6 +111,7 @@ const certificateConflict = () =>
   });
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   contentDelivery: {

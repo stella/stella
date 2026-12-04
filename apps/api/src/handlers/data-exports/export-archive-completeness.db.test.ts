@@ -153,6 +153,10 @@ const TABLE_CLASSIFICATIONS = {
   businessRegistryCredentials: FORMAT_SCOPE_EXCLUSION,
   caseLawAnalysisFailures: RESEARCH_CORPUS_EXCLUSION,
   caseLawBrowseFacetCounts: RESEARCH_CORPUS_EXCLUSION,
+  caseLawCalendarCounts: RESEARCH_CORPUS_EXCLUSION,
+  caseLawCalendarDeltas: RESEARCH_CORPUS_EXCLUSION,
+  caseLawCalendarProjections: RESEARCH_CORPUS_EXCLUSION,
+  caseLawCalendarSeedState: RESEARCH_CORPUS_EXCLUSION,
   caseLawCitationArrivals: RESEARCH_CORPUS_EXCLUSION,
   caseLawCitationAuthoritySweep: RESEARCH_CORPUS_EXCLUSION,
   caseLawCitationDoctrineReviews: RESEARCH_CORPUS_EXCLUSION,
@@ -249,6 +253,8 @@ const TABLE_CLASSIFICATIONS = {
   chatThreadNames: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchDocuments: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchPreviewPassages: FORMAT_SCOPE_EXCLUSION,
+  chatThreadReaderStates: FORMAT_SCOPE_EXCLUSION,
+  chatThreadShares: FORMAT_SCOPE_EXCLUSION,
   chatThreads: FORMAT_SCOPE_EXCLUSION,
   chatToolGrants: FORMAT_SCOPE_EXCLUSION,
   chatTurns: FORMAT_SCOPE_EXCLUSION,
@@ -308,6 +314,7 @@ const TABLE_CLASSIFICATIONS = {
   documentTranslationRuns: FORMAT_SCOPE_EXCLUSION,
   documentTranslationUnits: FORMAT_SCOPE_EXCLUSION,
   documentTypes: FORMAT_SCOPE_EXCLUSION,
+  documentUnderstandingRecords: FORMAT_SCOPE_EXCLUSION,
   docxSuggestions: FORMAT_SCOPE_EXCLUSION,
   emailDeliveryFailures: FORMAT_SCOPE_EXCLUSION,
   entities: "included",
@@ -344,6 +351,7 @@ const TABLE_CLASSIFICATIONS = {
   infoSoudTrackedCases: FORMAT_SCOPE_EXCLUSION,
   invoiceLines: "included",
   invoicePayments: "included",
+  invoiceAdvanceDeductions: "included",
   invoiceSends: FORMAT_SCOPE_EXCLUSION,
   invoices: "included",
   justifications: FORMAT_SCOPE_EXCLUSION,
@@ -446,6 +454,7 @@ const TABLE_CLASSIFICATIONS = {
   searchHistoryOwners: FORMAT_SCOPE_EXCLUSION,
   searchHistoryTombstones: FORMAT_SCOPE_EXCLUSION,
   searchProjectionRepairQueue: FORMAT_SCOPE_EXCLUSION,
+  securityEmailLog: FORMAT_SCOPE_EXCLUSION,
   sellerProfiles: "included",
   serviceOAuthClients: FORMAT_SCOPE_EXCLUSION,
   sharepointConnections: FORMAT_SCOPE_EXCLUSION,
@@ -729,6 +738,9 @@ const readArchiveRows = async (
     invoices: rowIds(invoiceRows),
     invoiceLines: rowIds(nestedRows(invoiceRows, "lines")),
     invoicePayments: rowIds(nestedRows(invoiceRows, "payments")),
+    invoiceAdvanceDeductions: rowIds(
+      nestedRows(invoiceRows, "advanceDeductions"),
+    ),
     contacts: rowIds(organizationRows.contacts),
     contactRelationships: rowIds(organizationRows.contactRelationships),
     clauses: rowIds(clauses),
@@ -862,6 +874,7 @@ const readDatabaseRows = async (
   const [
     invoiceLineRows,
     invoicePaymentRows,
+    invoiceAdvanceDeductionRows,
     contactRows,
     relationshipRows,
     clauseRows,
@@ -892,6 +905,18 @@ const readDatabaseRows = async (
         and(
           eq(schema.invoicePayments.organizationId, fixture.organizationId),
           inArray(schema.invoicePayments.invoiceId, allInvoiceIds),
+        ),
+      ),
+    db
+      .select({ id: schema.invoiceAdvanceDeductions.id })
+      .from(schema.invoiceAdvanceDeductions)
+      .where(
+        and(
+          eq(
+            schema.invoiceAdvanceDeductions.organizationId,
+            fixture.organizationId,
+          ),
+          inArray(schema.invoiceAdvanceDeductions.invoiceId, allInvoiceIds),
         ),
       ),
     db
@@ -995,6 +1020,7 @@ const readDatabaseRows = async (
     invoices: allInvoiceIds,
     invoiceLines: invoiceLineRows.map((row) => row.id),
     invoicePayments: invoicePaymentRows.map((row) => row.id),
+    invoiceAdvanceDeductions: invoiceAdvanceDeductionRows.map((row) => row.id),
     contacts: contactRows.map((row) => row.id),
     contactRelationships: relationshipRows.map((row) => row.id),
     clauses: clauseRows.map((row) => row.id),

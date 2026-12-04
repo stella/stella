@@ -196,6 +196,27 @@ const readOptionalPositiveNumber = (
 ): number | undefined =>
   value === undefined ? undefined : readPositiveNumber(value, source, field);
 
+/**
+ * A cache price may be zero: the provider bills those tokens at no charge
+ * (Amazon Bedrock lists Nova cache writes at 0.0). Zero is a price, not a
+ * missing one, so it is kept as 0 instead of falling back to the input rate.
+ */
+const readOptionalCachePrice = (
+  value: unknown,
+  source: string,
+  field: "cache_read" | "cache_write",
+): number | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return panic(
+      `${source}: cost.${field} must be a non-negative finite number`,
+    );
+  }
+  return value;
+};
+
 const TRACKED_COST_FIELDS = new Set([
   "cache_read",
   "cache_write",
@@ -221,7 +242,7 @@ const assertOnlyKnownCostFields = (
 
 /** Convert a models.dev decimal price without introducing binary FP drift. */
 export const modelRateUnitsFromUsd = (value: number): number | undefined => {
-  if (!Number.isFinite(value) || value <= 0) {
+  if (!Number.isFinite(value) || value < 0) {
     return undefined;
   }
   const parts = value.toString().toLowerCase().split("e");
@@ -276,12 +297,12 @@ const parseAmounts = (
 ): ModelRateAmounts => {
   const input = readPositiveNumber(cost["input"], source, "input");
   const output = readPositiveNumber(cost["output"], source, "output");
-  const cacheRead = readOptionalPositiveNumber(
+  const cacheRead = readOptionalCachePrice(
     cost["cache_read"],
     source,
     "cache_read",
   );
-  const cacheWrite = readOptionalPositiveNumber(
+  const cacheWrite = readOptionalCachePrice(
     cost["cache_write"],
     source,
     "cache_write",

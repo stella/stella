@@ -62,6 +62,9 @@ import * as projectionModule from "@/api/lib/chat/projection-schema";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
+import { scanFile } from "@/api/lib/file-scan/scan";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import {
   SOFT_LAW_DOCUMENT_CLASS,
@@ -70,12 +73,14 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { SearchResult } from "@/api/lib/search/types";
+import { folioTemplatePlanEngine } from "@/api/lib/templates/house-style/folio-engine";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { isRecord } from "@/api/lib/type-guards";
 import { LEGISLATION_TOOL_HANDLERS } from "@/api/mcp/legislation-tools";
 import type { READ_CONTACT_COLUMNS } from "@/api/mcp/read-contact-columns";
 import { STELLA_TOOL_HANDLERS } from "@/api/mcp/stella-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { CASE_LAW_COVERAGE_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
@@ -85,6 +90,11 @@ import {
 } from "@/api/tests/helpers/invoice-tool-fixtures";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
+import {
+  reformatSourceFixture,
+  reformatTemplateFixture,
+} from "@/api/tests/helpers/reformat-docx-fixtures";
+import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
@@ -173,6 +183,7 @@ const WS = uid(1);
 
 /** The organization every fixture context is scoped to. */
 const ORGANIZATION_ID = toSafeId<"organization">("org_1");
+const FILE_DELIVERY_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
 
 /**
  * Extracted content is stored as a real per-org AES-GCM envelope, so the
@@ -475,6 +486,7 @@ type ContractCall = {
   tx?: () => unknown;
   /** Arms the module-level mocks this call depends on. */
   setup?: () => void;
+  testDependencies?: AuthorizedMcpRequestContext["testDependencies"];
   /** Declared outputRef paths this call exercises: each must resolve to ≥1 ref. */
   expectRefPaths: readonly string[];
   /**
@@ -627,6 +639,103 @@ const storedDecisionFixture = () =>
   }) satisfies Awaited<ReturnType<typeof readGatedDecisionWithDocument>>;
 
 const CONTRACT_CORPUS = {
+  read_file_delivery_text: [
+    {
+      mode: "oversized owned delivery",
+      buildArgs: () => ({
+        text_cursor: 0,
+        download_url: describeFileDelivery({
+          fileName: "agreement.docx",
+          contentType: DOCX_MIME_TYPE,
+          sizeBytes: FILE_DELIVERY_TEXT_MAX_BYTES + 1,
+          sha256: "a".repeat(64),
+          downloadUrl: "https://objects.example.test/agreement",
+          expiresAt: FILE_DELIVERY_FIXTURE_EXPIRY,
+          owner: {
+            organizationId: ORGANIZATION_ID,
+            userId: toSafeId<"user">("user_1"),
+            source: {
+              type: "temporary",
+              uploadId: toSafeId<"fileComparisonUpload">(uid(3001)),
+            },
+          },
+        }).downloadUrl,
+      }),
+      expectRefPaths: [],
+      expectPayloadContains: ['"status":"too_large"'],
+    },
+  ],
+  reformat_into_template_download: [
+    {
+      mode: "download",
+      buildArgs: (registry) => ({
+        entity_id: entityRef(registry, uid(3002)),
+        template_id: uid(3003),
+      }),
+      tx: () => ({
+        query: {
+          entities: {
+            findFirst: async () => ({
+              workspaceId: toSafeId<"workspace">(WS),
+              kind: "document",
+              name: "Agreement",
+            }),
+          },
+        },
+        // The download records the template's use.
+        update: () => ({
+          set: () => ({ where: async () => await Promise.resolve() }),
+        }),
+      }),
+      testDependencies: {
+        reformatIntoTemplateDownload: {
+          engine: folioTemplatePlanEngine,
+          loadSourceDocument: async () => ({
+            status: "ok",
+            source: {
+              entityId: toSafeId<"entity">(uid(3002)),
+              workspaceId: toSafeId<"workspace">(WS),
+              parentId: null,
+              versionId: toSafeId<"entityVersion">(uid(3004)),
+              fileName: "Agreement.docx",
+              bytes: await reformatSourceFixture(),
+            },
+          }),
+          loadStoredTemplateSource: async () =>
+            Result.ok({
+              name: "House style",
+              fileName: "style.docx",
+              templateId: toSafeId<"template">(uid(3003)),
+              file: testDocxFile(await reformatTemplateFixture()),
+            }),
+          listHouseStyleTemplates: () =>
+            panic("The fixture selects a template"),
+          createEntityFromBuffer: () =>
+            panic("A download must not save a document"),
+          scanFile,
+          storeFileDelivery: async ({ bytes, contentType, fileName }) =>
+            await Promise.resolve(
+              Result.ok({
+                delivery: {
+                  fileName,
+                  contentType,
+                  sizeBytes: bytes.byteLength,
+                  sha256: "a".repeat(64),
+                  downloadUrl: "https://files.example.test/reformatted",
+                  expiresAt: FILE_DELIVERY_FIXTURE_EXPIRY,
+                },
+                uploadId: toSafeId<"fileComparisonUpload">(uid(3005)),
+              }),
+            ),
+        },
+      },
+      expectRefPaths: [],
+      expectPayloadContains: [
+        "https://files.example.test/reformatted",
+        "House style",
+      ],
+    },
+  ],
   list_matters: [
     {
       mode: "list",
@@ -2840,7 +2949,14 @@ describe("registry projection contract", () => {
       test(`${toolName} (${call.mode}) projects with no undeclared UUID`, async () => {
         call.setup?.();
         const refRegistry = createChatRefRegistry();
-        const context = contextFor(toolName, call.tx?.() ?? {});
+        const baseContext = contextFor(toolName, call.tx?.() ?? {});
+        const context = {
+          ...baseContext,
+          testDependencies: {
+            ...baseContext.testDependencies,
+            ...call.testDependencies,
+          },
+        };
 
         const projectionSpy = spyOn(projectionModule, "projectForChat");
         const { result, fetched } = await recordOutboundFetches(

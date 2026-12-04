@@ -13,6 +13,7 @@ import { mapOidcDiscoveryError, mapSsoManagementError } from "./sso-error-map";
 import { ssoProviderUrls } from "./sso-urls";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
@@ -43,10 +44,9 @@ const createOrganizationSsoProviderHandler = createSafeRootHandler(
       organizationId: session.activeOrganizationId,
       userId: user.id,
       displayName: body.displayName,
-      issuer: discovery.value.issuer,
+      discovery: discovery.value,
       clientId: body.clientId,
       clientSecret: body.clientSecret,
-      discoveryEndpoint: discovery.value.discoveryEndpoint,
       domains: body.domains,
       ...(body.scopes !== undefined ? { scopes: body.scopes } : {}),
       urls: ssoProviderUrls,

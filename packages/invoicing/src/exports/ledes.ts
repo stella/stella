@@ -1,6 +1,10 @@
 import { Result } from "better-result";
 
-import { invalidInput, type InvoicingResult } from "../errors";
+import {
+  invalidInput,
+  type InvoiceExportResult,
+  refuseAdvanceDeductions,
+} from "../errors";
 import {
   amountText,
   invoiceDescriptionOf,
@@ -108,9 +112,19 @@ const records = (record: InvoiceExportRecord): string[] => {
 /** Issued invoices as one LEDES 1998B file, an invoice's lines together. */
 export const buildLedes1998b = (
   invoices: readonly InvoiceExportRecord[],
-): InvoicingResult<string> => {
+): InvoiceExportResult<string> => {
   if (invoices.length === 0) {
     return invalidInput("There are no issued invoices to export");
+  }
+  // LEDES 1998B totals an invoice as the sum of its line totals; a deducted
+  // advance is not a billed line, so the file would state the wrong total.
+  const deducting = refuseAdvanceDeductions({
+    records: invoices,
+    format: "ledes",
+    formatName: "LEDES 1998B",
+  });
+  if (deducting !== null) {
+    return deducting;
   }
   const body = invoices.flatMap(records);
   return Result.ok(

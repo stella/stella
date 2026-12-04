@@ -41,6 +41,7 @@ import { getStaticMcpToolOutputContract } from "@/api/mcp/static-tool-definition
 import { serializeToolResult } from "@/api/mcp/tool-utils";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

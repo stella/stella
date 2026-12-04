@@ -8,6 +8,7 @@ import type { TanStackAIProvider } from "@stll/ai-catalog";
 import {
   AI_PROVIDERS,
   BYOK_MODEL_OPTIONS,
+  isTanStackDeploymentAIProvider,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import { MODEL_DEFAULTS_LEDGER } from "@stll/ai-catalog/model-defaults-ledger";
@@ -226,6 +227,11 @@ describe("provider request policy", () => {
     for (const enabled of [false, true]) {
       testState.setConfig("FEATURE_MANAGED_PROVIDER_CHECKS", enabled);
       for (const provider of AI_PROVIDERS) {
+        // A deployment provider runs on an organization's key only; the
+        // factory refuses it without one (asserted below).
+        if (isTanStackDeploymentAIProvider(provider)) {
+          continue;
+        }
         for (const dataClass of Object.values(dataClasses)) {
           for (const managedAIResidency of MANAGED_AI_RESIDENCIES) {
             const policy =
@@ -267,6 +273,22 @@ describe("provider request policy", () => {
         }
       }
     }
+    for (const dataClass of Object.values(dataClasses)) {
+      const deployment = Result.try({
+        try: () =>
+          createTanStackTextAdapterFactory({
+            provider: "azure_foundry",
+            ...(dataClass === "customer"
+              ? { dataClass, managedAIResidency: MANAGED_AI_RESIDENCIES[0] }
+              : { dataClass }),
+          }),
+        catch: (error) => error,
+      });
+      expect(Result.isError(deployment) && deployment.error).toMatchObject({
+        status: 503,
+        code: MANAGED_PROVIDER_UNAVAILABLE_CODE,
+      });
+    }
     const withoutCredential = Result.try({
       try: () =>
         createTanStackTextAdapterFactory({
@@ -293,7 +315,10 @@ describe("provider request policy", () => {
     });
 
     for (const provider of AI_PROVIDERS) {
-      if (!resolveTanStackAIProviderSupport({ provider }).supported) {
+      if (
+        !resolveTanStackAIProviderSupport({ provider }).supported ||
+        isTanStackDeploymentAIProvider(provider)
+      ) {
         continue;
       }
       testState.setConfig("AI_PROVIDER", provider);

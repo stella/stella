@@ -59,6 +59,7 @@ export type CorpusWritePayload = CorpusPayload & {
 
 type SettleCaseLawCorpusMirrorTxOptions = {
   decisionId: SafeId<"caseLawDecision">;
+  sourceId: SafeId<"caseLawSource">;
   persistedSourceHash: string | null;
   observationOrder: bigint;
   mirrorCarriesDocument: boolean;
@@ -77,6 +78,7 @@ type SettleCaseLawCorpusMirrorTxOptions = {
  */
 export const settleCaseLawCorpusMirrorTx = async ({
   decisionId,
+  sourceId,
   persistedSourceHash,
   observationOrder,
   mirrorCarriesDocument,
@@ -102,6 +104,7 @@ export const settleCaseLawCorpusMirrorTx = async ({
     .where(
       and(
         eq(caseLawDecisions.id, decisionId),
+        eq(caseLawDecisions.sourceId, sourceId),
         sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${persistedSourceHash}`,
         eq(caseLawDecisions.sourceObservationOrder, observationOrder),
         eq(
@@ -177,9 +180,11 @@ const REFRESH_COMPARED_COLUMN_TYPES = {
   nssRegistryAnnotation: "text",
 } as const;
 
-type RefreshComparedColumn = keyof typeof REFRESH_COMPARED_COLUMN_TYPES;
+export type RefreshComparedColumn = keyof typeof REFRESH_COMPARED_COLUMN_TYPES;
 
-const isRefreshComparedColumn = (key: string): key is RefreshComparedColumn =>
+export const isRefreshComparedColumn = (
+  key: string,
+): key is RefreshComparedColumn =>
   Object.hasOwn(REFRESH_COMPARED_COLUMN_TYPES, key);
 
 /**
@@ -205,19 +210,34 @@ const boundRefreshValue = (
  * value is `undefined` is skipped, as the update itself skips it.
  */
 export const storedRowDiffers = (values: Record<string, unknown>): SQL => {
-  const terms = Object.entries(values).flatMap(([key, value]) => {
-    if (value === undefined) {
-      return [];
-    }
-    if (!isRefreshComparedColumn(key)) {
-      return panic(`Refresh cannot compare column ${key}`);
-    }
-    return [
-      sql`${caseLawDecisions[key]} IS DISTINCT FROM ${boundRefreshValue(key, value)}`,
-    ];
-  });
+  const terms = Object.values(storedColumnsDiffer(values));
   return terms.length === 0 ? sql`false` : sql`(${sql.join(terms, sql` OR `)})`;
 };
+
+/**
+ * Per stated column, SQL for "the stored row differs from this value": the
+ * one comparison a write and a replay both ask. An unstated column is left
+ * out, as the write leaves it as it is.
+ */
+export const storedColumnsDiffer = (
+  values: Record<string, unknown>,
+): Record<string, SQL<boolean>> =>
+  Object.fromEntries(
+    Object.entries(values).flatMap(([key, value]) => {
+      if (value === undefined) {
+        return [];
+      }
+      if (!isRefreshComparedColumn(key)) {
+        return panic(`Refresh cannot compare column ${key}`);
+      }
+      return [
+        [
+          key,
+          sql<boolean>`${caseLawDecisions[key]} IS DISTINCT FROM ${boundRefreshValue(key, value)}`,
+        ],
+      ];
+    }),
+  );
 
 /**
  * SQL for "writing this payload changes what the decision says". A

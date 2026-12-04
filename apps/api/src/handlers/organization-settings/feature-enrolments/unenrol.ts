@@ -1,6 +1,8 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
+
+import { SELF_SERVE_FEATURE_IDS } from "@stll/api-contract/feature-enrolments";
 
 import { featureEnrolments } from "@/api/db/schema";
 import { detached } from "@/api/lib/analytics/capture";
@@ -9,16 +11,15 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
-import {
-  FEATURE_REGISTRY,
-  SELF_SERVE_FEATURE_IDS,
-} from "@/api/lib/feature-access/registry";
+import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
+import { selfServeDependants } from "@/api/lib/feature-access/self-serve";
 import { publishMcpToolProjectionChange } from "@/api/mcp/tool-freshness";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
-    "Disable a self-serve feature for yourself in the active organization.",
+    "Disable a self-serve feature for yourself in the active organization, along with the features that require it.",
   // permissions-exempt: this mutation changes only the caller's own preference under user + organization RLS.
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -35,9 +36,14 @@ export default createSafeRootHandler(
         new HandlerError({ status: 404, message: "Not found" }),
       );
     }
+    // The features that require this one stop with it.
+    const featureIds = [
+      params.featureId,
+      ...selfServeDependants(params.featureId),
+    ];
     yield* Result.await(
       safeDb(async (tx) => {
-        const rows = await tx
+        const removed = await tx
           .delete(featureEnrolments)
           .where(
             and(
@@ -46,23 +52,26 @@ export default createSafeRootHandler(
                 featureEnrolments.organizationId,
                 session.activeOrganizationId,
               ),
-              eq(featureEnrolments.featureId, params.featureId),
+              inArray(featureEnrolments.featureId, featureIds),
             ),
           )
           .returning({ featureId: featureEnrolments.featureId });
-        if (rows.length === 0) {
+        if (removed.length === 0) {
           return;
         }
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-          resourceId: session.activeOrganizationId,
-          metadata: {
-            field: "featureEnrolment",
-            featureId: params.featureId,
-            enrolled: false,
-          },
-        });
+        await recordAuditEvent(
+          tx,
+          removed.map(({ featureId }) => ({
+            action: AUDIT_ACTION.UPDATE,
+            resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+            resourceId: session.activeOrganizationId,
+            metadata: {
+              field: "featureEnrolment",
+              featureId,
+              enrolled: false,
+            },
+          })),
+        );
       }),
     );
     detached(

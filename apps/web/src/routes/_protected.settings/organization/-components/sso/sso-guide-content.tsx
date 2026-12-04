@@ -10,8 +10,8 @@ import {
   ListItemTitle,
 } from "@stll/ui/list";
 
+import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
 import type { TranslationKey } from "@/i18n/types";
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import type {
   SamlServiceProviderUrls,
@@ -24,8 +24,10 @@ import { CopyValueField, useGuideRichText } from "./sso-shared";
  * What each provider's guide says on each step. The texts name the
  * identity provider's own screens and fields in bold, as its admin console
  * shows them; the attribute names are the ones stella reads from a SAML
- * assertion (`email`, falling back to the Name ID, then `givenName` and
- * `surname`).
+ * assertion: Entra ID's default claims for Entra ID, `email`, `givenName` and
+ * `surname` for the others. The Name ID is the account's key, so each guide
+ * asks for one that never changes (Entra ID: stella asks for it, see
+ * `SAML_FAMILY_SETTINGS` in the API).
  */
 
 type GuideStepLabels = { rail: TranslationKey; title: TranslationKey };
@@ -218,6 +220,7 @@ const CREATE_APP = {
       "settings.organization.sso.oidc.createApp2",
       "settings.organization.sso.oidc.createApp3",
       "settings.organization.sso.oidc.createApp4",
+      "settings.organization.sso.oidc.createApp5",
     ],
   },
 } as const satisfies Record<SsoSetupKind, InstructionList>;
@@ -387,12 +390,12 @@ const ATTRIBUTES = {
     rows: [
       {
         stella: "settings.organization.sso.wizard.attributeEmail",
-        name: "email",
+        name: "emailaddress",
         source: "user.mail",
       },
       {
         stella: "settings.organization.sso.wizard.attributeGivenName",
-        name: "givenName",
+        name: "givenname",
         source: "user.givenname",
       },
       {
@@ -585,3 +588,45 @@ export const CONNECT_INTRO = {
   saml: "settings.organization.sso.saml.connectIntro",
   oidc: "settings.organization.sso.oidc.connectIntro",
 } as const satisfies Record<SsoSetupKind, TranslationKey>;
+
+/**
+ * The id a SAML connection saves under and the values built from it, at the
+ * step that saves: what the identity provider was given must match them, and
+ * a setup continued from another administrator's link keeps that link's id.
+ */
+export const SamlConnectionCheck = ({
+  kind,
+  providerId,
+  urls,
+}: {
+  kind: Exclude<SsoSetupKind, "oidc">;
+  providerId: string;
+  urls: SamlServiceProviderUrls;
+}) => {
+  const t = useTranslations();
+  const checked = SP_VALUES[kind].fields.filter(
+    (field) => field.value === "entityId" || field.value === "acsUrl",
+  );
+  return (
+    <section className="flex flex-col gap-4">
+      <p className="text-muted-foreground text-sm">
+        {t("settings.organization.sso.connect.connectionCheck")}
+      </p>
+      <CopyValueField
+        label={t("settings.organization.sso.connect.connectionIdLabel")}
+        value={providerId}
+      />
+      {checked.map((field) => (
+        <CopyValueField
+          key={field.value}
+          label={
+            field.label.type === "console"
+              ? field.label.text
+              : t(field.label.key)
+          }
+          value={urls[field.value]}
+        />
+      ))}
+    </section>
+  );
+};

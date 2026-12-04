@@ -1,6 +1,10 @@
 import { panic } from "better-result";
 
+import { normalizeBrowserHost } from "@stll/api-contract/desktop-billing-drafts";
 import { normalizeUnicode } from "@stll/text-normalize";
+
+import detailScrub from "./detail-scrub.json" with { type: "json" };
+import { hostMatchesDomain } from "./host-matching";
 
 /**
  * The member's own matter rules and what this computer learned from their
@@ -9,9 +13,14 @@ import { normalizeUnicode } from "@stll/text-normalize";
  * nothing here leaves the machine. Pure: the clock is an argument.
  */
 
-export const MATTER_RULE_FIELDS = ["title", "documentPath", "app"] as const;
+export const MATTER_RULE_FIELDS = [
+  "title",
+  "documentPath",
+  "app",
+  "browserHost",
+] as const;
 export type MatterRuleField = (typeof MATTER_RULE_FIELDS)[number];
-export const MATTER_RULE_OPS = ["contains", "startsWith"] as const;
+export const MATTER_RULE_OPS = ["contains", "startsWith", "domain"] as const;
 export type MatterRuleOp = (typeof MATTER_RULE_OPS)[number];
 
 /** Bounds shared with the native store, which refuses anything larger. */
@@ -81,6 +90,7 @@ export type SegmentEvidence = {
   app: string;
   title: string | null;
   documentPath: string | null;
+  browserHost: string | null;
 };
 
 const normalized = (text: string) =>
@@ -102,6 +112,8 @@ const fieldValue = (evidence: SegmentEvidence, field: MatterRuleField) => {
       return evidence.documentPath === null
         ? null
         : normalizedPath(evidence.documentPath);
+    case "browserHost":
+      return evidence.browserHost;
     case "app":
       return normalized(evidence.app);
     default:
@@ -110,58 +122,103 @@ const fieldValue = (evidence: SegmentEvidence, field: MatterRuleField) => {
   }
 };
 
-const ruleValue = ({ field, value }: Pick<MatterRule, "field" | "value">) =>
-  field === "documentPath" ? normalizedPath(value) : normalized(value);
+const ruleValue = ({ field, value }: Pick<MatterRule, "field" | "value">) => {
+  switch (field) {
+    case "browserHost":
+      return normalizeBrowserHost(value);
+    case "documentPath":
+      return normalizedPath(value);
+    case "app":
+    case "title":
+      return normalized(value);
+    default:
+      field satisfies never;
+      return panic("Unknown matter rule field");
+  }
+};
 
 const ruleMatches = (
   rule: Pick<MatterRule, "field" | "op" | "value">,
   evidence: SegmentEvidence,
 ) => {
   const value = ruleValue(rule);
-  const seen = fieldValue(evidence, rule.field);
-  if (seen === null || value.trim().length === 0) {
+  return (
+    value !== null &&
+    value.trim().length > 0 &&
+    matchesRuleValue(rule, value, fieldValue(evidence, rule.field))
+  );
+};
+
+const matchesRuleValue = (
+  { field, op }: Pick<MatterRule, "field" | "op">,
+  value: string,
+  seen: string | null,
+) => {
+  if (seen === null || value.length === 0) {
     return false;
   }
-  switch (rule.op) {
+  if (field === "browserHost") {
+    return op === "domain" && hostMatchesDomain(seen, value);
+  }
+  switch (op) {
+    case "domain":
+      return false;
     case "contains":
       return seen.includes(value);
     case "startsWith":
       return seen.startsWith(value);
     default:
-      rule.op satisfies never;
+      op satisfies never;
       return panic("Unknown matter rule operator");
   }
 };
 
-/**
- * The rule that files this evidence, among rules whose matter `isOpen`: the
- * most specific (longest value) one. Rules of the same specificity that
- * disagree file nothing, so a rule never guesses between matters.
- */
-export const matchingRule = (
+type MatterRuleMatch =
+  | { type: "none" }
+  | { type: "matched"; rule: MatterRule }
+  | { type: "conflict"; rules: readonly MatterRule[] };
+
+/** Longest normalized value wins. Equally specific rules that disagree
+ * abstain; ties within a matter retain the saved order. */
+export const prepareMatterRuleMatcher = (
   rules: readonly MatterRule[],
-  evidence: SegmentEvidence,
   isOpen: (matterId: string) => boolean,
-): MatterRule | null => {
-  let best: MatterRule[] = [];
-  let bestLength = -1;
-  for (const rule of rules) {
-    if (!isOpen(rule.matterId) || !ruleMatches(rule, evidence)) {
-      continue;
+) => {
+  const prepared = rules
+    .filter(({ matterId }) => isOpen(matterId))
+    .map((rule) => ({ rule, value: ruleValue(rule) }))
+    .filter(
+      (entry): entry is { rule: MatterRule; value: string } =>
+        entry.value !== null && entry.value.trim().length > 0,
+    )
+    .sort((left, right) => right.value.length - left.value.length);
+
+  return (evidence: SegmentEvidence): MatterRuleMatch => {
+    const seen = {
+      title: fieldValue(evidence, "title"),
+      documentPath: fieldValue(evidence, "documentPath"),
+      app: fieldValue(evidence, "app"),
+      browserHost: fieldValue(evidence, "browserHost"),
+    };
+    const best: MatterRule[] = [];
+    let bestLength = 0;
+    for (const { rule, value } of prepared) {
+      if (value.length < bestLength) {
+        break;
+      }
+      if (matchesRuleValue(rule, value, seen[rule.field])) {
+        best.push(rule);
+        bestLength = value.length;
+      }
     }
-    const length = ruleValue(rule).length;
-    if (length > bestLength) {
-      best = [rule];
-      bestLength = length;
-    } else if (length === bestLength) {
-      best.push(rule);
+    const [first] = best;
+    if (first === undefined) {
+      return { type: "none" };
     }
-  }
-  const [first] = best;
-  return first !== undefined &&
-    best.every(({ matterId }) => matterId === first.matterId)
-    ? first
-    : null;
+    return best.every(({ matterId }) => matterId === first.matterId)
+      ? { type: "matched", rule: first }
+      : { type: "conflict", rules: best };
+  };
 };
 
 /** A learned weight decayed to `nowMs`; never grows with time. */
@@ -170,10 +227,15 @@ export const decayedWeight = (
   nowMs: number,
 ) => weight * 0.5 ** (Math.max(0, nowMs - atMs) / LEARNED_HALF_LIFE_MS);
 
+/** What stands where a credential or account number was scrubbed
+ * (`detail_scrub.rs`): it names no matter. */
+const PLACEHOLDER_TOKENS = new Set(matchTokens(detailScrub.placeholder));
+
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const isDistinctiveToken = (token: string) =>
   Array.from(graphemes.segment(token)).length >= MIN_TOKEN_GRAPHEMES &&
-  token.length <= MATTER_LEARNING_LIMITS.token;
+  token.length <= MATTER_LEARNING_LIMITS.token &&
+  !PLACEHOLDER_TOKENS.has(token);
 
 /** The tokens learning reads from some evidence: the title's words and the
  * document path's folder and file names, each once. The app is left out:
@@ -279,6 +341,11 @@ const proposedRules = (
     return folder.length > 1 && folder.length <= MATTER_LEARNING_LIMITS.value
       ? [{ field: "documentPath", op: "startsWith", value: folder }]
       : [];
+  }
+  if (evidence.browserHost !== null) {
+    return [
+      { field: "browserHost", op: "domain", value: evidence.browserHost },
+    ];
   }
   const title = evidence.title?.trim() ?? "";
   return title.length > 0 &&

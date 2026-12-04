@@ -91,5 +91,58 @@ const LEGAL_FORMS: Readonly<Record<string, string>> = {
   "964": "Historická právnická osoba – církevní fond",
 };
 
-export const getAresLegalFormName = (code: string): string | null =>
-  Object.hasOwn(LEGAL_FORMS, code) ? (LEGAL_FORMS[code] ?? null) : null;
+// Codes the ARES person register (ROS) uses beyond the ČSÚ list above, with
+// their names from the ARES code list `PravniFormaRos`, read 2026-12-04.
+// Trusts (961, 962) and several public bodies only appear under these codes.
+const ROS_LEGAL_FORMS: Readonly<Record<string, string>> = {
+  "0": "Zatím neurčeno",
+  "100": "Podnikající fyzická osoba tuzemská",
+  "114": "Společnost komanditní na akcie",
+  "131": "Svépomocné zemědělské družstvo",
+  "152": "Garanční fond obchodníků s cennými papíry",
+  "201": "Zemědělské družstvo",
+  "211": "Družstevní podnik zemědělský",
+  "231": "Výrobní družstvo",
+  "232": "Spotřební družstvo",
+  "233": "Bytové družstvo",
+  "234": "Jiné družstvo",
+  "241": "Družstevní podnik (s 1 zakladatelem)",
+  "242": "Společný podnik (s více zakladateli)",
+  "251": "Zájmová organizace družstev",
+  "261": "Společná zájmová organizace družstev",
+  "302": "Národní podnik",
+  "311": "Státní banka československá",
+  "312": "Banka-státní peněžní ústav",
+  "314": "Česká konsolidační agentura",
+  "333": "Státní příspěvková organizace ostatní",
+  "341": "Státní hospodářská organizace řízená okresním úřadem",
+  "343": "Obecní podnik",
+  "351": "Československé státní dráhy-státní organizace",
+  "362": "Česká tisková kancelář",
+  "382": "Státní fond ze zákona nezapisující se do obchodního rejstříku",
+  "392": "Všeobecná zdravotní pojišťovna",
+  "401": "Sdružení mezinárodního obchodu",
+  "411": "Podnik se zahraniční majetkovou účastí",
+  "441": "Podnik zahraničního obchodu",
+  "442": "Účelová zahraničně obchodní organizace",
+  "525": "Vnitřní organizační jednotka organizační složky státu",
+  "671": "Veřejné neziskové ústavní zdravotnické zařízení",
+  "701": "Občanské sdružení",
+  "703": "Odborová organizace a organizace zaměstnavatelů",
+  "731": "Organizační jednotka občanského sdružení",
+  "805": "Regionální rada regionu soudržnosti",
+  "811": "Městská část, městský obvod",
+  "937": "Pobočná mezinárodní odborová organizace",
+  "938": "Pobočná mezinárodní organizace zaměstnavatelů",
+  "961": "Svěřenský fond",
+  "962": "Zahraniční svěřenský fond",
+};
+
+export const getAresLegalFormName = (code: string): string | null => {
+  if (Object.hasOwn(LEGAL_FORMS, code)) {
+    return LEGAL_FORMS[code] ?? null;
+  }
+  return Object.hasOwn(ROS_LEGAL_FORMS, code)
+    ? (ROS_LEGAL_FORMS[code] ?? null)
+    : null;
+};

@@ -81,6 +81,12 @@
     "documentOpen": "Megnyitás",
     "documentPreparing": "A dokumentum létrehozása folyamatban",
     "documentReady": "A dokumentum kész",
+    "draftCheck": {
+      "failed": "A források alapján végzett automatikus ellenőrzés nem futott le. Használat előtt nézze át a piszkozatot.",
+      "needsUser": "A források alapján ellenőrizve. {count, plural, one {# pont az Ön döntésére vár.} other {# pont az Ön döntésére vár.}}",
+      "passed": "A források alapján ellenőrizve",
+      "revised": "A források alapján ellenőrizve. A javított változat alább következik."
+    },
     "edit": {
       "action": "Szerkesztés",
       "cancel": "Mégse",
@@ -375,12 +381,12 @@
       "get_document_outline": "Dokumentum vázlatának olvasása",
       "harness_unsupported_item": "A stella által nem megjeleníthető lépés",
       "harness_web_search": "Keresés a weben",
-      "infosoud_lookup_case": "InfoSoud ügykeresés",
       "link_matter_contact": "Kapcsolat társítása ügyhöz",
       "list_connectable_connectors": "Integrációk",
       "list_stories": "Dokumentumrészek listázása",
       "list_templates": "Sablonok listázása",
       "load-skill": "Útmutató olvasása",
+      "lookup_court_proceeding": "Bírósági eljárás keresése",
       "read-contact": "Kapcsolat olvasása",
       "read-content-across-matters": "Tartalom olvasása az ügyek között",
       "read-skill-resource": "Útmutató olvasása",

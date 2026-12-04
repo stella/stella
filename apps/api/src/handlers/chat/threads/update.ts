@@ -14,6 +14,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Turn web search on or off for one of your own chat threads. Unlike " +

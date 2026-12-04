@@ -15,6 +15,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Set the title of one of your own chat threads. The new title is marked " +

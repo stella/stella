@@ -15,6 +15,7 @@ const manifestResponseSchema = v.pipe(v.string(), v.maxLength(16_384));
 
 const readManifest = createSafePublicHandler(
   {
+    effect: "unverified",
     contract: "patch",
     cache: { kind: "public", maxAge: 300 },
     accountAccess: ACCOUNT_ACCESS.sandbox,

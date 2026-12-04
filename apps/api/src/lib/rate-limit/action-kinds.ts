@@ -73,6 +73,7 @@ export const ACTION_KINDS = {
   "versions.summarize": MODEL_ACTION,
   "properties.suggest-prompt": MODEL_ACTION,
   "properties.preview": MODEL_ACTION,
+  "cells.translate": MODEL_ACTION,
   "search.refine": MODEL_ACTION,
   "search.summarize": MODEL_ACTION,
   "email.summarize": MODEL_ACTION,

@@ -64,6 +64,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   // Generation and index names, proof and seeding pass identities, document
   // counts; the actor is its own column.
   "corpus_index_generation_flips.evidence",
+  // A route proof pass's key ranges: corpus keys, cursors and counts.
+  "corpus_index_route_proofs.pass_ranges",
   "agent_skills.metadata",
   "anonymization_blacklist_entries.variants",
   "bilingual_translation_rows.warnings",
@@ -282,6 +284,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Terminal billing replay receipt; current membership gates access and the row cascades with account or organization deletion.",
   "account_audit_logs.user_id":
     "User-owned account audit history; matter and organization removal do not erase the user account or grant membership.",
+  "security_email_log.user_id":
+    "Account-scoped security email dispatch metadata; matter and organization removal do not erase the user account or grant membership.",
   "sso_provider.user_id":
     "Who registered the organization's SSO provider; the provider belongs to the organization, the attribution grants no membership or authority, and account deletion clears it.",
   "organization_sso_domain.created_by":
@@ -399,6 +403,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Short-lived private input receipt in the user's own thread; current organization membership gates access and the payload expires within a day.",
   "chat_threads.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "chat_thread_shares.invited_by_user_id":
+    "The owner who shared the thread; the share is read only with the owner's thread, which current organization/matter membership gates.",
   "chat_turns.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "chat_queued_messages.user_id":
@@ -635,6 +641,10 @@ const RETAINED_MEMBER_COLUMNS = {
  * the person stays a member of the organization.
  */
 const MATTER_REMOVAL_RETAINED_COLUMNS = {
+  "chat_thread_reader_states.user_id":
+    "The person's own read marker and pin of a thread shared with them, while they stay in the organization; it is read only with the thread, whose every read re-checks access to its matters, and organization removal deletes it.",
+  "chat_thread_shares.user_id":
+    "A share naming the person stays while they stay in the organization; every read re-checks access to the thread's matters, so it shows nothing until they can open them again, and organization removal deletes it.",
   "timer_activity_devices.user_id":
     "The person's own phones in the organization, which stays theirs; the Lock Screen names a matter only while the person can still reach it, and organization removal deletes the rows.",
   "billing_draft_user_settings.user_id":

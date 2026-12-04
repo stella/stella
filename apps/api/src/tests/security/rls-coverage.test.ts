@@ -10,6 +10,7 @@ import {
 
 import { AUTH_USER_STELLA_SELECT_COLUMN_NAMES } from "@/api/db/auth-schema";
 import {
+  type completeInvoiceVisibilityPolicy,
   SETTING_ORGANIZATION_ID,
   SETTING_USER_ID,
   SETTING_WORKSPACE_IDS,
@@ -217,11 +218,25 @@ const isInvoiceAccessPredicate = (expression: string | null): boolean =>
   "stella_invoice_accessid,organization_id,workspace_id,client_id,original_invoice_id";
 
 // Rows that belong to one invoice are fenced by that invoice's visibility.
-const INVOICE_CHILD_TABLES: ReadonlySet<string> = new Set([
+type CompleteInvoiceChildTable = Parameters<
+  typeof completeInvoiceVisibilityPolicy
+>[0];
+const COMPLETE_INVOICE_CHILD_TABLES = [
+  "invoice_advance_deductions",
   "invoice_lines",
   "invoice_payments",
   "invoice_sends",
-]);
+] as const satisfies readonly CompleteInvoiceChildTable[];
+// Every table the policy helper accepts is listed here.
+true satisfies Exclude<
+  CompleteInvoiceChildTable,
+  (typeof COMPLETE_INVOICE_CHILD_TABLES)[number]
+> extends never
+  ? true
+  : never;
+const INVOICE_CHILD_TABLES: ReadonlySet<string> = new Set(
+  COMPLETE_INVOICE_CHILD_TABLES,
+);
 
 const isCompleteInvoiceFence = (policy: RestrictivePolicy): boolean =>
   INVOICE_CHILD_TABLES.has(policy.table_name) &&
@@ -589,6 +604,13 @@ describe("policy coverage", () => {
     // every privilege is revoked from stella (asserted in
     // rls-table-grants.test.ts), so there is no org policy to require.
     "feedback_reports",
+    // A share of a chat thread is admitted by organization and person: its
+    // inviting owner or the member it names. The nullable workspace_id is set
+    // only on a matter share and admits that row only through the workspace
+    // check, so a workspace predicate on every command would hide the owner's
+    // and the named participant's rows. thread-shares.postgres.test.ts covers
+    // the boundary.
+    "chat_thread_shares",
     // Chat content repair receipts: organization_id lets the receipts cascade
     // with their organization and is never a tenant scope. RLS is forced with
     // one owner-only policy and every privilege is revoked from stella; the

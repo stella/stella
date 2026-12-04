@@ -424,9 +424,9 @@ const EdgePill = ({
         onClick={() => onScrollTo(nearest)}
         variant="plain"
       >
-        {/* The pill stays small; its target does not. The pseudo-element
-            widens the hit area without moving the pill or its neighbours. */}
-        <span className="bg-background/90 text-muted-foreground hover:text-foreground text-2xs relative flex items-center gap-1 rounded-full border px-2 py-1 tabular-nums shadow-xs backdrop-blur before:absolute before:-inset-2.5 before:content-['']">
+        {/* The pill is the button's whole box, so the button's shared touch
+            reach is the pill's. */}
+        <span className="bg-background/90 text-muted-foreground hover:text-foreground text-2xs relative flex items-center gap-1 rounded-full border px-2 py-1 tabular-nums shadow-xs backdrop-blur">
           <Icon className="size-3" />
           {t(labelKey, { count: ids.length })}
         </span>

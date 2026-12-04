@@ -13,6 +13,11 @@ import {
   toolNameKey,
 } from "@stll/mcp-kit";
 
+import {
+  SEARCH_CALL_OUTCOME,
+  type SearchCallOutcome,
+} from "@/api/handlers/case-law/decisions/search-telemetry";
+import { unwrapStatus } from "@/api/http/status";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
@@ -36,6 +41,7 @@ import {
 } from "@/api/lib/legal-search/public-read-timeout";
 import {
   isSearchIndexUnavailable,
+  isSearchIndexUnavailableBody,
   SEARCH_INDEX_UNAVAILABLE_CODE,
   SEARCH_INDEX_UNAVAILABLE_HINT,
   SEARCH_INDEX_UNAVAILABLE_MESSAGE,
@@ -554,6 +560,31 @@ export const isCaseLawSearchTimeout = (error: unknown): boolean => {
   );
 };
 
+/**
+ * How a case-law search call that answered no page ended, from what it threw
+ * or the refusal it answered, read in the order the tool reads them: an
+ * expired budget before an unavailable index, and both before the caller's
+ * mistake. Grades only; nothing is recorded.
+ */
+export const caseLawSearchFailureOutcome = (
+  failure: unknown,
+): SearchCallOutcome => {
+  if (isCaseLawSearchTimeout(failure)) {
+    return SEARCH_CALL_OUTCOME.timeout;
+  }
+  const handlerError = resolveHandlerError(failure);
+  if (
+    isSearchIndexUnavailable(failure) ||
+    handlerError?.code === "upstream_unavailable"
+  ) {
+    return SEARCH_CALL_OUTCOME.capacity;
+  }
+  const status = handlerError?.status ?? unwrapStatus(failure).code;
+  return status !== undefined && status < 500
+    ? SEARCH_CALL_OUTCOME.refused
+    : SEARCH_CALL_OUTCOME.failed;
+};
+
 export const caseLawSearchTimeoutResult = (
   error: unknown,
 ): InternalToolErrorResult | null => {
@@ -584,9 +615,23 @@ const SEARCH_INDEX_UNAVAILABLE_SINK = failureSink({
  * Envelope for a search whose index could not be reached. Every tool backed
  * by the public-law search index answers it the same way, whichever path the
  * refusal took to the boundary (a thrown handler error, a failed `Result`, a
- * safe handler's 503 body): the stable code to branch on, the cause in the
- * message, and a retry, because the arguments did not cause it. The cause
- * is still observed, so an index that stays away is seen.
+ * safe handler's or a capability's 503 body): the stable code to branch on,
+ * the cause in the message, and a retry, because the arguments did not cause
+ * it. It observes nothing: a 503 body answers with it directly, because
+ * `searchIndexUnavailableResponse` observed the cause where it built the body.
+ */
+export const searchIndexUnavailableEnvelope = (): InternalToolErrorResult =>
+  structuredErrorResult({
+    code: SEARCH_INDEX_UNAVAILABLE_CODE,
+    message: SEARCH_INDEX_UNAVAILABLE_MESSAGE,
+    hint: SEARCH_INDEX_UNAVAILABLE_HINT,
+    retryable: true,
+  });
+
+/**
+ * The envelope for a refusal that reached the MCP boundary thrown or as a
+ * failed `Result`, which nothing has observed yet: it is observed here, so an
+ * index that stays away is seen.
  */
 export const searchIndexUnavailableResult = (
   error: unknown,
@@ -595,12 +640,7 @@ export const searchIndexUnavailableResult = (
     sink: SEARCH_INDEX_UNAVAILABLE_SINK,
     ctx: { source: "mcp" },
   });
-  return structuredErrorResult({
-    code: SEARCH_INDEX_UNAVAILABLE_CODE,
-    message: SEARCH_INDEX_UNAVAILABLE_MESSAGE,
-    hint: SEARCH_INDEX_UNAVAILABLE_HINT,
-    retryable: true,
-  });
+  return searchIndexUnavailableEnvelope();
 };
 
 /**
@@ -645,6 +685,9 @@ export const internalFailureResult = (
   // A read the request's budget ended is a timeout whatever it was waiting
   // on, so it is read before the dependency's own failure.
   const timeout = publicReadTimeoutError(error);
+  if (timeout === null && isSearchIndexUnavailableBody(error)) {
+    return searchIndexUnavailableEnvelope();
+  }
   if (timeout === null && isSearchIndexUnavailable(error)) {
     return searchIndexUnavailableResult(error);
   }

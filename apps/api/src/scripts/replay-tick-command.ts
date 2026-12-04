@@ -62,31 +62,95 @@ type ReplayTickMetricOptions = {
   timestamp: number;
 };
 
+const REPLAY_METRIC_NAMESPACE = "Stella/CaseLaw";
+const TICK_FAILED_METRIC = "case_law.replay.tick.failed";
+
+/**
+ * CloudWatch bills a custom metric for every hour it receives a datapoint, so
+ * a zero on every tick bills each source's counters full-time. Only nonzero
+ * values become metrics; the log line keeps every value. The replay alarms
+ * compare `> 0` and treat missing data as not breaching, so an absent zero
+ * evaluates exactly as an emitted one.
+ */
+const nonzeroMetricDeclarations = (values: Record<string, number>) =>
+  Object.entries(values).flatMap(([Name, value]) =>
+    value === 0
+      ? []
+      : [
+          {
+            Name,
+            Unit: Name.endsWith("oldest_age_ms") ? "Milliseconds" : "Count",
+          },
+        ],
+  );
+
 export const replayTickMetricRecord = ({
   source,
   event,
   values,
   timestamp,
-}: ReplayTickMetricOptions) => ({
-  _aws: {
-    Timestamp: timestamp,
-    CloudWatchMetrics: [
-      {
-        Namespace: "Stella/CaseLaw",
-        Dimensions: [["AdapterKey", "SourceId", "Mode"]],
-        Metrics: Object.keys(values).map((Name) => ({
-          Name,
-          Unit: Name.endsWith("oldest_age_ms") ? "Milliseconds" : "Count",
-        })),
-      },
-    ],
-  },
-  event,
-  AdapterKey: source.adapterKey,
-  SourceId: source.id,
-  Mode: source.mode,
-  ...values,
-});
+}: ReplayTickMetricOptions) => {
+  const metrics = nonzeroMetricDeclarations(values);
+  return {
+    ...(metrics.length === 0
+      ? {}
+      : {
+          _aws: {
+            Timestamp: timestamp,
+            CloudWatchMetrics: [
+              {
+                Namespace: REPLAY_METRIC_NAMESPACE,
+                Dimensions: [["AdapterKey", "SourceId", "Mode"]],
+                Metrics: metrics,
+              },
+            ],
+          },
+        }),
+    event,
+    AdapterKey: source.adapterKey,
+    SourceId: source.id,
+    Mode: source.mode,
+    ...values,
+  };
+};
+
+/**
+ * The tick's account-wide record. Its failure count is declared on every
+ * reported tick, zero included: the one always-emitted replay metric, whose
+ * sample count shows the schedule still runs now that idle sources emit none.
+ */
+export const replayTickReportRecord = (
+  report: BackgroundReplayTickReport,
+  timestamp: number,
+) => {
+  const failed = { [TICK_FAILED_METRIC]: Number(report.status === "failed") };
+  const unscoped =
+    report.source === null
+      ? {
+          "case_law.replay.tick.held": Number(report.status === "held"),
+          "case_law.replay.tick.hold_too_long": Number(report.heldTooLong),
+        }
+      : {};
+  return {
+    _aws: {
+      Timestamp: timestamp,
+      CloudWatchMetrics: [
+        {
+          Namespace: REPLAY_METRIC_NAMESPACE,
+          Dimensions: [[]],
+          Metrics: [
+            { Name: TICK_FAILED_METRIC, Unit: "Count" },
+            ...nonzeroMetricDeclarations(unscoped),
+          ],
+        },
+      ],
+    },
+    ...unscoped,
+    ...failed,
+    event: "case_law.replay.tick",
+    ...report,
+  };
+};
 
 const metric = (
   source: BackgroundReplaySource,
@@ -202,31 +266,7 @@ const reportReplayTick = (report: BackgroundReplayTickReport) => {
       ),
     });
   }
-  log({
-    ...(report.source === null
-      ? {
-          _aws: {
-            Timestamp: now(),
-            CloudWatchMetrics: [
-              {
-                Namespace: "Stella/CaseLaw",
-                Dimensions: [[]],
-                Metrics: [
-                  { Name: "case_law.replay.tick.held", Unit: "Count" },
-                  { Name: "case_law.replay.tick.hold_too_long", Unit: "Count" },
-                  { Name: "case_law.replay.tick.failed", Unit: "Count" },
-                ],
-              },
-            ],
-          },
-          "case_law.replay.tick.held": Number(report.status === "held"),
-          "case_law.replay.tick.hold_too_long": Number(report.heldTooLong),
-          "case_law.replay.tick.failed": Number(report.status === "failed"),
-        }
-      : {}),
-    event: "case_law.replay.tick",
-    ...report,
-  });
+  log(replayTickReportRecord(report, now()));
 };
 
 type ReplayPreflightGateOptions = {
@@ -777,13 +817,13 @@ export const runReplayTickScript = async ({
       Timestamp: now(),
       CloudWatchMetrics: [
         {
-          Namespace: "Stella/CaseLaw",
+          Namespace: REPLAY_METRIC_NAMESPACE,
           Dimensions: [[]],
-          Metrics: [{ Name: "case_law.replay.tick.failed", Unit: "Count" }],
+          Metrics: [{ Name: TICK_FAILED_METRIC, Unit: "Count" }],
         },
       ],
     },
-    "case_law.replay.tick.failed": 1,
+    [TICK_FAILED_METRIC]: 1,
     event: "case_law.replay.tick",
     status: "failed",
     ...(signal.aborted

@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import { apiDateSchema } from "./api-date";
 import { BILLING_CODE_MAX_LENGTH } from "./billing";
+import { ENTITY_NAME_MAX_LENGTH } from "./entity-options";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "./limits";
 
 /**
@@ -83,11 +84,10 @@ export const taskStatusFilterSchema = v.pipe(
   v.maxLength(32),
 );
 
-/** Task name (1..255 chars). */
+/** Task name, with an empty string representing an unnamed task. */
 export const taskNameSchema = v.pipe(
   v.string(),
-  v.minLength(1),
-  v.maxLength(255),
+  v.maxLength(ENTITY_NAME_MAX_LENGTH),
 );
 
 /** Reason for a governed task workflow change (trimmed, 1..1000 chars). */
@@ -135,6 +135,25 @@ export const billingCodeInputSchema = v.pipe(
 );
 
 // --- Knowledge (clauses & playbooks) domains -------------------------------
+
+/** The kinds of item an organization's Intelligence library groups by, in
+ *  the order the library shows them; a library tab names one. */
+export const KNOWLEDGE_LIBRARY_KINDS = [
+  "skills",
+  "templates",
+  "styles",
+  "clauses",
+  "playbooks",
+] as const;
+
+/** How the Intelligence library orders a group: by last change or by name. */
+export const KNOWLEDGE_LIBRARY_SORT_KEYS = ["updated", "name"] as const;
+
+/** A link that opens one clause or playbook by id, or starts a new one. */
+export const knowledgeItemLinkSchema = v.union([
+  v.literal("new"),
+  v.pipe(v.string(), v.uuid()),
+]);
 
 /** Clause title (1..256 chars). */
 export const clauseTitleSchema = v.pipe(

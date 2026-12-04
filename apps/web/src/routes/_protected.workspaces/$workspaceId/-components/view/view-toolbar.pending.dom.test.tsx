@@ -224,7 +224,9 @@ for (const { gatedTail, view } of CASES) {
     const faceBoxes = boxesOf(faceRow.children);
     // The controls inside a row's boxes: a select's trigger, a toggle's items.
     const faceSelects = boxesOf(
-      faceRow.querySelectorAll('[data-slot="select-trigger-face"]'),
+      faceRow.querySelectorAll(
+        '[data-slot="button-face"]:has([data-slot="view-toolbar-chip-select-icon"])',
+      ),
     );
     const faceToggleItems = boxesOf(
       faceRow.querySelectorAll('[data-slot="segmented-icon-toggle-face"] > *'),

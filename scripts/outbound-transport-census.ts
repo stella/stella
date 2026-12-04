@@ -726,10 +726,11 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/components/company-registry-preview.tsx",
     class: "package-owned-client",
     reason:
-      "Uses standalone registry court and legal-form labels; these imports make no requests.",
+      "Uses standalone registry court, legal-form and source-register labels; these imports make no requests.",
     transports: [
       "module:@stll/business-registries/ares/court-names",
       "module:@stll/business-registries/ares/legal-forms",
+      "module:@stll/business-registries/ares/sources",
     ],
   },
   {

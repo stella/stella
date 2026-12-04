@@ -1581,8 +1581,9 @@ fn new_browser_connection_with_key(
   let port_secret = random_secret()?;
   let correlation_id = uuid::Uuid::new_v4().to_string();
   let verifier_hash = hex::encode(Sha256::digest(verifier.as_bytes()));
-  let mut url = reqwest::Url::parse(&format!("{web_origin}/settings/account/desktop"))
-    .map_err(with_cause_logged("Could not start desktop connection"))?;
+  let mut url =
+    reqwest::Url::parse(&format!("{web_origin}/settings/account/connections"))
+      .map_err(with_cause_logged("Could not start desktop connection"))?;
   let protocol = policy().link_protocol.to_string();
   let device_jkt = key.device_key().thumbprint()?;
   let params = reqwest::Url::parse_with_params(

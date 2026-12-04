@@ -92,8 +92,24 @@ and transaction counts stay equal, and response bytes per returned row stay with
 Censuses walk the real mounted route or curated tool registry, or the owning file
 inventory for file-based surfaces. A new surface without a measurement fails the
 census. Do not infer API coverage from source regexes or MCP coverage from name
-prefixes. Every exemption carries a concrete reason in a shrink-only ledger;
-entries can be removed as coverage lands, never added to silence a new failure.
+prefixes. A route is a read or a write by the `effect` its config declares
+(required on every route), never by its HTTP method: a `POST` search is a
+read. `read` must be proven (`tests/read-scaling/route-effect.test.ts`): no
+write in the config, no metering, admission, model call or account deletion
+reached, and a read-only run in a route test or the request work gate. An
+unproven route is `unverified`, whatever its method: censuses measure it as
+a read, and anything about safety treats it as a write. A public route may
+be `unverified` only on `tests/read-scaling/unverified-reads.json`, which
+only shrinks. The owner walk reads the API source only: it does not see
+package internals, dynamic imports, or functions a route receives through
+its request context (the audit recorder, for one), so a write that arrives
+that way needs a declared `write`. Every exemption carries a typed reason the census checks, in a
+shrink-only ledger; a reason that stops holding fails until its entry
+changes. Entries can be removed as coverage lands, never added to silence a
+new failure. A public-read surface (a route the public corpus policy classes,
+or a tool one exposes) may not wait in any unmeasured ledger beyond its
+shrink-only baseline (`tests/read-scaling/public-read-unmeasured.json`);
+an entry leaves once its surface is measured.
 `pendingWriteHarness` records the current mutating surfaces until their harness
 lands. Existing entries are shrink-only. A write route that the same change
 adds may enter with its reason (`withNewWriteRoutes` in

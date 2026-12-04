@@ -34,6 +34,8 @@ const defaultCaseLawSourceRow = () =>
     ingestionLeaseExpiresAt: null,
     ingestionLeasePurpose: "ingestion",
     decisionMergeEpoch: 0n,
+    redistributionEpoch: 1,
+    redistributionMirroredEpoch: 0,
     config: {},
     descriptor: null,
     reportedTotal: null,

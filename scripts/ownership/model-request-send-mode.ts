@@ -78,6 +78,11 @@ export default {
           "Sends selected activity evidence, window titles, own bounded time history and, once the organization binds them, authorized guideline files; carries no chat transcript. Takes only a DraftingAdmission and reads the organization's switch and the member's consent again before every provider request.",
       },
       {
+        path: "apps/api/src/lib/ai-execution/customer-completion.ts",
+        reason:
+          "Carries its caller's request unchanged to the member's computer or to the cloud generation it falls back to; each caller states its send-mode decision in this list.",
+      },
+      {
         path: "apps/api/src/handlers/chat/messages/revisions/span-edit.ts",
         reason:
           "Proposes an answer rewrite from stored content; reads the thread send mode after loading the answer and refuses anonymized threads.",
@@ -96,6 +101,11 @@ export default {
         path: "apps/api/src/handlers/chat/browse-web-agent.ts",
         reason:
           "The browsing child's task, its suspended run's messages and its tool pass through the parent turn's boundary.",
+      },
+      {
+        path: "apps/api/src/handlers/chat/draft-verification-model.ts",
+        reason:
+          "The turn's draft check: its request is built from the turn's provider-bound history, which already passed the turn's boundary.",
       },
       {
         path: "apps/api/src/handlers/chat/compaction.ts",

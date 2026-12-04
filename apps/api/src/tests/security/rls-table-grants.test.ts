@@ -238,6 +238,9 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // Sign-in locations and review state: auth data read and written only by
   // the owner connection, scoped to the authenticated user in each query.
   "session_sign_ins",
+  // Metadata-only security email dispatch log: auth data read and written only
+  // by the owner connection, scoped to the authenticated user in each query.
+  "security_email_log",
   // Work-identifier aliases are served through the public-law reader; the
   // request role has no direct access to this ingestion-owned relation.
   "legislation_work_identifiers",
@@ -271,6 +274,10 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "case_law_population_deltas",
   "case_law_population_projections",
   "case_law_population_seed_state",
+  "case_law_calendar_counts",
+  "case_law_calendar_deltas",
+  "case_law_calendar_projections",
+  "case_law_calendar_seed_state",
   // Removal generations are owner/ingestion-only, beside shard staging counts.
   "case_law_sitemap_country_generations",
   "case_law_replay_batches",

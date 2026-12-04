@@ -11,6 +11,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import {
   BUSINESS_REGISTRY_SLUGS,
   LOOKUP_DETAIL_DESCRIPTION,
+  validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import { lookupBusinessRegistryShared } from "@/api/lib/business-registries/registry-lookup";
 import {
@@ -28,6 +29,14 @@ const [standardDetail, fullDetail] =
   ];
 
 const querySchema = v.object({
+  purpose: v.optional(
+    v.pipe(
+      v.literal("commercial-register-extract"),
+      v.description(
+        "Explicit request for the current ORSR commercial-register extract.",
+      ),
+    ),
+  ),
   registry: v.pipe(
     v.picklist(BUSINESS_REGISTRY_SLUGS),
     v.description("Business register to query"),
@@ -50,6 +59,7 @@ const querySchema = v.object({
 
 const businessRegistriesLookup = createSafeRootHandler(
   {
+    effect: "unverified",
     contract: "patch",
     description:
       "Look up a company in a public business register. Pass a canonical " +
@@ -62,6 +72,15 @@ const businessRegistriesLookup = createSafeRootHandler(
     query: querySchema,
   },
   async function* ({ query, scopedDb, session }) {
+    const invalidSelection = validateRegistryLookupSelection(
+      query.registry,
+      query.detail,
+      query.q,
+      query.purpose,
+    );
+    if (invalidSelection) {
+      return Result.err(invalidSelection);
+    }
     const observer = actionRequestObserver(
       session.activeOrganizationId,
       ACTION_COST_CALL_KIND.registryRequest,

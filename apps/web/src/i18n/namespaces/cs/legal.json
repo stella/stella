@@ -177,6 +177,7 @@
       "remove": "Odebrat filtr {filter}",
       "showInCountry": "Zobrazit {filter} pro zemi {country}"
     },
+    "filtersUnavailable": "Filtry se nepodařilo načíst.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Aktualizace judikatury jsou vypnuté",
@@ -345,8 +346,6 @@
       "abstract": "Abstrakt",
       "appealReviews": {
         "conflict": "Podklady k přezkumu jsou neúplné nebo rozporné. Výsledek přezkumu je třeba ověřit.",
-        "corpusOnly": "V dostupném korpusu nebylo nalezeno rozhodnutí přezkoumávající toto rozhodnutí. To neznamená, že opravný prostředek neexistuje.",
-        "noneFound": "Přezkumné rozhodnutí nenalezeno",
         "overturned": "Zrušeno nebo změněno",
         "partly": "Částečně zrušeno",
         "reviewedBy": "Přezkoumávající rozhodnutí",
@@ -455,19 +454,19 @@
     "skillNeedsUnavailableTools": "V chatu se nenabízí. Potřebuje nástroj, který tam není k dispozici: {tools}",
     "toolDescriptions": {
       "anonymize": "Skryje jména klientů, čísla účtů, adresy a další osobní údaje ještě před sdílením obsahu spisu s poskytovateli AI. Anonymizaci lze na straně klienta vrátit zpět a původní text zůstává vždy u vás.",
-      "ares": "Vyhledávání českých firem podle IČO nebo názvu ve veřejném registru ARES (administrativní registr ekonomických subjektů).",
+      "ares": "Vyhledávání českých subjektů podle IČO nebo názvu ve veřejném registru ARES (administrativní registr ekonomických subjektů).",
       "boe": "Španělské konsolidované právní předpisy, denní úřední věstník a BORME (věstník obchodního rejstříku) z oficiálního otevřeného datového rozhraní Boletín Oficial del Estado.",
-      "brreg": "Vyhledávání norských firem podle organisasjonsnummer nebo názvu ve veřejném otevřeném rozhraní Enhetsregisteret (Brreg).",
-      "companiesHouse": "Vyhledávání britských firem podle registračního čísla Companies House nebo názvu přes veřejné datové rozhraní Companies House. Vyžaduje bezplatný klíč API.",
+      "brreg": "Vyhledávání norských subjektů podle organisasjonsnummer nebo názvu ve veřejném otevřeném rozhraní Enhetsregisteret (Brreg).",
+      "companiesHouse": "Vyhledávání britských společností podle registračního čísla Companies House nebo názvu přes veřejné datové rozhraní Companies House. Vyžaduje bezplatný klíč API.",
       "createDocx": "Vytváření dokumentů Word přímo z chatu včetně formátování, tabulek, záhlaví a vložených stylů. Výsledek lze stáhnout a dále upravovat ve Wordu, LibreOffice a Pages.",
       "denue": "Vyhledávání mexických provozoven a ekonomických jednotek podle identifikátoru provozovny DENUE, názvu nebo obchodní firmy v oficiálním rozhraní DENUE institutu INEGI. DENUE je adresář provozoven, nikoli obchodní rejstřík Registro Público de Comercio. Vyžaduje bezplatný token INEGI API.",
       "edgar": "Vyhledávání amerických veřejně obchodovaných společností podle Central Index Key (CIK) v rozhraní EDGAR americké komise SEC.",
-      "gcis": "Vyhledávání tchajwanských firem podle 統一編號 (tongbian, daňové identifikační číslo) nebo názvu v otevřeném datovém rozhraní portálu Commerce Industrial Services ministerstva hospodářství (MoEA).",
+      "gcis": "Vyhledávání tchajwanských společností podle 統一編號 (tongbian, daňové identifikační číslo) nebo názvu v otevřeném datovém rozhraní portálu Commerce Industrial Services ministerstva hospodářství (MoEA).",
       "infosoud": "Vyhledávání českých soudních řízení a kalendář jednání z infosoud.gov.cz. Podle spisové značky, soudu nebo účastníka zjistíte termíny jednání a stav řízení.",
-      "krs": "Vyhledávání polských firem podle čísla KRS v otevřeném rozhraní Krajowy Rejestr Sądowy (KRS) ministerstva spravedlnosti. Zahrnuje Rejestr Przedsiębiorców (podnikatelé) i Rejestr Stowarzyszeń (spolky a nadace).",
-      "orsr": "Vyhledávání slovenských firem podle IČO nebo názvu v rozhraní JSON Obchodného registra Slovenskej republiky, které provozuje ministerstvo spravedlnosti.",
-      "prh": "Vyhledávání finských firem podle Y-tunnus nebo názvu v otevřeném rozhraní AvoinData v3 úřadu Patentti- ja rekisterihallitus (PRH).",
-      "rechercheEntreprises": "Vyhledávání francouzských firem podle SIREN, SIRET nebo názvu v otevřeném rozhraní recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
+      "krs": "Vyhledávání polských subjektů podle čísla KRS v otevřeném rozhraní Krajowy Rejestr Sądowy (KRS) ministerstva spravedlnosti. Zahrnuje Rejestr Przedsiębiorców (podnikatelé) i Rejestr Stowarzyszeń (spolky a nadace).",
+      "orsr": "Vyhledávání slovenských subjektů podle IČO nebo názvu v rozhraní JSON Obchodného registra Slovenskej republiky, které provozuje ministerstvo spravedlnosti.",
+      "prh": "Vyhledávání finských subjektů podle Y-tunnus nebo názvu v otevřeném rozhraní AvoinData v3 úřadu Patentti- ja rekisterihallitus (PRH).",
+      "rechercheEntreprises": "Vyhledávání francouzských subjektů podle SIREN, SIRET nebo názvu v otevřeném rozhraní recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
       "rpo": "Vyhledávání na Slovensku podle IČO nebo názvu v Registru právnických osob, podnikatelů a orgánů veřejné moci (RPO), který vede Statistický úřad Slovenské republiky. Zahrnuje všechny právnické osoby a podnikatele včetně živnostníků, spolků, nadací a veřejných orgánů mimo obchodní rejstřík.",
       "vies": "Ověření DIČ v celé EU přes rozhraní REST systému VAT Information Exchange System (VIES) Evropské komise. Potvrdí, zda je DIČ registrováno v členském státě dodavatele, a vrátí název a adresu registrovaného obchodníka, pokud je členský stát zveřejňuje.",
       "webSearch": "Vyhledávání na veřejném webu a čtení jednotlivých stránek. Pokud je nastavena jurisdikce, dotazy míří nejprve na primární zdroje (soudy, portály s právními předpisy), jinak na otevřený web. Zapíná se pro každou konverzaci zvlášť."
@@ -804,6 +803,55 @@
     "landing": {
       "accountLine": "S bezplatným účtem si uchováte vlastní vzory, ustanovení a playbooky své organizace.",
       "withAccount": "S bezplatným účtem"
+    },
+    "library": {
+      "draft": "Koncept",
+      "integrations": {
+        "description": "{count, plural, =0 {Zatím není nic připojeno, správa v sekci Nástroje} one {# připojená, správa v sekci Nástroje} few {# připojené, správa v sekci Nástroje} many {# připojené, správa v sekci Nástroje} other {# připojených, správa v sekci Nástroje}}",
+        "title": "Integrace"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Schválené formulace k opětovnému použití v návrzích",
+          "empty": "Uložte schválenou formulaci jako první vzorové ustanovení",
+          "item": "Vzorové ustanovení",
+          "loadFailed": "Vzorová ustanovení se nenačetla."
+        },
+        "playbooks": {
+          "description": "Pozice, podle kterých se smlouvy kontrolují při revizi",
+          "empty": "Sepište své pozice k jednomu typu smlouvy a vytvořte playbook",
+          "emptyAction": "Nový playbook",
+          "item": "Playbook",
+          "loadFailed": "Playbooky se nenačetly."
+        },
+        "skills": {
+          "description": "Postup, kterým se asistent řídí u opakovaného úkolu",
+          "empty": "Popište úkol jednou a vytvořte první dovednost",
+          "emptyAction": "Nová dovednost",
+          "item": "Dovednost",
+          "loadFailed": "Dovednosti se nenačetly."
+        },
+        "styles": {
+          "description": "Formátování návrhů a exportovaných dokumentů",
+          "empty": "Importujte soubor .docx a převezměte jeho formátování do sady stylů",
+          "item": "Sada stylů",
+          "loadFailed": "Sady stylů se nenačetly.",
+          "title": "Sady stylů"
+        },
+        "templates": {
+          "description": "Dokumenty, které vyplníte ze spisu",
+          "empty": "Nahrajte soubor .docx a vytvořte první vzor",
+          "emptyAction": "Nahrát",
+          "item": "Vzor",
+          "loadFailed": "Vzory se nenačetly."
+        }
+      },
+      "new": "Vytvořit",
+      "newLabel": "Vytvořit položku",
+      "noMatches": "V knihovně nic neodpovídá „{query}“",
+      "searchPlaceholder": "Hledat v knihovně",
+      "templateDetail": "{fields, plural, one {# pole} few {# pole} many {# pole} other {# polí}} · {uses, plural, =0 {zatím nepoužit} one {použit jednou} few {použit #krát} many {použit #krát} other {použit #krát}}",
+      "viewAll": "Zobrazit vše ({count})"
     },
     "mcp": {
       "addAndConnect": "Přidat a připojit",

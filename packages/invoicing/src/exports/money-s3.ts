@@ -1,6 +1,10 @@
 import { Result } from "better-result";
 
-import { invalidInput, type InvoicingResult } from "../errors";
+import {
+  invalidInput,
+  type InvoiceExportResult,
+  refuseAdvanceDeductions,
+} from "../errors";
 import type { InvoiceParty } from "../types";
 import {
   amountText,
@@ -155,9 +159,17 @@ const invoice = (record: InvoiceExportRecord): string => {
  */
 export const buildMoneyS3Xml = (
   records: readonly InvoiceExportRecord[],
-): InvoicingResult<string> => {
+): InvoiceExportResult<string> => {
   if (records.length === 0) {
     return invalidInput("There are no issued invoices to export");
+  }
+  const deducting = refuseAdvanceDeductions({
+    records,
+    format: "money_s3",
+    formatName: "Money S3",
+  });
+  if (deducting !== null) {
+    return deducting;
   }
   for (const record of records) {
     if (record.currency !== record.seller.homeCurrency) {

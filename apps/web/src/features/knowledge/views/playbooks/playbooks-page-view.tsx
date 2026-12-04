@@ -286,7 +286,7 @@ const PlaybookStarterCards = ({
 
   const anyPending = starters.pendingStarterId !== null;
   return (
-    <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+    <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
       {builder && <BuildWithAiCard disabled={anyPending} onStart={builder} />}
       {starters.items.map((starter) => {
         const isPending = starters.pendingStarterId === starter.starterId;

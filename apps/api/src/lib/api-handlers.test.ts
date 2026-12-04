@@ -105,6 +105,7 @@ test.each([
 ])("%s never shortens the advised retry wait", async (_name, createError) => {
   const endpoint = createSafeRootHandler(
     {
+      effect: "read",
       contract: "patch",
       permissions: { workspace: ["read"] },
       accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -129,6 +130,7 @@ test.each([
 test("a thrown retryable handler error sets Retry-After", async () => {
   const endpoint = createSafeRootHandler(
     {
+      effect: "read",
       contract: "patch",
       permissions: { workspace: ["read"] },
       accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -160,6 +162,7 @@ test("a thrown retryable handler error sets Retry-After", async () => {
 test("a retryable handler error sets a whole-second Retry-After", async () => {
   const endpoint = createSafeRootHandler(
     {
+      effect: "read",
       contract: "patch",
       permissions: { workspace: ["read"] },
       accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -202,6 +205,7 @@ test.each([
   async (_name, createHeaders) => {
     const endpoint = createSafePublicHandler(
       {
+        effect: "read",
         contract: "patch",
         accountAccess: ACCOUNT_ACCESS.sandbox,
         cache: { kind: "none" },
@@ -242,6 +246,7 @@ describe("createSafeHandler workspace audit binding", () => {
     let recorderFactoryCalled = false;
     const endpoint = createSafeHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -306,6 +311,7 @@ describe("createSafeRootHandler usage preflight", () => {
     let bodyRan = false;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -386,6 +392,7 @@ describe("createSafeRootHandler usage preflight", () => {
     let meteredHandlerCalled = false;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -422,6 +429,7 @@ describe("createSafeRootHandler usage preflight", () => {
     let safeDbCalled = false;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -454,6 +462,7 @@ describe("createSafeRootHandler usage preflight", () => {
     let safeDbCalled = false;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -575,6 +584,7 @@ describe("createSafeRootHandler member AI access", () => {
     let bodyRan = false;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -612,6 +622,7 @@ describe("createSafeRootHandler member AI access", () => {
   test("runs a handler that declares no AI usage for the same member", async () => {
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -637,6 +648,7 @@ describe("createSafeRootHandler permission gate", () => {
     let bodyRan = false;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { organization: ["delete"] },
         accountAccess: ACCOUNT_ACCESS.standard,
@@ -671,6 +683,7 @@ describe("createSafeRootHandler permission gate", () => {
     let bodyRan = false;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { organization: ["delete"] },
         accountAccess: ACCOUNT_ACCESS.standard,
@@ -700,6 +713,7 @@ test("safe handlers group plain errors by declared route across source-line move
   const createFailingEndpoint = () =>
     createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -722,7 +736,7 @@ test("safe handlers group plain errors by declared route across source-line move
         "/first/:entityId": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async ({ ctx, route }) =>
               await first.handler({
                 ...createContext(first, safeDb),
@@ -734,7 +748,7 @@ test("safe handlers group plain errors by declared route across source-line move
         "/second/:entityId": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async ({ ctx, route }) =>
               await second.handler({
                 ...createContext(second, safeDb),
@@ -793,6 +807,7 @@ test("safe handlers preserve request scope through shared helpers and detached r
   const logs = installRecordingLogger();
   const endpoint = createSafeRootHandler(
     {
+      effect: "read",
       contract: "patch",
       permissions: { workspace: ["read"] },
       accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -818,7 +833,7 @@ test("safe handlers preserve request scope through shared helpers and detached r
         "/first/:id": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async ({ ctx, route }) =>
               await endpoint.handler({
                 ...createContext(endpoint, safeDb),
@@ -830,7 +845,7 @@ test("safe handlers preserve request scope through shared helpers and detached r
         "/second/:id": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async ({ ctx, route }) =>
               await endpoint.handler({
                 ...createContext(endpoint, safeDb),
@@ -880,6 +895,7 @@ describe("request.failed severity", () => {
     try {
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           permissions: { workspace: ["read"] },
           accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -1061,6 +1077,7 @@ describe("a mapped status survives the transport wrapper", () => {
     try {
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           permissions: { workspace: ["read"] },
           accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -1285,6 +1302,7 @@ describe("a request its caller cancelled", () => {
     try {
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           permissions: { workspace: ["read"] },
           accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -1594,6 +1612,7 @@ describe("provider failure HTTP response", () => {
         const model = instanceWireErrorModel(cassette.model);
         const endpoint = createSafeRootHandler(
           {
+            effect: "read",
             contract: "patch",
             permissions: { workspace: ["read"] },
             accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -1668,6 +1687,7 @@ test("BYOK provider diagnostics cross HTTP as a top-level field without entering
   });
   const endpoint = createSafeRootHandler(
     {
+      effect: "read",
       contract: "patch",
       permissions: { workspace: ["read"] },
       accountAccess: ACCOUNT_ACCESS.sandbox,

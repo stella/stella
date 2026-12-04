@@ -12,6 +12,10 @@ import { useI18nStore } from "@/i18n/i18n-store";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { matchedAppFrameScope } from "@/routes/-app-frame-scope";
 import { selectAppFrame } from "@/routes/-app-frame.logic";
+import {
+  AuthFrameNotePending,
+  useAuthFrameNote,
+} from "@/routes/-auth-frame-note";
 import { AuthFrameShell } from "@/routes/-auth-frame.pending";
 import { ProtectedPendingSkeleton } from "@/routes/-protected-pending-skeleton";
 import {
@@ -58,6 +62,7 @@ export function RootPendingComponent() {
   });
   const pagePending = useLeafPendingView();
   const inspectorOnEntry = useLeafRouteInspectorEntry();
+  const authFrameNote = useAuthFrameNote();
   const localizeStandalone = useRouterState({
     select: ({ matches }) =>
       matches.at(-1)?.staticData.pendingText === "request-locale",
@@ -65,7 +70,9 @@ export function RootPendingComponent() {
   if (frame === "auth") {
     return (
       <div {...PENDING_STATUS_PROPS}>
-        <AuthFrameShell>
+        <AuthFrameShell
+          note={authFrameNote === undefined ? null : <AuthFrameNotePending />}
+        >
           {pagePending ? (
             <PendingViewOf view={pagePending} />
           ) : (

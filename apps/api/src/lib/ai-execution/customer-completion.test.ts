@@ -1,0 +1,545 @@
+import { Result } from "better-result";
+import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
+
+import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
+import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import {
+  chooseCompletionTarget,
+  CompletionCancelledError,
+  type CustomerObjectDeps,
+  type CustomerTextDeps,
+  generateCustomerObject,
+  generateCustomerText,
+} from "@/api/lib/ai-execution/customer-completion";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type DesktopRunnerRunView,
+  MAX_OPEN_COMPLETIONS_PER_MEMBER,
+  type MemberRunner,
+} from "@/api/lib/desktop-runner/store";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+const USER = asTestRaw<SafeId<"user">>("user-1");
+const ORG = asTestRaw<SafeId<"organization">>("org-1");
+
+const ready = (
+  id: "codex" | "claude-code",
+  capabilities: readonly string[] = ["completion"],
+): DesktopRunnerHarnessReport =>
+  asTestRaw<DesktopRunnerHarnessReport>({
+    id,
+    state: "ready",
+    version: "1.0.0",
+    capabilities,
+    approvalModes: ["ask"],
+    models: [
+      { id: `${id}-small`, label: "Small", reasoningEfforts: [] },
+      {
+        id: `${id}-default`,
+        label: "Default",
+        isDefault: true,
+        reasoningEfforts: [],
+      },
+    ],
+  });
+
+const runner = (
+  desktopId: string,
+  harnesses: readonly DesktopRunnerHarnessReport[],
+  connected = true,
+): MemberRunner => ({
+  desktopId,
+  appVersion: "1.0.0",
+  connected,
+  lastSeenAt: new Date(0),
+  harnesses,
+  linkedFolders: [],
+  approvedFolderIds: [],
+});
+
+const choose = (
+  overrides: Partial<Parameters<typeof chooseCompletionTarget>[0]> = {},
+) =>
+  chooseCompletionTarget({
+    actionKind: "time-entries.polish-narrative",
+    userId: USER,
+    policy: "preferred",
+    runners: [runner("desk-1", [ready("claude-code")])],
+    openCompletions: 0,
+    ...overrides,
+  });
+
+describe("where a customer completion runs", () => {
+  test("goes to the newest connected computer's first harness that takes completions, at its default model", () => {
+    expect(
+      choose({
+        runners: [
+          runner("desk-gone", [ready("codex")], false),
+          runner("desk-new", [
+            ready("codex", ["approvals"]),
+            ready("claude-code"),
+          ]),
+          runner("desk-old", [ready("codex")]),
+        ],
+      }),
+    ).toMatchObject({
+      type: "desktop",
+      desktopId: "desk-new",
+      harness: { id: "claude-code" },
+      model: "claude-code-default",
+    });
+  });
+
+  test("stays in the cloud for each closed reason", () => {
+    expect(choose({ actionKind: "chat.send" })).toEqual({
+      type: "cloud",
+      reason: "no_desktop_path",
+    });
+    expect(choose({ userId: null })).toEqual({
+      type: "cloud",
+      reason: "no_acting_member",
+    });
+    expect(choose({ policy: "off" })).toEqual({
+      type: "cloud",
+      reason: "organization_disallows",
+    });
+    expect(choose({ runners: [] })).toEqual({
+      type: "cloud",
+      reason: "desktop_not_connected",
+    });
+    expect(
+      choose({ openCompletions: MAX_OPEN_COMPLETIONS_PER_MEMBER }),
+    ).toEqual({ type: "cloud", reason: "desktop_busy" });
+    expect(
+      choose({ runners: [runner("desk-1", [ready("codex", ["approvals"])])] }),
+    ).toEqual({ type: "cloud", reason: "harness_unavailable" });
+    expect(
+      choose({
+        runners: [
+          runner("desk-1", [
+            asTestRaw<DesktopRunnerHarnessReport>({
+              id: "codex",
+              state: "limit_until",
+              version: "1.0.0",
+              resetsAt: "2026-12-01T00:00:00.000Z",
+            }),
+          ]),
+        ],
+      }),
+    ).toEqual({ type: "cloud", reason: "harness_limited" });
+  });
+});
+
+type FakeRun = {
+  view: DesktopRunnerRunView;
+  messages: unknown[];
+};
+
+/** A computer that answers each completion as `answer` says, run by run. */
+const fakeDeps = ({
+  policy = "preferred",
+  answers,
+}: {
+  policy?: DesktopAIActionPolicy;
+  answers: readonly (
+    | { type: "text"; text: string }
+    | { type: "finished"; outcome: "limit_reached" | "failed" }
+    | { type: "silent" }
+  )[];
+}) => {
+  const runs = new Map<string, FakeRun>();
+  const started: { messages: unknown[]; outputSchema: unknown }[] = [];
+  const cancelled: string[] = [];
+  const cloudCalls: string[] = [];
+  let clock = 0;
+  const view = (
+    runId: string,
+    state: DesktopRunnerRunView["state"],
+    outcome: DesktopRunnerRunView["outcome"],
+  ): DesktopRunnerRunView => ({
+    runId,
+    desktopId: "desk-1",
+    harness: "claude-code",
+    harnessVersion: "1.0.0",
+    state,
+    outcome,
+    rejectReason: null,
+    harnessSessionId: null,
+    ackSeq: 0,
+    leaseExpiresAt: new Date(0),
+    createdAt: new Date(0),
+    deliveredAt: null,
+    lostReason: null,
+    acceptedAt: null,
+  });
+  const deps: CustomerTextDeps & CustomerObjectDeps = {
+    control: {
+      readMemberRunners: async () =>
+        await Promise.resolve(
+          Result.ok([runner("desk-1", [ready("claude-code")])]),
+        ),
+      countOpenCompletionRuns: async () => await Promise.resolve(Result.ok(0)),
+      startCompletionRun: async (input) => {
+        const index = started.length;
+        started.push({
+          messages: input.messages,
+          outputSchema: input.outputSchema,
+        });
+        const runId = `run-${String(index + 1)}`;
+        const answer = answers[index] ?? { type: "silent" };
+        switch (answer.type) {
+          case "text":
+            runs.set(runId, {
+              view: view(runId, "finished", "completed"),
+              messages: [
+                {
+                  type: "run.event",
+                  chunk: {
+                    type: "TEXT_MESSAGE_CONTENT",
+                    messageId: "m-1",
+                    delta: answer.text.slice(0, 3),
+                  },
+                },
+                {
+                  type: "run.event",
+                  chunk: {
+                    type: "TEXT_MESSAGE_CONTENT",
+                    messageId: "m-1",
+                    delta: answer.text.slice(3),
+                  },
+                },
+              ],
+            });
+            break;
+          case "finished":
+            runs.set(runId, {
+              view: view(runId, "finished", answer.outcome),
+              messages: [],
+            });
+            break;
+          case "silent":
+            runs.set(runId, {
+              view: view(runId, "running", null),
+              messages: [],
+            });
+            break;
+          default:
+            answer satisfies never;
+        }
+        return await Promise.resolve(Result.ok({ type: "assigned", runId }));
+      },
+      readRun: async ({ runId }) =>
+        await Promise.resolve(Result.ok(runs.get(runId)?.view ?? null)),
+      readEvents: async ({ runId }) =>
+        await Promise.resolve(
+          Result.ok({
+            items: (runs.get(runId)?.messages ?? []).map((message, index) => ({
+              seq: index + 1,
+              message,
+            })),
+            nextAfterSeq: null,
+          }),
+        ),
+      cancelRun: async ({ runId }) => {
+        cancelled.push(runId);
+        return await Promise.resolve(Result.ok({ type: "queued" }));
+      },
+    },
+    runBell: {
+      ring: () => undefined,
+      listen: () => ({
+        wait: async ({ timeoutMs }) => {
+          clock += timeoutMs;
+          await Promise.resolve();
+        },
+        close: () => undefined,
+      }),
+    },
+    readPolicy: async () => await Promise.resolve(policy),
+    generateText: async () => {
+      cloudCalls.push("text");
+      return await Promise.resolve("cloud text");
+    },
+    generateObject: async () => {
+      cloudCalls.push("object");
+      return await Promise.resolve({ title: "cloud title" });
+    },
+    now: () => clock,
+    answerMs: 5000,
+    pollMs: 1000,
+  };
+  return { deps, started, cancelled, cloudCalls };
+};
+
+const textOptions = (signal = new AbortController().signal) =>
+  asTestRaw<Parameters<typeof generateCustomerText>[0]>({
+    admission: {
+      userId: USER,
+      organizationId: ORG,
+      actionKind: "time-entries.polish-narrative",
+      signal,
+    },
+    messages: [{ role: "user", content: "Billed 2h drafting the lease." }],
+    system: "Polish the narrative.",
+    task: "short-text",
+  });
+
+describe("a customer completion on the member's computer", () => {
+  test("answers with the run's final text and records where it ran", async () => {
+    const { deps, cloudCalls } = fakeDeps({
+      answers: [{ type: "text", text: "Drafted the lease (2 h)." }],
+    });
+    const result = await generateCustomerText(textOptions(), deps);
+    expect(result).toEqual({
+      text: "Drafted the lease (2 h).",
+      execution: {
+        target: "desktop",
+        actionKind: "time-entries.polish-narrative",
+        harness: "claude-code",
+        model: "claude-code-default",
+        desktopId: "desk-1",
+        runId: "run-1",
+      },
+    });
+    expect(cloudCalls).toEqual([]);
+  });
+
+  test("answers from the cloud at once when the organization keeps actions off computers", async () => {
+    const { deps, started, cloudCalls } = fakeDeps({
+      policy: "off",
+      answers: [{ type: "text", text: "never" }],
+    });
+    const result = await generateCustomerText(textOptions(), deps);
+    expect(result.text).toBe("cloud text");
+    expect(result.execution).toMatchObject({
+      target: "cloud",
+      fallbackReason: "organization_disallows",
+    });
+    expect(started).toEqual([]);
+    expect(cloudCalls).toEqual(["text"]);
+  });
+
+  test("falls back to the cloud when the harness reached its limit", async () => {
+    const { deps } = fakeDeps({
+      answers: [{ type: "finished", outcome: "limit_reached" }],
+    });
+    expect(
+      (await generateCustomerText(textOptions(), deps)).execution,
+    ).toMatchObject({ target: "cloud", fallbackReason: "harness_limited" });
+  });
+
+  test("cancels a run that does not answer in time and answers from the cloud", async () => {
+    const { deps, cancelled } = fakeDeps({ answers: [{ type: "silent" }] });
+    const result = await generateCustomerText(textOptions(), deps);
+    expect(result.execution).toMatchObject({
+      target: "cloud",
+      fallbackReason: "desktop_refused",
+    });
+    expect(cancelled).toEqual(["run-1"]);
+  });
+
+  test("does not start a run after the action is cancelled", async () => {
+    const { deps, started, cancelled, cloudCalls } = fakeDeps({ answers: [] });
+    const abort = new AbortController();
+    abort.abort();
+    expect(
+      await rejectionOf(generateCustomerText(textOptions(abort.signal), deps)),
+    ).toBeInstanceOf(CompletionCancelledError);
+    expect(started).toEqual([]);
+    expect(cancelled).toEqual([]);
+    expect(cloudCalls).toEqual([]);
+  });
+
+  test("retries a store failure cancelling a run when the action is cancelled", async () => {
+    const { deps, cancelled, cloudCalls } = fakeDeps({
+      answers: [{ type: "silent" }],
+    });
+    const abort = new AbortController();
+    const bell = deps.runBell;
+    // The action is cancelled while it waits for the run's first ring.
+    const runBell: typeof bell = {
+      ...bell,
+      listen: (runId: string) => {
+        const listener = bell.listen(runId);
+        return {
+          ...listener,
+          wait: async (options: Parameters<typeof listener.wait>[0]) => {
+            abort.abort();
+            await listener.wait(options);
+          },
+        };
+      },
+    };
+    const cancelRun = deps.control.cancelRun;
+    let attempts = 0;
+    deps.control.cancelRun = async (input) => {
+      attempts += 1;
+      return attempts === 1
+        ? Result.err(new DatabaseError({ message: "Store unavailable" }))
+        : await cancelRun(input);
+    };
+    expect(
+      await rejectionOf(
+        generateCustomerText(textOptions(abort.signal), { ...deps, runBell }),
+      ),
+    ).toBeInstanceOf(CompletionCancelledError);
+    expect(attempts).toBe(2);
+    expect(cancelled).toEqual(["run-1"]);
+    expect(cloudCalls).toEqual([]);
+  });
+
+  test("does not retry cancellation of an ended run", async () => {
+    const { deps } = fakeDeps({ answers: [{ type: "silent" }] });
+    let attempts = 0;
+    deps.control.cancelRun = async () => {
+      attempts += 1;
+      return await Promise.resolve(
+        Result.ok({ type: "run_ended", state: "finished" }),
+      );
+    };
+    await generateCustomerText(textOptions(), deps);
+    expect(attempts).toBe(1);
+  });
+
+  test("falls back to the cloud after a blank text answer", async () => {
+    const { deps } = fakeDeps({ answers: [{ type: "text", text: "   " }] });
+    expect(
+      (await generateCustomerText(textOptions(), deps)).execution,
+    ).toMatchObject({
+      target: "cloud",
+      fallbackReason: "invalid_result",
+    });
+  });
+
+  test("uses half the original deadline at most and gives the rest to cloud", async () => {
+    const { deps, cancelled } = fakeDeps({ answers: [{ type: "silent" }] });
+    const now = deps.now;
+    let selectionMs = 0;
+    deps.readPolicy = async () => {
+      selectionMs = 300;
+      return await Promise.resolve("preferred");
+    };
+    deps.now = () => now() + selectionMs;
+    deps.generateText = async ({ deadlineMs }) => {
+      expect(deps.now()).toBe(2000);
+      expect(deadlineMs).toBe(2000);
+      return await Promise.resolve("cloud text");
+    };
+    expect(
+      (await generateCustomerText({ ...textOptions(), deadlineMs: 4000 }, deps))
+        .text,
+    ).toBe("cloud text");
+    expect(cancelled).toEqual(["run-1"]);
+  });
+
+  test("skips the desktop when less than two seconds remain", async () => {
+    const { deps, started, cloudCalls } = fakeDeps({ answers: [] });
+    await generateCustomerText({ ...textOptions(), deadlineMs: 1999 }, deps);
+    expect(started).toEqual([]);
+    expect(cloudCalls).toEqual(["text"]);
+  });
+
+  test("reports a completion slot lost during desktop assignment as busy", async () => {
+    const { deps } = fakeDeps({ answers: [] });
+    deps.control.startCompletionRun = async () =>
+      await Promise.resolve(Result.ok({ type: "completion_busy" }));
+    expect(
+      (await generateCustomerText(textOptions(), deps)).execution,
+    ).toMatchObject({
+      target: "cloud",
+      fallbackReason: "desktop_busy",
+    });
+  });
+});
+
+describe("a structured customer completion", () => {
+  const schema = v.strictObject({ title: v.string() });
+  const objectOptions = () =>
+    asTestRaw<Parameters<typeof generateCustomerObject<typeof schema>>[0]>({
+      ...textOptions(),
+      outputSchema: schema,
+    });
+
+  test("passes the schema to the computer and repairs one invalid answer there", async () => {
+    const { deps, started, cloudCalls } = fakeDeps({
+      answers: [
+        { type: "text", text: '{"name":"wrong"}' },
+        { type: "text", text: '```json\n{"title":"Lease review"}\n```' },
+      ],
+    });
+    const result = await generateCustomerObject(objectOptions(), deps);
+    expect(result.object).toEqual({ title: "Lease review" });
+    expect(result.execution).toMatchObject({
+      target: "desktop",
+      runId: "run-2",
+    });
+    expect(started[0]?.outputSchema).toMatchObject({
+      type: "object",
+      required: ["title"],
+    });
+    expect(started[1]?.messages).toHaveLength(3);
+    expect(cloudCalls).toEqual([]);
+  });
+
+  test.each(["   ", "not json"])(
+    "repairs a blank or malformed answer even when the schema accepts undefined (%j)",
+    async (text) => {
+      const { deps, started } = fakeDeps({
+        answers: [
+          { type: "text", text },
+          { type: "text", text: '{"title":"Repaired"}' },
+        ],
+      });
+      const result = await generateCustomerObject(
+        { ...objectOptions(), outputSchema: v.optional(schema) },
+        deps,
+      );
+      expect(result.object).toEqual({ title: "Repaired" });
+      expect(started).toHaveLength(2);
+    },
+  );
+
+  test("does not reset the desktop budget for the repair turn", async () => {
+    const { deps, started } = fakeDeps({
+      answers: [{ type: "text", text: "not json" }],
+    });
+    let readingMs = 0;
+    const now = deps.now;
+    deps.now = () => now() + readingMs;
+    const readEvents = deps.control.readEvents;
+    deps.control.readEvents = async (input) => {
+      readingMs = 3000;
+      return await readEvents(input);
+    };
+    const result = await generateCustomerObject(
+      { ...objectOptions(), deadlineMs: 6000 },
+      deps,
+    );
+    expect(result.execution.target).toBe("cloud");
+    expect(started).toHaveLength(1);
+  });
+
+  test("answers from the cloud after two invalid answers", async () => {
+    const { deps, cloudCalls } = fakeDeps({
+      answers: [
+        { type: "text", text: "not json" },
+        { type: "text", text: '{"title":3}' },
+      ],
+    });
+    const result = await generateCustomerObject(objectOptions(), deps);
+    expect(result).toEqual({
+      object: { title: "cloud title" },
+      execution: {
+        target: "cloud",
+        actionKind: "time-entries.polish-narrative",
+        model: "short-text",
+        fallbackReason: "invalid_result",
+      },
+    });
+    expect(cloudCalls).toEqual(["object"]);
+  });
+});

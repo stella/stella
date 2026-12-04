@@ -1,0 +1,84 @@
+Persisted approvals from before native interrupt descriptors have only part.approval,
+not a resumable run binding. Keep the former processor update and guarded continuation
+for this exact legacy boundary. Native bound descriptors reject this path.
+Remove when pre-interrupt stored approvals are no longer supported.
+Canary: approval-answer-order.test.ts drives the real client, server settlement,
+core tool execution and persisted/reloaded result for approval and denial.
+
+
+
+A rejoin whose stream fails after it attached ends the runs it followed before
+it reports the failure, as the subscription loop does when it fails; otherwise
+the session keeps reporting generation for a run nothing follows.
+Remove when upstream ends a failed joinRun's runs itself.
+Canary: chat-runtime-session-ended.test.ts (the next answer ends its turn).
+
+A connect() whose stream fails lets the subscription apply the chunks it
+already received before reporting the failure, as a finished send does before
+it returns, and a stop that lands meanwhile ends the send as a stop; otherwise
+the stop is visible before the last text.
+Remove when upstream drains the subscription on a failed connect().
+Canary: chat-runtime-session-ended.test.ts (the text arrives before the stop)
+and packages/chat connect-failure.test.ts (a stop during that drain).
+
+diff --git a/dist/esm/chat-client.d.ts b/dist/esm/chat-client.d.ts
+--- a/dist/esm/chat-client.d.ts
++++ b/dist/esm/chat-client.d.ts
+@@ -510,6 +510,8 @@
+     /** Run a client tool, then add its result and continue the loop. */
+     private runClientTool;
+     private addToolResultForClientTool;
++    /** Persisted pre-interrupt approvals only; native descriptors remain authoritative. */
++    addLegacyToolApprovalResponse(response: { id: string; approved: boolean }): Promise<void>;
+     private validateClientToolOutput;
+     /**
+      * Queue an action to be executed after the current stream ends
+diff --git a/dist/esm/chat-client.js b/dist/esm/chat-client.js
+--- a/dist/esm/chat-client.js
++++ b/dist/esm/chat-client.js
+@@ -1265,7 +1265,11 @@
+ 			} catch (error) {
+ 				const isAbort = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+ 				if (!attached && !isAbort) refused = true;
+-				if (attached && !isAbort) this.reportStreamError(error instanceof Error ? error : new Error(String(error)));
++				if (attached && !isAbort) {
++					// The failed join ends the runs it followed before it reports, as a failed subscription does.
++					if (this.abortController === controller) this.resetSessionGenerating();
++					this.reportStreamError(error instanceof Error ? error : new Error(String(error)));
++				}
+ 			} finally {
+ 				clearTimeout(connectTimer);
+ 				if (!attached && refused && this.tailing && !this.disposed) {
+@@ -1887,6 +1891,18 @@
+ 		}
+ 		await this.checkForContinuation();
+ 	}
++	async addLegacyToolApprovalResponse(response) {
++		if (this.lastResume || this.hasPendingInterrupts()) throw new Error("Native interrupts must be resolved through their bound descriptor");
++		const found = this.processor.getMessages().some((message) => message.parts.some((part) => part.type === "tool-call" && part.state === "approval-requested" && part.approval?.id === response.id && part.approval.approved === void 0));
++		if (!found) throw new Error("The stored approval is no longer pending");
++		this.processor.addToolApprovalResponse(response.id, response.approved);
++		this.devtoolsBridge.emitSnapshot();
++		if (this.isLoading) {
++			this.queuePostStreamAction(() => this.checkForContinuation());
++			return;
++		}
++		await this.checkForContinuation();
++	}
+ 	async validateClientToolOutput(clientTool, output) {
+ 		const validation = await validateWithStandardSchema(clientTool.outputSchema, output);
+ 		if (!validation.success) throw new Error(validation.issues.map((issue) => issue.message).join(", "));
+diff --git a/dist/esm/connection-adapters.js b/dist/esm/connection-adapters.js
+--- a/dist/esm/connection-adapters.js
++++ b/dist/esm/connection-adapters.js
+@@ -600,6 +600,10 @@
+ 					model: "connect-wrapper"
+ 				}), runContext.runId);
+ 			} catch (err) {
++				// Apply what arrived before the failure first, as a finished send does.
++				await waitUntilSubscriberIdle(abortSignal);
++				// A stop that landed meanwhile ends the send as a stop, not as the failure.
++				if (aborted()) throw Object.assign(/* @__PURE__ */ new Error("Aborted"), { name: "AbortError" });
+ 				if (!aborted() && !hasTerminalEvent) {
+ 					const message = err instanceof Error ? err.message : "Unknown error in connect()";
+ 					push({

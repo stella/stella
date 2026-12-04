@@ -22,6 +22,7 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { UNKNOWN_AUTHOR_LABEL } from "@stll/ui/review-author-avatar";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import {
   Tooltip as TooltipRoot,
   TooltipPopup,
@@ -209,6 +210,8 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
   });
 
   const tasks = data.upcomingAgenda;
+  const { label: unnamedTaskLabel } = useTaskDisplayName("");
+  const taskLabel = (name: string) => name || unnamedTaskLabel;
 
   // Anchor the calculation to the tracked local date so visibility-driven day
   // rollover updates are explicit dependencies rather than cache invalidators.
@@ -448,7 +451,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                       <EntityActions
                         actions={[
                           {
-                            label: task.name,
+                            label: taskLabel(task.name),
                             icon: <SquareCheckIcon />,
                             onClick: () =>
                               useInspectorTabsStore.getState().openTask({
@@ -463,7 +466,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                           ),
                         ]}
                         key={task.entityId}
-                        label={task.name}
+                        label={taskLabel(task.name)}
                         render={
                           <Button
                             className="block w-full min-w-0"
@@ -486,7 +489,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                           />
                           <div className="min-w-0 flex-1">
                             <TruncatedText className="text-sm" render={<p />}>
-                              {task.name}
+                              <TaskName name={task.name} />
                             </TruncatedText>
                             <span className="text-muted-foreground flex items-center gap-1 text-xs">
                               {task.assignedTo !== null && (
@@ -816,7 +819,7 @@ const OverviewSectionHeader = ({
       <TruncatedText>{title}</TruncatedText>
     </h2>
     <Button
-      className="relative h-7 shrink-0 after:absolute after:-inset-2 md:after:hidden"
+      className="h-7 shrink-0"
       disabled={actionDisabledReason !== undefined}
       disabledReason={actionDisabledReason}
       onClick={onAction}
@@ -862,7 +865,7 @@ const NextDeadlineCard = ({ deadline, workspaceId }: NextDeadlineCardProps) => {
           label: task.name,
         })
       }
-      sublabel={task.name}
+      sublabel={<TaskName name={task.name} />}
       value={
         deadline.type === "overdue" ? (
           <span className="text-destructive">

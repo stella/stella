@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
+
 import type { CitationKeyScope } from "./backfill-citation-keys-plan";
 import { readRepairArguments } from "./repair-flags";
 
@@ -137,6 +139,23 @@ export const backfillEntrypoints = {
       limit: integer("limit", 100_000),
       apply: readApplyFlag(args),
       after,
+    });
+  },
+  "document-structure": (options: ParserOptions) => {
+    const { environment } = readArguments(options);
+    const initialSize = Number(
+      environment["DOCUMENT_STRUCTURE_BACKFILL_BATCH_SIZE"] ?? 200,
+    );
+    if (!Number.isSafeInteger(initialSize) || initialSize < 1) {
+      panic(
+        "DOCUMENT_STRUCTURE_BACKFILL_BATCH_SIZE requires a positive integer",
+      );
+    }
+    // One checkpoint per builder version: a version bump walks again.
+    return withRuntime({
+      name: `document-structure:v${DOCUMENT_STRUCTURE_VERSION}`,
+      tableName: "document_processing_runs",
+      initialSize,
     });
   },
   "property-roles": (options: ParserOptions) => {

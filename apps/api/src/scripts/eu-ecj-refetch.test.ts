@@ -9,6 +9,18 @@ import {
 import { rootPoolConnectionCount } from "@/api/tests/test-database-environment";
 
 describe("EU refresh command boundaries", () => {
+  test("rejects a misplaced maintenance flag before legacy census or refetch", async () => {
+    const before = rootPoolConnectionCount();
+    for (const argv of [
+      ["--census", "report.json", "--apply", "--maintenance"],
+      ["--celex", "62021CJ0128", "--apply", "--maintenance"],
+    ]) {
+      expect(await runEuEcjRefetch(argv)).toBe(2);
+    }
+    expect(rootPoolConnectionCount()).toBe(before);
+    expect(await runEuEcjRefetch(["--maintenance", "--help"])).toBe(0);
+  });
+
   test("releases the maintenance lane when source lease acquisition rejects", async () => {
     const acquisitionError = new Error("lease database unavailable");
     let releases = 0;

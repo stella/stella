@@ -7,7 +7,10 @@ import {
 } from "@stll/api-contract/case-law-launch-readiness";
 
 import { status } from "@/api/http/status";
-import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import {
+  type CaseLawPublicReadDb,
+  caseLawPublicReadDb,
+} from "@/api/lib/case-law-public-read-db";
 import {
   type NonRedistributableSourcesError,
   readNonRedistributableCaseLawSourceIds,
@@ -26,7 +29,10 @@ import {
   readPublicLawCountry,
   tPublicLawCountry,
 } from "@/api/lib/legal-search/public-law-country";
-import type { LegalBrowseFacets } from "@/api/lib/legal-search/types";
+import type {
+  LegalBrowseFacets,
+  LegalBrowseFacetsQuery,
+} from "@/api/lib/legal-search/types";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -60,8 +66,17 @@ const BUILDING_FACETS: LegalBrowseFacets = {
   countsFreshness: { status: "building" },
 };
 
+/**
+ * A facets read carries the request's own reader, which the cache key leaves
+ * out: the answer depends on the query, never on which reader fetched it.
+ */
+type BrowseFacetsLoad = LegalBrowseFacetsQuery & {
+  caseLawDb: CaseLawPublicReadDb;
+};
+
 const browseFacets = createBrowseFacetsCache({
-  load: async (query) => await pgFtsBrowseFacets(query),
+  load: async ({ caseLawDb, ...query }: BrowseFacetsLoad) =>
+    await pgFtsBrowseFacets(query, caseLawDb),
   ttlMs: FACETS_CACHE_TTL_MS,
   maxEntries: FACETS_CACHE_MAX_ENTRIES,
 });
@@ -85,13 +100,22 @@ export const listDecisionFacetsHandler = async ({
     return status(404, { message: "Not Found" });
   }
 
-  return await readBrowseFacets(publicCountry);
+  return await readBrowseFacets(publicCountry, caseLawPublicReadDb);
+};
+
+/**
+ * Forget every facet answer this process kept, so a test that repeats a read
+ * reads it again instead of reading the previous answer.
+ */
+export const resetBrowseFacetsForTesting = (): void => {
+  browseFacets.clear();
 };
 
 type BrowseFacetsReadError =
   LegalBrowseFacetsError | NonRedistributableSourcesError;
 
 export type BrowseFacetsUnderPolicyRead = {
+  caseLawDb: CaseLawPublicReadDb;
   country: string;
   /** Sources whose redistribution is currently revoked; part of the cache key. */
   excludedSourceIds: readonly string[];
@@ -105,13 +129,14 @@ export type BrowseFacetsUnderPolicyRead = {
  * a missing bucket must not read as zero.
  */
 export const readBrowseFacetsUnderPolicy = async ({
+  caseLawDb,
   country,
   excludedSourceIds,
 }: BrowseFacetsUnderPolicyRead): Promise<
   Result<LegalBrowseFacets, LegalBrowseFacetsError>
 > => {
   const freshness = await Result.tryPromise({
-    try: async () => await caseLawPublicReadDb(readCaseLawPopulationFreshness),
+    try: async () => await caseLawDb(readCaseLawPopulationFreshness),
     catch: (cause) =>
       new LegalBrowseFacetsError({
         message: "Population freshness read failed",
@@ -122,6 +147,7 @@ export const readBrowseFacetsUnderPolicy = async ({
     return freshness;
   }
   return await browseFacets({
+    caseLawDb,
     jurisdiction: country.toUpperCase(),
     excludedSourceIds,
     populationVersion: populationCountsCacheVersion(freshness.value),
@@ -132,16 +158,19 @@ export const readBrowseFacetsUnderPolicy = async ({
 /** The same facets under the current source policy. */
 const readBrowseFacetsResult = async (
   country: string,
+  caseLawDb: CaseLawPublicReadDb,
 ): Promise<Result<LegalBrowseFacets, BrowseFacetsReadError>> => {
   // Read ahead of the cache, not inside it: source policy is an input to the
   // answer, so a revocation has to change the cache key. Reading it behind the
   // cache would keep a revoked source's buckets public for a whole window.
   // Failing closed here is deliberate — no facets beats stale ones.
-  const excludedSourceIds = await readNonRedistributableCaseLawSourceIds();
+  const excludedSourceIds =
+    await readNonRedistributableCaseLawSourceIds(caseLawDb);
   if (Result.isError(excludedSourceIds)) {
     return excludedSourceIds;
   }
   return await readBrowseFacetsUnderPolicy({
+    caseLawDb,
     country,
     excludedSourceIds: excludedSourceIds.value,
   });
@@ -161,9 +190,10 @@ const readBrowseFacetsResult = async (
  */
 export const readBrowseFacets = async (
   country: string,
+  caseLawDb: CaseLawPublicReadDb,
 ): Promise<LegalBrowseFacets> => {
   const result = await Result.tryPromise({
-    try: async () => await readBrowseFacetsResult(country),
+    try: async () => await readBrowseFacetsResult(country, caseLawDb),
     catch: (cause) =>
       new LegalBrowseFacetsError({ message: "read failed", cause }),
   });

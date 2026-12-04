@@ -96,6 +96,11 @@ export const ThemeProvider = ({ children }: PropsWithChildren) => {
     root.classList.toggle("dark", resolvedTheme === "dark");
     // Keep native controls in sync when an explicit theme replaces system mode.
     root.style.setProperty("color-scheme", resolvedTheme);
+    // prepaint-init.js paints the root near-black until the stylesheet
+    // arrives. Left in place it outlives a switch to light, and browsers
+    // that tint their chrome from the root (iOS Safari's status bar) stay
+    // black; without it the body's themed background reaches the canvas.
+    root.style.removeProperty("background-color");
     syncThemeColorMeta();
     restore();
   }, [hydrated, resolvedTheme]);

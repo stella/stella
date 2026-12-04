@@ -168,6 +168,12 @@ const buildLeafFlags = (
     RESERVED_FLAG_KEYS.schema,
     booleanFlag("Print this command's input JSON schema and exit", false),
   );
+  if (spec.downloadable === true) {
+    flags.set(
+      RESERVED_FLAG_KEYS.save,
+      parsedStringFlag("Download the result's file to this local path (-o)"),
+    );
+  }
   if (spec.localFileBase64Prop !== undefined) {
     flags.set(
       LOCAL_FILE_FLAG_KEY,
@@ -316,7 +322,12 @@ const buildLeafCommand = (spec: LeafCommandSpec): RoutingTarget => {
       brief,
       ...(description === undefined ? {} : { fullDescription: description }),
     },
-    parameters: { flags },
+    parameters: {
+      ...(spec.downloadable === true
+        ? { aliases: { o: RESERVED_FLAG_KEYS.save } }
+        : {}),
+      flags,
+    },
     func: async function func(
       this: Context,
       parsedFlags: Record<string, unknown>,

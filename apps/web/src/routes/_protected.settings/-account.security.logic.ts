@@ -129,15 +129,15 @@ export const pendingReviews = (
   devices.filter((device) => device.review === SESSION_SIGN_IN_REVIEW.pending);
 
 /**
- * What the review card shows for the sign-in a link named. `signedOut` comes
- * from the page's own memory that it just signed that device out, which the
- * refreshed list can no longer say; `gone` is a named sign-in that is no
- * longer among the live sessions.
+ * What the review card shows for the sign-in a link named. A confirmed
+ * sign-in shows none: the toaster reports the confirmation and its undo.
+ * `signedOut` comes from the page's own memory that it just signed that
+ * device out, which the refreshed list can no longer say; `gone` is a named
+ * sign-in that is no longer among the live sessions.
  */
 export type ReviewCardState =
   | { type: "none" }
   | { type: "ask"; device: SignedInDevice }
-  | { type: "confirmed"; device: SignedInDevice }
   | { type: "signedOut"; deviceName: DeviceName }
   | { type: "gone" };
 
@@ -169,7 +169,6 @@ export const reviewCardState = ({
     case SESSION_SIGN_IN_REVIEW.pending:
       return { type: "ask", device };
     case SESSION_SIGN_IN_REVIEW.confirmed:
-      return { type: "confirmed", device };
     case SESSION_SIGN_IN_REVIEW.notRequired:
       return { type: "none" };
     default:

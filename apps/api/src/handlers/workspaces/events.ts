@@ -12,7 +12,7 @@ import { sseResponse, subscribe } from "@/api/lib/sse";
  * lands in proxy logs, referrers and history.
  */
 const workspaceEvents = defineEndpoint.workspace(
-  {},
+  { effect: "read" },
   ({ request, session, user, workspaceId }: WorkspaceEndpointContext) => {
     if (new URL(request.url).searchParams.has("token")) {
       return new Response("Token query parameter is not supported", {

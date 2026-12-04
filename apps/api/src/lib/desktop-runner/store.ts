@@ -28,6 +28,7 @@ import {
   desktopRunnerRequestEventSchema,
 } from "@stll/api-contract/chat-local-run-request";
 import {
+  DESKTOP_RUNNER_COMPLETION_PROTOCOL,
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
   DESKTOP_RUNNER_HARNESS_STATE,
   DESKTOP_RUNNER_MAX_BACKGROUND_TASKS,
@@ -1275,17 +1276,31 @@ const ENDED_RUN_STATES = [
   "lost",
 ] as const satisfies readonly DesktopRunnerRunState[];
 
-type PruneEndedRunsOptions = { now: Date; retentionMs: number; limit: number };
+type PruneEndedRunsOptions = {
+  now: Date;
+  retentionMs: number;
+  /** The shorter window of a completion run, which holds the messages it was given. */
+  completionRetentionMs: number;
+  limit: number;
+};
 
 /**
- * Delete runs that ended more than the retention window ago; their commands
+ * Delete runs that ended more than their retention window ago; their commands
  * and messages go with them by cascade.
  */
 export const pruneEndedRuns = async (
   db: DesktopRunnerDb,
-  { now, retentionMs, limit }: PruneEndedRunsOptions,
+  { now, retentionMs, completionRetentionMs, limit }: PruneEndedRunsOptions,
 ): Promise<string[]> => {
   const cutoff = new Date(now.getTime() - retentionMs);
+  const completionCutoff = new Date(now.getTime() - completionRetentionMs);
+  const pastRetention = or(
+    sql`${runs.updatedAt} <= ${cutoff}::timestamptz`,
+    and(
+      eq(runs.kind, "completion"),
+      sql`${runs.updatedAt} <= ${completionCutoff}::timestamptz`,
+    ),
+  );
   return await withSkipLockedBatch({
     database: db,
     limit,
@@ -1293,12 +1308,7 @@ export const pruneEndedRuns = async (
       tx
         .select({ runId: runs.runId })
         .from(runs)
-        .where(
-          and(
-            inArray(runs.state, ENDED_RUN_STATES),
-            sql`${runs.updatedAt} <= ${cutoff}::timestamptz`,
-          ),
-        )
+        .where(and(inArray(runs.state, ENDED_RUN_STATES), pastRetention))
         .orderBy(asc(runs.updatedAt))
         .limit(limit)
         .$dynamic(),
@@ -1375,6 +1385,10 @@ type ExpireAbandonedOptions = {
   now: Date;
   abandonedMs: number;
   unacceptedMs: number;
+  /** How long a completion run may wait to be accepted, written or not. */
+  completionAcceptMs: number;
+  /** How long a completion run may stay open at all. */
+  completionRunMs: number;
   limit: number;
 };
 
@@ -1387,16 +1401,39 @@ type ExpireAbandonedOptions = {
  * however its delivery failed (a lost ring, a key the computer no longer
  * connects with), the turn learns in bounded time that its computer did not
  * pick it up. A run that was written keeps the longer window, since the
- * desktop starts a run before its acceptance reaches the API.
+ * desktop starts a run before its acceptance reaches the API. A completion
+ * run has a caller waiting on it, which answers from the cloud instead after
+ * a short while: it ends once it was not accepted within seconds, or once its
+ * computer is away past the time a completion may take at all.
  */
 export const expireAbandonedRuns = async (
   db: DesktopRunnerDb,
-  { now, abandonedMs, unacceptedMs, limit }: ExpireAbandonedOptions,
+  {
+    now,
+    abandonedMs,
+    unacceptedMs,
+    completionAcceptMs,
+    completionRunMs,
+    limit,
+  }: ExpireAbandonedOptions,
 ): Promise<string[]> => {
   const abandonedBefore = new Date(now.getTime() - abandonedMs);
   const unacceptedBefore = new Date(now.getTime() - unacceptedMs);
+  const completionAcceptBefore = new Date(now.getTime() - completionAcceptMs);
+  const completionRunBefore = new Date(now.getTime() - completionRunMs);
   const ended = () =>
     or(
+      and(
+        eq(runs.kind, "completion"),
+        inArray(runs.state, ["assigned", "waiting_for_computer"]),
+        or(
+          and(
+            isNull(runs.acceptedAt),
+            sql`${runs.createdAt} <= ${completionAcceptBefore}::timestamptz`,
+          ),
+          sql`${runs.createdAt} <= ${completionRunBefore}::timestamptz`,
+        ),
+      ),
       // Never written to a socket: no computer can be running it.
       and(
         inArray(runs.state, ["assigned", "waiting_for_computer"]),
@@ -1445,53 +1482,12 @@ export const expireAbandonedRuns = async (
   });
 };
 
-/**
- * Queue a cancel for every open chat run whose turn no longer holds it
- * (`CHAT_TURN_RUN_ENDING_STATUSES`): the turn was stopped, failed, superseded
- * or ended while its run still waited or worked, or the turn is gone (a
- * truncation deleted it, or the run predates turn references). A turn may end on any API
- * task, or with no task alive, so the sweep finds these from the rows rather
- * than from whoever ended the turn. One statement queues them all; a run
- * keeps one cancel (its key is the run), so a later sweep queues nothing more.
- * Returns where to ring for the cancels whose computer is connected.
- */
-export const cancelRunsOfEndedChatTurns = async (
-  db: Pick<DesktopRunnerDb, "select" | "insert">,
-  { limit }: { limit: number },
+/** Where to ring for the runs whose computer is connected. */
+const connectedHoldersOf = async (
+  db: Pick<DesktopRunnerDb, "select">,
+  runIds: readonly string[],
 ): Promise<RunHolder[]> => {
-  const ended = db
-    .select({
-      runId: runs.runId,
-      kind: sql<"run.cancel">`'run.cancel'`.as("kind"),
-      commandKey: sql<string>`${runs.runId}`.as("command_key"),
-      payload:
-        sql<object>`jsonb_build_object('type', 'run.cancel', 'runId', ${runs.runId}::text)`.as(
-          "payload",
-        ),
-    })
-    .from(runs)
-    .leftJoin(chatTurns, eq(chatTurns.id, runs.chatTurnId))
-    .where(
-      and(
-        inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
-        isNotNull(runs.chatThreadId),
-        or(
-          isNull(runs.chatTurnId),
-          inArray(chatTurns.status, CHAT_TURN_RUN_ENDING_STATUSES),
-        ),
-        // A run with its cancel queued is not read again.
-        sql`NOT EXISTS (SELECT 1 FROM ${desktopRunnerCommands} WHERE ${desktopRunnerCommands.runId} = ${runs.runId} AND ${desktopRunnerCommands.kind} = 'run.cancel')`,
-      ),
-    )
-    .orderBy(asc(runs.updatedAt))
-    .limit(limit);
-  // audit: skip - runner socket bookkeeping; the chat turn that ended audits the work
-  const queued = await db
-    .insert(desktopRunnerCommands)
-    .select(ended)
-    .onConflictDoNothing()
-    .returning({ runId: desktopRunnerCommands.runId });
-  if (queued.length === 0) {
+  if (runIds.length === 0) {
     return [];
   }
   return await db
@@ -1507,12 +1503,97 @@ export const cancelRunsOfEndedChatTurns = async (
         eq(runner.connection, "connected"),
       ),
     )
+    .where(inArray(runs.runId, [...runIds]));
+};
+
+/**
+ * Queue a cancel for every open run no one reads any longer: a chat run whose
+ * turn no longer holds it (`CHAT_TURN_RUN_ENDING_STATUSES`), as the turn was
+ * stopped, failed, superseded or ended while its run still waited or worked,
+ * or the turn is gone (a truncation deleted it, or the run predates turn
+ * references); and a completion run open longer than a completion may take,
+ * whose caller answered from the cloud. A turn may end on any API task, or
+ * with no task alive, so the sweep finds these from the rows rather than from
+ * whoever ended the turn. One statement queues them all; a run keeps one
+ * cancel (its key is the run), so a later sweep queues nothing more. Returns
+ * where to ring for the cancels whose computer is connected.
+ */
+export const cancelRunsNoOneReads = async (
+  db: Pick<DesktopRunnerDb, "select" | "insert">,
+  {
+    now,
+    completionRunMs,
+    limit,
+  }: { now: Date; completionRunMs: number; limit: number },
+): Promise<RunHolder[]> => {
+  const overdueBefore = new Date(now.getTime() - completionRunMs);
+  const unread = db
+    .select({
+      runId: runs.runId,
+      kind: sql<"run.cancel">`'run.cancel'`.as("kind"),
+      commandKey: sql<string>`${runs.runId}`.as("command_key"),
+      payload:
+        sql<object>`jsonb_build_object('type', 'run.cancel', 'runId', ${runs.runId}::text)`.as(
+          "payload",
+        ),
+    })
+    .from(runs)
+    .leftJoin(chatTurns, eq(chatTurns.id, runs.chatTurnId))
     .where(
-      inArray(
-        runs.runId,
-        queued.map(({ runId }) => runId),
+      and(
+        inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
+        or(
+          and(
+            eq(runs.kind, "chat"),
+            isNotNull(runs.chatThreadId),
+            or(
+              isNull(runs.chatTurnId),
+              inArray(chatTurns.status, CHAT_TURN_RUN_ENDING_STATUSES),
+            ),
+          ),
+          and(
+            eq(runs.kind, "completion"),
+            sql`${runs.createdAt} <= ${overdueBefore}::timestamptz`,
+          ),
+        ),
+        // A run with its cancel queued is not read again.
+        sql`NOT EXISTS (SELECT 1 FROM ${desktopRunnerCommands} WHERE ${desktopRunnerCommands.runId} = ${runs.runId} AND ${desktopRunnerCommands.kind} = 'run.cancel')`,
+      ),
+    )
+    .orderBy(asc(runs.updatedAt))
+    .limit(limit);
+  // audit: skip - runner socket bookkeeping; the chat turn or completion caller audits the work
+  const queued = await db
+    .insert(desktopRunnerCommands)
+    .select(unread)
+    .onConflictDoNothing()
+    .returning({ runId: desktopRunnerCommands.runId });
+  return await connectedHoldersOf(
+    db,
+    queued.map(({ runId }) => runId),
+  );
+};
+
+/** Completions one member may have open on their computers at once. */
+export const MAX_OPEN_COMPLETIONS_PER_MEMBER = 3;
+
+/** How many completion runs of `owner` are still open, on any computer. */
+export const countOpenCompletionRuns = async (
+  db: Pick<DesktopRunnerDb, "select">,
+  owner: RunOwner,
+): Promise<number> => {
+  const [row] = await db
+    .select({ open: sql<number>`count(*)::int` })
+    .from(runs)
+    .where(
+      and(
+        eq(runs.userId, owner.userId),
+        eq(runs.organizationId, owner.organizationId),
+        eq(runs.kind, "completion"),
+        inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
       ),
     );
+  return row?.open ?? 0;
 };
 
 export type PendingCommand = {
@@ -1823,7 +1904,15 @@ type InsertRunOptions = {
   harnessVersion: string;
   model: string;
   reasoningEffort: DesktopRunnerReasoningEffort | null;
-  approvals: DesktopRunnerApprovalMode;
+  /**
+   * What the run is. A chat run asks for an approval mode the harness
+   * offers; a completion run asks for none, and goes only to a computer whose
+   * protocol and harness take completion runs.
+   */
+  run:
+    | { kind: "chat"; approvals: DesktopRunnerApprovalMode }
+    /** With files, its harness must also take a completion's files. */
+    | { kind: "completion"; attachments: boolean };
   workspaceIds: readonly SafeId<"workspace">[];
   /** The folder linked on the computer the run works in, if any. */
   linkedFolderId: string | null;
@@ -1847,6 +1936,7 @@ export type RunHolder = {
 
 export type InsertedRun =
   | { type: "assigned"; holder: RunHolder }
+  | { type: "completion_busy" }
   | { type: "no_computer" }
   | {
       type: "harness_unavailable";
@@ -1862,6 +1952,29 @@ export type InsertedRun =
    * member has not let runs work in it.
    */
   | { type: "folder_unavailable" };
+
+const runKindRefusal = (
+  run: InsertRunOptions["run"],
+  protocol: number,
+  report: Extract<DesktopRunnerHarnessReport, { state: "ready" }>,
+): Extract<
+  InsertedRun,
+  { type: "harness_unavailable" | "approvals_unavailable" }
+> | null => {
+  if (
+    run.kind === "completion" &&
+    (protocol < DESKTOP_RUNNER_COMPLETION_PROTOCOL ||
+      !report.capabilities.includes("completion") ||
+      (run.attachments &&
+        !report.capabilities.includes("completion_attachments")))
+  ) {
+    return { type: "harness_unavailable", report };
+  }
+  if (run.kind === "chat" && !report.approvalModes.includes(run.approvals)) {
+    return { type: "approvals_unavailable" };
+  }
+  return null;
+};
 
 /**
  * Bind a new run to a connected runner and queue its `run.start`, both or
@@ -1882,11 +1995,19 @@ export const insertAssignedRun = async (
       id: { organizationId: owner.organizationId, userId: owner.userId },
       tx,
     });
+    if (
+      options.run.kind === "completion" &&
+      (await countOpenCompletionRuns(tx, owner)) >=
+        MAX_OPEN_COMPLETIONS_PER_MEMBER
+    ) {
+      return { type: "completion_busy" };
+    }
     const [target] = await tx
       .select({
         deviceJkt: runner.deviceJkt,
         sessionId: runner.sessionId,
         instanceId: runner.instanceId,
+        protocol: runner.protocol,
         harnesses: runner.harnesses,
         linkedFolders: runner.linkedFolders,
         approvedFolderIds: runner.approvedFolderIds,
@@ -1923,8 +2044,10 @@ export const insertAssignedRun = async (
     ) {
       return { type: "reasoning_effort_unavailable" };
     }
-    if (!report.approvalModes.includes(options.approvals)) {
-      return { type: "approvals_unavailable" };
+    const { run } = options;
+    const refusal = runKindRefusal(run, target.protocol, report);
+    if (refusal !== null) {
+      return refusal;
     }
     const { linkedFolderId } = options;
     if (
@@ -1964,6 +2087,7 @@ export const insertAssignedRun = async (
       deviceJkt: target.deviceJkt,
       harness,
       harnessVersion,
+      kind: run.kind,
       workspaceIds: [...options.workspaceIds],
       linkedFolderId,
       chatThreadId: options.chat?.threadId ?? null,

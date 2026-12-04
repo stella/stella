@@ -25,6 +25,7 @@ import {
   CONTENT_DELIVERY_AUDIT_ACTION,
   type ContentDisposition,
 } from "@/api/lib/audited-download";
+import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isStampableDocx } from "@/api/lib/docx-stamp";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -133,6 +134,7 @@ type FileDelivery = {
   originalMimeType: string;
   s3Key: string;
   sizeBytes?: number;
+  sha256?: string;
   stampable: boolean;
 };
 
@@ -180,6 +182,9 @@ const resolveFileDelivery = ({
         originalMimeType: content.mimeType,
         s3Key: originalKey,
         sizeBytes: content.sizeBytes,
+        ...(typeof content.sha256Hex === "string"
+          ? { sha256: content.sha256Hex }
+          : {}),
         stampable:
           !!row.versionStamp &&
           !!row.verificationCode &&
@@ -328,7 +333,7 @@ export const readFileHandler = async ({
       now,
       organizationId,
       purpose,
-      secret: env.BETTER_AUTH_SECRET,
+      key: deriveSigningKey("fileContentGrant"),
       userId,
       workspaceId,
     });
@@ -344,6 +349,11 @@ export const readFileHandler = async ({
       // Kept for client compatibility; this is now a Stella grant URL whose
       // redemption rechecks version liveness, rather than a direct S3 URL.
       presignedUrl: fileContentGrantUrl(grant),
+      expiresAt: new Date(now + expiresIn * 1000).toISOString(),
+      ...(delivery.sizeBytes === undefined
+        ? {}
+        : { sizeBytes: delivery.sizeBytes }),
+      ...(delivery.sha256 === undefined ? {} : { sha256: delivery.sha256 }),
       stampable: delivery.stampable,
     };
   });
@@ -414,7 +424,7 @@ export const readFilePartUrlHandler = async ({
     organizationId,
     part,
     purpose,
-    secret: env.BETTER_AUTH_SECRET,
+    key: deriveSigningKey("fileContentGrant"),
     userId,
     workspaceId,
   });

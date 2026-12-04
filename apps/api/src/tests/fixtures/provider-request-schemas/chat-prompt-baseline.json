@@ -84,6 +84,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 37633
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38003
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 38194
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 38857
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 39103
       }
     ],
     "anthropic/extended": [
@@ -170,6 +186,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 38123
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38493
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 38864
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 39347
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 39594
       }
     ],
     "bedrock/default": [
@@ -252,6 +284,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 37898
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38268
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 38460
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 39123
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 39369
       }
     ],
     "bedrock/extended": [
@@ -334,6 +382,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 38387
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38757
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 39128
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 39611
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 39858
       }
     ],
     "google/default": [
@@ -412,6 +476,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 36614
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 36984
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 37176
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 37838
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 38085
       }
     ],
     "google/extended": [
@@ -486,6 +566,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 37092
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 37462
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 37653
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 38316
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 38562
       }
     ],
     "mistral/default": [
@@ -568,6 +664,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39264
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39634
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 40005
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40488
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 40745
       }
     ],
     "mistral/extended": [
@@ -650,6 +762,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39790
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 40160
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 40531
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 41014
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 41271
       }
     ],
     "openai/default": [
@@ -732,6 +860,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 38834
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39204
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 39576
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40059
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 40309
       }
     ],
     "openai/extended": [
@@ -814,6 +958,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39350
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39720
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 40091
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40574
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 40825
       }
     ],
     "openrouter-anthropic/default": [
@@ -896,6 +1056,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39193
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39563
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 39939
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40421
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 40671
       }
     ],
     "openrouter-anthropic/extended": [
@@ -978,6 +1154,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39705
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 40075
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 40450
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40933
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 41183
       }
     ],
     "openrouter/default": [
@@ -1060,6 +1252,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39193
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39563
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 39939
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40421
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 40671
       }
     ],
     "openrouter/extended": [
@@ -1142,6 +1350,22 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39705
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 40075
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 40450
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40933
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 41183
       }
     ]
   },

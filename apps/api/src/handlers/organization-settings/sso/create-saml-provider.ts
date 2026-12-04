@@ -11,6 +11,7 @@ import { mapSsoManagementError } from "./sso-error-map";
 import { ssoProviderUrls } from "./sso-urls";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

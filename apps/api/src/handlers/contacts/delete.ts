@@ -185,6 +185,7 @@ export const deleteContactHandler = async function* ({
 
 const deleteContactById = createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Permanently delete a contact from the organization address book. " +

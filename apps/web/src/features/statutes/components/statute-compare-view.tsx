@@ -496,7 +496,7 @@ const CompareFrameLayout = ({
     <section aria-label={title} className="absolute inset-0 flex flex-col">
       <h2 className="sr-only">{title}</h2>
       <div className="px-4 md:px-8">
-        <div className="grid items-center gap-x-8 border-b py-1.5 md:grid-cols-2">
+        <div className="grid grid-cols-1 items-center gap-x-8 border-b py-1.5 md:grid-cols-2">
           {/* Stacked, every cell names its own version instead. */}
           <div className="min-w-0 max-md:hidden">
             <CompareVersionPicker
@@ -930,10 +930,12 @@ const CompareRow = ({
 
   // Remounting on each jump restarts the flash animation.
   return flashNonce === null ? (
-    <div className="grid gap-x-8 gap-y-1 py-1 md:grid-cols-2">{cells}</div>
+    <div className="grid grid-cols-1 gap-x-8 gap-y-1 py-1 md:grid-cols-2">
+      {cells}
+    </div>
   ) : (
     <div
-      className="grid gap-x-8 gap-y-1 py-1 md:grid-cols-2"
+      className="grid grid-cols-1 gap-x-8 gap-y-1 py-1 md:grid-cols-2"
       data-highlight=""
       key={flashNonce}
     >
@@ -1180,7 +1182,7 @@ const OneSidedComparison = ({ frame, sides }: OneSidedComparisonProps) => {
       <article
         className={cn(
           LEGAL_TEXT_CLASS_NAME,
-          "reader-statute text-card-foreground mx-auto grid w-full gap-x-8 gap-y-3 px-4 pb-16 text-start md:grid-cols-2 md:px-8",
+          "reader-statute text-card-foreground mx-auto grid w-full grid-cols-1 gap-x-8 gap-y-3 px-4 pb-16 text-start md:grid-cols-2 md:px-8",
           VIEWER_OVERLAY_BAR_TOP_CLEARANCE,
         )}
         style={READER_STYLE}
@@ -1224,7 +1226,10 @@ const CompareNotice = ({
 const CompareSkeleton = () => (
   <div className="mx-auto flex w-full flex-col gap-4 px-4 py-3 md:px-8">
     {SKELETON_ROWS.map((key) => (
-      <div className="grid gap-x-8 gap-y-2 md:grid-cols-2" key={key}>
+      <div
+        className="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2"
+        key={key}
+      >
         <Skeleton className="h-12 w-full" />
         <Skeleton className="h-12 w-full" />
       </div>

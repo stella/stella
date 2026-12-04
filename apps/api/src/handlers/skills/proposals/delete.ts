@@ -21,6 +21,7 @@ const deleteSkillProposalParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Delete a change proposal for an agent skill, along with the comments " +

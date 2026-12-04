@@ -10,7 +10,6 @@ import {
 } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 
-import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { buttonFaceClassName } from "@stll/ui/control-face";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -31,7 +30,11 @@ import {
   useInlineOverflow,
 } from "@stll/ui/use-inline-overflow";
 
-import { WorkspaceViewTabNameFace } from "./view-strip";
+import {
+  type WorkspaceViewTabActionSpace,
+  workspaceViewTabActionSpace,
+  WorkspaceViewTabNameFace,
+} from "./view-strip";
 import {
   WorkspaceViewStrip,
   type WorkspaceViewSwitcherItem,
@@ -102,7 +105,7 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
 }: WorkspaceViewSwitcherProps<View>) => {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const canReorder = reorder !== null;
-  const viewTabs = views.map((view) => {
+  const menuTabs = views.map((view) => {
     const items = actionMenu?.renderItems(view);
     const hasItems =
       items !== null && items !== undefined && typeof items !== "boolean";
@@ -134,11 +137,20 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
         ) : null,
     };
   });
-  const reserveActionSpace = viewTabs.some(({ actions }) => actions !== null);
+  const stripHasMenu = menuTabs.some(({ actions }) => actions !== null);
+  const viewTabs = menuTabs.map((tab) => ({
+    ...tab,
+    actionSpace: workspaceViewTabActionSpace(
+      tab.actions !== null,
+      stripHasMenu,
+    ),
+  }));
   const [instanceId] = useState(Symbol);
   // The view being renamed stays on screen like the active one.
   const pinnedViewId = editing?.viewId ?? activeViewId;
   const pinnedIndex = views.findIndex((view) => view.id === pinnedViewId);
+  const [addControlElement, setAddControlElement] =
+    useState<HTMLDivElement | null>(null);
   const {
     container: stripContainer,
     containerRef,
@@ -148,6 +160,7 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
   } = useInlineOverflow({
     activeIndex: pinnedIndex,
     itemKeys: views.map((view) => view.id),
+    reservedControl: addControlElement,
   });
   const { visible: visibleTabs, overflow: overflowTabs } = splitInlineOverflow(
     viewTabs,
@@ -189,13 +202,14 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
     <WorkspaceViewStrip
       activeViewId={activeViewId}
       addControl={addControl}
+      addControlRef={setAddControlElement}
       ariaLabel={ariaLabel}
       direction={direction}
       onViewChange={onViewChange}
       overflowControl={
         <>
           {overflowTabs.length > 0 && (
-            <div className="flex shrink-0 translate-y-1 items-center">
+            <div className="flex shrink-0 items-center">
               <Menu>
                 <MenuTrigger
                   aria-label={overflowLabel}
@@ -217,7 +231,11 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
                       onClick={() => onViewChange(view.id)}
                     >
                       {renderIcon(view)}
-                      <BidiText as="span">{view.name}</BidiText>
+                      <WorkspaceViewTabName
+                        full
+                        name={view.name}
+                        namePlaceholder={view.namePlaceholder}
+                      />
                     </MenuItem>
                   ))}
                 </MenuPopup>
@@ -229,21 +247,20 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
             measured={measured}
             measureRef={measureRef}
             renderIcon={renderIcon}
-            reserveActionSpace={reserveActionSpace}
-            views={views}
+            tabs={viewTabs}
           />
         </>
       }
       stripRef={containerRef}
     >
-      {visibleTabs.map(({ view, actions }) => {
+      {visibleTabs.map(({ view, actions, actionSpace }) => {
         if (editing?.viewId === view.id) {
           return (
             <WorkspaceViewTabFace
+              actionSpace={actionSpace}
               key={view.id}
               nativeButton={false}
               render={<div />}
-              reserveActionSpace={reserveActionSpace}
               value={view.id}
             >
               {renderIcon(view)}
@@ -254,6 +271,7 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
 
         return (
           <WorkspaceViewTab
+            actionSpace={actionSpace}
             actions={actions}
             canReorder={canReorder}
             direction={direction}
@@ -266,7 +284,6 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
             onDoubleClick={onViewDoubleClick}
             onReorder={handleReorder}
             renderIcon={renderIcon}
-            reserveActionSpace={reserveActionSpace}
             view={view}
           />
         );
@@ -287,15 +304,16 @@ const WorkspaceViewTabsMeasure = <View extends WorkspaceViewSwitcherItem>({
   measured,
   measureRef,
   renderIcon,
-  reserveActionSpace,
-  views,
+  tabs,
 }: {
   activeViewId: string;
   measured: boolean;
   measureRef: (element: HTMLElement | null) => void;
   renderIcon: (view: View) => React.ReactNode;
-  reserveActionSpace: boolean;
-  views: readonly View[];
+  tabs: readonly {
+    view: View;
+    actionSpace: WorkspaceViewTabActionSpace;
+  }[];
 }) => (
   <div
     aria-hidden="true"
@@ -310,18 +328,17 @@ const WorkspaceViewTabsMeasure = <View extends WorkspaceViewSwitcherItem>({
           className="h-full data-[orientation=horizontal]:py-0"
           variant="underline"
         >
-          {views.map((view) => (
+          {tabs.map(({ view, actionSpace }) => (
             <div
               className="relative flex h-full items-center"
               key={view.id}
               {...{ [INLINE_OVERFLOW_ITEM_ATTRIBUTE]: view.id }}
             >
-              <WorkspaceViewTabFace
-                reserveActionSpace={reserveActionSpace}
-                value={view.id}
-              >
+              <WorkspaceViewTabFace actionSpace={actionSpace} value={view.id}>
                 {renderIcon(view)}
-                <WorkspaceViewTabNameFace name={view.name} />
+                <WorkspaceViewTabNameFace
+                  name={view.namePlaceholder ?? view.name}
+                />
               </WorkspaceViewTabFace>
             </div>
           ))}
@@ -356,11 +373,12 @@ type WorkspaceViewTabProps<View extends WorkspaceViewSwitcherItem> = {
     position: InlineDropPosition,
   ) => void;
   renderIcon: (view: View) => React.ReactNode;
-  reserveActionSpace: boolean;
+  actionSpace: WorkspaceViewTabActionSpace;
   view: View;
 };
 
 const WorkspaceViewTab = <View extends WorkspaceViewSwitcherItem>({
+  actionSpace,
   actions,
   canReorder,
   direction,
@@ -372,7 +390,6 @@ const WorkspaceViewTab = <View extends WorkspaceViewSwitcherItem>({
   onDoubleClick,
   onReorder,
   renderIcon,
-  reserveActionSpace,
   view,
 }: WorkspaceViewTabProps<View>) => {
   const [tabContainer, setTabContainer] = useState<HTMLDivElement | null>(null);
@@ -457,14 +474,17 @@ const WorkspaceViewTab = <View extends WorkspaceViewSwitcherItem>({
       <WorkspaceViewTabFace
         onContextMenu={(event) => onContextMenu?.(view, event)}
         onDoubleClick={(event) => onDoubleClick?.(view, event)}
-        reserveActionSpace={reserveActionSpace}
+        actionSpace={actionSpace}
         value={view.id}
       >
         {renderIcon(view)}
-        <WorkspaceViewTabName name={view.name} />
+        <WorkspaceViewTabName
+          name={view.name}
+          namePlaceholder={view.namePlaceholder}
+        />
       </WorkspaceViewTabFace>
       {actions === null || actions === undefined ? null : (
-        <div className="absolute inset-e-0 top-1/2 mt-1 -translate-y-1/2">
+        <div className="absolute inset-e-0 top-1/2 -translate-y-1/2">
           {actions}
         </div>
       )}

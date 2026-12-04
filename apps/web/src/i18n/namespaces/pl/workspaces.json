@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Przypisane mnie"
     },
-    "openMatter": "Otwórz sprawę",
     "origin": {
       "manual": "Współpracownik",
       "model": "AI",
@@ -287,9 +286,7 @@
     "snoozeTomorrow": "Do jutra",
     "snoozedUntil": "Odłożono do {date}",
     "suggestion": {
-      "assign": "Przypisz",
-      "createDeadline": "Utwórz termin",
-      "createTask": "Utwórz zadanie"
+      "assign": "Przypisz"
     },
     "verdict": {
       "safe": "Bezpieczne"
@@ -428,6 +425,7 @@
     "linkedEntities": "Powiązane elementy",
     "myTasksTitle": "Moje zadania",
     "myWorkTitle": "Moja praca",
+    "newDeadline": "Nowy termin",
     "newTask": "Nowe zadanie",
     "noActivity": "Brak aktywności",
     "noAssignees": "Brak współpracowników",
@@ -438,6 +436,7 @@
     "notFound": "Nie znaleziono zadania",
     "openWorkflowRun": "Otwórz uruchomienie przepływu pracy",
     "overdue": "Po terminie",
+    "overdueDueDate": "<status>Po terminie</status> · {date}",
     "owner": "Zajmuje się",
     "priority": "Priorytet",
     "priorityValues": {
@@ -869,7 +868,21 @@
       "wasNamed": "wcześniej {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Nie udało się wczytać listy sądów.",
+      "description": "Wyszukaj postępowanie w czeskim rejestrze sądowym. Dane z rejestru wyświetlają się po czesku.",
+      "events": "Zarejestrowane zdarzenia",
+      "fileNumber": "Sygnatura akt",
+      "fileNumberExample": "np. 21 C 123/2024",
+      "hearings": "Posiedzenia",
+      "importAndTrack": "Importuj i śledź",
+      "importFailed": "Nie udało się zaimportować terminów i zdarzeń. Spróbuj ponownie.",
+      "imported": "Dodano: {created}. Już w sprawie: {skipped}.",
+      "lookupFailed": "Nie udało się wyszukać postępowania. Sprawdź sygnaturę i spróbuj ponownie.",
+      "lookupRequired": "Wybierz sąd i wpisz sygnaturę akt.",
+      "notFound": "W tym sądzie nie znaleziono postępowania o podanej sygnaturze.",
+      "relatedCases": "Powiązane postępowania",
+      "title": "InfoSoud",
+      "trackingDescription": "Zaimportuj terminy i zdarzenia z akt sądowych do tej sprawy i aktualizuj je na podstawie InfoSoud."
     },
     "justification": "Uzasadnienie:",
     "kanban": {
@@ -903,7 +916,6 @@
       "removeMemberConfirm": "Usunąć tego członka ze sprawy?",
       "selectMemberToAdd": "Wybierz członka, którego chcesz dodać."
     },
-    "newDocument": "Nowy dokument",
     "newFolder": "Nowy folder",
     "noDocuments": "Brak dokumentów",
     "noGrouping": "Nie grupuj",
@@ -1311,7 +1323,8 @@
         "locked": "Zablokowana",
         "unlock": "Odblokuj komórkę"
       },
-      "portraitDescription": "Tabele na telefonie wymagają szerszego widoku. Obróć urządzenie poziomo, aby kontynuować.",
+      "portraitDescription": "Obróć urządzenie poziomo, aby zobaczyć całą tabelę, lub pokaż ją tutaj mimo to.",
+      "portraitReveal": "Pokaż mimo to",
       "portraitTitle": "Obróć do poziomu",
       "tightContent": "Kompaktowo",
       "wrapContent": "Zawijaj tekst"
@@ -1323,6 +1336,7 @@
     "uploadDocuments": "Prześlij dokumenty",
     "views": {
       "addAdvancedFilter": "Dodaj filtr zaawansowany",
+      "addView": "Dodaj widok",
       "advancedFilterCount": "{count, plural, =0 {dowolna} one {# reguła} few {# reguły} many {# reguł} other {# reguły}}",
       "aiGenerated": "Wygenerowane przez AI",
       "calendar": {
@@ -1424,7 +1438,10 @@
         "week": "Tydzień"
       },
       "useTemplate": "Użyj ustawienia wstępnego…",
-      "viewSettings": "Ustawienia widoku"
+      "viewSettings": "Ustawienia widoku",
+      "viewSettingsFiltersActive": "Ustawienia widoku, filtry są aktywne",
+      "viewSettingsFiltersAndSortActive": "Ustawienia widoku, filtry i sortowanie są aktywne",
+      "viewSettingsSortActive": "Ustawienia widoku, sortowanie jest aktywne"
     },
     "visibility": {
       "adminsAndAssigned": "Administratorzy i przypisani",

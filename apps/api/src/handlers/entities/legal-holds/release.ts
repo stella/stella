@@ -8,6 +8,7 @@ import { releaseLegalHold } from "@/api/lib/workspaces/legal-holds/lifecycle";
 
 const releaseItemLegalHold = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Release a legal hold on an item. Requires explicit human approval and a reason. Active holds prevent deletion.",

@@ -220,7 +220,7 @@ test("error updates preserve recovery options and hide unexpected server details
         toastId: "upload",
         description: "Try again",
         timeout: 0,
-        actionProps: { children: "Retry", onClick: retry },
+        action: { label: "Retry", onClick: retry },
       }),
     ).toBe(true);
     expect(update).toHaveBeenCalledWith("upload", {
@@ -228,7 +228,7 @@ test("error updates preserve recovery options and hide unexpected server details
       type: "error",
       description: "Try again",
       timeout: 0,
-      actionProps: { children: "Retry", onClick: retry },
+      action: { label: "Retry", onClick: retry },
     });
     expect(add).not.toHaveBeenCalled();
   } finally {

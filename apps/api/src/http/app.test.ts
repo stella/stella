@@ -15,10 +15,12 @@ import type {
 import { status } from "@/api/http/status";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
+const READ_CONFIG: RouteConfig = { effect: "read" };
+
 /** A public definition answering with `answer(request)`. */
 const definition = (
   answer: (request: RouteRequest) => unknown,
-  config: RouteConfig = {},
+  config: RouteConfig = READ_CONFIG,
 ): RouteDefinition => ({
   access: "public",
   config,
@@ -66,7 +68,10 @@ const errorBoundary: Middleware = async (ctx, inner) => {
 const echoBody = definition(async ({ readBody }) => ({
   body: await readBody(),
 }));
-const noteSchema = { response: { 200: v.object({ id: v.string() }) } };
+const noteSchema = {
+  effect: "read",
+  response: { 200: v.object({ id: v.string() }) },
+} satisfies RouteConfig;
 
 const app = createHttpApp({
   middleware: [trace("outer"), errorBoundary, trace("inner")],
@@ -82,6 +87,7 @@ const app = createHttpApp({
       "/echo": { POST: echoBody },
       "/text": {
         POST: definition(async ({ readBody }) => ({ body: await readBody() }), {
+          effect: "write",
           bodyMode: "text",
         }),
       },

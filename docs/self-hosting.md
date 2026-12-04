@@ -53,7 +53,10 @@ Unknown feature IDs are dropped at startup and emit the count-only ERROR event
 `feature_access.unknown_grant`. Invalid JSON or malformed grant shapes remain
 fatal configuration errors.
 
-Organization invitation grants use the same parameter as `activity-timeline`:
+Self-serve features (`time-billing`, `activity-timeline`, `local-agents`)
+ignore grants: each member turns them on under Settings › Account › Beta
+Features. Organization invitation grants use the same parameter as member
+grants:
 
 ```json
 { "invoice-links": [{ "type": "organization", "organizationId": "org-id" }] }
@@ -209,6 +212,46 @@ password. Transactional email is optional. To add email OTP, invitations, or
 security mail, configure either the documented SMTP variables or SES variables
 together. The template does not point at an unbundled local SMTP service.
 
+#### Email authentication and security-mail isolation
+
+When transactional email is enabled, isolate security-critical mail (sign-in and
+confirmation OTPs, new-device notices, and account security alerts) onto a
+dedicated subdomain via `SECURITY_EMAIL_FROM` (for example,
+`security@security.example.com`) while keeping invitations, invoices, and report
+notices on `TRANSACTIONAL_EMAIL_FROM`. Separating the sender subdomain keeps
+security-mail reputation and DMARC enforcement independent from general or
+corporate mail. When `SECURITY_EMAIL_FROM` is unset, security mail falls back to
+`TRANSACTIONAL_EMAIL_FROM`.
+
+Configure DNS authentication on the sending subdomain(s) before enforcing
+rejection:
+
+1. **SPF and aligned `MAIL FROM`:** configure a custom `MAIL FROM` (Return-Path)
+   subdomain under the security-mail subdomain (for example,
+   `bounce.security.example.com`) and publish your SPF record
+   (`v=spf1 include:<provider> -all`) on that exact `MAIL FROM` subdomain.
+   Because a child `MAIL FROM` subdomain is a subdomain of the `From:` domain,
+   it aligns under relaxed SPF (`aspf=r`), not strict SPF (`aspf=s`).
+2. **DKIM:** publish 2048-bit DKIM keys signing the exact `From:` subdomain
+   (`security.example.com`) so strict DKIM alignment (`adkim=s`) is the primary
+   DMARC pass path.
+3. **Staged DMARC rollout to `p=reject`:**
+   - **Monitor:** publish
+     `v=DMARC1; p=none; rua=mailto:dmarc@example.com; adkim=s; aspf=r` on
+     `_dmarc.security.example.com` and verify 100% pass and alignment in
+     aggregate (`rua`) reports across all sending paths.
+   - **Quarantine:** step up to
+     `v=DMARC1; p=quarantine; pct=25; rua=mailto:dmarc@example.com; adkim=s; aspf=r`,
+     then `pct=100` once aggregate reports show zero legitimate failures.
+   - **Enforce:** move to
+     `v=DMARC1; p=reject; sp=reject; rua=mailto:dmarc@example.com; adkim=s; aspf=r`.
+     Publish `v=DMARC1; p=reject; sp=reject;` on any non-sending subdomains to
+     block spoofing.
+4. **Transport and verification:** non-local deployments enforce TLS on outbound
+   SMTP; publishing MTA-STS and TLS-RPT on the sending domain is recommended.
+   Account holders can also review sign-in activity and recent security alerts
+   directly in **Settings > Security** without relying on links in the message.
+
 Mock AI is available only to local development processes. The profile
 sets `USE_MOCK_AI="false"` and `REQUIRE_PERSONAL_AI_KEY="true"`; organizations
 provide an AI provider key in Settings. An operator may instead configure a
@@ -317,6 +360,8 @@ by `budgetName`. These observations contain no caller identifiers or addresses.
 | `RATE_LIMIT_API_DELETE_ACCOUNT_OTP_MAX` / `RATE_LIMIT_API_DELETE_ACCOUNT_OTP_DURATION_MS`                                        |                     5 |                                                    60,000 ms |
 | `RATE_LIMIT_API_TWO_FACTOR_MANAGE_OTP_MAX` / `RATE_LIMIT_API_TWO_FACTOR_MANAGE_OTP_DURATION_MS`                                  |                     5 |                                                    60,000 ms |
 | `RATE_LIMIT_ACCOUNT_OTP_MAX` / `RATE_LIMIT_ACCOUNT_OTP_DURATION_MS`                                                              |                    10 |                                                   900,000 ms |
+| `RATE_LIMIT_ACCOUNT_OTP_DAILY_MAX` / `RATE_LIMIT_ACCOUNT_OTP_DAILY_DURATION_MS`                                                  |                    30 |                                                86,400,000 ms |
+| `RATE_LIMIT_ACCOUNT_VERIFICATION_FAILURE_ALARM_MAX` / `RATE_LIMIT_ACCOUNT_VERIFICATION_FAILURE_ALARM_DURATION_MS`                |                   500 |                                                   300,000 ms |
 | `RATE_LIMIT_ACCOUNT_DEMO_OTP_MAX` / `RATE_LIMIT_ACCOUNT_DEMO_OTP_DURATION_MS`                                                    |                     5 |                                                   900,000 ms |
 | `RATE_LIMIT_ACCOUNT_PASSWORD_MAX` / `RATE_LIMIT_ACCOUNT_PASSWORD_DURATION_MS`                                                    |                    10 |                                                 3,600,000 ms |
 | `RATE_LIMIT_MCP_CAPABILITY_MAX` / `RATE_LIMIT_MCP_CAPABILITY_WINDOW_MS`                                                          |                    60 |                                                    60,000 ms |
@@ -327,6 +372,8 @@ by `budgetName`. These observations contain no caller identifiers or addresses.
 | `RATE_LIMIT_OTP_DELIVERY_NEW_ACCOUNT_EMAIL_MAX` / `RATE_LIMIT_OTP_DELIVERY_NEW_ACCOUNT_EMAIL_DURATION_MS`                        |                     3 |                                                 3,600,000 ms |
 | `RATE_LIMIT_OTP_DELIVERY_NEW_ACCOUNT_ADDRESS_MAX` / `RATE_LIMIT_OTP_DELIVERY_NEW_ACCOUNT_ADDRESS_DURATION_MS`                    |                    25 |                                                10,800,000 ms |
 | `RATE_LIMIT_OTP_DELIVERY_EXISTING_ACCOUNT_EMAIL_MAX`                                                                             |                    10 | Existing-account delivery uses the new-account email window. |
+| `RATE_LIMIT_OTP_DELIVERY_TARGET_MAX` / `RATE_LIMIT_OTP_DELIVERY_TARGET_DURATION_MS`                                              |                     5 |                                                 3,600,000 ms |
+| `RATE_LIMIT_OTP_DELIVERY_TARGET_DAILY_MAX` / `RATE_LIMIT_OTP_DELIVERY_TARGET_DAILY_DURATION_MS`                                  |                    20 |                                                86,400,000 ms |
 
 For example, `RATE_LIMIT_API_MCP_TRANSPORT_MAX="1200"` and
 `RATE_LIMIT_API_MCP_TRANSPORT_DURATION_MS="60000"` admit up to 1,200 MCP
@@ -342,8 +389,8 @@ retain the request ceiling and window stored with each key.
 ## Desktop editing
 
 Self-hosted installs can use the signed stella desktop app without rebuilding
-it and without configuration. Users install stella desktop, open **Settings → Account → Desktop** in the self-hosted web
-app, and click **Connect**. The desktop app shows a local approval prompt and
+it and without configuration. Users install stella desktop, open **Settings → Account → Connections** in the self-hosted
+web app, and click **It's installed, connect** on the stella desktop row. The desktop app shows a local approval prompt and
 stores the exact trusted web/API origin before accepting Office file handoffs.
 
 Each release refuses desktop builds below its desktop support floor (see

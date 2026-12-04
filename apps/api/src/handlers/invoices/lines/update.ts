@@ -121,6 +121,7 @@ const fixedLineChangeRefusal = ({
 
 const updateInvoiceLine = createSafeHandler(
   {
+    effect: "write",
     moneyResponse: invoiceLineMoneyResponse,
     contract: "patch",
     description:

@@ -17,7 +17,11 @@ import {
   resolveCompactionTriggerTokens,
   resolvePreserveTokensForTrigger,
 } from "@/api/lib/chat/compaction-tokens";
-import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
+import {
+  getTanStackTextModelInfoForTask,
+  modelContextWindowTokens,
+} from "@/api/lib/tanstack-ai-models";
+import type { TanStackTextProvider } from "@/api/lib/tanstack-ai-models";
 import {
   MANAGED_MODEL_TIER,
   type ManagedModelTier,
@@ -61,32 +65,56 @@ export const resolveChatCompactionBudget = (
 const resolveChatContextWindowTokens = (
   options: ResolveChatCompactionBudgetOptions,
 ): number | undefined => {
-  const modelId = resolveChatModelId(options);
-  return modelId === undefined ? undefined : getContextWindowTokens(modelId);
+  const model = resolveChatModel(options);
+  if (model === undefined) {
+    return undefined;
+  }
+  // A deployment's window is its underlying model's, never its name's.
+  return model.provider === undefined
+    ? getContextWindowTokens(model.modelId)
+    : modelContextWindowTokens({
+        provider: model.provider,
+        modelId: model.modelId,
+        orgConfig: options.orgAIConfig,
+      });
 };
 
-const resolveChatModelId = ({
+type ChatModel = {
+  /** Absent for an override that names no provider. */
+  provider: TanStackTextProvider | undefined;
+  modelId: string;
+};
+
+const resolveChatModel = ({
   chatModelOverride,
   orgAIConfig,
   organizationId,
   modelTier,
-}: ResolveChatCompactionBudgetOptions): string | undefined => {
+}: ResolveChatCompactionBudgetOptions): ChatModel | undefined => {
   // On the managed fast tier a selection is served by the short-text model (see
   // `getTanStackTextModelById`), so the budget follows the role default.
   const servesSelection =
     orgAIConfig !== null || modelTier === MANAGED_MODEL_TIER.standard;
   if (chatModelOverride && servesSelection) {
     return (
-      decodeChatModelSelection(chatModelOverride)?.modelId ?? chatModelOverride
+      decodeChatModelSelection(chatModelOverride) ?? {
+        provider: undefined,
+        modelId: chatModelOverride,
+      }
     );
   }
 
   try {
-    return getTanStackTextModelInfoForTask("chat", orgAIConfig, {
-      dataClass: "customer",
-      organizationId,
-      modelTier,
-    }).modelId;
+    const { provider, modelId } = getTanStackTextModelInfoForTask(
+      "chat",
+      orgAIConfig,
+      {
+        dataClass: "customer",
+        organizationId,
+        modelTier,
+      },
+    );
+    return { provider, modelId };
   } catch {
     // Boundary: `getTanStackTextModelInfoForTask` throws for an
     // unconfigured/role-unsupported chat model (e.g. BYOK not set up). Budget

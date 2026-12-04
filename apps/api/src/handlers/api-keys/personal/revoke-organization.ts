@@ -7,6 +7,7 @@ import { revokePersonalApiKey } from "@/api/lib/machine-api-keys/personal-lifecy
 import { personalApiKeyIdBodySchema } from "./schema";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

@@ -1,9 +1,12 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import { PassThrough } from "node:stream";
 
 import {
   EVAL_OUTCOME,
+  EvalUsageError,
   parseEvalCliArgs,
+  redirectEvalConsole,
   renderEvalReport,
   runEval,
   summarizeEvalRuns,
@@ -29,7 +32,7 @@ const definition: EvalDefinition<string, { id: string }, Detail> = {
     const passed = scenario.id === "passes";
     return await Promise.resolve({
       outcome: passed ? EVAL_OUTCOME.pass : EVAL_OUTCOME.fail,
-      issues: passed ? [] : ["wrong | answer"],
+      issues: passed ? [] : ["wrong | answer\r\nsecond line"],
       latencyMs: 7,
       usage: { promptTokens: 100, completionTokens: 10, totalTokens: 110 },
       detail: { words: 3 },
@@ -42,11 +45,17 @@ const definition: EvalDefinition<string, { id: string }, Detail> = {
 };
 
 const run = async (
-  options: Partial<Parameters<typeof runEval>[0]["options"]> = {},
+  options: { models?: string[]; runs?: number; scenarioFilter?: string } = {},
 ) =>
   await runEval({
     definition,
-    options: { models: ["model-a"], runs: 1, scenarioFilter: null, ...options },
+    options: {
+      models: ["model-a"],
+      runs: 1,
+      scenarioFilter: null,
+      flags: new Map<never, string | null>(),
+      ...options,
+    },
     log: () => {},
   });
 
@@ -108,6 +117,83 @@ describe("runEval", () => {
       "known: passes, fails, throws",
     );
   });
+
+  test.each([
+    { scenarioFilter: "*s", expected: ["passes", "fails", "throws"] },
+    { scenarioFilter: "*a*s", expected: ["passes", "fails"] },
+    { scenarioFilter: "pass*", expected: ["passes"] },
+    { scenarioFilter: "f*l*", expected: ["fails"] },
+    { scenarioFilter: "fails", expected: ["fails"] },
+  ])("selects the scenarios in %j", async ({ scenarioFilter, expected }) => {
+    const records = (await run({ scenarioFilter })).unwrap();
+    expect(records.map((record) => record.scenarioId)).toEqual([...expected]);
+  });
+
+  test.each(["fail", "*x", "ss*ss", "passes*passes"])(
+    "the scenario filter %j selects nothing",
+    async (scenarioFilter) => {
+      expect((await run({ scenarioFilter })).isErr()).toBe(true);
+    },
+  );
+
+  test("hands an eval the values of the flags it declares", async () => {
+    const seen: (string | null | undefined)[] = [];
+    await runEval({
+      definition: {
+        id: "flagged",
+        defaultModels: [],
+        scenarios: [{ id: "passes" }],
+        resolveModels: (specs) =>
+          specs.map((id) => ({ type: "resolved", id, model: id })),
+        columns: [],
+        flags: ["out-dir"],
+        run: async ({ flags }) => {
+          seen.push(flags.get("out-dir"));
+          return await Promise.resolve({
+            outcome: EVAL_OUTCOME.pass,
+            issues: [],
+            latencyMs: 0,
+            usage: null,
+            detail: null,
+          });
+        },
+      },
+      options: {
+        models: ["model-a"],
+        runs: 1,
+        scenarioFilter: null,
+        flags: new Map([["out-dir", "/tmp/out"]]),
+      },
+      log: () => {},
+    });
+
+    expect(seen).toEqual(["/tmp/out"]);
+  });
+
+  test("a flag value the eval rejects is a usage error and nothing runs", async () => {
+    let ran = 0;
+    const result = await runEval({
+      definition: {
+        ...definition,
+        checkFlags: () =>
+          Result.err(new EvalUsageError({ message: "bad flag value" })),
+        run: async (args) => {
+          ran += 1;
+          return await definition.run(args);
+        },
+      },
+      options: {
+        models: ["model-a"],
+        runs: 2,
+        scenarioFilter: null,
+        flags: new Map<never, string | null>(),
+      },
+      log: () => {},
+    });
+
+    expect(result.isErr() && result.error.message).toBe("bad flag value");
+    expect(ran).toBe(0);
+  });
 });
 
 test("a run detail that JSON cannot hold is a type error", () => {
@@ -115,6 +201,24 @@ test("a run detail that JSON cannot hold is a type error", () => {
   const columns: EvalColumn<{ score: () => number }>[] = [];
 
   expect(columns).toEqual([]);
+});
+
+test("redirects console.write diagnostics with string and binary chunks", async () => {
+  const output = new PassThrough();
+  output.setEncoding("utf-8");
+  const target = { ...console };
+  redirectEvalConsole(target, output);
+
+  target.log("log");
+  const bytes = new TextEncoder().encode("_binary_");
+  expect(
+    await target.write(
+      "✓ ",
+      bytes.subarray(1, -1),
+      new Uint8Array([10]).buffer,
+    ),
+  ).toBe(11);
+  expect(output.read()).toBe("log\n✓ binary\n");
 });
 
 describe("summarizeEvalRuns", () => {
@@ -158,7 +262,7 @@ describe("renderEvalReport", () => {
         "| scenario | run | outcome | words | issues | ms |",
         "| --- | ---: | --- | ---: | --- | ---: |",
         "| passes | 1 | pass | 3 | - | 7 |",
-        String.raw`| fails | 1 | fail | 3 | wrong \| answer | 7 |`,
+        String.raw`| fails | 1 | fail | 3 | wrong \| answer second line | 7 |`,
         `| throws | 1 | error | - | MODEL-A crashed | ${String(records.at(2)?.latencyMs)} |`,
         "",
         "passed 1/3, errors 1, details 2, tokens 200 in / 20 out",
@@ -169,11 +273,14 @@ describe("renderEvalReport", () => {
 
 describe("parseEvalCliArgs", () => {
   test("defaults to the eval's models and one run", () => {
-    expect(parseEvalCliArgs([], ["model-a"]).unwrap()).toEqual({
+    expect(
+      parseEvalCliArgs([], { defaultModels: ["model-a"] }).unwrap(),
+    ).toEqual({
       models: ["model-a"],
       runs: 1,
       scenarioFilter: null,
       jsonPath: null,
+      flags: new Map<never, string | null>(),
     });
   });
 
@@ -190,14 +297,40 @@ describe("parseEvalCliArgs", () => {
           "--json",
           "/tmp/out.json",
         ],
-        ["model-a"],
+        { defaultModels: ["model-a"] },
       ).unwrap(),
     ).toEqual({
       models: ["a", "openrouter::b/c"],
       runs: 3,
       scenarioFilter: "fails",
       jsonPath: "/tmp/out.json",
+      flags: new Map<never, string | null>(),
     });
+  });
+
+  test("reads a flag the eval declares and leaves an omitted one null", () => {
+    const parse = (argv: readonly string[]) =>
+      parseEvalCliArgs(argv, {
+        defaultModels: ["model-a"],
+        flags: ["out-dir", "variant"],
+      }).unwrap().flags;
+
+    expect(parse(["--out-dir", "/tmp/out"])).toEqual(
+      new Map([
+        ["out-dir", "/tmp/out"],
+        ["variant", null],
+      ]),
+    );
+  });
+
+  test("an eval with no default models needs --models", () => {
+    expect(parseEvalCliArgs([], { defaultModels: [] }).isErr()).toBe(true);
+  });
+
+  test("an eval cannot redeclare a shared flag", () => {
+    expect(() =>
+      parseEvalCliArgs([], { defaultModels: ["model-a"], flags: ["runs"] }),
+    ).toThrow("shared flag");
   });
 
   test.each([
@@ -206,7 +339,10 @@ describe("parseEvalCliArgs", () => {
     [["--runs", "two"]],
     [["--models", " , "]],
     [["--task", "fails"]],
+    [["--out-dir", "/tmp/out"]],
   ])("rejects %j", (argv) => {
-    expect(parseEvalCliArgs(argv, ["model-a"]).isErr()).toBe(true);
+    expect(parseEvalCliArgs(argv, { defaultModels: ["model-a"] }).isErr()).toBe(
+      true,
+    );
   });
 });

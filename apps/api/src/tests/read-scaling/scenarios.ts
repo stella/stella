@@ -1,12 +1,18 @@
 import { panic } from "better-result";
 
-import { listOrgSsoProvidersForMember } from "@/api/db/root";
+import {
+  listOrgSsoProvidersForMember,
+  listRecentSecurityEmailsForUser,
+  readUserSsoSignIn,
+} from "@/api/db/root";
 import { readMemberOrganizationSsoProviders } from "@/api/handlers/auth/routes";
 import { readBillingDraftSettings } from "@/api/handlers/desktop-time-entries/billing-draft-settings";
 import resolveDesktopMatters from "@/api/handlers/desktop-time-entries/resolve";
 import readFilesystemTree from "@/api/handlers/entities/filesystem-tree/get";
 import readEntities from "@/api/handlers/entities/list";
 import readVersions from "@/api/handlers/entities/versions/list";
+import listSecurityEmails from "@/api/handlers/me/security-emails";
+import readSsoSignIn from "@/api/handlers/me/sso-sign-in";
 import {
   listBillingKnowledgeFiles,
   readBillingKnowledgeFile,
@@ -205,6 +211,36 @@ export const readScalingScenarios = [
           statements: counter.count,
           transactionRoundTrips: counter.transactions,
           responseBytes: Buffer.byteLength(JSON.stringify({ providers })),
+          rows: 1,
+        };
+      }),
+  },
+  {
+    name: "account sso sign-in",
+    expectedRows: 1,
+    definition: readSsoSignIn,
+    measure: async (fixture: ReadFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const signIn = await readUserSsoSignIn({ userId: fixture.userId });
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(JSON.stringify(signIn)),
+          rows: 1,
+        };
+      }),
+  },
+  {
+    name: "account security emails",
+    expectedRows: 1,
+    definition: listSecurityEmails,
+    measure: async (fixture: ReadFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const items = await listRecentSecurityEmailsForUser(fixture.userId);
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(JSON.stringify({ items })),
           rows: 1,
         };
       }),

@@ -187,8 +187,8 @@ Icons: **lucide-react**.
 Accordion, AlertDialog, Avatar, Badge, Breadcrumb, Button, Checkbox,
 Collapsible, Combobox, Dialog, Field, Form, Input, InputGroup, InputOTP, Label,
 Menu, Pagination, Popover, PreviewCard, ScrollArea, Select,
-Separator, Sheet, Skeleton, Table, Tabs, Textarea, Toast, Tooltip,
-TruncatedText.
+Separator, Sheet, Skeleton, Sparkline, Table, Tabs, Textarea, Toast,
+Tooltip, TruncatedText.
 
 ### Component Conventions
 
@@ -212,8 +212,13 @@ TruncatedText.
   shows the full text only when it was cut, and on touch as well.
 - Use semantic HTML (`<nav>`, `<main>`, `<section>`) over generic
   `<div>` with ARIA roles.
-- All interactive elements require a 44x44px minimum touch target
-  (WCAG 2.5.8).
+- Under a coarse pointer every control's touch area reaches at most 2px
+  past its box on every side (`TOUCH_TARGET_CLASS` from `@stll/ui/touch-target`,
+  the only owner; the `touch-target-owner` lint rejects a hand-written
+  reach). Half the 4px gap of the densest row, so no control's area ever
+  covers a neighbour's face, in either direction of writing. A control
+  under 24px keeps 24px between its centre and its neighbours' (WCAG
+  2.5.8 spacing); a control that stands alone may be drawn at 44px.
 - Polymorphic rendering via `useRender` from @base-ui/react;
   prop merging via `mergeProps`.
 
@@ -245,9 +250,9 @@ TruncatedText.
 Sizes: `default` (h-9), `sm` (h-8, small type), `xs` (h-7, small
 type), `lg` (h-10), `xl` (h-11), `chip` (a 28px pill beside the
 composer's round controls), `icon` and `icon-*` (square),
-`icon-round` (a fixed 28px circle with a 44px touch target),
-`icon-2xs` (a 16px glyph action in a dense row; the touch target
-still grows to 44px under a coarse pointer), `row` (a menu-list row),
+`icon-round` (a fixed 28px circle), `icon-2xs` (a 16px glyph action
+in a dense row or on another control, drawn at 24px under a coarse
+pointer), `row` (a menu-list row),
 `inline` (a short action inside a line of text: no height, padding or
 type of its own, and text that stays selectable; quiet variants drop
 their hover fill, and with no variant it is an underlined link). A
@@ -296,6 +301,7 @@ When a screen needs a look the components lack, add it once here and in
 | Long reference that wraps with running text                        | `ButtonTextRun`                                                                                                                                                                                               |
 | Current choice in a set                                            | `Button selected`, or a `ToggleGroup` for exclusive options                                                                                                                                                   |
 | Filter tabs, view modes, density                                   | `ToggleGroup` + `ToggleGroupItem` (a segmented tray)                                                                                                                                                          |
+| Filter, sort and select chips in view toolbars                     | `ViewToolbarChip` with `ViewToolbarChipButton` for split actions, `ViewFilterChip` for filters, `ViewToolbarSelectTrigger` for selects and `ViewToolbarChipFace` while loading                                |
 | Full-width inspector action row                                    | `Button size="inspector-row" variant="ghost"`                                                                                                                                                                 |
 | Quiet caption that opens a menu or popover                         | `MenuTrigger` / `PopoverTrigger` `appearance="caption"`                                                                                                                                                       |
 | A button that stays pressed                                        | `Toggle`                                                                                                                                                                                                      |
@@ -304,16 +310,22 @@ When a screen needs a look the components lack, add it once here and in
 | Keyboard shortcut                                                  | `Kbd keys={["mod", "K"]}` (platform spelling); `MenuShortcut`, `TooltipPopup shortcut`                                                                                                                        |
 | Menu row that navigates                                            | `MenuLinkItem` (an `<a>`)                                                                                                                                                                                     |
 | Fact with no value                                                 | `DetailsItem` with empty children (draws a dash)                                                                                                                                                              |
+| Task name in a card, table, inspector or mobile list               | `@stll/ui/task-name` renders the task name or a muted label in the viewer’s language. `useTaskDisplayName` supplies the label for titles and accessibility text.                                              |
 | Quiet disclosure line                                              | `AccordionTrigger variant="muted"`                                                                                                                                                                            |
 | Disclosure inside a dialog or card                                 | `AccordionTrigger`/`AccordionPanel` `size="sm"`                                                                                                                                                               |
 | Choice row or card around a radio                                  | `Label variant="choice"` / `"choice-card"`                                                                                                                                                                    |
 | Short label and value record                                       | `DetailsGrid variant="list"` (+ `orientation`), or `DetailsListFace` for fixed horizontal rows                                                                                                                |
+| Colour dot in a kanban column header                               | `KanbanColumnColorSwatch` (`color`)                                                                                                                                                                           |
 | Small muted caption in a filter bar or dense form                  | `Label variant="muted"`                                                                                                                                                                                       |
 | One-line or compact form                                           | `Form layout="inline"`, `density="snug" \| "compact"`                                                                                                                                                         |
+| Form around a dialog's or sheet's header, panel and footer         | `Form layout="sections"` (its `className` only places it)                                                                                                                                                     |
+| Checkbox or switch beside its caption in a form                    | `Field layout="inline"`                                                                                                                                                                                       |
+| A form's column in a pending view                                  | `FormFace` with the live form's `layout` and `density`                                                                                                                                                        |
 | Borderless field in a line of text                                 | `Input inline`, `Textarea inline` (one class: `INLINE_FIELD_CLASS_NAME`)                                                                                                                                      |
 | Fixed-height text area in a row or cell                            | `Textarea fieldSizing="fixed"`                                                                                                                                                                                |
 | Number with a unit; stepping number                                | `NumberInput suffix`; it reads as a spin button with its bounds                                                                                                                                               |
 | Screen a finished flow ends on (connected, signed in, declined)    | `OutcomeScreen` (`tone`, `counterpart`, `details`), with `OutcomeScreenFace` while loading                                                                                                                    |
+| Wide content (a table) on a phone held upright                     | `OrientationGate` (`fit`, `onReveal`), with `OrientationGateFace` while loading                                                                                                                               |
 | Effect, latest value, mount state, state reset on a key            | `@stll/ui/effects`: `useMountEffect`, `useExternalSyncEffect`, `useLayoutSyncEffect`, `useKeyedState`; DOM-observed state: `@stll/ui/effects-dom` (`useLayoutMeasurement`, `useIntersecting`, `useObjectUrl`) |
 | Several refs on one element                                        | `@stll/ui/effects-refs`: `useComposedRefs` (stable while its refs are; never `composeRefs` during render)                                                                                                     |
 | A small control renders small type itself; do not add `text-xs` to |
@@ -361,6 +373,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ComposerFrame` `ring`: `anonymized`, `attention`, `focus`, `none`
 - `ComposerFrame` `surface`: `document`, `page`
 - `ComposerFrame` `stature`: `compact`, `large`
+- `ContactMark` `type`: `organization`, `person`
 - `CourtBadge`, `DocumentIdentityBadge` `size`: `default`, `inline`, `prose`
 - `CourtBadge` `weight`: `dashed`, `outline`, `solid`, `tinted`
 - `DatePickerPopover`, `DateRangeFilter`, `SegmentedIconToggle`, `SegmentedIconToggleFace` `size`: `compact`, `touch`
@@ -378,10 +391,11 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DropdownMenuRadioItem`, `MenuRadioItem` `appearance`: `row`, `segment`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `indicator`: `check`, `none`
 - `DropdownMenuTrigger`, `MenuTrigger`, `PopoverTrigger` `appearance`: `caption`, `default`
-- `FieldFace` `density`: `default`, `snug`
-- `FieldFace` `layout`: `inline`, `stack`
-- `Form` `density`: `compact`, `default`, `snug`
-- `Form` `layout`: `inline`, `stack`
+- `Field`, `FieldFace` `density`: `default`, `snug`
+- `Field`, `FieldFace` `layout`: `inline`, `stack`
+- `Form`, `FormFace` `density`: `compact`, `default`, `snug`
+- `Form`, `FormFace` `layout`: `inline`, `sections`, `stack`
+- `FormFace` `role`: `search`
 - `FrameTitle`, `ListGroupTitle`, `SettingsSection` `tone`: `default`, `destructive`
 - `HighlightedTextarea` `dir`: `ltr`, `rtl`
 - `InlineDropIndicator` `position`: `after`, `before`
@@ -398,6 +412,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `LandingBoxPending` `box`: `composer`, `search`
 - `LandingItemText` `iconTone`: `matter`, `muted`
 - `LandingRowIcon` `tone`: `matter`, `muted`
+- `ListItem` `layout`: `inline`, `wrap`
 - `ListItemDescription` `variant`: `code`, `paragraph`, `text`
 - `ListItemMedia` `variant`: `icon`, `initial`
 - `ListItemSkeleton` `trailing`: `text`
@@ -407,6 +422,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `Loader` `size`: `lg`, `md`, `sm`
 - `Loader` `variant`: `decorative`, `status`
 - `MatterIcon` `variant`: `all`, `none`
+- `OrientationGate`, `OrientationGateFace` `fit`: `container`, `free-space`
 - `OutcomeScreen` `surface`: `embedded`, `page`
 - `OutcomeScreen` `tone`: `error`, `success`
 - `OutlineRail` `presentation`: `panel`, `popover`, `rail`
@@ -426,6 +442,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `RunStateMark` `size`: `badge`, `row`
 - `RunStateMark` `state`: `needs-you`, `working`
 - `ScrollArea` `axis`: `both`, `vertical`
+- `SearchFieldFace`, `TabsFace`, `TabsList` `size`: `default`, `sm`
 - `SelectTrigger` `align`: `center`, `start`
 - `SettingsPanel` `inset`: `flush`, `padded`
 - `SettingsRow` `depth`: `nested`, `top`
@@ -452,7 +469,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `TableChart` `xMode`: `category`, `numeric`
 - `TableHeader` `surface`: `muted`, `plain`
 - `TabsList` `variant`: `default`, `underline`
-- `Text` `variant`: `badge`, `body`, `button`, `caption`, `display`, `error`, `headline`, `label`, `link`, `rowTitle`, `section`, `title`
+- `TaskName`, `Text` `variant`: `badge`, `body`, `button`, `caption`, `display`, `error`, `headline`, `label`, `link`, `rowTitle`, `section`, `title`
 - `TextMark` `state`: `active`, `matched`, `rest`
 - `TextMark` `tone`: `destructive`, `muted`, `option-green`, `option-purple`, `option-red`, `option-sky`, `option-violet`, `option-yellow`, `success`, `warning`
 - `TextMark` `variant`: `dotted`, `fill`, `strike`, `underline`, `wavy`

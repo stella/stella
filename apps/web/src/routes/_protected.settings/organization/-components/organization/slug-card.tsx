@@ -145,7 +145,7 @@ export const OrganizationSlugCard = ({
                   value={value}
                 />
               </Field>
-              <Field className="min-h-11 flex-row items-center gap-2">
+              <Field className="min-h-11" layout="inline">
                 <Switch
                   checked={mode === "opaque"}
                   disabled={mutation.isPending}

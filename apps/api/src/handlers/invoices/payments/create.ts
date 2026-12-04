@@ -50,6 +50,7 @@ const recordPaymentBodySchema = v.object({
 
 const recordInvoicePaymentHandler = createSafeHandler(
   {
+    effect: "write",
     moneyResponse: invoicePaymentMoneyResponse,
     contract: "patch",
     description:

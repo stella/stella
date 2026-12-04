@@ -10,6 +10,7 @@ import { unregisterPushDevice } from "@/api/lib/push/push-devices";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Stop push alerts to a device, as the mobile app does when the person " +

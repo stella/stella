@@ -53,6 +53,46 @@ const RAW_ROUTES: ReadonlyMap<ApiRouteKey, RawRouteReview> = new Map([
         "Better Auth handler; its before hooks refuse the demo account's account, key, OAuth and organization writes.",
     },
   ],
+  [
+    "GET /api/auth/scim/v2/*",
+    {
+      access: RAW_ROUTE_ACCESS.sessionless,
+      reason:
+        "Better Auth SCIM service provider; a SCIM bearer token authorizes it and a session grants nothing.",
+    },
+  ],
+  [
+    "POST /api/auth/scim/v2/*",
+    {
+      access: RAW_ROUTE_ACCESS.sessionless,
+      reason:
+        "Better Auth SCIM service provider; a SCIM bearer token authorizes it and a session grants nothing.",
+    },
+  ],
+  [
+    "PUT /api/auth/scim/v2/*",
+    {
+      access: RAW_ROUTE_ACCESS.sessionless,
+      reason:
+        "Better Auth SCIM service provider; a SCIM bearer token authorizes it and a session grants nothing.",
+    },
+  ],
+  [
+    "PATCH /api/auth/scim/v2/*",
+    {
+      access: RAW_ROUTE_ACCESS.sessionless,
+      reason:
+        "Better Auth SCIM service provider; a SCIM bearer token authorizes it and a session grants nothing.",
+    },
+  ],
+  [
+    "DELETE /api/auth/scim/v2/*",
+    {
+      access: RAW_ROUTE_ACCESS.sessionless,
+      reason:
+        "Better Auth SCIM service provider; a SCIM bearer token authorizes it and a session grants nothing.",
+    },
+  ],
   ...MCP_MODES.flatMap((mode) =>
     (["GET", "POST", "DELETE"] as const).map(
       (method) =>

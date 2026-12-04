@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import {
   CORPUS_INDEX_INTENT_STATUSES,
   CORPUS_INDEX_INTENT_TRANSITIONS,
+  CORPUS_INDEX_NEVER_ACCEPTED_TRANSITIONS,
   CORPUS_INDEX_QUIESCENT_INTENT_STATUSES,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 
@@ -78,10 +79,16 @@ test("the state guard's status lists follow the contract", async () => {
   for (let grew = true; grew;) {
     grew = false;
     for (const status of [...reachable]) {
-      for (const next of CORPUS_INDEX_INTENT_TRANSITIONS[
+      const from =
         CORPUS_INDEX_INTENT_STATUSES.find((known) => known === status) ??
-          panic(`Unknown status ${status}`)
-      ]) {
+        panic(`Unknown status ${status}`);
+      const neverAccepted: readonly string[] =
+        CORPUS_INDEX_NEVER_ACCEPTED_TRANSITIONS[from];
+      for (const next of CORPUS_INDEX_INTENT_TRANSITIONS[from]) {
+        // An applied revision was accepted, so it never takes these.
+        if (neverAccepted.includes(next)) {
+          continue;
+        }
         if (!reachable.has(next)) {
           reachable.add(next);
           grew = true;

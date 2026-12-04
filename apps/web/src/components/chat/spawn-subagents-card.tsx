@@ -19,7 +19,6 @@ import { Loader } from "@stll/ui/loader";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { MessageResponse } from "@/components/ai-elements/message";
-import { assistantMessageFallbackText } from "@/components/chat/chat-thread-messages.logic";
 import type {
   ChatUITools,
   RegisteredChatUIToolCallPart,
@@ -213,9 +212,6 @@ const SpawnSubagentsSubtaskList = ({
                         {...(streamdownComponents === undefined
                           ? {}
                           : { components: streamdownComponents })}
-                        fallbackChildren={assistantMessageFallbackText(
-                          result.result,
-                        )}
                         className="text-sm"
                       >
                         {result.result}

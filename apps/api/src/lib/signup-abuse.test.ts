@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { createTestClock } from "@stll/test-kit";
 
-import { env } from "@/api/env";
+import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import { normalizeRateLimitClientAddress } from "@/api/lib/client-ip";
 import { NEW_ACCOUNT_OTP_RATE_LIMITS } from "@/api/lib/limits";
 import { OTP_DELIVERY_RATE_LIMITS } from "@/api/lib/rate-limit/budget-config";
@@ -169,7 +169,7 @@ describe("new-account OTP abuse policy", () => {
     expect(observedKeys.at(0)).toStartWith("auth:new-account-otp:email:");
   });
 
-  test("pseudonymizes rate-limit identities with the deployment secret", async () => {
+  test("pseudonymizes rate-limit identities with their purpose key", async () => {
     const normalizedEmail = "new-user@example.com";
     const clientIp = "192.0.2.1";
     const observedKeys: string[] = [];
@@ -196,13 +196,11 @@ describe("new-account OTP abuse policy", () => {
       kind: "ip",
     });
 
-    const keyedEmailDigest = new Bun.CryptoHasher(
-      "sha256",
-      env.BETTER_AUTH_SECRET,
-    )
+    const key = deriveSigningKey("signupAbuseIdentity");
+    const keyedEmailDigest = new Bun.CryptoHasher("sha256", key)
       .update(normalizedEmail)
       .digest("hex");
-    const keyedIpDigest = new Bun.CryptoHasher("sha256", env.BETTER_AUTH_SECRET)
+    const keyedIpDigest = new Bun.CryptoHasher("sha256", key)
       .update(clientIp)
       .digest("hex");
     const unkeyedEmailDigest = hashSha256Hex(normalizedEmail);

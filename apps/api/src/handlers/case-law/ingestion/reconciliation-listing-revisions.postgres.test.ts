@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -29,7 +29,6 @@ import {
 import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { createSafeId } from "@/api/lib/branded-types";
 import { toUtcDateString } from "@/api/lib/dates";
-import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { resolveReconciliationItem } from "@/api/lib/legal-search/reconciliation-store";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -584,8 +583,8 @@ describe.skipIf(!enabled)(
         expect(expiredBeforeStore).toBe(true);
         expect(await fixture.row(id)).toEqual(before);
         expect(stale).toMatchObject({
-          type: "worked",
-          summary: { deferred: 1 },
+          type: "aborted",
+          cause: { type: "lease-lost", sourceId: fixture.sourceId },
         });
       });
     }, 60_000);
@@ -603,18 +602,14 @@ describe.skipIf(!enabled)(
         expect((await fixture.row(id))?.payload).toEqual(correctedPayload(id));
         const fetching = Promise.withResolvers<undefined>();
         const finishFetch = Promise.withResolvers<undefined>();
-        const staleRun = Result.tryPromise({
-          try: async () =>
-            await fixture.walk({
-              ...reconciliation,
-              buildDecision: async (payload) => {
-                expect(payload).toEqual(correctedPayload(id));
-                fetching.resolve(undefined);
-                await finishFetch.promise;
-                return { type: "detail-unavailable" };
-              },
-            }),
-          catch: (cause) => cause,
+        const staleRun = fixture.walk({
+          ...reconciliation,
+          buildDecision: async (payload) => {
+            expect(payload).toEqual(correctedPayload(id));
+            fetching.resolve(undefined);
+            await finishFetch.promise;
+            return { type: "detail-unavailable" };
+          },
         });
         await fetching.promise;
         await fixture.db
@@ -660,11 +655,10 @@ describe.skipIf(!enabled)(
             finishFetch.resolve(undefined);
           }
           const stale = await staleRun;
-          expect(stale.isErr()).toBe(true);
-          if (stale.isOk()) {
-            panic("A stale worker must reject its lost source lease");
-          }
-          expect(stale.error).toBeInstanceOf(ConcurrentModificationError);
+          expect(stale).toMatchObject({
+            type: "aborted",
+            cause: { type: "lease-lost", sourceId: fixture.sourceId },
+          });
           expect(await fixture.row(id)).toBeUndefined();
           const held = (
             await fixture.db

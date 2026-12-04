@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { chatThreads, userFiles } from "@/api/db/schema";
+import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
@@ -18,6 +19,7 @@ import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 const readUserFileThumbnail = createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     contentDelivery: { type: "audited" },
     permissions: { chat: ["create"] },
@@ -53,9 +55,12 @@ const readUserFileThumbnail = createSafeRootHandler(
             .where(
               and(
                 eq(userFiles.id, fileId),
-                eq(userFiles.userId, user.id),
-                eq(chatThreads.userId, user.id),
-                eq(chatThreads.organizationId, activeOrganizationId),
+                // Read with its thread: by the thread's owner, who uploaded it, and
+                // by whoever a share of the thread covers.
+                readableChatThreadPredicate({
+                  organizationId: activeOrganizationId,
+                  userId: user.id,
+                }),
               ),
             )
             .limit(1)

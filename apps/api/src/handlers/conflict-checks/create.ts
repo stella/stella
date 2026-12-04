@@ -12,6 +12,7 @@ import { runConflictCheck } from "@/api/lib/conflict-check/operation";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Run an internal conflict-of-interest check: screen the parties of a " +

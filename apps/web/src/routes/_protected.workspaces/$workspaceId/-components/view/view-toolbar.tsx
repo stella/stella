@@ -32,15 +32,12 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 import { SegmentedIconToggle } from "@stll/ui/segmented-icon-toggle";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@stll/ui/select";
+import { Select, SelectItem, SelectPopup, SelectValue } from "@stll/ui/select";
 import { stellaToast } from "@stll/ui/toast";
-import { ViewToolbarChrome } from "@stll/ui/view-toolbar";
+import {
+  ViewToolbarChrome,
+  ViewToolbarSelectTrigger,
+} from "@stll/ui/view-toolbar";
 import { PropertyIcon } from "@stll/workspace-ui/property-icon";
 
 import { CsvIcon, DocxIcon, XlsxIcon } from "@/components/document-icon";
@@ -102,6 +99,7 @@ import { isTableView, mergeLayout } from "@/lib/workspaces/view-layout";
 import { ExistingFileOrganizerDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog";
 import { ExtractionRunProgress } from "@/routes/_protected.workspaces/$workspaceId/-components/extraction-run-progress";
 import { ExportReportControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog";
+import { TranslateAnswersControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/translate-answers-control";
 import { admitsOnlyTaskKind } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 import { ViewToolbarSearch } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-search";
 import { SortChips } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-sorts";
@@ -310,6 +308,27 @@ export const ViewToolbar = ({
           />
           <TableContentModeControl viewId={view.id} workspaceId={workspaceId} />
           <TableExportMenu view={view} workspaceId={workspaceId} />
+          <TranslateAnswersControl
+            entityIds={
+              selectedEntities !== undefined && selectedEntities.length > 0
+                ? selectedEntities
+                    .filter(
+                      (entity) => entity.kind !== "folder" && !entity.readOnly,
+                    )
+                    .map((entity) => entity.entityId)
+                : undefined
+            }
+            language={view.layout.answerLanguage}
+            onLanguageChange={(answerLanguage, startedViewId) => {
+              // The toolbar may now show another view; that one keeps its own language.
+              if (startedViewId === view.id) {
+                handleUpdate({ answerLanguage });
+              }
+            }}
+            propertyIds={aiProperties.map((property) => property.id)}
+            viewId={view.id}
+            workspaceId={workspaceId}
+          />
           <RunPlaybookControl workspaceId={workspaceId} />
           <BulkAddColumns
             target={{ kind: "workspace", workspaceId }}
@@ -1177,11 +1196,11 @@ const CalendarDatePropertyControl = ({
         }}
         value={datePropertyId}
       >
-        <SelectTrigger className="h-6 min-h-0 min-w-24" size="sm">
+        <ViewToolbarSelectTrigger className="min-w-24">
           <SelectValue placeholder={datePropertyLabel}>
             {datePropertyLabel}
           </SelectValue>
-        </SelectTrigger>
+        </ViewToolbarSelectTrigger>
         <SelectPopup>
           {TASK_DATE_OPTIONS.map((opt) => (
             <SelectItem key={opt.id} value={opt.id}>
@@ -1385,11 +1404,11 @@ const TimelineDatePropertyControl = ({
         }}
         value={startDatePropertyId}
       >
-        <SelectTrigger className="h-6 min-h-0 min-w-24" size="sm">
+        <ViewToolbarSelectTrigger className="min-w-24">
           <SelectValue placeholder={startDatePropertyLabel}>
             {startDatePropertyLabel}
           </SelectValue>
-        </SelectTrigger>
+        </ViewToolbarSelectTrigger>
         <SelectPopup>{dateOptions}</SelectPopup>
       </Select>
       <span className={TIMELINE_DATE_LABEL_CLASS}>
@@ -1403,11 +1422,11 @@ const TimelineDatePropertyControl = ({
         }}
         value={endDatePropertyId}
       >
-        <SelectTrigger className="h-6 min-h-0 min-w-24" size="sm">
+        <ViewToolbarSelectTrigger className="min-w-24">
           <SelectValue placeholder={endDatePropertyLabel}>
             {endDatePropertyLabel}
           </SelectValue>
-        </SelectTrigger>
+        </ViewToolbarSelectTrigger>
         <SelectPopup>{dateOptions}</SelectPopup>
       </Select>
     </span>

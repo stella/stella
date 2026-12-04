@@ -44,7 +44,7 @@ describe.skipIf(!enabled)("slug backfill poison-page recovery", () => {
         await client.unsafe(`SET search_path TO ${schema}, public`);
         await observer.unsafe(`SET search_path TO ${schema}, public`);
         await client.unsafe(
-          `CREATE TABLE legislation_documents (id uuid PRIMARY KEY, eli text NOT NULL, title text NOT NULL, slug varchar(512))`,
+          `CREATE TABLE legislation_documents (id uuid PRIMARY KEY, eli text NOT NULL, title text NOT NULL, slug varchar(512), source_id uuid NOT NULL DEFAULT '019dd47d-f507-7c84-b827-980af11b8980', country text NOT NULL DEFAULT 'CZE', language text NOT NULL DEFAULT 'cs', version_valid_from date, window_disposition text NOT NULL DEFAULT 'applicable' )`,
         );
         await client.unsafe(
           `CREATE TABLE database_backfill_states (name text PRIMARY KEY, cursor text, batch jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())`,
@@ -255,7 +255,7 @@ describe.skipIf(!enabled)("slug backfill poison-page recovery", () => {
         await client.unsafe(`SET search_path TO ${schema}, public`);
         await writer.unsafe(`SET search_path TO ${schema}, public`);
         await client.unsafe(
-          `CREATE TABLE legislation_documents (id uuid PRIMARY KEY, eli text NOT NULL, title text NOT NULL, slug varchar(512), CONSTRAINT poison_page CHECK (title <> 'poison' OR slug IS NULL))`,
+          `CREATE TABLE legislation_documents (id uuid PRIMARY KEY, eli text NOT NULL, title text NOT NULL, slug varchar(512), source_id uuid NOT NULL DEFAULT '019dd47d-f507-7c84-b827-980af11b8980', country text NOT NULL DEFAULT 'CZE', language text NOT NULL DEFAULT 'cs', version_valid_from date, window_disposition text NOT NULL DEFAULT 'applicable' , CONSTRAINT poison_page CHECK (title <> 'poison' OR slug IS NULL))`,
         );
         await client.unsafe(
           `CREATE TABLE database_backfill_states (name text PRIMARY KEY, cursor text, batch jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())`,

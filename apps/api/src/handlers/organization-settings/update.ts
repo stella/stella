@@ -149,6 +149,7 @@ const updateOrganizationSettingsBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Change the organization's general settings: document processing mode, " +

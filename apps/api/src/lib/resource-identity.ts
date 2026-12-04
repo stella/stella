@@ -111,6 +111,8 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     type: "resource",
     resourceType: RESOURCE_TYPE.CHAT_THREAD,
   },
+  // A share of a thread: who besides its owner may read it, and how.
+  chatThreadShare: { type: "non_resource", reason: "policy" },
   // A stored approval grant: the caller's own standing tool-approval policy.
   chatToolGrant: { type: "non_resource", reason: "policy" },
   // A stored browser site approval: the caller's own standing policy.
@@ -199,6 +201,8 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     reason: "projection",
   },
   documentReviewRun: { type: "non_resource", reason: "job" },
+  // Rebuilt from the file of one entity version; the document is the resource.
+  documentUnderstandingRecord: { type: "non_resource", reason: "projection" },
   documentType: {
     type: "resource",
     resourceType: RESOURCE_TYPE.DOCUMENT_TYPE,
@@ -226,6 +230,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   invoiceLine: { type: "non_resource", reason: "subresource" },
   invoiceSend: { type: "non_resource", reason: "subresource" },
   invoicePayment: { type: "non_resource", reason: "subresource" },
+  invoiceAdvanceDeduction: { type: "non_resource", reason: "subresource" },
   justification: { type: "non_resource", reason: "subresource" },
   legislationDocument: {
     type: "resource",

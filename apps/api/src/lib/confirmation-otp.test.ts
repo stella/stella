@@ -10,6 +10,7 @@ import {
 import { eq } from "drizzle-orm";
 
 import { verification } from "@/api/db/auth-schema";
+import { hashStoredCode } from "@/api/lib/auth/email-otp-storage";
 import {
   consumeConfirmationOtp,
   generateSixDigitOtp,
@@ -61,7 +62,7 @@ describe("consumeConfirmationOtp (burn survives an enclosing rollback)", () => {
     await testDb.insert(verification).values({
       id: Bun.randomUUIDv7(),
       identifier,
-      value,
+      value: hashStoredCode(value),
       expiresAt,
     });
   };
@@ -104,15 +105,48 @@ describe("consumeConfirmationOtp (burn survives an enclosing rollback)", () => {
 
   test("a correct code is consumed and verifies", async () => {
     const email = `ok-${Bun.randomUUIDv7()}@test.local`;
-    const identifier = `two-factor-manage:${email}`;
+    const identifier = `two-factor-enable:${email}`;
     await seedOtp(identifier, "222222", future());
 
     const result = await consumeConfirmationOtp(testDb, {
-      purpose: "two-factor-manage",
+      purpose: "two-factor-enable",
       email,
       code: "222222",
     });
     expect(Result.isOk(result)).toBe(true);
+    expect(await countOtp(identifier)).toBe(0);
+  });
+
+  test("a code issued for one two-factor action cannot verify a different action", async () => {
+    const email = `action-scope-${Bun.randomUUIDv7()}@example.test`;
+    const identifier = `two-factor-enable:${email}`;
+    await seedOtp(identifier, "333333", future());
+
+    const wrongAction = await consumeConfirmationOtp(testDb, {
+      purpose: "two-factor-disable",
+      email,
+      code: "333333",
+    });
+    expect(Result.isError(wrongAction)).toBe(true);
+    expect(await countOtp(identifier)).toBe(1);
+  });
+
+  test("a row holding the code itself does not verify", async () => {
+    const email = `plain-${Bun.randomUUIDv7()}@example.test`;
+    const identifier = `delete-account:${email}`;
+    await testDb.insert(verification).values({
+      id: Bun.randomUUIDv7(),
+      identifier,
+      value: "444444",
+      expiresAt: future(),
+    });
+
+    const result = await consumeConfirmationOtp(testDb, {
+      purpose: "delete-account",
+      email,
+      code: "444444",
+    });
+    expect(Result.isError(result)).toBe(true);
     expect(await countOtp(identifier)).toBe(0);
   });
 

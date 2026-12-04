@@ -34,6 +34,10 @@ import {
   recordBillingCapCrossingsForMatters,
 } from "@/api/lib/billing/arrangements";
 import {
+  advanceDeductedError,
+  liveDeductedAmount,
+} from "@/api/lib/billing/invoice-advance-deductions";
+import {
   creditedWorkChanged,
   readCreditedWork,
 } from "@/api/lib/billing/invoice-credit-release";
@@ -658,6 +662,13 @@ const linkedRecordsRefusal = async (
       hint: "The released work may already be billed again. Bill it on a new invoice instead.",
     });
   }
+  if ((await liveDeductedAmount(tx, invoiceId)) > 0) {
+    return advanceDeductedError(
+      action === "void"
+        ? "An advance deducted on a live invoice cannot be voided"
+        : "An advance deducted on a live invoice cannot be reverted to draft",
+    );
+  }
   if (await hasActiveInvoiceCredit(tx, { invoiceId, workspaceId })) {
     return new HandlerError({
       status: 409,
@@ -1028,6 +1039,7 @@ export const sendFinalizedInvoice = async (
 const transitionInvoiceHandler = (rateSource: VatRateSource) =>
   createSafeHandler(
     {
+      effect: "write",
       contract: "patch",
       description:
         "Move an invoice through finalize, send, void, or revert_to_draft; " +
@@ -1044,7 +1056,9 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
         "reference an eligible original and cannot exceed its total. Issuing a credit note " +
         "makes the work its credited_line lines bill billable again (approved, unbilled); such " +
         "a credit note can then be neither voided nor reverted (credit_note_released_work). Voiding releases " +
-        "attached entries; it and reverting are refused while unvoided payments remain. Finalizing a VAT invoice in a " +
+        "attached entries; it and reverting are refused while unvoided payments remain. An advance " +
+        "a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the " +
+        "final invoice frees its deductions. Finalizing a VAT invoice in a " +
         "currency other than its seller country's VAT currency (EUR for Slovakia, CZK " +
         "for Czechia, PLN for Poland) records the official exchange rate for its tax " +
         "point and states the VAT in that currency; it is refused when the rate cannot " +

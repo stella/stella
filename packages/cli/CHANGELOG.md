@@ -1,5 +1,89 @@
 # @stll/cli
 
+## 8.13.0
+
+### Minor Changes
+
+- [#10065](https://github.com/stella/stella/pull/10065) [`a60cd58`](https://github.com/stella/stella/commit/a60cd583eeea2634364447ae03b41bd834c0756e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a court proceeding lookup for Czech file numbers in InfoSoud and ISIR.
+
+### Patch Changes
+
+- [#10042](https://github.com/stella/stella/pull/10042) [`677405c`](https://github.com/stella/stella/commit/677405c166b996e91f0ddd71d338a761f0360131) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve ORSR upstream refusals as lookup errors and confirm the current extract before requesting optional history and filing metadata.
+
+## 8.12.0
+
+### Minor Changes
+
+- [#10037](https://github.com/stella/stella/pull/10037) [`0ed78b8`](https://github.com/stella/stella/commit/0ed78b85e54911cc34f0f362937a3a6e9af76b93) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add domestic Polish VAT status checks by NIP and date, plus KRS full details and KRS-based counterparty screening. Polish sanctions screening covers the lists shown in the result and excludes the MSWiA and GIIF national lists.
+
+## 8.11.1
+
+### Patch Changes
+
+- [#10045](https://github.com/stella/stella/pull/10045) [`d02281b`](https://github.com/stella/stella/commit/d02281bb115478918d454de35155e6e1d1d4243d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe the Národná banka Slovenska financial licence section available in full Slovak IČO lookups through RPO.
+
+  Expose the shared request observer through the RPO entry point for callers that enrich an RPO result.
+
+## 8.11.0
+
+### Minor Changes
+
+- [#10041](https://github.com/stella/stella/pull/10041) [`a8070e1`](https://github.com/stella/stella/commit/a8070e15f045592fac2e91c260c102b62103d017) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose shared registry result types and add Slovak VAT status, tax reliability, and published tax arrears to the counterparty tool.
+
+## 8.10.0
+
+### Minor Changes
+
+- [#9862](https://github.com/stella/stella/pull/9862) [`29f5d41`](https://github.com/stella/stella/commit/29f5d41b877f5e2416d76f4387eaf2ca1fa04556) Thanks [@NavpreetSSidhu](https://github.com/NavpreetSSidhu)! - Add the `matters cells-translate` capability command, which translates the text answers of a matter's AI columns into another language.
+
+## 8.9.5
+
+### Patch Changes
+
+- [#9963](https://github.com/stella/stella/pull/9963) [`c314c5e`](https://github.com/stella/stella/commit/c314c5e6aa30fd7ce2e60c94d25ae0610840eb11) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The chat fork command continues a thread shared with you in a private copy of your own, and keeps every answer when no boundary is given; the read and pin commands keep your own state of a shared thread, and message pages name who wrote each message of a shared thread.
+
+## 8.9.4
+
+### Patch Changes
+
+- [#9960](https://github.com/stella/stella/pull/9960) [`b6d8c20`](https://github.com/stella/stella/commit/b6d8c204f15953cd2bd3608cd537a376bc7e099e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Support empty task names in the task command and render unnamed tasks with a localized label in the shared UI.
+
+## 8.9.3
+
+### Patch Changes
+
+- [#9951](https://github.com/stella/stella/pull/9951) [`0681d3a`](https://github.com/stella/stella/commit/0681d3ab78de4611f57768041ec7618d04665bf0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The chat thread, message page and revision commands describe threads shared with you as well as your own, and the thread read says how you reach it.
+
+- [#9925](https://github.com/stella/stella/pull/9925) [`8b200c2`](https://github.com/stella/stella/commit/8b200c23cb49d7d20628a0d7008eba9bcf062d0c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe `desktopAIActions` in the organization settings reference: whether AI actions run on the acting member's connected computer when it can take them (`preferred`) or never on members' computers, chats run there included (`off`).
+
+- [#9612](https://github.com/stella/stella/pull/9612) [`900c0ea`](https://github.com/stella/stella/commit/900c0ea5758acc35fb69c1f2f8a45e31f770c194) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Case-law decision queries say whether the decision's paragraphs carry the court's own numbers (`matches.numbering`: `court` or `none`).
+
+## 8.9.2
+
+### Patch Changes
+
+- [#9784](https://github.com/stella/stella/pull/9784) [`dec2a07`](https://github.com/stella/stella/commit/dec2a0725bd636f300b9913b8f398725b5e4c32c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Invoice updates accept `advanceDeductions`, the paid advances a draft final invoice deducts.
+
+## 8.9.1
+
+### Patch Changes
+
+- [#9845](https://github.com/stella/stella/pull/9845) [`f1737ec`](https://github.com/stella/stella/commit/f1737ec93e2e707379cfd2724c781b6cb159e787) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `overlap-stack` (with `overlap-stack-<n>`) lays out overlapping round items cut out of each other by a mask, so the gap holds on any surface. The outline rail's faces use it, and the outcome screen's badge is cut out of its tile and connector instead of ringed in the page colour.
+
+## 8.9.0
+
+### Minor Changes
+
+- [#9779](https://github.com/stella/stella/pull/9779) [`c5b43ef`](https://github.com/stella/stella/commit/c5b43ef670c46c233fad5f0a10c46b5c98d63ddc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `invoices.prefill` reports each `issueBlockers` entry as an object naming its `code`, the `party` whose record supplies it (`settings`, `seller`, `buyer` or `invoice`), the `field` to fill and, for a particular the seller country's law requires, the `rule` that requires it; it also returns the `clientId` the buyer is copied from. `invoices.transition` refuses to finalize an invoice that lacks a required particular (seller and buyer identifiers and addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, a credit note's original) with a 409 whose `issues` list every blocker by `party.field` and code.
+
+- [#9773](https://github.com/stella/stella/pull/9773) [`5706d3a`](https://github.com/stella/stella/commit/5706d3a3cb1881e8132e9805f5ca05c70a311a7f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - New `rates.cards.*` capabilities manage team-wide and client rate cards and their rate lines, and `billing-codes.firm.*` manage team-wide billing codes. `resolve_rate` reports which owner's table priced a rate.
+
+### Patch Changes
+
+- [#9794](https://github.com/stella/stella/pull/9794) [`d570c77`](https://github.com/stella/stella/commit/d570c7723791fd29268b85750a1b7756b9639424) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `invoices.create` replays a repeated call that carries the same idempotency key instead of creating a second draft.
+
+- [#9769](https://github.com/stella/stella/pull/9769) [`24ba74c`](https://github.com/stella/stella/commit/24ba74ccc9ba8fc33c25ef611915763a43cfd8bc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Invoice creation accepts the credit note's `creditLines`, and the invoice list filters by document type.
+
 ## 8.8.0
 
 ### Minor Changes

@@ -31,6 +31,13 @@ const visualLoaders = {
       return { default: McpReconnectPlayground };
     },
   },
+  "notification-panel": {
+    load: async () => {
+      const { NotificationPanelPlayground } =
+        await import("./-components/notification-panel-playground");
+      return { default: NotificationPanelPlayground };
+    },
+  },
   "task-metadata": {
     load: async () => {
       const { TaskMetadataPlayground } =
@@ -246,6 +253,13 @@ const visualLoaders = {
           <ChatCitationsPlayground cassette={CHAT_ANSWER_TYPOGRAPHY_CASSETTE} />
         ),
       };
+    },
+  },
+  "chat-wide-blocks": {
+    load: async () => {
+      const { ChatWideBlocksPlayground } =
+        await import("./-components/chat-wide-blocks-playground");
+      return { default: ChatWideBlocksPlayground };
     },
   },
   "chat-link-icons": {

@@ -1166,3 +1166,165 @@ test.each(["nested-last", "literal-last"])(
     }
   },
 );
+
+describe("terminology: sign-in terms in the real glossary", () => {
+  // The wording each flagged string carried before the glossary owned these
+  // concepts, with the string's English source and key as shipped.
+  const regressions = [
+    {
+      locale: "lt",
+      key: "auth.sso.errors.unavailable",
+      source: "Single sign-on is not available on this deployment.",
+      regressed: "Vienkartinis prisijungimas šiame diegime nepasiekiamas.",
+      fixed: "Bendroji autentifikacija šiame diegime nepasiekiama.",
+    },
+    {
+      locale: "lv",
+      key: "settings.organization.sso.title",
+      source: "Single sign-on",
+      regressed: "Vienotā pieteikšanās (SSO)",
+      fixed: "Vienotā pierakstīšanās (SSO)",
+    },
+    {
+      locale: "sk",
+      key: "settings.organization.sso.title",
+      source: "Single sign-on",
+      regressed: "Jednotné prihlásenie (SSO)",
+      fixed: "Jediné prihlásenie (SSO)",
+    },
+    {
+      locale: "ar",
+      key: "auth.sso.errors.emailUnverified",
+      source: "Your identity provider did not return a verified email.",
+      regressed: "لم يرجع مزود الهوية عنوان بريد إلكتروني موثقًا.",
+      fixed: "لم يرجع موفر الهوية عنوان بريد إلكتروني موثقًا.",
+    },
+    {
+      locale: "ar",
+      key: "auth.sso.errors.emailDomainNotAllowed",
+      source: "Your email domain is not allowed for this provider.",
+      regressed: "نطاق بريدك الإلكتروني غير مسموح به لهذا المزود.",
+      fixed: "نطاق بريدك الإلكتروني غير مسموح به لهذا الموفر.",
+    },
+  ];
+
+  for (const { locale, key, source, regressed, fixed } of regressions) {
+    test(`${locale} ${key}: the old wording fails and the glossary term passes`, () => {
+      expect(
+        findForbiddenTerms({
+          source,
+          target: regressed,
+          locale,
+          rules: realRules,
+          key,
+        }),
+      ).not.toEqual([]);
+      expect(
+        findForbiddenTerms({
+          source,
+          target: fixed,
+          locale,
+          rules: realRules,
+          key,
+        }),
+      ).toEqual([]);
+    });
+  }
+
+  test("an SSO string whose English says only SSO is held to the term by its key", () => {
+    expect(
+      findForbiddenTerms({
+        source: "SSO is not available.",
+        target: "Vienkartinis prisijungimas nepasiekiamas.",
+        locale: "lt",
+        rules: realRules,
+        key: "auth.sso.errors.unavailable",
+      }),
+    ).toEqual(["vienkartinis prisijungimas"]);
+  });
+
+  test("a one-time code keeps its own wording outside SSO strings", () => {
+    expect(
+      findForbiddenTerms({
+        source: "Your one-time code has expired. Request a new code.",
+        target:
+          "Jūsų vienkartinio kodo galiojimas baigėsi. Paprašykite naujo kodo.",
+        locale: "lt",
+        rules: realRules,
+        key: "auth.oneTimeCodeExpired",
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("terminology: the organization in the real glossary", () => {
+  const check = (locale: string, key: string, source: string, target: string) =>
+    findForbiddenTerms({ source, target, locale, rules: realRules, key });
+
+  test.each([
+    {
+      locale: "cs",
+      key: "auth.sso.company.eyebrow",
+      source: "Single sign-on",
+      regressed: "Firemní přihlášení",
+      fixed: "Jednotné přihlášení",
+    },
+    {
+      locale: "cs",
+      key: "settings.organization.sso.wizard.savedNext",
+      source: "Now try signing in with your work account.",
+      regressed: "Nyní vyzkoušejte přihlášení svým firemním účtem.",
+      fixed: "Nyní vyzkoušejte přihlášení svým pracovním účtem.",
+    },
+    {
+      locale: "sk",
+      key: "settings.organization.sso.wizard.savedNext",
+      source: "Now try signing in with your work account.",
+      regressed: "Teraz vyskúšajte prihlásenie svojím firemným účtom.",
+      fixed: "Teraz vyskúšajte prihlásenie svojím pracovným účtom.",
+    },
+    {
+      locale: "cs",
+      key: "settings.organization.sso.overview.domainTitle",
+      source: "Verify your organization's domain",
+      regressed: "Ověřte doménu společnosti",
+      fixed: "Ověřte doménu organizace",
+    },
+  ])(
+    "$locale $key: the old wording fails and the glossary term passes",
+    ({ locale, key, source, regressed, fixed }) => {
+      expect(check(locale, key, source, regressed)).not.toEqual([]);
+      expect(check(locale, key, source, fixed)).toEqual([]);
+    },
+  );
+
+  test("a third-party company keeps its own word where the English names no organization", () => {
+    expect(
+      check(
+        "cs",
+        "auth.sso.company.passwordNote.microsoft",
+        "You enter your password only at Microsoft.",
+        "Heslo zadáváte pouze u společnosti Microsoft.",
+      ),
+    ).toEqual([]);
+  });
+
+  test("the legal term for a trade name and a practice area's name are exempt by key", () => {
+    expect(
+      check(
+        "cs",
+        "catalogue.toolDescriptions.denue",
+        "Search by trade name.",
+        "Vyhledávání podle obchodní firmy.",
+      ),
+    ).toEqual([]);
+    expect(
+      check(
+        "cs",
+        "publicTools.practiceAreas.corporate",
+        "Corporate law",
+        "Korporátní právo",
+      ),
+    ).toEqual([]);
+  });
+});

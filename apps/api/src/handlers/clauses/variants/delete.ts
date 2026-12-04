@@ -12,6 +12,7 @@ const deleteVariantParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete one variant (an alternative wording) of a clause, " +

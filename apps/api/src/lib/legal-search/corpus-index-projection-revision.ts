@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 
 import { declareFingerprintFields } from "@stll/errors";
 
@@ -154,6 +154,77 @@ const pruneCorpusIndexProjectionRevisionsTx = async (
       LIMIT ${CORPUS_PROJECTION_REVISION_PRUNE_LIMIT}
     )
   `);
+};
+
+/** Revision rows one superseded-revision sweep batch deletes at most. */
+export const CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH = 10_000;
+
+/**
+ * One batch of the superseded-revision sweep: delete at most `limit` revision
+ * rows below their generation's latest, oldest first, across every registered
+ * generation, and count them as `deleted`.
+ *
+ * Every reader takes a generation's latest revision and nothing older
+ * (`projectionRevisionQuery`, the flip, Plane's census snapshot), so a row
+ * below the latest is never read again. The latest is read in the same
+ * statement and never deleted. A row an uncommitted writer holds is invisible
+ * to the batch and left for a later one. Only rows no writer touches again
+ * are locked, so the batch needs no fence; the fenced prune above takes the
+ * same rows a few at a time while it holds the exclusive side anyway.
+ *
+ * Collect tuple IDs directly from the primary-key range for each generation.
+ * The DELETE can fetch those tuples directly without joining back to the heap.
+ * Recheck the selected key at deletion. Its revision was strictly below the
+ * latest read in this statement, so the latest row cannot match that key.
+ * IS TRUE keeps key membership as a filter on direct TID access instead of
+ * letting the planner pull it up into a join that scans the target index.
+ */
+export const supersededCorpusIndexProjectionRevisionsDeleteSql = (
+  limit: number,
+): SQL => {
+  if (
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH
+  ) {
+    return panic(
+      `Superseded revision sweep batch must be 1..${String(CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH)} rows`,
+    );
+  }
+  return sql`
+    WITH superseded AS MATERIALIZED (
+      SELECT older.ctid, registered.family, registered.generation, older.revision
+      FROM ${corpusIndexGenerations} registered
+      CROSS JOIN LATERAL (
+        SELECT newest.revision
+        FROM ${corpusIndexProjectionRevisions} newest
+        WHERE newest.family = registered.family
+          AND newest.generation = registered.generation
+        ORDER BY newest.revision DESC
+        LIMIT 1
+      ) latest
+      CROSS JOIN LATERAL (
+        SELECT candidate.ctid, candidate.revision
+        FROM ${corpusIndexProjectionRevisions} candidate
+        WHERE candidate.family = registered.family
+          AND candidate.generation = registered.generation
+          AND candidate.revision < latest.revision
+        ORDER BY candidate.revision
+        LIMIT ${limit}
+      ) older
+      LIMIT ${limit}
+    ),
+    deleted AS (
+      DELETE FROM ${corpusIndexProjectionRevisions} revision
+      WHERE revision.ctid = ANY (ARRAY(SELECT ctid FROM superseded))
+        AND (
+          (revision.ctid, revision.family, revision.generation, revision.revision)
+            IN (SELECT ctid, family, generation, revision FROM superseded)
+        ) IS TRUE
+      RETURNING 1
+    )
+    SELECT count(*)::int AS deleted FROM deleted
+  `;
 };
 
 /**

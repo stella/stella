@@ -10,22 +10,28 @@ import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
+  missingWhenThreadGone,
   readerThreadNotFoundError,
   readerThreadPredicate,
+  sharedReaderThreadPredicate,
   writeReaderState,
+  writeSharedReaderState,
 } from "@/api/handlers/chat/threads/reader-state";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditEvent } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { broadcastToUser } from "@/api/lib/sse";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
-    "Pin one of your own chat threads to the top of your chat list, or " +
-    "unpin it. Idempotent: pinning a pinned thread, or unpinning an " +
+    "Pin one of your own chat threads, or one shared with you, to the top " +
+    "of your chat list, or unpin it; a shared thread keeps your own pin, " +
+    "never its owner's. Idempotent: pinning a pinned thread, or unpinning an " +
     "unpinned one, changes nothing, keeps its place among your pinned " +
     "chats and notifies none of your devices. A thread that does not exist " +
     "in the requested scope is a 404: this never creates one.",
@@ -48,7 +54,7 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Transitions one caller-owned chat thread conditionally on its pin state and records its audit row; no other row reads or depends on it.",
+      "Transitions the caller's pin of one chat thread (on their own thread, or their own row for a thread shared with them) conditionally on that state and records its audit row; no other row reads or depends on it.",
   },
 } satisfies HandlerConfig;
 
@@ -104,39 +110,59 @@ const updateChatThreadPinState = createSafeRootHandler(
     });
     const transition = pinTransitionTo(pinState);
 
+    const pinAuditEvent = {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+      resourceId: params.threadId,
+      workspaceId: scope.scope === "workspace" ? scope.workspaceId : null,
+      changes: {
+        pinState: { old: transition.previous, new: pinState },
+      },
+    } satisfies AuditEvent;
     const written = yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await writeReaderState({
-            thread,
-            transition: async () => {
-              const changed = await tx
-                .update(chatThreads)
-                .set({
-                  pinnedAt: transition.pinnedAt,
-                  // Pinning a chat does not make it recently active.
-                  updatedAt: sql`${chatThreads.updatedAt}`,
-                })
-                .where(and(thread, transition.replaces))
-                .returning({ id: chatThreads.id });
-              if (changed.length > 0) {
-                await recordAuditEvent(tx, {
-                  action: AUDIT_ACTION.UPDATE,
-                  resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-                  resourceId: params.threadId,
-                  workspaceId:
-                    scope.scope === "workspace" ? scope.workspaceId : null,
-                  changes: {
-                    pinState: { old: transition.previous, new: pinState },
-                  },
-                });
-              }
-              return changed;
-            },
-            tx,
+      safeDb(async (tx) => {
+        const owned = await writeReaderState({
+          thread,
+          transition: async () => {
+            const changed = await tx
+              .update(chatThreads)
+              .set({
+                pinnedAt: transition.pinnedAt,
+                // Pinning a chat does not make it recently active.
+                updatedAt: sql`${chatThreads.updatedAt}`,
+              })
+              .where(and(thread, transition.replaces))
+              .returning({ id: chatThreads.id });
+            if (changed.length > 0) {
+              await recordAuditEvent(tx, pinAuditEvent);
+            }
+            return changed;
+          },
+          tx,
+        });
+        if (owned !== "missing") {
+          return owned;
+        }
+        // Not the caller's own: a thread shared with them keeps their own
+        // pin, beside the owner's.
+        const shared = await writeSharedReaderState({
+          tx,
+          organizationId: session.activeOrganizationId,
+          threadId: params.threadId,
+          userId: user.id,
+          thread: sharedReaderThreadPredicate({
+            organizationId: session.activeOrganizationId,
+            scope,
+            threadId: params.threadId,
+            userId: user.id,
           }),
-        defaultDatabaseRetry,
-      ),
+          transition: { state: "pinState", to: pinState },
+        });
+        if (shared === "changed") {
+          await recordAuditEvent(tx, pinAuditEvent);
+        }
+        return shared;
+      }, defaultDatabaseRetry).then(missingWhenThreadGone),
     );
 
     if (written === "missing") {

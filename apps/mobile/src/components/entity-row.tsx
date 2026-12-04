@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
@@ -5,6 +7,7 @@ import { TASK_STATUS } from "@stll/api-contract/entity-options";
 import type { TaskStatus } from "@stll/api-contract/entity-options";
 import { Button } from "@stll/ui/button";
 import { Separator } from "@stll/ui/separator";
+import { TaskName } from "@stll/ui/task-name";
 import { Text } from "@stll/ui/text";
 
 import { EntityKindIcon } from "@/components/entity-kind-icon";
@@ -33,6 +36,7 @@ export const EntityRow = ({
   depth,
   entity,
   folder,
+  leadingIcon,
   onPress,
 }: {
   /** The matter the row sits in, where the list spans matters. */
@@ -40,6 +44,7 @@ export const EntityRow = ({
   depth: number;
   entity: MatterEntity;
   folder: { open: boolean } | null;
+  leadingIcon?: ReactNode;
   onPress: () => void;
 }) => {
   const t = useTranslations("matter");
@@ -83,18 +88,24 @@ export const EntityRow = ({
         style={{ paddingStart: depth * DEPTH_INDENT }}
       >
         <View className="pt-0.5">
-          <EntityKindIcon
-            color={ui.mutedForeground}
-            format={entity.format}
-            kind={entity.kind}
-          />
+          {leadingIcon ?? (
+            <EntityKindIcon
+              color={ui.mutedForeground}
+              format={entity.format}
+              kind={entity.kind}
+            />
+          )}
         </View>
         <View className="flex-1 gap-0.5">
-          <Text numberOfLines={2} variant="rowTitle">
-            {entity.name === null || entity.name === ""
-              ? t("untitled")
-              : entity.name}
-          </Text>
+          {entity.kind === "task" ? (
+            <TaskName name={entity.name} numberOfLines={2} variant="rowTitle" />
+          ) : (
+            <Text numberOfLines={2} variant="rowTitle">
+              {entity.name === null || entity.name === ""
+                ? t("untitled")
+                : entity.name}
+            </Text>
+          )}
           <Text numberOfLines={1} variant="caption">
             {details.join(" · ")}
           </Text>

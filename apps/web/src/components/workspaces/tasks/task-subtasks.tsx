@@ -2,6 +2,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { CheckCircle2Icon, CircleIcon } from "@stll/ui/icons";
+import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -32,7 +33,7 @@ export const SubtasksSection = ({
         {subtasks.map((sub) => (
           <SubtaskRow
             key={sub.id}
-            name={sub.name ?? t("untitled")}
+            name={sub.name}
             onToggle={() => onToggle(sub.id, sub.status)}
             status={isTaskStatus(sub.status) ? sub.status : null}
           />
@@ -60,7 +61,7 @@ const SubtaskRow = ({
   status,
   onToggle,
 }: {
-  name: string;
+  name: string | null;
   status: TaskStatus | null;
   onToggle: () => void;
 }) => {
@@ -76,7 +77,7 @@ const SubtaskRow = ({
         <TruncatedText
           className={cn(isDone && "text-muted-foreground line-through")}
         >
-          {name}
+          <TaskName name={name} />
         </TruncatedText>
       </span>
     </Button>

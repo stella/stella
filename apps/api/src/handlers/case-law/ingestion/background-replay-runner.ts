@@ -19,6 +19,7 @@ import type { BackgroundReplayDependencies } from "./background-replay";
 import type { createBackgroundReplayStore } from "./background-replay-store";
 import {
   parsedReplayInputPredicate,
+  REPLAY_NOT_COMPARED,
   REPLAY_REJECTION_POLICY,
   REPLAY_ROW_OUTCOME,
   replayCaseLawSource,
@@ -89,6 +90,10 @@ const readReservedReplayInput = async (
           .limit(1),
     )
   ).at(0);
+
+/** The preview event states a row without a field preview as null. */
+const fieldPreviewOf = (report: ReplayRowReport | undefined) =>
+  report?.fieldPreview ?? null;
 
 // The runner always forwards its own (possibly absent) signal.
 type ForwardedReplaySignal = {
@@ -235,6 +240,10 @@ export const createBackgroundReplayRunner = ({
         readStoredRaw: readRaw,
         expectedRawS3Key,
         rejectionPolicy: REPLAY_REJECTION_POLICY.REPORT,
+        // Only a source in dry-run reads the preview's parts back: the
+        // inspection before an enrolled write, and the write, read whether
+        // the row would change and stop at the first reason.
+        fieldPreview: !apply,
         onRow: ({ report: rowReport }) => {
           reports.set(reportKey(batch), rowReport);
         },
@@ -262,6 +271,10 @@ export const createBackgroundReplayRunner = ({
           targetParserVersion: batch.targetParserVersion,
           outcomes: preview.report.outcomes,
           rejections: preview.report.rejections,
+          // What the write would change: flags and lengths, never text.
+          fieldPreview: fieldPreviewOf(reports.get(reportKey(batch))),
+          // What the outcome does not cover, on every row.
+          notCompared: REPLAY_NOT_COMPARED,
         });
         return preview.report;
       }

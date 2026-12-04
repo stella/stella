@@ -41,6 +41,7 @@ const anchorsQuerySchema = v.pipe(
 );
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   cache: { kind: "none" },
   response: safePublicHandlerResponseSchemasWithStatusText(

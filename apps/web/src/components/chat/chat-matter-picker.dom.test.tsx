@@ -9,6 +9,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
+const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: en } = await import("@/i18n/langs/en.json");
@@ -57,7 +58,9 @@ const workspaces = Array.from({ length: MATTER_COUNT }, (_, index) => ({
   status: "active" as const,
 }));
 
-const renderPicker = () => {
+// The rows link to their matter through the router, so the picker mounts
+// inside one.
+const renderPicker = async () => {
   const client = new QueryClient();
   client.setQueryData(
     workspacesNavigationOptions({
@@ -66,21 +69,31 @@ const renderPicker = () => {
     }).queryKey,
     { workspaces, features: { timeBilling: false } },
   );
-  render(
-    <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={en} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider user={USER}>
-            <ChatMatterPicker matterIds={[]} onChange={() => {}} />
-          </AuthenticatedUserProvider>
-        </FormattingProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
-  );
+  const rootRoute = router.createRootRoute({
+    component: () => (
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={en} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <AuthenticatedUserProvider user={USER}>
+              <ChatMatterPicker matterIds={[]} onChange={() => {}} />
+            </AuthenticatedUserProvider>
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>
+    ),
+  });
+  const appRouter = router.createRouter({
+    history: router.createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: false,
+    routeTree: rootRoute,
+  });
+  await appRouter.load();
+  render(<router.RouterProvider router={appRouter} />);
+  await waitFor(() => screen.getByRole("button"));
 };
 
 const openPicker = async () => {
-  renderPicker();
+  await renderPicker();
   fireEvent.click(screen.getByRole("button"));
   return waitFor(() => {
     const menu = screen.getByRole("menu");

@@ -13,6 +13,14 @@
     "runRemainingPage": "Hátralévők futtatása (ezen az oldalon)",
     "runSelectedRows": "Futtatás {count, plural, one {# kijelölt sorra} other {# kijelölt sorra}}",
     "selectedRun": "AI-oszlopok futtatása {count, plural, one {# sorra} other {# sorra}}",
+    "translateAnswers": "Válaszok fordítása",
+    "translateDone": "{count, plural, =0 {Egy választ sem kellett lefordítani.} one {# válasz lefordítva.} other {# válasz lefordítva.}}",
+    "translateFailed": "{failed, plural, one {# választ nem sikerült lefordítani} other {# választ nem sikerült lefordítani}} (lefordítva: {translated, number}). Próbálja újra.",
+    "translateNoColumns": "Jelenítsen meg egy AI-oszlopot a válaszai lefordításához.",
+    "translatePickLanguage": "Először válasszon nyelvet.",
+    "translateSelectedRows": "{count, plural, one {# sor fordítása} other {# sor fordítása}}",
+    "translateTable": "Táblázat fordítása",
+    "translateTableScope": "Az ügy összes dokumentumára vonatkozik, a szűrők által elrejtett sorokra is. Jelöljön ki sorokat, ha csak azokat szeretné lefordítani.",
     "waitToRun": "Várja meg az aktuális futás végét."
   },
   "avt": {
@@ -302,7 +310,6 @@
         "status": "Állapotváltozások"
       },
       "noMatches": "Egy művelet sem felel meg ezeknek a szűrőknek.",
-      "noStatus": "Nincs állapot",
       "none": "Még nincs művelet",
       "reasonUnrecorded": "Nincs rögzített indok: a művelet még azelőtt történt, hogy az indok kötelező lett.",
       "runButton": "Ellenőrzési előzmények",

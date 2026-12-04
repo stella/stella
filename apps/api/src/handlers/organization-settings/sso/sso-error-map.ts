@@ -16,7 +16,8 @@ export const mapSsoManagementError = (
   switch (error.reason) {
     case "invalid_config":
     case "last_provider_while_required":
-    case "provider_required_to_enforce":
+    case "sso_provider_required":
+    case "sso_members_not_signed_in":
       return new HandlerError({
         status: 400,
         code: error.reason,
@@ -49,6 +50,7 @@ export const mapOidcDiscoveryError = (
     case "invalid_url":
     case "invalid_document":
     case "issuer_mismatch":
+    case "unsupported_issuer":
       return new HandlerError({
         status: 400,
         code: `sso_oidc_${error.reason}`,

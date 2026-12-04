@@ -506,7 +506,7 @@ describe("time billing admission census", () => {
           {
             "/": {
               POST: defineEndpoint.public(
-                { body: v.object({ required: v.string() }) },
+                { effect: "write", body: v.object({ required: v.string() }) },
                 () => {
                   executions += 1;
                   return "served";
@@ -561,7 +561,11 @@ describe("time billing admission census", () => {
       [401, undefined, 404],
     ] as const) {
       const route = routes(
-        { "/": { POST: defineEndpoint.public({}, () => "served") } },
+        {
+          "/": {
+            POST: defineEndpoint.public({ effect: "read" }, () => "served"),
+          },
+        },
         {
           middleware: [
             featureAccessGate(FEATURE_ID, {
@@ -755,28 +759,14 @@ describe("native time billing admission", () => {
                     membership: true,
                     user: { email: "member@example.test", emailVerified: true },
                     deploymentEnabled: true,
-                    grants:
-                      missing === "activity-timeline"
-                        ? {}
-                        : {
-                            "activity-timeline": [
-                              {
-                                type: "member",
-                                organizationId: ORGANIZATION_ID,
-                                email: "member@example.test",
-                              },
-                            ],
-                          },
-                    enrolments:
-                      missing === "time-billing"
-                        ? []
-                        : [
-                            {
-                              userId: USER_ID,
-                              organizationId: ORGANIZATION_ID,
-                              featureId: "time-billing",
-                            },
-                          ],
+                    grants: {},
+                    enrolments: (["time-billing", "activity-timeline"] as const)
+                      .filter((enrolled) => enrolled !== missing)
+                      .map((enrolled) => ({
+                        userId: USER_ID,
+                        organizationId: ORGANIZATION_ID,
+                        featureId: enrolled,
+                      })),
                   }),
                 ]),
               ),

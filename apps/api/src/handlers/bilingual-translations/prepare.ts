@@ -33,6 +33,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 const PREPARE_TIMEOUT_MS = 150_000;
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "bilingual.prepare" },
   contentDelivery: {

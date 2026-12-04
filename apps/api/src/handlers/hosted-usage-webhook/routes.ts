@@ -16,6 +16,7 @@ import { createRedisRateLimit } from "@/api/lib/rate-limit/redis-context";
 
 const hostedUsageWebhook = defineEndpoint.public(
   {
+    effect: "write",
     // 64 KiB cap. Webhook payloads are typically 5-50 KB; anything
     // significantly larger is pathological or malicious (HMAC verification
     // still costs CPU per byte). Combined with the per-IP rate limit, this

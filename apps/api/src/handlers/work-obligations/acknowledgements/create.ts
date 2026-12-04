@@ -23,6 +23,7 @@ const acknowledgeParams = workspaceParams({
 
 const acknowledgeWorkObligation = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     idempotency: { type: "replay" },
     description:

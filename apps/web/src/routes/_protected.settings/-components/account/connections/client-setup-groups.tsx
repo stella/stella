@@ -12,9 +12,9 @@ import {
   AccordionTrigger,
 } from "@stll/ui/accordion";
 import {
+  AnonymizationIcon,
   CaseLawIcon,
   DownloadIcon,
-  EyeOffIcon,
   KeyRoundIcon,
   type LucideIcon,
   ServerIcon,
@@ -65,7 +65,7 @@ export const ClientSetupGroups = ({ apiOrigin }: { apiOrigin: string }) => {
     },
     {
       id: "mcp-anonymized",
-      icon: EyeOffIcon,
+      icon: AnonymizationIcon,
       title: t("settings.connections.mcpAnonymizedLabel"),
       note: t("settings.connections.mcpAnonymizedShortNote"),
       value: `${baseUrl}${MCP_ANONYMIZED_HTTP_PATH}`,

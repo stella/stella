@@ -13,6 +13,7 @@ import { syncFlowScheduleTrigger } from "@/api/lib/flows/sync-flow-schedule-trig
 import { LIMITS } from "@/api/lib/limits";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Create an automation flow definition in the organization: name, " +

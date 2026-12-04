@@ -156,6 +156,10 @@ export const TABLE_RETENTION = {
   document_types: {
     boundedBy: "Organization-owned document configuration and deletion.",
   },
+  document_understanding_records: {
+    boundedBy:
+      "At most one record per file field of an entity version; cascade-deleted with the version, field, matter and organization.",
+  },
   agent_skill_original_cleanup_requests: {
     boundedBy:
       "Durable erasure queue of skill file originals; agentSkills.cleanOriginalObjects deletes each row once its objects are erased.",
@@ -291,6 +295,10 @@ export const TABLE_RETENTION = {
   user: { boundedBy: "Account lifecycle and authenticated account deletion." },
   session: {
     boundedBy: "Account lifecycle, session expiry, and session revocation.",
+  },
+  security_email_log: {
+    ttlColumn: "created_at",
+    sweeper: "auth.sweepRegistrations",
   },
   session_sign_ins: {
     boundedBy:

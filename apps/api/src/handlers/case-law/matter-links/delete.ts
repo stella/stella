@@ -55,6 +55,7 @@ export const deleteMatterLinkHandler = async ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Unlink one case-law decision from a matter, deleting the link and the " +

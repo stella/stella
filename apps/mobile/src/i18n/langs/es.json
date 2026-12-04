@@ -81,6 +81,12 @@
     "documentOpen": "Abrir",
     "documentPreparing": "Creando el documento",
     "documentReady": "Documento listo",
+    "draftCheck": {
+      "failed": "La comprobación automática con las fuentes no se ejecutó. Revise el borrador antes de usarlo.",
+      "needsUser": "Comprobado con las fuentes. {count, plural, one {# punto requiere su decisión.} many {# puntos requieren su decisión.} other {# puntos requieren su decisión.}}",
+      "passed": "Comprobado con las fuentes",
+      "revised": "Comprobado con las fuentes. A continuación sigue una versión corregida."
+    },
     "edit": {
       "action": "Editar",
       "cancel": "Cancelar",
@@ -375,12 +381,12 @@
       "get_document_outline": "Leyendo el esquema del documento",
       "harness_unsupported_item": "Paso que stella no puede mostrar",
       "harness_web_search": "Buscando en la web",
-      "infosoud_lookup_case": "Búsqueda de expediente InfoSoud",
       "link_matter_contact": "Vincular contacto al asunto",
       "list_connectable_connectors": "Integraciones",
       "list_stories": "Listando partes del documento",
       "list_templates": "Listando plantillas",
       "load-skill": "Leyendo instrucciones",
+      "lookup_court_proceeding": "Consulta de procedimientos judiciales",
       "read-contact": "Leyendo contacto",
       "read-content-across-matters": "Leyendo contenido entre asuntos",
       "read-skill-resource": "Leyendo instrucciones",

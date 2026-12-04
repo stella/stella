@@ -15,10 +15,14 @@ import {
   resolveExistingDecisionPolicy,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
+  DECISION_IDENTITY_OUTCOME,
   observeDecision,
   resolveDecisionIdentityTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
-import type { ObservedDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import type {
+  DecisionIdentity,
+  ObservedDecision,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { planDecisionWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import {
   acquireSourceRawArtifact,
@@ -36,6 +40,8 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
+  FAILURE_EVIDENCE_RETENTION,
+  INGESTION_PARK_KIND,
   IngestionFailureEvidenceError,
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
@@ -57,14 +63,17 @@ import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/p
 import { sourceFingerprintFromStoredRaw as readSourceFingerprintFromStoredRaw } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import {
   CONTENTION_RECONCILIATION,
+  DECISION_FOREIGN_OWNER_PARKED,
   DECISION_REFRESH,
   DECISION_ROW_WRITE_STATUS,
+  FOREIGN_OWNER,
   RECONCILE_CONTENTION,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
   AttemptStep,
   DecisionRecoveryFence,
   DecisionRowWriteStatus,
+  ForeignOwnerStep,
   ProcessDecisionAttemptOptions,
   ProcessDecisionOptions,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
@@ -95,6 +104,7 @@ type SettleRowWriteStatusOptions = {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   decisionId: SafeId<"caseLawDecision">;
+  existing: DecisionRowWrite["existing"];
   composedSupplements: StoredSupplement[];
   observationOrder: bigint;
   writeStatus: DecisionRowWriteStatus;
@@ -108,6 +118,7 @@ const settleRowWriteStatus = async ({
   scopedDb,
   sourceId,
   decisionId,
+  existing,
   composedSupplements,
   observationOrder,
   writeStatus,
@@ -147,6 +158,16 @@ const settleRowWriteStatus = async ({
       return COMPLETE_WITHOUT_DECISION_WRITE;
     case DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD:
       return RECONCILE_CONTENTION;
+    case DECISION_ROW_WRITE_STATUS.FOREIGN_OWNER:
+      // Only an update of a stored row reports this, and a row's owner
+      // never changes, so the row identity resolution read names it.
+      return existing === undefined
+        ? panic("A foreign-owner write status needs the row it reached")
+        : {
+            status: FOREIGN_OWNER,
+            decisionId: existing.id,
+            ownerSourceId: existing.sourceId,
+          };
     default:
       writeStatus satisfies never;
       return panic(`Unhandled write status: ${String(writeStatus)}`);
@@ -343,10 +364,19 @@ const finishAppliedDecision = async ({
   observation,
   writeStatus,
 }: FinishAppliedDecisionOptions) => {
+  if (
+    writeStatus === DECISION_ROW_WRITE_STATUS.APPLIED &&
+    !write.shape.preservesExistingDetail &&
+    !write.rawArtifact.s3UploadFailed &&
+    write.rawArtifact.sourceRawS3Key !== null
+  ) {
+    write.rawWrites.window.admission?.onAttached?.();
+  }
   const settled = await settleRowWriteStatus({
     scopedDb,
     sourceId: write.sourceId,
     decisionId: write.decisionId,
+    existing: write.existing,
     composedSupplements: write.composedSupplements,
     observationOrder: write.observationOrder,
     writeStatus,
@@ -380,11 +410,93 @@ const finishAppliedDecision = async ({
   });
 };
 
+type ResolveAttemptIdentityOptions = Pick<
+  ProcessDecisionAttemptOptions,
+  "scopedDb" | "sourceId" | "statedEcliIdentity" | "inputProvenance"
+>;
+
+const SETTLED_BEFORE_WRITE = "settled-before-write";
+
+/**
+ * How a foreign-owner step settles: a fresh observation is parked for
+ * review; a stored re-parse or a recovery names its own row, so another
+ * source's decision is the input mismatch `storedInputMatchesDecision`
+ * answers, reconciled as contention.
+ */
+const FOREIGN_OWNER_SETTLEMENT = {
+  PARK: "park",
+  CONTENTION: "contention",
+} as const;
+
+const foreignOwnerSettlement = (
+  input: ProcessDecisionAttemptOptions["inputProvenance"],
+) => {
+  switch (input.type) {
+    case "observation":
+      return FOREIGN_OWNER_SETTLEMENT.PARK;
+    case "stored":
+    case "recovery":
+      return FOREIGN_OWNER_SETTLEMENT.CONTENTION;
+    default:
+      input satisfies never;
+      return panic("Unhandled decision input provenance");
+  }
+};
+
+/**
+ * The decision the attempt writes, or the step that ends it before any raw
+ * payload or row is written: the identity names a decision another source
+ * owns, which completes quietly when that decision was erased.
+ */
+const resolveAttemptIdentity = async (
+  {
+    scopedDb,
+    sourceId,
+    statedEcliIdentity,
+    inputProvenance,
+  }: ResolveAttemptIdentityOptions,
+  observation: ObservedDecision,
+): Promise<
+  DecisionIdentity | { type: typeof SETTLED_BEFORE_WRITE; step: AttemptStep }
+> => {
+  const proposedDecisionId = createSafeId<"caseLawDecision">();
+  const identity = await scopedDb(
+    async (tx) =>
+      await resolveDecisionIdentityTx(tx, {
+        ...observation,
+        sourceId,
+        statedEcliIdentity,
+        proposedDecisionId,
+        storedDecisionId: provenanceDecisionId(inputProvenance),
+      }),
+  );
+  switch (identity.type) {
+    case DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER:
+      return {
+        type: SETTLED_BEFORE_WRITE,
+        step:
+          identity.redactedAt === null
+            ? {
+                status: FOREIGN_OWNER,
+                decisionId: identity.decisionId,
+                ownerSourceId: identity.ownerSourceId,
+              }
+            : COMPLETE_WITHOUT_DECISION_WRITE,
+      };
+    case DECISION_IDENTITY_OUTCOME.RESOLVED:
+      return identity;
+    default:
+      identity satisfies never;
+      return panic("Unhandled decision identity outcome");
+  }
+};
+
 /**
  * One pass over a decision: resolve its identity, settle what an existing
  * row makes of it, store its raw payload, plan and write its row, then queue
- * its corpus mirror. Each phase answers the attempt's outcome, or a
- * contention the caller reconciles by running the attempt again.
+ * its corpus mirror. Each phase answers the attempt's outcome, a contention
+ * the caller reconciles by running the attempt again, or a decision another
+ * source owns, which the caller settles by the input's provenance.
  */
 const runDecisionAttempt = async (
   {
@@ -409,29 +521,25 @@ const runDecisionAttempt = async (
     graphTurn = takeGraphTurnAlone,
     signal,
     s3Policy,
+    rawUploadAdmission,
   }: ProcessDecisionAttemptOptions,
   observation: ObservedDecision,
 ): Promise<Result<AttemptStep, unknown>> => {
-  const proposedDecisionId = createSafeId<"caseLawDecision">();
-
   // Opened before the read below that proves the decision is not erased, so
   // every raw write this attempt makes starts within the window of that
   // read, and an erasure's settled sweep comes after all of them.
   const rawWrites: RawWriteState = {
-    window: openRawSourceWriteWindow(),
+    window: openRawSourceWriteWindow(rawUploadAdmission),
     attempted: false,
   };
 
-  const identity = await scopedDb(
-    async (tx) =>
-      await resolveDecisionIdentityTx(tx, {
-        ...observation,
-        sourceId,
-        statedEcliIdentity,
-        proposedDecisionId,
-        storedDecisionId: provenanceDecisionId(inputProvenance),
-      }),
+  const identity = await resolveAttemptIdentity(
+    { scopedDb, sourceId, statedEcliIdentity, inputProvenance },
+    observation,
   );
+  if (identity.type === SETTLED_BEFORE_WRITE) {
+    return Result.ok(identity.step);
+  }
   const { existing, decisionId, composition } = identity;
 
   if (existing?.redactedAt) {
@@ -545,7 +653,10 @@ const runDecisionAttempt = async (
             : { declaration: heldDecisionAttachment, observation },
         ...(signal === undefined ? {} : { signal }),
         ...(s3Policy === undefined ? {} : { s3Policy }),
-        ...identity,
+        existing,
+        composition,
+        persistedSourceDocumentId: identity.persistedSourceDocumentId,
+        ecliIdentity: identity.ecliIdentity,
         persistedDecisionDate: observation.persistedDecisionDate,
         storageIdentity: observation.storageIdentity,
         sourceId,
@@ -604,6 +715,47 @@ const runDecisionAttempt = async (
 };
 
 /**
+ * Park an observation whose identity reached a decision another source owns.
+ * Nothing is written to that decision; the ledger keeps one row per linked
+ * decision and source, and the latest input. Nothing consumes the park
+ * automatically: an operator resolves it, for example by linking the pair
+ * again with this source's row canonical. The publisher identity is left as
+ * it was, so a later observation resolves the same way.
+ */
+const parkForeignOwnedObservation = async (
+  {
+    scopedDb,
+    sourceId,
+    input,
+    observationOrder,
+    observedAt,
+  }: ProcessDecisionAttemptOptions,
+  { decisionId, ownerSourceId }: ForeignOwnerStep,
+): Promise<Result<ProcessResult, IngestionFailureEvidenceError>> => {
+  logger.warn(DECISION_FOREIGN_OWNER_PARKED, {
+    sourceId,
+    decisionId,
+    ownerSourceId,
+  });
+  const parked = await scopedDb(
+    async (tx) =>
+      await parkIngestionFailureTx(tx, {
+        sourceId,
+        input,
+        observation: { order: observationOrder, observedAt },
+        errorType: INGESTION_PARK_KIND.FOREIGN_OWNER,
+        errorMessage:
+          "Publisher identity resolves to a decision another source owns",
+        // Keyed by the decision, not the payload: a keyless record would
+        // otherwise park again each time its payload changes.
+        recordIdentity: `${INGESTION_PARK_KIND.FOREIGN_OWNER}:${decisionId}`,
+        evidenceRetention: FAILURE_EVIDENCE_RETENTION.LATEST,
+      }),
+  );
+  return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
+};
+
+/**
  * Insert a single decision and its citations into the database.
  * Skips duplicates based on sourceHash.
  *
@@ -652,8 +804,23 @@ const processDecisionAttempt = async (
     return attempted;
   }
   const step = attempted.value;
-  if (step.status !== RECONCILE_CONTENTION.status) {
-    return Result.ok(step);
+  switch (step.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return Result.ok(step);
+    case FOREIGN_OWNER:
+      if (
+        foreignOwnerSettlement(options.inputProvenance) ===
+        FOREIGN_OWNER_SETTLEMENT.PARK
+      ) {
+        return await parkForeignOwnedObservation(options, step);
+      }
+      break;
+    case RECONCILE_CONTENTION.status:
+      break;
+    default:
+      step satisfies never;
+      return panic("Unhandled decision attempt step");
   }
   if (options.contentionReconciliation === CONTENTION_RECONCILIATION.RETRY) {
     return Result.ok({
@@ -760,7 +927,7 @@ export const processStoredDecision = async (
     resolveSourceContract,
   );
 
-/** Fresh publisher bytes, admitted only by the selected observation's atomic row fence. */
+/** A recovery observation admitted only by the selected row's atomic fence. */
 export const processRecoveredDecision = async (
   {
     fence,

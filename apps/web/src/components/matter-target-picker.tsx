@@ -528,7 +528,7 @@ export const MatterTargetPicker = ({
                     >
                       <MatterIcon
                         className="size-4 shrink-0"
-                        matter={{ id: workspace.id, color: workspace.color }}
+                        matter={workspace}
                       />
                       <TruncatedText
                         className="flex-1"
@@ -926,7 +926,8 @@ const FolderPicker = ({ value, onChange }: FolderPickerProps) => {
                   />
                 </Button>
               ) : (
-                <span className="w-5 shrink-0 sm:w-4" />
+                // As wide as an icon-2xs disclosure, at every pointer.
+                <span className="w-5 shrink-0 sm:w-4 pointer-coarse:w-6 sm:pointer-coarse:w-6" />
               )}
               <FolderSelectionButton
                 name={folder.name}

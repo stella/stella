@@ -27,6 +27,7 @@ import { createHttpApp } from "@/api/http/app";
 import { detached } from "@/api/lib/analytics/capture";
 import { getServerAnalytics } from "@/api/lib/analytics/client";
 import { realtimeAuthorizers } from "@/api/lib/auth";
+import { demoAccountOtpLengthWarning } from "@/api/lib/auth/demo-account-otp-policy";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
 import { startManagedProviderChecks } from "@/api/lib/chat/managed-provider-checks";
 import { clientAddressConfigurationWarning } from "@/api/lib/client-ip";
@@ -209,6 +210,10 @@ const startServer = async (): Promise<void> => {
     logger.warn(clientAddressWarning, {
       "clientAddress.configurationWarning": 1,
     });
+  }
+  const demoAccountWarning = demoAccountOtpLengthWarning(env.DEMO_ACCOUNT_OTP);
+  if (demoAccountWarning !== null) {
+    logger.warn(demoAccountWarning, { "demoAccount.codeLengthOutdated": 1 });
   }
   if (envBase.REDIS_URL !== undefined) {
     const { mode } = redisConnectionConfig({

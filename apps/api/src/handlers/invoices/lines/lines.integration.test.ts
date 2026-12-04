@@ -165,6 +165,7 @@ describe("invoice lines", () => {
     const detail = await runGet(invoiceId);
     const expected = calculateDocumentTotals({
       documentType: "invoice",
+      advanceDeductions: [],
       lines: [
         {
           description: "a",
@@ -1601,7 +1602,7 @@ const parseUpdateBody = async (
       routes: routes({
         "/line": {
           PATCH: defineEndpoint.public(
-            { body: updateInvoiceLine.config.body },
+            { effect: "write", body: updateInvoiceLine.config.body },
             ({ body: decoded }) => {
               received.push(decoded);
               return "ok";

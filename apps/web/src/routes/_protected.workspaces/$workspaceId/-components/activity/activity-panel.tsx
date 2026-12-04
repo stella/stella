@@ -1224,9 +1224,9 @@ const TimelineEntry = ({
       <span className="relative flex justify-center">
         <span
           aria-hidden="true"
-          className="bg-border absolute inset-y-0 start-1/2 w-px"
+          className="bg-border timeline-marker-cutout absolute inset-y-0 start-1/2 w-px"
         />
-        <span className="bg-background text-muted-foreground ring-background group-hover:text-foreground relative z-10 mt-2.5 flex size-7 items-center justify-center rounded-full ring-4">
+        <span className="text-muted-foreground group-hover:text-foreground mt-2.5 flex size-7 items-center justify-center rounded-full">
           {marker}
         </span>
       </span>
@@ -1954,7 +1954,11 @@ const targetIcon = (item: MatterActivityItem) => {
       return (
         <MatterIcon
           className="size-3.5"
-          matter={{ color: item.target.color, id: item.target.id }}
+          matter={{
+            id: item.target.id,
+            color: item.target.color,
+            name: item.target.name ?? "",
+          }}
         />
       );
     case "team":

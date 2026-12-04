@@ -60,7 +60,11 @@ type Messages = {
     "preview": "Use this code to verify your identity";
     "signIn": "Use this code to sign in to your stella account.";
     "subject": "Your stella verification code";
-    "twoFactorManage": "Use this code to confirm changes to your two-factor authentication settings.";
+    "twoFactorDisable": "Use this code to disable two-factor authentication on your stella account.";
+    "twoFactorEnable": "Use this code to enable two-factor authentication on your stella account.";
+    "twoFactorGenerateBackupCodes": "Use this code to generate new two-factor backup codes for your stella account.";
+    "twoFactorGetTotpUri": "Use this code to view your two-factor authenticator setup key.";
+    "unlinkAccount": "Use this code to remove a sign-in method from your stella account.";
   };
   "pushAlert": {
     "announcement": "Your organization posted an announcement";
@@ -82,6 +86,41 @@ type Messages = {
     "failedPreview": "Your report export could not be completed";
     "failedSubject": "Your report export could not be completed";
     "privacy": "This email contains no report content or file names.";
+  };
+  "securityAlert": {
+    "action": "Review security settings";
+    "actionNote": "The button opens Settings › Security.";
+    "guidance": "If you made this change, you don't need to do anything. If you didn't, open stella and review your security settings right away.";
+    "organizationRoleElevated": {
+      "body": "Your role in {organizationName} was changed to {role, select, owner {owner} other {admin}}.";
+      "heading": "Organization role updated";
+      "preview": "Your role in {organizationName} is now {role, select, owner {owner} other {admin}}";
+      "subject": "Your role in {organizationName} was updated";
+    };
+    "signInMethodUnlinked": {
+      "body": "A sign-in method was removed from your stella account.";
+      "heading": "Sign-in method removed";
+      "preview": "A sign-in method was removed from your stella account";
+      "subject": "Sign-in method removed from your stella account";
+    };
+    "twoFactorBackupCodesRegenerated": {
+      "body": "New two-factor backup codes were generated for your stella account. Any previous unused backup codes are no longer valid.";
+      "heading": "New backup codes generated";
+      "preview": "New two-factor backup codes were generated for your stella account";
+      "subject": "New backup codes generated for your stella account";
+    };
+    "twoFactorDisabled": {
+      "body": "Two-factor authentication was disabled on your stella account.";
+      "heading": "Two-factor authentication disabled";
+      "preview": "Two-factor authentication was disabled on your stella account";
+      "subject": "Two-factor authentication disabled on your stella account";
+    };
+    "twoFactorEnabled": {
+      "body": "Two-factor authentication was set up or updated on your stella account.";
+      "heading": "Two-factor authentication enabled";
+      "preview": "Two-factor authentication was enabled on your stella account";
+      "subject": "Two-factor authentication enabled on your stella account";
+    };
   };
 };
 

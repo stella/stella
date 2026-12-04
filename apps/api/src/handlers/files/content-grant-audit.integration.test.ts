@@ -31,6 +31,7 @@ import {
 } from "@stll/api-contract/legal-file-formats";
 import { SIGNED_DOSSIER_FORMATS } from "@stll/api-contract/signed-dossier-formats";
 import { STRUCTURED_DOCUMENT_FORMATS } from "@stll/api-contract/structured-document-formats";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { encodeDosCodePage } from "@stll/mojibake/dos-code-pages";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -38,6 +39,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { dbClock } from "@stll/test-kit/db";
 
 import { session } from "@/api/db/auth-schema";
+import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
   auditLogs,
@@ -53,7 +55,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
-import { env } from "@/api/env";
+import type { CurrentMembershipScope } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import asicPreviewEndpoint from "@/api/handlers/files/asic";
 import { cadesPreviewEndpoint } from "@/api/handlers/files/cades";
@@ -69,14 +71,18 @@ import { mailboxPreviewEndpoint } from "@/api/handlers/files/mailbox";
 import { readMarkedDownload } from "@/api/handlers/files/marked-download";
 import { readFilePartListEndpoint } from "@/api/handlers/files/part-list";
 import saveFilePartEndpoint from "@/api/handlers/files/part-save";
+import { createReadFileContentEndpoint } from "@/api/handlers/files/read-content";
+import { createRedeemDeliveryEndpoint } from "@/api/handlers/files/redeem-delivery";
 import { readScrubbedDownload } from "@/api/handlers/files/scrubbed-download";
 import { signaturePreviewEndpoint } from "@/api/handlers/files/signature";
 import { signedDossierPreviewEndpoint } from "@/api/handlers/files/signed-dossier";
 import structuredDocumentEndpoint from "@/api/handlers/files/structured-document";
 import { zipArchivePreviewEndpoint } from "@/api/handlers/files/zip-archive";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createAuditRecorder } from "@/api/lib/audit-log";
+import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
@@ -84,10 +90,13 @@ import { DESKTOP_EDIT_FILE_TYPE_CONFIG } from "@/api/lib/desktop-edit-file-types
 import { dataBoxPayloadIdentity } from "@/api/lib/email/correspondence/data-box/payload-hash";
 import { parseDataBoxMessage } from "@/api/lib/email/correspondence/data-box/zfo";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { deliverFile } from "@/api/lib/file-delivery/delivery";
+import { readFileDeliveryGrant } from "@/api/lib/file-delivery/grant";
 import { DOCUMENT_ARCHIVE_MAX_BYTES } from "@/api/lib/files/archive-preview-protocol";
 import { xmlDocumentPreviewText } from "@/api/lib/files/e-invoice-text";
 import {
   checkFileContentGrant,
+  createFileContentGrant,
   FILE_CONTENT_GRANT_TTL_MS,
 } from "@/api/lib/files/file-content-grant";
 import { loadLegalFileSource } from "@/api/lib/files/legal-file-source";
@@ -428,7 +437,8 @@ const redeemPartUrl = async (presignedUrl: string) => {
   const checked = checkFileContentGrant({
     grant: contentGrantFromUrl(presignedUrl),
     now: await databaseClockMs("after"),
-    secret: env.BETTER_AUTH_SECRET,
+    key: deriveSigningKey("fileContentGrant"),
+    rootSigned: null,
   });
   if (checked.status !== "valid" || checked.grant.part === null) {
     return panic("Expected a valid part grant");
@@ -624,7 +634,187 @@ const URL_CASES = [
   },
 ] as const;
 
+const CURRENT_MEMBERSHIP = {
+  type: WORKSPACE_ACCESS_MODE.membership,
+  serverValidatedWorkspaceIds: [],
+} as const satisfies CurrentMembershipScope;
+
+/** A stored PDF in a new matter of organization A that only user A1 is assigned to. */
+const seedAssignedMatterFile = async () => {
+  const workspaceId = createSafeId<"workspace">();
+  seededWorkspaceIds.push(workspaceId);
+  await testDb.insert(workspaces).values({
+    id: workspaceId,
+    organizationId: ids.orgA,
+    clientId: null,
+    name: "Assigned matter",
+    reference: workspaceId,
+  });
+  const assignmentId = createSafeId<"workspaceMember">();
+  await testDb.insert(workspaceMembers).values({
+    id: assignmentId,
+    workspaceId,
+    userId: ids.userA1,
+  });
+  const propertyId = createSafeId<"property">();
+  await testDb.insert(properties).values({
+    id: propertyId,
+    workspaceId,
+    name: "File",
+    status: "fresh",
+    content: { version: 1, type: "file" },
+    tool: { version: 1, type: "manual-input" },
+  });
+  const entityId = createSafeId<"entity">();
+  const entityVersionId = createSafeId<"entityVersion">();
+  const fieldId = createSafeId<"field">();
+  const fileId = Bun.randomUUIDv7();
+  seededEntityIds.push(entityId);
+  await testDb.insert(entities).values({
+    id: entityId,
+    workspaceId,
+    kind: "document",
+    name: "plná moc.pdf",
+  });
+  await testDb
+    .insert(entityVersions)
+    .values({ id: entityVersionId, workspaceId, entityId });
+  await testDb.insert(fields).values({
+    id: fieldId,
+    workspaceId,
+    propertyId,
+    entityVersionId,
+    content: {
+      version: 1,
+      type: "file",
+      id: fileId,
+      fileName: "plná moc.pdf",
+      mimeType: PDF_MIME_TYPE,
+      sizeBytes: 2048,
+      encrypted: false,
+      sha256Hex: "b".repeat(64),
+      pdfFileId: null,
+    },
+  });
+  fake.put(
+    envBase.S3_BUCKET,
+    createFileKey({
+      organizationId: ids.orgA,
+      workspaceId,
+      fileId,
+      mimeType: PDF_MIME_TYPE,
+    }),
+    "assigned matter bytes",
+    PDF_MIME_TYPE,
+  );
+  return { assignmentId, fieldId, workspaceId };
+};
+
+/** Redeems a grant through `/file-content/:grant` under the grantee's current access. */
+const redeemThroughEndpoint = async (grant: string, now: number) => {
+  const endpoint = createReadFileContentEndpoint({
+    database: (grantee) =>
+      asTestRaw<ScopedDb>(
+        createScopedDb(
+          testDb,
+          CURRENT_MEMBERSHIP,
+          grantee.organizationId,
+          grantee.userId,
+        ),
+      ),
+    now: () => now,
+  });
+  const checked = checkFileContentGrant({
+    grant,
+    now,
+    key: deriveSigningKey("fileContentGrant"),
+    rootSigned: null,
+  });
+  if (checked.status !== "valid") {
+    return panic("Expected a valid grant");
+  }
+  return await endpoint.handler(
+    asTestRaw<Parameters<typeof endpoint.handler>[0]>({
+      route: "/v1/file-content/:grant" satisfies ApiRoutePath,
+      caller: checked.grant,
+      params: { grant },
+      request: new Request(`https://api.example.test/v1/file-content/${grant}`),
+    }),
+  );
+};
+
 describe("file URL grants", () => {
+  test("a scoped file delivery stops opening storage when its source matter starts deleting", async () => {
+    const { workspaceId } = await seedAssignedMatterFile();
+    const bytes = new TextEncoder().encode("reformatted document");
+    const delivery = await deliverFile({
+      bytes,
+      fileName: "agreement.docx",
+      contentType: DOCX_MIME_TYPE,
+      downloadUrl: "https://storage.example.test/object",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      owner: {
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        source: {
+          type: "temporary",
+          uploadId: createSafeId<"fileComparisonUpload">(),
+          workspaceId,
+        },
+      },
+    });
+    const grant = contentGrantFromUrl(delivery.downloadUrl);
+    const caller = readFileDeliveryGrant(grant);
+    if (caller === null) {
+      panic("Expected the issued delivery grant");
+    }
+    let opens = 0;
+    const endpoint = createRedeemDeliveryEndpoint({
+      database: (grantee) =>
+        asTestRaw<ScopedDb>(
+          createScopedDb(
+            testDb,
+            CURRENT_MEMBERSHIP,
+            grantee.organizationId,
+            grantee.userId,
+          ),
+        ),
+      openObject: async () => {
+        opens += 1;
+        return await Promise.resolve({
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(bytes);
+              controller.close();
+            },
+          }),
+          contentLength: bytes.byteLength,
+        });
+      },
+    });
+    const redeem = async () =>
+      await endpoint.handler(
+        asTestRaw<Parameters<typeof endpoint.handler>[0]>({
+          route: "/v1/file-content/delivery/:grant" satisfies ApiRoutePath,
+          caller,
+          params: { grant },
+          request: new Request(delivery.downloadUrl),
+        }),
+      );
+    const active = await redeem();
+    if (!(active instanceof Response)) {
+      panic("Expected the active matter's delivery response");
+    }
+    expect(await active.text()).toBe("reformatted document");
+    await testDb
+      .update(workspaces)
+      .set({ status: WORKSPACE_STATUS.deleting })
+      .where(eq(workspaces.id, workspaceId));
+
+    expect(await redeem()).toMatchObject({ code: 404 });
+    expect(opens).toBe(1);
+  });
+
   test("a dedicated principal receives a session-bound signed URL", async () => {
     const { download } = await setupDedicatedDownload();
 
@@ -638,7 +828,8 @@ describe("file URL grants", () => {
     const checked = checkFileContentGrant({
       grant: contentGrantFromUrl(response.presignedUrl),
       now: checkedAt,
-      secret: env.BETTER_AUTH_SECRET,
+      key: deriveSigningKey("fileContentGrant"),
+      rootSigned: null,
     });
     expect(checked).toMatchObject({ status: "valid" });
     if (checked.status === "valid") {
@@ -676,12 +867,13 @@ describe("file URL grants", () => {
         return;
       }
       const { presignedUrl } = response;
-      expect(presignedUrl).toContain("/v1/file-content/fc1.");
+      expect(presignedUrl).toContain("/v1/file-content/fc2.");
       const checkedAt = await databaseClockMs("after");
       const checked = checkFileContentGrant({
         grant: contentGrantFromUrl(presignedUrl),
         now: checkedAt,
-        secret: env.BETTER_AUTH_SECRET,
+        key: deriveSigningKey("fileContentGrant"),
+        rootSigned: null,
       });
       expect(checked).toMatchObject({ status: "valid" });
       if (checked.status === "valid") {
@@ -735,7 +927,7 @@ describe("file URL grants", () => {
 
     const issued = await readUrl(seeded.fieldId, "download");
     expect(issued).toMatchObject({
-      presignedUrl: expect.stringContaining("/v1/file-content/fc1."),
+      presignedUrl: expect.stringContaining("/v1/file-content/fc2."),
     });
     await testDb
       .update(entityVersions)
@@ -755,6 +947,34 @@ describe("file URL grants", () => {
     expect(fake.requests.filter((request) => request.method === "GET")).toEqual(
       [],
     );
+  });
+
+  test("a grant reads nothing once its grantee is no longer assigned to the matter", async () => {
+    const seeded = await seedAssignedMatterFile();
+    const now = await databaseClockMs("before");
+    const grant = createFileContentGrant({
+      fieldId: seeded.fieldId,
+      now,
+      organizationId: ids.orgA,
+      purpose: "download",
+      key: deriveSigningKey("fileContentGrant"),
+      userId: ids.userA1,
+      workspaceId: seeded.workspaceId,
+    });
+
+    const before = await redeemThroughEndpoint(grant, now);
+    expect(before).toBeInstanceOf(Response);
+    if (before instanceof Response) {
+      expect(await before.text()).toBe("assigned matter bytes");
+    }
+
+    await testDb
+      .delete(workspaceMembers)
+      .where(eq(workspaceMembers.id, seeded.assignmentId));
+    const reads = fake.requests.filter((r) => r.method === "GET").length;
+
+    expectStatus(await redeemThroughEndpoint(grant, now), 404);
+    expect(fake.requests.filter((r) => r.method === "GET")).toHaveLength(reads);
   });
 
   test("redeems a live grant through stella without exposing the storage URL", async () => {
@@ -1808,7 +2028,7 @@ describe("file part links", () => {
       const { fieldId, entityId } = await seed();
       const issued = (await readPartUrl(fieldId, part)).unwrap();
       expect(issued).toMatchObject({ fileName });
-      expect(issued.presignedUrl).toContain("/v1/file-content/fc1.");
+      expect(issued.presignedUrl).toContain("/v1/file-content/fc2.");
       await expectOneContentRow(entityId, {
         action: "download",
         metadata: { fieldId, part, format, disposition: "attachment" },

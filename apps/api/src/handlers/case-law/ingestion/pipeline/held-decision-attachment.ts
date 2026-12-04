@@ -35,6 +35,7 @@ import {
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
   clearIngestionFailureEvidenceTx,
+  INGESTION_PARK_KIND,
   type IngestionFailureEvidenceError,
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
@@ -590,7 +591,7 @@ const conflictingCandidateIds = (
 const attachmentParkReason = (match: HostMatch, ownershipConflict: boolean) => {
   if (ownershipConflict) {
     return {
-      errorType: "held-identity-conflict",
+      errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
       errorMessage:
         "Publisher ownership requires reconciliation with a canonical host",
     };
@@ -618,7 +619,7 @@ const attachmentParkReason = (match: HostMatch, ownershipConflict: boolean) => {
     }
   }
   return {
-    errorType: "held-identity-conflict",
+    errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
     errorMessage:
       "Publisher identity does not name one consistent held decision",
   };

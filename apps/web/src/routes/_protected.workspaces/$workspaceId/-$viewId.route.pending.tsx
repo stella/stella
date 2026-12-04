@@ -153,7 +153,10 @@ const ViewChromePending = ({ chrome }: { chrome: CachedViewChrome | null }) => {
             }
             ariaLabel=""
             renderIcon={(view) => <ViewLayoutTabIcon view={view} />}
-            reserveActionSpace={chrome.hasViewActions}
+            renderName={(view) =>
+              view.name === "" ? <FaceLabelPending className="w-16" /> : null
+            }
+            actionMenus={chrome.hasViewActions ? "active" : "none"}
             views={chrome.views}
           />
         }

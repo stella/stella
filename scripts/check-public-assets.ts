@@ -160,8 +160,8 @@ export const PUBLIC_ASSET_EXCEPTIONS: ReadonlyMap<RegExp, string> = new Map([
     "product captures from #5964 for product pages not built yet; wire them into a page or delete them",
   ],
   [
-    /^apps\/landing\/public\/media\/changelog\/[^/]+\.(?:mp4|webm)$/u,
-    "release demo videos embedded by docs/changelog/*.md notes, which the changelog page and GitHub release notes render",
+    /^apps\/landing\/public\/media\/changelog\/[^/]+\.(?:mp4|webm|png)$/u,
+    "release demo videos and screenshots embedded by docs/changelog/*.md notes, which the changelog page and GitHub release notes render",
   ],
 ]);
 

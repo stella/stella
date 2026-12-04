@@ -177,6 +177,7 @@
       "remove": "Remover o filtro {filter}",
       "showInCountry": "Mostrar {filter} em {country}"
     },
+    "filtersUnavailable": "Não foi possível carregar os filtros.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Atualizações de jurisprudência desativadas",
@@ -345,8 +346,6 @@
       "abstract": "Resumo",
       "appealReviews": {
         "conflict": "As informações sobre a revisão estão incompletas ou são contraditórias. O resultado precisa ser verificado.",
-        "corpusOnly": "Nenhuma decisão que revise esta decisão foi encontrada no acervo disponível. Isso não comprova que não exista recurso.",
-        "noneFound": "Nenhuma decisão de revisão encontrada",
         "overturned": "Anulada ou reformada",
         "partly": "Parcialmente anulada",
         "reviewedBy": "Decisões revisoras",
@@ -804,6 +803,55 @@
     "landing": {
       "accountLine": "Com uma conta gratuita, mantenha os modelos, cláusulas e playbooks próprios da sua organização.",
       "withAccount": "Com uma conta gratuita"
+    },
+    "library": {
+      "draft": "Rascunho",
+      "integrations": {
+        "description": "{count, plural, =0 {Nada conectado ainda, gerenciado em Ferramentas} one {# conectada, gerenciada em Ferramentas} many {# conectadas, gerenciadas em Ferramentas} other {# conectadas, gerenciadas em Ferramentas}}",
+        "title": "Integrações"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Redação aprovada para reutilizar em rascunhos",
+          "empty": "Salve uma redação aprovada como sua primeira cláusula",
+          "item": "Cláusula",
+          "loadFailed": "Não foi possível carregar as cláusulas."
+        },
+        "playbooks": {
+          "description": "Posições com as quais a revisão de contratos compara",
+          "empty": "Escreva suas posições sobre um tipo de contrato para criar um playbook",
+          "emptyAction": "Novo playbook",
+          "item": "Playbook",
+          "loadFailed": "Não foi possível carregar os playbooks."
+        },
+        "skills": {
+          "description": "Etapas que o assistente segue em uma tarefa recorrente",
+          "empty": "Descreva uma tarefa uma vez para criar sua primeira habilidade",
+          "emptyAction": "Nova habilidade",
+          "item": "Habilidade",
+          "loadFailed": "Não foi possível carregar as habilidades."
+        },
+        "styles": {
+          "description": "Como rascunhos e exportações são formatados",
+          "empty": "Importe um .docx para copiar a formatação dele em um conjunto de estilos",
+          "item": "Conjunto de estilos",
+          "loadFailed": "Não foi possível carregar os conjuntos de estilos.",
+          "title": "Conjuntos de estilos"
+        },
+        "templates": {
+          "description": "Documentos que você preenche a partir de um caso",
+          "empty": "Envie um .docx para criar seu primeiro modelo",
+          "emptyAction": "Enviar",
+          "item": "Modelo",
+          "loadFailed": "Não foi possível carregar os modelos."
+        }
+      },
+      "new": "Novo",
+      "newLabel": "Novo item",
+      "noMatches": "Nada na biblioteca corresponde a “{query}”",
+      "searchPlaceholder": "Pesquisar na biblioteca",
+      "templateDetail": "{fields, plural, one {# campo} many {# campos} other {# campos}} · {uses, plural, =0 {ainda não usado} one {usado uma vez} many {usado # vezes} other {usado # vezes}}",
+      "viewAll": "Ver todos ({count})"
     },
     "mcp": {
       "addAndConnect": "Adicionar e conectar",

@@ -32,6 +32,7 @@ import { declareFingerprintFields } from "@stll/errors";
 import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
 
 import { member, organization } from "@/api/db/auth-schema";
+import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
 import type {
   OnlineMigrationConnection,
   OnlineMigrationParam,
@@ -115,6 +116,37 @@ import aggregateLocks from "./aggregate-lock-entries/registry.gen";
 export const AGGREGATE_LOCKS = { ...aggregateLocks } as const;
 
 export type AggregateName = keyof typeof AGGREGATE_LOCKS;
+
+const grantedLock = v.object({ granted: v.boolean() });
+
+/** Nontransactional corpus index maintenance shares the schema migration lane.
+ * The caller owns the physical connection and closes it to release the lane. */
+export const tryShareCorpusSchemaLaneForMaintenance = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+) =>
+  v.parse(
+    grantedLock,
+    (
+      await connection.query(
+        "SELECT pg_try_advisory_lock_shared(hashtext($1), hashtext($2)) AS granted",
+        [CORPUS_SCHEMA_LANE.domain, CORPUS_SCHEMA_LANE.lane],
+      )
+    ).at(0),
+  ).granted;
+
+/** Projection append, generation changes and fenced pruning use this key.
+ * This lock ends with the caller’s bounded transaction. */
+export const tryHoldCorpusProjectionWritersForMaintenance = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+) =>
+  v.parse(
+    grantedLock,
+    (
+      await connection.query(
+        "SELECT pg_try_advisory_xact_lock(1937007986, 1) AS granted",
+      )
+    ).at(0),
+  ).granted;
 
 type OrganizationFencedRepairBatchOptions = {
   connection: Pick<OnlineMigrationConnection, "query">;
@@ -1523,6 +1555,8 @@ const workspaceKeyed = ({
   second: sql`hashtext(${id.workspaceId})`,
   order: [aggregate, id.workspaceId],
 });
+const LEGISLATION_ADDRESS_NAMESPACE = 0x0f_10_cc_ba;
+const LEGISLATION_WORK_NAMESPACE = 0x0f_10_cc_ad;
 const advisoryResource = (options: AdvisoryIdentityOptions) => {
   switch (options.aggregate) {
     case "organizationObjectIntent":
@@ -1530,9 +1564,15 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         first: sql`${ORGANIZATION_OBJECT_INTENT_LOCK_NAMESPACE}::integer`,
         ...hashedId(options),
       };
+    case "legislationAddress":
+      return {
+        first: sql`${LEGISLATION_ADDRESS_NAMESPACE}::integer`,
+        second: sql`hashtext(${JSON.stringify([options.id.country, options.id.slug])})`,
+        order: [options.aggregate, options.id.country, options.id.slug],
+      };
     case "legislationAmendmentWork":
       return {
-        first: sql`${0x0f_10_cc_ad}::integer`,
+        first: sql`${LEGISLATION_WORK_NAMESPACE}::integer`,
         second: sql`hashtext(${JSON.stringify([options.id.sourceId, options.id.eli, options.id.language])})`,
         order: [
           options.aggregate,
@@ -1821,6 +1861,124 @@ const physicalAdvisoryKey = (row: unknown): string => {
 export const withAggregateLock = async (
   options: AggregateLockOptions,
 ): Promise<AggregateLockResult> => await acquireAggregateLock(options);
+
+type AdvisoryBatchOptions = {
+  [Name in "legislationAmendmentWork" | "legislationAddress"]: {
+    aggregate: Name;
+    ids: readonly AggregateIdentities[Name][];
+    tx: ExecuteTransaction;
+  };
+}["legislationAmendmentWork" | "legislationAddress"];
+
+/** Blocking exclusive locks for one typed identity set, in canonical order.
+ * One statement retains each physical alias, lock and ordering reservation in
+ * the same transaction/savepoint ledger as individual acquisitions. */
+export const withAggregateAdvisoryBatch = async (
+  options: AdvisoryBatchOptions,
+): Promise<void> => {
+  const history = lockHistory(options.tx);
+  assertAggregateLevelAvailable(history);
+  const resources =
+    options.aggregate === "legislationAddress"
+      ? options.ids.map((id) =>
+          advisoryResource({ aggregate: "legislationAddress", id }),
+        )
+      : options.ids.map((id) =>
+          advisoryResource({ aggregate: "legislationAmendmentWork", id }),
+        );
+  const planned = [
+    ...new Map(
+      resources.map((resource) => [JSON.stringify(resource.order), resource]),
+    ).entries(),
+  ]
+    .toSorted(([a], [b]) => compareCodeUnit(a, b))
+    .map(([orderKey, resource]) => ({
+      resource,
+      lock: {
+        rank: AGGREGATE_LOCKS[options.aggregate].rank,
+        orderKey,
+        key: knownAdvisoryKey(history, orderKey),
+        mode: "advisory exclusive" as const,
+      },
+    }));
+  if (planned.length === 0) {
+    return;
+  }
+  const namespace =
+    options.aggregate === "legislationAddress"
+      ? LEGISLATION_ADDRESS_NAMESPACE
+      : LEGISLATION_WORK_NAMESPACE;
+  const payload = JSON.stringify(
+    planned.map(({ resource }, ordinal) => ({
+      ordinal,
+      identity: JSON.stringify(resource.order.slice(1)),
+    })),
+  );
+  const keys = sql`SELECT ordinal, ${namespace}::integer AS key1, hashtext(identity) AS key2
+    FROM jsonb_to_recordset(${payload}::text::jsonb) AS batch(ordinal integer, identity text)`;
+  const sharedKeys = new Set(
+    allHeldLocks(history)
+      .filter((lock) => lock.mode === "advisory shared")
+      .map((lock) => lock.key),
+  );
+  // Match individual acquisitions: resolve physical aliases before checking
+  // shared-to-exclusive upgrades or canonical order. This conditional read
+  // acquires no advisory lock and changes no ledger entry.
+  if (sharedKeys.size > 0) {
+    history.status = "acquiring";
+    const metadata = executedRows(
+      await options.tx.execute(sql`
+      SELECT ordinal, key1, key2 FROM (${keys}) AS keys ORDER BY ordinal
+    `),
+    );
+    completeAcquisition(history);
+    if (metadata.length !== planned.length) {
+      return panic("Aggregate batch key resolution is incomplete");
+    }
+    for (const [ordinal, { lock }] of planned.entries()) {
+      const row = metadata.at(ordinal);
+      if (!isRecord(row) || row["ordinal"] !== ordinal) {
+        return panic("Missing ordered aggregate batch key");
+      }
+      lock.key = physicalAdvisoryKey(row);
+    }
+    if (planned.some(({ lock }) => sharedKeys.has(lock.key))) {
+      return abortTransaction(
+        new AggregateLockUpgradeRefused({
+          aggregate: options.aggregate,
+          message:
+            "Take the exclusive advisory mode before holding the shared mode",
+        }),
+      );
+    }
+  }
+  for (const { lock } of planned) {
+    assertLockOrder(history, lock, "block");
+  }
+  history.status = "acquiring";
+  const rows = executedRows(
+    await options.tx.execute(sql`
+    WITH ordered AS MATERIALIZED (
+      SELECT * FROM (${keys}) AS keys ORDER BY ordinal
+    )
+    SELECT ordinal, key1, key2, pg_advisory_xact_lock(key1,key2) AS acquired
+    FROM ordered ORDER BY ordinal
+  `),
+  );
+  if (rows.length !== planned.length) {
+    return panic("Aggregate batch acquisition is incomplete");
+  }
+  for (const [ordinal, { lock }] of planned.entries()) {
+    const row = rows.at(ordinal);
+    if (!isRecord(row) || row["ordinal"] !== ordinal) {
+      return panic("Missing ordered aggregate batch acquisition outcome");
+    }
+    const key = physicalAdvisoryKey(row);
+    history.aliases.set(lock.orderKey, key);
+    retainLock(history, { ...lock, key });
+  }
+  completeAcquisition(history);
+};
 
 /**
  * `alongside` is one further blocking transaction-scoped advisory lock this
@@ -3293,6 +3451,38 @@ export const lockOriginalInvoice = async (
     .limit(1)
     .for("update");
 
+type LockDeductedAdvancesOptions = {
+  advanceInvoiceIds: readonly SafeId<"invoice">[];
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * Locks the advances a final invoice deducts, in id order, after the caller
+ * holds the final invoice's own lock, and returns the ids it locked. The
+ * payment owner locks an advance's row before it reads the paid sum, so a
+ * deduction and a payment void of one advance are serialized and each sees
+ * the other's committed amounts. The caller reads what it checks about the
+ * locked rows itself.
+ */
+export const lockDeductedAdvances = async (
+  tx: Transaction,
+  { advanceInvoiceIds, workspaceId }: LockDeductedAdvancesOptions,
+) =>
+  advanceInvoiceIds.length === 0
+    ? []
+    : await tx
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(
+          and(
+            inArray(invoices.id, [...advanceInvoiceIds]),
+            invoiceInMatter(invoices, workspaceId),
+          ),
+        )
+        .orderBy(asc(invoices.id))
+        .limit(advanceInvoiceIds.length)
+        .for("update");
+
 type StaleDataExportRunLockOptions = {
   tx: Transaction;
   exportId: SafeId<"dataExport">;
@@ -3764,6 +3954,7 @@ type LockCaseLawSourceIngestionLeaseOptions = {
   tx: Transaction;
   sourceId: SafeId<"caseLawSource">;
   leaseToken: SafeId<"caseLawSourceIngestionLease">;
+  strength?: "update" | "no key update";
 };
 
 /** Fence source-lease takeover until a corpus bookkeeping transaction commits. */
@@ -3771,6 +3962,7 @@ export const lockCaseLawSourceIngestionLease = async ({
   tx,
   sourceId,
   leaseToken,
+  strength = "update",
 }: LockCaseLawSourceIngestionLeaseOptions) => {
   const owned = await tx
     .select({ id: caseLawSources.id })
@@ -3782,7 +3974,7 @@ export const lockCaseLawSourceIngestionLease = async ({
         sql`${caseLawSources.ingestionLeaseExpiresAt} > now()`,
       ),
     )
-    .for("update")
+    .for(strength)
     .limit(1);
   return owned.length > 0;
 };
@@ -4601,6 +4793,12 @@ type CorpusProjectionReservationQueueOptions = {
   fullRequestsOnly?: boolean;
   /** Entities the caller will not take this time; they keep their place. */
   skipEntityIds?: readonly string[];
+  /**
+   * `claim` (a reservation) locks what it reads and skips rows another
+   * reservation holds; `peek` (a read of how far behind a route is) locks
+   * nothing, so it never makes a reservation skip a row.
+   */
+  lock?: "claim" | "peek";
 };
 
 /** One position in the reservation queue's order. */
@@ -4627,15 +4825,17 @@ export const corpusProjectionReservationQueue = (
     after = null,
     fullRequestsOnly = false,
     skipEntityIds = [],
+    lock = "claim",
   }: CorpusProjectionReservationQueueOptions,
 ) => {
   const runnableAt = sql<Date>`coalesce(
     ${corpusIndexProjectionStates.retryNotBefore},
     ${corpusIndexProjectionStates.updatedAt}
   )`;
-  return tx
+  const queue = tx
     .select({
       runnableAt: sql<string>`(${runnableAt})::text`,
+      runnableAtMs: sql<number>`(extract(epoch FROM ${runnableAt}) * 1000)::float8`,
       entityId: corpusIndexProjectionStates.entityId,
       epoch: corpusIndexProjectionStates.desiredEpoch,
       fingerprint: corpusIndexProjectionStates.desiredFingerprint,
@@ -4693,11 +4893,19 @@ export const corpusProjectionReservationQueue = (
       ),
     )
     .orderBy(asc(runnableAt), asc(corpusIndexProjectionStates.entityId))
-    .limit(limit)
-    .for("update", {
-      of: corpusIndexProjectionStates,
-      skipLocked: true,
-    });
+    .limit(limit);
+  switch (lock) {
+    case "claim":
+      return queue.for("update", {
+        of: corpusIndexProjectionStates,
+        skipLocked: true,
+      });
+    case "peek":
+      return queue;
+    default:
+      lock satisfies never;
+      return panic(`Unhandled reservation queue lock: ${String(lock)}`);
+  }
 };
 
 /**

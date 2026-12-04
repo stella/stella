@@ -12,6 +12,3 @@ export const AUTH_GRADIENT_END = {
 
 /** Where the background starts turning, as a fraction of the height. */
 export const AUTH_GRADIENT_START = 0.4;
-
-/** The terms every sign-in agrees to, as the web's sign-in links them. */
-export const TERMS_URL = "https://stll.app/terms/";

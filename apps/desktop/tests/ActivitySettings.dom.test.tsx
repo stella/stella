@@ -31,6 +31,8 @@ const SETTINGS = {
   latestDate: "2026-03-10",
   deletionStatus: "available",
   persistence: "encrypted",
+  recordingStatus: "recording",
+  stoppedReason: null,
   retention: "month",
   excludedApps: [],
   otherAccountHistoryDays: 0,
@@ -55,9 +57,59 @@ const renderPane = async (native: {
   detailsAccess?: "disabled" | "managed" | "ready";
   draftPolicy?: "account" | "managedOff";
   browserTitlesManaged?: boolean;
+  rulePreviewDates?: string[];
+  reviewRuleIds?: string[];
+  apps?: { identifier: string; name: string }[];
 }) => {
   mockIPC(
     (command, args) => {
+      if (native.rulePreviewDates !== undefined) {
+        const matterId = "2d0b882a-911b-404b-98b2-ff61c8dcec96";
+        if (command === "activity_get_matter_rules") {
+          return {
+            type: "stored",
+            revision: 1,
+            rules: [
+              {
+                id: "lease",
+                field: "title",
+                op: "contains",
+                value: "Renewal notes",
+                matterId,
+              },
+            ],
+            reviewRuleIds: native.reviewRuleIds ?? [],
+          };
+        }
+        if (command === "time_entry_resolve_rule_matters") {
+          return [
+            {
+              type: "accessible",
+              matter: { id: matterId, name: "Hartwell lease renewal" },
+            },
+          ];
+        }
+        if (
+          command === "activity_get_matter_rule_preview_day" &&
+          args &&
+          "date" in args &&
+          typeof args["date"] === "string"
+        ) {
+          native.rulePreviewDates.push(args["date"]);
+          return {
+            protectedMs: 120_000,
+            evidence: [
+              {
+                app: "Microsoft Word",
+                title: "Hartwell lease renewal",
+                documentPath: null,
+                browserHost: null,
+                durationMs: 600_000,
+              },
+            ],
+          };
+        }
+      }
       if (command === "activity_get_settings") {
         if (!native.readable) {
           throw new Error("activity account unavailable");
@@ -66,6 +118,7 @@ const renderPane = async (native: {
           ...SETTINGS,
           captureDetails: native.captureDetails ?? SETTINGS.captureDetails,
           detailsAccess: native.detailsAccess ?? SETTINGS.detailsAccess,
+          apps: native.apps ?? SETTINGS.apps,
           ...(native.browserTitlesManaged === undefined
             ? {}
             : {
@@ -117,6 +170,38 @@ const renderPane = async (native: {
   return view;
 };
 
+test("editing a rule previews the selected day before a save", async () => {
+  const rulePreviewDates: string[] = [];
+  const { findAllByText, findByRole, findByText, queryByText } =
+    await renderPane({
+      readable: true,
+      rulePreviewDates,
+    });
+  const input = await findByRole("textbox", { name: messages.matterRuleValue });
+  expect(rulePreviewDates).toEqual([]);
+  fireEvent.change(input, { target: { value: "Hartwell" } });
+  await findByText(messages.matterRulePreviewNew);
+  await findByText(messages.matterRulePreviewProtected);
+  expect(await findAllByText("10 min")).toHaveLength(2);
+  expect(rulePreviewDates).toEqual([SETTINGS.date]);
+  fireEvent.change(input, { target: { value: "Corrigan" } });
+  await findByText(messages.matterRulePreviewEmpty);
+  expect(queryByText(messages.matterRulePreviewNew)).toBeNull();
+  expect(rulePreviewDates).toEqual([SETTINGS.date]);
+  expect(queryByText(messages.matterRuleReview)).toBeNull();
+});
+
+test("a rule the native side flags asks for review and keeps its value", async () => {
+  const { findByRole, findByText } = await renderPane({
+    readable: true,
+    rulePreviewDates: [],
+    reviewRuleIds: ["lease"],
+  });
+  await findByText(messages.matterRuleReview);
+  const input = await findByRole("textbox", { name: messages.matterRuleValue });
+  expect(input).toHaveProperty("value", "Renewal notes");
+});
+
 test("a read that succeeds clears the error an earlier read left", async () => {
   const native = { readable: false };
   const { findByRole, findByText, queryByText } = await renderPane(native);
@@ -127,13 +212,13 @@ test("a read that succeeds clears the error an earlier read left", async () => {
     await emit(ACTIVITY_CHANGED_EVENT);
   });
 
-  await findByRole("checkbox", { name: messages.detectCalls });
+  await findByRole("switch", { name: messages.detectCalls });
   expect(queryByText(messages.errorRead)).toBeNull();
 });
 
 test("a read that succeeds leaves the error of a failed change in place", async () => {
   const { findByRole, findByText } = await renderPane({ readable: true });
-  fireEvent.click(await findByRole("checkbox", { name: messages.detectCalls }));
+  fireEvent.click(await findByRole("switch", { name: messages.detectCalls }));
   await findByText(messages.errorUpdate);
 
   await act(async () => {
@@ -146,17 +231,16 @@ test("a read that succeeds leaves the error of a failed change in place", async 
 test("the title setting describes what flipping it does in its current state", async () => {
   const native = { readable: true, captureDetails: false };
   const { findByRole } = await renderPane(native);
-  const checkbox = await findByRole("checkbox", {
+  const toggle = await findByRole("switch", {
     name: messages.captureDetails,
   });
   const description = () =>
-    document.querySelector(
-      `#${checkbox.getAttribute("aria-describedby") ?? ""}`,
-    )?.textContent;
-  expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    document.querySelector(`#${toggle.getAttribute("aria-describedby") ?? ""}`)
+      ?.textContent;
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
   expect(description()).toBe(messages.captureDetailsOffDescription);
 
-  fireEvent.click(checkbox);
+  fireEvent.click(toggle);
   // The native side applies the change, then announces it.
   await waitFor(() => {
     expect(native.captureDetails).toBe(true);
@@ -167,7 +251,7 @@ test("the title setting describes what flipping it does in its current state", a
 
   expect(
     (
-      await findByRole("checkbox", { name: messages.captureDetails })
+      await findByRole("switch", { name: messages.captureDetails })
     ).getAttribute("aria-checked"),
   ).toBe("true");
   expect(description()).toBe(messages.captureDetailsDescription);
@@ -182,13 +266,13 @@ test("where policy keeps details off, the row says so and offers nothing to turn
   expect((await findAllByText(messages.detailsManaged)).length).toBeGreaterThan(
     0,
   );
-  expect(queryByRole("checkbox", { name: messages.captureDetails })).toBeNull();
+  expect(queryByRole("switch", { name: messages.captureDetails })).toBeNull();
   expect(
     document.body.textContent.includes(messages.captureModesDetailsOff),
   ).toBe(false);
 });
 
-test("where policy keeps browser titles off, a browser offers no titles and the list says who decided", async () => {
+test("where policy keeps browser titles off, the browser recording choice is disabled and the list says who decided", async () => {
   const { findByRole, findByText } = await renderPane({
     readable: true,
     captureDetails: true,
@@ -201,12 +285,12 @@ test("where policy keeps browser titles off, a browser offers no titles and the 
   });
   expect(group.getAttribute("aria-describedby")).toBe(note.id);
   const titles = [...group.querySelectorAll("button")].find(
-    (button) => button.textContent === messages.captureModeTitles,
+    (button) => button.textContent === messages.captureModeBrowserTitles,
   );
   expect(titles?.disabled).toBe(true);
 });
 
-test("without the browser policy, a browser can still be chosen for titles", async () => {
+test("without the browser policy, a browser can still be chosen for tab titles and sites", async () => {
   const { findByRole, queryByText } = await renderPane({
     readable: true,
     captureDetails: true,
@@ -218,9 +302,37 @@ test("without the browser policy, a browser can still be chosen for titles", asy
   });
   expect(queryByText(messages.browserTitlesManaged)).toBeNull();
   const titles = [...group.querySelectorAll("button")].find(
-    (button) => button.textContent === messages.captureModeTitles,
+    (button) => button.textContent === messages.captureModeBrowserTitles,
   );
   expect(titles?.disabled).toBe(false);
+});
+
+test("a password manager offers no titles and its row says why, beside an app that keeps them", async () => {
+  const vault = { identifier: "1password.exe", name: "1Password" };
+  const word = { identifier: "winword.exe", name: "Microsoft Word" };
+  const { findByRole, findByText, getAllByText } = await renderPane({
+    readable: true,
+    captureDetails: true,
+    detailsAccess: "ready",
+    apps: [vault, word],
+  });
+  const note = await findByText(messages.passwordManagerNote);
+  expect(getAllByText(messages.captureModePasswordManager)).toHaveLength(1);
+  const titlesIn = async (name: string) => {
+    const group = await findByRole("group", {
+      name: messages.captureModeLabel.replace("{name}", () => name),
+    });
+    const titles = [...group.querySelectorAll("button")].find(
+      (button) => button.textContent === messages.captureModeTitles,
+    );
+    return { group, titles };
+  };
+  const manager = await titlesIn(vault.name);
+  expect(manager.group.getAttribute("aria-describedby")).toBe(note.id);
+  expect(manager.titles?.disabled).toBe(true);
+  const other = await titlesIn(word.name);
+  expect(other.group.getAttribute("aria-describedby")).toBeNull();
+  expect(other.titles?.disabled).toBe(false);
 });
 
 test("where policy turns drafts off, the drafts row says so and asks for no consent", async () => {

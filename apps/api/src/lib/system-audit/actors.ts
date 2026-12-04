@@ -40,8 +40,14 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-sitemap-refresh": ["months", "shards"],
   "system:statute-sitemap-refresh": ["shards"],
   "system:case-law-coverage-refresh": ["summaries", "countries", "unreadParts"],
-  "system:case-law-population-fold": ["deltas"],
+  "system:case-law-population-fold": ["deltas", "calendarDeltas"],
+  "system:corpus-projection-revision-sweep": ["deletedRevisions"],
   "system:case-law-population-seed": ["projectedDecisions"],
+  "system:case-law-source-redistribution-mirror": [
+    "rewrittenDecisions",
+    "mirroredSources",
+  ],
+  "system:case-law-calendar-seed": ["projectedDecisions"],
   "system:legislation-facet-refresh": ["buckets"],
   "system:legislation-version-changes": ["summaries"],
   "system:case-law-source-arrivals-refresh": ["sources"],
@@ -59,6 +65,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "registrations",
     "clients",
     "budgets",
+    "securityEmails",
   ],
   "system:usage-webhook-retention": ["redactedEvents"],
   "system:hosted-customer-erasure": [
@@ -137,6 +144,7 @@ export type SystemAuditCounts<A extends SystemRunActor> = Readonly<
 /** Actors stamped on organization audit rows no member performed. */
 export const TENANT_SYSTEM_ACTOR = {
   serviceClientOperator: "system:service-client-operator",
+  reviewAccountOperator: "system:review-account-operator",
   serviceClient: "system:service-client",
   folioCollaborationRecovery: "system:folio-collaboration-recovery",
   sanctionsMonitoringDrain: "system:sanctions-monitoring-drain",
@@ -145,6 +153,7 @@ export const TENANT_SYSTEM_ACTOR = {
   memoryExtractor: "system:memory-extractor",
   usageProvider: "system:usage-provider",
   uploadedMail: "system:uploaded-mail",
+  scimDirectory: "system:scim-directory",
 } as const;
 
 /** The shape the database CHECK enforces on `system_audit_runs.actor`. */

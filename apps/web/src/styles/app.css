@@ -40,12 +40,35 @@
   background-color: color-mix(in srgb, var(--color-primary) 20%, transparent);
 }
 
+/* A floating layer the pointer crosses while text is being drag-selected lets
+ * the pointer through; otherwise it would become the selection's end (see
+ * `routes/-text-selection-drag-guard.tsx`). Descendants too: popups often set
+ * their own `pointer-events: auto`. */
+[data-selection-drag-inert],
+[data-selection-drag-inert] * {
+  pointer-events: none !important;
+}
+
 .auth-gradient {
   background: linear-gradient(
     to bottom,
     var(--background) 40%,
     var(--auth-gradient-end)
   );
+}
+
+/* The canvas continues the frame. What a phone shows past the frame's last
+ * pixel (under the browser toolbar, in the bottom safe area) is the colour
+ * the gradient ends on, so the page has no edge. The document does not
+ * rubber-band either: a bounce at the top would show that same end colour
+ * above the frame's start. */
+html:has(.auth-gradient) {
+  background-color: var(--auth-gradient-end);
+  overscroll-behavior-y: none;
+}
+
+html:has(.auth-gradient) body {
+  background-color: transparent;
 }
 
 .pele {

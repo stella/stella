@@ -1,0 +1,128 @@
+import { describe, expect, test } from "bun:test";
+
+import { cents } from "@stll/money";
+
+import { allocateAdvanceDeduction } from "./advance-deduction";
+import type { VatBreakdownLine } from "./types";
+
+const bucket = (
+  vatRateBps: number,
+  netAmountMinor: number,
+  vatAmountMinor: number,
+): VatBreakdownLine => ({
+  vatRateBps,
+  vatTreatment: "domestic_vat",
+  netAmountMinor: cents(netAmountMinor),
+  vatAmountMinor: cents(vatAmountMinor),
+  grossAmountMinor: cents(netAmountMinor + vatAmountMinor),
+});
+
+// 10 000.00 at 21 % and 5 000.00 at 12 %.
+const ADVANCE = [
+  bucket(2100, 1_000_000, 210_000),
+  bucket(1200, 500_000, 60_000),
+];
+
+describe("advance deduction allocation", () => {
+  test("a full deduction takes exactly what the advance stated", () => {
+    const parts = allocateAdvanceDeduction({
+      advance: ADVANCE,
+      alreadyDeducted: [],
+      amountMinor: cents(1_770_000),
+    }).unwrap();
+    expect(parts).toEqual(ADVANCE);
+  });
+
+  test("a partial deduction splits by each rate's share and rounds VAT half up", () => {
+    const parts = allocateAdvanceDeduction({
+      advance: ADVANCE,
+      alreadyDeducted: [],
+      amountMinor: cents(100_001),
+    }).unwrap();
+    expect(parts.reduce((sum, part) => sum + part.grossAmountMinor, 0)).toBe(
+      100_001,
+    );
+    // 1 210 000 / 1 770 000 of 100 001 is 68 362.3…; the 12 % bucket gets
+    // 31 638.6…, so the leftover cent goes to it.
+    expect(parts.map((part) => part.grossAmountMinor)).toEqual([
+      cents(68_362),
+      cents(31_639),
+    ]);
+    // 210 000 / 1 210 000 of 68 362 is 11 864.4…; 60 000 / 560 000 of 31 639
+    // is 3 389.8…
+    expect(parts.map((part) => part.vatAmountMinor)).toEqual([
+      cents(11_864),
+      cents(3390),
+    ]);
+  });
+
+  test("the last deduction takes the remainder that earlier ones left", () => {
+    const first = allocateAdvanceDeduction({
+      advance: ADVANCE,
+      alreadyDeducted: [],
+      amountMinor: cents(333_333),
+    }).unwrap();
+    const rest = allocateAdvanceDeduction({
+      advance: ADVANCE,
+      alreadyDeducted: first,
+      amountMinor: cents(1_770_000 - 333_333),
+    }).unwrap();
+    for (const [index, full] of ADVANCE.entries()) {
+      expect(
+        (first[index]?.vatAmountMinor ?? 0) +
+          (rest[index]?.vatAmountMinor ?? 0),
+      ).toBe(full.vatAmountMinor);
+      expect(
+        (first[index]?.netAmountMinor ?? 0) +
+          (rest[index]?.netAmountMinor ?? 0),
+      ).toBe(full.netAmountMinor);
+    }
+  });
+
+  test("an advance that charged no VAT yields a deduction without VAT", () => {
+    const parts = allocateAdvanceDeduction({
+      advance: [
+        {
+          vatRateBps: 0,
+          vatTreatment: "not_vat_payer",
+          netAmountMinor: cents(500_000),
+          vatAmountMinor: cents(0),
+          grossAmountMinor: cents(500_000),
+        },
+      ],
+      alreadyDeducted: [],
+      amountMinor: cents(200_000),
+    }).unwrap();
+    expect(parts).toEqual([
+      {
+        vatRateBps: 0,
+        vatTreatment: "not_vat_payer",
+        netAmountMinor: cents(200_000),
+        vatAmountMinor: cents(0),
+        grossAmountMinor: cents(200_000),
+      },
+    ]);
+  });
+
+  test("refuses a deduction above what the advance has left, or not positive", () => {
+    const taken = allocateAdvanceDeduction({
+      advance: ADVANCE,
+      alreadyDeducted: [],
+      amountMinor: cents(1_000_000),
+    }).unwrap();
+    expect(
+      allocateAdvanceDeduction({
+        advance: ADVANCE,
+        alreadyDeducted: taken,
+        amountMinor: cents(770_001),
+      }).isErr(),
+    ).toBe(true);
+    expect(
+      allocateAdvanceDeduction({
+        advance: ADVANCE,
+        alreadyDeducted: [],
+        amountMinor: cents(0),
+      }).isErr(),
+    ).toBe(true);
+  });
+});

@@ -96,7 +96,7 @@ test.each([
         middleware: [errorBoundary, rateLimit({ ...options, context })],
         routes: routes({
           "/search": {
-            POST: defineEndpoint.public({}, () => {
+            POST: defineEndpoint.public({ effect: "read" }, () => {
               handled += 1;
               return "ok";
             }),
@@ -133,6 +133,7 @@ const FAIL_CLOSED_OWNERS = [
   "handlers/dictation/limits.ts",
   "handlers/legal-resolve/routes.ts",
   "lib/auth/mcp-web-handoff-service.ts",
+  "lib/business-registries/ares-rzp-budget.ts",
   "lib/rate-limit/invoice-email-admission.ts",
   "lib/rate-limit/invoice-link-admission.ts",
   "lib/rate-limit/public-corpus-rate-limits.ts",
@@ -176,9 +177,12 @@ test("every fail-closed counter is owned by the shared unavailable outcome", asy
       .map(([path]) => path)
       .toSorted(),
   ).toEqual([
-    "handlers/case-law/ingestion/adapters/publisher-request-gate.ts",
+    "lib/business-registries/nbs-licences.ts",
+    "lib/business-registries/orsr-lookup-budget.ts",
+    "lib/business-registries/sk-tax-check.ts",
     "lib/rate-limit/concurrency-lease.ts",
     "lib/rate-limit/mcp-read-fence.ts",
+    "lib/rate-limit/publisher-request-gate.ts",
   ]);
   expect(sources.get("lib/non-evicting-redis.ts")).toContain(
     'reason: "store_unavailable"',

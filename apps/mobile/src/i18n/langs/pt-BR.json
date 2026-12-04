@@ -81,6 +81,12 @@
     "documentOpen": "Abrir",
     "documentPreparing": "Criando documento",
     "documentReady": "Documento pronto",
+    "draftCheck": {
+      "failed": "A verificação automática com base nas fontes não foi executada. Revise o rascunho antes de usá-lo.",
+      "needsUser": "Verificado com base nas fontes. {count, plural, one {# ponto precisa da sua decisão.} many {# pontos precisam da sua decisão.} other {# pontos precisam da sua decisão.}}",
+      "passed": "Verificado com base nas fontes",
+      "revised": "Verificado com base nas fontes. Uma versão corrigida vem a seguir."
+    },
     "edit": {
       "action": "Editar",
       "cancel": "Cancelar",
@@ -375,12 +381,12 @@
       "get_document_outline": "Lendo a estrutura do documento",
       "harness_unsupported_item": "Etapa que a stella não consegue mostrar",
       "harness_web_search": "Pesquisando na web",
-      "infosoud_lookup_case": "Busca de processo no InfoSoud",
       "link_matter_contact": "Vincular contato ao caso",
       "list_connectable_connectors": "Integrações",
       "list_stories": "Listando partes do documento",
       "list_templates": "Listando modelos",
       "load-skill": "Lendo orientações",
+      "lookup_court_proceeding": "Consulta de processo judicial",
       "read-contact": "Lendo contato",
       "read-content-across-matters": "Lendo conteúdo em casos",
       "read-skill-resource": "Lendo orientações",

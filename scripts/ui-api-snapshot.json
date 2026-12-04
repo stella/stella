@@ -389,6 +389,7 @@
       "SidebarTrigger",
       "Skeleton",
       "SortableHead",
+      "Sparkline",
       "StellaMark",
       "StellaWordmarkLatin",
       "TABLE_FIRST_LINE",
@@ -446,7 +447,6 @@
       "emptyColor",
       "entityTabGlyph",
       "findTableColumn",
-      "formVariants",
       "formatKeys",
       "getFirstWeekday",
       "getInitials",
@@ -799,7 +799,7 @@
       "FieldValidity"
     ],
     "./components/file-input": ["FileInput"],
-    "./components/form": ["Form", "formVariants"],
+    "./components/form": ["Form"],
     "./components/frame": [
       "Frame",
       "FrameDescription",
@@ -1036,19 +1036,23 @@
       "COMPOSER_TEXT_REGION_MAX_HEIGHT_CLASS",
       "DOC_FLOAT_SURFACE_CLASS"
     ],
+    "./contact-mark": ["ContactMark"],
     "./context-menu": ["ContextMenu", "ContextMenuActionItems"],
     "./control-face": [
       "ButtonFace",
       "CheckboxFace",
+      "ChoiceFace",
       "FaceLabelPending",
       "FieldDescriptionFace",
       "FieldFace",
       "FieldTriggerFace",
+      "FormFace",
       "InputFace",
       "LabelFace",
       "SPLIT_BUTTON_PRIMARY_CLASS",
       "SPLIT_BUTTON_ROOT_CLASS",
       "SPLIT_BUTTON_TRIGGER_CLASS",
+      "SearchFieldFace",
       "SegmentedIconToggleFace",
       "SelectTriggerFace",
       "SplitButtonChevron",
@@ -1184,7 +1188,7 @@
     "./file-input": ["FileInput"],
     "./file-picker": ["openFilePicker"],
     "./file-size": ["formatFileSize", "getFileSizeDisplay"],
-    "./form": ["Form", "formVariants"],
+    "./form": ["Form"],
     "./frame": [
       "Frame",
       "FrameDescription",
@@ -1223,6 +1227,7 @@
       "AlertTriangleIcon",
       "AlignJustifyIcon",
       "AlignLeftIcon",
+      "AnonymizationIcon",
       "ArchiveIcon",
       "ArchiveRestoreIcon",
       "ArrowDownIcon",
@@ -1243,8 +1248,8 @@
       "BracesIcon",
       "BrainIcon",
       "BrowserControlIcon",
-      "Building2Icon",
       "BuildingIcon",
+      "BusinessRegistryIcon",
       "CableIcon",
       "CalendarClockIcon",
       "CalendarIcon",
@@ -1300,7 +1305,6 @@
       "EqualIcon",
       "ExternalLinkIcon",
       "EyeIcon",
-      "EyeOffIcon",
       "FileAudioIcon",
       "FileBadgeIcon",
       "FileCheckIcon",
@@ -1344,6 +1348,7 @@
       "Heading2Icon",
       "Heading3Icon",
       "HelpCircleIcon",
+      "HideIcon",
       "HighlighterIcon",
       "HistoryIcon",
       "ImageIcon",
@@ -1428,13 +1433,14 @@
       "ScrollTextIcon",
       "SearchIcon",
       "SearchXIcon",
+      "SecurityIcon",
       "SendIcon",
       "ServerIcon",
       "Settings2Icon",
       "ShapesIcon",
+      "SharedWithOrganizationIcon",
       "ShieldAlertIcon",
       "ShieldCheckIcon",
-      "ShieldIcon",
       "SigmaIcon",
       "SignatureIcon",
       "SkillIcon",
@@ -1447,6 +1453,7 @@
       "SquareIcon",
       "SquareMinusIcon",
       "SquarePenIcon",
+      "SsoIcon",
       "StarIcon",
       "StarOffIcon",
       "StickyNoteIcon",
@@ -1616,6 +1623,7 @@
     "./kanban-column-header-shell": [
       "KANBAN_COLUMN_NAME_CLASS",
       "KANBAN_COLUMN_WIDTH_CLASS",
+      "KanbanColumnColorSwatch",
       "KanbanColumnHeaderShell",
       "KanbanColumnNameFace",
       "KanbanColumnTitleSlot"
@@ -1661,7 +1669,8 @@
       "SIDE_RAIL_TAB_ICON_SIZE",
       "SIDE_RAIL_WIDTH",
       "TOOLBAR_ROW_HEIGHT",
-      "TOOLBAR_ROW_HEIGHT_PX"
+      "TOOLBAR_ROW_HEIGHT_PX",
+      "TOOLBAR_ROW_TEXT"
     ],
     "./lib/overlay-layer": [
       "BOARD_DRAG_OVERLAY_Z_INDEX",
@@ -1714,7 +1723,11 @@
       "resolveMatterColor",
       "toStoredMatterColor"
     ],
-    "./matter-icon": ["MatterIcon", "MattersNavIcon"],
+    "./matter-icon": [
+      "MatterIcon",
+      "MatterIconLocaleProvider",
+      "MattersNavIcon"
+    ],
     "./menu": [
       "DropdownMenu",
       "DropdownMenuCheckboxItem",
@@ -1763,6 +1776,8 @@
     ],
     "./number-input": ["NumberInput"],
     "./option-color": ["emptyColor", "optionColors", "resolveOptionColor"],
+    "./orientation-gate": ["OrientationGate"],
+    "./orientation-gate-face": ["OrientationGateFace"],
     "./outcome-screen": ["OutcomeScreen"],
     "./outcome-screen-face": ["OutcomeScreenFace"],
     "./outline-rail": [
@@ -1934,7 +1949,12 @@
       "useSidebarInlineSize",
       "useSidebarLayout"
     ],
+    "./sideways-scroller": [
+      "SIDEWAYS_SCROLLER_ATTRIBUTE",
+      "SIDEWAYS_SCROLLER_PROPS"
+    ],
     "./skeleton": ["InlineSkeleton", "Skeleton"],
+    "./sparkline": ["Sparkline"],
     "./split-button": ["SplitButton"],
     "./status-mark": ["StatusMark"],
     "./stella-mark": ["StellaMark"],
@@ -1981,6 +2001,8 @@
       "TabsTab",
       "TabsTrigger"
     ],
+    "./tap-targets": ["expectDisjointTapTargets", "findTapCollisions"],
+    "./task-name": ["TaskName", "useTaskDisplayName"],
     "./text": ["Text"],
     "./text-mark": [
       "SEARCH_HIT_DESCENDANT_MARK_CLASS",
@@ -2016,6 +2038,11 @@
       "TooltipProvider",
       "TooltipTrigger"
     ],
+    "./touch-target": [
+      "TOUCH_TARGET_BEHIND_CLASS",
+      "TOUCH_TARGET_CLASS",
+      "TOUCH_TARGET_REACH_PX"
+    ],
     "./truncated-text": ["TruncatedText", "isTextOverflowing"],
     "./truncated-text-face": [
       "TRUNCATED_TEXT_LINES_CLASS",
@@ -2042,12 +2069,16 @@
       "ViewChromeBar",
       "ViewFilterButton",
       "ViewFilterChip",
-      "ViewToolbarChrome"
+      "ViewToolbarChipButton",
+      "ViewToolbarChrome",
+      "ViewToolbarSelectTrigger"
     ],
     "./view-toolbar-shell": [
       "ViewChromeBar",
       "ViewFilterButtonFace",
       "ViewFilterChipFace",
+      "ViewToolbarChip",
+      "ViewToolbarChipFace",
       "ViewToolbarChrome"
     ],
     "./week": ["getFirstWeekday", "getLocaleWeekInfo", "getWeekendDays"],
@@ -2187,6 +2218,7 @@
     "ComposerFrame.ring": ["anonymized", "attention", "focus", "none"],
     "ComposerFrame.stature": ["compact", "large"],
     "ComposerFrame.surface": ["document", "page"],
+    "ContactMark.type": ["organization", "person"],
     "CourtBadge.size": ["default", "inline", "prose"],
     "CourtBadge.weight": ["dashed", "outline", "solid", "tinted"],
     "DatePickerPopover.layer": [
@@ -2303,10 +2335,15 @@
     "DropdownMenuTrigger.appearance": ["caption", "default"],
     "EntityActionsButton.align": ["center", "end", "start"],
     "EntityActionsButton.side": ["bottom", "left", "right", "top"],
+    "Field.density": ["default", "snug"],
+    "Field.layout": ["inline", "stack"],
     "FieldFace.density": ["default", "snug"],
     "FieldFace.layout": ["inline", "stack"],
     "Form.density": ["compact", "default", "snug"],
-    "Form.layout": ["inline", "stack"],
+    "Form.layout": ["inline", "sections", "stack"],
+    "FormFace.density": ["compact", "default", "snug"],
+    "FormFace.layout": ["inline", "sections", "stack"],
+    "FormFace.role": ["search"],
     "FrameTitle.tone": ["default", "destructive"],
     "HighlightedTextarea.dir": ["ltr", "rtl"],
     "InlineDropIndicator.position": ["after", "before"],
@@ -2329,6 +2366,7 @@
     "LandingItemText.iconTone": ["matter", "muted"],
     "LandingRowIcon.tone": ["matter", "muted"],
     "ListGroupTitle.tone": ["default", "destructive"],
+    "ListItem.layout": ["inline", "wrap"],
     "ListItemDescription.variant": ["code", "paragraph", "text"],
     "ListItemMedia.variant": ["icon", "initial"],
     "ListItemSkeleton.trailing": ["text"],
@@ -2343,6 +2381,8 @@
     "MenuRadioItem.appearance": ["row", "segment"],
     "MenuRadioItem.indicator": ["check", "none"],
     "MenuTrigger.appearance": ["caption", "default"],
+    "OrientationGate.fit": ["container", "free-space"],
+    "OrientationGateFace.fit": ["container", "free-space"],
     "OutcomeScreen.surface": ["embedded", "page"],
     "OutcomeScreen.tone": ["error", "success"],
     "OutlineRail.presentation": ["panel", "popover", "rail"],
@@ -2401,6 +2441,7 @@
     "RunStateMark.size": ["badge", "row"],
     "RunStateMark.state": ["needs-you", "working"],
     "ScrollArea.axis": ["both", "vertical"],
+    "SearchFieldFace.size": ["default", "sm"],
     "SegmentedIconToggle.size": ["compact", "touch"],
     "SegmentedIconToggleFace.size": ["compact", "touch"],
     "SelectTrigger.align": ["center", "start"],
@@ -2456,7 +2497,23 @@
     "TableHead.align": ["center", "end", "start"],
     "TableHeader.surface": ["muted", "plain"],
     "TableRow.tone": ["default", "muted"],
+    "TabsFace.size": ["default", "sm"],
+    "TabsList.size": ["default", "sm"],
     "TabsList.variant": ["default", "underline"],
+    "TaskName.variant": [
+      "badge",
+      "body",
+      "button",
+      "caption",
+      "display",
+      "error",
+      "headline",
+      "label",
+      "link",
+      "rowTitle",
+      "section",
+      "title"
+    ],
     "Text.variant": [
       "badge",
       "body",

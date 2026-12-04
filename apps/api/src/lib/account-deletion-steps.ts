@@ -84,6 +84,7 @@ import {
   searchHistoryEntries,
   searchHistoryOwners,
   searchHistoryTombstones,
+  securityEmailLog,
   sharepointConnections,
   sharepointOAuthState,
   taskAssignees,
@@ -272,6 +273,7 @@ const REVOKE_AUTH_CREDENTIALS_TABLES = [
   scimProjectionGrant,
   scimSubject,
   scimUser,
+  securityEmailLog,
   ssoProvider,
 ] as const satisfies readonly PgTable[];
 
@@ -300,6 +302,9 @@ export const revokeAuthCredentialsAndInvitations = async ({
   await tx.delete(account).where(eq(account.userId, currentUserId));
   await revokeAllUserSessions(tx, currentUserId);
   await tx.delete(twoFactor).where(eq(twoFactor.userId, currentUserId));
+  await tx
+    .delete(securityEmailLog)
+    .where(eq(securityEmailLog.userId, currentUserId));
   await tx.delete(apikey).where(eq(apikey.referenceId, currentUserId));
   // Delete invitations sent by the user, and also invitations sent to the user's email
   await tx.delete(invitation).where(eq(invitation.inviterId, currentUserId));
@@ -445,7 +450,7 @@ export const selectActiveTaskAssignments = async (
       entityId: taskAssignees.entityId,
       organizationId: workspaces.organizationId,
       role: taskAssignees.role,
-      taskName: entities.displayName,
+      taskName: entities.name,
       workspaceId: taskAssignees.workspaceId,
       workspaceName: workspaces.name,
     })
@@ -805,7 +810,7 @@ export const reassignActiveTaskAssignmentsAndDropMemberships = async ({
     tx,
     scope: { type: "account" },
     userId: brandPersistedUserId(currentUserId),
-    actorUserId: brandPersistedUserId(currentUserId),
+    actor: { type: "user", userId: brandPersistedUserId(currentUserId) },
   });
 
   // Account deletion anonymizes the user row, so the assignee FK's SET NULL

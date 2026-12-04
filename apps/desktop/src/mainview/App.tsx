@@ -8,7 +8,6 @@ import { displayLanguageName } from "@stll/locales";
 import { Temporal } from "@stll/time";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { Checkbox } from "@stll/ui/checkbox";
 import {
   Combobox,
   ComboboxEmpty,
@@ -74,6 +73,8 @@ import { DictationSetting } from "./DictationSetting";
 import { KeepAwakeSection } from "./KeepAwakeSection";
 import { LocalLinkedFoldersSection } from "./LocalLinkedFoldersSection";
 import { LocalSkillFoldersSection } from "./LocalSkillFoldersSection";
+import { reportMainSubscriptionFailure } from "./main-telemetry";
+import { NativeStatusMemoryProvider } from "./native-status-memory";
 import { PermissionsSection } from "./PermissionsSection";
 import { SettingsPageHeader } from "./settings-layout";
 import { settingsView, SIDEBAR_PAGES } from "./settings-pages";
@@ -106,14 +107,6 @@ type MissingNotificationPreferenceKey = Exclude<
 true satisfies MissingNotificationPreferenceKey extends never ? true : never;
 
 const isMacDesktop = navigator.userAgent.includes("Mac");
-
-const reportSubscriptionFailure = () => {
-  reportDesktopError({
-    code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
-    operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
-    window: DESKTOP_TELEMETRY_WINDOWS.main,
-  });
-};
 
 /** The view a new window was opened for: `#tab` or `#tab/focus`. */
 const getInitialView = () => {
@@ -655,7 +648,7 @@ const NotificationsPane = ({
               key={item.key}
               title={item.label}
             >
-              <Checkbox
+              <Switch
                 aria-describedby={ids.description}
                 aria-labelledby={ids.label}
                 checked={notificationPreferences[item.key]}
@@ -817,7 +810,7 @@ const useActivityAvailability = () => {
     const stopListening = subscribeDesktopEvent({
       event: ACTIVITY_CHANGED_EVENT,
       handler: read,
-      onError: reportSubscriptionFailure,
+      onError: reportMainSubscriptionFailure,
       onSubscribed: read,
     });
     return () => {
@@ -862,7 +855,9 @@ const App = () => {
   );
   const updateCheck = useUpdateCheck();
   const activityAvailability = useActivityAvailability();
-  const dictationAvailability = useDictationAvailability();
+  const dictationAvailability = useDictationAvailability(
+    DESKTOP_TELEMETRY_WINDOWS.main,
+  );
   // A requested page that depends on the account stays shown while its
   // availability loads, so opening it does not flash General first; it falls
   // back only once the feature is off.
@@ -924,7 +919,7 @@ const App = () => {
         setAgentSettingsFocus(view.agentFocus);
         setDictationFocus(view.dictationFocus);
       },
-      onError: reportSubscriptionFailure,
+      onError: reportMainSubscriptionFailure,
     }),
   );
 
@@ -953,7 +948,7 @@ const App = () => {
           setState(detail);
         });
       },
-      onError: reportSubscriptionFailure,
+      onError: reportMainSubscriptionFailure,
     });
 
     const syncState = async () => {
@@ -1036,7 +1031,7 @@ const App = () => {
     const stopListening = subscribeDesktopEvent({
       event: "desktop-account-changed",
       handler: refresh,
-      onError: reportSubscriptionFailure,
+      onError: reportMainSubscriptionFailure,
     });
     accountRefresh.current = refresh;
     // On mount there is no snapshot to drop yet, and the state effect above
@@ -1100,7 +1095,9 @@ const App = () => {
     try {
       const nextState = await invoke<AppSnapshot>(
         "update_notification_preferences",
-        { prefs: nextPreferences },
+        {
+          prefs: nextPreferences,
+        },
       );
       if (revision !== snapshotRevision.current) {
         return;
@@ -1293,46 +1290,49 @@ const App = () => {
   })();
 
   return (
-    <main className="bg-background text-foreground flex h-dvh overflow-hidden">
-      <WindowDragRegion />
-      <SettingsSidebar
-        accountState={accountState}
-        current={shownPage}
-        onSelect={(nextPage) => {
-          setActivePage(nextPage);
-          // Choosing a page by hand is never the link's visit.
-          setAgentSettingsFocus(null);
-        }}
-        pages={pages}
-        topInset={isMacDesktop ? "titleBar" : "none"}
-      />
-      {/* The page scrolls inside a frame kept clear of the window's edges
+    // Status answers outlive a page, so a page shown again starts from them.
+    <NativeStatusMemoryProvider>
+      <main className="bg-background text-foreground flex h-dvh overflow-hidden">
+        <WindowDragRegion />
+        <SettingsSidebar
+          accountState={accountState}
+          current={shownPage}
+          onSelect={(nextPage) => {
+            setActivePage(nextPage);
+            // Choosing a page by hand is never the link's visit.
+            setAgentSettingsFocus(null);
+          }}
+          pages={pages}
+          topInset={isMacDesktop ? "titleBar" : "none"}
+        />
+        {/* The page scrolls inside a frame kept clear of the window's edges
           and of the strip the window is dragged by. */}
-      <div
-        className={cn(
-          "flex min-w-0 flex-1 flex-col pb-4",
-          isMacDesktop ? "pt-9" : "pt-4",
-        )}
-      >
-        <ScrollArea className="min-h-0 flex-1" key={shownPage}>
-          <div
-            className="mx-auto flex max-w-[40rem] flex-col gap-6 px-6 pt-2 pb-4"
-            data-page={shownPage}
-            data-slot="settings-page"
-          >
-            {error ? (
-              <div
-                className="border-destructive/20 bg-destructive/10 text-destructive-foreground rounded-lg border px-3 py-2 text-sm"
-                role="alert"
-              >
-                {error}
-              </div>
-            ) : null}
-            {page}
-          </div>
-        </ScrollArea>
-      </div>
-    </main>
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 flex-col pb-4",
+            isMacDesktop ? "pt-9" : "pt-4",
+          )}
+        >
+          <ScrollArea className="min-h-0 flex-1" key={shownPage}>
+            <div
+              className="mx-auto flex max-w-[40rem] flex-col gap-6 px-6 pt-2 pb-4"
+              data-page={shownPage}
+              data-slot="settings-page"
+            >
+              {error ? (
+                <div
+                  className="border-destructive/20 bg-destructive/10 text-destructive-foreground rounded-lg border px-3 py-2 text-sm"
+                  role="alert"
+                >
+                  {error}
+                </div>
+              ) : null}
+              {page}
+            </div>
+          </ScrollArea>
+        </div>
+      </main>
+    </NativeStatusMemoryProvider>
   );
 };
 

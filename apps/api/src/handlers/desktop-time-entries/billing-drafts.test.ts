@@ -69,20 +69,15 @@ const USER_ID = toSafeId<"user">("billing-drafter");
 const ORGANIZATION_ID = toSafeId<"organization">("billing-firm");
 beforeEach(() => {
   testState.setConfig("FEATURE_TIME_BILLING", true);
-  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-    "activity-timeline": [
-      {
-        type: "member",
-        organizationId: ORGANIZATION_ID,
-        email: "billing@example.test",
-      },
-    ],
-  });
 });
 const body = createDesktopBillingDraftRequest({
   matterId: MATTER_ID,
   entry: {
-    evidence: { documentNames: ["Agreement"], windowTitles: [] },
+    evidence: {
+      documentNames: ["Agreement"],
+      windowTitles: [],
+      browserHosts: ["registry.invalid"],
+    },
   },
 });
 const NO_CODE_NAMES: DesktopBillingDraftCodeName[] = [];
@@ -245,6 +240,11 @@ const exercise = async ({
                 organizationId: ORGANIZATION_ID,
                 userId: USER_ID,
               },
+              {
+                featureId: "activity-timeline",
+                organizationId: ORGANIZATION_ID,
+                userId: USER_ID,
+              },
             ],
       },
     },
@@ -330,6 +330,11 @@ const exercise = async ({
             : [
                 {
                   featureId: "time-billing",
+                  organizationId: ORGANIZATION_ID,
+                  userId: USER_ID,
+                },
+                {
+                  featureId: "activity-timeline",
                   organizationId: ORGANIZATION_ID,
                   userId: USER_ID,
                 },
@@ -425,6 +430,7 @@ test("one structured request uses selected evidence, region and opaque reference
   expect(calls.at(0)?.schema).toBe(desktopBillingDraftModelResponseSchema);
   expect(calls.at(0)?.region).toBe("eu");
   expect(calls.at(0)?.prompt).toContain("Agreement");
+  expect(calls.at(0)?.prompt).toContain("registry.invalid");
   expect(calls.at(0)?.prompt).not.toContain(MATTER_ID);
   expect(calls.at(0)?.prompt).not.toContain("timeline");
 });

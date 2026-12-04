@@ -297,11 +297,12 @@ export const isServerEndpoint = (source: ParsedSource): boolean => {
   return serverHandlers;
 };
 
-/** A source census: new provider owners and uncovered runtime hosts fail loudly. */
-export const readDockedChatHosts = (): {
-  hosts: DockedChatHost[];
-  providerSources: string[];
-} => {
+type DockedChatCensus = {
+  readonly hosts: readonly DockedChatHost[];
+  readonly providerSources: readonly string[];
+};
+
+const scanDockedChatHosts = (): DockedChatCensus => {
   const sourceFiles = readdirSync(SOURCE_ROOT, {
     recursive: true,
     withFileTypes: true,
@@ -525,4 +526,16 @@ export const readDockedChatHosts = (): {
     hosts: hosts.toSorted((a, b) => a.template.localeCompare(b.template)),
     providerSources,
   };
+};
+
+let census: DockedChatCensus | undefined;
+
+/**
+ * A source census: new provider owners and uncovered runtime hosts fail
+ * loudly. The sources do not change within a process, so every caller after
+ * the first reads the same parse.
+ */
+export const readDockedChatHosts = (): DockedChatCensus => {
+  census ??= scanDockedChatHosts();
+  return census;
 };

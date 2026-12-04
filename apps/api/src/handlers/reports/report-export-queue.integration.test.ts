@@ -50,6 +50,7 @@ import * as decisions from "@/api/lib/workflow/decisions/decide";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import { expectDigestFromHead } from "@/api/tests/helpers/stored-file-digest";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -442,9 +443,9 @@ describe("report export run", () => {
     const row = await readExport();
     expect(row).toMatchObject({ status: "completed", error: null });
     expect(reportDataSpy).toHaveBeenCalledTimes(1);
-    expect(objectWrites().map((request) => request.key)).toEqual([
-      row?.resultS3Key ?? panic("Export result key missing"),
-    ]);
+    const resultKey = row?.resultS3Key ?? panic("Export result key missing");
+    expect(objectWrites().map((request) => request.key)).toEqual([resultKey]);
+    await expectDigestFromHead(fakeS3, resultKey);
     expect(textModelSpy).not.toHaveBeenCalled();
     expect(objectModelSpy).not.toHaveBeenCalled();
     expect(chatObjectSpy).not.toHaveBeenCalled();

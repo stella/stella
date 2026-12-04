@@ -394,12 +394,17 @@ export const nextBatch = ({
   if (outcome === "statement_timeout") {
     ratio = verdict.kind === "degraded" ? 0.5 : 0.75;
   }
-  // ceil on shrink and floor on growth preserve the ratio even for small integer batches.
-  const size = clamp(
-    ratio < 1 ? Math.ceil(state.size * ratio) : Math.floor(state.size * ratio),
-    config.minSize,
-    config.maxSize,
-  );
+  const proportionalSize =
+    ratio < 1 ? Math.ceil(state.size * ratio) : Math.floor(state.size * ratio);
+  // When the decision calls for a timeout shrink or stable growth, rounding
+  // must still move a small batch by at least one row within its bounds.
+  let adjustedSize = proportionalSize;
+  if (outcome === "statement_timeout") {
+    adjustedSize = Math.min(state.size - 1, proportionalSize);
+  } else if (ratio > 1) {
+    adjustedSize = Math.max(state.size + 1, proportionalSize);
+  }
+  const size = clamp(adjustedSize, config.minSize, config.maxSize);
   const sleepMs = clamp(
     verdict.kind === "degraded" ? state.sleepMs * 2 : state.sleepMs / 2,
     config.minSleepMs,

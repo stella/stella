@@ -99,6 +99,8 @@ SELFHOST_BOOTSTRAP_TOKEN=${{secret(40, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN
 # SMTP_PORT=587
 # SMTP_USERNAME=resend
 # TRANSACTIONAL_EMAIL_FROM=noreply@example.com
+# Optional dedicated sender on a security-mail subdomain for OTPs and security alerts.
+# SECURITY_EMAIL_FROM=security@security.example.com
 
 GOTENBERG_URL=http://${{gotenberg.RAILWAY_PRIVATE_DOMAIN}}:3000
 GOTENBERG_USERNAME=${{gotenberg.GOTENBERG_API_BASIC_AUTH_USERNAME}}
@@ -143,6 +145,7 @@ Template editor checklist for `api` variables:
 | `SMTP_PORT`                    | Optional SMTP port                                                                  | No           |
 | `SMTP_USERNAME`                | Optional SMTP username                                                              | No           |
 | `TRANSACTIONAL_EMAIL_FROM`     | Optional verified sender address                                                    | No           |
+| `SECURITY_EMAIL_FROM`          | Optional verified security-mail subdomain sender (falls back to transactional from) | No           |
 | `S3_ENDPOINT`                  | `${{stella-files.ENDPOINT}}`                                                        | No           |
 | `S3_BUCKET`                    | `${{stella-files.BUCKET}}`                                                          | No           |
 | `S3_REGION`                    | `${{stella-files.REGION}}`                                                          | No           |
@@ -517,5 +520,6 @@ default for Railway-style self-hosted deployments. Override the feature flags
 only when intentionally disabling desktop editing.
 
 Users install the signed stella desktop app, open the Railway-hosted web app,
-go to **Settings -> Account -> Desktop**, and click **Connect**. The desktop
+go to **Settings -> Account -> Connections**, and click **It's installed,
+connect** on the stella desktop row. The desktop
 app stores trust for the exact Railway web/API origins.

@@ -123,6 +123,7 @@ export const deleteRateTableInTx = async ({
 
 const deleteRateTable = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Permanently delete one rate table from a matter and, with it, every " +

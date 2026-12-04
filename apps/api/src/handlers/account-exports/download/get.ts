@@ -12,10 +12,13 @@ import {
   createSafeSessionHandler,
 } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import { getMcpBaseUrl } from "@/api/mcp/constants";
 
 const personalDataExportDownloadLink = createSafeSessionHandler(
   {
+    effect: "unverified",
     accountScope: "stella:account_export_read",
     accountAccess: ACCOUNT_ACCESS.accountControl,
     contract: "patch",
@@ -28,9 +31,9 @@ const personalDataExportDownloadLink = createSafeSessionHandler(
     },
     params: accountExportParams,
     description:
-      "Get an expiring authenticated download URL for your ready personal data export. Returns downloadUrl and expiresAt, never archive bytes. Open the URL in a browser signed in to the same account, or fetch it with an OAuth token that has stella:account_export_read consent. Poll account-exports.status.get while building; call account-exports.create for an expired or failed export.",
+      "Get the file delivery for your ready personal data export. Open its expiring URL in a browser signed in to the same account, or fetch it with an OAuth token that has stella:account_export_read consent. Poll account-exports.status.get while building; call account-exports.create for an expired or failed export.",
   },
-  async function* ({ user, params: { exportId } }) {
+  async function* ({ user, request, params: { exportId } }) {
     const row = yield* Result.await(
       Result.tryPromise(
         async () =>
@@ -43,7 +46,7 @@ const personalDataExportDownloadLink = createSafeSessionHandler(
       ),
     );
     const status = row === null ? null : accountExportStatus(row);
-    if (status?.status !== "ready") {
+    if (status?.status !== "ready" || !row?.objectKey) {
       return Result.err(
         new HandlerError({
           status: 404,
@@ -53,15 +56,35 @@ const personalDataExportDownloadLink = createSafeSessionHandler(
         }),
       );
     }
+    const metadata = yield* Result.await(
+      readDownloadFileMetadata({
+        key: row.objectKey,
+        signal: request.signal,
+        message: "Failed to verify the account export.",
+      }),
+    );
+    if (metadata === null) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: "account_export_download_unavailable",
+          message: "Export is unavailable or expired.",
+          hint: "Call account-exports.create to request a replacement.",
+        }),
+      );
+    }
     return Result.ok({
       id: status.id,
-      download: {
+      download: describeFileDelivery({
+        ...metadata,
+        fileName: `personal-data-${status.id}.zip`,
+        contentType: "application/zip",
         downloadUrl: buildVersionedApiUrl(
           getMcpBaseUrl(),
           `/me/data-exports/${encodeURIComponent(status.id)}/download`,
         ),
         expiresAt: status.expiresAt.toISOString(),
-      },
+      }),
     });
   },
 );

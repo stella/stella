@@ -18,6 +18,7 @@ import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,

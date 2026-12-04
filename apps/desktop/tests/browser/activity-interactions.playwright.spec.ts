@@ -302,6 +302,7 @@ const installNativeBoundary = async ({
           type: "stored",
           revision: 0,
           rules: [],
+          reviewRuleIds: [],
         }),
         // The native settings read: the day's settings and deletion state
         // with the names of its apps, longest first, never its segments.
@@ -334,6 +335,9 @@ const installNativeBoundary = async ({
             latestDate: day.latestDate,
             deletionStatus: day.deletionStatus,
             persistence: day.persistence,
+            recordingStatus: day.recordingStatus,
+            pause: day.pause,
+            stoppedReason: day.stoppedReason,
             retention: day.retention,
             excludedApps: day.excludedApps,
             otherAccountHistoryDays: day.otherAccountHistoryDays,
@@ -861,7 +865,10 @@ const openSuggestion = async (page: Page, matter: string) => {
 };
 
 type CaptureModeLabel =
-  "captureModeAppOnly" | "captureModeNothing" | "captureModeTitles";
+  | "captureModeAppOnly"
+  | "captureModeNothing"
+  | "captureModeTitles"
+  | "captureModeBrowserTitles";
 
 /** One choice in an app's row of the Settings list, by its words. */
 const captureMode = (
@@ -2092,7 +2099,7 @@ test("detail capture is unchecked in the settings until chosen and can be turned
   page,
 }) => {
   await installNativeBoundary({ page, view: "settings" });
-  const details = page.getByRole("checkbox", {
+  const details = page.getByRole("switch", {
     name: enMessages.activity.captureDetails,
   });
   await expect(details).not.toBeChecked();
@@ -2213,7 +2220,11 @@ test("a browser records its app name until titles are chosen for it in settings"
     view: "settings",
     snapshot: BROWSER_DAY,
   });
-  const titles = captureMode(page, NATIVE_BROWSER.name, "captureModeTitles");
+  const titles = captureMode(
+    page,
+    NATIVE_BROWSER.name,
+    "captureModeBrowserTitles",
+  );
   const appOnly = captureMode(page, NATIVE_BROWSER.name, "captureModeAppOnly");
   await expect(appOnly).toHaveAttribute("aria-pressed", "true");
   await expect(
@@ -2300,8 +2311,11 @@ test("with details off the modes say why window titles are unavailable", async (
       browserTitleApps: [NATIVE_BROWSER],
     },
   });
-  for (const app of ["Example Editor", NATIVE_BROWSER.name]) {
-    const titles = captureMode(page, app, "captureModeTitles");
+  for (const [app, titleLabel] of [
+    ["Example Editor", "captureModeTitles"],
+    [NATIVE_BROWSER.name, "captureModeBrowserTitles"],
+  ] as const) {
+    const titles = captureMode(page, app, titleLabel);
     await expect(titles).toBeDisabled();
     await expect(titles).toHaveAttribute("aria-pressed", "false");
     await expect(captureMode(page, app, "captureModeAppOnly")).toHaveAttribute(
@@ -3009,7 +3023,7 @@ test("call recording is on by default and changes only on explicit choice", asyn
   page,
 }) => {
   await installNativeBoundary({ page, view: "settings" });
-  const calls = page.getByRole("checkbox", {
+  const calls = page.getByRole("switch", {
     name: enMessages.activity.detectCalls,
   });
   await expect(calls).toBeChecked();

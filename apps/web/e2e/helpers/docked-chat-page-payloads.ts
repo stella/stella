@@ -72,6 +72,9 @@ export const dockedChatPagePayloads = ({
     settlement: { kind: "open" as const },
     originalInvoice: null,
     creditNotes: { type: "complete", rows: [] },
+    advanceDeductions: [],
+    deductibleAdvances: { type: "complete", rows: [] },
+    deductedBy: { type: "complete", rows: [] },
     sentAt: null,
     paidAt: null,
     finalizedAt: null,
@@ -84,6 +87,7 @@ export const dockedChatPagePayloads = ({
     resultEntityId: toSafeId<"entity">(resourceId),
     resultFieldId: null,
     downloadUrl: null,
+    download: null,
   };
   const correspondence = {
     record: {

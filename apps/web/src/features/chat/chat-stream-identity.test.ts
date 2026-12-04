@@ -365,8 +365,6 @@ type Cause = StreamChunk | "approval" | "regenerate" | "send" | "stop";
 
 type Emit = {
   cause: Cause;
-  /** STEP_STARTED changes SDK state without emitting messages. */
-  stepName: string | undefined;
   /** The cached projections equal fresh ones over the same messages. */
   fresh: boolean;
   raw: readonly UIMessage<ChatClientTools>[];
@@ -390,14 +388,48 @@ const streamSession = async ({
   let stopped = false;
   const watch = createChangeWatch();
   let cause: Cause = "send";
-  let stepName: string | undefined;
   let latest: UIMessage<ChatClientTools>[] = [];
   let approvalId: string | undefined;
   let stop: () => void = () => undefined;
   const runs: { answerId: string; spec: RunSpec }[] = [
     { answerId: ANSWER_ID, spec: session.first },
   ];
+  // The SDK pulls a connection apart from the loop that processes its chunks,
+  // and that loop yields to the host once a chunk budget is spent, so the
+  // run below can be chunks ahead of the page. A snapshot or a stop stands
+  // for what the page holds, so it waits until the client has taken every
+  // chunk the run yielded before it.
+  let yielded = 0;
+  let taken = 0;
+  let caughtUp: PromiseWithResolvers<undefined> | undefined;
+  const pageCaughtUp = async () => {
+    if (taken < yielded) {
+      caughtUp = Promise.withResolvers<undefined>();
+      await caughtUp.promise;
+    }
+  };
+  // The server's snapshot is the engine's history, which holds no answer the
+  // model has not written into yet.
+  const pageSnapshot = async () => {
+    await pageCaughtUp();
+    return buildWireSnapshot(
+      latest.filter(
+        ({ parts, role }) => role !== "assistant" || parts.length > 0,
+      ),
+    );
+  };
   const runChunks = async function* (
+    run: RunAgentInputContext,
+  ): AsyncGenerator<StreamChunk> {
+    // Each run starts after the client settled the one before it.
+    yielded = 0;
+    taken = 0;
+    for await (const chunk of runBody(run)) {
+      yielded += 1;
+      yield chunk;
+    }
+  };
+  const runBody = async function* (
     run: RunAgentInputContext,
   ): AsyncGenerator<StreamChunk> {
     const started = {
@@ -435,10 +467,11 @@ const streamSession = async ({
     };
     for (const chunk of chunks) {
       yield chunk.type === EventType.MESSAGES_SNAPSHOT
-        ? buildWireSnapshot(latest)
+        ? await pageSnapshot()
         : chunk;
     }
     if (spec.end === "stop") {
+      await pageCaughtUp();
       cause = "stop";
       stopped = true;
       stop();
@@ -447,7 +480,7 @@ const streamSession = async ({
     yield { type: EventType.TEXT_MESSAGE_END, messageId: answerId };
     if (spec.end === "snapshot") {
       // The server's history equals what the page holds.
-      yield buildWireSnapshot(latest);
+      yield await pageSnapshot();
     }
     if (awaited !== undefined) {
       approvalId = `approval-${awaited}`;
@@ -508,15 +541,13 @@ const streamSession = async ({
     },
     onChunk: (chunk) => {
       cause = chunk;
-      if (
-        chunk.type === EventType.RUN_STARTED ||
-        chunk.type === EventType.MESSAGES_SNAPSHOT
-      ) {
-        stepName = undefined;
-      } else if (chunk.type === EventType.REASONING_MESSAGE_START) {
-        stepName = chunk.messageId;
+      taken += 1;
+      // Resumes the run once this chunk's processing, which runs on from
+      // here synchronously, has updated the page.
+      if (taken === yielded) {
+        caughtUp?.resolve(undefined);
+        caughtUp = undefined;
       }
-      // Reasoning message IDs own thinking; STEP events carry activity only.
     },
     onLoadingChange: (isLoading) => {
       if (!isLoading) {
@@ -533,7 +564,6 @@ const streamSession = async ({
       watch.observe(shown);
       emits.push({
         cause,
-        stepName,
         fresh: matchesFreshProjection(messages),
         raw: messages,
         shown,
@@ -678,7 +708,6 @@ type ReasoningTargetOptions = {
   message: ChatUIMessage;
   historyIds: ReadonlySet<string>;
   activeAssistantId: string | undefined;
-  stepName: string | undefined;
 };
 
 /** The SDK attaches reasoning to its active assistant, which may be an
@@ -689,18 +718,15 @@ const reasoningTargetsMessage = ({
   message,
   historyIds,
   activeAssistantId,
-  stepName,
 }: ReasoningTargetOptions) =>
   cause.type === EventType.REASONING_MESSAGE_CONTENT &&
   message.id === activeAssistantId &&
   !historyIds.has(message.id) &&
   message.role === "assistant" &&
+  // The SDK keeps its step key internal: the part this chunk wrote is the
+  // thinking that now ends with its delta.
   message.parts.some(
-    (part) =>
-      part.type === "thinking" &&
-      "stepId" in part &&
-      (part.stepId === cause.messageId ||
-        (stepName !== undefined && part.stepId === stepName)),
+    (part) => part.type === "thinking" && part.content.endsWith(cause.delta),
   );
 
 type ToolTargetOptions = {
@@ -922,7 +948,7 @@ const expectStableStreamIdentity = ({
       fresh: true,
     });
     const previous = emits.at(index - 1);
-    const { cause, stepName } = next;
+    const { cause } = next;
     // A page action (approval, stop, regenerate) may rebuild messages.
     if (index === 0 || previous === undefined || typeof cause !== "object") {
       continue;
@@ -950,7 +976,6 @@ const expectStableStreamIdentity = ({
           message,
           historyIds,
           activeAssistantId,
-          stepName,
         }) &&
         !toolTargetsMessage({
           cause,
@@ -1017,16 +1042,12 @@ describe("streamed chunks keep what they do not change", () => {
     const earlier = {
       id: "earlier-fallback",
       role: "assistant" as const,
-      parts: [
-        { type: "thinking" as const, content: "Earlier", stepId: "step" },
-      ],
+      parts: [{ type: "thinking" as const, content: "Earlier" }],
     };
     const active = {
       id: "active-fallback",
       role: "assistant" as const,
-      parts: [
-        { type: "thinking" as const, content: "Current", stepId: "step" },
-      ],
+      parts: [{ type: "thinking" as const, content: "Current" }],
     };
     const cause = {
       type: EventType.REASONING_MESSAGE_CONTENT,
@@ -1035,7 +1056,6 @@ describe("streamed chunks keep what they do not change", () => {
     } as const;
     const before = {
       cause,
-      stepName: "step",
       fresh: true,
       raw: [earlier, active],
       shown: [earlier, active],
@@ -1046,7 +1066,6 @@ describe("streamed chunks keep what they do not change", () => {
         {
           type: "thinking" as const,
           content: "Current reasoning",
-          stepId: "step",
         },
       ],
     };
@@ -1057,7 +1076,6 @@ describe("streamed chunks keep what they do not change", () => {
         before,
         {
           cause,
-          stepName: "step",
           fresh: true,
           raw: [earlier, continued],
           shown: [earlier, continued],
@@ -1072,7 +1090,6 @@ describe("streamed chunks keep what they do not change", () => {
           before,
           {
             cause,
-            stepName: "step",
             fresh: true,
             raw: [earlier, continued],
             shown: [{ ...earlier }, continued],
@@ -1125,9 +1142,7 @@ describe("streamed chunks keep what they do not change", () => {
       return part?.type === "text" && part.content === " ";
     });
     const projectedOwner = textEmit.shown.find(({ id }) => id === rawOwner?.id);
-    expect(projectedOwner?.parts).toEqual([
-      { type: "thinking", content: "", stepId: "answer-reasoning-0" },
-    ]);
+    expect(projectedOwner?.parts).toEqual([{ type: "thinking", content: "" }]);
     const historyIds = new Set(history.map(({ id }) => id));
     const corrupted = {
       ...textEmit,
@@ -1327,26 +1342,23 @@ describe("streamed chunks keep what they do not change", () => {
     const observed = await streamSession({ session });
     expectStableStreamIdentity({ ...observed, history });
     const historyIds = new Set(history.map(({ id }) => id));
-    const reachedFallbackReasoning = observed.emits.some(
-      ({ cause, shown, stepName }) => {
-        if (typeof cause !== "object") {
-          return false;
-        }
-        return shown.some(
-          (message) =>
-            !STREAMED_IDS.has(message.id) &&
-            reasoningTargetsMessage({
-              cause,
-              message,
-              historyIds,
-              activeAssistantId: shown.findLast(
-                ({ id, role }) => role === "assistant" && !historyIds.has(id),
-              )?.id,
-              stepName,
-            }),
-        );
-      },
-    );
+    const reachedFallbackReasoning = observed.emits.some(({ cause, shown }) => {
+      if (typeof cause !== "object") {
+        return false;
+      }
+      return shown.some(
+        (message) =>
+          !STREAMED_IDS.has(message.id) &&
+          reasoningTargetsMessage({
+            cause,
+            message,
+            historyIds,
+            activeAssistantId: shown.findLast(
+              ({ id, role }) => role === "assistant" && !historyIds.has(id),
+            )?.id,
+          }),
+      );
+    });
     expect(reachedFallbackReasoning).toBe(true);
   });
 

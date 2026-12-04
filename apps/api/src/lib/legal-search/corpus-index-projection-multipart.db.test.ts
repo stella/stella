@@ -1,8 +1,9 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { dbClock } from "@stll/test-kit/db";
 import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/root";
@@ -23,15 +24,20 @@ import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/co
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   censusCorpusProjectionRevisions,
-  CORPUS_PROJECTION_APPEND_COMMIT_MODE,
+  corpusIndexAppendPublishDelayMs,
   corpusProjectionRevisionsQuery,
   deleteCorpusProjectionRevisions,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
+import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import { corpusProjectionAppendPublishBarrier } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import { writeCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
+import { ingestOutcomeOf } from "@/api/tests/helpers/corpus-index-ingest-outcome";
+import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
+import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -39,6 +45,7 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TARGET = { family: "legislation", generation: "legislation_v2" } as const;
 const MANIFEST = CORPUS_INDEX_MANIFESTS.legislation_v2;
+const PUBLISH_DELAY_MS = corpusIndexAppendPublishDelayMs(MANIFEST);
 const SOURCE_ID = "0198e331-e578-7000-8000-0000000000c1";
 const DOCUMENT_ID = "0198e331-e578-7000-8000-0000000000c2";
 const EPOCH = 5n;
@@ -58,48 +65,39 @@ const runInTransaction = async <TResult>(
     async (tx) => await operation(asTestRaw<Transaction>(tx)),
   );
 
+/**
+ * One cycle, and the documents per revision its accepted parts queued: the
+ * engine as a census after the barrier sees it, every queued part published.
+ */
 const runCycle = async (
-  ingestCommittedBatch: (
+  ingestQueuedBatch: (
     indexId: string,
     ndjson: string,
   ) => Promise<Result<void, CorpusIndexError>>,
 ) => {
-  const revisionCounts = new Map<string, number>();
-  return await executeCorpusProjectionAppendCycle({
+  const published = new Map<string, number>();
+  const result = await executeCorpusProjectionAppendCycle({
     runInTransaction,
     client: {
-      ingestCommittedBatch: async ({ indexId, ndjson }) => {
-        const result = await ingestCommittedBatch(indexId, ndjson);
-        if (result.isErr()) {
-          return result;
+      ingestQueuedBatch: async ({ indexId, ndjson }) => {
+        const ingested = await ingestQueuedBatch(indexId, ndjson);
+        if (ingested.isErr()) {
+          return ingestOutcomeOf(ingested);
         }
         for (const line of ndjson.split("\n")) {
           const { projection_revision } = JSON.parse(line);
           if (typeof projection_revision !== "string") {
             panic("Accepted document has no projection revision");
           }
-          revisionCounts.set(
+          published.set(
             projection_revision,
-            (revisionCounts.get(projection_revision) ?? 0) + 1,
+            (published.get(projection_revision) ?? 0) + 1,
           );
         }
-        return result;
+        return ingestOutcomeOf(ingested);
       },
-      ingestQueuedBatch: async () =>
-        panic("Projection append must wait for publication"),
-      aggregate: async ({ query }) =>
-        Result.ok({
-          projection_revisions: {
-            buckets: Array.from(revisionCounts, ([key, doc_count]) => ({
-              key,
-              doc_count,
-            })).filter(({ key }) => query.includes(`"${key}"`)),
-            doc_count_error_upper_bound: 0,
-            sum_other_doc_count: 0,
-          },
-        }),
     },
-    commitMode: CORPUS_PROJECTION_APPEND_COMMIT_MODE.queued,
+    pacer: unpacedCorpusProjectionAppendPacer(),
     family: TARGET.family,
     generation: TARGET.generation,
     scope: CORPUS_PROJECTION_GENERATION_SCOPE,
@@ -108,7 +106,38 @@ const runCycle = async (
     payloadReadConcurrency: 1,
     retryDelayMs: 5000,
     payloadRetryLimit: 3,
-    proofAfterIndexId: null,
+  });
+  return { result, published };
+};
+
+/** The proof drain once every barrier recorded so far has passed. */
+const drainPastBarrier = async (published: ReadonlyMap<string, number>) => {
+  const row = (
+    await db.execute<{ ms: number }>(
+      sql`SELECT (extract(epoch FROM ${dbClock.fromNow(PUBLISH_DELAY_MS + 1000)}) * 1000)::float8 AS ms`,
+    )
+  ).rows.at(0);
+  return await drainCorpusProjectionProofs({
+    runInTransaction,
+    client: {
+      aggregate: async ({ query }) =>
+        Result.ok({
+          projection_revisions: {
+            buckets: Array.from(published, ([key, doc_count]) => ({
+              key,
+              doc_count,
+            })).filter(({ key }) => query.includes(`"${key}"`)),
+            doc_count_error_upper_bound: 0,
+            sum_other_doc_count: 0,
+          },
+        }),
+      readIngestShardPositions: caughtUpShardPositions,
+    },
+    log: createCorpusProjectionPublicationLog(),
+    family: TARGET.family,
+    generation: TARGET.generation,
+    scope: CORPUS_PROJECTION_GENERATION_SCOPE,
+    testNow: new Date(row?.ms ?? panic("The database returned no clock")),
   });
 };
 
@@ -208,7 +237,7 @@ afterAll(async () => {
 
 test("an oversized act without an AST commits all text passages after the last part", async () => {
   const accepted: Record<string, unknown>[][] = [];
-  const result = await runCycle(async (_indexId, ndjson) => {
+  const { result, published } = await runCycle(async (_indexId, ndjson) => {
     accepted.push(
       ndjson.split("\n").map((line) => {
         const doc: Record<string, unknown> = JSON.parse(line);
@@ -224,7 +253,7 @@ test("an oversized act without an AST commits all text passages after the last p
 
   const documents = accepted.flat();
   expect(result.requestCount).toBeGreaterThan(1);
-  expect(result.applied).toBe(1);
+  expect(result.accepted).toBe(1);
   expect(documents.length).toBeGreaterThan(1);
   expect(documents.map(({ text }) => text).join("")).toBe(TEXT);
   expect(documents.filter(({ is_opening }) => is_opening)).toHaveLength(1);
@@ -232,13 +261,22 @@ test("an oversized act without an AST commits all text passages after the last p
     new Set(documents.map(({ projection_revision }) => projection_revision))
       .size,
   ).toBe(1);
-  const intents = await db
-    .select({
-      status: corpusIndexProjectionIntents.status,
-      expectedDocumentCount: corpusIndexProjectionIntents.expectedDocumentCount,
-    })
-    .from(corpusIndexProjectionIntents);
-  expect(intents).toEqual([
+  const readIntents = async () =>
+    await db
+      .select({
+        status: corpusIndexProjectionIntents.status,
+        expectedDocumentCount:
+          corpusIndexProjectionIntents.expectedDocumentCount,
+      })
+      .from(corpusIndexProjectionIntents);
+  // Recorded once, after the last part, with every part's documents.
+  expect(await readIntents()).toEqual([
+    { status: "append_committed", expectedDocumentCount: documents.length },
+  ]);
+
+  const proved = await drainPastBarrier(published);
+  expect(proved).toMatchObject({ claimed: 1, applied: 1, censusFailures: [] });
+  expect(await readIntents()).toEqual([
     { status: "applied", expectedDocumentCount: documents.length },
   ]);
 });
@@ -293,7 +331,7 @@ test("a later part failure leaves the whole revision pending cleanup", async () 
   let accepted: Record<string, unknown>[] = [];
   const partStarts: Date[] = [];
   let calls = 0;
-  const result = await runCycle(async (_indexId, ndjson) => {
+  const { result } = await runCycle(async (_indexId, ndjson) => {
     calls += 1;
     const started = await db
       .select({ appendStartedAt: corpusIndexProjectionIntents.appendStartedAt })

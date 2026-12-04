@@ -13,6 +13,14 @@
     "runRemainingPage": "Verbleibende ausführen (diese Seite)",
     "runSelectedRows": "Ausführen für {count, plural, one {# ausgewählte Zeile} other {# ausgewählte Zeilen}}",
     "selectedRun": "KI-Spalten ausführen für {count, plural, one {# Zeile} other {# Zeilen}}",
+    "translateAnswers": "Antworten übersetzen",
+    "translateDone": "{count, plural, =0 {Keine Antworten mussten übersetzt werden.} one {# Antwort übersetzt.} other {# Antworten übersetzt.}}",
+    "translateFailed": "{failed, plural, one {# Antwort konnte nicht übersetzt werden} other {# Antworten konnten nicht übersetzt werden}} ({translated, number} übersetzt). Versuchen Sie es erneut.",
+    "translateNoColumns": "Blenden Sie eine KI-Spalte ein, um ihre Antworten zu übersetzen.",
+    "translatePickLanguage": "Wählen Sie zuerst eine Sprache.",
+    "translateSelectedRows": "{count, plural, one {# Zeile übersetzen} other {# Zeilen übersetzen}}",
+    "translateTable": "Tabelle übersetzen",
+    "translateTableScope": "Umfasst alle Dokumente der Akte, auch durch Filter ausgeblendete Zeilen. Wählen Sie Zeilen aus, um nur diese zu übersetzen.",
     "waitToRun": "Warten Sie, bis der laufende Durchgang abgeschlossen ist."
   },
   "avt": {
@@ -302,7 +310,6 @@
         "status": "Statusänderungen"
       },
       "noMatches": "Keine Aktionen entsprechen diesen Filtern.",
-      "noStatus": "Kein Status",
       "none": "Noch keine Aktionen",
       "reasonUnrecorded": "Keine Begründung erfasst: Dies geschah, bevor Begründungen erforderlich waren.",
       "runButton": "Prüfverlauf",

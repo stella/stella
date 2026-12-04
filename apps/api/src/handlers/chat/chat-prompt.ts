@@ -4,7 +4,7 @@
  * Extracted from the chat actor so both the actor and the
  * REST chat endpoint can share the same prompt logic.
  */
-import { panic, Result, UnhandledException } from "better-result";
+import { panic, Result } from "better-result";
 import { and, asc, count, eq, isNull, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -149,10 +149,7 @@ import {
 } from "@/api/lib/chat/ref-registry";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
-import {
-  CorpusPayloadUnavailableError,
-  HandlerError,
-} from "@/api/lib/errors/tagged-errors";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
 import {
   loadOfficeEvidence,
@@ -165,7 +162,10 @@ import {
   readCorpusTombstones,
 } from "@/api/lib/legal-search/corpus-reads";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
-import { readCorpusPayloadOrFallback } from "@/api/lib/legal-search/corpus-storage";
+import {
+  classifyCorpusReadFailure,
+  readCorpusPayloadOrFallback,
+} from "@/api/lib/legal-search/corpus-storage";
 import { canonicalLegislationTextSource } from "@/api/lib/legal-search/legislation-canonical-source";
 import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
 import {
@@ -454,7 +454,7 @@ const CORPUS_ONLY_CASE_LAW_SECTION = buildCorpusOnlyCaseLawSection({
 });
 
 /**
- * Exported for the playbook-authoring eval, whose chat surface offers
+ * Exported for the playbook-builder eval, whose chat surface offers
  * `spawn_subagents` under the same instruction a chat turn carries.
  */
 export const SUBAGENT_DELEGATION_SECTION = `DELEGATION: When a task splits into independent pieces (no piece depends on another's result), call \`spawn_subagents\` to run them in parallel instead of doing them one by one yourself. Subagents are cheaper and start without asking the user; their writes come back to you as proposals that the user approves one by one. Titles: user's language, 1–${SUBAGENT_TITLE_MAX_CHARS} characters, subject only; no IDs or instructions. Details go in task. Prefer this whenever breadth or parallelism would speed up the task.`;
@@ -467,6 +467,11 @@ const ASK_USER_BOUNDARY_WITH_SKILLS = `${ASK_USER_BOUNDARY} EXCEPTION: \`load-sk
 // Rules every chat turn follows, wherever it runs.
 const TRUTHFULNESS_RULE =
   "TRUTHFULNESS: Never guess, infer, or fabricate document content — retrieve via tools first. Only claim an action occurred when its tool returned success for that action; surface skips, no-ops, and errors plainly.";
+
+// A deliverable shipped beside a list of its own fixable defects, or with
+// an offer to redo it a better way, hands the user work the turn could do.
+const FINISHED_WORK_RULE =
+  "FINISHED WORK: Before you present something you produced (a draft, a review, a filled template), check it against the material it came from and repair every defect that material lets you fix. Then report only what needs the user: a missing fact, a judgement call, a choice between options. Never present work together with a list of its fixable defects, and never offer a better approach you can carry out yourself; carry it out instead.";
 
 const TOOL_FAILURE_RECOVERY_RULE =
   "TOOL FAILURE RECOVERY: A failed tool call is not a failed user turn. Read the tool error, then continue autonomously: correct the input, choose an available alternative, or complete the task without that tool. Mention the failure only when it materially limits the answer. Ask the user to retry only when no useful path remains. If the error names a server-side defect, never repeat the identical call — the server refuses re-execution for the rest of the turn; use another tool or state the limitation.";
@@ -533,6 +538,7 @@ const buildCoreRuleSections = ({
     : ASK_USER_BOUNDARY,
   "REPEATED-QUESTION GUARD: When the user answers a question (even tersely — 'Yes', 'Czechia', 'all parties'), treat the answer as the answer and advance to the next step. Do not re-ask the same question with cosmetic rewording or restate it as confirmation. If their answer leaves a required fact still missing, ask ONLY for that missing fact, never the one they already answered.",
   TRUTHFULNESS_RULE,
+  FINISHED_WORK_RULE,
   TOOL_FAILURE_RECOVERY_RULE,
   "WRITES: Creating, updating, or deleting matter data happens through direct write tools, discoverable the same way as the read surface. Every write is gated — the user approves each call before it runs — so never state or imply a change was made until that tool returns success; a pending approval is not a completed action. Library, template, contact and organization writes need no matter; a write that works inside a matter says so when the user has none yet. Then offer to create one: ask with `ask-user` for its name and client, create it only once they agree, and retry the original write in the new matter. If their role cannot create matters, say who can instead.",
   FRESH_DATA_RULE,
@@ -614,6 +620,7 @@ const buildLocalRunCoreRuleSections = (
   LOCAL_RUN_IDENTITY,
   localRunCapabilities(webSearch),
   TRUTHFULNESS_RULE,
+  FINISHED_WORK_RULE,
   TOOL_FAILURE_RECOVERY_RULE,
   LOCAL_RUN_WRITES,
   FRESH_DATA_RULE,
@@ -2202,7 +2209,7 @@ const buildActiveDocxEditPrompt = (
     "Do not call `execute_typescript` (or its `external_*` read functions) or `create-document` to satisfy active DOCX edit requests; `suggest_changes` is the only tool that can propose changes to the open document.",
     'CASCADING CHANGES: Before proposing any edit, scan the document for places that REFER TO or DEPEND ON the value being changed and include the dependent fixes in the SAME tool call. Examples: (a) the user changes a price — every restatement of that number in words, in totals, in instalment schedules, in deposit/balance lines, in penalty caps that reference it, must be updated together; (b) the user changes a party name — every occurrence (signature block, header, cross-reference list, defined-terms section) must follow; (c) the user changes a date — derived deadlines, anniversaries, and statute references that depend on it must follow; (d) the user changes a clause number — every cross-reference ("as set out in Article X") must follow. If the right cascade is genuinely ambiguous (e.g. user lowers the total but the document splits it into deposit + arrears and you cannot tell which side absorbs the delta), call `ask-user` ONCE with the specific cascade question before producing any operations. Don\'t propose half a change.',
     "Use the block ids below for tool operations. Prefer `replaceInBlock` with an exact `find` string for localized edits. Use `replaceBlock` when the whole paragraph/list item should change. Use `deleteBlock` to remove a paragraph. Use `insertAfterBlock` or `insertBeforeBlock` (anchored on the neighbouring block id) to add a new paragraph.",
-    'STRUCTURAL INSERTS (use the canonical op, not directive text): For a page break, call `insertAfterBlock` with `pageBreakBefore: true` (the `text` may be empty). For a numbered heading (clause), call `insertAfterBlock` (or `insertBeforeBlock`) with `styleId: "ClauseHeading1"` (or `ClauseHeading2`, `ClauseHeading3`) and the heading text in `text`. For a signature block, call `insertSignatureTable` with one entry per party (`name` required; `signatory` and `title` optional). These ops produce real structural elements in the document. DO NOT emit directive markers like `@pagebreak`, `@clause`, `@signatures`, `@title`, or `[[placeholders]]` as paragraph text — those belong to `create-document`, not to this editor; in this tool they would land in the doc as literal characters. Pick one canonical op per intent and use it.',
+    'STRUCTURAL INSERTS (use the canonical op, not directive text): For a page break, call `insertAfterBlock` with `pageBreakBefore: true` (the `text` may be empty). For a numbered heading (clause), call `insertAfterBlock` (or `insertBeforeBlock`) with `styleId: "ClauseHeading1"` (or `ClauseHeading2`, `ClauseHeading3`) and the heading text in `text`. For a signature block, call `insertSignatureTable` with one entry per party: its `name` and its `signatories`, one `{ name, title }` per person signing for it (both optional; `[]` leaves one blank line). Never repeat a party to add a second signer. These ops produce real structural elements in the document. DO NOT emit directive markers like `@pagebreak`, `@clause`, `@signatures`, `@title`, or `[[placeholders]]` as paragraph text — those belong to `create-document`, not to this editor; in this tool they would land in the doc as literal characters. Pick one canonical op per intent and use it.',
     'Tool input example: {"operations":[{"type":"replaceInBlock","blockId":"1A2B3C4D","precondition":{"blockTextHash":"h1a2b3"},"find":"Acme Inc.","replace":"Example Ltd.","severity":"low","area":"Names"}]}. Operations must be objects, not strings. Use `blockId`, not `id`. Most block ids are 8-character uppercase hex (Word `w14:paraId`), with `seq-` fallback ids possible for older snapshots; always copy ids verbatim from the editable-blocks list below.',
     "PRECONDITIONS: When a block below carries a `blockTextHash`, copy it into `precondition.blockTextHash` on each operation that targets that block, so an edit against text that changed since this snapshot is skipped instead of landing on the wrong words. Omit `precondition` for a block without a hash. Never invent a hash.",
     'ALWAYS set `severity` and `area` on each operation. `severity`: "low" for typos / spelling / minor style, "medium" for routine wording or terminology fixes, "high" for substantive changes (numbers, dates, parties, legal effect). `area`: a short topic label that groups related ops, e.g. "Spelling", "Penalty", "Payment Terms", "Names", "Cross-references". The review panel sorts and groups by these — empty severity/area collapses everything into one undifferentiated bucket and is bad UX.',
@@ -2547,18 +2554,20 @@ const readActiveDecisionAst = async (row: ActiveDecisionAstPointers) => {
     return read.value;
   }
 
-  // `Result.tryPromise` reports a rejection as an `UnhandledException`
-  // carrying the original as its cause.
-  const raised =
-    read.error instanceof UnhandledException ? read.error.cause : read.error;
-  if (!CorpusPayloadUnavailableError.is(raised)) {
+  const failure = classifyCorpusReadFailure(read.error);
+  if (failure.kind === "other") {
     return panic(
       "Reading the open decision's AST failed for a reason this read cannot contain",
-      raised,
+      failure.raised,
     );
   }
+  // A member the store does not serve and an invalid stored payload were
+  // both reported, if at all, where the read met them.
+  if (failure.kind !== "unavailable") {
+    return null;
+  }
   captureError(
-    raised,
+    failure.raised,
     handlerErrorContext("chat.readActiveDecisionAst.raised", {
       decisionId: row.id,
       step: ACTIVE_DECISION_AST_READ_STEP,

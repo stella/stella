@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
-import { existsSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { isPathStrictlyInside } from "../packages/portable-path/src/index";
+import {
+  isPathStrictlyInside,
+  repoRelativePath,
+} from "../packages/portable-path/src/index";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
+import { REGISTRY_ATTEMPT_MS, retryRegistryOperation } from "./registry-retry";
 
 const canonicalTag = (tagged: string) => {
   if (/^docker\.io\/[^/]+$/u.test(tagged)) {
@@ -152,6 +163,41 @@ export const collectImageReferences = async (
 
 type MirrorImage = { source: string; name: string };
 
+// A pinned source: a registry host, a lowercase repository path, a tag AND a
+// digest. Docker Hub's other host names are refused, so one repository has
+// one spelling; repositoryIdentity folds them anyway before any comparison.
+const SOURCE_PATTERN =
+  /^(?<registry>[a-z0-9]+(?:[.-][a-z0-9]+)+)\/(?<path>[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:[a-f0-9]{64}$/u;
+const DOCKER_HUB_ALIASES = new Set([
+  "index.docker.io",
+  "registry-1.docker.io",
+  "registry.hub.docker.com",
+]);
+
+/** The upstream repository a pinned source copies, or undefined if invalid. */
+export const repositoryIdentity = (source: string) => {
+  const groups = SOURCE_PATTERN.exec(source)?.groups;
+  const registryName = groups?.["registry"];
+  const repositoryPath = groups?.["path"];
+  if (registryName === undefined || repositoryPath === undefined) {
+    return undefined;
+  }
+  const registry = DOCKER_HUB_ALIASES.has(registryName)
+    ? "docker.io"
+    : registryName;
+  return registry === "docker.io" && !repositoryPath.includes("/")
+    ? `${registry}/library/${repositoryPath}`
+    : `${registry}/${repositoryPath}`;
+};
+
+const isMirrorImage = (entry: unknown): entry is MirrorImage =>
+  typeof entry === "object" &&
+  entry !== null &&
+  "source" in entry &&
+  typeof entry.source === "string" &&
+  "name" in entry &&
+  typeof entry.name === "string";
+
 export const mirrorImageReference = ({ source, name }: MirrorImage) => {
   const separator = source.indexOf("@");
   assert.ok(separator !== -1, `Unpinned mirror source: ${source}`);
@@ -177,37 +223,294 @@ type ResolveImageOptions = {
   reference: string;
   enabled: boolean;
   available: (reference: string) => Promise<boolean>;
+  /** Called for a mirrored image when mirroring is disabled for the run. */
+  disabled?: (mirror: string) => void;
+  /** Called for a reference the inventory does not list. */
+  unlisted?: (reference: string) => void;
 };
 
+/**
+ * Mirror first: an inventory image resolves to its CI mirror copy when the
+ * mirror serves it, and to its own pinned source otherwise. A reference the
+ * inventory does not list passes through unchanged (the static inventory
+ * check keeps CI references listed).
+ */
 export const resolveImageReference = async ({
   reference,
   enabled,
   available,
+  disabled,
+  unlisted,
 }: ResolveImageOptions) => {
-  const canonical = canonicalImage(reference);
-  const image = mirrorImages.find(({ source }) => source === canonical);
-  if (!image || !enabled) {
+  const image = inventoryEntry(reference);
+  // Only the entry being resolved is validated here; the whole inventory is
+  // validated by the static check. An invalid entry is not used for the
+  // mirror, and its reference passes through as on main.
+  if (!image || validateInventory([image]).length > 0) {
+    unlisted?.(reference);
+    return reference;
+  }
+  if (!enabled) {
+    disabled?.(mirrorImageReference(image));
     return reference;
   }
   const mirror = mirrorImageReference(image);
   return (await available(mirror)) ? mirror : reference;
 };
 
-const mirrorAvailable = async (reference: string) => {
+type InspectResult = { ok: boolean; detail: string };
+type MirrorLookup = {
+  state: "available" | "absent" | "unreachable";
+  detail: string;
+};
+
+// A registry answers "not found" for a digest it does not hold; that answer
+// does not change on retry. Other failures are retried before falling back.
+const MIRROR_RETRY_DELAYS_MS = [2000, 5000];
+
+/**
+ * The whole lookup, retries and waits included, ends within this time, so the
+ * fallback always has the rest of the step's time.
+ */
+export const MIRROR_LOOKUP_DEADLINE_MS = 45_000;
+
+/** Removes anything credential-like from registry output before it is logged. */
+export const redactDiagnostic = (text: string) =>
+  text
+    .replaceAll(/:\/\/[^\s/@]+@/gu, "://***@")
+    .replaceAll(/\b(bearer|basic)\s+\S+/giu, "$1 ***")
+    .replaceAll(
+      /\b(token|password|passwd|secret|authorization|auth)(["']?\s*[:=]\s*)\S+/giu,
+      "$1$2***",
+    )
+    .replaceAll(/\b(?:gh[opsur]_|github_pat_)[\w]+/gu, "***")
+    // Long opaque strings, except digests (hexadecimal).
+    .replaceAll(/\b(?![a-f0-9]{40,}\b)[\w+/=-]{40,}\b/gu, "***");
+
+export const inspectMirror = async (
+  reference: string,
+  inspect: (reference: string, timeoutMs: number) => Promise<InspectResult>,
+  wait: (milliseconds: number) => Promise<void>,
+  {
+    delays = MIRROR_RETRY_DELAYS_MS,
+    deadlineMs = MIRROR_LOOKUP_DEADLINE_MS,
+    now = Date.now,
+  }: {
+    delays?: readonly number[];
+    deadlineMs?: number;
+    now?: () => number;
+  } = {},
+): Promise<MirrorLookup> => {
+  const end = now() + deadlineMs;
+  for (let attempt = 0; ; attempt += 1) {
+    const remaining = end - now();
+    if (remaining <= 0) {
+      return { state: "unreachable", detail: "mirror lookup deadline reached" };
+    }
+    const result = await inspect(reference, remaining);
+    if (result.ok) {
+      return { state: "available", detail: "" };
+    }
+    const detail = redactDiagnostic(
+      result.detail
+        .split("\n")
+        .map((line) => line.trim())
+        .findLast(Boolean)
+        ?.slice(0, 300) ?? "no registry output",
+    );
+    if (/\bnot found\b/iu.test(detail)) {
+      return { state: "absent", detail };
+    }
+    const delay = delays.at(attempt);
+    if (delay === undefined || delay >= end - now()) {
+      return { state: "unreachable", detail };
+    }
+    await wait(delay);
+  }
+};
+
+const annotation = (text: string) =>
+  text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+
+/** The visible warning for a lookup that falls back to the pinned source. */
+export const fallbackWarning = (reference: string, lookup: MirrorLookup) =>
+  `::warning title=ci-mirror-fallback::${annotation(
+    `CI mirror ${lookup.state} (${lookup.detail}): ${reference}; using the pinned upstream image`,
+  )}`;
+
+export type LookupDecision =
+  "mirror" | "fallback" | "disabled" | "not-in-inventory";
+
+/**
+ * One line per lookup on stderr (stdout carries the resolved references), so
+ * scripts/ci-mirror-summary.ts can count, per job, how often the mirror
+ * served an image and how often its pinned source was pulled instead.
+ */
+export const lookupLine = (fields: {
+  workflow: string;
+  job: string;
+  image: string;
+  decision: LookupDecision;
+  reason?: string;
+}) => `ci-mirror-lookup ${JSON.stringify(fields)}`;
+
+/** Limits on a branch's pin list mirrored before it is queued. */
+export const BRANCH_PIN_LIMITS = {
+  bytes: 64 * 1024,
+  entries: 64,
+  newPins: 4,
+};
+
+/**
+ * The new pins a dispatched mirror run may copy from a branch's pin list
+ * before the branch is queued. main's own list is the allowlist: each mirror
+ * name keeps the upstream repository it has on main, and a repository main
+ * mirrors keeps its names. A new image family is not copied: it is pulled
+ * from its pinned source until the push trigger mirrors it after merge.
+ */
+export const branchPins = (
+  text: string,
+  main: readonly MirrorImage[],
+  limits = BRANCH_PIN_LIMITS,
+): { images: MirrorImage[]; problems: string[] } => {
+  const refuse = (problem: string) => ({ images: [], problems: [problem] });
+  if (new TextEncoder().encode(text).length > limits.bytes) {
+    return refuse(`The pin list exceeds ${limits.bytes} bytes`);
+  }
+  let inventory: unknown;
+  try {
+    inventory = JSON.parse(text);
+  } catch {
+    return refuse("The pin list is not valid JSON");
+  }
+  if (!Array.isArray(inventory) || !inventory.every(isMirrorImage)) {
+    return refuse("The pin list must list source and name strings");
+  }
+  if (inventory.length > limits.entries) {
+    return refuse(`The pin list has more than ${limits.entries} entries`);
+  }
+  const images = inventory.map(({ source, name }) => ({ source, name }));
+  const problems = compareMirrorImages(
+    images.map(({ source }) => source),
+    images,
+  );
+  // Every entry's name-to-repository mapping is checked, unchanged ones
+  // included, so a rename never passes by keeping its source.
+  for (const problem of mappingProblems(images, main)) {
+    problems.push(problem);
+  }
+  const reviewed = new Set(main.map(({ source }) => source));
+  const baseNames = new Set(main.map(({ name }) => name));
+  // A new image family (a name and a repository main has neither of) is not
+  // mirrored before review; the push trigger mirrors it once merged.
+  const added = images.filter(
+    ({ source, name }) => !reviewed.has(source) && baseNames.has(name),
+  );
+  if (added.length > limits.newPins) {
+    problems.push(
+      `The pin list adds ${added.length} digests; at most ${limits.newPins} are mirrored before review`,
+    );
+  }
+  return problems.length > 0
+    ? { images: [], problems }
+    : { images: added, problems };
+};
+
+/**
+ * Names and repositories must keep their base mapping: a base name copies
+ * the repository it copies on the base, and a repository the base mirrors
+ * keeps the base's names. Repositories are compared as identities.
+ */
+export const mappingProblems = (
+  images: readonly MirrorImage[],
+  base: readonly MirrorImage[],
+) => {
+  const problems: string[] = [];
+  const repositories = new Map(
+    base.map(({ source, name }) => [name, repositoryIdentity(source)]),
+  );
+  const names = new Map<string, string[]>();
+  for (const { source, name } of base) {
+    const identity = repositoryIdentity(source);
+    if (identity !== undefined) {
+      names.set(identity, [...(names.get(identity) ?? []), name]);
+    }
+  }
+  for (const { source, name } of images) {
+    const identity = repositoryIdentity(source);
+    if (identity === undefined) {
+      problems.push(`Invalid mirror source: ${source}`);
+      continue;
+    }
+    const repository = repositories.get(name);
+    if (repository !== undefined && repository !== identity) {
+      problems.push(
+        `Mirror name ${name} copies ${repository} on main, not ${identity}`,
+      );
+    }
+    const existing = names.get(identity);
+    if (repository === undefined && existing !== undefined) {
+      problems.push(
+        `Mirror name ${name} copies ${identity}, which main mirrors as ${existing.join(", ")}; a renamed image merges through review first`,
+      );
+    }
+  }
+  return problems;
+};
+
+/** The inventory entry a pinned reference names, in any accepted spelling. */
+export const inventoryEntry = (reference: string) =>
+  mirrorImages.find(({ source }) => source === canonicalImage(reference));
+
+const logLookup = (
+  image: string,
+  decision: LookupDecision,
+  reason?: string,
+) => {
+  process.stderr.write(
+    `${lookupLine({
+      workflow: process.env["GITHUB_WORKFLOW_REF"] ?? "",
+      job: process.env["GITHUB_JOB"] ?? "",
+      image,
+      decision,
+      ...(reason === undefined ? {} : { reason }),
+    })}\n`,
+  );
+};
+
+const inspectWithDocker = async (reference: string, timeoutMs: number) => {
   const child = Bun.spawn(
     ["docker", "buildx", "imagetools", "inspect", reference],
     {
       stdout: "ignore",
-      stderr: "ignore",
+      stderr: "pipe",
+      timeout: timeoutMs,
+      killSignal: "SIGKILL",
     },
   );
-  const available = (await child.exited) === 0;
-  if (!available) {
-    process.stderr.write(
-      `CI mirror unavailable: ${reference}; using the pinned upstream image\n`,
-    );
+  const detail = await new Response(child.stderr).text();
+  const exited = await child.exited;
+  return {
+    ok: exited === 0 && child.signalCode === null,
+    detail:
+      child.signalCode === null ? detail : "mirror lookup deadline reached",
+  };
+};
+
+const mirrorAvailable = async (reference: string, deadlineMs?: number) => {
+  const lookup = await inspectMirror(
+    reference,
+    inspectWithDocker,
+    Bun.sleep,
+    deadlineMs === undefined ? {} : { deadlineMs },
+  );
+  if (lookup.state === "available") {
+    logLookup(reference, "mirror");
+    return true;
   }
-  return available;
+  logLookup(reference, "fallback", lookup.state);
+  process.stderr.write(`${fallbackWarning(reference, lookup)}\n`);
+  return false;
 };
 
 /**
@@ -223,18 +526,231 @@ const TRUSTED_STAGE_IMAGES: Record<string, Record<string, string>> = {
   },
 };
 
-const stageImageAvailable = async (stage: string, reference: string) => {
-  const child = Bun.spawn(
-    ["docker", "buildx", "imagetools", "inspect", reference],
-    { stdout: "ignore", stderr: "ignore" },
-  );
-  const available = (await child.exited) === 0;
-  if (!available) {
-    process.stderr.write(
-      `Stage image unavailable: ${reference}; building the ${stage} stage\n`,
+const trustedStageImages = (file: string) =>
+  TRUSTED_STAGE_IMAGES[repoRelativePath(process.cwd(), path.resolve(file))] ??
+  {};
+
+// Three attempts plus backoff and cache checks fit inside the two-minute
+// smoke step, even with its bounded mirror lookup.
+const LARGE_IMAGE_PULL_ATTEMPT_MS = 85_000;
+const SMOKE_MIRROR_LOOKUP_MS = 10_000;
+
+type PullAttempt =
+  | { kind: "pulled" }
+  | { kind: "manifest-unknown" }
+  | { kind: "not-found" }
+  | { kind: "authentication" }
+  | { kind: "rate-limited" }
+  | { kind: "timeout" }
+  | { kind: "unavailable" };
+
+export const classifyPullFailure = (detail: string): PullAttempt => {
+  if (
+    /\b(?:unauthorized|authentication required|access denied|denied|401 Unauthorized|403 Forbidden)\b/iu.test(
+      detail,
+    )
+  ) {
+    return { kind: "authentication" };
+  }
+  if (/toomanyrequests:.*pull rate limit/iu.test(detail)) {
+    return { kind: "rate-limited" };
+  }
+  if (
+    /(?:status(?: code)?[: ]+|^|\s)(?:429|5[0-9]{2})\s+[a-z]|too many requests|toomanyrequests/iu.test(
+      detail,
+    )
+  ) {
+    return { kind: "unavailable" };
+  }
+  if (/\bmanifest unknown\b/iu.test(detail)) {
+    return { kind: "manifest-unknown" };
+  }
+  if (/\bnot found\s*$/iu.test(detail)) {
+    return { kind: "not-found" };
+  }
+  return { kind: "unavailable" };
+};
+
+type PullResult =
+  | { kind: "pulled" }
+  | { kind: "digest-missing" }
+  | { kind: "registry-authentication" }
+  | { kind: "registry-unavailable"; lastFailure: PullAttempt["kind"] };
+
+/** A bare 404 can mask a transient registry or authorization failure. */
+export const pullPinnedImage = async (
+  attemptPull: (timeoutMs: number, attempt: number) => Promise<PullAttempt>,
+  wait: (delayMs: number) => Promise<void>,
+  attemptTimeoutMs = REGISTRY_ATTEMPT_MS,
+): Promise<PullResult> => {
+  const failures: PullAttempt["kind"][] = [];
+  const result = await retryRegistryOperation({
+    attempt: async (index) => {
+      const current = await attemptPull(attemptTimeoutMs, index);
+      failures.push(current.kind);
+      return current;
+    },
+    wait,
+    shouldRetry: ({ kind }) => kind !== "pulled",
+  });
+  if (result.kind === "pulled") {
+    return result;
+  }
+  if (failures.slice(-2).every((kind) => kind === "manifest-unknown")) {
+    return { kind: "digest-missing" };
+  }
+  if (failures.slice(-2).every((kind) => kind === "authentication")) {
+    return { kind: "registry-authentication" };
+  }
+  return {
+    kind: "registry-unavailable",
+    lastFailure: failures.at(-1) ?? "unavailable",
+  };
+};
+
+const dockerCommand = async (args: string[], timeout: number) => {
+  const child = Bun.spawn(["docker", ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout,
+    killSignal: "SIGKILL",
+  });
+  const [status, output, detail] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  return {
+    ok: status === 0,
+    timedOut: child.signalCode !== null,
+    output,
+    detail,
+  };
+};
+
+const isPinnedReference = (reference: string) =>
+  /^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[a-f0-9]{64}$/u.test(reference);
+
+const sourceForMirror = (reference: string) =>
+  mirrorImages.find((image) => mirrorImageReference(image) === reference)
+    ?.source ?? reference;
+
+const pullImage = async (
+  reference: string,
+  source = reference,
+  { attemptTimeoutMs = REGISTRY_ATTEMPT_MS, allowLocalTags = false } = {},
+) => {
+  const pinned = isPinnedReference(reference);
+  if (allowLocalTags && !pinned) {
+    assert.match(
+      reference,
+      /^[a-z0-9][a-zA-Z0-9._:/-]*$/u,
+      "Invalid local image reference",
+    );
+    assert.equal(
+      source,
+      reference,
+      "Local image tags do not have a mirror fallback",
+    );
+  } else {
+    assert.ok(
+      pinned && isPinnedReference(source),
+      "Expected a digest-pinned image",
+    );
+    assert.equal(
+      reference.split("@").at(-1),
+      source.split("@").at(-1),
+      "Source and mirror digests must match",
     );
   }
-  return available;
+  let selected = reference;
+  const result = await pullPinnedImage(
+    async (timeout, attempt) => {
+      selected = attempt === 0 ? reference : source;
+      const cached = await dockerCommand(["image", "inspect", selected], 2000);
+      if (cached.ok) {
+        return { kind: "pulled" };
+      }
+      process.stderr.write(
+        `Pulling ${pinned ? "pinned " : ""}image ${selected} (attempt ${attempt + 1})\n`,
+      );
+      const pull = await dockerCommand(["pull", "--quiet", selected], timeout);
+      if (pull.ok) {
+        return { kind: "pulled" };
+      }
+      return pull.timedOut
+        ? { kind: "timeout" }
+        : classifyPullFailure(pull.detail);
+    },
+    Bun.sleep,
+    attemptTimeoutMs,
+  );
+  switch (result.kind) {
+    case "pulled":
+      return selected;
+    case "digest-missing":
+      process.stderr.write(
+        pinned
+          ? `::error title=digest-missing::Pinned image digest missing: ${selected}\n`
+          : `::error title=image-tag-missing::Local override image tag missing: ${selected}\n`,
+      );
+      break;
+    case "registry-authentication":
+      process.stderr.write(
+        `::error title=registry-authentication::Registry authentication failed for ${selected}\n`,
+      );
+      break;
+    case "registry-unavailable":
+      process.stderr.write(
+        `::error title=registry-unavailable::Registry unavailable for ${selected} (last pull: ${result.lastFailure})\n`,
+      );
+      break;
+  }
+  return null;
+};
+
+const materializeStageImage = async (stage: string, reference: string) => {
+  if (!(await pullImage(reference))) {
+    process.exit(1);
+  }
+  const directory = mkdtempSync(
+    path.join(process.env["RUNNER_TEMP"] ?? tmpdir(), `stella-${stage}-`),
+  );
+  // The scratch image has no command. Create a stopped container solely to
+  // copy its files into a local named context for any Buildx driver/platform.
+  const container = await dockerCommand(
+    ["create", "--pull=never", reference, "/unused"],
+    10_000,
+  );
+  const id = container.output.trim();
+  assert.ok(
+    container.ok && /^[a-f0-9]{64}$/u.test(id),
+    `Cannot create local context for ${stage}`,
+  );
+  try {
+    const copy = await dockerCommand(["cp", `${id}:/.`, directory], 15_000);
+    assert.ok(copy.ok, `Cannot copy local context for ${stage}`);
+    const entries = readdirSync(directory, { withFileTypes: true });
+    const modelFiles = entries.filter(
+      (entry) => entry.isFile() && entry.name.endsWith(".onnx"),
+    );
+    assert.ok(
+      modelFiles.length > 0,
+      `No models in the local context for ${stage}`,
+    );
+    for (const entry of entries) {
+      if (!modelFiles.includes(entry)) {
+        rmSync(path.join(directory, entry.name), {
+          recursive: true,
+          force: true,
+        });
+      }
+    }
+  } finally {
+    const removed = await dockerCommand(["rm", id], 10_000);
+    assert.ok(removed.ok, `Cannot remove temporary container for ${stage}`);
+  }
+  return directory;
 };
 
 export const dockerfileImages = (text: string) => [
@@ -297,9 +813,8 @@ export const compareMirrorImages = (
   const names = new Set<string>();
   for (const { source, name } of images) {
     if (
-      !/^[a-z0-9]+(?:[.-][a-z0-9]+)+\/(?:[a-z0-9.-]+\/)*[a-z0-9.-]+:[A-Za-z0-9_.-]+@sha256:[a-f0-9]{64}$/u.test(
-        source,
-      ) ||
+      !SOURCE_PATTERN.test(source) ||
+      DOCKER_HUB_ALIASES.has(source.slice(0, source.indexOf("/"))) ||
       canonicalImage(source) !== source ||
       !needsMirror(source)
     ) {
@@ -330,11 +845,24 @@ export const compareMirrorImages = (
   return problems;
 };
 
-export const composeImageOverrides = async (
-  text: string,
-  resolve: (reference: string) => Promise<string>,
-  root: string,
-) => {
+/** Validates a pin list on its own: entries, spellings, names, duplicates. */
+export const validateInventory = (images: readonly MirrorImage[]) =>
+  compareMirrorImages(
+    images.map(({ source }) => source),
+    images,
+  );
+
+export const planComposeImages = async ({
+  text,
+  resolve,
+  root,
+  selected,
+}: {
+  text: string;
+  resolve: (reference: string) => string | Promise<string>;
+  root: string;
+  selected?: readonly string[];
+}) => {
   const document: unknown = Bun.YAML.parse(text);
   assert.ok(
     typeof document === "object" &&
@@ -348,9 +876,30 @@ export const composeImageOverrides = async (
     string,
     { image?: string; build?: { additional_contexts: Record<string, string> } }
   >();
-  for (const [name, service] of Object.entries(document.services)) {
-    if (typeof service !== "object" || service === null) {
-      continue;
+  const inputServices = new Map(Object.entries(document.services));
+  const pending = new Set(selected ?? inputServices.keys());
+  const references = new Map<string, string>();
+  for (const name of pending) {
+    const service = inputServices.get(name);
+    assert.ok(
+      typeof service === "object" && service !== null,
+      `Unknown Compose service: ${name}`,
+    );
+    if (
+      "depends_on" in service &&
+      typeof service.depends_on === "object" &&
+      service.depends_on !== null
+    ) {
+      const dependencies = Array.isArray(service.depends_on)
+        ? service.depends_on
+        : Object.keys(service.depends_on);
+      for (const dependency of dependencies) {
+        assert.ok(
+          typeof dependency === "string",
+          "Expected a Compose service dependency",
+        );
+        pending.add(dependency);
+      }
     }
     const override: {
       image?: string;
@@ -358,6 +907,7 @@ export const composeImageOverrides = async (
     } = {};
     if ("image" in service && typeof service.image === "string") {
       const image = await resolve(service.image);
+      references.set(service.image, image);
       if (image !== service.image) {
         override.image = image;
       }
@@ -373,14 +923,15 @@ export const composeImageOverrides = async (
         "context" in service.build && typeof service.build.context === "string"
           ? service.build.context
           : ".";
-      const images = dockerfileImages(
+      const buildImages = dockerfileImages(
         await Bun.file(
           path.resolve(root, context, service.build.dockerfile),
         ).text(),
       );
       const additional_contexts = new Map<string, string>();
-      for (const image of images) {
+      for (const image of buildImages) {
         const resolved = await resolve(image);
+        references.set(image, resolved);
         if (resolved !== image) {
           additional_contexts.set(image, `docker-image://${resolved}`);
         }
@@ -395,7 +946,7 @@ export const composeImageOverrides = async (
       services.set(name, override);
     }
   }
-  return { services: Object.fromEntries(services) };
+  return { overrides: { services: Object.fromEntries(services) }, references };
 };
 
 if (import.meta.main) {
@@ -404,17 +955,147 @@ if (import.meta.main) {
   const mode = args.at(0);
   const enabled = process.env["CI_IMAGE_MIRROR_ENABLED"] === "true";
   const resolve = async (reference: string) =>
-    resolveImageReference({ reference, enabled, available: mirrorAvailable });
-  if (mode === "--image") {
+    resolveImageReference({
+      reference,
+      enabled,
+      available: async (mirror) =>
+        mirrorAvailable(
+          mirror,
+          mode === "--pull-inventory" || mode === "--pull-large-inventory"
+            ? SMOKE_MIRROR_LOOKUP_MS
+            : undefined,
+        ),
+      disabled: (mirror) => {
+        logLookup(mirror, "disabled");
+      },
+      unlisted: (unlistedReference) => {
+        logLookup(unlistedReference, "not-in-inventory");
+      },
+    });
+  if (mode === "--pull-images" || mode === "--pull-local-images") {
+    const allowLocalTags = mode === "--pull-local-images";
+    assert.ok(
+      !allowLocalTags || process.env["CI"] !== "true",
+      "Tag-only image overrides are available only outside CI",
+    );
+    const images = args.slice(1);
+    assert.ok(images.length > 0, "At least one image is required");
+    const pulls = new Map(
+      await Promise.all(
+        [...new Set(images)].map(
+          async (image): Promise<[string, string | null]> => [
+            image,
+            await pullImage(image, sourceForMirror(image), { allowLocalTags }),
+          ],
+        ),
+      ),
+    );
+    const results = images.map((image) => pulls.get(image));
+    if (!results.every(Boolean)) {
+      process.exit(1);
+    }
+    process.stdout.write(`${results.join("\n")}\n`);
+  } else if (mode === "--pull-stage-images") {
+    const file = args.at(1);
+    assert.ok(file, "A Dockerfile path is required");
+    const results = await Promise.all(
+      Object.values(trustedStageImages(file)).map(async (reference) =>
+        pullImage(reference),
+      ),
+    );
+    process.exit(results.every(Boolean) ? 0 : 1);
+  } else if (mode === "--pull-large-image") {
+    const reference = args.at(1);
+    assert.ok(reference, "A pinned image is required");
+    const pulled = await pullImage(reference, sourceForMirror(reference), {
+      attemptTimeoutMs: LARGE_IMAGE_PULL_ATTEMPT_MS,
+    });
+    if (pulled === null) {
+      process.exit(1);
+    }
+    process.stdout.write(`${pulled}\n`);
+  } else if (mode === "--pull-inventory" || mode === "--pull-large-inventory") {
+    const names = [...new Set(args.slice(1))];
+    assert.ok(names.length > 0, "At least one inventory name is required");
+    const prepared = await Promise.all(
+      names.map(async (name) => {
+        const entry = mirrorImages.find((image) => image.name === name);
+        assert.ok(entry, `Unknown inventory image: ${name}`);
+        const reference = await pullImage(
+          await resolve(entry.source),
+          entry.source,
+          {
+            attemptTimeoutMs:
+              mode === "--pull-large-inventory"
+                ? LARGE_IMAGE_PULL_ATTEMPT_MS
+                : REGISTRY_ATTEMPT_MS,
+          },
+        );
+        return { name, reference };
+      }),
+    );
+    const lines: string[] = [];
+    for (const { name, reference } of prepared) {
+      if (reference === null) {
+        process.exit(1);
+      }
+      lines.push(
+        `${name.toUpperCase().replaceAll("-", "_")}_IMAGE=${reference}\n`,
+      );
+    }
+    process.stdout.write(lines.join(""));
+  } else if (mode === "--image") {
     const reference = args.at(1);
     assert.ok(reference, "An image reference is required");
     process.stdout.write(`${await resolve(reference)}\n`);
-  } else if (mode === "--compose") {
+  } else if (mode === "--compose" || mode === "--pull-compose") {
     const file = args.at(1);
     assert.ok(file, "A Compose file is required");
-    process.stdout.write(
-      `${JSON.stringify(await composeImageOverrides(await Bun.file(file).text(), resolve, path.dirname(path.resolve(file))))}\n`,
-    );
+    const selected = mode === "--pull-compose" ? args.slice(2) : undefined;
+    if (selected !== undefined) {
+      assert.ok(
+        selected.length > 0,
+        "At least one Compose service is required",
+      );
+    }
+    const options = {
+      text: await Bun.file(file).text(),
+      resolve,
+      root: path.dirname(path.resolve(file)),
+      ...(selected === undefined ? {} : { selected }),
+    };
+    const plan = await planComposeImages(options);
+    let overrides = plan.overrides;
+    if (selected !== undefined) {
+      const prepared = await Promise.all(
+        [...plan.references].map(async ([source, preferred]) => ({
+          source,
+          preferred,
+          pulled: await pullImage(preferred, source),
+        })),
+      );
+      if (prepared.some(({ pulled }) => pulled === null)) {
+        process.exit(1);
+      }
+      if (prepared.some(({ preferred, pulled }) => preferred !== pulled)) {
+        const pulledImages = new Map(
+          prepared.map(({ source, pulled }) => [source, pulled]),
+        );
+        // Compose must start the reference that was actually pulled, including
+        // the pinned source when the mirror could not serve that digest.
+        overrides = (
+          await planComposeImages({
+            ...options,
+            resolve: (reference) => {
+              const pulled = pulledImages.get(reference);
+              assert.ok(pulled, `Compose image was not prepared: ${reference}`);
+              return pulled;
+            },
+          })
+        ).overrides;
+      }
+    }
+    process.stdout.write(`${JSON.stringify(overrides)}\n`);
   } else if (mode === "--resolve") {
     const lines = await Promise.all(
       mirrorImages.map(
@@ -431,41 +1112,44 @@ if (import.meta.main) {
     assert.ok(file, "A Dockerfile path is required");
     const images = dockerfileImages(await Bun.file(file).text());
     const contexts: string[] = [];
-    for (const image of images) {
-      const resolved = await resolve(image);
-      if (mode === "--pull") {
-        const child = Bun.spawn(
-          [
-            "bash",
-            path.join(import.meta.dir, "retry.sh"),
-            "docker",
-            "pull",
-            resolved,
-          ],
-          {
-            stdout: "inherit",
-            stderr: "inherit",
-          },
-        );
-        const status = await child.exited;
-        if (status !== 0) {
-          process.exit(childExitStatus(child));
+    const preparedImages = await Promise.all(
+      images.map(async (image) => {
+        const preferred = await resolve(image);
+        // The workflow's pre-pull may have prepared the pinned upstream ref.
+        if (mode !== "--pull" && preferred !== image) {
+          for (const cached of [preferred, image]) {
+            if ((await dockerCommand(["image", "inspect", cached], 2000)).ok) {
+              return { image, pulled: cached };
+            }
+          }
         }
-      } else if (resolved !== image) {
-        contexts.push(`${image}=docker-image://${resolved}`);
+        return { image, pulled: await pullImage(preferred, image) };
+      }),
+    );
+    for (const { image, pulled } of preparedImages) {
+      if (pulled === null) {
+        process.exit(1);
+      }
+      if (pulled !== image) {
+        contexts.push(`${image}=docker-image://${pulled}`);
       }
     }
-    if (enabled && mode !== "--pull") {
-      const stages = TRUSTED_STAGE_IMAGES[path.normalize(file)] ?? {};
-      for (const [stage, reference] of Object.entries(stages)) {
-        if (await stageImageAvailable(stage, reference)) {
-          contexts.push(`${stage}=docker-image://${reference}`);
-        }
+    if (mode === "--pull") {
+      process.exit(0);
+    }
+    const localContexts: string[] = [];
+    if (enabled) {
+      for (const [stage, reference] of Object.entries(
+        trustedStageImages(file),
+      )) {
+        const directory = await materializeStageImage(stage, reference);
+        localContexts.push(directory);
+        contexts.push(`${stage}=${directory}`);
       }
     }
     if (mode === "--build-contexts") {
       process.stdout.write(contexts.length ? `${contexts.join("\n")}\n` : "");
-    } else if (mode === "--build") {
+    } else {
       const separator = args.indexOf("--");
       assert.ok(separator !== -1, "Build arguments must follow --");
       const child = Bun.spawn(
@@ -479,8 +1163,30 @@ if (import.meta.main) {
         ],
         { stdout: "inherit", stderr: "inherit" },
       );
-      await child.exited;
+      try {
+        await child.exited;
+      } finally {
+        for (const directory of localContexts) {
+          rmSync(directory, { recursive: true, force: true });
+        }
+      }
       process.exit(childExitStatus(child));
+    }
+  } else if (mode === "--list" && args.at(1) !== undefined) {
+    // An unreviewed pin list: main's list is the allowlist and the limits
+    // bound one run. Only the digests main does not have are listed.
+    const { images, problems } = branchPins(
+      await Bun.file(args.at(1) ?? "").text(),
+      mirrorImages,
+    );
+    if (problems.length > 0) {
+      process.stderr.write(
+        `${problems.map((problem) => `::error title=ci-mirror-refused::${annotation(problem)}`).join("\n")}\n`,
+      );
+      process.exit(1);
+    }
+    for (const { source, name } of images) {
+      process.stdout.write(`${source}\t${name}\n`);
     }
   } else {
     const references = await collectImageReferences(root);

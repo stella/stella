@@ -201,7 +201,7 @@ const InviteMemberForm = ({
         <Form
           dirty={dirty}
           onDiscard={() => form.reset()}
-          className="gap-0"
+          layout="sections"
           errors={formErrors}
           onSubmit={(e) => {
             e.preventDefault();

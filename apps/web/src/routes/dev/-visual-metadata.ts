@@ -77,6 +77,7 @@ export const visualRegistry = {
     layout: "plain",
   },
   "mcp-reconnect": { label: "MCP reconnect notice", layout: "plain" },
+  "notification-panel": { label: "Notification panel", layout: "plain" },
   "task-metadata": { label: "Task metadata alignment", layout: "plain" },
   "overview-stat-cards": {
     label: "Matter overview stat cards",
@@ -120,6 +121,7 @@ export const visualRegistry = {
     label: "Chat answer typography",
     layout: "plain",
   },
+  "chat-wide-blocks": { label: "Chat wide answer blocks", layout: "plain" },
   "chat-link-icons": { label: "Chat link icons", layout: "plain" },
   "chat-follow-ups": { label: "Chat follow-ups", layout: "plain" },
   "ask-user": { label: "Ask-user questions", layout: "plain" },

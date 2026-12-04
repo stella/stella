@@ -81,6 +81,12 @@
     "documentOpen": "Open",
     "documentPreparing": "Document being created",
     "documentReady": "Document ready",
+    "draftCheck": {
+      "failed": "The automatic check against the sources did not run. Review the draft before using it.",
+      "needsUser": "Checked against the sources. {count, plural, one {# point needs your decision.} other {# points need your decision.}}",
+      "passed": "Checked against the sources",
+      "revised": "Checked against the sources. A corrected version follows."
+    },
     "edit": {
       "action": "Edit",
       "cancel": "Cancel",
@@ -375,12 +381,12 @@
       "get_document_outline": "Reading document outline",
       "harness_unsupported_item": "Step stella cannot show",
       "harness_web_search": "Searching the web",
-      "infosoud_lookup_case": "InfoSoud case lookup",
       "link_matter_contact": "Link contact to matter",
       "list_connectable_connectors": "Integrations",
       "list_stories": "Listing document parts",
       "list_templates": "Listing templates",
       "load-skill": "Reading guidance",
+      "lookup_court_proceeding": "Court proceeding lookup",
       "read-contact": "Reading contact",
       "read-content-across-matters": "Reading content across matters",
       "read-skill-resource": "Reading guidance",

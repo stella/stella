@@ -557,6 +557,7 @@ describe("mergeGroupedChatThreadPages", () => {
       {
         global: [
           {
+            access: { type: "owner" as const, sharing: "private" as const },
             createdAt: "2026-05-16T08:00:00.000Z",
             id: "global-A",
             origin: "original",
@@ -574,8 +575,10 @@ describe("mergeGroupedChatThreadPages", () => {
           {
             workspaceId: "workspace-A",
             workspaceName: "Matter A",
+            workspaceColor: null,
             threads: [
               {
+                access: { type: "owner" as const, sharing: "private" as const },
                 createdAt: "2026-05-16T07:00:00.000Z",
                 id: "workspace-thread-A",
                 origin: "original",
@@ -594,6 +597,7 @@ describe("mergeGroupedChatThreadPages", () => {
       {
         global: [
           {
+            access: { type: "owner" as const, sharing: "private" as const },
             createdAt: "2026-05-16T08:00:00.000Z",
             id: "global-A",
             origin: "original",
@@ -606,6 +610,7 @@ describe("mergeGroupedChatThreadPages", () => {
             readState: "read",
           },
           {
+            access: { type: "owner" as const, sharing: "private" as const },
             createdAt: "2026-05-16T06:00:00.000Z",
             id: "global-B",
             origin: "fork",
@@ -623,8 +628,10 @@ describe("mergeGroupedChatThreadPages", () => {
           {
             workspaceId: "workspace-A",
             workspaceName: "Matter A",
+            workspaceColor: null,
             threads: [
               {
+                access: { type: "owner" as const, sharing: "private" as const },
                 createdAt: "2026-05-16T07:00:00.000Z",
                 id: "workspace-thread-A",
                 origin: "original",
@@ -637,6 +644,7 @@ describe("mergeGroupedChatThreadPages", () => {
                 readState: "read",
               },
               {
+                access: { type: "owner" as const, sharing: "private" as const },
                 createdAt: "2026-05-16T05:00:00.000Z",
                 id: "workspace-thread-B",
                 origin: "original",
@@ -653,8 +661,10 @@ describe("mergeGroupedChatThreadPages", () => {
           {
             workspaceId: "workspace-B",
             workspaceName: "Matter B",
+            workspaceColor: "--option-amber",
             threads: [
               {
+                access: { type: "owner" as const, sharing: "private" as const },
                 createdAt: "2026-05-16T06:00:00.000Z",
                 id: "workspace-thread-D",
                 origin: "original",
@@ -667,6 +677,7 @@ describe("mergeGroupedChatThreadPages", () => {
                 readState: "read",
               },
               {
+                access: { type: "owner" as const, sharing: "private" as const },
                 createdAt: "2026-05-16T04:00:00.000Z",
                 id: "workspace-thread-C",
                 origin: "original",
@@ -3306,6 +3317,8 @@ describe("acquireChatRuntime reconcile", () => {
   const buildThreadData = (
     overrides: Partial<ChatThreadFetched> = {},
   ): ChatThreadFetched => ({
+    access: { type: "owner", sharing: "private" },
+    authorship: { type: "private" },
     activeTurnId: null,
     attachedFiles: { fileCount: 0, files: [] },
     forkProvenance: { type: "none" },

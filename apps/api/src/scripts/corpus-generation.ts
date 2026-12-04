@@ -8,7 +8,7 @@ import { panic, Result, TaggedError } from "better-result";
  *   bun run src/scripts/corpus-generation.ts serve --family case_law --generation case_law_v10 [--accept-proof-age-hours 120] [--replacing case_law_v7 --actor <id> --reason <text> --apply]
  *   bun run src/scripts/corpus-generation.ts parity --family case_law --generation case_law_v10 [--exempt-minutes 20] [--coverage-pages 2000] [--coverage-from <entity|start>] [--list]
  *   bun run src/scripts/corpus-generation.ts seed --family case_law --generation case_law_v10 [--pages 1000]
- *   bun run src/scripts/corpus-generation.ts prove --family case_law --generation case_law_v10 [--hours 11] [--until-current] [--only-requested] [--concurrency 4]
+ *   bun run src/scripts/corpus-generation.ts prove --family case_law --generation case_law_v10 [--hours 11] [--until-current] [--only-requested] [--concurrency 4] [--ranges 8]
  *   bun run src/scripts/corpus-generation.ts retire --family case_law --generation case_law_v8 [--defer-cleanup] [--actor <id> --reason <text> --apply]
  *   bun run src/scripts/corpus-generation.ts wake-deferred --family case_law --generation case_law_v11 [--dry-run | --apply]
  *
@@ -172,6 +172,7 @@ import {
   acceptCorpusIndexRouteProofAge,
   CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
   CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+  CORPUS_INDEX_ROUTE_PROOF_RANGES_MAX,
   corpusIndexRouteProofAgeHours,
 } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
 import {
@@ -222,6 +223,8 @@ const PROVE_MAX_HOURS = 11;
 /** Routes one proof run walks at once by default, and at most. */
 const PROVE_DEFAULT_CONCURRENCY = 4;
 const PROVE_MAX_CONCURRENCY = 16;
+/** Key ranges a large route's pass is split into, each walked on its own. */
+const PROVE_DEFAULT_RANGES = 8;
 /** Census pages one proof run reads at most: no run reaches it in its hours. */
 const PROVE_MAX_PAGES = 10_000_000;
 /** How long the proof run waits on locks (a flip's fence) or the brake. */
@@ -328,7 +331,11 @@ Options (prove):
                          current.
   --only-requested       Prove the named generation alone: not the serving
                          one, nor the one the latest flip demoted.
-  --concurrency <n>      Routes walked at once (default ${String(PROVE_DEFAULT_CONCURRENCY)}, at most ${String(PROVE_MAX_CONCURRENCY)}).
+  --concurrency <n>      Pages walked at once, over every route and range
+                         (default ${String(PROVE_DEFAULT_CONCURRENCY)}, at most ${String(PROVE_MAX_CONCURRENCY)}).
+  --ranges <n>           Key ranges a route's new pass is split into, each
+                         walked on its own (default ${String(PROVE_DEFAULT_RANGES)}, at most ${String(CORPUS_INDEX_ROUTE_PROOF_RANGES_MAX)});
+                         a route whose last clean pass was small gets fewer.
   --route <index>        Walk only this route of the named generation
                          (repeatable); a route the generation does not declare
                          is refused. --until-current then stops once the named
@@ -485,6 +492,7 @@ type CorpusGenerationCommand =
       untilCurrent: boolean;
       onlyRequested: boolean;
       concurrency: number;
+      ranges: number;
       selection: CorpusIndexRouteProofSelection;
     }
   | {
@@ -590,6 +598,7 @@ type CommandValues = {
   "until-current"?: boolean | undefined;
   "only-requested"?: boolean | undefined;
   concurrency?: string | undefined;
+  ranges?: string | undefined;
   route?: string[] | undefined;
   "renew-older-than"?: string | undefined;
   "results-out"?: string | undefined;
@@ -613,9 +622,10 @@ const proveOptionRefusal = (
     values["until-current"] === true ||
     values["only-requested"] === true ||
     values.concurrency !== undefined ||
+    values.ranges !== undefined ||
     values.route !== undefined ||
     values["renew-older-than"] !== undefined
-    ? "--hours, --until-current, --only-requested, --concurrency, --route and --renew-older-than belong to prove."
+    ? "--hours, --until-current, --only-requested, --concurrency, --ranges, --route and --renew-older-than belong to prove."
     : null;
 };
 
@@ -715,6 +725,16 @@ const parseProveCommand = (
       `--concurrency must be a whole number from 1 to ${String(PROVE_MAX_CONCURRENCY)}.`,
     );
   }
+  const ranges = parseWholeNumber(
+    values.ranges,
+    PROVE_DEFAULT_RANGES,
+    CORPUS_INDEX_ROUTE_PROOF_RANGES_MAX,
+  );
+  if (ranges === null || ranges === 0) {
+    return usageError(
+      `--ranges must be a whole number from 1 to ${String(CORPUS_INDEX_ROUTE_PROOF_RANGES_MAX)}.`,
+    );
+  }
   const routes = values.route;
   if (routes?.some((route) => route.length === 0) === true) {
     return usageError("--route needs a route (index) id.");
@@ -743,6 +763,7 @@ const parseProveCommand = (
     untilCurrent: values["until-current"] === true,
     onlyRequested: values["only-requested"] === true,
     concurrency,
+    ranges,
     selection:
       routes === undefined
         ? { type: "every_route" }
@@ -911,6 +932,7 @@ const parseCorpusGenerationCommand = (
           "until-current": { type: "boolean" },
           "only-requested": { type: "boolean" },
           concurrency: { type: "string" },
+          ranges: { type: "string" },
           route: { type: "string", multiple: true },
           "renew-older-than": { type: "string" },
         },
@@ -2263,6 +2285,7 @@ const runProve = async (
     untilCurrent,
     onlyRequested,
     concurrency,
+    ranges,
     selection,
   }: Extract<CorpusGenerationCommand, { type: "prove" }>,
 ): Promise<Result<number, CorpusGenerationRefusal>> => {
@@ -2293,6 +2316,7 @@ const runProve = async (
       untilCurrent,
       selection,
       concurrency,
+      rangesPerRoute: ranges,
       fencePatienceMs: PROVE_PATIENCE_MS,
       now,
       sleep: Bun.sleep,

@@ -342,6 +342,7 @@ const openWindow = async (
         type: "stored",
         revision: 0,
         rules: [],
+        reviewRuleIds: [],
       }),
       // Activity as setup reads it before recording starts: the defaults,
       // app names only. Written out here, as the handlers run in the page.
@@ -521,7 +522,7 @@ export const openSettingsWindow = async (
     ).toBeVisible();
   }
   if (tab === "notifications") {
-    await expect(page.getByRole("checkbox").first()).toBeEnabled();
+    await expect(page.getByRole("switch").first()).toBeEnabled();
   }
   if (tab === "dictation") {
     const pane = page.locator("[data-slot=settings-page]");

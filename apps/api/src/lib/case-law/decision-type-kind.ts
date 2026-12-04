@@ -338,6 +338,22 @@ export const DECISION_TYPE_KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> =
   );
 
 /**
+ * The most keys one kind may hold. The public listing reads a kind as one
+ * ordered index range per key, so this bounds the ranges a kind filter opens;
+ * a kind that outgrows it fails `decision-type-census.test.ts`, not a request.
+ */
+export const DECISION_TYPE_KIND_KEY_BUDGET = 24;
+
+/**
+ * The keys a kind's rows store under `lower()`, the rows its SQL filter admits.
+ * The catch-all has none to name: it is every value no kind claims.
+ */
+export const decisionTypeKeysOf = (kind: DecisionTypeKind): string[] =>
+  [...DECISION_TYPE_KIND_BY_KEY]
+    .filter(([, keyKind]) => keyKind === kind)
+    .map(([key]) => key);
+
+/**
  * What a request's `decisionType` selects. A kind selects every spelling of
  * it; a stated spelling the table knows selects its whole kind, so a caller
  * passing the publisher's word (`usnesení`) and one passing the facet's value

@@ -199,11 +199,11 @@ export const inboxSections = ({
   readonly timeZone: string;
 }): InboxSection[] => {
   const loaded = new Map(threads.map((thread) => [thread.id, thread]));
-  const matterNames = new Map(
-    threads.flatMap(({ matterId, matterName }) =>
+  const matters = new Map(
+    threads.flatMap(({ matterId, matterName, matterColor }) =>
       matterId === undefined || matterName === undefined
         ? []
-        : [[matterId, matterName] as const],
+        : [[matterId, { name: matterName, color: matterColor }] as const],
     ),
   );
   const day = (thread: ChatThreadHeading) =>
@@ -211,7 +211,12 @@ export const inboxSections = ({
   const listed = (
     thread: ChatThreadSummary,
     runState?: ChatActiveRunState,
-  ): InboxThread => ({ type: "listed", day: day(thread), runState, thread });
+  ): InboxThread => ({
+    type: "listed",
+    day: day(thread),
+    runState,
+    thread,
+  });
   const lifted = new Map<string, InboxThread>();
   for (const run of runsByThread(runs).values()) {
     const known = loaded.get(run.threadId);
@@ -222,13 +227,15 @@ export const inboxSections = ({
     if (searching) {
       continue;
     }
+    const matter =
+      run.matterId === undefined ? undefined : matters.get(run.matterId);
     const thread = {
       id: run.threadId,
       title: run.threadTitle,
       updatedAt: run.since,
       matterId: run.matterId,
-      matterName:
-        run.matterId === undefined ? undefined : matterNames.get(run.matterId),
+      matterName: matter?.name,
+      matterColor: matter?.color ?? null,
     };
     lifted.set(run.threadId, {
       type: "run-only",

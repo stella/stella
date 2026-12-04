@@ -81,6 +81,12 @@
     "documentOpen": "Otwórz",
     "documentPreparing": "Trwa tworzenie dokumentu",
     "documentReady": "Dokument gotowy",
+    "draftCheck": {
+      "failed": "Automatyczna kontrola na podstawie źródeł nie została wykonana. Sprawdź wersję roboczą przed jej użyciem.",
+      "needsUser": "Sprawdzono na podstawie źródeł. {count, plural, one {# punkt wymaga Twojej decyzji.} few {# punkty wymagają Twojej decyzji.} many {# punktów wymaga Twojej decyzji.} other {# punktu wymaga Twojej decyzji.}}",
+      "passed": "Sprawdzono na podstawie źródeł",
+      "revised": "Sprawdzono na podstawie źródeł. Poprawiona wersja znajduje się poniżej."
+    },
     "edit": {
       "action": "Edytuj",
       "cancel": "Anuluj",
@@ -375,12 +381,12 @@
       "get_document_outline": "Odczytywanie konspektu dokumentu",
       "harness_unsupported_item": "Krok, którego stella nie może wyświetlić",
       "harness_web_search": "Wyszukiwanie w internecie",
-      "infosoud_lookup_case": "Wyszukiwanie sprawy w InfoSoud",
       "link_matter_contact": "Powiąż kontakt ze sprawą",
       "list_connectable_connectors": "Integracje",
       "list_stories": "Wyświetlanie części dokumentu",
       "list_templates": "Wyświetlanie szablonów",
       "load-skill": "Odczytywanie wskazówek",
+      "lookup_court_proceeding": "Wyszukiwanie postępowania sądowego",
       "read-contact": "Odczyt kontaktu",
       "read-content-across-matters": "Odczyt treści w różnych sprawach",
       "read-skill-resource": "Odczytywanie wskazówek",

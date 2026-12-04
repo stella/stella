@@ -34,10 +34,7 @@ export const AnswerLinkForm = ({
     | { status: "available" }
     | {
         status: "unavailable";
-        reason: Extract<
-          TranslationKey,
-          "chat.answerEdit.autolinkLabel" | "chat.answerEdit.invalidSelection"
-        >;
+        reason: TranslationKey;
       };
 }) => {
   const t = useTranslations();
@@ -74,7 +71,7 @@ export const AnswerLinkForm = ({
   return (
     <div className="w-80 p-2">
       <Form
-        className="items-start gap-2"
+        density="compact"
         onSubmit={(event) => {
           event.preventDefault();
           detached(form.handleSubmit(), "answer-format.link");

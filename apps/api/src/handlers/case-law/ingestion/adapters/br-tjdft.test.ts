@@ -830,7 +830,7 @@ describe("the publisher", () => {
     });
     expect(
       await brTjdftAdapter.getTotalCount(AbortSignal.timeout(5000)),
-    ).toEqual({ type: "count", total: 1422 });
+    ).toEqual({ type: "count", total: 1422, basis: "publisher-stated" });
   });
 });
 

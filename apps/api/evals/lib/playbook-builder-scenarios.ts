@@ -1,5 +1,5 @@
 /**
- * Scenarios for the playbook-authoring eval's behavior tier: the matters and
+ * Scenarios for the playbook-builder eval: the matters and
  * contracts a run can find, the user's scripted answers, and what each
  * scenario checks in the run's evidence.
  *

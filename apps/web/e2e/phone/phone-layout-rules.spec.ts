@@ -137,7 +137,7 @@ for (const { axis, direction, reachableOffset, unreachableOffset } of [
             #extent { position: absolute; left: ${direction === "rtl" ? -200 : 0}px; top: 0; width: ${axis === "x" ? 300 : 1}px; height: ${axis === "y" ? 300 : 1}px; }
             button { position: absolute; left: ${axis === "x" ? offset : 20}px; top: ${axis === "y" ? offset : 20}px; width: 30px; height: 30px; }
           </style>
-          <div id="box"><div id="extent"></div><button aria-label="Target"></button></div>
+          <div id="box" data-scrolls-sideways><div id="extent"></div><button aria-label="Target"></button></div>
         `,
         );
         const metrics = await page.locator("#box").evaluate(
@@ -407,7 +407,7 @@ for (const { axis, direction, targetOffset } of nestedScrollAxes) {
             #extent { position: absolute; left: ${direction === "rtl" ? -200 : 0}px; top: 0; width: ${axis === "x" ? 300 : 1}px; height: ${axis === "y" ? 300 : 1}px; }
             button { position: absolute; left: ${axis === "x" ? targetOffset : 20}px; top: ${axis === "y" ? targetOffset : 20}px; width: 30px; height: 30px; }
           </style>
-          <div id="outer"><div id="inner"><div id="extent"></div><button aria-label="Nested"></button></div></div>
+          <div id="outer"><div id="inner" data-scrolls-sideways><div id="extent"></div><button aria-label="Nested"></button></div></div>
         `,
         );
         const inner = await page.locator("#inner").evaluate(
@@ -540,7 +540,7 @@ for (const { axis, direction, targetOffset } of nestedScrollAxes) {
           #inner { position: absolute; left: ${axis === "x" ? innerOffset : 0}px; top: ${axis === "y" ? innerOffset : 0}px; width: 100px; height: 100px; overflow: auto; direction: ${direction}; }
           button { position: absolute; left: ${axis === "x" ? targetOffset : 20}px; top: ${axis === "y" ? targetOffset : 20}px; width: 30px; height: 30px; }
         </style>
-        <div id="outer"><div id="outer-extent"></div><div id="inner"><div id="inner-extent"></div><button aria-label="Reachable nested"></button></div></div>
+        <div id="outer" data-scrolls-sideways><div id="outer-extent"></div><div id="inner" data-scrolls-sideways><div id="inner-extent"></div><button aria-label="Reachable nested"></button></div></div>
       `,
       );
       for (const selector of ["#inner", "#outer"]) {
@@ -918,4 +918,140 @@ for (const proxy of ["none", "label", "painted sibling"]) {
       );
     });
   }
+}
+
+for (const { name, surface, role, flagged } of [
+  {
+    name: "a lighter full-bleed surface",
+    surface: "rgb(29, 29, 29)",
+    role: "",
+    flagged: true,
+  },
+  {
+    name: "the page background",
+    surface: "rgb(22, 22, 22)",
+    role: "",
+    flagged: false,
+  },
+  {
+    name: "an open dialog",
+    surface: "rgb(29, 29, 29)",
+    role: "dialog",
+    flagged: false,
+  },
+]) {
+  test(`${name} meeting the bottom edge ${flagged ? "is" : "is not"} flagged`, async ({
+    page,
+  }) => {
+    // safe-html: static fixture markup with enumerated colours and roles.
+    await setPhoneContent(
+      page,
+      `
+      <style>
+        body { margin: 0; background: rgb(22, 22, 22); }
+        #surface { position: fixed; inset: 40% 0 0 0; background: ${surface}; }
+      </style>
+      <div id="surface" ${role === "" ? "" : `role="${role}" aria-label="Sheet"`}></div>
+    `,
+    );
+    const problems = await findPhoneLayoutProblems(page);
+    expect(problems.includes("bottom edge off the page background:")).toBe(
+      flagged,
+    );
+    expect(problems).toHaveLength(flagged ? 2 : 0);
+  });
+}
+
+for (const { overflow, outcome } of [
+  { overflow: "overflow-y: auto", outcome: "scrolls sideways" },
+  {
+    overflow: "overflow-x: hidden; overflow-y: auto",
+    outcome: "cuts it off at the side",
+  },
+]) {
+  test(`a panel with ${overflow} is reported when a row is wider than it`, async ({
+    page,
+  }) => {
+    // safe-html: static panel with enumerated overflow fixture values.
+    await setPhoneContent(
+      page,
+      `
+      <style>
+        #panel { position: absolute; left: 50px; top: 50px; width: 100px; height: 100px; ${overflow}; }
+        #row { width: 300px; height: 30px; }
+      </style>
+      <div id="panel" data-slot="panel"><div id="row" data-slot="row"></div></div>
+    `,
+    );
+    expect(await findPhoneLayoutProblems(page)).toEqual([
+      "boxes scrolling sideways:",
+      `  div[data-slot=panel] holds 300px of content in 100px, so it ${outcome}; widest: div[data-slot=row]`,
+    ]);
+  });
+}
+
+test("a hit area left at its static position is reported past the panel's edge", async ({
+  page,
+}) => {
+  // A start-aligned full-width row whose touch layer is not placed: the layer
+  // starts after the row's inline-start padding and runs past its end.
+  // safe-html: static panel fixture.
+  await setPhoneContent(
+    page,
+    `
+    <style>
+      #panel { position: absolute; left: 50px; top: 50px; width: 100px; height: 100px; overflow-y: auto; }
+      #row { position: relative; display: flex; justify-content: flex-start; height: 30px; padding-inline-start: 12px; }
+      #row::after { content: ""; position: absolute; width: 100%; height: 30px; }
+    </style>
+    <div id="panel" data-slot="panel"><div id="row"></div></div>
+  `,
+  );
+  expect(await findPhoneLayoutProblems(page)).toEqual([
+    "boxes scrolling sideways:",
+    "  div[data-slot=panel] holds 112px of content in 100px, so it scrolls sideways; a ::before or ::after layer reaches past its edge",
+  ]);
+});
+
+for (const { name, panel, styles } of [
+  {
+    name: "a row that fits",
+    panel: '<div id="panel"><div id="row" style="width: auto"></div></div>',
+    styles: "overflow-y: auto",
+  },
+  {
+    name: "a box marked as a sideways scroller",
+    panel: '<div id="panel" data-scrolls-sideways><div id="row"></div></div>',
+    styles: "overflow-y: auto",
+  },
+  {
+    name: "a box that declares overflow-x-auto",
+    panel: '<div id="panel" class="overflow-x-auto"><div id="row"></div></div>',
+    styles: "overflow-x: auto",
+  },
+  {
+    name: "a code block",
+    panel: '<pre id="panel"><div id="row"></div></pre>',
+    styles: "overflow: auto",
+  },
+  {
+    name: "a box that truncates without scrolling",
+    panel: '<div id="panel"><div id="row"></div></div>',
+    styles: "overflow: hidden",
+  },
+]) {
+  test(`${name} is not reported as scrolling sideways`, async ({ page }) => {
+    // safe-html: static panels with enumerated fixture markup.
+    await setPhoneContent(
+      page,
+      `
+      <style>
+        #panel { position: absolute; left: 50px; top: 50px; width: 100px; height: 100px; margin: 0; ${styles}; }
+        #row { width: 300px; height: 30px; }
+      </style>
+      ${panel}
+    `,
+    );
+    expect(await findPhoneLayoutProblems(page)).toEqual([]);
+  });
 }

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, asc, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -14,10 +14,12 @@ import {
   MAX_SYNC_PAGES,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { SliceCoverage } from "@stll/case-law-ingestion-core/ingestion-types";
+import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import { resolveLegislationAddressesTx } from "@/api/handlers/legislation/address-owner";
 import { restrictLegislationDocumentUrls } from "@/api/handlers/legislation/ingestion/outbound-urls";
 import {
   LEGISLATION_CORPUS_DEPENDENCIES,
@@ -40,6 +42,7 @@ import {
   CORPUS_SOURCE_TYPE,
   INGESTION_CHECKPOINT_STATUS,
 } from "@/api/lib/corpus-ingestion-checkpoint";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import {
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
@@ -72,7 +75,10 @@ import {
 } from "@/api/lib/legal-search/raw-source-storage";
 import type { WriteRawSourcePayload } from "@/api/lib/legal-search/raw-source-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { isRecord } from "@/api/lib/type-guards";
 
 export { legislationSourceHash } from "@/api/handlers/legislation/revision";
 export type { LegislationCorpusDependencies } from "@/api/handlers/legislation/revision";
@@ -110,7 +116,8 @@ export type ProcessLegislationResult =
        * forever — losing the payload rather than retrying it.
        */
       type: "source-raw-write-failed";
-    };
+    }
+  | CountryRefreshRefused;
 
 /**
  * The writer contract this code writes under. A database fence refuses a
@@ -520,8 +527,11 @@ const lockExpressionIdentity = async (
 };
 
 const STORED_VERSION_COLUMNS = {
+  metadata: legislationDocuments.metadata,
+  country: legislationDocuments.country,
   id: legislationDocuments.id,
   sourceHash: legislationDocuments.sourceHash,
+  slug: legislationDocuments.slug,
   // The write the row records for its corpus payload, so the corpus
   // write can refuse re-PUTting objects it already proved.
   contentHash: legislationDocuments.contentHash,
@@ -536,6 +546,9 @@ const STORED_VERSION_COLUMNS = {
 };
 
 type StoredVersion = {
+  metadata: Record<string, unknown> | null;
+  country: string;
+  slug: string | null;
   id: SafeId<"legislationDocument">;
   sourceHash: string | null;
   contentHash: string | null;
@@ -545,6 +558,222 @@ type StoredVersion = {
   sourceRawS3Key: string | null;
   sourceRawContentType: string | null;
 } & LegislationExpressionClassification;
+
+class LegislationCountryChangeRefused extends TaggedError(
+  "LegislationCountryChangeRefused",
+)<{
+  message: string;
+  documentId: SafeId<"legislationDocument">;
+  storedCountry: string;
+  requestedCountry: string;
+}> {}
+
+const COUNTRY_DISAGREEMENT_IDENTITY_CAP = 8;
+
+type CountryDisagreementEntry = {
+  requestedCountry: string;
+  publisherIdentity: string | null;
+  firstRefusedAt: string;
+  lastRefusedAt: string;
+};
+
+type CountryDisagreement = {
+  type: "country-disagreement";
+  /** Identity keys are JSON encodings, including null for a missing identity. */
+  entries: Record<string, CountryDisagreementEntry>;
+  overflow: boolean;
+  /** Every observation beyond the cap, repeats included; NOT distinct identities. */
+  overflowObservationCount: number;
+};
+
+type CountryRefreshRefused = {
+  type: "country-refresh-refused";
+  id: SafeId<"legislationDocument">;
+  error: LegislationCountryChangeRefused;
+};
+
+type StoredVersionObservation =
+  StoredVersion | CountryRefreshRefused | undefined;
+
+const isCountryRefreshRefused = (
+  value: { id: SafeId<"legislationDocument"> } | undefined,
+): value is CountryRefreshRefused =>
+  value !== undefined &&
+  "type" in value &&
+  value.type === "country-refresh-refused";
+
+const countryRefreshFailure = failureSink({
+  event: "legislation.ingestion.country_refresh_refused",
+  expected: [],
+});
+
+const canSkipStoredVersion = (
+  row: StoredVersion,
+  classification: LegislationExpressionClassification,
+): boolean =>
+  row.country.trim() !== "" && hasStoredClassification(row, classification);
+
+const readCountryDisagreement = (
+  row: StoredVersion,
+): CountryDisagreement | undefined => {
+  const value = row.metadata?.["countryDisagreement"];
+  if (!isRecord(value) || value["type"] !== "country-disagreement") {
+    return undefined;
+  }
+  if (
+    !isRecord(value["entries"]) ||
+    typeof value["overflow"] !== "boolean" ||
+    typeof value["overflowObservationCount"] !== "number" ||
+    !Number.isSafeInteger(value["overflowObservationCount"]) ||
+    value["overflowObservationCount"] < 0 ||
+    Object.keys(value["entries"]).length > COUNTRY_DISAGREEMENT_IDENTITY_CAP
+  ) {
+    return panic("Stored country observation note has an invalid shape");
+  }
+  const entries = Object.fromEntries(
+    Object.entries(value["entries"]).map(([key, entry]) => {
+      if (
+        !isRecord(entry) ||
+        typeof entry["requestedCountry"] !== "string" ||
+        (entry["publisherIdentity"] !== null &&
+          typeof entry["publisherIdentity"] !== "string") ||
+        typeof entry["firstRefusedAt"] !== "string" ||
+        typeof entry["lastRefusedAt"] !== "string" ||
+        key !== JSON.stringify(entry["publisherIdentity"])
+      ) {
+        return panic("Stored country observation entry has an invalid shape");
+      }
+      return [
+        key,
+        {
+          requestedCountry: entry["requestedCountry"],
+          publisherIdentity: entry["publisherIdentity"],
+          firstRefusedAt: entry["firstRefusedAt"],
+          lastRefusedAt: entry["lastRefusedAt"],
+        },
+      ] as const;
+    }),
+  );
+  return {
+    type: "country-disagreement",
+    entries,
+    overflow: value["overflow"],
+    overflowObservationCount: value["overflowObservationCount"],
+  };
+};
+
+const countryDiffers = (
+  row: StoredVersion,
+  input: LegislationDocumentInput,
+): boolean =>
+  row.country.trim() !== "" &&
+  row.country.trim().toUpperCase() !== input.country.trim().toUpperCase();
+
+type VersionRowWrite =
+  | {
+      type: "insert";
+      values: typeof legislationDocuments.$inferInsert;
+      publisherId: string | undefined;
+    }
+  | {
+      type: "update";
+      id: SafeId<"legislationDocument">;
+      values: Omit<
+        Partial<typeof legislationDocuments.$inferInsert>,
+        "updatedAt"
+      > & { updatedAt?: Date | SQL };
+    };
+
+/** Single row owner for complete revisions and historical observation metadata. */
+const writeVersionRowTx = async (
+  tx: Transaction,
+  write: VersionRowWrite,
+): Promise<SafeId<"legislationDocument">> => {
+  // audit: skip — background legislation ingestion; public data, not user actions
+  if (write.type === "insert") {
+    const [insertedRow] = await tx
+      .insert(legislationDocuments)
+      .values({
+        ...write.values,
+        publisherExpressionId: write.publisherId ?? null,
+      })
+      .returning({ id: legislationDocuments.id });
+    if (!insertedRow) {
+      return panic("Failed to insert legislation document");
+    }
+    return insertedRow.id;
+  }
+  await tx
+    .update(legislationDocuments)
+    .set(write.values)
+    .where(eq(legislationDocuments.id, write.id));
+  return write.id;
+};
+
+/** Called only with the row locked, before any publisher attachment or derived write. */
+const observeStoredCountryTx = async (
+  tx: Transaction,
+  row: StoredVersion | undefined,
+  input: LegislationDocumentInput,
+): Promise<CountryRefreshRefused | undefined> => {
+  if (row === undefined) {
+    return undefined;
+  }
+  if (countryDiffers(row, input)) {
+    const previous = readCountryDisagreement(row);
+    const requestedCountry = input.country.trim().toUpperCase();
+    const publisherIdentity = input.expression?.publisherId ?? null;
+    const key = JSON.stringify(publisherIdentity);
+    const now = Temporal.Now.instant().toString();
+    const entries = new Map(
+      previous === undefined ? [] : Object.entries(previous.entries),
+    );
+    const existing = entries.get(key);
+    let overflow = previous?.overflow ?? false;
+    let overflowObservationCount = previous?.overflowObservationCount ?? 0;
+    if (
+      existing !== undefined ||
+      entries.size < COUNTRY_DISAGREEMENT_IDENTITY_CAP
+    ) {
+      entries.set(key, {
+        requestedCountry,
+        publisherIdentity,
+        firstRefusedAt: existing?.firstRefusedAt ?? now,
+        lastRefusedAt: now,
+      });
+    } else {
+      // Keep the oldest entries; count EVERY overflow observation, repeats included.
+      overflow = true;
+      overflowObservationCount += 1;
+    }
+    const signal: CountryDisagreement = {
+      type: "country-disagreement",
+      entries: Object.fromEntries(entries),
+      overflow,
+      overflowObservationCount,
+    };
+    await writeVersionRowTx(tx, {
+      type: "update",
+      id: row.id,
+      values: {
+        metadata: { ...row.metadata, countryDisagreement: signal },
+        updatedAt: sql`${legislationDocuments.updatedAt}`,
+      },
+    });
+    return {
+      type: "country-refresh-refused",
+      id: row.id,
+      error: new LegislationCountryChangeRefused({
+        message:
+          "An existing legislation expression cannot change country during refresh",
+        documentId: row.id,
+        storedCountry: row.country,
+        requestedCountry,
+      }),
+    };
+  }
+  return undefined;
+};
 
 type StoredVersionLookup = {
   input: LegislationDocumentInput;
@@ -585,23 +814,16 @@ const writeDecidedVersionTx = async (
   values: typeof legislationDocuments.$inferInsert,
   publisherId: string | undefined,
 ) => {
-  let id = row?.id;
-  // audit: skip — background legislation ingestion; public data, not user actions
-  if (id === undefined) {
-    const [insertedRow] = await tx
-      .insert(legislationDocuments)
-      .values({ ...values, publisherExpressionId: publisherId ?? null })
-      .returning({ id: legislationDocuments.id });
-    if (!insertedRow) {
-      panic("Failed to insert legislation document");
-    }
-    id = insertedRow.id;
-  } else {
-    await tx
-      .update(legislationDocuments)
-      .set({ ...values, updatedAt: new Date() })
-      .where(eq(legislationDocuments.id, id));
-  }
+  const id = await writeVersionRowTx(
+    tx,
+    row === undefined
+      ? { type: "insert", values, publisherId }
+      : {
+          type: "update",
+          id: row.id,
+          values: { ...values, updatedAt: new Date() },
+        },
+  );
   await syncLegislationWorkNamesTx(tx, [
     {
       id,
@@ -643,9 +865,12 @@ const commitLegislationVersion = async ({
   await scopedDb(async (tx) => {
     const input = revision.input;
     await declareWriterContract(tx);
-    await syncLegislationAmendmentsTx(tx, {
-      work: input,
-      snapshot: revision.input.amendments,
+    // Share the registered Work fence with amendment observations before
+    // expression locks, including when no amendment snapshot was observed.
+    await withAggregateLock({
+      aggregate: "legislationAmendmentWork",
+      id: input,
+      tx,
     });
     // Settle and the write-error retry take the projection source before the
     // row; this write takes them in the same order so they cannot deadlock.
@@ -668,6 +893,14 @@ const commitLegislationVersion = async ({
       await lockExpressionIdentity(tx, input, publisherId);
       row = await lockStoredVersionTx(tx, byPublisherId(input, publisherId));
     }
+    const refusal = await observeStoredCountryTx(tx, row, input);
+    if (refusal !== undefined) {
+      return refusal;
+    }
+    await syncLegislationAmendmentsTx(tx, {
+      work: input,
+      snapshot: revision.input.amendments,
+    });
     const decided = storedClassification(input, stated, row);
     // The new body reaches object storage only after this commit. Until it
     // settles, the stored pointers would serve the previous body under this
@@ -677,8 +910,40 @@ const commitLegislationVersion = async ({
       corpusMode !== "off" &&
       row !== undefined &&
       row.contentHash !== revision.contentHash;
+    const revisionValues = revision.values(sourceRaw);
+    const metadata = { ...revisionValues.metadata };
+    // Historical disagreement evidence survives all ordinary refreshes.
+    delete metadata["countryDisagreement"];
+    if (row !== undefined) {
+      const countryObservations = readCountryDisagreement(row);
+      if (countryObservations !== undefined) {
+        metadata["countryDisagreement"] = countryObservations;
+      }
+    }
+    const country =
+      row !== undefined && row.country.trim() !== ""
+        ? row.country
+        : input.country;
+    const [address] = await resolveLegislationAddressesTx(tx, [
+      {
+        ...input,
+        country,
+        existingAddress:
+          row !== undefined && row.country.trim() !== "" && row.slug !== null
+            ? { country: row.country, slug: row.slug }
+            : null,
+      },
+    ]);
+    if (address === undefined) {
+      panic("Legislation address assignment is missing");
+    }
     const decidedValues = {
-      ...revision.values(sourceRaw),
+      ...revisionValues,
+      metadata,
+      country,
+      // Preserve published expression addresses while new expressions inherit
+      // an existing Work address across title revisions.
+      slug: address.slug,
       ...decided,
       ...(bodyChanged || corpusMode === "off"
         ? {
@@ -713,8 +978,25 @@ const commitLegislationVersion = async ({
 const selectStoredVersion = async (
   scopedDb: ScopedDb,
   where: SQL | undefined,
-): Promise<StoredVersion | undefined> =>
-  await scopedDb(async (tx) => (await storedVersionQuery(tx, where)).at(0));
+  input: LegislationDocumentInput,
+): Promise<StoredVersionObservation> =>
+  await scopedDb(async (tx) => {
+    let row = (await storedVersionQuery(tx, where)).at(0);
+    if (row !== undefined && countryDiffers(row, input)) {
+      await declareWriterContract(tx);
+      await withAggregateLock({
+        aggregate: "legislationAmendmentWork",
+        id: input,
+        tx,
+      });
+      row = await lockStoredVersionTx(tx, eq(legislationDocuments.id, row.id));
+      const refusal = await observeStoredCountryTx(tx, row, input);
+      if (refusal !== undefined) {
+        return refusal;
+      }
+    }
+    return row;
+  });
 
 const byPublisherId = (
   input: LegislationDocumentInput,
@@ -731,8 +1013,8 @@ const findByPublisherId = async ({
   scopedDb,
 }: StoredVersionLookup & {
   publisherId: string;
-}): Promise<StoredVersion | undefined> =>
-  await selectStoredVersion(scopedDb, byPublisherId(input, publisherId));
+}): Promise<StoredVersionObservation> =>
+  await selectStoredVersion(scopedDb, byPublisherId(input, publisherId), input);
 
 type LegacyRowColumns = {
   metadata: SQLWrapper;
@@ -783,11 +1065,11 @@ const legacyIdentityMatch = (
  * Give a row written before publisher identities its id, in place, so it keeps
  * its UUID and everything that references it.
  *
- * A compare-and-set, not a read then a write: the row is chosen and claimed in
- * one statement that only succeeds while its id is still null, so of two
- * writers (or a writer and the backfill) claiming the same row exactly one
- * wins and the other finds the row by its id afterwards. A row whose IRI names
- * a different version is never adopted.
+ * The existing row-lock owner reads the selected row before attachment, so
+ * its country can be verified before any identity is written. The claim is
+ * still conditional on its publisher id being null: two writers (or a writer
+ * and the backfill) cannot claim it twice. A row whose IRI names a different
+ * version is never adopted.
  *
  * Bounded by the work: the candidates are the rows of one
  * `(source, eli, language)`, reached through the ELI index, and a work holds
@@ -801,16 +1083,22 @@ const claimLegacyVersion = async ({
 }: StoredVersionLookup & {
   publisherId: string;
   window: StoredWindow;
-}): Promise<void> => {
+}): Promise<CountryRefreshRefused | undefined> => {
   const legacy = alias(legislationDocuments, "legacy");
   const identity = legacyIdentityMatch(input, publisherId, window, legacy);
   if (identity === null) {
-    return;
+    return undefined;
   }
-  await scopedDb(async (tx) => {
+  return await scopedDb(async (tx) => {
     await declareWriterContract(tx);
+    // Use the same Work-before-expression order as commits and batched addresses.
+    await withAggregateLock({
+      aggregate: "legislationAmendmentWork",
+      id: input,
+      tx,
+    });
     await lockExpressionIdentity(tx, input, publisherId);
-    const unclaimed = tx
+    const candidate = tx
       .select({ id: legacy.id })
       .from(legacy)
       .where(
@@ -824,6 +1112,20 @@ const claimLegacyVersion = async ({
       )
       .orderBy(identity.preference, asc(legacy.id))
       .limit(1);
+    const unclaimed = await lockStoredVersionTx(
+      tx,
+      and(
+        sql`${legislationDocuments.id} = (${candidate})`,
+        isNull(legislationDocuments.publisherExpressionId),
+      ),
+    );
+    if (unclaimed === undefined) {
+      return undefined;
+    }
+    const refusal = await observeStoredCountryTx(tx, unclaimed, input);
+    if (refusal !== undefined) {
+      return refusal;
+    }
     // audit: skip — background legislation ingestion; attaches the publisher's identity to an existing public row
     await tx
       .update(legislationDocuments)
@@ -834,10 +1136,11 @@ const claimLegacyVersion = async ({
       })
       .where(
         and(
-          sql`${legislationDocuments.id} = (${unclaimed})`,
+          eq(legislationDocuments.id, unclaimed.id),
           isNull(legislationDocuments.publisherExpressionId),
         ),
       );
+    return undefined;
   });
 };
 
@@ -856,7 +1159,7 @@ const findStoredVersion = async ({
   scopedDb,
 }: StoredVersionLookup & {
   window: StoredWindow;
-}): Promise<StoredVersion | undefined> => {
+}): Promise<StoredVersionObservation> => {
   if (input.expression === undefined) {
     return await selectStoredVersion(
       scopedDb,
@@ -864,6 +1167,7 @@ const findStoredVersion = async ({
         workOf(input),
         sql`${legislationDocuments.versionValidFrom} IS NOT DISTINCT FROM ${window.versionValidFrom}`,
       ),
+      input,
     );
   }
   const { publisherId } = input.expression;
@@ -871,7 +1175,15 @@ const findStoredVersion = async ({
   if (stored !== undefined) {
     return stored;
   }
-  await claimLegacyVersion({ input, publisherId, window, scopedDb });
+  const refusal = await claimLegacyVersion({
+    input,
+    publisherId,
+    window,
+    scopedDb,
+  });
+  if (refusal !== undefined) {
+    return refusal;
+  }
   return await findByPublisherId({ input, publisherId, scopedDb });
 };
 
@@ -932,7 +1244,10 @@ export const processLegislationDocument = async (
   }: ProcessLegislationDocumentOptions = {},
 ): Promise<ProcessLegislationResult> => {
   await validateSourceIdentity(input, scopedDb);
-  const revision = new LegislationRevision(input);
+  const revision = new LegislationRevision({
+    ...input,
+    country: input.country.trim().toUpperCase(),
+  });
   const revisionInput = revision.input;
   const amendmentObservation = revision.amendmentObservation;
   if (amendmentObservation.type === "rejected") {
@@ -957,6 +1272,9 @@ export const processLegislationDocument = async (
     window,
     scopedDb,
   });
+  if (isCountryRefreshRefused(existing)) {
+    return existing;
+  }
   let classification = storedClassification(revisionInput, stated, existing);
   let sourceHash = revision.sourceHash(classification);
   const existingCorpusPlan =
@@ -983,7 +1301,7 @@ export const processLegislationDocument = async (
   if (
     existing?.sourceHash === sourceHash &&
     corpusAlreadySettled &&
-    hasStoredClassification(existing, classification)
+    canSkipStoredVersion(existing, classification)
   ) {
     await scopedDb(async (tx) => {
       await syncLegislationAmendmentsTx(tx, {
@@ -1029,6 +1347,9 @@ export const processLegislationDocument = async (
     corpusMode: corpus.mode,
     scopedDb,
   });
+  if (isCountryRefreshRefused(written)) {
+    return written;
+  }
   const { id } = written;
   const inserted = written.row === undefined;
   existing = written.row;
@@ -1149,6 +1470,8 @@ export type RunLegislationIngestionResult = {
    * off-policy.
    */
   urlsRefused: number;
+  /** Decided country mismatches reported and skipped without holding the page. */
+  countryRefreshRefused: number;
   /**
    * What the source said each fully persisted slice holds. Returned rather
    * than persisted: legislation has no coverage ledger yet (it arrives with
@@ -1177,6 +1500,7 @@ export const runLegislationIngestion = async ({
   let inserted = 0;
   let skipped = 0;
   let urlsRefused = 0;
+  let countryRefreshRefused = 0;
   const coverage: SliceCoverage[] = [];
 
   const pageLimit = maxPages ?? adapter.maxSyncPages ?? MAX_SYNC_PAGES;
@@ -1260,6 +1584,19 @@ export const runLegislationIngestion = async ({
         scopedDb,
         { writeSourceRaw },
       );
+      if (result.type === "country-refresh-refused") {
+        countryRefreshRefused += 1;
+        const error = result.error;
+        observeFailure(error, {
+          sink: countryRefreshFailure,
+          ctx: {
+            source: source.id,
+            documentId: result.id,
+            stage: "country-refresh",
+          },
+        });
+        continue;
+      }
       if (result.type === "source-raw-write-failed") {
         sourceRawWriteFailures += 1;
         continue;
@@ -1280,8 +1617,7 @@ export const runLegislationIngestion = async ({
       // changes again.
       break;
     }
-    // Only now: `collected` counts durably held records, so a page whose
-    // writes failed must not report coverage for what it did not store.
+    // A refused refresh is collected: its durable note committed on the row.
     if (pageCoverage !== undefined) {
       coverage.push(pageCoverage);
     }
@@ -1307,5 +1643,12 @@ export const runLegislationIngestion = async ({
   }
   cursor = checkpoint.cursor;
 
-  return { inserted, skipped, urlsRefused, coverage, nextCursor: cursor };
+  return {
+    inserted,
+    skipped,
+    urlsRefused,
+    countryRefreshRefused,
+    coverage,
+    nextCursor: cursor,
+  };
 };

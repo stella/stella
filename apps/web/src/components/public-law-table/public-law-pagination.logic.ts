@@ -202,6 +202,17 @@ export type PublicLawNumberedPagerModel = {
    * leads there; the pager asks the reader to narrow the search instead.
    */
   beyondReach: boolean;
+  /**
+   * The count is on its way: `items` hold the window a long result set would
+   * show, to be drawn as placeholders, so the steps beside them stay where
+   * the counted pages will put them.
+   */
+  pagesPending: boolean;
+  /**
+   * The numbers are an earlier search's count, kept while this one's is
+   * read: drawn dimmed, like the count and the filter rail beside them.
+   */
+  pagesStale: boolean;
 };
 
 /**
@@ -225,6 +236,10 @@ type PublicLawNumberedPagerInput = {
   deepestPage: number;
   total: SearchTotal;
   rest: PublicLawPageRest;
+  /** The total was not counted yet, and will be. */
+  countPending?: boolean | undefined;
+  /** The total is an earlier search's, kept while this one's is counted. */
+  countStale?: boolean | undefined;
 };
 
 type CountedPagesInput = {
@@ -266,6 +281,8 @@ const countedPages = ({
  * the total; a total that was not counted leaves it the step either way.
  */
 export const publicLawNumberedPagerModel = ({
+  countPending = false,
+  countStale = false,
   deepestPage,
   page,
   pageSize,
@@ -300,12 +317,24 @@ export const publicLawNumberedPagerModel = ({
           pages,
         },
         beyondReach: pages > deepestPage,
+        pagesPending: false,
+        pagesStale: countStale,
       };
     }
     case SEARCH_TOTAL_TYPE.NOT_COUNTED:
       return {
         currentPage,
-        items: [],
+        // While the count is on its way, the window of a result set that runs
+        // to the deepest page: the common answer for a search, so the steps
+        // rarely move when the count lands. A page that shows it is the last
+        // holds no pages after it.
+        items: countPending
+          ? publicLawPageWindow({
+              currentPage,
+              lastPage:
+                rest === PUBLIC_LAW_PAGE_REST.end ? currentPage : deepestPage,
+            })
+          : [],
         previousPage,
         nextPage:
           rest === PUBLIC_LAW_PAGE_REST.more && currentPage < deepestPage
@@ -314,6 +343,8 @@ export const publicLawNumberedPagerModel = ({
         pageCount: { type: "not_counted" },
         beyondReach:
           rest === PUBLIC_LAW_PAGE_REST.more && currentPage >= deepestPage,
+        pagesPending: countPending,
+        pagesStale: false,
       };
     default:
       total satisfies never;

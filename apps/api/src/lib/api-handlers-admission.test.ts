@@ -49,6 +49,7 @@ const context = (signal?: AbortSignal) => ({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "chat.improve-prompt" },
   permissions: { chat: ["create"] },
@@ -147,6 +148,7 @@ describe("finite HTTP action admission", () => {
       let calls = 0;
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           permissions: { chat: ["create"] },
           accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -176,6 +178,7 @@ describe("finite HTTP action admission", () => {
     let calls = 0;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { chat: ["create"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -235,7 +238,7 @@ describe("finite HTTP action admission", () => {
         );
         const action: RouteDefinition = {
           access: "public",
-          config: {},
+          config: { effect: "read" },
           run: async ({ ctx }) => {
             const { set } = ctx;
             set.headers["access-control-allow-origin"] = "https://example.test";
@@ -459,6 +462,7 @@ describe("finite HTTP action admission", () => {
       const deps = dependencies(0);
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           permissions: config.permissions,
           accountAccess: config.accountAccess,
@@ -650,7 +654,9 @@ describe("finite HTTP action admission", () => {
       );
       expect(
         await endpoint.handler(asTestRaw(context(controller.signal))),
-      ).toMatchObject({ code: 400 });
+      ).toMatchObject({
+        code: 400,
+      });
       expect(calls).toBe(0);
       expect(deps.counts()).toEqual({ acquisitions: 1, releases: 1 });
     });
@@ -720,7 +726,9 @@ describe("finite HTTP action admission", () => {
         );
         expect(
           await endpoint.handler(asTestRaw(context(controller.signal))),
-        ).toMatchObject({ code: 400 });
+        ).toMatchObject({
+          code: 400,
+        });
         expect(calls).toBe(0);
         expect(deps.counts()).toEqual({ acquisitions: 1, releases: 1 });
       });

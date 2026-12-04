@@ -21,6 +21,7 @@ const deleteSkillCommentParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Delete a comment on an agent skill. Only its author or someone who may " +

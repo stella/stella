@@ -29,6 +29,17 @@ export class OrsrAPIError extends OrsrError {
   }
 }
 
+/** The upstream declined this request or served a page instead of registry data. */
+export class OrsrSourceRefusedError extends OrsrAPIError {
+  constructor(httpStatus: number) {
+    super({
+      httpStatus,
+      message: `ORSR ${httpStatus}: registry response unavailable`,
+    });
+    this.name = "OrsrSourceRefusedError";
+  }
+}
+
 export class OrsrValidationError extends OrsrError {
   constructor(message: string) {
     super(message);

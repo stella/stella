@@ -41,7 +41,7 @@ test("transcript fade appears only while content remains below the viewport", as
   await page.mouse.wheel(0, -300);
   await expect(fade).toBeVisible();
   const clearance = await viewport.evaluate((element) => {
-    const content = element.firstElementChild;
+    const content = element.querySelector('[data-slot="conversation-content"]');
     const fadeElement = document.querySelector("[data-chat-bottom-fade]");
     if (content === null || fadeElement === null) {
       throw new Error("Transcript clearance elements are missing");

@@ -70,6 +70,7 @@
     "noLinkedClauses": "Nav saistītu klauzulu",
     "noResults": "Klauzulu vēl nav",
     "noVariants": "Nav variantu",
+    "notFound": "Šīs klauzulas vairs nav.",
     "outdatedVersion": "Pieejams atjauninājums",
     "overrideNotRenderedWarning": "Klauzulas {clauseName} aizstājums netika izmantots: tās vieta šajā dokumentā neparādās.",
     "renameSlot": "Pārdēvēt slotu",

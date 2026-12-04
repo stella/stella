@@ -13,6 +13,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

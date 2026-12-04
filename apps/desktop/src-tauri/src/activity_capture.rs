@@ -82,6 +82,8 @@ pub enum StopReason {
   /// The store's key was read, but its files cannot be read or were written
   /// by a newer version.
   StoreUnreadable,
+  /// The independent watchdog observed no progress while recording.
+  SamplerStalled,
 }
 
 impl StopReason {
@@ -95,6 +97,7 @@ impl StopReason {
     Self::StoreKeyUnavailable,
     Self::KeychainNotAnswering,
     Self::StoreUnreadable,
+    Self::SamplerStalled,
   ];
 
   pub const fn tray_key(self) -> &'static str {
@@ -107,10 +110,35 @@ impl StopReason {
       Self::StoreKeyUnavailable => "tray.activityStoppedStoreKey",
       Self::KeychainNotAnswering => "tray.activityStoppedKeychain",
       Self::StoreUnreadable => "tray.activityStoppedStoreUnreadable",
+      Self::SamplerStalled => "activity.stopReason.samplerStalled",
     }
   }
 
-  const fn notification_key(self) -> &'static str {
+  pub(crate) const fn from_gate_refusal(reason: OffReason) -> Self {
+    match reason {
+      OffReason::NotAvailable => Self::NotAvailable,
+      OffReason::BlockedByPolicy => Self::BlockedByPolicy,
+      OffReason::SignedOut => Self::SignedOut,
+      OffReason::ReconnectNeeded => Self::ReconnectNeeded,
+      OffReason::Undecided => Self::NotConfirmed,
+    }
+  }
+
+  pub(crate) const fn activity_key(self) -> &'static str {
+    match self {
+      Self::ReconnectNeeded => "activity.stopReason.reconnectNeeded",
+      Self::NotAvailable => "activity.stopReason.notAvailable",
+      Self::BlockedByPolicy => "activity.stopReason.blockedByPolicy",
+      Self::SignedOut => "activity.stopReason.signedOut",
+      Self::NotConfirmed => "activity.stopReason.notConfirmed",
+      Self::StoreKeyUnavailable => "activity.stopReason.storeKeyUnavailable",
+      Self::KeychainNotAnswering => "activity.stopReason.keychainNotAnswering",
+      Self::StoreUnreadable => "activity.stopReason.storeUnreadable",
+      Self::SamplerStalled => "activity.stopReason.samplerStalled",
+    }
+  }
+
+  pub(crate) const fn notification_key(self) -> &'static str {
     match self {
       Self::ReconnectNeeded => "notification.activityStoppedReconnectBody",
       Self::NotAvailable => "notification.activityStoppedNotAvailableBody",
@@ -120,6 +148,7 @@ impl StopReason {
       Self::StoreKeyUnavailable => "notification.activityStoppedStoreKeyBody",
       Self::KeychainNotAnswering => "notification.activityStoppedKeychainBody",
       Self::StoreUnreadable => "notification.activityStoppedStoreUnreadableBody",
+      Self::SamplerStalled => "notification.activityStoppedSamplerStalledBody",
     }
   }
 
@@ -132,7 +161,8 @@ impl StopReason {
       | Self::NotConfirmed
       | Self::StoreKeyUnavailable
       | Self::KeychainNotAnswering
-      | Self::StoreUnreadable => false,
+      | Self::StoreUnreadable
+      | Self::SamplerStalled => false,
     }
   }
 
@@ -148,7 +178,8 @@ impl StopReason {
       | Self::NotConfirmed
       | Self::StoreKeyUnavailable
       | Self::KeychainNotAnswering
-      | Self::StoreUnreadable => true,
+      | Self::StoreUnreadable
+      | Self::SamplerStalled => true,
       Self::ReconnectNeeded | Self::SignedOut | Self::BlockedByPolicy => false,
     }
   }
@@ -163,7 +194,7 @@ pub(crate) enum StoreFailure {
 }
 
 impl StoreFailure {
-  const fn stop_reason(self) -> StopReason {
+  pub(crate) const fn stop_reason(self) -> StopReason {
     match self {
       Self::KeyUnavailable => StopReason::StoreKeyUnavailable,
       Self::KeychainNotAnswering => StopReason::KeychainNotAnswering,
@@ -240,10 +271,7 @@ fn permission(
       (Some(LastAnswer::Refused { reason }), _) => Permission::Stopped(reason),
       (Some(LastAnswer::Granted(_)) | None, _) => Permission::Pending,
     },
-    OffReason::BlockedByPolicy => Permission::Stopped(StopReason::BlockedByPolicy),
-    OffReason::SignedOut => Permission::Stopped(StopReason::SignedOut),
-    OffReason::ReconnectNeeded => Permission::Stopped(StopReason::ReconnectNeeded),
-    OffReason::NotAvailable => Permission::Stopped(StopReason::NotAvailable),
+    reason => Permission::Stopped(StopReason::from_gate_refusal(reason)),
   }
 }
 
@@ -314,6 +342,8 @@ struct CaptureRecord {
   intent: ActivityRecordingStatus,
   #[serde(default)]
   answer: Option<LastAnswer>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pause: Option<crate::activity_pause::Pause>,
 }
 
 /// The record with each answer, as stored, for the Activity data map
@@ -331,10 +361,17 @@ pub(crate) fn capture_record_data_map_samples() -> Vec<serde_json::Value> {
     },
   ]
   .into_iter()
-  .map(|answer| {
+  .zip([
+    crate::activity_pause::PauseDuration::Fifteen.ending_at(at),
+    crate::activity_pause::Pause::Manual {
+      reason: StopReason::SignedOut,
+    },
+  ])
+  .map(|(answer, pause)| {
     serde_json::to_value(CaptureRecord {
-      intent: ActivityRecordingStatus::Recording,
+      intent: ActivityRecordingStatus::Paused,
       answer: Some(answer),
+      pause: Some(pause),
     })
     .expect("a capture record serializes")
   })
@@ -349,6 +386,30 @@ pub struct CaptureOutage {
   pub start: DateTime<Utc>,
   pub end: DateTime<Utc>,
   pub reason: StopReason,
+}
+
+/// Upserts an episode under the same deletion guard and retention rules
+/// for both the capture monitor and the independent watchdog.
+pub(crate) fn save_outage(
+  store: &crate::activity_store::ActivityStore,
+  deletions: u64,
+  entry: CaptureOutage,
+  now: DateTime<Utc>,
+) -> Result<bool, String> {
+  store.update_outages(deletions, |list| {
+    match list
+      .iter()
+      .position(|outage| outage.start == entry.start && outage.reason == entry.reason)
+    {
+      Some(index) => list[index].end = entry.end,
+      None => list.push(entry),
+    }
+    list.retain(|outage| outage.end >= now - OUTAGE_RETENTION);
+    if list.len() > MAX_OUTAGES {
+      let excess = list.len() - MAX_OUTAGES;
+      list.drain(..excess);
+    }
+  })
 }
 
 /// Record files are read, changed and written whole; one writer at a time.
@@ -442,6 +503,27 @@ impl CaptureRecords {
       self.write(&self.path(namespace, RECORD_SUFFIX)?, &record)?;
     }
     Ok(record)
+  }
+
+  #[cfg(test)]
+  pub(crate) fn pause_record_path(&self, namespace: &str) -> PathBuf {
+    self.path(namespace, RECORD_SUFFIX).unwrap()
+  }
+
+  pub(crate) fn load_pause(
+    &self,
+    namespace: &str,
+  ) -> Result<Option<crate::activity_pause::Pause>, String> {
+    Ok(self.load(namespace)?.and_then(|record| record.pause))
+  }
+
+  pub(crate) fn save_pause(
+    &self,
+    namespace: &str,
+    pause: Option<crate::activity_pause::Pause>,
+  ) -> Result<(), String> {
+    self.update(namespace, |record| record.pause = pause)?;
+    Ok(())
   }
 
   #[cfg(test)]
@@ -648,6 +730,22 @@ pub(crate) fn stopped_binding<R: Runtime>(app: &AppHandle<R>) -> Option<(u64, St
   stopped_binding_in(&gates, published().as_ref())
 }
 
+pub(crate) fn stop_for_binding(binding: &(u64, String)) -> Option<StopReason> {
+  published()?.stop_for_binding(binding)
+}
+
+impl Published {
+  fn stop_for_binding(&self, binding: &(u64, String)) -> Option<StopReason> {
+    match self {
+      Self::Stopped {
+        binding: Some(stopped_binding),
+        stopped,
+      } if stopped_binding == binding => Some(stopped.reason),
+      Self::Stopped { .. } | Self::Remembered { .. } => None,
+    }
+  }
+}
+
 /// The stop the last check saw, for the tray.
 pub(crate) fn stopped() -> Option<ActivityStopped> {
   match published()? {
@@ -660,7 +758,7 @@ pub(crate) fn stopped() -> Option<ActivityStopped> {
 pub(crate) struct CheckInput {
   pub now: DateTime<Utc>,
   pub monotonic: Duration,
-  /// Whether the member used the computer within the idle threshold.
+  /// Whether a reading confirms use within the idle threshold.
   pub active: bool,
   pub access: FeatureAccess,
   /// The gate's generation and the account the last decision was read for.
@@ -813,19 +911,7 @@ impl CaptureMonitor {
     else {
       return;
     };
-    let written = store.update_outages(open.deletions, |list| {
-      match list.iter().position(|outage| {
-        outage.start == open.outage.start && outage.reason == open.outage.reason
-      }) {
-        Some(index) => list[index].end = open.outage.end,
-        None => list.push(open.outage),
-      }
-      list.retain(|outage| outage.end >= now - OUTAGE_RETENTION);
-      if list.len() > MAX_OUTAGES {
-        let excess = list.len() - MAX_OUTAGES;
-        list.drain(..excess);
-      }
-    });
+    let written = save_outage(&store, open.deletions, open.outage, now);
     match written {
       Ok(true) => {
         self.unreadable_outages = None;
@@ -922,7 +1008,7 @@ impl CaptureMonitor {
         self.backdate_from = None;
       }
     }
-    // Idle time or a sleep since the wait began is not an outage.
+    // Backdating needs confirmed use throughout the wait.
     let continuous = input.active
       && self.last_check.is_none_or(|last| {
         input.monotonic.saturating_sub(last) <= crate::activity::MAX_SAMPLE_GAP
@@ -969,7 +1055,8 @@ impl CaptureMonitor {
           | StopReason::SignedOut
           | StopReason::StoreKeyUnavailable
           | StopReason::KeychainNotAnswering
-          | StopReason::StoreUnreadable => input.now,
+          | StopReason::StoreUnreadable
+          | StopReason::SamplerStalled => input.now,
         };
         Some((namespace.clone(), reason, start))
       }
@@ -1038,7 +1125,12 @@ impl CaptureMonitor {
     matches!(self.view, CaptureView::Stopped(_))
   }
 
-  pub(crate) fn tick(&mut self, app: &AppHandle, state: &ActivityAppState) {
+  pub(crate) fn tick(
+    &mut self,
+    app: &AppHandle,
+    state: &ActivityAppState,
+    sample: &crate::activity::SampleInput,
+  ) {
     let Some(gates) = app.try_state::<FeatureGates>() else {
       return;
     };
@@ -1046,10 +1138,11 @@ impl CaptureMonitor {
       (manager.loaded_choice(), manager.failed_store())
     });
     let input = CheckInput {
-      now: Utc::now(),
-      monotonic: crate::activity::monotonic_now(),
-      active: crate::idle_time::since_last_input()
-        .is_some_and(|idle| idle < crate::activity::IDLE_THRESHOLD),
+      now: sample.now,
+      monotonic: sample.monotonic,
+      active: sample
+        .idle
+        .is_ok_and(|idle| idle < crate::activity::IDLE_THRESHOLD),
       access: gates.access(DesktopFeature::ActivityTimeline),
       binding: gates.local_binding(),
       credential_expiry: gates.credential_expiry(),
@@ -1098,6 +1191,24 @@ mod tests {
 
   const NAMESPACE: &str =
     "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+
+  #[test]
+  fn a_published_stop_reason_belongs_to_one_account_binding() {
+    let binding = (3, NAMESPACE.to_string());
+    let published = Published::Stopped {
+      binding: Some(binding.clone()),
+      stopped: ActivityStopped {
+        reason: StopReason::NotConfirmed,
+        intent: ActivityRecordingStatus::Paused,
+      },
+    };
+    assert_eq!(
+      published.stop_for_binding(&binding),
+      Some(StopReason::NotConfirmed)
+    );
+    assert_eq!(published.stop_for_binding(&(4, binding.1)), None);
+    assert_eq!(published.stop_for_binding(&(3, "a".repeat(64))), None);
+  }
 
   fn records() -> CaptureRecords {
     CaptureRecords::at(
@@ -1493,7 +1604,8 @@ mod tests {
         | StopReason::NotConfirmed
         | StopReason::StoreKeyUnavailable
         | StopReason::KeychainNotAnswering
-        | StopReason::StoreUnreadable => true,
+        | StopReason::StoreUnreadable
+        | StopReason::SamplerStalled => true,
         StopReason::ReconnectNeeded
         | StopReason::SignedOut
         | StopReason::BlockedByPolicy => false,
@@ -1591,6 +1703,7 @@ mod tests {
       Some(CaptureRecord {
         intent: ActivityRecordingStatus::Paused,
         answer: None,
+        pause: None,
       })
     );
     // Outages say when the computer was in use: they are kept encrypted in
@@ -1709,8 +1822,9 @@ mod tests {
       StopReason::StoreKeyUnavailable => 5,
       StopReason::KeychainNotAnswering => 6,
       StopReason::StoreUnreadable => 7,
+      StopReason::SamplerStalled => 8,
     };
-    assert_eq!(StopReason::ALL.len(), 8);
+    assert_eq!(StopReason::ALL.len(), 9);
     for (index, reason) in StopReason::ALL.iter().enumerate() {
       assert_eq!(place(*reason), index, "{reason:?}");
     }
@@ -1753,13 +1867,17 @@ mod tests {
         vec![store(StoreFailure::KeychainNotAnswering)]
       }
       StopReason::StoreUnreadable => vec![store(StoreFailure::Unreadable)],
+      StopReason::SamplerStalled => Vec::new(),
     }
   }
 
   #[test]
-  fn every_stop_reason_shows_in_the_tray_and_notifies_once() {
+  fn capture_monitor_stop_reasons_show_in_the_tray_and_notify_once() {
     crate::i18n::init_en();
-    for reason in StopReason::ALL {
+    for reason in StopReason::ALL
+      .iter()
+      .filter(|reason| **reason != StopReason::SamplerStalled)
+    {
       let records = records();
       let dir = records.dir.clone();
       let mut monitor = CaptureMonitor::new(Some(records));

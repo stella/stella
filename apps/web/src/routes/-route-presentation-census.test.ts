@@ -331,7 +331,7 @@ function findMissingRoutePresentation({
     if (
       !exemptsAll &&
       !exemptFields?.includes("breadcrumb") &&
-      !source.includes("presentation: routePresentation(")
+      !/presentation: routePresentation(?:WithSearchView)?\(/u.test(source)
     ) {
       absent.push("breadcrumb");
     }

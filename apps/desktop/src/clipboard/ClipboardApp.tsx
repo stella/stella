@@ -55,7 +55,7 @@ import { Form } from "@stll/ui/form";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  Building2Icon,
+  BusinessRegistryIcon,
   ChevronsUpDownIcon,
   CircleHelpIcon,
   ClipboardIcon,
@@ -136,6 +136,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
@@ -279,7 +280,7 @@ const CLIPBOARD_NO_GROUP_DROP_ID = "__no_group__";
 // the icon is the affordance for the arrow keys that switch it.
 const CLIPBOARD_SCOPE_PRESENTATION = {
   clips: { icon: ClipboardIcon, label: "clips" },
-  registry: { icon: Building2Icon, label: "externalRegistry" },
+  registry: { icon: BusinessRegistryIcon, label: "externalRegistry" },
 } as const satisfies Record<
   ClipboardSearchScope,
   { icon: LucideIcon; label: "clips" | "externalRegistry" }
@@ -867,25 +868,26 @@ const ClipboardCard = ({
         <EllipsisVerticalIcon aria-hidden="true" className="size-3.5" />
       </Button>
 
-      <footer className="clipboard-card-footer flex h-12 shrink-0 items-center gap-2 px-4">
-        {editingName ? null : (
-          // The glyph alone stands for the source app, group or kind; the
-          // tooltip names it.
-          <Tooltip>
-            <TooltipTrigger
-              render={<span className="relative flex shrink-0 items-center" />}
-            >
-              {metadataIcon}
-            </TooltipTrigger>
-            <TooltipPopup>
-              {sourceTitle ?? groupName ?? metadataTitle}
-            </TooltipPopup>
-          </Tooltip>
-        )}
+      <footer className="clipboard-card-footer flex h-12 shrink-0 items-center gap-3 px-4">
+        {/* The glyph alone stands for the source app, group or kind; the
+            tooltip names it. It stays while renaming so the name keeps its
+            place. */}
+        <Tooltip>
+          <TooltipTrigger
+            render={<span className="relative flex shrink-0 items-center" />}
+          >
+            {metadataIcon}
+          </TooltipTrigger>
+          <TooltipPopup>
+            {sourceTitle ?? groupName ?? metadataTitle}
+          </TooltipPopup>
+        </Tooltip>
         {editingName ? (
           <InlineRenameInput
             aria-label={t("editItem")}
-            className="h-8 min-w-0 flex-1 rounded-lg px-2 text-sm font-semibold"
+            // No padding or fixed height: the field's text starts where the
+            // name's did; its focus outline draws the box.
+            className="min-w-0 flex-1 text-sm font-semibold"
             data-clipboard-name-input=""
             fill
             maxLength={MAX_CLIPBOARD_ITEM_NAME_CHARACTERS}
@@ -971,7 +973,7 @@ const DialogShell = ({
         viewportClassName="grid-rows-[1fr_auto_1fr] px-5 py-3"
       >
         <Form
-          className="min-h-0 gap-0"
+          layout="sections"
           onSubmit={(event) => {
             event.preventDefault();
             onSubmit();
@@ -1329,10 +1331,11 @@ const ClipboardContextMenu = ({
   );
 };
 
-function reportShortcutReadFailure() {
+function reportShortcutReadFailure(rejection?: unknown) {
   reportDesktopError({
     code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
     operation: DESKTOP_TELEMETRY_OPERATIONS.shortcutUpdate,
+    ...rejectionReason(rejection),
     window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
   });
 }
@@ -1674,7 +1677,9 @@ const ClipboardApp = () => {
   const t = useTranslations("clipboard");
   const locale = useLocale();
   const tTranscribe = useTranslations("transcribe");
-  const dictationAvailability = useDictationAvailability();
+  const dictationAvailability = useDictationAvailability(
+    DESKTOP_TELEMETRY_WINDOWS.clipboard,
+  );
   const railDirection = isUiLocale(locale)
     ? getUiLocaleDirection(locale)
     : "ltr";
@@ -1915,10 +1920,11 @@ const ClipboardApp = () => {
             setError({ message: errorReadHistory, source: "read" });
           });
       },
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistorySubscribe,
+          ...rejectionReason(rejection),
           window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
         });
         setError({ message: errorReadHistory, source: "read" });
@@ -2353,10 +2359,11 @@ const ClipboardApp = () => {
           }
           handleWindowSession(payload);
         },
-        onError: () => {
+        onError: (rejection) => {
           reportDesktopError({
             code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
             operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardWindowHide,
+            ...rejectionReason(rejection),
             window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
           });
           setError({ message: t("errorUpdateHistory"), source: "operation" });
@@ -3161,7 +3168,10 @@ const ClipboardApp = () => {
                           applyScope({ next: "registry", focusSearch: true })
                         }
                       >
-                        <Building2Icon aria-hidden="true" className="size-4" />
+                        <BusinessRegistryIcon
+                          aria-hidden="true"
+                          className="size-4"
+                        />
                         <span className="min-w-0 wrap-break-word">
                           {t("noResultsSearchRegistries", {
                             query: filterQuery,

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 
 import type {
   ChatAnonRestoration,
@@ -119,9 +119,10 @@ const findTagEnd = (html: string, start: number): number => {
 /**
  * Turns TipTap HTML into readable text without using DOMParser, so the same
  * result is safe during server rendering. Only known TipTap tags are removed,
- * so Markdown autolinks and comparison operators remain literal text.
+ * so Markdown autolinks and comparison operators remain literal text. The
+ * whitespace stays: a fragment such as an inline `<br>` is its line break.
  */
-export const userMessageFallbackText = (html: string): string => {
+export const tiptapHtmlText = (html: string): string => {
   let output = "";
   let cursor = 0;
 
@@ -176,82 +177,14 @@ export const userMessageFallbackText = (html: string): string => {
     .replaceAll("&gt;", ">")
     .replaceAll("&quot;", '"')
     .replaceAll("&#39;", "'")
-    .replaceAll("&amp;", "&")
+    .replaceAll("&amp;", "&");
+};
+
+/** A whole TipTap message as text, blank-line runs and edges trimmed. */
+export const userMessageFallbackText = (html: string): string =>
+  tiptapHtmlText(html)
     .replace(/\n{3,}/gu, "\n\n")
     .trim();
-};
-
-/**
- * Keep the lazy Markdown renderer's first paint readable. The full renderer
- * replaces this fallback with semantic Markdown; until then, remove the most
- * visible source delimiters instead of flashing raw model syntax.
- */
-const stripMarkdownLinkDestinations = (markdown: string): string => {
-  let output = "";
-  let candidate = "";
-  let label = "";
-  let state: "destination" | "label" | "text" = "text";
-
-  for (let index = 0; index < markdown.length; index += 1) {
-    const character = markdown.charAt(index);
-    const nextCharacter = markdown.charAt(index + 1);
-
-    switch (state) {
-      case "text": {
-        if (character === "[" || (character === "!" && nextCharacter === "[")) {
-          candidate = character === "[" ? "[" : "![";
-          label = "";
-          state = "label";
-          if (character === "!") {
-            index += 1;
-          }
-          break;
-        }
-        output += character;
-        break;
-      }
-      case "label": {
-        if (character === "]" && nextCharacter === "(") {
-          candidate += "](";
-          state = "destination";
-          index += 1;
-          break;
-        }
-        candidate += character;
-        label += character;
-        if (character === "]") {
-          output += candidate;
-          candidate = "";
-          label = "";
-          state = "text";
-        }
-        break;
-      }
-      case "destination": {
-        candidate += character;
-        if (character === ")") {
-          output += label;
-          candidate = "";
-          label = "";
-          state = "text";
-        }
-        break;
-      }
-      default: {
-        state satisfies never;
-        panic(`Unhandled state: ${String(state)}`);
-      }
-    }
-  }
-
-  return output + candidate;
-};
-
-export const assistantMessageFallbackText = (markdown: string): string =>
-  stripMarkdownLinkDestinations(markdown)
-    .replace(/^\s{0,3}#{1,6}\s+/gmu, "")
-    .replace(/\*\*|__/gu, "")
-    .replace(/`+/gu, "");
 
 type TurnBodyItem<TMessage extends PersistedChatMessage> = {
   message: TMessage;
@@ -372,15 +305,15 @@ export const getFollowingAssistantRestorations = (
 };
 
 /**
- * The most a pinned user message shows: the shelf's top padding, two of the
- * bubble's 24px lines with its vertical padding, and the shelf's bottom
- * border. The pinned chrome is exactly this tall (or the message's own
- * height, when shorter).
+ * The slice a pinned user message keeps in view: its 8px top inset and the
+ * compact bubble (two 24px lines and 10px padding above and below). Only
+ * where the header pins depends on it; the pinned bubble takes its own
+ * height, so different type metrics never cut its shape.
  */
-export const STICKY_USER_HEADER_PINNED_MAX_HEIGHT_PX = 74;
+export const STICKY_USER_HEADER_PINNED_MAX_HEIGHT_PX = 76;
 
 export type StickyUserHeaderLayout = {
-  /** The pinned shelf's height. */
+  /** The slice of the header left in view once it pins. */
   pinnedHeight: number;
   /** How far the turn scrolls before the header pins: its sticky `top` is
    *  the negative of this, and the stuck sentinel sits this far down. */
@@ -390,10 +323,10 @@ export type StickyUserHeaderLayout = {
 /**
  * Where a user header of `naturalHeight` pins. It scrolls away in flow until
  * only its last `pinnedHeight` pixels are in view, and pins there showing the
- * compact shelf in exactly that slice. The answer below therefore always
+ * compact bubble at the top of that slice. The answer below therefore always
  * starts right under what is painted: the header's in-flow height never
  * changes (so scroll anchoring never fights the pin), and none of it is left
- * as an empty band between the shelf and the answer.
+ * as an empty band between the bubble and the answer.
  */
 export const stickyUserHeaderLayout = (
   naturalHeight: number,

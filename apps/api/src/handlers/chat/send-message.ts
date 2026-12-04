@@ -26,7 +26,6 @@ import {
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
-import { workspaceIsVisible } from "@stll/api-contract/workspace-status";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -170,6 +169,11 @@ import {
   type LocalRunSkillTool,
 } from "@/api/handlers/chat/local-run-skills";
 import { isExternalMcpToolPart } from "@/api/handlers/chat/mcp-tool-parts";
+import {
+  attachMentionedEntityContext,
+  type MentionedEntity,
+  resolveMentionedEntities,
+} from "@/api/handlers/chat/mentioned-entities";
 import { loadClientMessages } from "@/api/handlers/chat/message-page";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
@@ -279,14 +283,12 @@ import {
   type StreamedTurnSettlementContext,
 } from "@/api/handlers/chat/turns/settle";
 import type {
-  ChatMention,
   ChatMessage,
   PersistableChatMessage,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
 import { createRawChatFilePart } from "@/api/handlers/chat/upload-files";
 import type { UploadedChatFile } from "@/api/handlers/chat/upload-files";
-import { attachVerifiedEntityMentionKinds } from "@/api/handlers/chat/verified-mention-kinds";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import { createVisualStore } from "@/api/handlers/visual-sandbox/store";
 import type { ResponseHeaders } from "@/api/http/context";
@@ -297,6 +299,7 @@ import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import {
@@ -307,7 +310,10 @@ import {
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { CONTENT_DELIVERY_AUDIT_ACTION } from "@/api/lib/audited-download";
-import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
+import {
+  type AccessibleWorkspace,
+  usableWorkspaceIds,
+} from "@/api/lib/auth/accessible-workspace";
 import { loadFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import type { ServerStartedChatTurn } from "@/api/lib/auth/member-caller";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -452,6 +458,7 @@ const normalizeOptionalArray = <T>(value: T[] | undefined): T[] => {
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",
@@ -464,19 +471,6 @@ const config = {
   body: agUiSendMessageBodySchema,
   requiresUsage: { actionType: "chat", laneRouting: true },
 } satisfies HandlerConfig;
-
-/** IDs of workspaces the chat may touch; deleting workspaces are excluded. */
-const usableWorkspaceIds = (
-  workspaces: readonly AccessibleWorkspace[],
-): AccessibleWorkspace["id"][] => {
-  const ids: AccessibleWorkspace["id"][] = [];
-  for (const workspace of workspaces) {
-    if (workspaceIsVisible(workspace.status)) {
-      ids.push(workspace.id);
-    }
-  }
-  return ids;
-};
 
 /**
  * One warning for a send that carried context its thread does not run with: a
@@ -3046,6 +3040,11 @@ export const createSendMessage = (
                 safeDb,
                 session.activeOrganizationId,
               ),
+            readDesktopAIActionPolicy: async () =>
+              await readDesktopAIActionPolicy(
+                safeDb,
+                session.activeOrganizationId,
+              ),
             readBrowserSiteGrants: async () =>
               (
                 await loadBrowserSiteGrants({
@@ -3483,8 +3482,6 @@ export const createSendMessage = (
           contextMatterIds: effectiveContextMatterIds,
           skillBindingScope,
           hasReachableMatter: toolWorkspaceIds.length > 0,
-          latestMentions: parsedMessage.mentions,
-          latestUserMessageId: parsedMessage.message.id,
           messageWindow: messagesForContext.messages,
           organizationId: session.activeOrganizationId,
           offeredToolNamesForSkills,
@@ -3582,6 +3579,7 @@ export const createSendMessage = (
           tools: getChatTools({
             ...chatToolContext,
             sourceScopes,
+            mentionedEntities: chatContext.mentionedEntities,
             externalConnectors,
             modelAdmission,
             externalTools: externalMcpTools?.tools ?? {},
@@ -4034,8 +4032,6 @@ type PrepareChatContextProps = {
   contextMatterIds: SafeId<"workspace">[];
   skillBindingScope: SkillBindingScope;
   hasReachableMatter: boolean;
-  latestMentions: readonly ChatMention[];
-  latestUserMessageId: string;
   messageWindow: ChatMessage[];
   /** The turn's tool names, for deciding which skills it can offer. */
   offeredToolNamesForSkills: () => ReadonlySet<string>;
@@ -4079,6 +4075,8 @@ type PrepareChatContextResult = Result<
     activeSkillContext: ActiveChatSkillContext | null;
     /** Court numbers the turn stamps onto the answer's passage citations. */
     decisionPassageNumbers: DecisionPassageNumbers;
+    /** What the latest user message links, as the caller can read it. */
+    mentionedEntities: readonly MentionedEntity[];
   },
   HandlerError<403 | 404 | 422 | 500> | SafeDbError
 >;
@@ -4141,8 +4139,6 @@ const prepareChatContext = async ({
   contextMatterIds,
   skillBindingScope,
   hasReachableMatter,
-  latestMentions,
-  latestUserMessageId,
   messageWindow,
   offeredToolNamesForSkills,
   organizationId,
@@ -4252,15 +4248,14 @@ const prepareChatContext = async ({
       messages: messagesWithActiveFileFallback,
       refRegistry,
     });
-    const messagesWithMentionKinds = yield* Result.await(
-      attachVerifiedEntityMentionKinds({
-        latestMentions,
-        latestUserMessageId,
-        messages: messagesWithHydratedRefs,
-        refRegistry,
-        safeDb,
-      }),
+    const mentionedEntities = yield* Result.await(
+      resolveMentionedEntities({ messages: messageWindow, safeDb }),
     );
+    const messagesWithMentionContext = attachMentionedEntityContext({
+      mentionedEntities,
+      messages: messagesWithHydratedRefs,
+      refRegistry,
+    });
 
     return Result.ok({
       organizationAIInstructions,
@@ -4271,8 +4266,9 @@ const prepareChatContext = async ({
       skillBindingScope,
       activeSkillContext: systemPrompt.activeSkillContext,
       decisionPassageNumbers: systemPrompt.decisionPassageNumbers,
-      hydratedMessages: messagesWithMentionKinds,
+      hydratedMessages: messagesWithMentionContext,
       localRunAttachments,
+      mentionedEntities,
     });
   });
 

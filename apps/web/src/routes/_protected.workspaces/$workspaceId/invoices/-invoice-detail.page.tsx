@@ -76,6 +76,11 @@ import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import { ConfirmAction } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/confirm-action";
 import { CreditNoteDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog";
 import { isCreditableLine } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog.logic";
+import {
+  AdvanceDeductedBySection,
+  DeductAdvanceAction,
+  InvoiceAdvanceDeductionsSection,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-advance-deductions";
 import { InvoiceExportMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu";
 import { InvoiceLineEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-line-editor";
 import {
@@ -329,6 +334,7 @@ const InvoiceDetail = ({
             />
           )}
           <IssueCreditNoteAction invoice={invoice} workspaceId={workspaceId} />
+          <DeductAdvanceAction invoice={invoice} workspaceId={workspaceId} />
           <InvoiceActions
             invoiceStatus={invoiceStatus}
             onDelete={() => deleteMutation.mutate()}
@@ -389,6 +395,11 @@ const InvoiceDetail = ({
         onOpenChange={setRecordPaymentOpen}
         open={recordPaymentOpen}
         outstandingAmount={invoice.outstandingAmount}
+        workspaceId={workspaceId}
+      />
+      <AdvanceDeductedBySection advance={invoice} workspaceId={workspaceId} />
+      <InvoiceAdvanceDeductionsSection
+        invoice={invoice}
         workspaceId={workspaceId}
       />
 
@@ -492,7 +503,11 @@ const InvoiceMatterLines = ({
             <div className="flex items-center gap-2 border-b px-4 py-3">
               <MatterIcon
                 className="size-5"
-                matter={{ id: matterId, color: matter?.color ?? null }}
+                matter={{
+                  id: matterId,
+                  color: matter?.color ?? null,
+                  name: matter?.name ?? "",
+                }}
               />
               <h3 className="text-sm font-medium" dir="auto">
                 {matter?.name ?? t("common.matter")}
@@ -1096,7 +1111,6 @@ const EditInvoiceForm = ({
     <Form
       dirty={dirty}
       onDiscard={() => form.reset()}
-      className="flex flex-col gap-4"
       errors={formErrors}
       onSubmit={(e) => {
         e.preventDefault();

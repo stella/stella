@@ -45,7 +45,7 @@ const EXACT_AUTH_SESSION_PATHS = new Map<string, AuthSessionPathClassification>(
   [
     ["/sign-in/email-otp", SECOND_FACTOR],
     ["/sign-in/social", SECOND_FACTOR],
-    ["/sign-in/email", noSecondFactor("self-hosted password sign-in")],
+    ["/sign-in/email", SECOND_FACTOR],
     ["/email-otp/verify-email", noSecondFactor("first email verification")],
     ["/sign-up/email", noSecondFactor("self-hosted password registration")],
     [

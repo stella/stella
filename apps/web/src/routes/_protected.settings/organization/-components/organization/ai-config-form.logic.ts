@@ -3,7 +3,6 @@ import { panic } from "better-result";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 
 import {
-  getProviderValues,
   hasProviderCredentialChanges,
   hasUsableDecisionModel,
   hasUsableOpenAIKey,
@@ -25,7 +24,18 @@ import type {
 } from "@/components/ai-config-role-models.logic";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
-import type { SectionFeedback } from "./ai-settings-section";
+import type {
+  SectionFeedback,
+  SectionSaveOutcome,
+} from "./ai-settings-section";
+
+/**
+ * Whether one Save click is reported as saved: something saved and no
+ * section failed. A failed section shows its own error beside it.
+ */
+export const savedEverySection = (
+  outcomes: readonly SectionSaveOutcome[],
+): boolean => outcomes.includes("saved") && !outcomes.includes("failed");
 
 export type AIConfigFeedback =
   | Exclude<SectionFeedback, { status: "error" }>
@@ -57,7 +67,7 @@ export const deriveInitialAIConfig = (
     providers: stored,
     roles: roleOverridesFromStoredModels({
       overrideModels: config.overrideModels,
-      providers: getProviderValues(stored),
+      providers: stored,
     }),
     decision: config.decision,
   };
@@ -112,10 +122,8 @@ export const canSaveAIConfig = ({
 }: CanSaveAIOptions) =>
   providers.length === 0 ||
   (hasUsableProviderDrafts(providers) &&
-    serializeRoleOverrides({
-      providers: getProviderValues(providers),
-      overrides: roleModels,
-    }).kind === "valid" &&
+    serializeRoleOverrides({ providers, overrides: roleModels }).kind ===
+      "valid" &&
     hasUsableDecisionModel({
       state: decisionState,
       stored: storedDecision,

@@ -185,6 +185,7 @@ const PUBLIC_CASE_LAW_ROUTES = [
   "GET /case/sitemap/shards",
   "POST /case/decisions/quotes/verify",
   "POST /case/decisions/search",
+  "POST /case/decisions/search/facets",
 ] as const;
 
 const repoRoot = nodePath.resolve(import.meta.dir, "../../../../..");

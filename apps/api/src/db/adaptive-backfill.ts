@@ -11,7 +11,10 @@ import { loadGateHealthConfig } from "../env-online-index";
 import { commitReplaySafeIngestionBatch } from "../lib/replay-safe-ingestion";
 import type { IngestionTransactionRunner } from "../lib/replay-safe-ingestion";
 
-export type BackfillCheckpoint<Cursor> = { cursor: Cursor; batch: BatchState };
+export type BackfillCheckpoint<Cursor> = {
+  cursor: Cursor;
+  batch: BatchState & { consecutiveStatementTimeouts?: number };
+};
 type BackfillPage<Item, Cursor> = {
   items: readonly Item[];
   cursor: Cursor;
@@ -44,6 +47,7 @@ export type AdaptiveBackfillOptions<Transaction, Item, Cursor> = {
   clock: () => number;
   log: (record: unknown) => void;
   isStatementTimeout?: (cause: unknown) => boolean;
+  maxConsecutiveStatementTimeouts?: number | undefined;
   config?: HealthConfig;
 };
 
@@ -60,6 +64,7 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
   clock,
   log,
   isStatementTimeout = () => false,
+  maxConsecutiveStatementTimeouts,
   config = loadGateHealthConfig(),
 }: AdaptiveBackfillOptions<Transaction, Item, Cursor>) => {
   // Metric I/O precedes the transaction and never holds row locks.
@@ -128,7 +133,10 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
           });
           log(decision);
           if (decision.action === "hold") {
-            const held = { cursor: checkpoint.cursor, batch: decision.state };
+            const held = {
+              cursor: checkpoint.cursor,
+              batch: { ...checkpoint.batch, ...decision.state },
+            };
             await persistCheckpoint(tx, held);
             return {
               status: "held" as const,
@@ -201,7 +209,19 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
         clock,
       });
       log(retry);
-      const held = { cursor: checkpoint.cursor, batch: retry.state };
+      const held: BackfillCheckpoint<Cursor> = {
+        cursor: checkpoint.cursor,
+        batch:
+          maxConsecutiveStatementTimeouts === undefined
+            ? retry.state
+            : {
+                ...retry.state,
+                consecutiveStatementTimeouts: Math.min(
+                  maxConsecutiveStatementTimeouts,
+                  (checkpoint.batch.consecutiveStatementTimeouts ?? 0) + 1,
+                ),
+              },
+      };
       await persistCheckpoint(tx, held);
       return {
         status: "retry" as const,

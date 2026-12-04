@@ -16,3 +16,141 @@ by handy-computer, and licensed under CC BY 4.0
 
 Desktop dictation's design was informed by Hex
 (https://github.com/anomalyco/hex), MIT License.
+
+Parts of the desktop Activity recorder are ported from screenpipe
+(https://screenpi.pe) at commit 892199f742e4, under the following license:
+
+MIT License
+
+Copyright (c) 2024-2026 louis030195
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Activity timed pause is ported from Dayflow (https://github.com/JerryZLiu/Dayflow)
+at commit d0d167c9c0ed, under the following license:
+
+MIT License
+
+Copyright (c) 2025 Jerry Liu
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Parts of the agent harness integration (packages/agent-engine,
+packages/api-contract and the desktop app) are ported or adapted from t3code
+(https://github.com/pingdotgg/t3code), under the following license:
+
+MIT License
+
+Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+The Snowball stemmers under packages/legal-morphology/src/snowball are
+generated from Snowball (https://github.com/snowballstem/snowball) v3.1.1, at
+commit cd195b51e948a902a4312f023f4a14392516a543, under the BSD 3-Clause
+license reproduced in packages/legal-morphology/src/snowball/snowball.LICENSE.
+
+---
+
+The Slovak light stemmer (packages/legal-morphology/src/slovak.ts) is a port of
+Wikimedia's SlovakStemmer (https://github.com/wikimedia/search-extra) at commit
+2ba556130dc6f8a505291c94d1d0f8b5ca078475, which the WMF licenses under the
+Apache License, Version 2.0 (see LICENSE). Its upstream header, reproduced in
+that file, credits the lucene-solr "Light Stemmer for Czech" (Apache License,
+Version 2.0) and stemm-sk (https://github.com/mrshu/stemm-sk), whose Slovak
+suffix information it carries under the following license:
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Marek Šuppa
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+---
+
+The oxlint presets under scripts/oxlint-presets are vendored from ultracite
+7.12.0 (https://github.com/haydenbleasel/ultracite), under the MIT License
+reproduced in scripts/oxlint-presets/LICENSE.
+
+---
+
+The holiday table in packages/deadlines/src/holidays.generated.ts is derived
+from the holidays package (https://github.com/vacanza/holidays) 0.109, under the
+MIT License reproduced in packages/deadlines/data/holidays/LICENSE.
+
+---
+
+The lint rules .oxlint-plugins/no-ambient-nondeterminism.ts and
+.oxlint-plugins/require-cn-for-classname-composition.ts are adapted from
+ai-automation (https://github.com/typeonce-dev/ai-automation).

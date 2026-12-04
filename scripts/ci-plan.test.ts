@@ -5445,7 +5445,6 @@ test("split service suites preserve their scopes and independent verdicts", () =
   expect(ciJobs).not.toHaveProperty("collab-redis");
   const services = v.parse(
     v.object({
-      services: v.record(v.string(), v.object({ ports: v.array(v.string()) })),
       steps: v.array(
         v.object({
           name: v.string(),
@@ -5487,26 +5486,47 @@ test("split service suites preserve their scopes and independent verdicts", () =
     }
     const predicate = `needs.ci-plan.outputs.${scope} == 'true'`;
     if (scope === "corpus_suites_required") {
-      expect(suite.if).toBe(`\${{ !cancelled() && ${predicate} }}`);
+      expect(suite.if).toBe(
+        `\${{ !cancelled() && steps.test-services.outcome == 'success' && ${predicate} }}`,
+      );
       continue;
     }
     // A suite runs after an earlier failure, once its checkout succeeded.
     expect(suite.if).toBe(
-      `\${{ !cancelled() && steps.checkout.outcome == 'success' && (${predicate} && ${nonCorpusGate}) }}`,
+      `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (${predicate} && ${nonCorpusGate}) }}`,
     );
   }
   const collab = suites.find(({ run }) => run?.includes("@stll/collab"));
   const valkey = suites.find(({ run }) => run === "bun run test:valkey");
   expect(collab?.env?.["STELLA_COLLAB_TEST_REDIS_CONTAINER_ID"]).toBe(
-    `\${{ job.services.redis.id }}`,
+    `\${{ steps.test-services.outputs.redis }}`,
   );
   const collabPort = new URL(
     collab?.env?.["STELLA_COLLAB_TEST_REDIS_URL"] ?? "",
   ).port;
   const valkeyPort = new URL(valkey?.env?.["REDIS_URL"] ?? "").port;
   expect(collabPort).not.toBe(valkeyPort);
-  expect(services.services["redis"]?.ports).toEqual([`${collabPort}:6379`]);
-  expect(services.services["valkey"]?.ports).toEqual([`${valkeyPort}:6379`]);
+  expect(
+    services.steps.find(({ name }) => name === "Start pinned test services")
+      ?.env?.["REDIS_PORT"],
+  ).toBe(collabPort);
+  const compose = v.parse(
+    v.object({
+      services: v.record(v.string(), v.object({ ports: v.array(v.string()) })),
+    }),
+    Bun.YAML.parse(
+      readFileSync(
+        new URL("../.github/ci-test-services.yml", import.meta.url),
+        "utf-8",
+      ),
+    ),
+  );
+  expect(compose.services["redis"]?.ports).toEqual([
+    `127.0.0.1:\${REDIS_PORT:-6379}:6379`,
+  ]);
+  expect(compose.services["valkey"]?.ports).toEqual([
+    `127.0.0.1:${valkeyPort}:6379`,
+  ]);
   for (const event of FULL_DEPTH_EVENTS) {
     for (const job of ["postgres-service-suites", "service-suites"]) {
       for (const result of ["failure", "cancelled", "skipped"]) {
@@ -6314,7 +6334,7 @@ test("each split service step follows its own dependency scope and execution dep
     ({ name }) => name === "Run cross-replica collaboration suite",
   );
   expect(collaboration?.if).toBe(
-    `\${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}`,
+    `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}`,
   );
   const planned = Object.fromEntries(
     scopes.map((scope, index) => [scope, packagePlan.at(index)]),
@@ -6333,6 +6353,7 @@ test("each split service step follows its own dependency scope and execution dep
         ),
         "github.event_name": EVENT.mergeGroup,
         "steps.checkout.outcome": "success",
+        "steps.test-services.outcome": "success",
         "vars.CI_POSTGRES_PR_SELECTION": "off",
         "needs.ci-plan.outputs.queue_depth": "full",
         "needs.ci-plan.outputs.suite_depth": "full",
@@ -6398,6 +6419,7 @@ test("corpus bypasses non-corpus service depth and PR opt-in gates", () => {
   );
   const commonValues = {
     "steps.checkout.outcome": "success",
+    "steps.test-services.outcome": "success",
     "needs.ci-plan.outputs.postgres_suites_required": "true",
     "needs.ci-plan.outputs.corpus_suites_required": "true",
     "needs.ci-plan.outputs.valkey_suites_required": "true",
@@ -7995,7 +8017,11 @@ test("Postgres plans are visible on PRs while execution requires explicit opt-in
         ).toBe(event !== EVENT.pullRequest || enabled);
         expect(
           evaluate(runner?.if ?? "false", {
-            values: { ...values, "steps.checkout.outcome": "success" },
+            values: {
+              ...values,
+              "steps.checkout.outcome": "success",
+              "steps.test-services.outcome": "success",
+            },
             status: { cancelled: false },
           }),
         ).toBe(event !== EVENT.pullRequest || prSwitch === "on");

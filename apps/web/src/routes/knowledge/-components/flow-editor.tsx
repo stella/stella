@@ -39,7 +39,6 @@ import { Skeleton } from "@stll/ui/skeleton";
 import { Switch } from "@stll/ui/switch";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import {
   FLOW_SCHEDULE_FREQUENCIES,
@@ -1154,7 +1153,7 @@ const ScheduleConfig = ({
         </Select>
       </div>
 
-      <div className="grid gap-3 @sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor="flow-schedule-frequency">
             {t("flows.schedule.frequency")}
@@ -1362,9 +1361,7 @@ const FileUploadConfig = ({
                       toggleWorkspace(workspace.id, checked)
                     }
                   />
-                  <TruncatedText className="font-normal" dir="auto">
-                    {workspace.name}
-                  </TruncatedText>
+                  <MatterOptionLabel matter={workspace} />
                 </Label>
               ))}
           </div>

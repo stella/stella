@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 import type { ContactType } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { ContactMark } from "@stll/ui/contact-mark";
 import {
   Dialog,
   DialogClose,
@@ -20,14 +21,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@stll/ui/dialog";
-import {
-  BuildingIcon,
-  LockIcon,
-  PlusIcon,
-  TrashIcon,
-  UserIcon,
-  XIcon,
-} from "@stll/ui/icons";
+import { LockIcon, PlusIcon, TrashIcon, XIcon } from "@stll/ui/icons";
 import {
   Select,
   SelectItem,
@@ -192,15 +186,9 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
           <div
             className={cn("flex items-center gap-2 px-3", TOOLBAR_ROW_HEIGHT)}
           >
-            {client.type === "person" ? (
-              <span className={MATTER_INFO_ICON_SLOT_CLASS}>
-                <UserIcon className="text-muted-foreground size-4" />
-              </span>
-            ) : (
-              <span className={MATTER_INFO_ICON_SLOT_CLASS}>
-                <BuildingIcon className="text-muted-foreground size-4" />
-              </span>
-            )}
+            <span className={MATTER_INFO_ICON_SLOT_CLASS}>
+              <ContactMark name={client.displayName} type={client.type} />
+            </span>
             <TruncatedText
               className="text-sm font-medium hover:underline"
               render={
@@ -628,15 +616,9 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
 
   return (
     <li className={cn("flex items-center gap-2 px-3", TOOLBAR_ROW_HEIGHT)}>
-      {contact.type === "person" ? (
-        <span className={MATTER_INFO_ICON_SLOT_CLASS}>
-          <UserIcon className="text-muted-foreground size-4" />
-        </span>
-      ) : (
-        <span className={MATTER_INFO_ICON_SLOT_CLASS}>
-          <BuildingIcon className="text-muted-foreground size-4" />
-        </span>
-      )}
+      <span className={MATTER_INFO_ICON_SLOT_CLASS}>
+        <ContactMark name={contact.displayName} type={contact.type} />
+      </span>
       <Link
         className="text-sm font-medium hover:underline"
         params={{ contactId: contact.id }}

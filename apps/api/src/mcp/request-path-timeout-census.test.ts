@@ -407,7 +407,7 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/mcp/file-comparison-run.ts#DOCUMENT_COMPARE_READ_TIMEOUT_MS",
     path: "request",
-    tools: ["compare_documents"],
+    tools: ["compare_documents", "compare_documents_download"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "Reads an uploaded comparison file back from storage.",
@@ -431,7 +431,7 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/mcp/reformat-into-template-tool.ts#REFORMAT_INTO_TEMPLATE_TIMEOUT_MS",
     path: "request",
-    tools: ["reformat_into_template"],
+    tools: ["reformat_into_template", "reformat_into_template_download"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "Applies the template to the document, retries included, before the output is saved.",
@@ -555,7 +555,7 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/handlers/documents/compare.ts#DOCUMENT_COMPARE_TIMEOUT_MS",
     path: "request",
-    tools: ["compare_documents"],
+    tools: ["compare_documents", "compare_documents_download"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "One comparison service call.",
@@ -563,7 +563,7 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/handlers/documents/compare.ts#DOCUMENT_COMPARE_READ_TIMEOUT_MS",
     path: "request",
-    tools: ["compare_documents"],
+    tools: ["compare_documents", "compare_documents_download"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "Reads a compared document's bytes from storage.",
@@ -571,7 +571,7 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/handlers/documents/compare.ts#DOCUMENT_COMPARE_DEADLINE_MS",
     path: "request",
-    tools: ["compare_documents"],
+    tools: ["compare_documents", "compare_documents_download"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "The whole comparison run, inside the route's request deadline.",
@@ -654,9 +654,9 @@ const CENSUS: readonly CensusEntry[] = [
     why: "Ingest by the corpus projection worker.",
   },
   {
-    site: "apps/api/src/lib/legal-search/corpus-index-client.ts#corpusIndexCommittedIngestTimeoutMs(commitTimeoutSecs)",
+    site: "apps/api/src/lib/legal-search/corpus-index-client.ts#CORPUS_INDEX_QUEUED_INGEST_TIMEOUT_MS",
     path: "off-request",
-    why: "Committed ingest by the corpus projection worker.",
+    why: "Queued ingest by the corpus projection worker.",
   },
   {
     site: "apps/api/src/lib/legal-search/corpus-index-client.ts#remainingBudget()",

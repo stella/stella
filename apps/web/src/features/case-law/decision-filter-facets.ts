@@ -1,17 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { environmentManager, useQuery } from "@tanstack/react-query";
 import type { FetchStatus, QueryClient } from "@tanstack/react-query";
 
 import {
-  decisionFilterFacetsFromBrowse,
-  orderCourtTiers,
-  yearsNewestFirst,
-} from "@/features/case-law/decision-filter-facets.logic";
-import type { DecisionFilterFacets } from "@/features/case-law/decision-filter-facets.logic";
-import { decisionFacetsOptions } from "@/features/case-law/queries/decisions";
-import type {
-  CaseLawBrowseFacets,
-  SearchFacets,
+  decisionFacetsOptions,
+  searchDescriptionOptions,
 } from "@/features/case-law/queries/decisions";
+import type { DecisionListFilters } from "@/features/case-law/queries/decisions";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { prefetchRouteQuery } from "@/lib/react-query";
@@ -47,6 +41,43 @@ export const prefetchDecisionFacetsAfterSearch = async <T>({
     );
   });
 
+/**
+ * Starts a search's description beside its pages, never after them: the
+ * route awaits the rows alone, and the rail and the count fill in when this
+ * answers. A browse listing describes nothing and asks nothing.
+ */
+export const prefetchSearchDescription = ({
+  filters,
+  queryClient,
+}: {
+  filters: DecisionListFilters;
+  queryClient: QueryClient;
+}): void => {
+  // In the browser only. A server render hands a query to the browser only
+  // once it has settled while the page still streams, and nothing waits on
+  // this one, so a description read on the server could be paid for there
+  // and read again at hydration.
+  if (filters.search === undefined || environmentManager.isServer()) {
+    return;
+  }
+  detached(
+    prefetchRouteQuery(
+      queryClient,
+      searchDescriptionOptions(filters),
+      (error) => {
+        getAnalytics().captureError(error, {
+          fingerprintKey: "prefetchSearchDescription:failure",
+          scope: {
+            type: "handler",
+            handlerId: "prefetchSearchDescription:failure",
+          },
+        });
+      },
+    ),
+    "cases.search-description-prefetch",
+  );
+};
+
 type UseDecisionBrowseFacetsOptions = {
   country: string;
   searchFetched: boolean;
@@ -63,28 +94,3 @@ export const useDecisionBrowseFacets = ({
     ...decisionFacetsOptions(country),
     enabled: searchFetched && searchFetchStatus === "idle",
   });
-
-/**
- * The one place the served facet shapes are read. Two endpoints answer with
- * facets — a search, which knows what its own result set holds, and the
- * corpus-wide browse listing, which knows what the jurisdiction holds — and
- * the filter popover draws one shape, so the difference is resolved here
- * rather than in the popover's branches.
- */
-export const decisionFilterFacets = ({
-  browse,
-  search,
-}: {
-  browse: CaseLawBrowseFacets;
-  /** Null while browsing, and on a cursor page, which recounts nothing. */
-  search: SearchFacets | null;
-}): DecisionFilterFacets =>
-  search === null
-    ? decisionFilterFacetsFromBrowse(browse)
-    : {
-        courtTiers: orderCourtTiers(search.court),
-        year: yearsNewestFirst(search.year),
-        decisionType: search.decisionType,
-        language: search.language,
-        source: search.source,
-      };

@@ -140,7 +140,7 @@ import { workspaceEventsRoute } from "@/api/handlers/workspaces/events";
 import { workspacesRoute } from "@/api/handlers/workspaces/routes";
 import { mount, routes, servedIfLoaded } from "@/api/http/route";
 import { getAuth } from "@/api/lib/auth";
-import { AUTH_API_ROUTE } from "@/api/lib/auth/auth-paths";
+import { AUTH_API_ROUTE, AUTH_SCIM_API_ROUTE } from "@/api/lib/auth/auth-paths";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { API_RATE_LIMITS } from "@/api/lib/limits";
 import { createPublicCorpusRateLimitComposition } from "@/api/lib/rate-limit/public-corpus-rate-limit-composition";
@@ -157,6 +157,7 @@ const localDevRoutes = isLocalDevOpen()
 /** Better Auth owns its endpoints, their bodies and their cookies. */
 const betterAuthHandler = defineEndpoint.public(
   {
+    effect: "write",
     bodyMode: "none",
     aggregateMutation: {
       type: "independent",
@@ -203,6 +204,15 @@ export const apiRoutes = mount([
       wellKnownRoute,
       routes({
         [AUTH_API_ROUTE]: { GET: betterAuthHandler, POST: betterAuthHandler },
+        // The most specific pattern answers with no fallback to the mount
+        // above, so the SCIM subtree serves its reads and creates as well.
+        [AUTH_SCIM_API_ROUTE]: {
+          GET: betterAuthHandler,
+          POST: betterAuthHandler,
+          PUT: betterAuthHandler,
+          PATCH: betterAuthHandler,
+          DELETE: betterAuthHandler,
+        },
       }),
     ],
     {

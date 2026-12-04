@@ -14,6 +14,7 @@ import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
+  effect: "write",
   contract: "patch",
   featureAccess: AVT_LAYOUT_FEATURE_ACCESS,
   description:

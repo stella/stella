@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Qui me sont attribuées"
     },
-    "openMatter": "Ouvrir le dossier",
     "origin": {
       "manual": "Collègue",
       "model": "IA",
@@ -287,9 +286,7 @@
     "snoozeTomorrow": "Jusqu'à demain",
     "snoozedUntil": "Reporté jusqu'au {date}",
     "suggestion": {
-      "assign": "Attribuer",
-      "createDeadline": "Créer une échéance",
-      "createTask": "Créer une tâche"
+      "assign": "Attribuer"
     },
     "verdict": {
       "safe": "Sans risque"
@@ -428,6 +425,7 @@
     "linkedEntities": "Éléments liés",
     "myTasksTitle": "Mes tâches",
     "myWorkTitle": "Mon travail",
+    "newDeadline": "Nouvelle échéance",
     "newTask": "Nouvelle tâche",
     "noActivity": "Aucune activité pour le moment",
     "noAssignees": "Aucun collaborateur",
@@ -438,6 +436,7 @@
     "notFound": "Tâche introuvable",
     "openWorkflowRun": "Ouvrir l'exécution du flux de travail",
     "overdue": "En retard",
+    "overdueDueDate": "<status>En retard</status> · {date}",
     "owner": "Pris en charge par",
     "priority": "Priorité",
     "priorityValues": {
@@ -869,7 +868,21 @@
       "wasNamed": "auparavant {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Impossible de charger la liste des juridictions.",
+      "description": "Recherchez une procédure dans le registre des juridictions tchèques. Les informations du registre s’affichent en tchèque.",
+      "events": "Événements enregistrés",
+      "fileNumber": "Référence de l’affaire",
+      "fileNumberExample": "p. ex. 21 C 123/2024",
+      "hearings": "Audiences",
+      "importAndTrack": "Importer et suivre",
+      "importFailed": "Impossible d’importer les audiences et événements. Réessayez.",
+      "imported": "Ajouts : {created}. Déjà dans le dossier client : {skipped}.",
+      "lookupFailed": "La recherche a échoué. Vérifiez le numéro de dossier et réessayez.",
+      "lookupRequired": "Sélectionnez une juridiction et saisissez la référence de l’affaire.",
+      "notFound": "Aucun dossier ne correspond à ce numéro dans cette juridiction.",
+      "relatedCases": "Affaires liées",
+      "title": "InfoSoud",
+      "trackingDescription": "Ajoutez les audiences et événements au dossier client et suivez leur évolution dans InfoSoud."
     },
     "justification": "Justification :",
     "kanban": {
@@ -903,7 +916,6 @@
       "removeMemberConfirm": "Retirer ce membre du dossier ?",
       "selectMemberToAdd": "Sélectionnez un membre à ajouter."
     },
-    "newDocument": "Nouveau document",
     "newFolder": "Nouveau dossier",
     "noDocuments": "Aucun document",
     "noGrouping": "Ne pas regrouper",
@@ -1311,7 +1323,8 @@
         "locked": "Verrouillée",
         "unlock": "Déverrouiller la cellule"
       },
-      "portraitDescription": "Les tableaux ont besoin de plus de largeur sur mobile. Tournez l’appareil pour continuer.",
+      "portraitDescription": "Tournez l’appareil pour voir le tableau en entier, ou affichez-le ici quand même.",
+      "portraitReveal": "Afficher quand même",
       "portraitTitle": "Passez en paysage",
       "tightContent": "Compact",
       "wrapContent": "Retour à la ligne"
@@ -1323,6 +1336,7 @@
     "uploadDocuments": "Importer des documents",
     "views": {
       "addAdvancedFilter": "Ajouter un filtre avancé",
+      "addView": "Ajouter une vue",
       "advancedFilterCount": "{count, plural, =0 {Tous} one {# règle} other {# règles} many {# règles}}",
       "aiGenerated": "Généré par IA",
       "calendar": {
@@ -1424,7 +1438,10 @@
         "week": "Semaine"
       },
       "useTemplate": "Utiliser le préréglage…",
-      "viewSettings": "Paramètres de la vue"
+      "viewSettings": "Paramètres de la vue",
+      "viewSettingsFiltersActive": "Paramètres de la vue, filtres actifs",
+      "viewSettingsFiltersAndSortActive": "Paramètres de la vue, filtres et tri actifs",
+      "viewSettingsSortActive": "Paramètres de la vue, tri actif"
     },
     "visibility": {
       "adminsAndAssigned": "Administrateurs et personnes affectées",

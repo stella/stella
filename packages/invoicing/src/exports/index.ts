@@ -9,6 +9,7 @@ export { buildUblFiles } from "./ubl";
 export {
   quantityText,
   variableSymbolOf,
+  type InvoiceExportAdvanceDeduction,
   type InvoiceExportLine,
   type InvoiceExportLineSource,
   type InvoiceExportRecord,

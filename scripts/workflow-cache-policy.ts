@@ -34,6 +34,8 @@ const REVIEWED_LOCAL_ACTIONS: Record<string, string> = {
   "./.github/actions/provenance":
     "subject validation and pinned attestation actions only; no cache",
   "./.github/actions/desktop-windows-build": DESKTOP_WINDOWS_BUILD_CACHE_USE,
+  "./.github/actions/setup-vulkan-sdk":
+    "restores and saves the installed Vulkan SDK only when its cache input is `use`; release builds pass `none` and install the checksum-pinned SDK afresh",
   "./.github/actions/ci-install":
     "exact scoped store restore; save only after a successful frozen install on main",
   // release-desktop restores the same action from the workflow revision
@@ -63,6 +65,8 @@ const CACHE_FREE_BUN_JOBS: Record<string, string> = {
     "plans which mobile builds a release ships",
   ".github/workflows/network-baseline-deliver.yml#deliver":
     "validates and publishes the immutable main network recording",
+  ".github/workflows/refresh-upstream-pins.yml#regenerate":
+    "runs freshly refreshed upstream code, so it saves no cache that later jobs restore",
   ".github/workflows/release-mobile-ios.yml#testflight":
     "builds the iOS app shipped to TestFlight",
   ".github/workflows/release-proof.yml#dispatch":
@@ -91,6 +95,10 @@ const UNSTORED_BUN_JOBS: Record<string, string> = {
     "installs the mobile closure of the merge result on macOS",
   ".github/workflows/pr-lint.yml#pr-body-log-lines":
     "checks the pull request body with one dependency-free script; installs nothing",
+  ".github/workflows/refresh-upstream-pins.yml#publish":
+    "rewrites pins with one dependency-free script; installs nothing",
+  ".github/workflows/refresh-upstream-pins.yml#resolve":
+    "resolves pins with one dependency-free script; installs nothing",
 };
 
 const setsBunNoCache = (step: unknown) =>

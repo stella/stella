@@ -23,6 +23,7 @@ import {
   DEFAULT_DOCX_EDIT_REPRESENTATION,
   type DocxEditRepresentation,
 } from "@/api/handlers/chat/chat-schema";
+import type { MentionedEntity } from "@/api/handlers/chat/mentioned-entities";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import type { AuthorizedToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { createAutoApplySuggestChangesTools } from "@/api/handlers/chat/tools/auto-apply-suggest-changes-tools";
@@ -34,6 +35,7 @@ import { createChatHistoryTools } from "@/api/handlers/chat/tools/chat-history-t
 import { auditChatToolExecutions } from "@/api/handlers/chat/tools/chat-tool-execution-audit";
 import { createConnectorTools } from "@/api/handlers/chat/tools/connector-tools";
 import { createCounterpartyCheckTools } from "@/api/handlers/chat/tools/counterparty-check-tools";
+import { createCourtProceedingTools } from "@/api/handlers/chat/tools/court-proceeding-tools";
 import {
   CREATE_DOCUMENT_TOOL_NAME,
   createCreateDocumentTool,
@@ -51,7 +53,6 @@ import {
   createSuggestChangesTools,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
-import { createInfosoudTools } from "@/api/handlers/chat/tools/infosoud-tools";
 import { createOrgTools } from "@/api/handlers/chat/tools/org-tools";
 import {
   createPastChatTools,
@@ -350,7 +351,7 @@ type CounterpartyCheckTools = ReturnType<typeof createCounterpartyCheckTools>;
 type BoeTools = ReturnType<typeof createBoeTools>;
 type BrowserControlTools = ReturnType<typeof createBrowserControlTool>;
 type BrowserSiteNotesTools = ReturnType<typeof createBrowserSiteNotesTools>;
-type InfosoudTools = ReturnType<typeof createInfosoudTools>;
+type CourtProceedingTools = ReturnType<typeof createCourtProceedingTools>;
 /**
  * `suggest_changes` is one tool name with two registrations: the manual,
  * client-executed queue variant and the automatic, server-executed apply
@@ -421,7 +422,7 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   BoeTools &
   BrowserControlTools &
   BrowserSiteNotesTools &
-  InfosoudTools &
+  CourtProceedingTools &
   WorkspaceTools &
   SuggestChangesTools &
   FolioAgentDocTools &
@@ -631,6 +632,13 @@ export type GetChatToolsProps = {
    * every tool an earlier turn could have used.
    */
   sourceScopes?: readonly ChatSourceScope[] | undefined;
+  /**
+   * What the turn's latest user message links, as the caller can read it.
+   * A script read of another item that only shares a linked item's name is
+   * refused; subagents inherit them through the props re-spread. Run set
+   * only, like `sourceScopes`.
+   */
+  mentionedEntities?: readonly MentionedEntity[] | undefined;
   /**
    * The loaded external connectors behind `externalTools`, so a scoped turn
    * keeps a named connector's tools by that connector's own tool list.
@@ -977,15 +985,29 @@ const resolveMemoryEnabled = (props: GetChatToolsProps) => {
   });
 };
 
-// An organization can switch off each native public-source tool by slug.
-const nativeSourceTools = (
-  disabledNativeToolSlugs: readonly string[] | undefined,
-) => ({
+const nativeSourceTools = ({
+  disabledNativeToolSlugs,
+  organizationId,
+  sourceScopes,
+  thirdPartyBoundary,
+}: Pick<GetChatToolsProps, "disabledNativeToolSlugs" | "organizationId"> & {
+  sourceScopes: readonly ChatSourceScope[];
+  thirdPartyBoundary: ChatThirdPartyBoundary;
+}) => ({
   boeTools: disabledNativeToolSlugs?.includes("boe") ? {} : createBoeTools(),
-  infosoudTools: disabledNativeToolSlugs?.includes("infosoud")
-    ? {}
-    : createInfosoudTools(),
+  courtProceedingTools:
+    thirdPartyBoundary.type === "raw" &&
+    !disabledNativeToolSlugs?.includes("infosoud")
+      ? createCourtProceedingTools(
+          actionRequestObserver(
+            organizationId,
+            ACTION_COST_CALL_KIND.registryRequest,
+          ),
+          { sourceScope: sourceScopes.length === 0 ? "unscoped" : "case-law" },
+        )
+      : {},
 });
+
 type CreateConnectorToolsForTurnProps = Pick<
   GetChatToolsProps,
   | "delegationDepth"
@@ -1091,6 +1113,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     externalTools = {},
     disabledNativeToolSlugs,
     sourceScopes = [],
+    mentionedEntities = [],
     externalConnectors = [],
     registryDispatch,
     skillMetadata,
@@ -1180,6 +1203,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const executionTools = buildChatCodeModeTools({
     ...turnApps.codeMode,
     sourceScopes,
+    mentionedEntities,
     featureAccessSnapshot,
     testDependencies,
     documentedReads: skillDeclarations.documentedChatReads,
@@ -1257,9 +1281,12 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     thirdPartyBoundary.type === "raw"
       ? createCounterpartyCheckTools({ scopedDb, organizationId })
       : {};
-  const { boeTools, infosoudTools } = nativeSourceTools(
+  const { boeTools, courtProceedingTools } = nativeSourceTools({
     disabledNativeToolSlugs,
-  );
+    organizationId,
+    sourceScopes,
+    thirdPartyBoundary,
+  });
   const { browserControlTools, browserSiteNotesTools } = browserToolsForTurn({
     browserExtension,
     forValidation,
@@ -1596,7 +1623,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ...boeTools,
       ...browserControlTools,
       ...browserSiteNotesTools,
-      ...infosoudTools,
+      ...courtProceedingTools,
       ...workspaceTools,
       ...templateTools,
       ...templateAuthoringTools,

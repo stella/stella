@@ -79,6 +79,31 @@ describe("court lookup ranking and literal matching", () => {
     ).toBe("OSSECOND");
   });
 
+  test("exact lookups reject ambiguous names and partial court labels", () => {
+    const courts = {
+      OSFIRST: "Okresní soud v Děčíně",
+      OSSECOND: "Okresní soud v Děčíně",
+      KSTHIRD: "Krajský soud Ústí nad Labem",
+    };
+    expect(resolveCourtCode("osfirst", courts, { match: "exact" })).toBe(
+      "OSFIRST",
+    );
+    expect(
+      resolveCourtCode("Krajský soud Ústí nad Labem", courts, {
+        match: "exact",
+      }),
+    ).toBe("KSTHIRD");
+    expect(
+      resolveCourtCode("Okresní soud v Děčíně", courts, { match: "exact" }),
+    ).toBeNull();
+    expect(resolveCourtCode("Ústí", courts, { match: "exact" })).toBeNull();
+    expect(
+      resolveCourtCode("Okresní soud Ústí nad Labem", courts, {
+        match: "exact",
+      }),
+    ).toBeNull();
+  });
+
   test("matches inflected Czech cities and punctuation after existing normalization", () => {
     expect(resolveCourtCode("Praze", { OSPHA: "Obvodní soud Praha" })).toBe(
       "OSPHA",

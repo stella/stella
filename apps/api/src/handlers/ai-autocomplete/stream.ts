@@ -32,6 +32,7 @@ const requestBody = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

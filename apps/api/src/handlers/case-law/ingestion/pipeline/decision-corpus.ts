@@ -106,6 +106,7 @@ export const enqueueCorpusMirror = async ({
             apply: async ({ projectionLock, tx, written: settled }) => {
               const applied = await settleCaseLawCorpusMirrorTx({
                 decisionId,
+                sourceId: write.sourceId,
                 persistedSourceHash,
                 observationOrder,
                 mirrorCarriesDocument,

@@ -4,6 +4,7 @@ set -euo pipefail
 # Disposable release-artifact rehearsal. Never reads repository .env files.
 if [[ $# != 1 && $# != 3 ]] || [[ -z "$1" || "$1" == -* ]]; then
   echo "Usage: bash scripts/smoke-api-image.sh <local-image-reference> [--subnet <IPv4-CIDR>]" >&2
+  echo "Local POSTGRES_IMAGE and REDIS_IMAGE overrides accept image tags or digests." >&2
   exit 2
 fi
 image_ref=$1
@@ -59,15 +60,16 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-postgres_image=${POSTGRES_IMAGE:-postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42}
+postgres_image=${POSTGRES_IMAGE:-postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328}
 redis_image=${REDIS_IMAGE:-redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53}
-# Pull the service images up front, retried: a registry hiccup is not a
-# release failure.
-for service_image in "$postgres_image" "$redis_image"; do
-  if ! docker image inspect "$service_image" >/dev/null 2>&1; then
-    bash "$repo/scripts/retry.sh" docker pull --quiet "$service_image" >/dev/null
-  fi
-done
+# CI prepares both images before logging out of the registry.
+if [[ "${CI:-}" != true ]]; then
+  prepared=$(bun "$repo/scripts/ci-service-images.ts" --pull-local-images "$postgres_image" "$redis_image")
+  {
+    IFS= read -r postgres_image
+    IFS= read -r redis_image
+  } <<< "$prepared"
+fi
 
 # Internal bridge: no production access and no host ports or host networking.
 # Optional local escape hatch for a Docker daemon with exhausted default pools.
@@ -75,7 +77,7 @@ docker network create "${network_args[@]}" --label "$owner_label=$run_id" "$netw
 network_created=true
 # The data directory is tmpfs, so a restart re-initializes the cluster: start
 # with the development image's settings rather than configuring by restart.
-docker create --name "$postgres" --network "$network" --network-alias smoke-postgres \
+docker create --pull=never --name "$postgres" --network "$network" --network-alias smoke-postgres \
   --tmpfs /var/lib/postgresql:rw,size=1g \
   --label "$owner_label=$run_id" \
   --env POSTGRES_USER=postgres --env POSTGRES_PASSWORD=smoke-only --env POSTGRES_DB=stella \
@@ -84,7 +86,7 @@ docker cp "$repo/docker/postgres/server.conf" "$postgres:/etc/postgresql/server.
 docker cp "$repo/docker/postgres/prod-parity.conf" "$postgres:/etc/postgresql/prod-parity.conf"
 docker start "$postgres" >/dev/null
 # The upgrade fixture retains initdb's superuser and existing application objects.
-docker create --name "$legacy_postgres" --network "$network" \
+docker create --pull=never --name "$legacy_postgres" --network "$network" \
   --network-alias smoke-legacy-postgres.railway.internal \
   --tmpfs /var/lib/postgresql:rw,size=1g --label "$owner_label=$run_id" \
   --env POSTGRES_USER=postgres --env POSTGRES_PASSWORD=smoke-only --env POSTGRES_DB=stella \
@@ -92,7 +94,7 @@ docker create --name "$legacy_postgres" --network "$network" \
 docker cp "$repo/docker/postgres/server.conf" "$legacy_postgres:/etc/postgresql/server.conf"
 docker cp "$repo/docker/postgres/prod-parity.conf" "$legacy_postgres:/etc/postgresql/prod-parity.conf"
 docker start "$legacy_postgres" >/dev/null
-docker run --detach --name "$redis" --network "container:$postgres" \
+docker run --pull=never --detach --name "$redis" --network "container:$postgres" \
   --label "$owner_label=$run_id" \
   "$redis_image" >/dev/null
 ready=false

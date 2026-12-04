@@ -1,17 +1,18 @@
 import { lazy, Suspense, useState } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { normalizeCountry } from "@stll/agent-input/country";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { ContactMark } from "@stll/ui/contact-mark";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
-import { MatterIcon } from "@stll/ui/matter-icon";
 import { stellaToast } from "@stll/ui/toast";
 
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import { usePendingTextLabel } from "@/components/pending-text";
 import { RouteDocumentTitle } from "@/components/route-document-title";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -45,7 +46,6 @@ import {
   ContactDetailHeader,
   contactDetailSections,
   ContactDetailShell,
-  ContactTypeIcon,
   DELETE_CONTACT_BUTTON,
   NEW_MATTER_BUTTON,
   NewMatterButtonContent,
@@ -131,9 +131,18 @@ const BillingAddress = ({
   );
 };
 
+const PLAUSIBLE_ICO = /^\d{8}$/u;
+
 const BillingSection = ({ contact }: { contact: ContactData }) => {
   const t = useTranslations();
   const canReadBilling = usePermissions({ billing: ["read"] });
+  const billingCountry = normalizeCountry(contact.billingAddress?.country);
+  const ico = (contact.registrationNumber ?? "").replaceAll(/[\s-]/gu, "");
+  const hasCzechRegistration =
+    contact.type === "organization" &&
+    billingCountry.ok &&
+    billingCountry.value.alpha2 === "CZ" &&
+    PLAUSIBLE_ICO.test(ico);
   return (
     <DetailSection title={t("contacts.billing.title")}>
       <DetailRows>
@@ -143,6 +152,21 @@ const BillingSection = ({ contact }: { contact: ContactData }) => {
           label={t("contacts.fields.registrationNumber")}
           value={contact.registrationNumber}
         />
+        {hasCzechRegistration ? (
+          <Button
+            className="self-start"
+            render={
+              <Link
+                to="/knowledge/company-formats/$registry/$companyId"
+                params={{ registry: "ares", companyId: ico }}
+              />
+            }
+            size="sm"
+            variant="outline"
+          >
+            {t("contacts.create.aresTitle")}
+          </Button>
+        ) : null}
         <EditableRow
           contact={contact}
           field="taxId"
@@ -235,21 +259,19 @@ const MattersSection = ({ contact }: { contact: ContactData }) => {
       {activeClientMatters.length > 0 ? (
         <ul className="space-y-2">
           {activeClientMatters.map((matter) => (
-            <li key={matter.id}>
-              <MatterRefLink
-                className="hover:bg-muted flex items-center gap-2 rounded-md px-3 py-2 text-sm"
-                workspaceId={matter.id}
-              >
-                <MatterIcon className="size-4 shrink-0" matter={matter} />
-                <BidiText as="span" className="font-medium">
-                  {matter.name}
-                </BidiText>
-                <span className="text-muted-foreground ms-auto text-xs">
-                  {t("common.createdAt", {
-                    date: format.dateTime(new Date(matter.createdAt).getTime()),
-                  })}
-                </span>
-              </MatterRefLink>
+            <li
+              className="hover:bg-muted flex items-center gap-2 rounded-md px-3 py-2"
+              key={matter.id}
+            >
+              <MatterRef
+                className="flex-1 text-sm font-medium"
+                matter={matter}
+              />
+              <span className="text-muted-foreground text-xs">
+                {t("common.createdAt", {
+                  date: format.dateTime(new Date(matter.createdAt).getTime()),
+                })}
+              </span>
             </li>
           ))}
         </ul>
@@ -446,7 +468,13 @@ export function ContactDetailPage() {
               </>
             }
             badge={t(CONTACT_TYPE_LABEL_KEYS[contact.type])}
-            icon={<ContactTypeIcon type={contact.type} />}
+            icon={
+              <ContactMark
+                className="size-7"
+                name={contact.displayName}
+                type={contact.type}
+              />
+            }
             name={<BidiText>{contact.displayName}</BidiText>}
           />
         }

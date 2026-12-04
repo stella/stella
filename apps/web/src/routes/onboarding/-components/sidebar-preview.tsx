@@ -15,8 +15,8 @@ import type {
 } from "@/components/ai-config-role-models.logic";
 import { getProviderIcon } from "@/components/ai-provider-icons";
 import { StellaWordmark } from "@/components/stella-wordmark";
-import { useHydrationSafeHotkeyPlatform } from "@/hooks/use-hydration-safe-hotkey-platform";
-import { formatHotkeyForPlatform, HOTKEYS } from "@/lib/hotkeys";
+import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
+import { HOTKEYS } from "@/lib/hotkeys";
 
 import { OnboardingSidebarFrame } from "./sidebar-preview.pending";
 
@@ -69,7 +69,7 @@ export const SidebarPreview = ({
 }: SidebarPreviewProps) => {
   const t = useTranslations();
   const tOrganization = useTranslations("organization");
-  const hotkeyPlatform = useHydrationSafeHotkeyPlatform();
+  const formatHotkey = useFormatHotkey();
   const showChatActive = chatActive || aiProviders.length > 0;
   // Single shared pulse state so every dot blinks in lockstep,
   // regardless of when each row mounted.
@@ -91,7 +91,7 @@ export const SidebarPreview = ({
           <div className="animate-slide-in flex items-center gap-2 rounded-md px-2 py-1.5">
             <MatterIcon
               className="size-3.5 shrink-0"
-              matter={{ id: matterName, color: null }}
+              matter={{ id: matterName, color: null, name: matterName }}
             />
             <TruncatedText className="text-foreground text-sm">
               {matterName}
@@ -111,7 +111,7 @@ export const SidebarPreview = ({
       }
       searchHint={
         <kbd className="text-foreground-strong-muted text-3xs">
-          {formatHotkeyForPlatform(HOTKEYS.SEARCH, hotkeyPlatform)}
+          {formatHotkey(HOTKEYS.SEARCH)}
         </kbd>
       }
       wordmark={<StellaWordmark className="text-foreground h-4 w-auto" />}
@@ -162,10 +162,10 @@ export const SidebarPreview = ({
         <div className="border-t px-4 py-3">
           <div className="flex items-center gap-2">
             <UsersIcon className="text-muted-foreground size-3.5" />
-            <div className="flex -space-x-1">
+            <div className="overlap-stack">
               {Array.from({ length: Math.min(emailCount, 5) }, (_, i) => (
                 <div
-                  className="animate-flow-in bg-primary/20 border-background size-5 rounded-full border-2"
+                  className="animate-flow-in bg-primary/20 size-5 rounded-full"
                   key={i}
                   style={{
                     animationDelay: `${i * 100}ms`,
@@ -173,7 +173,7 @@ export const SidebarPreview = ({
                 />
               ))}
               {emailCount > 5 && (
-                <div className="bg-muted border-background flex size-5 items-center justify-center rounded-full border-2 text-[9px]">
+                <div className="bg-muted flex size-5 items-center justify-center rounded-full text-[9px]">
                   +{emailCount - 5}
                 </div>
               )}

@@ -1,9 +1,11 @@
 import { useId, useReducer, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
+  type OrganizationSsoDomainSummary,
   type ParseSamlMetadataBody,
   SAML_METADATA_MAX_BYTES,
   type TestOidcSsoProviderResponse,
@@ -23,7 +25,6 @@ import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { SecretInput } from "@/components/secret-input";
 import {
@@ -32,13 +33,19 @@ import {
   registerOidcSsoProvider,
   registerSamlSsoProvider,
 } from "@/features/sso/sso-api";
+import { namedProvider } from "@/features/sso/sso-providers";
+import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
 import type { TranslationKey } from "@/i18n/types";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
-import { CONNECT_INTRO, GuideIntro } from "./sso-guide-content";
+import { SsoDomains } from "./sso-domains";
+import {
+  CONNECT_INTRO,
+  GuideIntro,
+  SamlConnectionCheck,
+} from "./sso-guide-content";
 import {
   coveredSsoDomains,
   INITIAL_SAML_METADATA_DRAFT,
@@ -52,8 +59,9 @@ import type {
   OidcDiscoveryTarget,
   SamlIdpDetails,
   SamlMetadataDraft,
+  SamlServiceProviderUrls,
 } from "./sso-setup.logic";
-import { namedProvider, WizardFooter } from "./sso-shared";
+import { WizardStep } from "./sso-shared";
 
 /** Where a guide reads the identity provider's metadata from. */
 type MetadataSource = { type: "url"; label: string | null } | { type: "file" };
@@ -69,34 +77,74 @@ const METADATA_SOURCE = {
   saml: { type: "url", label: null },
 } as const satisfies Record<Exclude<SsoSetupKind, "oidc">, MetadataSource>;
 
-const withDomain = (
-  current: ReadonlySet<string>,
+/** The unticked domains after one checkbox changed. */
+const withExclusion = (
+  excluded: ReadonlySet<string>,
   domain: string,
   checked: boolean,
 ): ReadonlySet<string> => {
-  const next = new Set(current);
+  const next = new Set(excluded);
   if (checked) {
-    next.add(domain);
-  } else {
     next.delete(domain);
+  } else {
+    next.add(domain);
   }
   return next;
 };
 
-type DomainChoiceProps = {
-  verifiedDomains: readonly string[];
-  selected: ReadonlySet<string>;
-  onToggle: (domain: string, checked: boolean) => void;
+type SsoDomainsNeededProps = {
+  domains: readonly OrganizationSsoDomainSummary[];
+  onChanged: () => Promise<void>;
 };
 
-/** The verified domains a new connection covers. */
+/**
+ * No verified domain yet: why one is needed, and adding and verifying it in
+ * place, so the guide never ends at a save that cannot happen.
+ */
+export const SsoDomainsNeeded = ({
+  domains,
+  onChanged,
+}: SsoDomainsNeededProps) => {
+  const t = useTranslations();
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-foreground text-sm font-medium">
+          {t("settings.organization.sso.overview.domainTitle")}
+        </h2>
+        <p className="text-muted-foreground text-sm">
+          {t("settings.organization.sso.overview.domainDescription")}
+        </p>
+      </div>
+      <SsoDomains domains={domains} onChanged={onChanged} />
+    </section>
+  );
+};
+
+type DomainChoiceProps = {
+  domains: readonly OrganizationSsoDomainSummary[];
+  verifiedDomains: readonly string[];
+  excluded: ReadonlySet<string>;
+  onToggle: (domain: string, checked: boolean) => void;
+  onChanged: () => Promise<void>;
+};
+
+/**
+ * The verified domains a new connection covers; with none verified yet, the
+ * verification itself.
+ */
 const DomainChoice = ({
+  domains,
+  excluded,
+  onChanged,
   onToggle,
-  selected,
   verifiedDomains,
 }: DomainChoiceProps) => {
   const t = useTranslations();
   const idPrefix = useId();
+  if (verifiedDomains.length === 0) {
+    return <SsoDomainsNeeded domains={domains} onChanged={onChanged} />;
+  }
   const only = verifiedDomains.length === 1 ? verifiedDomains.at(0) : undefined;
   return (
     <fieldset className="flex flex-col gap-2">
@@ -113,7 +161,7 @@ const DomainChoice = ({
             return (
               <Label htmlFor={id} key={domain} variant="choice">
                 <Checkbox
-                  checked={selected.has(domain)}
+                  checked={!excluded.has(domain)}
                   id={id}
                   onCheckedChange={(checked) => onToggle(domain, checked)}
                 />
@@ -141,14 +189,14 @@ const ParsedMetadata = ({ details }: { details: SamlIdpDetails }) => {
       </h2>
       <DetailsGrid orientation="vertical" variant="list">
         <DetailsItem label={t("settings.organization.sso.connect.entityId")}>
-          <TruncatedText dir="ltr" render={<code />}>
+          <code className="font-mono text-xs wrap-anywhere" dir="ltr">
             {details.issuer}
-          </TruncatedText>
+          </code>
         </DetailsItem>
         <DetailsItem label={t("settings.organization.sso.connect.signInUrl")}>
-          <TruncatedText dir="ltr" render={<code />}>
+          <code className="font-mono text-xs wrap-anywhere" dir="ltr">
             {details.entryPoint}
-          </TruncatedText>
+          </code>
         </DetailsItem>
         <DetailsItem label={t("settings.organization.sso.connect.certificate")}>
           {t("settings.organization.sso.connect.certificateLoaded")}
@@ -158,7 +206,17 @@ const ParsedMetadata = ({ details }: { details: SamlIdpDetails }) => {
   );
 };
 
-/** The identity provider's values typed in, instead of imported. */
+/** Typing the identity provider's values in, instead of importing them. */
+const ManualIdpTrigger = () => {
+  const t = useTranslations();
+  return (
+    <CollapsibleTrigger render={<Button size="inline" variant="link" />}>
+      {t("settings.organization.sso.connect.manual")}
+    </CollapsibleTrigger>
+  );
+};
+
+/** The identity provider's values typed in. */
 const ManualIdpFields = ({
   details,
   onEdit,
@@ -168,58 +226,80 @@ const ManualIdpFields = ({
 }) => {
   const t = useTranslations();
   return (
-    <Collapsible>
-      <CollapsibleTrigger render={<Button size="sm" variant="muted" />}>
-        {t("settings.organization.sso.connect.manual")}
-      </CollapsibleTrigger>
-      <CollapsiblePanel>
-        <div className="flex flex-col gap-4 pt-3">
-          <Field>
-            <FieldLabel>
-              {t("settings.organization.sso.connect.idpEntityIdLabel")}
-            </FieldLabel>
-            <Input
-              dir="ltr"
-              onChange={(event) => onEdit({ issuer: event.target.value })}
-              value={details.issuer}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>
-              {t("settings.organization.sso.connect.idpSignInUrlLabel")}
-            </FieldLabel>
-            <Input
-              dir="ltr"
-              onChange={(event) => onEdit({ entryPoint: event.target.value })}
-              type="url"
-              value={details.entryPoint}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>
-              {t("settings.organization.sso.connect.idpCertLabel")}
-            </FieldLabel>
-            <Textarea
-              dir="ltr"
-              onChange={(event) => onEdit({ cert: event.target.value })}
-              placeholder="-----BEGIN CERTIFICATE-----"
-              rows={4}
-              value={details.cert}
-            />
-          </Field>
-        </div>
-      </CollapsiblePanel>
-    </Collapsible>
+    <CollapsiblePanel>
+      <div className="flex flex-col gap-4 pt-2">
+        <Field className="w-full">
+          <FieldLabel>
+            {t("settings.organization.sso.connect.idpEntityIdLabel")}
+          </FieldLabel>
+          <Input
+            dir="ltr"
+            onChange={(event) => onEdit({ issuer: event.target.value })}
+            value={details.issuer}
+          />
+        </Field>
+        <Field className="w-full">
+          <FieldLabel>
+            {t("settings.organization.sso.connect.idpSignInUrlLabel")}
+          </FieldLabel>
+          <Input
+            dir="ltr"
+            onChange={(event) => onEdit({ entryPoint: event.target.value })}
+            type="url"
+            value={details.entryPoint}
+          />
+        </Field>
+        <Field className="w-full">
+          <FieldLabel>
+            {t("settings.organization.sso.connect.idpCertLabel")}
+          </FieldLabel>
+          <Textarea
+            dir="ltr"
+            onChange={(event) => onEdit({ cert: event.target.value })}
+            placeholder="-----BEGIN CERTIFICATE-----"
+            rows={4}
+            value={details.cert}
+          />
+        </Field>
+      </div>
+    </CollapsiblePanel>
   );
 };
+
+/**
+ * The other ways to give the metadata, as one row of links directly under
+ * the field that takes it: they stay grouped there whatever loads below.
+ */
+const MetadataAlternatives = ({ children }: { children: ReactNode }) => (
+  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+    {children}
+  </div>
+);
 
 type SamlConnectStepProps = {
   kind: Exclude<SsoSetupKind, "oidc">;
   /** The draft id the identity provider was configured with. */
   providerId: string;
+  /** The service-provider values built from that id. */
+  serviceProviderUrls: SamlServiceProviderUrls;
+  /** Every domain of the organization, for verifying one in place. */
+  domains: readonly OrganizationSsoDomainSummary[];
   verifiedDomains: readonly string[];
-  onBack: () => void;
+  onChanged: () => Promise<void>;
   onSaved: (providerId: string) => Promise<void>;
+};
+
+/** Why no domain can be covered: none verified, or every one unticked. */
+const domainBlocker = (
+  verifiedDomains: readonly string[],
+  covered: readonly string[],
+): TranslationKey | null => {
+  if (verifiedDomains.length === 0) {
+    return "settings.organization.sso.connect.domainNotVerified";
+  }
+  return covered.length === 0
+    ? "settings.organization.sso.connect.domainMissing"
+    : null;
 };
 
 /** Why a SAML connection cannot be saved yet, if it cannot. */
@@ -227,9 +307,11 @@ const samlSaveBlocker = ({
   domains,
   draft,
   name,
+  verifiedDomains,
 }: {
   draft: SamlMetadataDraft;
   domains: readonly string[];
+  verifiedDomains: readonly string[];
   name: string;
 }): TranslationKey | null => {
   if (draft.importing !== null) {
@@ -241,8 +323,9 @@ const samlSaveBlocker = ({
   if (!isCompleteSamlIdpDetails(draft.details)) {
     return "settings.organization.sso.connect.metadataMissing";
   }
-  if (domains.length === 0) {
-    return "settings.organization.sso.connect.domainMissing";
+  const domain = domainBlocker(verifiedDomains, domains);
+  if (domain !== null) {
+    return domain;
   }
   return name === "" ? "errors.apiCodes.validationRequired" : null;
 };
@@ -251,17 +334,17 @@ const samlSaveBlocker = ({
 const oidcSaveBlocker = ({
   domains,
   fields,
+  verifiedDomains,
 }: {
   /** The required fields' values. */
   fields: readonly string[];
   domains: readonly string[];
+  verifiedDomains: readonly string[];
 }): TranslationKey | null => {
   if (fields.some((value) => value === "")) {
     return "errors.apiCodes.validationRequired";
   }
-  return domains.length === 0
-    ? "settings.organization.sso.connect.domainMissing"
-    : null;
+  return domainBlocker(verifiedDomains, domains);
 };
 
 /**
@@ -270,13 +353,16 @@ const oidcSaveBlocker = ({
  * provider under the draft id the guide handed out.
  */
 export const SamlConnectStep = ({
+  domains: organizationDomains,
   kind,
-  onBack,
+  onChanged,
   onSaved,
   providerId,
+  serviceProviderUrls,
   verifiedDomains,
 }: SamlConnectStepProps) => {
   const t = useTranslations();
+  const formId = useId();
   const queryClient = useQueryClient();
   const source: MetadataSource = METADATA_SOURCE[kind];
   const [metadataUrl, setMetadataUrl] = useState("");
@@ -287,10 +373,10 @@ export const SamlConnectStep = ({
   const { details } = draft;
   const importing = draft.importing !== null;
   const [displayName, setDisplayName] = useState("");
-  const [selected, setSelected] = useState<ReadonlySet<string>>(
-    () => new Set(verifiedDomains),
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(
+    () => new Set(),
   );
-  const domains = coveredSsoDomains(verifiedDomains, selected);
+  const domains = coveredSsoDomains(verifiedDomains, excluded);
   const name = namedProvider(kind)?.name ?? displayName.trim();
 
   const importMetadataMutationFn = resourceMutation({
@@ -404,150 +490,168 @@ export const SamlConnectStep = ({
     });
   };
 
-  const blockerKey = samlSaveBlocker({ draft, domains, name });
+  const blockerKey = samlSaveBlocker({ draft, domains, name, verifiedDomains });
   const blocker = blockerKey === null ? null : t(blockerKey);
 
   const editDetails = (patch: Partial<SamlIdpDetails>) => {
     dispatch({ type: "edited", patch });
   };
 
+  const uploadXml = (
+    <Button
+      disabled={importing}
+      disabledReason={t("common.loading")}
+      onClick={pickMetadataFile}
+      size="inline"
+      type="button"
+      variant="link"
+    >
+      {t("settings.organization.sso.connect.uploadXmlInstead")}
+    </Button>
+  );
+
   return (
-    <Form
-      className="flex flex-col gap-6"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (blocker === null) {
-          saveMutation.mutate();
-        }
-      }}
+    <WizardStep
+      blocker={saveMutation.isPending ? null : blocker}
+      primary={
+        <Button
+          disabled={saveMutation.isPending || blocker !== null}
+          disabledReason={blocker ?? t("common.saving")}
+          form={formId}
+          loading={saveMutation.isPending}
+          type="submit"
+        >
+          {t("settings.organization.sso.wizard.saveAndContinue")}
+        </Button>
+      }
     >
       <GuideIntro messageKey={CONNECT_INTRO[kind]} />
-
-      {kind === "saml" && (
-        <Field>
-          <FieldLabel>{t("common.displayName")}</FieldLabel>
-          <Input
-            onChange={(event) => setDisplayName(event.target.value)}
-            required
-            value={displayName}
-          />
-        </Field>
-      )}
-
-      {source.type === "url" ? (
-        <div className="flex flex-col gap-2">
-          <Field>
-            <FieldLabel>
-              {source.label ??
-                t("settings.organization.sso.connect.metadataUrlLabel")}
-            </FieldLabel>
-            <div className="flex flex-wrap gap-2">
-              {/* No URL constraint here: the import checks the address, and
-                  a manual save must not depend on this field. */}
-              <Input
-                className="min-w-48 flex-1"
-                dir="ltr"
-                inputMode="url"
-                onChange={(event) => setMetadataUrl(event.target.value)}
-                value={metadataUrl}
-              />
-              <Button
-                disabled={importing || metadataUrl.trim() === ""}
-                disabledReason={
-                  importing
-                    ? t("common.loading")
-                    : t("errors.apiCodes.validationRequired")
-                }
-                loading={importing}
-                onClick={() =>
-                  startImport({
-                    source: "url",
-                    metadataUrl: metadataUrl.trim(),
-                  })
-                }
-                type="button"
-                variant="outline"
-              >
-                {t("settings.organization.sso.connect.load")}
-              </Button>
-            </div>
+      <SamlConnectionCheck
+        kind={kind}
+        providerId={providerId}
+        urls={serviceProviderUrls}
+      />
+      {/* The domains below verify through their own forms, so this form
+          holds the provider's values only; Save submits it from the step's
+          action row. */}
+      <Form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (blocker === null) {
+            saveMutation.mutate();
+          }
+        }}
+      >
+        {kind === "saml" && (
+          <Field className="w-full">
+            <FieldLabel>{t("common.displayName")}</FieldLabel>
+            <Input
+              onChange={(event) => setDisplayName(event.target.value)}
+              required
+              value={displayName}
+            />
           </Field>
-          <div>
+        )}
+
+        <Collapsible>
+          <div className="flex flex-col gap-3">
+            {source.type === "url" ? (
+              <Field className="w-full">
+                <FieldLabel>
+                  {source.label ??
+                    t("settings.organization.sso.connect.metadataUrlLabel")}
+                </FieldLabel>
+                <div className="flex w-full flex-wrap gap-2">
+                  {/* No URL constraint here: the import checks the address, and
+                      a manual save must not depend on this field. */}
+                  <Input
+                    className="min-w-48 flex-1"
+                    dir="ltr"
+                    inputMode="url"
+                    onChange={(event) => setMetadataUrl(event.target.value)}
+                    value={metadataUrl}
+                  />
+                  <Button
+                    disabled={importing || metadataUrl.trim() === ""}
+                    disabledReason={
+                      importing
+                        ? t("common.loading")
+                        : t("errors.apiCodes.validationRequired")
+                    }
+                    loading={importing}
+                    onClick={() =>
+                      startImport({
+                        source: "url",
+                        metadataUrl: metadataUrl.trim(),
+                      })
+                    }
+                    type="button"
+                    variant="outline"
+                  >
+                    {t("settings.organization.sso.connect.load")}
+                  </Button>
+                </div>
+              </Field>
+            ) : (
+              <div>
+                <Button
+                  disabled={importing}
+                  disabledReason={t("common.loading")}
+                  loading={importing}
+                  onClick={pickMetadataFile}
+                  type="button"
+                  variant="outline"
+                >
+                  {t("settings.organization.sso.connect.uploadXml")}
+                </Button>
+              </div>
+            )}
+            <MetadataAlternatives>
+              {source.type === "url" && uploadXml}
+              <ManualIdpTrigger />
+            </MetadataAlternatives>
+            <ManualIdpFields details={details} onEdit={editDetails} />
+          </div>
+        </Collapsible>
+
+        {draft.imported && <ParsedMetadata details={details} />}
+
+        {draft.replaceFailed && (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-foreground text-sm">
+              {t("settings.organization.sso.connect.metadataReplaceChoice")}
+            </p>
             <Button
-              disabled={importing}
-              disabledReason={t("common.loading")}
-              onClick={pickMetadataFile}
+              onClick={() => dispatch({ type: "keptPrevious" })}
               size="sm"
               type="button"
-              variant="ghost"
+              variant="outline"
             >
-              {t("settings.organization.sso.connect.uploadXmlInstead")}
+              {t("settings.organization.sso.connect.keepPrevious")}
             </Button>
           </div>
-        </div>
-      ) : (
-        <div>
-          <Button
-            disabled={importing}
-            disabledReason={t("common.loading")}
-            loading={importing}
-            onClick={pickMetadataFile}
-            type="button"
-            variant="outline"
-          >
-            {t("settings.organization.sso.connect.uploadXml")}
-          </Button>
-        </div>
-      )}
-
-      {draft.imported && <ParsedMetadata details={details} />}
-
-      {draft.replaceFailed && (
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-foreground text-sm">
-            {t("settings.organization.sso.connect.metadataReplaceChoice")}
-          </p>
-          <Button
-            onClick={() => dispatch({ type: "keptPrevious" })}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {t("settings.organization.sso.connect.keepPrevious")}
-          </Button>
-        </div>
-      )}
-
-      <ManualIdpFields details={details} onEdit={editDetails} />
+        )}
+      </Form>
 
       <DomainChoice
+        domains={organizationDomains}
+        excluded={excluded}
+        onChanged={onChanged}
         onToggle={(domain, checked) =>
-          setSelected((current) => withDomain(current, domain, checked))
+          setExcluded((current) => withExclusion(current, domain, checked))
         }
-        selected={selected}
         verifiedDomains={verifiedDomains}
       />
-
-      <WizardFooter
-        onBack={onBack}
-        primary={
-          <Button
-            disabled={saveMutation.isPending || blocker !== null}
-            disabledReason={blocker ?? t("common.saving")}
-            loading={saveMutation.isPending}
-            type="submit"
-          >
-            {t("settings.organization.sso.wizard.saveAndContinue")}
-          </Button>
-        }
-      />
-    </Form>
+    </WizardStep>
   );
 };
 
 type OidcConnectStepProps = {
+  /** Every domain of the organization, for verifying one in place. */
+  domains: readonly OrganizationSsoDomainSummary[];
   verifiedDomains: readonly string[];
-  onBack: () => void;
+  onChanged: () => Promise<void>;
   /** Called with the id the API gave the new provider. */
   onSaved: (providerId: string) => Promise<void>;
 };
@@ -557,11 +661,13 @@ type OidcConnectStepProps = {
  * client id and secret, and the domains, saved as a new provider.
  */
 export const OidcConnectStep = ({
-  onBack,
+  domains: organizationDomains,
+  onChanged,
   onSaved,
   verifiedDomains,
 }: OidcConnectStepProps) => {
   const t = useTranslations();
+  const formId = useId();
   const queryClient = useQueryClient();
   const [displayName, setDisplayName] = useState("");
   const [issuer, setIssuer] = useState("");
@@ -572,10 +678,10 @@ export const OidcConnectStep = ({
     target: OidcDiscoveryTarget;
     result: TestOidcSsoProviderResponse;
   } | null>(null);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(
-    () => new Set(verifiedDomains),
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(
+    () => new Set(),
   );
-  const domains = coveredSsoDomains(verifiedDomains, selected);
+  const domains = coveredSsoDomains(verifiedDomains, excluded);
   const target = oidcDiscoveryTarget(issuer, discoveryEndpoint);
   const discovery =
     target.discoveryEndpoint === ""
@@ -657,120 +763,125 @@ export const OidcConnectStep = ({
   const blockerKey = oidcSaveBlocker({
     fields: [displayName.trim(), target.issuer, clientId.trim(), clientSecret],
     domains,
+    verifiedDomains,
   });
   const blocker = blockerKey === null ? null : t(blockerKey);
 
   return (
-    <Form
-      className="flex flex-col gap-6"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (blocker === null) {
-          saveMutation.mutate();
-        }
-      }}
+    <WizardStep
+      blocker={saveMutation.isPending ? null : blocker}
+      primary={
+        <Button
+          disabled={saveMutation.isPending || blocker !== null}
+          disabledReason={blocker ?? t("common.saving")}
+          form={formId}
+          loading={saveMutation.isPending}
+          type="submit"
+        >
+          {t("settings.organization.sso.wizard.saveAndContinue")}
+        </Button>
+      }
     >
       <GuideIntro messageKey={CONNECT_INTRO.oidc} />
-      <Field>
-        <FieldLabel>{t("common.displayName")}</FieldLabel>
-        <Input
-          onChange={(event) => setDisplayName(event.target.value)}
-          required
-          value={displayName}
-        />
-      </Field>
-      <Field>
-        <FieldLabel>
-          {t("settings.organization.sso.connect.issuerLabel")}
-        </FieldLabel>
-        <div className="flex flex-wrap gap-2">
+      <Form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (blocker === null) {
+            saveMutation.mutate();
+          }
+        }}
+      >
+        <Field className="w-full">
+          <FieldLabel>{t("common.displayName")}</FieldLabel>
           <Input
-            className="min-w-48 flex-1"
-            dir="ltr"
-            onChange={(event) => setIssuer(event.target.value)}
+            onChange={(event) => setDisplayName(event.target.value)}
             required
+            value={displayName}
+          />
+        </Field>
+        <Field className="w-full">
+          <FieldLabel>
+            {t("settings.organization.sso.connect.issuerLabel")}
+          </FieldLabel>
+          <div className="flex w-full flex-wrap gap-2">
+            <Input
+              className="min-w-48 flex-1"
+              dir="ltr"
+              onChange={(event) => setIssuer(event.target.value)}
+              required
+              type="url"
+              value={issuer}
+            />
+            <Button
+              disabled={testDiscoveryMutation.isPending || issuer.trim() === ""}
+              disabledReason={
+                testDiscoveryMutation.isPending
+                  ? t("common.loading")
+                  : t("errors.apiCodes.validationRequired")
+              }
+              loading={testDiscoveryMutation.isPending}
+              onClick={() => testDiscoveryMutation.mutate(target)}
+              type="button"
+              variant="outline"
+            >
+              {t("settings.organization.sso.connect.testDiscovery")}
+            </Button>
+          </div>
+        </Field>
+        {probed !== null && (
+          <p className="text-success text-sm">
+            {t("settings.organization.sso.connect.discoveryVerifiedDetail", {
+              issuer: probed.issuer,
+            })}
+          </p>
+        )}
+        <Field className="w-full">
+          <FieldLabel>
+            {t("settings.organization.sso.connect.discoveryEndpointLabel")}
+          </FieldLabel>
+          <Input
+            dir="ltr"
+            onChange={(event) => setDiscoveryEndpoint(event.target.value)}
+            placeholder="https://…/.well-known/openid-configuration"
             type="url"
-            value={issuer}
+            value={discoveryEndpoint}
           />
-          <Button
-            disabled={testDiscoveryMutation.isPending || issuer.trim() === ""}
-            disabledReason={
-              testDiscoveryMutation.isPending
-                ? t("common.loading")
-                : t("errors.apiCodes.validationRequired")
-            }
-            loading={testDiscoveryMutation.isPending}
-            onClick={() => testDiscoveryMutation.mutate(target)}
-            type="button"
-            variant="outline"
-          >
-            {t("settings.organization.sso.connect.testDiscovery")}
-          </Button>
+        </Field>
+        <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field className="w-full">
+            <FieldLabel>
+              {t("settings.organization.sso.connect.clientIdLabel")}
+            </FieldLabel>
+            <Input
+              dir="ltr"
+              onChange={(event) => setClientId(event.target.value)}
+              required
+              value={clientId}
+            />
+          </Field>
+          <Field className="w-full">
+            <FieldLabel>
+              {t("settings.organization.sso.connect.clientSecretLabel")}
+            </FieldLabel>
+            <SecretInput
+              autoComplete="new-password"
+              onChange={(event) => setClientSecret(event.target.value)}
+              required
+              value={clientSecret}
+            />
+          </Field>
         </div>
-      </Field>
-      {probed !== null && (
-        <p className="text-success text-sm">
-          {t("settings.organization.sso.connect.discoveryVerifiedDetail", {
-            issuer: probed.issuer,
-          })}
-        </p>
-      )}
-      <Field>
-        <FieldLabel>
-          {t("settings.organization.sso.connect.discoveryEndpointLabel")}
-        </FieldLabel>
-        <Input
-          dir="ltr"
-          onChange={(event) => setDiscoveryEndpoint(event.target.value)}
-          placeholder="https://…/.well-known/openid-configuration"
-          type="url"
-          value={discoveryEndpoint}
-        />
-      </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field>
-          <FieldLabel>
-            {t("settings.organization.sso.connect.clientIdLabel")}
-          </FieldLabel>
-          <Input
-            dir="ltr"
-            onChange={(event) => setClientId(event.target.value)}
-            required
-            value={clientId}
-          />
-        </Field>
-        <Field>
-          <FieldLabel>
-            {t("settings.organization.sso.connect.clientSecretLabel")}
-          </FieldLabel>
-          <SecretInput
-            autoComplete="new-password"
-            onChange={(event) => setClientSecret(event.target.value)}
-            required
-            value={clientSecret}
-          />
-        </Field>
-      </div>
+      </Form>
       <DomainChoice
+        domains={organizationDomains}
+        excluded={excluded}
+        onChanged={onChanged}
         onToggle={(domain, checked) =>
-          setSelected((current) => withDomain(current, domain, checked))
+          setExcluded((current) => withExclusion(current, domain, checked))
         }
-        selected={selected}
         verifiedDomains={verifiedDomains}
       />
-      <WizardFooter
-        onBack={onBack}
-        primary={
-          <Button
-            disabled={saveMutation.isPending || blocker !== null}
-            disabledReason={blocker ?? t("common.saving")}
-            loading={saveMutation.isPending}
-            type="submit"
-          >
-            {t("settings.organization.sso.wizard.saveAndContinue")}
-          </Button>
-        }
-      />
-    </Form>
+    </WizardStep>
   );
 };
