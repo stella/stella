@@ -13,7 +13,7 @@ use std::ptr::NonNull;
 /// the caret only in the key window of the active app, so stella must be
 /// active while one is key; each kind presented through
 /// `present_activating_window` also gets activation back on the person's next
-/// click in it (see `install_click_activation`).
+/// click or keystroke in it (see `install_input_activation`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditingWindow {
   /// The clipboard editor, opened from the non-activating clipboard panel.
@@ -114,7 +114,7 @@ thread_local! {
   /// only: every access holds a `MainThreadMarker`.
   static EDITING_WINDOWS: RefCell<Vec<(EditingWindow, Weak<NSWindow>)>> =
     const { RefCell::new(Vec::new()) };
-  /// The click monitor, retained for the process lifetime.
+  /// The input monitor, retained for the process lifetime.
   static CLICK_MONITOR: OnceCell<Retained<AnyObject>> = const { OnceCell::new() };
 }
 
@@ -141,18 +141,18 @@ fn is_editing_window(ns_window: &NSWindow) -> bool {
   })
 }
 
-/// What the click monitor did for one mouse-down.
+/// What the input monitor did for one mouse-down or key-down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ClickActivation {
-  /// The click landed in an editing window while stella was inactive, and
-  /// activation was requested inside the click's dispatch.
+pub(crate) enum InputActivation {
+  /// The event went to an editing window while stella was inactive, and
+  /// activation was requested inside the event's dispatch.
   Requested,
   /// stella was already active.
   AlreadyActive,
-  /// The click landed in a non-activating panel, which never activates
-  /// stella, even if it was recorded as an editing window.
+  /// The event went to a non-activating panel, which never activates stella,
+  /// even if it was recorded as an editing window.
   NonactivatingPanel,
-  /// The click landed outside every editing window.
+  /// The event went to no editing window.
   NotEditingWindow,
 }
 
@@ -161,43 +161,45 @@ thread_local! {
   /// The monitor's last decision, which the native lifecycle test reads: from
   /// macOS 14 the system may decline the request itself, so whether it was
   /// made is observable only here.
-  pub(crate) static LAST_CLICK_ACTIVATION: std::cell::Cell<Option<ClickActivation>> =
+  pub(crate) static LAST_INPUT_ACTIVATION: std::cell::Cell<Option<InputActivation>> =
     const { std::cell::Cell::new(None) };
 }
 
-fn activate_for_click(
+fn activate_for_input(
   main_thread: MainThreadMarker,
   event: &NSEvent,
-) -> ClickActivation {
+) -> InputActivation {
   let application = NSApplication::sharedApplication(main_thread);
   if application.isActive() {
-    return ClickActivation::AlreadyActive;
+    return InputActivation::AlreadyActive;
   }
   let Some(ns_window) = event.window(main_thread) else {
-    return ClickActivation::NotEditingWindow;
+    return InputActivation::NotEditingWindow;
   };
   if ns_window
     .styleMask()
     .contains(NSWindowStyleMask::NonactivatingPanel)
   {
-    return ClickActivation::NonactivatingPanel;
+    return InputActivation::NonactivatingPanel;
   }
   if !is_editing_window(&ns_window) {
-    return ClickActivation::NotEditingWindow;
+    return InputActivation::NotEditingWindow;
   }
-  // The request is made while AppKit dispatches the person's own click, which
-  // is the "user's intent" cooperative activation weighs (see
-  // `activate_with_key_window`). Asking only when the editor opens can be
-  // declined, and anything that deactivates stella later (a Dock presence
-  // change, another app's request) leaves the window key in an inactive app,
-  // where WebKit draws no caret.
+  // The request is made while AppKit dispatches the person's own click or
+  // keystroke, which is the "user's intent" cooperative activation weighs
+  // (see `activate_with_key_window`). Asking only when the editor opens can
+  // be declined, and anything that deactivates stella later (a Dock presence
+  // change, another app's request) leaves the window key in an inactive app:
+  // keystrokes still reach it through the clipboard panel's non-activating
+  // hand-off, but WebKit draws no caret, and the window server does not
+  // activate stella on a click in it.
   activate_with_key_window(&application, &ns_window);
-  ClickActivation::Requested
+  InputActivation::Requested
 }
 
-/// Whether the click monitor is in place.
+/// Whether the input monitor is in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClickActivationMonitor {
+pub enum InputActivationMonitor {
   Installed,
   /// An earlier call installed it; there is only ever one.
   AlreadyInstalled,
@@ -207,17 +209,19 @@ pub enum ClickActivationMonitor {
   NotOnMainThread,
 }
 
-/// Installs one in-process monitor for left and right mouse-downs. A click in
-/// an editing window while stella is inactive requests activation from inside
-/// the click's dispatch; the event itself passes through unchanged. Clicks in
-/// the non-activating clipboard panel never activate stella.
-pub fn install_click_activation() -> ClickActivationMonitor {
+/// Installs one in-process monitor for left and right mouse-downs and
+/// key-downs. A click or keystroke in an editing window while stella is
+/// inactive requests activation from inside that event's dispatch, so a
+/// person who opened the editor from the keyboard gets it on their first
+/// keystroke; the event itself passes through unchanged. Input to the
+/// non-activating clipboard panel never activates stella.
+pub fn install_input_activation() -> InputActivationMonitor {
   let Some(main_thread) = MainThreadMarker::new() else {
-    return ClickActivationMonitor::NotOnMainThread;
+    return InputActivationMonitor::NotOnMainThread;
   };
   CLICK_MONITOR.with(|installed| {
     if installed.get().is_some() {
-      return ClickActivationMonitor::AlreadyInstalled;
+      return InputActivationMonitor::AlreadyInstalled;
     }
     let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
       // SAFETY: AppKit hands the handler a valid event for the duration of
@@ -230,23 +234,23 @@ pub fn install_click_activation() -> ClickActivationMonitor {
           reason = "only the native lifecycle test reads the decision"
         )
       )]
-      let decision = activate_for_click(main_thread, event_ref);
+      let decision = activate_for_input(main_thread, event_ref);
       #[cfg(test)]
-      LAST_CLICK_ACTIVATION.set(Some(decision));
+      LAST_INPUT_ACTIVATION.set(Some(decision));
       event.as_ptr()
     });
     // SAFETY: the handler returns the event it was given, a valid pointer.
     let monitor = unsafe {
       NSEvent::addLocalMonitorForEventsMatchingMask_handler(
-        NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown,
+        NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::KeyDown,
         &handler,
       )
     };
     let Some(monitor) = monitor else {
-      return ClickActivationMonitor::Refused;
+      return InputActivationMonitor::Refused;
     };
     installed.get_or_init(|| monitor);
-    ClickActivationMonitor::Installed
+    InputActivationMonitor::Installed
   })
 }
 

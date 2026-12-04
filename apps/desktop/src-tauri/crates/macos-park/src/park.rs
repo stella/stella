@@ -215,7 +215,8 @@ pub fn present_key_panel<R: Runtime>(window: &WebviewWindow<R>) -> bool {
 
 /// Shows an ordinary window as the key window and requests activation for the
 /// app, for windows the user edits in, and records it as the editing window of
-/// `kind` so a click in it while stella is inactive requests activation again.
+/// `kind` so a click or keystroke in it while stella is inactive requests
+/// activation again.
 /// Unlike `present_key_panel`, the window keeps its runtime class. On
 /// `NoWindow` or `NotOnMainThread` nothing was presented; the caller then
 /// falls back to an activating show.

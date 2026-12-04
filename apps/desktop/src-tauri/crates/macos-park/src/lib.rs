@@ -236,8 +236,8 @@ pub use shell_windows::is_transient_shell_window_class;
 mod activation;
 #[cfg(target_os = "macos")]
 pub use activation::{
-  ActivationRequest, ActivationReturn, ClickActivationMonitor, EditingWindow,
-  EditingWindowActivation, install_click_activation, return_activation,
+  ActivationRequest, ActivationReturn, EditingWindow, EditingWindowActivation,
+  InputActivationMonitor, install_input_activation, return_activation,
 };
 
 #[cfg(target_os = "macos")]

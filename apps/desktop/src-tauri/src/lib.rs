@@ -598,14 +598,14 @@ pub fn run() {
       app_window::start_in_menu_bar(app);
 
       // Windows people type into regain activation on the person's next click
-      // in them; setup runs on the main thread, where the monitor must be.
+      // or keystroke in them; setup runs on the main thread, where the monitor must be.
       #[cfg(target_os = "macos")]
-      match stella_desktop_macos::install_click_activation() {
-        stella_desktop_macos::ClickActivationMonitor::Installed => {}
-        monitor @ (stella_desktop_macos::ClickActivationMonitor::AlreadyInstalled
-        | stella_desktop_macos::ClickActivationMonitor::Refused
-        | stella_desktop_macos::ClickActivationMonitor::NotOnMainThread) => {
-          tracing::warn!(?monitor, "click activation for editing windows was not installed");
+      match stella_desktop_macos::install_input_activation() {
+        stella_desktop_macos::InputActivationMonitor::Installed => {}
+        monitor @ (stella_desktop_macos::InputActivationMonitor::AlreadyInstalled
+        | stella_desktop_macos::InputActivationMonitor::Refused
+        | stella_desktop_macos::InputActivationMonitor::NotOnMainThread) => {
+          tracing::warn!(?monitor, "input activation for editing windows was not installed");
         }
       }
 

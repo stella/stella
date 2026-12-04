@@ -295,8 +295,8 @@ fn present(window: &WebviewWindow) -> tauri::Result<()> {
 /// would make stella active with no key window of its own: AppKit could then
 /// make the parked (transparent) clipboard panel key, or bring an open main
 /// window over the app the person is in. The system may decline the detached
-/// request; the person's first click in the editor then asks again from
-/// inside that click (`install_click_activation`).
+/// request; the person's first click or keystroke in the editor then asks
+/// again from inside that event (`install_input_activation`).
 #[cfg(target_os = "macos")]
 fn present_editor(window: &WebviewWindow) -> tauri::Result<()> {
   use stella_desktop_macos::{ActivationRequest, EditingWindow};
@@ -328,7 +328,7 @@ fn present_editor(window: &WebviewWindow) -> tauri::Result<()> {
 const ACTIVATION_SETTLE: Duration = Duration::from_millis(500);
 
 /// Reports a declined activation: the editor is then on screen in an inactive
-/// app and shows no caret until the person clicks in it.
+/// app and shows no caret until the person clicks or types in it.
 #[cfg(target_os = "macos")]
 fn confirm_activation(window: &WebviewWindow) {
   let window = window.clone();

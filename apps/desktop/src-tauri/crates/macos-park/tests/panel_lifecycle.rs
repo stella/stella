@@ -94,24 +94,48 @@ fn activated(application: &NSApplication, editor: &NSWindow) -> bool {
   }
 }
 
-/// A mouse-down in the middle of `window`'s 100-point content area.
+/// A mouse-down in the middle of `window`'s 100-point content area, or a
+/// key-down for "a", as AppKit would dispatch it to `window`.
 #[cfg(target_os = "macos")]
-fn mouse_down(
+fn input_event(
   window: &NSWindow,
   kind: objc2_app_kit::NSEventType,
 ) -> objc2::rc::Retained<objc2_app_kit::NSEvent> {
-  objc2_app_kit::NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-    kind,
-    objc2_foundation::NSPoint::new(50.0, 50.0),
-    objc2_app_kit::NSEventModifierFlags::empty(),
-    0.0,
-    window.windowNumber(),
-    None,
-    0,
-    1,
-    1.0,
-  )
-  .expect("AppKit creates mouse events for an on-screen window")
+  use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+  use objc2_foundation::{NSPoint, NSString};
+
+  /// `kVK_ANSI_A` from Carbon's `Events.h`.
+  const ANSI_A_KEY_CODE: u16 = 0x00;
+
+  let location = NSPoint::new(50.0, 50.0);
+  let event = if kind == NSEventType::KeyDown {
+    let characters = NSString::from_str("a");
+    NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+      kind,
+      location,
+      NSEventModifierFlags::empty(),
+      0.0,
+      window.windowNumber(),
+      None,
+      &characters,
+      &characters,
+      false,
+      ANSI_A_KEY_CODE,
+    )
+  } else {
+    NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+      kind,
+      location,
+      NSEventModifierFlags::empty(),
+      0.0,
+      window.windowNumber(),
+      None,
+      0,
+      1,
+      1.0,
+    )
+  };
+  event.expect("AppKit creates input events for an on-screen window")
 }
 
 #[cfg(target_os = "macos")]
@@ -387,18 +411,33 @@ fn main() {
     }
     editor.orderOut(None);
 
-    // A click in an editing window while stella is inactive requests
-    // activation inside the click's own dispatch: opening the editor may have
-    // been declined, or something deactivated stella while it stayed open.
-    // The click goes through `sendEvent`, where AppKit runs local monitors.
-    use activation::{ClickActivation, ClickActivationMonitor, EditingWindow};
+    // A click or keystroke in an editing window while stella is inactive
+    // requests activation inside that event's own dispatch: opening the
+    // editor may have been declined, or something deactivated stella while
+    // it stayed open, and keystrokes still reach the editor then. Events go
+    // through `sendEvent`, where AppKit runs local monitors. The editor hosts
+    // a webview as first responder, as in production, so the keystroke has a
+    // view to go to.
+    // SAFETY: the configuration and webview are initialized and retained on
+    // the main thread. The empty webview never loads a URL or user data.
+    let editor_webview = unsafe {
+      let configuration = WKWebViewConfiguration::new(main_thread);
+      WKWebView::initWithFrame_configuration(
+        WKWebView::alloc(main_thread),
+        frame,
+        &configuration,
+      )
+    };
+    editor.setContentView(Some(&editor_webview));
+    assert!(editor.makeFirstResponder(Some(&editor_webview)));
+    use activation::{EditingWindow, InputActivation, InputActivationMonitor};
     assert_eq!(
-      activation::install_click_activation(),
-      ClickActivationMonitor::Installed
+      activation::install_input_activation(),
+      InputActivationMonitor::Installed
     );
     assert_eq!(
-      activation::install_click_activation(),
-      ClickActivationMonitor::AlreadyInstalled
+      activation::install_input_activation(),
+      InputActivationMonitor::AlreadyInstalled
     );
     activation::remember_editing_window(
       main_thread,
@@ -408,55 +447,62 @@ fn main() {
     for kind in [
       objc2_app_kit::NSEventType::LeftMouseDown,
       objc2_app_kit::NSEventType::RightMouseDown,
+      objc2_app_kit::NSEventType::KeyDown,
     ] {
       editor.makeKeyAndOrderFront(None);
       application.deactivate();
       assert!(pump_until(&application, || !application.isActive()));
-      activation::LAST_CLICK_ACTIVATION.set(None);
-      application.sendEvent(&mouse_down(&editor, kind));
+      activation::LAST_INPUT_ACTIVATION.set(None);
+      application.sendEvent(&input_event(&editor, kind));
       assert_eq!(
-        activation::LAST_CLICK_ACTIVATION.get(),
-        Some(ClickActivation::Requested),
+        activation::LAST_INPUT_ACTIVATION.get(),
+        Some(InputActivation::Requested),
         "{kind:?} in the editor must request activation"
       );
       if settled_activation(&application, &editor) {
-        // Once stella is active a click changes nothing.
-        application.sendEvent(&mouse_down(&editor, kind));
+        // Once stella is active input changes nothing.
+        application.sendEvent(&input_event(&editor, kind));
         assert_eq!(
-          activation::LAST_CLICK_ACTIVATION.get(),
-          Some(ClickActivation::AlreadyActive)
+          activation::LAST_INPUT_ACTIVATION.get(),
+          Some(InputActivation::AlreadyActive)
         );
       }
     }
     editor.orderOut(None);
+    // WebKit unregisters its observers here, as Wry does when it drops a
+    // webview; the editor keeps its own runtime class.
+    editor_webview.removeFromSuperview();
     editor.close();
 
-    // A click in the non-activating clipboard panel never makes the monitor
+    // Input to the non-activating clipboard panel never makes the monitor
     // request activation, even with the panel recorded as an editing window.
     // Whether stella ends up active is not asserted: for a mouse-down sent
     // in-process, without the window server's prevents-activation handling of
     // a real click, AppKit itself activates the app (observed on macOS 27.2
     // with the monitor's decision unchanged), so only the decision is this
     // code's.
-    panel.setAlphaValue(1.0);
-    panel.setIgnoresMouseEvents(false);
-    panel.orderFront(None);
     activation::remember_editing_window(
       main_thread,
       &panel,
       EditingWindow::ClipboardEditor,
     );
-    application.deactivate();
-    assert!(pump_until(&application, || !application.isActive()));
-    activation::LAST_CLICK_ACTIVATION.set(None);
-    application.sendEvent(&mouse_down(
-      &panel,
+    for kind in [
+      objc2_app_kit::NSEventType::KeyDown,
       objc2_app_kit::NSEventType::LeftMouseDown,
-    ));
-    assert_eq!(
-      activation::LAST_CLICK_ACTIVATION.get(),
-      Some(ClickActivation::NonactivatingPanel)
-    );
+    ] {
+      panel.setAlphaValue(1.0);
+      panel.setIgnoresMouseEvents(false);
+      panel.orderFront(None);
+      application.deactivate();
+      assert!(pump_until(&application, || !application.isActive()));
+      activation::LAST_INPUT_ACTIVATION.set(None);
+      application.sendEvent(&input_event(&panel, kind));
+      assert_eq!(
+        activation::LAST_INPUT_ACTIVATION.get(),
+        Some(InputActivation::NonactivatingPanel),
+        "{kind:?} in the panel must not request activation"
+      );
+    }
     set_panel_parked(&panel);
 
     // Activating the app for the editor leaves the clipboard panel's
