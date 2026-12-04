@@ -1918,8 +1918,10 @@ const attachPendingFormexOutcome = (
   }
   const metadata = toPlainTextMetadataObject({
     [READ_OUTCOME_METADATA_KEY]: cause,
-  }).unwrap();
-  return { ...decision, metadata: { ...decision.metadata, ...metadata } };
+  });
+  return metadata.status === "ok"
+    ? { ...decision, metadata: { ...decision.metadata, ...metadata.value } }
+    : decision;
 };
 
 const ecjReplayMetadata = (

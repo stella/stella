@@ -59,7 +59,7 @@ import {
 } from "./document-stage-observation";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { isIngestionRecord } from "./internal-helpers";
-import type { OrderedDocumentHold } from "./ordered-document-hold";
+import type { OrderedDocumentHoldState } from "./ordered-document-hold-state";
 import type { ObservationDetail } from "./partial-observation";
 import {
   type PlainText,
@@ -659,6 +659,13 @@ export type SliceCoverage = {
 };
 
 /** A page of ingestion results with an optional cursor. */
+export type OrderedDocumentHold = {
+  state: OrderedDocumentHoldState;
+  listing: IngestionResult;
+  /** Adapter position immediately after the held row. */
+  resumeCursor?: string;
+};
+
 export type SyncPage = {
   decisions: IngestionResult[];
   /**
@@ -679,7 +686,7 @@ export type SyncPage = {
   unreadItems?: readonly UnreadListedItem[] | undefined;
   /** Position before the unread row once the prefix has been applied. */
   unreadItemsHoldCursor?: string | undefined;
-  /** One ordered listing position and, after the threshold, its fully read successor. */
+  /** One held listing position awaiting a complete document or a canary read. */
   orderedDocumentHold?: OrderedDocumentHold | undefined;
   nextCursor: string | null;
   /** Persist retry bookkeeping for this held page and end the cycle. */

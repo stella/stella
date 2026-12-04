@@ -1,6 +1,5 @@
-import { Result } from "better-result";
 // parser-output-unchanged: Ordered document holds only annotate listing-only observations.
-import * as v from "valibot";
+import { Result } from "better-result";
 
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { Temporal } from "@stll/time";
@@ -9,44 +8,20 @@ import {
   AdapterFetchError,
   relayAdapterFetchError,
 } from "./adapter-fetch-error";
-import type { IngestionResult } from "./ingestion-types";
+import type { IngestionResult, OrderedDocumentHold } from "./ingestion-types";
+import type { OrderedDocumentHoldState } from "./ordered-document-hold-state";
 import { PublisherPageError } from "./publisher-page";
 import { PublisherRateLimitRefusalError } from "./publisher-transport-internal";
-import {
-  heldDocumentMarker,
-  UNAVAILABLE_CYCLES_BEFORE_MARKING,
-} from "./read-outcome";
+import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "./read-outcome";
 
+export type { OrderedDocumentHold } from "./ingestion-types";
+export {
+  MAX_DOCUMENT_CANARY_SKIPS,
+  ORDERED_DOCUMENT_HOLD_KEY,
+  orderedDocumentHoldState,
+  type OrderedDocumentHoldState,
+} from "./ordered-document-hold-state";
 export { type HeldDocumentMarker } from "./read-outcome";
-
-export const ORDERED_DOCUMENT_HOLD_KEY = "orderedDocumentHold";
-
-export const MAX_DOCUMENT_CANARY_SKIPS = 32;
-
-const holdState = v.object({
-  documentId: v.string(),
-  marker: heldDocumentMarker,
-  canaryAttempted: v.optional(v.boolean()),
-  removedCanaryIds: v.optional(
-    v.pipe(v.array(v.string()), v.maxLength(MAX_DOCUMENT_CANARY_SKIPS)),
-  ),
-});
-
-export type OrderedDocumentHoldState = v.InferOutput<typeof holdState>;
-
-export type OrderedDocumentHold = {
-  state: OrderedDocumentHoldState;
-  listing: IngestionResult;
-  /** Adapter position immediately after the held row. */
-  resumeCursor?: string;
-};
-
-export const orderedDocumentHoldState = (
-  config: Record<string, unknown> | null,
-): OrderedDocumentHoldState | undefined => {
-  const parsed = v.safeParse(holdState, config?.[ORDERED_DOCUMENT_HOLD_KEY]);
-  return parsed.success ? parsed.output : undefined;
-};
 
 const ownedCooldown = (error: AdapterFetchError): string | undefined => {
   if (error instanceof PublisherPageError) {

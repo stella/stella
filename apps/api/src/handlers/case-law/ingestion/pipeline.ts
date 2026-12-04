@@ -1111,25 +1111,18 @@ const runScopedIngestionPipeline = async ({
     });
   };
 
-  const endsCycle = (page: SyncPage): boolean =>
-    page.orderedDocumentHold !== undefined ||
-    !page.nextCursor ||
-    recentCursors.has(page.nextCursor);
-
-  while (pagesProcessed < maxPages) {
-    const observedPage = await fetchNextObservedPage();
-    if (observedPage.type === "halt") {
-      haltReason = observedPage.reason;
-      termination = failedCycleTermination(observedPage.stopKind);
-      break;
-    }
-
+  type ObservedPage = Exclude<
+    Awaited<ReturnType<typeof fetchNextObservedPage>>,
+    { type: "halt" }
+  >;
+  const applyObservedPage = async (
+    { observationOrder, page }: ObservedPage,
+    canary?: DocumentCanaryOutcome,
+  ): Promise<boolean> => {
     // Order the observation after the source response exists. A request-start
     // token can invert two overlapping responses and make an older payload
     // dominate a newer one. The source lease prevents those fetches from
     // overlapping; this durable token orders the resulting database writes.
-    const { observationOrder, page } = observedPage;
-    const canary = await inspectDocumentCanary(page);
     checkpointObservationOrder = observationOrder;
     publisherAnsweredPages += publisherAnsweredCount(page);
     const observedAt = new Date();
@@ -1140,14 +1133,13 @@ const runScopedIngestionPipeline = async ({
     if (pageSlot === PAGE_SLOT.CYCLE_ENDED) {
       haltReason = CYCLE_HALT_REASON.TIMEOUT;
       termination = failedCycleTermination(INGESTION_STOP_KIND.DEADLINE);
-      break;
+      return false;
     }
     const pageT0 = performance.now();
     const insertedBefore = inserted;
     const skippedBefore = skipped;
     const s3FailuresBefore = s3UploadFailures;
     try {
-      // db-await-in-loop: one application pass per page, its decisions and then its supplements, before the cursor moves
       haltReason = await applyPage({
         page,
         observation: { order: observationOrder, observedAt },
@@ -1188,28 +1180,52 @@ const runScopedIngestionPipeline = async ({
             skipped,
           },
         });
-        break;
+        return false;
       }
 
       if (page.holdCheckpoint !== undefined) {
         applyHoldCheckpoint(page.holdCheckpoint, page.nextCursor);
-        break;
+        return false;
       }
       cursor = cursorAfterPage(page, canary);
-      pagesProcessed++;
+      return true;
     } finally {
       if (dbSlot && pageSlot === PAGE_SLOT.HELD) {
         dbSlot.release();
       }
     }
+  };
 
-    // Stop on exhaustion or a cursor already visited.
-    if (endsCycle(page)) {
+  let terminalHoldPage: ObservedPage | undefined;
+  while (pagesProcessed < maxPages) {
+    const observedPage = await fetchNextObservedPage();
+    if (observedPage.type === "halt") {
+      haltReason = observedPage.reason;
+      termination = failedCycleTermination(observedPage.stopKind);
+      break;
+    }
+    const { page } = observedPage;
+    if (page.orderedDocumentHold !== undefined) {
+      terminalHoldPage = observedPage;
+      break;
+    }
+    if (!(await applyObservedPage(observedPage))) {
+      break;
+    }
+    pagesProcessed++;
+    if (!page.nextCursor || recentCursors.has(page.nextCursor)) {
       break;
     }
 
     if (adapter.minRequestIntervalMs > 0) {
       await Bun.sleep(adapter.minRequestIntervalMs);
+    }
+  }
+
+  if (terminalHoldPage !== undefined) {
+    const canary = await inspectDocumentCanary(terminalHoldPage.page);
+    if (await applyObservedPage(terminalHoldPage, canary)) {
+      pagesProcessed++;
     }
   }
 
