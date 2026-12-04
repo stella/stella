@@ -365,6 +365,8 @@ const handleListClausesTool: TypedMcpToolHandler<
   }
 
   let full: Extract<ClauseFullRead, { ok: true }> | undefined;
+  // What a full read collects for redaction; a listing adds no detail.
+  let detailTextFields: readonly McpStructuredTextField[] = [];
   if (selection.full !== undefined) {
     const read = await readClauseDetail({
       clauseId: brandPersistedClauseId(selection.full),
@@ -375,6 +377,7 @@ const handleListClausesTool: TypedMcpToolHandler<
       return read.refusal;
     }
     full = read;
+    detailTextFields = read.textFields;
   }
 
   const organizationId = context.organizationId;
@@ -455,7 +458,7 @@ const handleListClausesTool: TypedMcpToolHandler<
   const textFields = [
     ...runTextFieldSpecs(clauseListTextFieldSpecs(organizationId), payload),
     // Collected from the very objects now placed on the page's one record.
-    ...(full?.textFields ?? []),
+    ...detailTextFields,
     ...(categories
       ? runTextFieldSpecs(categoryListTextFieldSpecs(organizationId), {
           categories,
