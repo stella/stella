@@ -599,7 +599,7 @@ case_law_reconciliation_items.next_attempt_at      timestamptz  null            
 case_law_reconciliation_items.last_error           text         null              case-law.ts:2699  Error tags only; a raw message may carry more than an operator asked for.
 case_law_reconciliation_items.first_seen_at        timestamptz  default,not null  case-law.ts:2700
 case_law_reconciliation_items.last_attempt_at      timestamptz  null              case-law.ts:2701
-case_law_reconciliation_items.listing_observed_at  timestamptz  null              case-law.ts:2703  Latest verified publication listing observation, nullable for legacy rows.
+case_law_reconciliation_items.listing_observed_at  timestamptz  null              case-law.ts:2703  First-page time of the listing that last wrote the row, nullable for legacy rows.
 ```
 
 ## case_law_removal_reconciliation_items · `caseLawRemovalReconciliationItems` · case-law.ts:2762 · rls
