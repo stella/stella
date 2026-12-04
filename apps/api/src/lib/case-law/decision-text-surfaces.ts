@@ -120,9 +120,12 @@ export const DECISION_TEXT_SURFACES = [
   {
     key: "search-results",
     state: "fenced",
+    // Full-text search, the engine page and the shared engine provider each
+    // read the decision row to hydrate a hit; the excerpt joins that read.
     modules: [
       "handlers/case-law/decisions/search.ts",
       "lib/legal-search/pg-fts-legal-provider.ts",
+      "lib/legal-search/corpus-index-provider.ts",
     ],
   },
   {
@@ -155,7 +158,7 @@ export const DECISION_TEXT_SURFACES = [
       "lib/legal-search/case-law-corpus-upload-intents.ts",
     ],
     reason:
-      "Derived search copies (search documents, preview passages, engine snippets) with their own projection lifecycle; a query can still match them until the projection is rebuilt. What a hit shows is fenced under search-results and search-preview.",
+      "The stored search copies (search documents, preview passages, engine index documents) and the modules that write them: a copy exists until its projection erases or rebuilds it, so a query can still match the decision. Every path that serves a copy reads the decision row to hydrate it and drops the excerpt there (search-results, search-preview); no serving path reads a copy without that row.",
   },
 ] as const satisfies readonly DecisionTextSurface[];
 

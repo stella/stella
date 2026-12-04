@@ -35,9 +35,16 @@ const isCensusSource = (file: string) =>
   !file.startsWith("scripts/") &&
   !file.startsWith("db/schema/");
 
+/** An engine page asked for excerpts, in a module that hydrates decisions. */
+const ENGINE_EXCERPT_PATTERN = /\bsnippetFields:\s*\[/u;
+const DECISION_HYDRATION_PATTERN = /\bpublishedCaseLawDecisions\b/u;
+
 const readsDecisionText = (source: string) =>
   TEXT_READ_PATTERNS.some((pattern) => pattern.test(source)) ||
-  (DECISION_VIEW_PATTERN.test(source) && RAW_TEXT_COLUMN_PATTERN.test(source));
+  (DECISION_VIEW_PATTERN.test(source) &&
+    RAW_TEXT_COLUMN_PATTERN.test(source)) ||
+  (ENGINE_EXCERPT_PATTERN.test(source) &&
+    DECISION_HYDRATION_PATTERN.test(source));
 
 const textReadingModules = async (): Promise<string[]> => {
   const found: string[] = [];

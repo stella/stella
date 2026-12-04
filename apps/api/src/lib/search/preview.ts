@@ -9,7 +9,10 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { publishedCaseLawDecisions } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
-import { whileDecisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import {
+  decisionTextShownSql,
+  whileDecisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
 import { publicCaseLawDecisionJoin } from "@/api/lib/case-law/search-sql";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { decodeRawThreadArtefactProvenance } from "@/api/lib/chat/artefact-provenance";
@@ -362,6 +365,9 @@ const chatPreviewMessages = (tsQuery: SQL | null): SQL => {
   `;
 };
 
+/** The decision row a case-law preview reads, under the alias its SQL names. */
+const previewDecision = alias(publishedCaseLawDecisions, "d");
+
 export const buildSearchPreviewQuery = ({
   query,
   resultId,
@@ -462,6 +468,8 @@ export const buildSearchPreviewQuery = ({
           table: "case-law",
         })}
         WHERE clsd.decision_id = ${resultId}
+          -- The copy is read from the text: none is shown while it is not.
+          AND ${decisionTextShownSql(previewDecision)}
         LIMIT 1
       `;
     case "chat": {
@@ -612,8 +620,6 @@ export const readCaseLawDecisionText = async (
  * without a search projection row. Same gate as the projection read.
  */
 /** The preview query's decision row, as `d`. */
-const previewDecision = alias(publishedCaseLawDecisions, "d");
-
 export const buildCaseLawDecisionPreviewQuery = (resultId: string): SQL => sql`
   SELECT
     d.id,

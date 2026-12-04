@@ -2517,6 +2517,12 @@ export const unresolvedPageDecisionRowsStatement = (
       // Compared with the revision the page's passages were read from.
       appliedRevision:
         caseLawCorpusAppliedRevision(generation).as("applied_revision"),
+      // An engine excerpt is read from the text: none is shown while the
+      // text is not.
+      textShown:
+        sql<boolean>`${decisionTextShownSql(publishedCaseLawDecisions)}`.as(
+          "text_shown",
+        ),
       // The hit carries every identifier the publisher supplied; a list row
       // does not, so this one column is the search's own.
       identifiers: sql<unknown>`coalesce((
@@ -3192,7 +3198,9 @@ export const decisionHitsPage = ({
     // withheld rather than shown from the earlier copy.
     const snippetRevision = snippetRevisionById.get(hit.id);
     const passageIsCurrent =
-      snippetRevision !== undefined && snippetRevision === row.appliedRevision;
+      row.textShown &&
+      snippetRevision !== undefined &&
+      snippetRevision === row.appliedRevision;
 
     const presentation = courtPresentation(courtWeights, {
       country: row.country,

@@ -1,5 +1,5 @@
-import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { panic, Result } from "better-result";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -14,6 +14,9 @@ import {
   caseLawDecisions,
   caseLawSearchDocuments,
   caseLawSources,
+  corpusIndexGenerations,
+  corpusIndexProjectionIntents,
+  corpusIndexProjectionStates,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { resolveAnalysisInput } from "@/api/handlers/case-law/analysis/analysis-input";
@@ -28,6 +31,7 @@ import { lookupDecisionsByIdentity } from "@/api/handlers/case-law/decisions/loo
 import {
   caseLawSearchPlan,
   readCaseLawSearchHits,
+  searchCorpusIndexDecisions,
 } from "@/api/handlers/case-law/decisions/search";
 import { readDecisionSummary } from "@/api/handlers/case-law/decisions/summary/get";
 import { listDecisionProvisionsHandler } from "@/api/handlers/case-law/provisions/list-for-decision";
@@ -39,7 +43,7 @@ import type { DocumentRemoval } from "@/api/handlers/case-law/withdraw-document"
 import { buildActiveDecisionSection } from "@/api/handlers/chat/chat-prompt";
 import type { IncomingActiveDecision } from "@/api/handlers/chat/chat-schema";
 import { resolveAnnotationTarget } from "@/api/handlers/legal-reader/annotations/document-blocks";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
@@ -47,7 +51,18 @@ import { loadDecisionBlocks } from "@/api/lib/case-law/court-paragraph-numbers";
 import { publicDecisionRowColumns } from "@/api/lib/case-law/decision-row-columns";
 import { readMatterLinkDecisions } from "@/api/lib/case-law/matter-link-decisions";
 import { readProvisionCitingSentences } from "@/api/lib/case-law/provision-filter";
+import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
+import {
+  CORPUS_INDEX_MANIFESTS,
+  corpusIndexManifestDigest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  corpusIndexProviderHits,
+  rankCorpusIndexProviderCandidates,
+} from "@/api/lib/legal-search/corpus-index-provider";
 import {
   readCaseLawPassagePointersTx,
   readCorpusPassages,
@@ -61,8 +76,15 @@ import {
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { loadDocumentContext } from "@/api/lib/legal-search/document-context";
 import { createFtsConfigCache } from "@/api/lib/legal-search/fts-config";
-import { buildCaseLawDecisionPreviewQuery } from "@/api/lib/search/preview";
+import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
+import {
+  buildCaseLawDecisionPreviewQuery,
+  buildSearchPreviewQuery,
+} from "@/api/lib/search/preview";
+import { isRecord } from "@/api/lib/type-guards";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import { heldProjection } from "@/api/tests/helpers/held-corpus-projection";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
@@ -88,6 +110,16 @@ const TERM = "countersigned";
 const COURT = "Synthetic regional court";
 const WORK = "89/2012 Sb.";
 const ANCHOR = "par1";
+
+/** The generation the engine probes read, and the copy each decision holds there. */
+const MANIFEST = CORPUS_INDEX_MANIFESTS.case_law_v7;
+const INDEX_ID = corpusIndexId(MANIFEST.generation, "CZE");
+const heldRevisions = new Map<string, SafeId<"corpusIndexProjectionIntent">>();
+const engineSpies: { mockRestore: () => void }[] = [];
+/** The decision the engine answers for while a probe asks about it. */
+const engineAnswers: { decisionId: string | null } = { decisionId: null };
+/** A word the engine is asked for that the passage does not hold, so the excerpt is returned unmarked. */
+const ENGINE_QUERY = "receipt";
 
 const clock = createTestClock();
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -168,6 +200,15 @@ const seedDecision = async () => {
      confidence)
     VALUES (${createSafeId<"caseLawProvisionCitation">()}, ${id}, 'CZE',
       ${WORK}, 89, 2012, 'Sb.', 'section', 1, ${ANCHOR}, 0, 5, ${PASSAGE}, 1)`);
+  const projection = heldProjection({
+    entityId: id,
+    generation: MANIFEST.generation,
+    indexId: INDEX_ID,
+    intentId: createSafeId<"corpusIndexProjectionIntent">(),
+  });
+  await db.insert(corpusIndexProjectionIntents).values(projection.intent);
+  await db.insert(corpusIndexProjectionStates).values(projection.state);
+  heldRevisions.set(id, projection.intent.id);
   return id;
 };
 
@@ -188,6 +229,109 @@ const inSubject = async <T>(
 const noSafeDb = asTestRaw<SafeDb>(async () =>
   panic("The open decision's section reads no tenant data without a reader"),
 );
+
+/** The Postgres full-text search for the passage's term. */
+const ftsSearch = async () => {
+  const configs = await createFtsConfigCache(async () => [
+    { language: "cs", regconfig: "simple", useUnaccent: false },
+  ]).loadFtsSearchConfigs();
+  return await readPublic(
+    async (tx) =>
+      await readCaseLawSearchHits(
+        tx,
+        caseLawSearchPlan({
+          body: { country: "CZE", query: TERM },
+          configs,
+          courtWeights: courtWeightMapFromSeed(),
+          excerpt: DEFAULT_SEARCH_EXCERPT,
+          limit: 10,
+          parsedCursor: null,
+          queryUsed: TERM,
+          sort: DEFAULT_SEARCH_SORT,
+        }),
+      ),
+  );
+};
+
+/** The engine's page for the decision: one hit, its excerpt the passage. */
+const engineHit = () => {
+  const id =
+    engineAnswers.decisionId ?? panic("No decision asked of the engine");
+  return {
+    document_id: id,
+    projection_revision:
+      heldRevisions.get(id) ?? panic("The decision holds no copy"),
+    anchor_id: ANCHOR,
+  };
+};
+
+const askEngine = async <T>(id: string, ask: () => Promise<T>) => {
+  engineAnswers.decisionId = id;
+  try {
+    return await ask();
+  } finally {
+    engineAnswers.decisionId = null;
+  }
+};
+
+const engineSearch = async (id: SafeId<"caseLawDecision">) => {
+  const resolution = corpusIndexReadTarget({
+    manifest: MANIFEST,
+    jurisdiction: "CZE",
+    attestedGroups: new Set(),
+    enrolledGroups: new Set(),
+  });
+  if (resolution.type !== "ready") {
+    return panic("The Czech corpus group is not ready");
+  }
+  return await askEngine(
+    id,
+    async () =>
+      await searchCorpusIndexDecisions({
+        body: { country: "CZE", query: ENGINE_QUERY, strict: true, limit: 1 },
+        caseLawDb,
+        observer: "unobserved",
+        dependencies: {
+          configuredVariant: "off",
+          loadCourtWeights: async () =>
+            await Promise.resolve(courtWeightMapFromSeed()),
+          readSourceRegistry: async () =>
+            await Promise.resolve(
+              Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+            ),
+          readServingTarget: async () =>
+            await Promise.resolve(
+              Result.ok({
+                ...resolution.target,
+                manifest: MANIFEST,
+                serving: {
+                  family: "case_law",
+                  generation: MANIFEST.generation,
+                  cluster: MANIFEST.cluster,
+                },
+              }),
+            ),
+        },
+      }),
+  );
+};
+
+/** The shared provider's hits for an engine page naming the decision. */
+const providerSearch = async (id: SafeId<"caseLawDecision">) => {
+  const ranked = await rankCorpusIndexProviderCandidates({
+    caseLawDb,
+    generation: MANIFEST.generation,
+    candidates: [{ id, score: 1 }],
+    excludedGroups: undefined,
+  });
+  return corpusIndexProviderHits({
+    anchorIdById: new Map([[id, ANCHOR]]),
+    displayById: ranked.context.displayById,
+    pageRanked: ranked.ranked,
+    passageCountById: new Map(),
+    snippetById: new Map([[id, PASSAGE]]),
+  });
+};
 
 /** One probe for every fenced surface in `DECISION_TEXT_SURFACES` that names no other test. */
 const PROBES = {
@@ -298,31 +442,29 @@ const PROBES = {
       country: "CZE",
       locator: { kind: "ecli", value: ecliOf(id) },
     }),
-  "search-results": async () => {
-    const configs = await createFtsConfigCache(async () => [
-      { language: "cs", regconfig: "simple", useUnaccent: false },
-    ]).loadFtsSearchConfigs();
-    return await readPublic(
-      async (tx) =>
-        await readCaseLawSearchHits(
-          tx,
-          caseLawSearchPlan({
-            body: { country: "CZE", query: TERM },
-            configs,
-            courtWeights: courtWeightMapFromSeed(),
-            excerpt: DEFAULT_SEARCH_EXCERPT,
-            limit: 10,
-            parsedCursor: null,
-            queryUsed: TERM,
-            sort: DEFAULT_SEARCH_SORT,
-          }),
-        ),
-    );
-  },
-  "search-preview": async (id) =>
-    await readPublic(
+  "search-results": async (id) => ({
+    fts: await ftsSearch(),
+    engine: await engineSearch(id),
+    provider: await providerSearch(id),
+  }),
+  "search-preview": async (id) => ({
+    // The primary preview, read from the search copy on the scoped handle
+    // the preview runs on; then the fallback read from the row.
+    primary: await db.execute(
+      buildSearchPreviewQuery({
+        query: TERM,
+        resultId: id,
+        type: "case-law",
+        // The case-law preview reads no tenant data.
+        organizationId: toSafeId<"organization">("org_surface_probe"),
+        userId: toSafeId<"user">("user_surface_probe"),
+        accessibleWorkspaceIds: [],
+      }),
+    ),
+    fallback: await readPublic(
       async (tx) => await tx.execute(buildCaseLawDecisionPreviewQuery(id)),
     ),
+  }),
   "corpus-passages": async (id) => {
     const pointers = await readCaseLawPassagePointersTx(asTestRaw(db), [id]);
     return await readCorpusPassages({
@@ -336,6 +478,40 @@ const PROBES = {
     });
   },
 } satisfies Record<ProbedDecisionTextSurfaceKey, Probe>;
+
+/**
+ * The paths a surface serves through more than one read, each probed on its
+ * own: a part that read nothing would otherwise pass beside one that did.
+ */
+const PROBE_PARTS = {
+  "search-results": ["fts", "engine", "provider"],
+  "search-preview": ["primary", "fallback"],
+} as const satisfies Record<
+  Extract<ProbedDecisionTextSurfaceKey, "search-results" | "search-preview">,
+  readonly string[]
+>;
+
+const isPartedProbe = (key: string): key is keyof typeof PROBE_PARTS =>
+  Object.hasOwn(PROBE_PARTS, key);
+
+/** Each probe's output, or each part's for a parted probe, by its name. */
+const probeOutputs = async (id: SafeId<"caseLawDecision">) => {
+  const outputs: [string, unknown][] = [];
+  for (const [key, probe] of Object.entries(PROBES)) {
+    const output: unknown = await probe(id);
+    if (!isPartedProbe(key)) {
+      outputs.push([key, output]);
+      continue;
+    }
+    for (const part of PROBE_PARTS[key]) {
+      outputs.push([
+        `${key}/${part}`,
+        isRecord(output) ? output[part] : panic(`${key} returned no parts`),
+      ]);
+    }
+  }
+  return outputs;
+};
 
 /** What a probe returns while the text is shown, as JSON. */
 const shownOutput = (output: unknown) => JSON.stringify(output) ?? "";
@@ -430,8 +606,8 @@ const TAKEN_BACK = {
 /** The probes whose output still holds the passage or the headnote. */
 const servingProbes = async (id: SafeId<"caseLawDecision">) => {
   const serving: string[] = [];
-  for (const [key, probe] of Object.entries(PROBES)) {
-    const output = shownOutput(await probe(id));
+  for (const [key, raw] of await probeOutputs(id)) {
+    const output = shownOutput(raw);
     const parts = [
       ...(output.includes(PASSAGE) ? ["text"] : []),
       ...(output.includes(HEADNOTE) ? ["headnote"] : []),
@@ -443,7 +619,9 @@ const servingProbes = async (id: SafeId<"caseLawDecision">) => {
   return serving;
 };
 
-const ALL_PROBES = Object.keys(PROBES);
+const ALL_PROBES = Object.keys(PROBES).flatMap((key) =>
+  isPartedProbe(key) ? PROBE_PARTS[key].map((part) => `${key}/${part}`) : [key],
+);
 
 /** The probes that serve the publisher's headnote, which sits in the row's metadata. */
 const PUBLISHER_METADATA_PROBES = [
@@ -489,9 +667,46 @@ beforeAll(async () => {
   await db
     .insert(caseLawSources)
     .values(caseLawSourceRow({ id: sourceId, adapterKey: ADAPTER_KEYS.CZ_NS }));
+  await optOutOfCorpusProjectionSeedingGuard(client, {
+    reason:
+      "Reader conformance suite: each decision is held as an applied copy in one generation so the engine paths can hydrate it; no desired writer runs here.",
+  });
+  await db.insert(corpusIndexGenerations).values({
+    family: "case_law",
+    generation: MANIFEST.generation,
+    cluster: MANIFEST.cluster,
+    manifestDigest: corpusIndexManifestDigest(MANIFEST),
+    status: "building",
+  });
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  const engine = getCorpusIndexClient(MANIFEST.cluster);
+  engineSpies.push(
+    spyOn(engine, "scoredSearch").mockImplementation(
+      async () =>
+        await Promise.resolve(
+          Result.ok({ numHits: 1, hits: [{ fields: engineHit(), score: 1 }] }),
+        ),
+    ),
+    spyOn(engine, "search").mockImplementation(
+      async () =>
+        await Promise.resolve(
+          Result.ok({
+            numHits: 1,
+            hits: [engineHit()],
+            snippets: [{ text: [PASSAGE] }],
+          }),
+        ),
+    ),
+    spyOn(engine, "aggregate").mockImplementation(
+      async () => await Promise.resolve(Result.ok({ total: { value: 1 } })),
+    ),
+  );
 }, 120_000);
 
 afterAll(async () => {
+  for (const spy of engineSpies) {
+    spy.mockRestore();
+  }
   await client.close();
 });
 
