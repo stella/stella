@@ -276,45 +276,91 @@ export const withProviderRequest = async <T>(
   return await running;
 };
 
+/** How a streamed request has ended so far: `closed` until its stream
+ *  answers that it ended or failed. */
+type StreamEnding = { current: ProviderRequestEnd };
+
+/**
+ * `open`'s stream, forwarding every `next`, `throw` and `return` to it with
+ * its argument and handing back what it answers, while `ending` records how
+ * it ended: a step that settles the stream `done` (`returned`, unless the
+ * reader closed it) or rejects (`threw`). The stream is opened on the first
+ * step, on a promise chain, so a synchronous throw while opening it rejects
+ * that step too.
+ */
+const observedStream = <T>(
+  open: () => AsyncIterable<T>,
+  ending: StreamEnding,
+): AsyncIterable<T> => {
+  let opened: Promise<AsyncIterator<T>> | undefined;
+  const items = async (): Promise<AsyncIterator<T>> => {
+    opened ??= Promise.resolve().then(() => open()[Symbol.asyncIterator]());
+    return await opened;
+  };
+  const observe = async (
+    step: () => Promise<IteratorResult<T>>,
+    doneMeans: "returned" | "closed",
+  ): Promise<IteratorResult<T>> => {
+    const stepping = step();
+    const settled = await Result.tryPromise({
+      try: async () => await stepping,
+      catch: (error: unknown) => error,
+    });
+    if (Result.isError(settled)) {
+      ending.current = { type: "threw", error: settled.error };
+    } else if (settled.value.done === true && doneMeans === "returned") {
+      ending.current = { type: "returned" };
+    }
+    // Awaited again, the settled step hands back its answer, or rejects with
+    // the stream's failure.
+    return await stepping;
+  };
+  return {
+    [Symbol.asyncIterator]: () => ({
+      next: async (...args: [] | [unknown]) =>
+        await observe(
+          async () => await (await items()).next(...args),
+          "returned",
+        ),
+      throw: async (error?: unknown) =>
+        await observe(async () => {
+          const stream = await items();
+          if (stream.throw === undefined) {
+            await stream.return?.();
+            return panic("A model request's stream takes every throw()");
+          }
+          return await stream.throw(error);
+        }, "returned"),
+      return: async (value?: unknown) =>
+        await observe(async () => {
+          const stream = await items();
+          return stream.return === undefined
+            ? { done: true, value }
+            : await stream.return(value);
+        }, "closed"),
+    }),
+  };
+};
+
 /**
  * {@link withProviderRequest} for a streamed request: the last send is final
- * when the stream ends, fails or is closed by its reader.
+ * when the stream ends, fails or is closed by its reader. `yield*` hands the
+ * reader's `next`, `throw` and `return` to the stream as it would to `open`'s
+ * own; the request ends once, however the delegation ends.
  *
  * @yields The items `open` yields.
  */
 export const streamProviderRequest = async function* <T>(
   abortSignal: AbortSignal | undefined,
   open: (request: ProviderRequest) => AsyncIterable<T>,
-): AsyncIterable<T> {
+): AsyncGenerator<T> {
   const { request, end } = openRequest(abortSignal);
-  const items = open(request)[Symbol.asyncIterator]();
   // Left as `closed` when the reader stops reading: neither the stream's end
-  // nor a failure reaches this generator.
-  let ending: ProviderRequestEnd = { type: "closed" };
+  // nor a failure reaches it.
+  const ending: StreamEnding = { current: { type: "closed" } };
   try {
-    for (;;) {
-      const next = items.next();
-      const step = await Result.tryPromise({
-        try: async () => await next,
-        catch: (error: unknown) => error,
-      });
-      if (Result.isError(step)) {
-        ending = { type: "threw", error: step.error };
-        // Awaited again, the failed step rejects with the stream's failure.
-        await next;
-        panic("A failed stream step settled");
-      }
-      if (step.value.done === true) {
-        ending = { type: "returned" };
-        return;
-      }
-      yield step.value.value;
-    }
+    yield* observedStream(() => open(request), ending);
   } finally {
-    if (ending.type === "closed") {
-      // The reader let go: close the stream, as `yield*` would.
-      await items.return?.();
-    }
-    end(ending);
+    end(ending.current);
   }
 };

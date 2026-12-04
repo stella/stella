@@ -1001,7 +1001,11 @@ const createFamilyMember = (
     if (Result.isError(captured)) {
       observeFailure(captured.error, {
         sink: VERDICT_RECORD_FAILED,
-        ctx: { feature: config.feature, source: "analytics.tanstack_ai" },
+        ctx: {
+          feature: config.feature,
+          source: "analytics.tanstack_ai",
+          traceId: config.traceId,
+        },
       });
     }
   };
