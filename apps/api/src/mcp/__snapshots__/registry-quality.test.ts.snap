@@ -1959,7 +1959,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Renders a transient result without overwriting or deleting an existing document.",
       "openWorldHint": "Registry fields query external business registries; AI fields and conditions can call model providers."
     },
-    "description": "Fill a template and return the rendered text; pass output_mode='docx' for base64 bytes. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. Output includes completionStatus.",
+    "description": "Fill a template and return the rendered text; pass output_mode='docx' for an expiring download. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. Use read_file_delivery_text for more text pages. To file the DOCX, pass download.downloadUrl as download_url to save_document.",
     "annotations": {
       "title": "Fill template",
       "destructiveHint": false,
@@ -1998,13 +1998,17 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "description": "Require a complete fill by default (every placeholder filled, every AI-drafted field written, every AI-decided condition decided); use allow_partial only for an intentionally incomplete document.",
           "default": "require_complete"
         },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        },
         "output_mode": {
           "enum": [
             "text",
             "docx"
           ],
           "type": "string",
-          "description": "text returns the rendered paragraphs and cells; docx adds the base64 archive, which is large.",
+          "description": "text returns the rendered paragraphs and cells. docx returns an expiring download.",
           "default": "text"
         }
       }
@@ -2022,7 +2026,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Save filled template can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save filled template can access public or external entities outside the private workspace."
     },
-    "description": "Fill a registered template and persist its DOCX in a matter. Use create_document (optionally with parent_id) or create_version with entity_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics.",
+    "description": "Fill a registered template and persist its DOCX in a matter. Use create_document (optionally with parent_id) or create_version with entity_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics. Deprecated. Use fill_template with output_mode docx, then save_document with download_url from download.downloadUrl.",
     "annotations": {
       "title": "Save filled template",
       "destructiveHint": true,
@@ -2670,6 +2674,121 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     }
   },
   {
+    "name": "reformat_into_template_download",
+    "scope": "stella:read",
+    "additionalScopes": [
+      "stella:templates"
+    ],
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Download reformatted document only retrieves or computes data.",
+      "destructiveHint": "Download reformatted document does not change state.",
+      "openWorldHint": "Download reformatted document is confined to the private workspace or a bounded computation."
+    },
+    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
+    "annotations": {
+      "title": "Download reformatted document",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "entity_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Document entity ID to reformat"
+        },
+        "version_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Reformat this version instead of the current one"
+        },
+        "template_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Template ID from list_templates; omit to use the organisation's template tagged \\"house-style\\" that fits the document"
+        },
+        "numbering": {
+          "enum": [
+            "keep_source",
+            "house_scheme"
+          ],
+          "type": "string",
+          "description": "keep_source (default) keeps every number the document shows; house_scheme renumbers in the template's scheme"
+        },
+        "accept_suggested_decisions": {
+          "type": "boolean",
+          "description": "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text"
+        },
+        "ask_role_questions": {
+          "type": "boolean",
+          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+        },
+        "role_decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "block_id": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "blockId of a role question"
+              },
+              "role": {
+                "enum": [
+                  "title",
+                  "party",
+                  "recital",
+                  "articleHeading",
+                  "clause1",
+                  "clause2",
+                  "clause3",
+                  "letter",
+                  "roman",
+                  "bullet",
+                  "continuation",
+                  "signature",
+                  "annexList",
+                  "annexHeading",
+                  "heading",
+                  "body"
+                ],
+                "type": "string",
+                "description": "One of the roles the question offered"
+              }
+            },
+            "required": [
+              "block_id",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 500,
+          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+        },
+        "tracked_changes": {
+          "enum": [
+            "keep",
+            "accept",
+            "reject"
+          ],
+          "type": "string",
+          "description": "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+        },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        }
+      }
+    }
+  },
+  {
     "name": "reformat_into_template",
     "scope": "stella:documents_write",
     "additionalScopes": [
@@ -2682,7 +2801,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Reformat into template is additive and does not overwrite or remove existing state.",
       "openWorldHint": "Reformat into template is confined to the private workspace or a bounded computation."
     },
-    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings.",
+    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings. Deprecated. Use reformat_into_template_download then save_document.",
     "annotations": {
       "title": "Reformat into template",
       "destructiveHint": false,
@@ -2778,6 +2897,45 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           ],
           "type": "string",
           "description": "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+        }
+      }
+    }
+  },
+  {
+    "name": "read_file_delivery_text",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Read delivered file text only retrieves or computes data.",
+      "destructiveHint": "Read delivered file text does not change state.",
+      "openWorldHint": "Read delivered file text is confined to the private workspace or a bounded computation."
+    },
+    "description": "Read a PDF or DOCX text page from a live file delivery you own. Pass the original downloadUrl as download_url and its text.nextCursor as text_cursor. This reads the original bytes without re-running the tool that made the file. To file the document, call save_document.",
+    "annotations": {
+      "title": "Read delivered file text",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "download_url",
+        "text_cursor"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "download_url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 9000,
+          "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
+        },
+        "text_cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning."
         }
       }
     }
@@ -2902,7 +3060,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty named entity; uploading file content is a separate step. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
+    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
@@ -2915,6 +3073,12 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "required": [],
       "additionalProperties": false,
       "properties": {
+        "download_url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 9000,
+          "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
+        },
         "entity_id": {
           "type": "string",
           "format": "uuid",
@@ -3083,21 +3247,20 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Compare document versions is additive and does not overwrite or remove existing state.",
       "openWorldHint": "Compare document versions is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. output_mode 'preview' does not write, 'download' returns an expiring link, and 'version' saves a derived version from a stored source. Show every openUrl or download link.",
+    "description": "Deprecated DOCX comparison. Use compare_documents_download and save_document. Existing callers can still preview changes, download a redline, or save it as a new document version.",
     "annotations": {
       "title": "Compare document versions",
       "destructiveHint": false,
-      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": false
+      "readOnlyHint": false,
+      "idempotentHint": true
     },
     "inputSchema": {
       "type": "object",
       "required": [
         "source",
         "base_tracked_changes",
-        "target_tracked_changes",
-        "output_mode"
+        "target_tracked_changes"
       ],
       "additionalProperties": false,
       "properties": {
@@ -3246,14 +3409,195 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "description": "Token size a change is marked at: word (default) or character."
         },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        },
         "output_mode": {
           "enum": [
-            "preview",
             "download",
+            "preview",
             "version"
           ],
           "type": "string",
-          "description": "preview compares without writing. download returns each redline as a temporary link and saves nothing to the document. version saves each redline as a derived version and needs a stored-version source."
+          "description": "Deprecated until the next stable release. download returns the redline, preview returns the change summary, and version saves a derived version of a stored document with document write authority."
+        }
+      }
+    }
+  },
+  {
+    "name": "compare_documents_download",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Download document comparison only retrieves or computes data.",
+      "destructiveHint": "Download document comparison does not change state.",
+      "openWorldHint": "Download document comparison is confined to the private workspace or a bounded computation."
+    },
+    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. To file a redline into a matter, call save_document with its downloadUrl.",
+    "annotations": {
+      "title": "Download document comparison",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "source",
+        "base_tracked_changes",
+        "target_tracked_changes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "Which two files to compare.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "versions"
+                  ],
+                  "description": "Compare one explicit base version with later targets.",
+                  "type": "string"
+                },
+                "document_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Document entity ID both versions belong to"
+                },
+                "base_version_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Version ID the redline compares from"
+                },
+                "target_version_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Version ID the redline compares to"
+                  },
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "description": "Version IDs to compare against the base, 1 to 8; each is compared separately."
+                },
+                "file_property_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "DOCX file property (column) to compare. Omit it: the server resolves it, and names the candidates when the document holds several."
+                }
+              },
+              "required": [
+                "type",
+                "document_id",
+                "base_version_id",
+                "target_version_ids"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "previous"
+                  ],
+                  "description": "Compare one target version with its immediate predecessor.",
+                  "type": "string"
+                },
+                "document_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Document entity ID the version belongs to"
+                },
+                "target_version_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Version ID the redline compares to"
+                },
+                "file_property_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "DOCX file property (column) to compare. Omit it: the server resolves it, and names the candidates when the document holds several."
+                }
+              },
+              "required": [
+                "type",
+                "document_id",
+                "target_version_id"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "uploads"
+                  ],
+                  "description": "Compare two .docx files staged by prepare_file_comparison, which echoes this whole source back.",
+                  "type": "string"
+                },
+                "base_upload_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Upload ID the redline compares from"
+                },
+                "target_upload_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Upload ID the redline compares to"
+                }
+              },
+              "required": [
+                "type",
+                "base_upload_id",
+                "target_upload_id"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "base_tracked_changes": {
+          "enum": [
+            "keep",
+            "accept",
+            "reject"
+          ],
+          "type": "string",
+          "description": "Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+        },
+        "target_tracked_changes": {
+          "enum": [
+            "keep",
+            "accept",
+            "reject"
+          ],
+          "type": "string",
+          "description": "Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+        },
+        "mode": {
+          "enum": [
+            "strict",
+            "best-effort"
+          ],
+          "type": "string",
+          "description": "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks."
+        },
+        "granularity": {
+          "enum": [
+            "word",
+            "character"
+          ],
+          "type": "string",
+          "description": "Token size a change is marked at: word (default) or character."
+        },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
         }
       }
     }
@@ -4731,7 +5075,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search: headquarters city, state code or both."
+          "description": "FDIC name search: HQ city, state code or both."
         },
         "detail": {
           "enum": [
@@ -10027,7 +10371,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Renders a transient result without overwriting or deleting an existing document.",
       "openWorldHint": "Registry fields query external business registries; AI fields and conditions can call model providers."
     },
-    "description": "Fill a template and return the rendered text; pass output_mode='docx' for base64 bytes. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. Output includes completionStatus.",
+    "description": "Fill a template and return the rendered text; pass output_mode='docx' for an expiring download. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. Use read_file_delivery_text for more text pages. To file the DOCX, pass download.downloadUrl as download_url to save_document.",
     "annotations": {
       "title": "Fill template",
       "destructiveHint": false,
@@ -10066,13 +10410,17 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "description": "Require a complete fill by default (every placeholder filled, every AI-drafted field written, every AI-decided condition decided); use allow_partial only for an intentionally incomplete document.",
           "default": "require_complete"
         },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        },
         "output_mode": {
           "enum": [
             "text",
             "docx"
           ],
           "type": "string",
-          "description": "text returns the rendered paragraphs and cells; docx adds the base64 archive, which is large.",
+          "description": "text returns the rendered paragraphs and cells. docx returns an expiring download.",
           "default": "text"
         }
       }
@@ -10090,7 +10438,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Save filled template can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save filled template can access public or external entities outside the private workspace."
     },
-    "description": "Fill a registered template and persist its DOCX in a matter. Use create_document (optionally with parent_id) or create_version with entity_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics.",
+    "description": "Fill a registered template and persist its DOCX in a matter. Use create_document (optionally with parent_id) or create_version with entity_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics. Deprecated. Use fill_template with output_mode docx, then save_document with download_url from download.downloadUrl.",
     "annotations": {
       "title": "Save filled template",
       "destructiveHint": true,
@@ -10738,6 +11086,121 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     }
   },
   {
+    "name": "reformat_into_template_download",
+    "scope": "stella:read",
+    "additionalScopes": [
+      "stella:templates"
+    ],
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Download reformatted document only retrieves or computes data.",
+      "destructiveHint": "Download reformatted document does not change state.",
+      "openWorldHint": "Download reformatted document is confined to the private workspace or a bounded computation."
+    },
+    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
+    "annotations": {
+      "title": "Download reformatted document",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "entity_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Document entity ID to reformat"
+        },
+        "version_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Reformat this version instead of the current one"
+        },
+        "template_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Template ID from list_templates; omit to use the organisation's template tagged \\"house-style\\" that fits the document"
+        },
+        "numbering": {
+          "enum": [
+            "keep_source",
+            "house_scheme"
+          ],
+          "type": "string",
+          "description": "keep_source (default) keeps every number the document shows; house_scheme renumbers in the template's scheme"
+        },
+        "accept_suggested_decisions": {
+          "type": "boolean",
+          "description": "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text"
+        },
+        "ask_role_questions": {
+          "type": "boolean",
+          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+        },
+        "role_decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "block_id": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "blockId of a role question"
+              },
+              "role": {
+                "enum": [
+                  "title",
+                  "party",
+                  "recital",
+                  "articleHeading",
+                  "clause1",
+                  "clause2",
+                  "clause3",
+                  "letter",
+                  "roman",
+                  "bullet",
+                  "continuation",
+                  "signature",
+                  "annexList",
+                  "annexHeading",
+                  "heading",
+                  "body"
+                ],
+                "type": "string",
+                "description": "One of the roles the question offered"
+              }
+            },
+            "required": [
+              "block_id",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 500,
+          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+        },
+        "tracked_changes": {
+          "enum": [
+            "keep",
+            "accept",
+            "reject"
+          ],
+          "type": "string",
+          "description": "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+        },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        }
+      }
+    }
+  },
+  {
     "name": "reformat_into_template",
     "scope": "stella:documents_write",
     "additionalScopes": [
@@ -10750,7 +11213,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Reformat into template is additive and does not overwrite or remove existing state.",
       "openWorldHint": "Reformat into template is confined to the private workspace or a bounded computation."
     },
-    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings.",
+    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings. Deprecated. Use reformat_into_template_download then save_document.",
     "annotations": {
       "title": "Reformat into template",
       "destructiveHint": false,
@@ -10846,6 +11309,45 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           ],
           "type": "string",
           "description": "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+        }
+      }
+    }
+  },
+  {
+    "name": "read_file_delivery_text",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Read delivered file text only retrieves or computes data.",
+      "destructiveHint": "Read delivered file text does not change state.",
+      "openWorldHint": "Read delivered file text is confined to the private workspace or a bounded computation."
+    },
+    "description": "Read a PDF or DOCX text page from a live file delivery you own. Pass the original downloadUrl as download_url and its text.nextCursor as text_cursor. This reads the original bytes without re-running the tool that made the file. To file the document, call save_document.",
+    "annotations": {
+      "title": "Read delivered file text",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "download_url",
+        "text_cursor"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "download_url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 9000,
+          "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
+        },
+        "text_cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning."
         }
       }
     }
@@ -10970,7 +11472,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty named entity; uploading file content is a separate step. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
+    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
@@ -10983,6 +11485,12 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "required": [],
       "additionalProperties": false,
       "properties": {
+        "download_url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 9000,
+          "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
+        },
         "entity_id": {
           "type": "string",
           "format": "uuid",
@@ -11151,21 +11659,20 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Compare document versions is additive and does not overwrite or remove existing state.",
       "openWorldHint": "Compare document versions is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. output_mode 'preview' does not write, 'download' returns an expiring link, and 'version' saves a derived version from a stored source. Show every openUrl or download link.",
+    "description": "Deprecated DOCX comparison. Use compare_documents_download and save_document. Existing callers can still preview changes, download a redline, or save it as a new document version.",
     "annotations": {
       "title": "Compare document versions",
       "destructiveHint": false,
-      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": false
+      "readOnlyHint": false,
+      "idempotentHint": true
     },
     "inputSchema": {
       "type": "object",
       "required": [
         "source",
         "base_tracked_changes",
-        "target_tracked_changes",
-        "output_mode"
+        "target_tracked_changes"
       ],
       "additionalProperties": false,
       "properties": {
@@ -11314,14 +11821,195 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "description": "Token size a change is marked at: word (default) or character."
         },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        },
         "output_mode": {
           "enum": [
-            "preview",
             "download",
+            "preview",
             "version"
           ],
           "type": "string",
-          "description": "preview compares without writing. download returns each redline as a temporary link and saves nothing to the document. version saves each redline as a derived version and needs a stored-version source."
+          "description": "Deprecated until the next stable release. download returns the redline, preview returns the change summary, and version saves a derived version of a stored document with document write authority."
+        }
+      }
+    }
+  },
+  {
+    "name": "compare_documents_download",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Download document comparison only retrieves or computes data.",
+      "destructiveHint": "Download document comparison does not change state.",
+      "openWorldHint": "Download document comparison is confined to the private workspace or a bounded computation."
+    },
+    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. To file a redline into a matter, call save_document with its downloadUrl.",
+    "annotations": {
+      "title": "Download document comparison",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "source",
+        "base_tracked_changes",
+        "target_tracked_changes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "Which two files to compare.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "versions"
+                  ],
+                  "description": "Compare one explicit base version with later targets.",
+                  "type": "string"
+                },
+                "document_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Document entity ID both versions belong to"
+                },
+                "base_version_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Version ID the redline compares from"
+                },
+                "target_version_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Version ID the redline compares to"
+                  },
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "description": "Version IDs to compare against the base, 1 to 8; each is compared separately."
+                },
+                "file_property_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "DOCX file property (column) to compare. Omit it: the server resolves it, and names the candidates when the document holds several."
+                }
+              },
+              "required": [
+                "type",
+                "document_id",
+                "base_version_id",
+                "target_version_ids"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "previous"
+                  ],
+                  "description": "Compare one target version with its immediate predecessor.",
+                  "type": "string"
+                },
+                "document_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Document entity ID the version belongs to"
+                },
+                "target_version_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Version ID the redline compares to"
+                },
+                "file_property_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "DOCX file property (column) to compare. Omit it: the server resolves it, and names the candidates when the document holds several."
+                }
+              },
+              "required": [
+                "type",
+                "document_id",
+                "target_version_id"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "uploads"
+                  ],
+                  "description": "Compare two .docx files staged by prepare_file_comparison, which echoes this whole source back.",
+                  "type": "string"
+                },
+                "base_upload_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Upload ID the redline compares from"
+                },
+                "target_upload_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Upload ID the redline compares to"
+                }
+              },
+              "required": [
+                "type",
+                "base_upload_id",
+                "target_upload_id"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "base_tracked_changes": {
+          "enum": [
+            "keep",
+            "accept",
+            "reject"
+          ],
+          "type": "string",
+          "description": "Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+        },
+        "target_tracked_changes": {
+          "enum": [
+            "keep",
+            "accept",
+            "reject"
+          ],
+          "type": "string",
+          "description": "Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+        },
+        "mode": {
+          "enum": [
+            "strict",
+            "best-effort"
+          ],
+          "type": "string",
+          "description": "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks."
+        },
+        "granularity": {
+          "enum": [
+            "word",
+            "character"
+          ],
+          "type": "string",
+          "description": "Token size a change is marked at: word (default) or character."
+        },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
         }
       }
     }
@@ -12799,7 +13487,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search: headquarters city, state code or both."
+          "description": "FDIC name search: HQ city, state code or both."
         },
         "detail": {
           "enum": [
@@ -15878,6 +16566,45 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
 exports[`MCP registry quality (documents surface) tool surface snapshot (name, scope, description, annotations, inputSchema) 1`] = `
 "[
   {
+    "name": "read_file_delivery_text",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Read delivered file text only retrieves or computes data.",
+      "destructiveHint": "Read delivered file text does not change state.",
+      "openWorldHint": "Read delivered file text is confined to the private workspace or a bounded computation."
+    },
+    "description": "Read a PDF or DOCX text page from a live file delivery you own. Pass the original downloadUrl as download_url and its text.nextCursor as text_cursor. This reads the original bytes without re-running the tool that made the file. To file the document, call save_document.",
+    "annotations": {
+      "title": "Read delivered file text",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "download_url",
+        "text_cursor"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "download_url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 9000,
+          "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
+        },
+        "text_cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning."
+        }
+      }
+    }
+  },
+  {
     "name": "list_documents",
     "scope": "stella:read",
     "access": "read",
@@ -15997,7 +16724,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty named entity; uploading file content is a separate step. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
+    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
@@ -16010,6 +16737,12 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "required": [],
       "additionalProperties": false,
       "properties": {
+        "download_url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 9000,
+          "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
+        },
         "entity_id": {
           "type": "string",
           "format": "uuid",
@@ -16178,21 +16911,20 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Compare document versions is additive and does not overwrite or remove existing state.",
       "openWorldHint": "Compare document versions is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. output_mode 'preview' does not write, 'download' returns an expiring link, and 'version' saves a derived version from a stored source. Show every openUrl or download link.",
+    "description": "Deprecated DOCX comparison. Use compare_documents_download and save_document. Existing callers can still preview changes, download a redline, or save it as a new document version.",
     "annotations": {
       "title": "Compare document versions",
       "destructiveHint": false,
-      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": false
+      "readOnlyHint": false,
+      "idempotentHint": true
     },
     "inputSchema": {
       "type": "object",
       "required": [
         "source",
         "base_tracked_changes",
-        "target_tracked_changes",
-        "output_mode"
+        "target_tracked_changes"
       ],
       "additionalProperties": false,
       "properties": {
@@ -16341,14 +17073,195 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
           "type": "string",
           "description": "Token size a change is marked at: word (default) or character."
         },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        },
         "output_mode": {
           "enum": [
-            "preview",
             "download",
+            "preview",
             "version"
           ],
           "type": "string",
-          "description": "preview compares without writing. download returns each redline as a temporary link and saves nothing to the document. version saves each redline as a derived version and needs a stored-version source."
+          "description": "Deprecated until the next stable release. download returns the redline, preview returns the change summary, and version saves a derived version of a stored document with document write authority."
+        }
+      }
+    }
+  },
+  {
+    "name": "compare_documents_download",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Download document comparison only retrieves or computes data.",
+      "destructiveHint": "Download document comparison does not change state.",
+      "openWorldHint": "Download document comparison is confined to the private workspace or a bounded computation."
+    },
+    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. To file a redline into a matter, call save_document with its downloadUrl.",
+    "annotations": {
+      "title": "Download document comparison",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "source",
+        "base_tracked_changes",
+        "target_tracked_changes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "Which two files to compare.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "versions"
+                  ],
+                  "description": "Compare one explicit base version with later targets.",
+                  "type": "string"
+                },
+                "document_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Document entity ID both versions belong to"
+                },
+                "base_version_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Version ID the redline compares from"
+                },
+                "target_version_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Version ID the redline compares to"
+                  },
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "description": "Version IDs to compare against the base, 1 to 8; each is compared separately."
+                },
+                "file_property_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "DOCX file property (column) to compare. Omit it: the server resolves it, and names the candidates when the document holds several."
+                }
+              },
+              "required": [
+                "type",
+                "document_id",
+                "base_version_id",
+                "target_version_ids"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "previous"
+                  ],
+                  "description": "Compare one target version with its immediate predecessor.",
+                  "type": "string"
+                },
+                "document_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Document entity ID the version belongs to"
+                },
+                "target_version_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Version ID the redline compares to"
+                },
+                "file_property_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "DOCX file property (column) to compare. Omit it: the server resolves it, and names the candidates when the document holds several."
+                }
+              },
+              "required": [
+                "type",
+                "document_id",
+                "target_version_id"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "uploads"
+                  ],
+                  "description": "Compare two .docx files staged by prepare_file_comparison, which echoes this whole source back.",
+                  "type": "string"
+                },
+                "base_upload_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Upload ID the redline compares from"
+                },
+                "target_upload_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Upload ID the redline compares to"
+                }
+              },
+              "required": [
+                "type",
+                "base_upload_id",
+                "target_upload_id"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "base_tracked_changes": {
+          "enum": [
+            "keep",
+            "accept",
+            "reject"
+          ],
+          "type": "string",
+          "description": "Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+        },
+        "target_tracked_changes": {
+          "enum": [
+            "keep",
+            "accept",
+            "reject"
+          ],
+          "type": "string",
+          "description": "Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+        },
+        "mode": {
+          "enum": [
+            "strict",
+            "best-effort"
+          ],
+          "type": "string",
+          "description": "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks."
+        },
+        "granularity": {
+          "enum": [
+            "word",
+            "character"
+          ],
+          "type": "string",
+          "description": "Token size a change is marked at: word (default) or character."
+        },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
         }
       }
     }
@@ -18767,7 +19680,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search: headquarters city, state code or both."
+          "description": "FDIC name search: HQ city, state code or both."
         },
         "detail": {
           "enum": [

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { jwtVerify, SignJWT } from "jose";
-import { hkdfSync } from "node:crypto";
+import { createCipheriv, hkdfSync } from "node:crypto";
 
 import { createTestState } from "@stll/test-state";
 
@@ -12,6 +12,7 @@ import {
   type SigningKeyPurpose,
 } from "@/api/lib/auth/signing-keys";
 import { toSafeId } from "@/api/lib/branded-types";
+import { redeemFileDeliveryLink } from "@/api/lib/file-delivery/grant";
 import {
   checkFileContentGrant,
   createFileContentGrant,
@@ -60,6 +61,7 @@ const approvalSubject = {
 const SERVICE_ASSERTION_ISSUER = "https://api.example.test";
 const SIGNUP_IDENTITY = "jana.novakova@example.test";
 const CONTINUATION_WORK_ID = "work-fixture-1";
+const FILE_DELIVERY_URL = "https://objects.example.test/file";
 
 /** What each purpose key signs, and the production check that verifies it. */
 const VERIFIERS = {
@@ -90,6 +92,23 @@ const VERIFIERS = {
           rootSigned: null,
         }).status === "valid",
       ),
+  },
+  fileDeliveryGrant: {
+    sign: async (key) => {
+      const iv = Buffer.alloc(12);
+      const cipher = createCipheriv("aes-256-gcm", key.subarray(0, 32), iv);
+      return Buffer.concat([
+        iv,
+        cipher.update(
+          JSON.stringify({ url: FILE_DELIVERY_URL, expiresAt: NOW + 60_000 }),
+          "utf-8",
+        ),
+        cipher.final(),
+        cipher.getAuthTag(),
+      ]).toString("base64url");
+    },
+    accepts: async (grant) =>
+      redeemFileDeliveryLink(grant, NOW) === FILE_DELIVERY_URL,
   },
   feedbackApproval: {
     sign: async (key) =>

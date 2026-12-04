@@ -1166,9 +1166,7 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
     location: v.optional(
       v.pipe(
         businessRegistryQuerySchema,
-        v.description(
-          "FDIC name search: headquarters city, state code or both.",
-        ),
+        v.description("FDIC name search: HQ city, state code or both."),
       ),
     ),
     detail: v.optional(
