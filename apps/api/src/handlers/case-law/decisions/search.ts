@@ -501,7 +501,7 @@ type SearchDecisionsHandlerArgs = Omit<
  * cache as fast as it leaves a request already in flight; the byte bound holds
  * a storm of distinct queries to a few percent of the process heap.
  */
-const CASE_LAW_SEARCH_COALESCER_TTL_MS = 30 * 1000;
+export const CASE_LAW_SEARCH_COALESCER_TTL_MS = 30 * 1000;
 const CASE_LAW_SEARCH_COALESCER_MAX_ENTRIES = 512;
 const CASE_LAW_SEARCH_COALESCER_MAX_BYTES = 32 * 1024 * 1024;
 
@@ -509,15 +509,20 @@ type CorpusIndexCaseLawSearchAnswer = Awaited<
   ReturnType<typeof tracedCorpusIndexSearch>
 >;
 
-const caseLawSearchCoalescer =
+/** A process's search answers, on `now`: production keeps one; a probe builds its own. */
+export const createCaseLawSearchAnswers = (now: () => number) =>
   createPublicSearchCoalescer<CorpusIndexCaseLawSearchAnswer>({
     limits: {
       maxEntries: CASE_LAW_SEARCH_COALESCER_MAX_ENTRIES,
       maxBytes: CASE_LAW_SEARCH_COALESCER_MAX_BYTES,
       ttlMs: CASE_LAW_SEARCH_COALESCER_TTL_MS,
     },
-    now: () => Temporal.Now.instant().epochMilliseconds,
+    now,
   });
+
+const caseLawSearchCoalescer = createCaseLawSearchAnswers(
+  () => Temporal.Now.instant().epochMilliseconds,
+);
 
 /**
  * Forget every answer this process kept, so a test that repeats a search
@@ -563,7 +568,7 @@ export const caseLawSearchCoalescingKey = (
  * moment and must not outlive it. Per-word counts that did not finish leave
  * a null where they belong, which is the same kind of answer.
  */
-const isCacheableCaseLawSearch = (
+export const isCacheableCaseLawSearch = (
   answer: CorpusIndexCaseLawSearchAnswer,
 ): boolean => "hits" in answer && answer.paginationOutcome.type === "complete";
 

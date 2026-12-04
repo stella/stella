@@ -3,7 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { LATEST_CACHE_TTL_MS } from "@/api/handlers/case-law/decisions/latest";
+import { CASE_LAW_SEARCH_COALESCER_TTL_MS } from "@/api/handlers/case-law/decisions/search";
+
 import {
+  DECISION_TEXT_BOUNDED_DELAYS,
   DECISION_TEXT_PROCESSING_MODULES,
   DECISION_TEXT_SURFACES,
 } from "./decision-text-surfaces";
@@ -79,30 +83,23 @@ describe("decision text surfaces", () => {
     expect(registered.filter((file) => !census.includes(file))).toEqual([]);
   });
 
-  // A probed surface is covered by the probe map's type; these name a test elsewhere.
-  test("every surface proven elsewhere names a test that exists", async () => {
-    const unproven: string[] = [];
-    for (const surface of surfaces) {
-      if (surface.state !== "fenced" || surface.provenBy === undefined) {
-        continue;
-      }
-      const proof = await readFile(
-        path.join(apiSrc, surface.provenBy.file),
-        "utf-8",
-      );
-      if (!proof.includes(surface.provenBy.test)) {
-        unproven.push(surface.key);
-      }
-    }
-    expect(unproven).toEqual([]);
-  });
-
   test("the census matches every metadata text accessor the owner exports", () => {
     const exported = Object.entries(publisherSummary)
       .filter(([, value]) => typeof value === "function")
       .map(([name]) => name)
       .toSorted();
     expect(exported).toEqual(PUBLISHER_METADATA_TEXT_ACCESSORS.toSorted());
+  });
+
+  test("each bounded delay is its owner's time to live", () => {
+    expect(
+      Object.fromEntries(
+        DECISION_TEXT_BOUNDED_DELAYS.map(({ key, boundMs }) => [key, boundMs]),
+      ),
+    ).toEqual({
+      "latest-decisions-shelf": LATEST_CACHE_TTL_MS,
+      "search-answers": CASE_LAW_SEARCH_COALESCER_TTL_MS,
+    });
   });
 
   test("surface keys are unique", () => {

@@ -4,9 +4,9 @@
  * (`decision-text-availability.ts`).
  *
  * `fenced` surfaces serve the decision's identity only; each is proven by
- * a probe of the same key in `decision-text-surfaces.db.test.ts` (its probe
- * map is keyed by `ProbedDecisionTextSurfaceKey`), or by the test named in
- * `provenBy`. `expected-open` surfaces are derived copies with
+ * a probe of the same key in `decision-text-surfaces.db.test.ts`, run in
+ * every state (its probe map is keyed by `ProbedDecisionTextSurfaceKey`).
+ * `expected-open` surfaces are derived copies with
  * their own lifecycle, kept with the reason they stay open. `processing`
  * modules read the text to write or maintain the corpus, never to serve it.
  *
@@ -18,8 +18,6 @@ type FencedSurface = {
   key: string;
   state: "fenced";
   modules: readonly string[];
-  /** A test outside the conformance probes that proves the fence. */
-  provenBy?: { file: string; test: string };
 };
 
 type ExpectedOpenSurface = {
@@ -141,11 +139,9 @@ export const DECISION_TEXT_SURFACES = [
   {
     key: "research-answers",
     state: "fenced",
+    // The run's read of the text; its probe also reads the stored answers
+    // back through the lookup, which takes the text state from the owner.
     modules: ["lib/case-law/research-answer-runner.ts"],
-    provenBy: {
-      file: "handlers/case-law/research/organization-columns.db.test.ts",
-      test: "research lookup reflects a change in document availability",
-    },
   },
   {
     key: "search-copies",
@@ -164,11 +160,45 @@ export const DECISION_TEXT_SURFACES = [
 
 type RegisteredSurface = (typeof DECISION_TEXT_SURFACES)[number];
 
+type FencedSurfaceKey = Extract<RegisteredSurface, { state: "fenced" }>["key"];
+
+type BoundedDelay = {
+  key: string;
+  /** The fenced surface whose answers the cache keeps. */
+  surface: FencedSurfaceKey;
+  /** The longest a decision withdrawn after an answer was kept stays in it. */
+  boundMs: number;
+  holds: string;
+};
+
+/**
+ * Process caches in front of a fenced surface: an answer read while the text
+ * was shown is served until its time to live ends, and not after. Each bound
+ * equals its owner's time to live (`decision-text-surfaces.test.ts`), and the
+ * conformance probes read through the real cache on a test clock.
+ *
+ * The web app's analysis query cache is not one of them: it holds what the
+ * reader's browser already received, and refetches through the fenced read.
+ */
+export const DECISION_TEXT_BOUNDED_DELAYS = [
+  {
+    key: "latest-decisions-shelf",
+    surface: "latest-decisions",
+    boundMs: 5 * 60 * 1000,
+    holds:
+      "Each country's shelf of latest decisions, per API process (LATEST_CACHE_TTL_MS in decisions/latest.ts).",
+  },
+  {
+    key: "search-answers",
+    surface: "search-results",
+    boundMs: 30 * 1000,
+    holds:
+      "Each finished engine search answer, per API process (CASE_LAW_SEARCH_COALESCER_TTL_MS in decisions/search.ts).",
+  },
+] as const satisfies readonly BoundedDelay[];
+
 /** The fenced surfaces the conformance probes must cover. */
-export type ProbedDecisionTextSurfaceKey = Exclude<
-  Extract<RegisteredSurface, { state: "fenced" }>,
-  { provenBy: object }
->["key"];
+export type ProbedDecisionTextSurfaceKey = FencedSurfaceKey;
 
 type DecisionTextState = {
   key: string;

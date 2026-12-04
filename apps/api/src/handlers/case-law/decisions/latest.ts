@@ -101,7 +101,11 @@ class LatestDecisionsError extends TaggedError("LatestDecisionsError")<{
   cause?: unknown;
 }> {}
 
-const LATEST_CACHE_TTL_MS = 5 * 60 * 1000;
+/**
+ * How long a process serves a shelf it read: also the longest a decision
+ * whose text was withdrawn stays on it (`DECISION_TEXT_BOUNDED_DELAYS`).
+ */
+export const LATEST_CACHE_TTL_MS = 5 * 60 * 1000;
 const LATEST_CACHE_MAX_ENTRIES = 16;
 
 /** The query's decision row, as `d`, for predicates over its columns. */
@@ -326,20 +330,25 @@ export const resetLatestDecisionsForTesting = (): void => {
   latestDecisions.clear();
 };
 
-const latestDecisions = createTtlResultCache({
-  load: loadLatestDecisions,
-  // Source policy is an input to the answer, so a revocation changes the key
-  // instead of waiting out the window; sorted because the set has no order.
-  // The reading languages too: each order answers with other versions.
-  key: ({
-    country,
-    excludedSourceIds,
-    readingLanguages,
-  }: LatestDecisionsLoad) =>
-    `${country}:${excludedSourceIds.toSorted().join(",")}:${readingLanguages.join(",")}`,
-  ttlMs: LATEST_CACHE_TTL_MS,
-  maxEntries: LATEST_CACHE_MAX_ENTRIES,
-});
+/** A process's shelves, on `now`: production keeps one; a probe builds its own. */
+export const createLatestDecisionsShelves = (now?: () => number) =>
+  createTtlResultCache({
+    load: loadLatestDecisions,
+    // Source policy is an input to the answer, so a revocation changes the key
+    // instead of waiting out the window; sorted because the set has no order.
+    // The reading languages too: each order answers with other versions.
+    key: ({
+      country,
+      excludedSourceIds,
+      readingLanguages,
+    }: LatestDecisionsLoad) =>
+      `${country}:${excludedSourceIds.toSorted().join(",")}:${readingLanguages.join(",")}`,
+    ttlMs: LATEST_CACHE_TTL_MS,
+    maxEntries: LATEST_CACHE_MAX_ENTRIES,
+    ...(now === undefined ? {} : { now }),
+  });
+
+const latestDecisions = createLatestDecisionsShelves();
 
 export const listLatestDecisionsHandler = async (
   { country, readingLanguages }: ListLatestDecisionsQuery,

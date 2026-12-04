@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { parseCaseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 import { DEFAULT_SEARCH_EXCERPT } from "@stll/api-contract/search";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -11,7 +12,9 @@ import { createTestClock } from "@stll/test-kit";
 import { databaseRelations } from "@/api/db/database-relations";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import {
+  caseLawCourtWeights,
   caseLawDecisions,
+  type caseLawResearchAnswers,
   caseLawSearchDocuments,
   caseLawSources,
   corpusIndexGenerations,
@@ -26,15 +29,21 @@ import {
   readPassageSourcePointers,
 } from "@/api/handlers/case-law/decisions/citation-passages";
 import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
-import { readLatestDecisionsByCourt } from "@/api/handlers/case-law/decisions/latest";
+import {
+  createLatestDecisionsShelves,
+  readLatestDecisionsByCourt,
+} from "@/api/handlers/case-law/decisions/latest";
 import { lookupDecisionsByIdentity } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import {
   caseLawSearchPlan,
+  createCaseLawSearchAnswers,
+  isCacheableCaseLawSearch,
   readCaseLawSearchHits,
   searchCorpusIndexDecisions,
 } from "@/api/handlers/case-law/decisions/search";
 import { readDecisionSummary } from "@/api/handlers/case-law/decisions/summary/get";
 import { listDecisionProvisionsHandler } from "@/api/handlers/case-law/provisions/list-for-decision";
+import { readResearchAnswers } from "@/api/handlers/case-law/research/answers-lookup";
 import {
   DOCUMENT_REMOVAL,
   withdrawCaseLawDecisionDocument,
@@ -49,10 +58,17 @@ import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { loadDecisionBlocks } from "@/api/lib/case-law/court-paragraph-numbers";
 import { publicDecisionRowColumns } from "@/api/lib/case-law/decision-row-columns";
+import { readDecisionTextStates } from "@/api/lib/case-law/decision-text-availability";
 import { readMatterLinkDecisions } from "@/api/lib/case-law/matter-link-decisions";
 import { readProvisionCitingSentences } from "@/api/lib/case-law/provision-filter";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  readResearchDecision,
+  resolveDecisionText,
+} from "@/api/lib/case-law/research-answer-runner";
+import { buildAnswerJustification } from "@/api/lib/case-law/research-answers";
+import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
@@ -91,7 +107,10 @@ import {
   withPublicLawReaderRole,
 } from "@/api/tests/pglite-test-db";
 
-import { DECISION_TEXT_STATES } from "./decision-text-surfaces";
+import {
+  DECISION_TEXT_BOUNDED_DELAYS,
+  DECISION_TEXT_STATES,
+} from "./decision-text-surfaces";
 import type {
   ProbedDecisionTextSurfaceKey,
   TakenBackDecisionTextState,
@@ -333,7 +352,68 @@ const providerSearch = async (id: SafeId<"caseLawDecision">) => {
   });
 };
 
-/** One probe for every fenced surface in `DECISION_TEXT_SURFACES` that names no other test. */
+// The tenant's research state, beside the decision the probes read.
+const PROBE_ORGANIZATION = toSafeId<"organization">("org_surface_probe");
+const PROBE_RESEARCH_COLUMN = toSafeId<"caseLawResearchColumn">(
+  "00000000-0000-4000-8000-00000000c01a",
+);
+const RESEARCH_QUESTIONS = [{ question: "Was the receipt submitted?" }];
+/** Enough for the whole synthetic decision, so no passage is retrieved. */
+const RESEARCH_BUDGET_CHARS = 1_000_000;
+const ANSWER_STORED_AT = new Date("2026-01-01T00:00:00.000Z");
+
+/** The revision each decision's answer was read at: its first probe, while shown. */
+const answeredRevisions = new Map<string, string>();
+
+const answeredRevision = async (id: SafeId<"caseLawDecision">) => {
+  const known = answeredRevisions.get(id);
+  if (known !== undefined) {
+    return known;
+  }
+  const states = await readPublic(
+    async (tx) => await readDecisionTextStates(tx, [id]),
+  );
+  const revision =
+    states.get(id)?.revision ?? panic("The decision has no text revision");
+  answeredRevisions.set(id, revision);
+  return revision;
+};
+
+/** The organization's answer for the decision, read from its text at `revision`. */
+const storedAnswerDb = (id: SafeId<"caseLawDecision">, revision: string) =>
+  asTestRaw<SafeDb>(
+    async () =>
+      await Promise.resolve(
+        Result.ok([
+          {
+            columnId: PROBE_RESEARCH_COLUMN,
+            organizationId: PROBE_ORGANIZATION,
+            decisionId: id,
+            state: "answered",
+            claimId: null,
+            answer: { version: 1, type: "text", value: PASSAGE },
+            run: {
+              version: 2,
+              revision,
+              model: "fixture-model",
+              completedAt: ANSWER_STORED_AT.toISOString(),
+              retrieved: false,
+              rationale: "The passage states it.",
+              justification: buildAnswerJustification(
+                ["p-1"],
+                new Map([["p-1", PASSAGE]]),
+                new Map(),
+              ),
+            },
+            failureReason: null,
+            createdAt: ANSWER_STORED_AT,
+            updatedAt: ANSWER_STORED_AT,
+          } satisfies typeof caseLawResearchAnswers.$inferSelect,
+        ]),
+      ),
+  );
+
+/** One probe for every fenced surface in `DECISION_TEXT_SURFACES`. */
 const PROBES = {
   "decision-read": async (id) =>
     await inSubject(
@@ -447,6 +527,38 @@ const PROBES = {
     engine: await engineSearch(id),
     provider: await providerSearch(id),
   }),
+  "research-answers": async (id) => {
+    const decision =
+      (await readPublic(async (tx) => await readResearchDecision(tx, id))) ??
+      panic("The research row did not read");
+    const stored = await readResearchAnswers({
+      safeDb: storedAnswerDb(id, await answeredRevision(id)),
+      readCopies: async (options) =>
+        await readWithdrawnCopyProjection({
+          ...options,
+          caseLawDb,
+          snapshot: "fresh",
+        }),
+      readTextStates: async (ids) =>
+        await readPublic(async (tx) => await readDecisionTextStates(tx, ids)),
+      organizationId: PROBE_ORGANIZATION,
+      decisionIds: [id],
+    });
+    return {
+      // What a run reads to answer: the inline copy stands for the stored
+      // objects, whose own read is probed under corpus-passages.
+      runner: await resolveDecisionText(
+        { ...decision, astS3Key: null, textS3Key: null },
+        RESEARCH_QUESTIONS,
+        caseLawDb,
+        RESEARCH_BUDGET_CHARS,
+      ),
+      // What a reader is served of an answer stored while the text was shown.
+      lookup: Result.isOk(stored)
+        ? stored.value
+        : panic("The stored answers did not read"),
+    };
+  },
   "search-preview": async (id) => ({
     // The primary preview, read from the search copy on the scoped handle
     // the preview runs on; then the fallback read from the row.
@@ -486,8 +598,12 @@ const PROBES = {
 const PROBE_PARTS = {
   "search-results": ["fts", "engine", "provider"],
   "search-preview": ["primary", "fallback"],
+  "research-answers": ["runner", "lookup"],
 } as const satisfies Record<
-  Extract<ProbedDecisionTextSurfaceKey, "search-results" | "search-preview">,
+  Extract<
+    ProbedDecisionTextSurfaceKey,
+    "search-results" | "search-preview" | "research-answers"
+  >,
   readonly string[]
 >;
 
@@ -678,6 +794,14 @@ beforeAll(async () => {
     manifestDigest: corpusIndexManifestDigest(MANIFEST),
     status: "building",
   });
+  // The shelf lists the courts the weights rank: the synthetic court is one.
+  await db.insert(caseLawCourtWeights).values({
+    country: "CZE",
+    courtPattern: COURT,
+    tier: 3,
+    tierLabel: "supreme",
+    weight: 8,
+  });
   resetPublicCaseLawConfigForTesting(caseLawDb);
   const engine = getCorpusIndexClient(MANIFEST.cluster);
   engineSpies.push(
@@ -754,4 +878,77 @@ describe("decision text surfaces in every state", () => {
       .delete(caseLawSearchDocuments)
       .where(eq(caseLawSearchDocuments.decisionId, id));
   });
+});
+
+/** The part of an answer about one decision: the record that names its id. */
+const entryFor = (output: unknown, id: string): unknown => {
+  if (Array.isArray(output)) {
+    for (const item of output) {
+      const found = entryFor(item, id);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  }
+  if (!isRecord(output)) {
+    return undefined;
+  }
+  if (Object.values(output).includes(id)) {
+    return output;
+  }
+  return entryFor(Object.values(output), id);
+};
+
+/** Each bounded delay's cache, built on the probe's clock, as one read. */
+const BOUNDED_READS = {
+  "latest-decisions-shelf": (now) => {
+    const shelves = createLatestDecisionsShelves(now);
+    return async () => {
+      const shelf = await shelves({
+        caseLawDb,
+        country: "CZE",
+        excludedSourceIds: [],
+        readingLanguages: parseCaseLawReadingLanguages(undefined),
+      });
+      return Result.isOk(shelf) ? shelf.value : panic("The shelf did not read");
+    };
+  },
+  "search-answers": (now) => {
+    const answers = createCaseLawSearchAnswers(now);
+    return async (id) =>
+      await answers.search({
+        key: `bounded-delay-${id}`,
+        cacheable: isCacheableCaseLawSearch,
+        run: async () => await engineSearch(id),
+      });
+  },
+} satisfies Record<
+  (typeof DECISION_TEXT_BOUNDED_DELAYS)[number]["key"],
+  (now: () => number) => (id: SafeId<"caseLawDecision">) => Promise<unknown>
+>;
+
+describe("bounded delays", () => {
+  test.each(
+    DECISION_TEXT_BOUNDED_DELAYS.map((delay) => [delay.key, delay] as const),
+  )(
+    "%s serves a withdrawn decision no longer than its bound",
+    async (key, delay) => {
+      const id = await seedDecision();
+      const at = { ms: clock.now() };
+      const read = BOUNDED_READS[key](() => at.ms);
+      const serves = async () => {
+        const entry = shownOutput(entryFor(await read(id), id));
+        return entry.includes(PASSAGE) || entry.includes(HEADNOTE);
+      };
+      expect(await serves()).toBe(true);
+
+      await TAKEN_BACK["withdrawal-recorded"](id);
+      // Kept until the bound, and not a moment after it.
+      at.ms += delay.boundMs - 1;
+      expect(await serves()).toBe(true);
+      at.ms += 1;
+      expect(await serves()).toBe(false);
+    },
+  );
 });
