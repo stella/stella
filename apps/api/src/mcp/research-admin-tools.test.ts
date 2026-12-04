@@ -11,7 +11,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { SEARCH_BOE_LEGISLATION_PROJECTION } from "@/api/lib/chat/projections";
 import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
 import type { MemberRole } from "@/api/lib/member-roles";
-import { RESEARCH_ADMIN_TOOL_HANDLERS } from "@/api/mcp/research-admin-tools";
+import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
 import {
   ANONYMIZED_MCP_TOOL_DEFINITIONS,
@@ -24,6 +24,10 @@ import { listMcpTools } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import {
+  mcpToolHandler,
+  uncheckedMcpToolHandler,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -115,7 +119,10 @@ describe("list_audit_log", () => {
   });
 
   test("forbids roles without organization audit-log access", async () => {
-    const result = await RESEARCH_ADMIN_TOOL_HANDLERS.list_audit_log({
+    const result = await mcpToolHandler(
+      RESEARCH_ADMIN_TOOL_SET,
+      "list_audit_log",
+    )({
       args: {},
       context: createContext("member"),
     });
@@ -123,7 +130,10 @@ describe("list_audit_log", () => {
   });
 
   test("replicates the backing resourceId-requires-resourceType rejection", async () => {
-    const result = await RESEARCH_ADMIN_TOOL_HANDLERS.list_audit_log({
+    const result = await mcpToolHandler(
+      RESEARCH_ADMIN_TOOL_SET,
+      "list_audit_log",
+    )({
       args: { resource_id: "matter_1" },
       context: createContext("owner"),
     });
@@ -133,7 +143,10 @@ describe("list_audit_log", () => {
   });
 
   test("rejects permissive Date inputs that are not ISO timestamps", async () => {
-    const result = await RESEARCH_ADMIN_TOOL_HANDLERS.list_audit_log({
+    const result = await mcpToolHandler(
+      RESEARCH_ADMIN_TOOL_SET,
+      "list_audit_log",
+    )({
       args: { date_from: "August 23, 2026" },
       context: createContext("owner"),
     });
@@ -147,7 +160,10 @@ describe("list_audit_log", () => {
       "2026-13-01T00:00:00Z",
       "2026-09-05T29:99:00Z",
     ]) {
-      const result = await RESEARCH_ADMIN_TOOL_HANDLERS.list_audit_log({
+      const result = await mcpToolHandler(
+        RESEARCH_ADMIN_TOOL_SET,
+        "list_audit_log",
+      )({
         args: { date_from: from },
         context: createContext("owner"),
       });
@@ -221,7 +237,10 @@ describe("search_boe_legislation feature gating", () => {
   });
 
   test("rejects block_id without law_id before any BOE fetch", async () => {
-    const result = await RESEARCH_ADMIN_TOOL_HANDLERS.search_boe_legislation({
+    const result = await mcpToolHandler(
+      RESEARCH_ADMIN_TOOL_SET,
+      "search_boe_legislation",
+    )({
       args: { block_id: "a1" },
       context: createContext("owner"),
     });
@@ -232,7 +251,10 @@ describe("search_boe_legislation feature gating", () => {
     const searchConsolidatedLegislation = mock(async () =>
       panic("The BOE must not be asked without a permit"),
     );
-    const result = await RESEARCH_ADMIN_TOOL_HANDLERS.search_boe_legislation({
+    const result = await mcpToolHandler(
+      RESEARCH_ADMIN_TOOL_SET,
+      "search_boe_legislation",
+    )({
       args: { query: "arrendamiento" },
       context: {
         ...createContext("owner"),
@@ -245,7 +267,10 @@ describe("search_boe_legislation feature gating", () => {
   });
 
   test("requires at least one search filter in search mode", async () => {
-    const result = await RESEARCH_ADMIN_TOOL_HANDLERS.search_boe_legislation({
+    const result = await mcpToolHandler(
+      RESEARCH_ADMIN_TOOL_SET,
+      "search_boe_legislation",
+    )({
       args: {},
       context: createContext("owner"),
     });
@@ -279,7 +304,10 @@ describe("search_boe_legislation feature gating", () => {
       ],
       status: { code: "200", text: "ok" },
     }));
-    const result = await RESEARCH_ADMIN_TOOL_HANDLERS.search_boe_legislation({
+    const result = await mcpToolHandler(
+      RESEARCH_ADMIN_TOOL_SET,
+      "search_boe_legislation",
+    )({
       args: { query: "ejemplo" },
       context: {
         ...createContext("owner"),
@@ -341,7 +369,11 @@ describe("matter membership and organization settings", () => {
 
   test("member operations require a user and reject settings and discriminator inputs", async () => {
     for (const name of ["add_matter_member", "remove_matter_member"] as const) {
-      const handler = RESEARCH_ADMIN_TOOL_HANDLERS[name];
+      const handler = uncheckedMcpToolHandler(
+        RESEARCH_ADMIN_TOOL_SET,
+        name,
+        "sends inputs the member tools refuse",
+      );
       expect(
         errorText(
           await handler({
@@ -375,7 +407,10 @@ describe("matter membership and organization settings", () => {
     };
     expect(
       errorText(
-        await RESEARCH_ADMIN_TOOL_HANDLERS.add_matter_member({
+        await mcpToolHandler(
+          RESEARCH_ADMIN_TOOL_SET,
+          "add_matter_member",
+        )({
           args,
           context: createContext(),
         }),
@@ -383,7 +418,10 @@ describe("matter membership and organization settings", () => {
     ).toContain("validation_error");
     expect(
       errorText(
-        await RESEARCH_ADMIN_TOOL_HANDLERS.remove_matter_member({
+        await mcpToolHandler(
+          RESEARCH_ADMIN_TOOL_SET,
+          "remove_matter_member",
+        )({
           args,
           context: createContext(),
         }),
@@ -403,7 +441,11 @@ describe("matter membership and organization settings", () => {
   test("AI instructions are written through the settings capability, not the curated tool", async () => {
     expect(
       errorText(
-        await RESEARCH_ADMIN_TOOL_HANDLERS.update_organization_settings({
+        await uncheckedMcpToolHandler(
+          RESEARCH_ADMIN_TOOL_SET,
+          "update_organization_settings",
+          "sends AI instructions the curated tool refuses",
+        )({
           args: { ai_instructions: "Use concise language." },
           context: createContext(),
         }),
@@ -431,7 +473,11 @@ describe("matter membership and organization settings", () => {
   });
 
   test("settings reject empty updates, unpaired numbering, and member fields", async () => {
-    const handler = RESEARCH_ADMIN_TOOL_HANDLERS.update_organization_settings;
+    const handler = uncheckedMcpToolHandler(
+      RESEARCH_ADMIN_TOOL_SET,
+      "update_organization_settings",
+      "sends settings the tool refuses",
+    );
     expect(
       errorMessage(await handler({ args: {}, context: createContext() })),
     ).toBe("Provide at least one setting to change");

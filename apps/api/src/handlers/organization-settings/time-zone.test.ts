@@ -17,13 +17,14 @@ import {
   hasMemberPermission,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
-import { RESEARCH_ADMIN_TOOL_HANDLERS } from "@/api/mcp/research-admin-tools";
+import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import type { McpToolResponse } from "@/api/mcp/tool-types";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import { serializeToolResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { settingsSelectFixture } from "./settings-select.fixture";
@@ -150,11 +151,13 @@ const updateOverMcp = async ({
 }) => {
   const db = capturingDb(stored);
   const audits: Parameters<AuditRecorder>[1][] = [];
-  const response =
-    await RESEARCH_ADMIN_TOOL_HANDLERS.update_organization_settings({
-      args,
-      context: mcpContext(memberRole, db.safeDb, audits),
-    });
+  const response = await mcpToolHandler(
+    RESEARCH_ADMIN_TOOL_SET,
+    "update_organization_settings",
+  )({
+    args,
+    context: mcpContext(memberRole, db.safeDb, audits),
+  });
   return { ...toolPayload(response), writes: db.writes(), audits };
 };
 

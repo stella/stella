@@ -25,20 +25,24 @@ import {
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
 import { isRecord } from "@/api/lib/type-guards";
-import { BILLING_TOOL_HANDLERS } from "@/api/mcp/billing-tools";
+import { BILLING_TOOL_SET } from "@/api/mcp/billing-tools";
 import { finalizeToolEgress } from "@/api/mcp/egress";
 import {
   ANONYMIZED_MCP_TOOL_DEFINITIONS,
   DEFAULT_MCP_TOOL_DEFINITIONS,
   getStaticMcpToolOutputContract,
 } from "@/api/mcp/static-tool-definitions";
-import { hasMcpToolAuthority } from "@/api/mcp/write-tool-authority";
+import {
+  type AuthorizedMcpRequestContext,
+  hasMcpToolAuthority,
+} from "@/api/mcp/write-tool-authority";
 import { apiApp } from "@/api/server";
 import {
   createTestHandlerContext,
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const carriesBillingRead = (permissions: unknown) =>
@@ -315,9 +319,10 @@ test("money permissions preserve operation grants and require both credential re
     billing: ["read"],
   });
   const credentialPermissions = BILLING_READ_PERMISSION;
-  const context = asTestRaw<
-    Parameters<typeof BILLING_TOOL_HANDLERS.list_invoices>[0]["context"]
-  >({ memberRole: "owner", credentialPermissions });
+  const context = asTestRaw<AuthorizedMcpRequestContext>({
+    memberRole: "owner",
+    credentialPermissions,
+  });
   const definition = DEFAULT_MCP_TOOL_DEFINITIONS.find(
     ({ name }) => name === "list_invoices",
   );
@@ -337,7 +342,10 @@ test("money permissions preserve operation grants and require both credential re
     { invoice_id: "00000000-0000-4000-8000-000000000002" },
   ]) {
     expect(
-      await BILLING_TOOL_HANDLERS.list_invoices({ context, args }),
+      await mcpToolHandler(
+        BILLING_TOOL_SET,
+        "list_invoices",
+      )({ context, args }),
     ).toEqual({
       status: "error",
       error: { type: "text", message: "Forbidden" },
