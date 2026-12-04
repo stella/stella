@@ -49,6 +49,7 @@ import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisi
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // The fold over reasons rows stored as decisions before supplements existed,
@@ -308,6 +309,7 @@ test("the fold merges every reasons row into the ruling it explains and keeps th
   ]) {
     const seeded = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input,
         sourceId,
         scopedDb,

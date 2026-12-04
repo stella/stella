@@ -13,11 +13,11 @@ import {
   isValidCelex,
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
-import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
-import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
@@ -50,7 +50,18 @@ const REPLAY_COLUMNS = {
   sourceRawContentType: caseLawDecisions.sourceRawContentType,
   corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
   sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
+  sourceHash: caseLawDecisions.sourceHash,
+  sourceHashVersion: caseLawDecisions.sourceHashVersion,
+  // The row as selected: the write lands only on that same row. A refresh
+  // joins a fresh FORMEX part to stored ones, so it is recovered input, not
+  // a document read from the publisher, and cannot end a withdrawal.
+  rowFingerprint: decisionRecoveryRowFingerprint(),
 };
+
+type ReplayRow = Pick<
+  typeof caseLawDecisions.$inferSelect,
+  Exclude<keyof typeof REPLAY_COLUMNS, "rowFingerprint">
+> & { rowFingerprint: string };
 type RefreshRow = Pick<
   typeof caseLawDecisions.$inferSelect,
   "id" | "sourceDocumentId" | "language"
@@ -90,7 +101,7 @@ type RunEcjFormexRefreshOptions = {
   acquireBatch?: () => Promise<RefreshBatch | null>;
   readStoredRaw?: typeof readStoredRawFromS3;
   refreshStoredFormex?: typeof refreshEcjStoredFormex;
-  writeDecision?: typeof processDecision;
+  writeDecision?: typeof processRecoveredDecision;
   leaseWaitMs?: number;
   now?: () => number;
   waitForLease?: (milliseconds: number) => Promise<void>;
@@ -339,14 +350,14 @@ const parseResultOutcome = (outcome: string): ResultOutcome => {
 };
 
 type RefreshStoredRowOptions = {
-  row: Pick<typeof caseLawDecisions.$inferSelect, keyof typeof REPLAY_COLUMNS>;
+  row: ReplayRow;
   sourceId: SafeId<"caseLawSource">;
   batch: RefreshBatch | null;
   apply: boolean;
   signal: AbortSignal;
   readStoredRaw: typeof readStoredRawFromS3;
   refreshStoredFormex: typeof refreshEcjStoredFormex;
-  writeDecision: typeof processDecision;
+  writeDecision: typeof processRecoveredDecision;
   pending: RefreshIntent | null;
   persistIntent: (intent: RefreshIntent) => Promise<void>;
 };
@@ -523,7 +534,16 @@ const refreshStoredRow = async ({
     scopedDb: batch.ingestionDb,
     observedAt: new Date(),
     observationOrder,
-    refresh: DECISION_REFRESH.ALWAYS,
+    fence: {
+      decisionId: row.id,
+      sourceDocumentId:
+        row.sourceDocumentId ?? panic("resolved identity missing"),
+      sourceHash: row.sourceHash,
+      sourceHashVersion: row.sourceHashVersion,
+      sourceRawS3Key: row.sourceRawS3Key,
+      sourceObservationOrder: row.sourceObservationOrder,
+      rowFingerprint: row.rowFingerprint,
+    },
   });
   if (written.isErr()) {
     return { type: "terminal", outcome: "write-rejected", ...extra };
@@ -757,7 +777,7 @@ export const runEcjFormexRefresh = async ({
   acquireBatch,
   readStoredRaw = readStoredRawFromS3,
   refreshStoredFormex = refreshEcjStoredFormex,
-  writeDecision = processDecision,
+  writeDecision = processRecoveredDecision,
   leaseWaitMs = 15 * 60_000,
   now = () => performance.now(),
   waitForLease = async (milliseconds) => {

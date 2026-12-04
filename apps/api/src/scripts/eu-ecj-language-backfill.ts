@@ -18,7 +18,6 @@ import {
   ECJ_LISTING_TIMEOUT_MS,
   type EcjCelexVariant,
   ecjSourceDocumentId,
-  fetchDecisionsByCelex,
   listEcjMonthVariants,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import {
@@ -30,6 +29,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/eu-ecj-language-backfill";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { fetchEcjDecisionsFromPublisher } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
@@ -315,16 +315,16 @@ const ingestVariantWith = ({
     language,
   }: EcjCelexVariant): Promise<EcjVariantIngestOutcome> => {
     try {
-      const decision = (
-        await fetchDecisionsByCelex({
+      const { read: fetched, publisherRead } =
+        await fetchEcjDecisionsFromPublisher({
           celexNumbers: [celex],
           languages: [language],
           signal: AbortSignal.any([
             signal,
             AbortSignal.timeout(VARIANT_FETCH_TIMEOUT_MS),
           ]),
-        })
-      ).at(0);
+        });
+      const decision = fetched.at(0);
       if (decision === undefined) {
         return { type: "unavailable" };
       }
@@ -340,6 +340,7 @@ const ingestVariantWith = ({
       const processed = await processDecision(
         {
           input: decision,
+          publisherRead,
           sourceId,
           scopedDb: ingestionDb,
           observedAt: new Date(),

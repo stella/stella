@@ -41,6 +41,7 @@ import {
   wrappedErrorDetail,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type { PublisherReadEvidence } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -479,6 +480,8 @@ type DecisionBatchObservation = {
   /** The source observation every record of the batch is written under. */
   order: bigint;
   observedAt: Date;
+  /** The publisher read the batch's records came from. */
+  publisherRead: PublisherReadEvidence;
 };
 
 /** One record's answer, as the batch folds it in record order. */
@@ -763,6 +766,7 @@ export const applyDecisionBatch = async (
               scopedDb,
               observedAt: observation.observedAt,
               observationOrder: observation.order,
+              publisherRead: observation.publisherRead,
               refresh,
               corpus,
               corpusBatch: corpusBatchFor(index),
@@ -1010,6 +1014,8 @@ type ApplyCaseLawIngestionBatchOptions = {
   signal: AbortSignal;
   refresh: DecisionRefresh;
   corpus?: CaseLawCorpusDependencies;
+  /** The publisher read the batch's records came from. */
+  publisherRead: PublisherReadEvidence;
 };
 
 type CaseLawBatchReceipt = {
@@ -1039,6 +1045,7 @@ export const applyCaseLawIngestionBatch = async ({
   signal,
   refresh,
   corpus = CASE_LAW_CORPUS_DEPENDENCIES,
+  publisherRead,
 }: ApplyCaseLawIngestionBatchOptions): Promise<
   Result<CaseLawBatchReceipt, CaseLawBatchApplyError>
 > => {
@@ -1090,7 +1097,11 @@ export const applyCaseLawIngestionBatch = async ({
   if (Result.isError(ordered)) {
     return Result.err(ordered.error);
   }
-  const observation = { order: ordered.value, observedAt: new Date() };
+  const observation = {
+    order: ordered.value,
+    observedAt: new Date(),
+    publisherRead,
+  };
   const application = await applyDecisionBatch({
     batch: owned.value,
     sourceId: source.id,

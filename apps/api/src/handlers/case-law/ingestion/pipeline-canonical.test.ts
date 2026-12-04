@@ -51,6 +51,7 @@ import {
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 
 beforeEach(() => {
   putPacksMock.mockReset();
@@ -416,6 +417,7 @@ describe("processDecision — canonical storage mode", () => {
   test("reserves before upload and publishes pointers only after it succeeds", async () => {
     const outcome = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: decision,
         observationOrder: 1n,
         sourceId: SOURCE_ID,
@@ -491,6 +493,7 @@ describe("processDecision — canonical storage mode", () => {
 
     const outcome = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: decision,
         observationOrder: 1n,
         sourceId: SOURCE_ID,
@@ -549,6 +552,7 @@ describe("processDecision — canonical storage mode", () => {
 
       const outcome = (
         await processDecision({
+          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decision,
             fulltext: undefined,
@@ -628,6 +632,7 @@ describe("processDecision — canonical storage mode", () => {
 
     const outcome = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: decision,
         observationOrder: 1n,
         sourceId: SOURCE_ID,
@@ -667,6 +672,7 @@ describe("processDecision — canonical storage mode", () => {
 
     const outcome = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: decision,
         observationOrder: 1n,
         sourceId: SOURCE_ID,
@@ -733,6 +739,7 @@ describe("processDecision — canonical storage mode", () => {
         ).toEqual(normalized.metadata);
         const outcome = (
           await processDecision({
+            publisherRead: TEST_PUBLISHER_READ,
             input,
             observationOrder: 1n,
             sourceId: SOURCE_ID,
@@ -779,6 +786,7 @@ describe("processDecision — canonical storage mode", () => {
   test("stores nothing and settles null pointers for a metadata-only decision", async () => {
     const outcome = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         // A metadata-first observation: identity fields only, the empty-AST
         // placeholder, no fulltext — the shape a deferred-document adapter
         // returns for every listing row.
@@ -850,6 +858,7 @@ describe("processDecision — canonical storage mode", () => {
 
     const outcome = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: decision,
         observationOrder: 1n,
         sourceId: SOURCE_ID,
@@ -927,6 +936,7 @@ describe("processDecision — canonical storage mode", () => {
 
     (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: moved,
         observationOrder: 1n,
         sourceId: SOURCE_ID,
@@ -969,6 +979,7 @@ describe("processDecision — canonical storage mode", () => {
 
     const first = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: decision,
         observationOrder: 1n,
         sourceId: SOURCE_ID,
@@ -999,6 +1010,7 @@ describe("processDecision — canonical storage mode", () => {
 
     const second = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: decision,
         observationOrder: 2n,
         sourceId: SOURCE_ID,
@@ -1021,6 +1033,7 @@ describe("processDecision — canonical storage mode", () => {
   // type-aware lint; capture the rejection explicitly instead.
   const rejectionFrom = async (): Promise<unknown> =>
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: decision,
       observationOrder: 1n,
       sourceId: SOURCE_ID,
@@ -1092,6 +1105,7 @@ describe("processDecision — a refresh whose raw-source write failed", () => {
 
     const outcome = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: plainTextIngestionResult({
           ...decision,
           sourceRaw: "<html></html>",

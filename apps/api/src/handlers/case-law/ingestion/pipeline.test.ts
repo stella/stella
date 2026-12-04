@@ -95,6 +95,7 @@ import type { ObservedDocket } from "@/api/lib/legal-search/ingestion-normalizat
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -2090,6 +2091,7 @@ describe("processDecision — corpus storage off", () => {
 
     const outcome = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: plainTextIngestionResult({
           caseNumber: "X/1/2026",
           court: "Najvyšší súd Slovenskej republiky",
@@ -2203,6 +2205,7 @@ describe("processDecision — the decision's judges", () => {
 
     (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: plainTextIngestionResult({
           ...baseResult(EMPTY_AST),
           fulltext: "Ústavní soud rozhodl o návrhu.",
@@ -2364,6 +2367,7 @@ describe("processDecision — fields on an existing row", () => {
 
     (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: plainTextIngestionResult({
           caseNumber: "X/1/2026",
           court: "Najvyšší súd Slovenskej republiky",
@@ -2510,6 +2514,7 @@ describe("processDecision — source raw upload failure", () => {
 
     const outcome = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: plainTextIngestionResult({
           caseNumber: "X/2/2026",
           court: "Najvyšší súd Slovenskej republiky",
@@ -2603,6 +2608,7 @@ describe("processDecision — source raw upload failure", () => {
 
     (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: plainTextIngestionResult({
           caseNumber: "X/3/2026",
           court: "Najvyšší súd Slovenskej republiky",

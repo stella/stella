@@ -61,6 +61,7 @@ import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { isRecord } from "@/api/lib/type-guards";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -141,6 +142,7 @@ const ingest = async (
   order += 1n;
   const outcome = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input,
       observationOrder: order,
       sourceId,

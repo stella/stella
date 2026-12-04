@@ -12,6 +12,7 @@ import type {
 import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import type { AttachToHeldDecisionOptions } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type { PublisherReadEvidence } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
 import type { SourceRetention } from "@/api/handlers/case-law/ingestion/retention/retention-sources";
 import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
@@ -183,9 +184,13 @@ export type DecisionRecoveryFence = {
   quarantineCaseNumber?: string;
 };
 
-/** A fresh observation or the exact immutable object a stored parse consumed. */
+/**
+ * A fresh observation or the exact immutable object a stored parse consumed.
+ * An observation carries the evidence the publisher read owner minted for
+ * this attempt; nothing else builds one.
+ */
 export type DecisionInputProvenance =
-  | { type: "observation" }
+  | { type: "observation"; publisherRead: PublisherReadEvidence }
   | { type: "recovery"; fence: DecisionRecoveryFence }
   | {
       type: "stored";

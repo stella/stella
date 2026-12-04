@@ -84,6 +84,7 @@ import {
 } from "@/api/lib/legal-search/removal-reconciliation-store";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createIngestionRoleScopedDb,
@@ -243,6 +244,7 @@ const ingestDecision = async (
 ) => {
   const outcome = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input,
       sourceId,
       scopedDb,
@@ -260,6 +262,7 @@ const ingestSupplement = async (
 ) =>
   (
     await processSupplement({
+      documentRead: { type: "publisher", publisherRead: TEST_PUBLISHER_READ },
       supplement,
       sourceId,
       scopedDb,
@@ -758,6 +761,10 @@ describe("the standalone row of reasons already stored", () => {
     ) =>
       (
         await processSupplement({
+          documentRead: {
+            type: "publisher",
+            publisherRead: TEST_PUBLISHER_READ,
+          },
           supplement: supplementOf(REASONS),
           sourceId: fixture.sourceId,
           scopedDb,
@@ -879,6 +886,7 @@ test("reasons an erasure removes while a correction moves them end the step, and
   let removals = 0;
   const removed = (
     await processSupplement({
+      documentRead: { type: "publisher", publisherRead: TEST_PUBLISHER_READ },
       supplement: corrected,
       sourceId: fixture.sourceId,
       scopedDb,
@@ -957,6 +965,7 @@ test("reasons a concurrent placement moves while a correction moves them wait fo
   let moves = 0;
   const waited = (
     await processSupplement({
+      documentRead: { type: "publisher", publisherRead: TEST_PUBLISHER_READ },
       supplement: corrected,
       sourceId: fixture.sourceId,
       scopedDb,
@@ -1046,6 +1055,7 @@ test("reasons parked while their ruling is being written are composed by that wr
 
   const outcome = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: decisionOf(RULING),
       sourceId: fixture.sourceId,
       scopedDb: racingDb,
@@ -2013,6 +2023,7 @@ test("a supplement and its standalone decision share one persisted source schema
     await countedDb.transaction(async (tx) => await callback(asTestRaw(tx)));
   const placed = (
     await processSupplement({
+      documentRead: { type: "publisher", publisherRead: TEST_PUBLISHER_READ },
       supplement: supplementOf(REASONS),
       sourceId: fixture.sourceId,
       scopedDb: countedScopedDb,

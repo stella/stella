@@ -11,7 +11,10 @@ import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import { caseLawDecisions, caseLawDecisionSupplements } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { absorbComposedSupplementRows } from "@/api/handlers/case-law/ingestion/pipeline/composed-supplements";
-import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import {
+  processDecision,
+  processStoredDecision,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -466,6 +469,7 @@ export const keepSupplementStandalone = async (
     supplement,
     document,
     observedAt,
+    documentRead,
     nextObservationOrder,
     corpus,
     polarityRules,
@@ -487,23 +491,47 @@ export const keepSupplementStandalone = async (
         .limit(1),
     )
   ).at(0);
-  const written = await processDecision(
-    {
-      input: supplement.document,
-      sourceId,
-      scopedDb,
-      observedAt,
-      observationOrder: await nextObservationOrder(),
-      refresh:
-        storedType !== undefined &&
-        storedType.decisionType !== (document.decisionType ?? null)
-          ? DECISION_REFRESH.ALWAYS
-          : DECISION_REFRESH.WHEN_SOURCE_CHANGED,
-      corpus,
-      polarityRules,
-    },
-    placement.resolveSourceContract,
-  );
+  const write = {
+    input: supplement.document,
+    sourceId,
+    scopedDb,
+    observedAt,
+    observationOrder: await nextObservationOrder(),
+    corpus,
+    polarityRules,
+  };
+  let written: Awaited<ReturnType<typeof processDecision>>;
+  switch (documentRead.type) {
+    case "publisher":
+      written = await processDecision(
+        {
+          ...write,
+          publisherRead: documentRead.publisherRead,
+          refresh:
+            storedType !== undefined &&
+            storedType.decisionType !== (document.decisionType ?? null)
+              ? DECISION_REFRESH.ALWAYS
+              : DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+        },
+        placement.resolveSourceContract,
+      );
+      break;
+    case "stored":
+      // A fold rebuilt this document from its own row's stored raw: written
+      // onto that row as stored input, which never ends a withdrawal.
+      written = await processStoredDecision(
+        {
+          ...write,
+          decisionId: documentRead.decisionId,
+          sourceRawS3Key: documentRead.sourceRawS3Key,
+        },
+        placement.resolveSourceContract,
+      );
+      break;
+    default:
+      documentRead satisfies never;
+      return panic("Unhandled supplement document read");
+  }
   if (written.isErr()) {
     return written;
   }

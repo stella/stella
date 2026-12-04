@@ -44,6 +44,7 @@ import {
   RAW_SOURCE_FAMILY,
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -199,6 +200,7 @@ const fixture = async (index: number) => {
     };
     return await processDecision(
       {
+        publisherRead: TEST_PUBLISHER_READ,
         input: plainTextIngestionResult(item),
         sourceId: producer.id,
         scopedDb: options.scopedDb ?? scopedDb,

@@ -13,6 +13,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -107,6 +108,7 @@ const readFence = async (
 const seed = async (documentId: string) => {
   const result = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: input(documentId, ""),
       sourceId,
       scopedDb,

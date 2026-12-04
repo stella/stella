@@ -43,6 +43,7 @@ import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/deci
 import type { SafeId } from "@/api/lib/branded-types";
 import { isRecord } from "@/api/lib/type-guards";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -420,6 +421,7 @@ if (!databaseUrl || !runPostgresTests) {
     ): Promise<void> => {
       (
         await processDecision({
+          publisherRead: TEST_PUBLISHER_READ,
           input,
           observationOrder: order,
           sourceId,

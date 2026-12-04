@@ -70,6 +70,7 @@ import {
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { applyRepublishedDecisionBatch } from "@/api/scripts/link-republished-decisions-plan";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -190,6 +191,7 @@ const store = async ({
   (
     await processDecision(
       {
+        publisherRead: TEST_PUBLISHER_READ,
         input,
         sourceId,
         scopedDb,
@@ -526,7 +528,10 @@ describe("an observation reaching another source's decision", () => {
       observedAt: new Date("2026-11-02T10:00:00Z"),
       observationOrder: BigInt(HOST_ORDER + 3),
       sourceFingerprintVersion: 0,
-      inputProvenance: { type: "observation" },
+      inputProvenance: {
+        type: "observation",
+        publisherRead: TEST_PUBLISHER_READ,
+      },
       shape: classifyObservation({ result: observed.observed, existing }),
       plan,
       rawArtifact: {

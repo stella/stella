@@ -318,6 +318,12 @@ export const foldStoredSupplements = async ({
       sourceId,
       scopedDb,
       observedAt: new Date(),
+      // Rebuilt from this row's own stored raw: never a publisher read.
+      documentRead: {
+        type: "stored",
+        decisionId: row.id,
+        sourceRawS3Key: row.sourceRawS3Key,
+      },
       nextObservationOrder,
       reparseStoredRaw,
       readStoredRaw,

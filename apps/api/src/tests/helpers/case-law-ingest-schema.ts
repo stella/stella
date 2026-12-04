@@ -29,6 +29,7 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import { isRecord } from "@/api/lib/type-guards";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 
 type Executor = Pick<GatedTestDb, "execute">;
 
@@ -234,7 +235,11 @@ export const applyIngestStream = async ({
         batch: batch.value,
         sourceId,
         scopedDb,
-        observation: { order, observedAt: new Date() },
+        observation: {
+          order,
+          observedAt: new Date(),
+          publisherRead: TEST_PUBLISHER_READ,
+        },
         refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
         corpus,
         polarityRules: new Map(),

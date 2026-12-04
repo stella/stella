@@ -19,6 +19,7 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { getPgErrorCode } from "@/api/lib/pg-error";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 
 type JsonbStorageRow = {
   storageType: string;
@@ -117,6 +118,7 @@ if (!databaseUrl || !runPostgresTests) {
     test("stores adapter documentAst output as a jsonb object", async () => {
       (
         await processDecision({
+          publisherRead: TEST_PUBLISHER_READ,
           input: ingestionResult,
           observationOrder: 1n,
           sourceId,
@@ -146,6 +148,7 @@ if (!databaseUrl || !runPostgresTests) {
     test("keeps adapter documentAst as an object when refreshing a decision", async () => {
       (
         await processDecision({
+          publisherRead: TEST_PUBLISHER_READ,
           input: ingestionResult,
           observationOrder: 1n,
           sourceId,
@@ -155,6 +158,7 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       (
         await processDecision({
+          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...ingestionResult,
             rawHash: "jsonb-regression-hash-refresh",
@@ -194,6 +198,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
+          publisherRead: TEST_PUBLISHER_READ,
           input: initial,
           observationOrder: 10n,
           sourceId,
@@ -222,6 +227,7 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
+          publisherRead: TEST_PUBLISHER_READ,
           input: { ...initial, rawHash: "legacy-fence-newer" },
           observationOrder: 11n,
           sourceId,
@@ -287,6 +293,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
+          publisherRead: TEST_PUBLISHER_READ,
           input: replayInput,
           observationOrder: 20n,
           sourceId,
@@ -296,6 +303,7 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       (
         await processDecision({
+          publisherRead: TEST_PUBLISHER_READ,
           input: replayInput,
           observationOrder: 21n,
           sourceId,

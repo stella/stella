@@ -45,6 +45,7 @@ import {
   HELD_DECISION_REVIEW,
 } from "@/api/lib/legal-search/held-decision-attachment-values";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -230,6 +231,7 @@ if (!databaseUrl || !runPostgresTests) {
       return (
         await processDecision(
           {
+            publisherRead: TEST_PUBLISHER_READ,
             input,
             observationOrder: BigInt(observationOrder ?? order),
             sourceId,

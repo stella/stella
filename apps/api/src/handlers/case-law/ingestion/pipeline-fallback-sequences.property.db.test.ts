@@ -26,6 +26,7 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -122,6 +123,7 @@ test(
               // db-await-in-loop: each observation must see the preceding committed transition.
               const outcome = (
                 await processDecision({
+                  publisherRead: TEST_PUBLISHER_READ,
                   input: observation(step),
                   scopedDb,
                   sourceId,
@@ -208,6 +210,7 @@ test("legacy inline fulltext without persisted proof is adopted before sibling i
   const ingest = async (fulltext: string, observationOrder: bigint) =>
     (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: plainTextIngestionResult({
           ...input,
           fulltext,
@@ -381,6 +384,7 @@ test(
               // db-await-in-loop: observations and their invariants require committed sequence order.
               const outcome = (
                 await processDecision({
+                  publisherRead: TEST_PUBLISHER_READ,
                   input,
                   scopedDb,
                   sourceId,

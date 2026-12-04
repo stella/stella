@@ -63,6 +63,7 @@ import {
 } from "@/api/tests/helpers/corpus-projection-seeding-guard-postgres";
 import { runEuCompletionTickFixture } from "@/api/tests/helpers/eu-completion-tick";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -1642,6 +1643,7 @@ if (!databaseUrl || !enabled) {
             });
             (
               await processDecision({
+                publisherRead: TEST_PUBLISHER_READ,
                 input: candidate,
                 sourceId,
                 scopedDb: writer,

@@ -82,6 +82,14 @@ import {
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
+  publisherDecisionBuilder,
+  textlessRecheckBuilder,
+} from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
+import type {
+  PublisherDecisionBuilder,
+  PublisherReadEvidence,
+} from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
+import {
   createSourceContractResolver,
   type SourceContractResolver,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
@@ -1322,7 +1330,7 @@ type IngestItemOptions = {
   item: KeyedListingItem;
   lease: CaseLawSourceIngestionLease;
   now: Date;
-  buildDecision: SourceReconciliation["buildDecision"];
+  buildDecision: PublisherDecisionBuilder;
   reconciliation: SourceReconciliation;
   reparseStoredRaw: SourceAdapter["reparseStoredRaw"];
   scopedDb: ScopedDb;
@@ -1337,24 +1345,47 @@ type IngestItemOptions = {
 type WriteListedDecisionOptions = Pick<
   IngestItemOptions,
   "lease" | "scopedDb" | "sourceId" | "now" | "resolveSourceContract"
-> & { input: IngestionResult };
+> & { input: IngestionResult; publisherRead: PublisherReadEvidence };
+
+/** The next observation order on the source's counter, under `lease`. */
+const observationOrderUnder =
+  (
+    lease: CaseLawSourceIngestionLease,
+    scopedDb: ScopedDb,
+    sourceId: SafeId<"caseLawSource">,
+  ) =>
+  async (): Promise<bigint> => {
+    await lease.beforeDatabaseMark();
+    return await allocateSourceObservationOrder({
+      leaseToken: lease.leaseToken,
+      scopedDb,
+      sourceId,
+    });
+  };
 
 const writeListedDecision = async ({
   input,
+  publisherRead,
   lease,
   scopedDb,
   sourceId,
   now,
   resolveSourceContract,
 }: WriteListedDecisionOptions): Promise<Processed> => {
-  await lease.beforeDatabaseMark();
-  const observationOrder = await allocateSourceObservationOrder({
-    leaseToken: lease.leaseToken,
+  const observationOrder = await observationOrderUnder(
+    lease,
     scopedDb,
     sourceId,
-  });
+  )();
   return await processDecision(
-    { input, sourceId, scopedDb, observedAt: now, observationOrder },
+    {
+      input,
+      publisherRead,
+      sourceId,
+      scopedDb,
+      observedAt: now,
+      observationOrder,
+    },
     resolveSourceContract,
   );
 };
@@ -1446,7 +1477,7 @@ const ingestListedItem = async ({
 
   try {
     const timeoutSignal = AbortSignal.timeout(ITEM_FETCH_TIMEOUT_MS);
-    const built = await buildDecision(
+    const { read: built, publisherRead } = await buildDecision(
       item.payload,
       signal === undefined
         ? timeoutSignal
@@ -1490,6 +1521,7 @@ const ingestListedItem = async ({
         const write = async (input: IngestionResult) =>
           await writeListedDecision({
             input,
+            publisherRead,
             lease,
             scopedDb,
             sourceId,
@@ -1529,21 +1561,18 @@ const ingestListedItem = async ({
             `Adapter ${adapterKey} lists supplements but cannot rebuild the judgments they join`,
           );
         }
-        const nextObservationOrder = async (): Promise<bigint> => {
-          await lease.beforeDatabaseMark();
-          return await allocateSourceObservationOrder({
-            leaseToken: lease.leaseToken,
-            scopedDb,
-            sourceId,
-          });
-        };
         const placed = await processSupplement(
           {
             supplement: built.supplement,
             sourceId,
             scopedDb,
             observedAt: now,
-            nextObservationOrder,
+            documentRead: { type: "publisher", publisherRead },
+            nextObservationOrder: observationOrderUnder(
+              lease,
+              scopedDb,
+              sourceId,
+            ),
             reparseStoredRaw,
             readStoredRaw: readStoredRawFromS3,
           },
@@ -1835,8 +1864,7 @@ const walkSlice = async ({
   );
   summary.scheduled = missing.length - untracked.length;
 
-  const buildDecision =
-    reconciliation.createSliceBuildDecision?.() ?? reconciliation.buildDecision;
+  const buildDecision = publisherDecisionBuilder(reconciliation);
   const fillable = untracked.slice(0, ingestBudget);
   summary.deferred = untracked.length - fillable.length;
   // Every walk of a whole-source slice spends the same daily allowance of
@@ -2120,8 +2148,7 @@ const recheckTextlessHeldRows = async ({
       slice: item.slice,
       sourceId,
       summary,
-      buildDecision: async (_payload, buildSignal) =>
-        await recheck.buildDecisionFromStored(stored, buildSignal),
+      buildDecision: textlessRecheckBuilder(recheck, stored),
       failureDisposition: "hold",
       signal,
     });
@@ -2216,10 +2243,7 @@ const retryParkedItems = async ({
     ({ identityKey }) => !held.has(identityKey),
   );
   const ingestEndsAtMs = now().getTime() + RECONCILIATION_INGEST_BUDGET_MS;
-  const sliceBuilders = new Map<
-    string,
-    SourceReconciliation["buildDecision"]
-  >();
+  const sliceBuilders = new Map<string, PublisherDecisionBuilder>();
   let fetched = 0;
   // A retry of a whole-source item spends the same daily allowance its walks
   // do; once the day is spent, the slice's remaining items stay due.
@@ -2245,9 +2269,7 @@ const retryParkedItems = async ({
     }
     let buildDecision = sliceBuilders.get(item.slice);
     if (buildDecision === undefined) {
-      buildDecision =
-        reconciliation.createSliceBuildDecision?.() ??
-        reconciliation.buildDecision;
+      buildDecision = publisherDecisionBuilder(reconciliation);
       sliceBuilders.set(item.slice, buildDecision);
     }
     const build = buildDecision;

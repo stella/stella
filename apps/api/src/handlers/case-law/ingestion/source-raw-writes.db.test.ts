@@ -43,6 +43,7 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // What a re-observation of a decision costs in object storage. The bucket
@@ -104,6 +105,7 @@ type ObserveOptions = {
 const observe = async ({ sourceId, listing, order }: ObserveOptions) =>
   (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: plainTextIngestionResult({
         caseNumber: "I. ÚS 1/2026",
         sourceDocumentId: "document-1",
@@ -139,6 +141,7 @@ test("a planning rejection schedules the new decision's uploaded raw for sweepin
     await Result.tryPromise({
       try: async () =>
         await processDecision({
+          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             caseNumber: "raw-planning-rejection",
             sourceDocumentId: "raw-planning-rejection",
@@ -279,6 +282,7 @@ test("archives a partial observation's fetched document while retaining the enri
   const input = partialDocumentObservation();
   const outcome = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input,
       sourceId,
       scopedDb,
@@ -339,6 +343,7 @@ test.each(["document", "envelope"] as const)(
     });
     const outcome = (
       await processDecision({
+        publisherRead: TEST_PUBLISHER_READ,
         input: partialDocumentObservation(),
         sourceId,
         scopedDb,

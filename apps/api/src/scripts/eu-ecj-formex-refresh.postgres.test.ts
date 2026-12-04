@@ -16,7 +16,7 @@ import {
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
-import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
@@ -216,8 +216,10 @@ if (!databaseUrl || !runPostgresTests) {
                 }
               : outcome;
           },
-          writeDecision: async ({ input, observationOrder, refresh }) => {
-            expect(refresh).toBe("always");
+          writeDecision: async ({ input, observationOrder, fence }) => {
+            // Recovered input, fenced on the row the run selected.
+            expect(fence.sourceDocumentId).toBe(input.sourceDocumentId ?? "");
+            expect(fence.rowFingerprint).toMatch(/^[0-9a-f]{64}$/u);
             expect(observationOrder).toBeGreaterThan(0n);
             const identity = input.sourceDocumentId ?? "";
             await db
@@ -408,7 +410,7 @@ if (!databaseUrl || !runPostgresTests) {
         const results = await runEcjFormexRefresh({
           ...options,
           writeDecision: async (input) => {
-            const written = await processDecision(input);
+            const written = await processRecoveredDecision(input);
             expect(
               written.unwrap("The fixture pipeline write completes"),
             ).toMatchObject({ status: "complete", inserted: true });
@@ -420,7 +422,7 @@ if (!databaseUrl || !runPostgresTests) {
         expect(
           await runEcjFormexRefresh({
             ...options,
-            writeDecision: processDecision,
+            writeDecision: processRecoveredDecision,
           }),
         ).toEqual([]);
       });

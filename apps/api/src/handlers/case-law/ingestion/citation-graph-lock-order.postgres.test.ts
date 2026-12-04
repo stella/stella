@@ -26,6 +26,7 @@ import {
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import {
   type InterleavingToken,
   withInterleaving,
@@ -242,6 +243,7 @@ if (!databaseUrl || !enabled) {
             // db-await-in-loop: seed production writes commit before the actors start
             const seeded = (
               await processDecision({
+                publisherRead: TEST_PUBLISHER_READ,
                 input: input(document, "a".repeat(64)),
                 observationOrder: 1n,
                 sourceId,
@@ -312,7 +314,10 @@ if (!databaseUrl || !enabled) {
             observedAt: new Date("2026-01-02"),
             observationOrder: 2n,
             sourceFingerprintVersion: 0,
-            inputProvenance: { type: "observation" },
+            inputProvenance: {
+              type: "observation",
+              publisherRead: TEST_PUBLISHER_READ,
+            },
             shape: classifyObservation({
               result: observed.observed,
               existing: identity.existing,

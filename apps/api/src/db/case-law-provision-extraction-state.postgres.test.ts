@@ -34,6 +34,7 @@ import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { withReservedSession } from "@/api/lib/scheduler/tasks/case-law-provision-state-backfill";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -409,6 +410,7 @@ if (!databaseUrl || !runPostgresTests) {
         ) => {
           (
             await processDecision({
+              publisherRead: TEST_PUBLISHER_READ,
               input: plainTextIngestionResult({ ...input, ...overrides }),
               observationOrder,
               sourceId: fixture.sourceId,

@@ -9,12 +9,12 @@ import { Temporal } from "@stll/time";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import type { CzRegionalDayPage } from "@/api/handlers/case-law/ingestion/adapters/cz-regional";
 import {
-  buildCzRegionalDecision,
   czRegionalListingIdentity,
   listCzRegionalDayPage,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-regional";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { buildCzRegionalDecisionFromPublisher } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import {
   enterCaseLawMaintenanceLane,
@@ -351,10 +351,11 @@ const ingestItem = async (
 ): Promise<IngestOutcome> => {
   const docket = JSON.stringify(czRegionalListingIdentity(item));
   try {
-    const built = await buildCzRegionalDecision(
-      item,
-      AbortSignal.timeout(ITEM_FETCH_TIMEOUT_MS),
-    );
+    const { read: built, publisherRead } =
+      await buildCzRegionalDecisionFromPublisher(
+        item,
+        AbortSignal.timeout(ITEM_FETCH_TIMEOUT_MS),
+      );
     if (built.type === "unkeyable") {
       console.error(`${docket}: no docket and court to key on; skipped`);
       return INGEST_OUTCOMES.UNINGESTABLE;
@@ -375,6 +376,7 @@ const ingestItem = async (
     });
     const written = await processDecision({
       input: decision,
+      publisherRead,
       sourceId,
       scopedDb: ingestionDb,
       observedAt: new Date(),

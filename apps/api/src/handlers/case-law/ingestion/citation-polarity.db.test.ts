@@ -43,6 +43,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -196,6 +197,7 @@ afterAll(async () => {
 test("a refreshed decision's citations keep the polarity the rules give", async () => {
   const ingested = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: decision("hash-first-sight"),
       sourceId,
       scopedDb,
@@ -234,6 +236,7 @@ test("a refreshed decision's citations keep the polarity the rules give", async 
   const headersBefore = await citationTupleHeaders();
   const refreshed = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: decision("hash-after-the-publisher-touched-it"),
       sourceId,
       scopedDb,
@@ -264,6 +267,7 @@ test("a refreshed decision's citations keep the polarity the rules give", async 
     .where(eq(caseLawCitations.id, precedent.id));
   const reclassified = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: decision("hash-after-a-rule-was-retired"),
       sourceId,
       scopedDb,
@@ -326,6 +330,7 @@ test("a case supported and then rejected in one section is published as mixed", 
   const section = `${recital}${" Další odůvodnění.".repeat(40)}${rejection}`;
   const ingested = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: plainTextIngestionResult({
         caseNumber: "31 Cdo 5555/2026",
         court: "Nejvyšší soud",
@@ -383,6 +388,7 @@ test("a verdict from a rule retired mid-cycle is not published", async () => {
 
   (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: plainTextIngestionResult({
         ...decision("hash-ingested-during-the-reseed"),
         caseNumber: "30 Cdo 5555/2026",

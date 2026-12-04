@@ -58,6 +58,7 @@ import {
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type { PublisherReadEvidence } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { sourceFingerprintFromStoredRaw as readSourceFingerprintFromStoredRaw } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
@@ -926,14 +927,23 @@ const processDecisionFromInput = async (
   return attempted;
 };
 
+/**
+ * Write a document read from the publisher in this attempt. The evidence is
+ * minted only by the publisher read owner (`publisher-read.ts`), so input
+ * rebuilt from stored bytes cannot reach this as an observation: it is
+ * written through `processStoredDecision` or `processRecoveredDecision`.
+ */
 export const processDecision = async (
-  options: ProcessDecisionOptions,
+  {
+    publisherRead,
+    ...options
+  }: ProcessDecisionOptions & { publisherRead: PublisherReadEvidence },
   resolveSourceContract?: SourceContractResolver,
 ): Promise<Result<ProcessResult, unknown>> =>
   await processDecisionFromInput(
     {
       ...options,
-      inputProvenance: { type: "observation" },
+      inputProvenance: { type: "observation", publisherRead },
     },
     resolveSourceContract,
   );

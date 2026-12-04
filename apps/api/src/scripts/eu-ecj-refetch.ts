@@ -8,12 +8,12 @@ import { printError } from "@stll/errors";
 import { caseLawSources } from "@/api/db/schema";
 import {
   ECJ_LISTING_TIMEOUT_MS,
-  fetchDecisionsByCelex,
   isValidCelex,
   listCelexVariants,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { fetchEcjDecisionsFromPublisher } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
@@ -430,10 +430,11 @@ const runCelexRefresh = async ({
           signal: AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
         });
         counts.variantsExpected += expected.length;
-        const results = await fetchDecisionsByCelex({
-          celexNumbers: [celex],
-          signal: AbortSignal.timeout(CELEX_FETCH_TIMEOUT_MS),
-        });
+        const { read: results, publisherRead } =
+          await fetchEcjDecisionsFromPublisher({
+            celexNumbers: [celex],
+            signal: AbortSignal.timeout(CELEX_FETCH_TIMEOUT_MS),
+          });
         if (results.length < expected.length) {
           // The missing variants stay stored as they were; the CELEX goes to
           // the failed set so a retry revisits every variant.
@@ -456,6 +457,7 @@ const runCelexRefresh = async ({
           const written = await processDecision(
             {
               input: result,
+              publisherRead,
               sourceId: source.id,
               scopedDb: fencedDb,
               observedAt: new Date(),

@@ -65,6 +65,7 @@ import {
   skCourtsFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { readReferenceHolders } from "@/api/tests/helpers/citation-reference-holders";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -339,6 +340,7 @@ const ingest = async (
   order += 1n;
   const outcome = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input,
       observationOrder: order,
       sourceId,

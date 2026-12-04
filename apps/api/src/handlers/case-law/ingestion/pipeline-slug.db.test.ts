@@ -25,6 +25,7 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { logger } from "@/api/lib/observability/logger";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -87,6 +88,7 @@ const ingest = async (
 ) =>
   (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input,
       observationOrder: 1n,
       sourceId,

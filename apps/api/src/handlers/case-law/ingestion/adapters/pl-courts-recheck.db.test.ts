@@ -59,6 +59,7 @@ import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test
 import { planLines } from "@/api/tests/helpers/explain-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -250,6 +251,7 @@ const seedTextlessListing = async (
   }
   (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: plainTextIngestionResult({
         ...crawled,
         fulltext: undefined,
@@ -358,6 +360,7 @@ test("a judgment whose detail read failed is read again by the reconciliation an
   }
   const stored = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: crawled,
       sourceId,
       scopedDb,

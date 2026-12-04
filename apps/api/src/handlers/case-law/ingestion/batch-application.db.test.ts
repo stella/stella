@@ -99,6 +99,7 @@ import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import { plCourtsFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -258,6 +259,7 @@ test("an unbacked reservation holds a park without treating its input as withdra
   expect(await evidence()).toEqual(before);
   const processed = await processDecision(
     {
+      publisherRead: TEST_PUBLISHER_READ,
       input: plainTextIngestionResult({
         ...input,
         court: "Unrecognized Court",
@@ -417,6 +419,7 @@ test("an unrecognized attaching court parks the source post and exact replay inp
         sourceId,
         scopedDb,
         observation: {
+          publisherRead: TEST_PUBLISHER_READ,
           order: 1n,
           observedAt: new Date("2026-01-01T00:00:00Z"),
         },
@@ -764,6 +767,7 @@ const applyPrepared = async ({
 }: ApplyPreparedOptions) => {
   const sourceLease = await leaseFor(sourceId);
   const applied = await applyCaseLawIngestionBatch({
+    publisherRead: TEST_PUBLISHER_READ,
     batch,
     sourceLease,
     scopedDb,
@@ -1233,6 +1237,7 @@ test.each([ADAPTER_KEYS.PL_COURTS, ADAPTER_KEYS.CZ_NS])(
     const fakeS3 = startFakeS3();
     try {
       const applied = await applyCaseLawIngestionBatch({
+        publisherRead: TEST_PUBLISHER_READ,
         batch: prepared(decisions),
         sourceLease,
         scopedDb: countedScopedDb,
@@ -2110,6 +2115,7 @@ describe("why a batch is not certified", () => {
     const sourceLease = await leaseFor(sourceId);
 
     const applied = await applyCaseLawIngestionBatch({
+      publisherRead: TEST_PUBLISHER_READ,
       batch: prepared(decisions),
       sourceLease: {
         ...sourceLease,

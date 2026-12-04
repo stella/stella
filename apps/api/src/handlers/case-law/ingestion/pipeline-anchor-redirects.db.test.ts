@@ -39,6 +39,7 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { zstdDecompressToStringBounded } from "@/api/lib/compression";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
+import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -146,6 +147,7 @@ const ingestAt = async ({
 }: IngestAtOptions) => {
   const outcome = (
     await processDecision({
+      publisherRead: TEST_PUBLISHER_READ,
       input: input(documentId, `raw-${String(observationOrder)}`, texts),
       sourceId,
       scopedDb,
