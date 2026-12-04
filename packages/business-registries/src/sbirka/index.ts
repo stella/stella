@@ -8,6 +8,7 @@ export {
   SbirkaNoDigitalCopyError,
   SbirkaNoFilingsError,
   SbirkaTooLargeError,
+  SbirkaUnreadablePageError,
   SbirkaUnsupportedFormatError,
   SbirkaUpstreamUnavailableError,
 } from "./errors.js";

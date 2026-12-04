@@ -44,16 +44,14 @@ export const parseSbirkaHtml = (
     catch: () => "invalid_page" as const,
   });
 
-const BLOCK_HEADING =
-  /captcha|request (?:was )?(?:blocked|rejected)|access denied|^forbidden$|web application firewall|přístup (?:byl )?(?:odepřen|zablokován|omezen)|požadavek (?:byl )?(?:zablokován|zamítnut)|ověřovací kód|automatizovanému přístupu/iu;
-const CAPTCHA_CONTROL =
+// Any page that carries the register's own results is read as an answer.
+const RESULT_CONTAINER = `#SearchResults, .search-results, ${LISTING_TABLE}, table th.title`;
+const CHALLENGE_CONTROL =
   'form[action*="captcha" i], input[name*="captcha" i], input[id*="captcha" i], iframe[src*="captcha" i], img[src*="captcha" i], .g-recaptcha, .h-captcha';
 
+/** A page without results that asks the reader to prove it is a person. */
 export const isSbirkaBlockPage = ($: CheerioAPI): boolean =>
-  $(CAPTCHA_CONTROL).length > 0 ||
-  $("title, h1, h2")
-    .toArray()
-    .some((node) => BLOCK_HEADING.test(clean($(node).text())));
+  $(RESULT_CONTAINER).length === 0 && $(CHALLENGE_CONTROL).length > 0;
 
 type SubjectResult =
   | { type: "found"; subjectId: string }
@@ -147,6 +145,15 @@ export const parseSbirkaFilings = (
       .toArray()
       .map((node) => clean($(node).text()))
       .filter(Boolean);
+    const note = clean(
+      cells
+        .eq(1)
+        .children("span")
+        .filter((_index, node) => $(node).find("span.symbol").length === 0)
+        .toArray()
+        .map((node) => $(node).text())
+        .join(" "),
+    );
     const createdOn = isoDate(clean(cells.eq(2).text()));
     const receivedOn = isoDate(clean(cells.eq(3).text()));
     const filedOn = isoDate(clean(cells.eq(4).text()));
@@ -172,6 +179,7 @@ export const parseSbirkaFilings = (
       id,
       reference,
       types,
+      note: note === "" ? null : note,
       createdOn,
       receivedOn,
       filedOn,

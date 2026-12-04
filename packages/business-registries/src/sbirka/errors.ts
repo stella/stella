@@ -57,6 +57,14 @@ export class SbirkaTooLargeError extends SbirkaTooLargeErrorBase<{
   maxBytes: number;
 }> {}
 
+const SbirkaUnreadablePageErrorBase: TaggedErrorClass<"unreadable_page"> =
+  TaggedError("unreadable_page");
+
+/** The register served a page this adapter cannot read; a retry reads it again. */
+export class SbirkaUnreadablePageError extends SbirkaUnreadablePageErrorBase<{
+  message: string;
+}> {}
+
 const SbirkaUpstreamUnavailableErrorBase: TaggedErrorClass<"upstream_unavailable"> =
   TaggedError("upstream_unavailable");
 
@@ -74,4 +82,5 @@ export type SbirkaError =
   | SbirkaNoDigitalCopyError
   | SbirkaUnsupportedFormatError
   | SbirkaTooLargeError
+  | SbirkaUnreadablePageError
   | SbirkaUpstreamUnavailableError;

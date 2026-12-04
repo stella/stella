@@ -249,7 +249,9 @@ export const createSbirkaTransport =
       headers: { ...request.headers, "User-Agent": USER_AGENT },
       signal,
       maxBytes: request.maxBytes,
-      timeoutMs: request.timeoutMs,
+      // The request's deadline signal bounds the whole read; this bounds the
+      // wait for the answer to start.
+      timeout: { type: "headers", ms: request.timeoutMs },
       redirect: "manual",
     });
     if (response.isErr()) {

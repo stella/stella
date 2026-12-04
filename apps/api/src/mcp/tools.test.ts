@@ -14404,6 +14404,7 @@ test("lists and reads a business registry filing through the read-only MCP contr
     id: "cz-sbirka:90000001:10001:70001",
     reference: "B 99999/SL315/MSPH",
     types: ["výroční zpráva"],
+    note: null,
     createdOn: null,
     receivedOn: null,
     filedOn: "2026-03-10",

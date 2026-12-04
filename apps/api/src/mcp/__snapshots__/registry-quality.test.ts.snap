@@ -5846,7 +5846,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Read Czech business registry filing does not change state.",
       "openWorldHint": "Read Czech business registry filing can access public or external entities outside the private workspace."
     },
-    "description": "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. To file it into a matter, pass downloadUrl as download_url to save_document.",
+    "description": "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. Use read_file_delivery_text for more text pages. To file it into a matter, pass downloadUrl as download_url to save_document.",
     "annotations": {
       "title": "Read Czech business registry filing",
       "destructiveHint": false,
@@ -5873,12 +5873,6 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "include_text": {
           "type": "boolean",
           "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
-        },
-        "text_cursor": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "Pass the prior text.nextCursor with include_text to read the next window."
         }
       }
     }
@@ -14364,7 +14358,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Read Czech business registry filing does not change state.",
       "openWorldHint": "Read Czech business registry filing can access public or external entities outside the private workspace."
     },
-    "description": "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. To file it into a matter, pass downloadUrl as download_url to save_document.",
+    "description": "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. Use read_file_delivery_text for more text pages. To file it into a matter, pass downloadUrl as download_url to save_document.",
     "annotations": {
       "title": "Read Czech business registry filing",
       "destructiveHint": false,
@@ -14391,12 +14385,6 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "include_text": {
           "type": "boolean",
           "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
-        },
-        "text_cursor": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "Pass the prior text.nextCursor with include_text to read the next window."
         }
       }
     }

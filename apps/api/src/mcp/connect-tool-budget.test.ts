@@ -42,9 +42,9 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // Deleting the paths in FILE_DELIVERY_LEGACY_PATHS
 // (`lib/file-delivery/output-aliases.ts`) lowers this budget by their share.
 // list_business_registry_filings and read_business_registry_filing add the
-// Czech collection of deeds (2,325 characters).
+// Czech collection of deeds (2,215 characters).
 // These measured limits include that shape; lower them as tools shrink.
-const TOTAL_CONNECT_CHAR_BUDGET = 159_799;
+const TOTAL_CONNECT_CHAR_BUDGET = 159_689;
 const PER_TOOL_CONNECT_CHAR_CAP = 8179;
 
 describe("MCP connect-time tool budget", () => {

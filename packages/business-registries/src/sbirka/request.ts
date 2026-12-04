@@ -14,6 +14,7 @@ import {
   SbirkaNoDigitalCopyError,
   SbirkaNoFilingsError,
   SbirkaTooLargeError,
+  SbirkaUnreadablePageError,
   SbirkaUnsupportedFormatError,
   SbirkaUpstreamUnavailableError,
 } from "./errors.js";
@@ -117,8 +118,10 @@ export const sbirkaTooLarge = (maxBytes: number): SbirkaTooLargeError =>
     maxBytes,
   });
 
-const invalidPage = () =>
-  sbirkaUnavailable("The Czech register returned an unrecognizable page.");
+const invalidPage = (): SbirkaUnreadablePageError =>
+  new SbirkaUnreadablePageError({
+    message: "The Czech register returned a page this lookup cannot read.",
+  });
 
 /** The company search for a Czech IČO. */
 export const sbirkaSearchRequest = (
@@ -206,9 +209,16 @@ export const readSbirkaHop = (
     const declared = parseIntegerToken(headers.get("content-length"), {
       sign: "unsigned",
     }).unwrapOr(0);
-    return declared > request.maxBytes || body.byteLength > request.maxBytes
-      ? Result.err(sbirkaTooLarge(request.maxBytes))
-      : Result.ok({ type: "answer", response });
+    if (declared <= request.maxBytes && body.byteLength <= request.maxBytes) {
+      return Result.ok({ type: "answer", response });
+    }
+    // An oversized page is no page this lookup reads; only a file is too
+    // large for stella.
+    return Result.err(
+      request.kind === "attachment"
+        ? sbirkaTooLarge(request.maxBytes)
+        : invalidPage(),
+    );
   }
   if (
     BLOCKED_STATUS_CODES.has(status) ||
@@ -248,7 +258,7 @@ const readPage = ({
   headers,
 }: SbirkaResponse): Result<
   SbirkaRead<CheerioAPI>,
-  SbirkaUpstreamUnavailableError
+  SbirkaUnreadablePageError
 > => {
   const parsed = Result.try({
     try: () => new TextDecoder("utf-8", { fatal: true }).decode(body),

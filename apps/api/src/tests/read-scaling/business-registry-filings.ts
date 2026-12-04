@@ -50,6 +50,7 @@ export const measureBusinessRegistryFilings = async (fixture: ReadFixture) =>
         id: `cz-sbirka:${document}:10001:70001`,
         reference: `B 99999/SL${315 + index}/MSPH`,
         types: ["účetní závěrka"],
+        note: null,
         createdOn: "2026-03-10",
         receivedOn: "2026-03-31",
         filedOn: "2026-04-04",

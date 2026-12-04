@@ -4,6 +4,8 @@ export type SbirkaFiling = {
   id: string;
   reference: string;
   types: string[];
+  /** The register's free-text remark beside the types, such as the format. */
+  note: string | null;
   /** A date printed by the register, in ISO calendar format. */
   createdOn: string | null;
   receivedOn: string | null;

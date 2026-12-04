@@ -229,7 +229,7 @@ describe("pages", () => {
   test("read a challenge page as a pause", async () => {
     expect(
       readSbirkaSubject(
-        answer(await fixture("captcha.html"), {
+        answer(await fixture("unexpected-page.html"), {
           headers: { "Retry-After": "180" },
         }),
         "99000008",
@@ -237,7 +237,7 @@ describe("pages", () => {
     ).toEqual({ type: "blocked", retryAfterSeconds: 180 });
     expect(
       readSbirkaAttachment(
-        answer("<title>Request blocked</title>", {
+        answer('<form action="/captcha"><input name="captcha"></form>', {
           headers: { "Content-Type": "application/pdf" },
         }),
         { attachment, sha256Hex, retrievedAt: "2026-12-04T00:00:00Z" },

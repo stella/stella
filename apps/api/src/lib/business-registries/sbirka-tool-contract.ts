@@ -12,6 +12,7 @@ const filingSchema = v.strictObject({
   id: passthroughId(),
   reference: v.string(),
   types: v.array(v.string()),
+  note: v.nullable(contentText()),
   createdOn: v.nullable(v.string()),
   receivedOn: v.nullable(v.string()),
   filedOn: v.nullable(v.string()),

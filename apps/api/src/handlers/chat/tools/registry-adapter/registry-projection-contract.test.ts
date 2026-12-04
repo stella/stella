@@ -498,6 +498,7 @@ const SBIRKA_FILING = {
   id: "cz-sbirka:90000001:10001:70001",
   reference: "B 99999/SL315/MSPH",
   types: ["účetní závěrka [2025]", "výroční zpráva [2025]"],
+  note: "ve formátu XHTML",
   createdOn: "2025-12-31",
   receivedOn: "2026-07-08",
   filedOn: "2026-07-13",

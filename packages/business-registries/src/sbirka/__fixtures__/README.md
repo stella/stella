@@ -13,4 +13,5 @@ placeholders, and download tokens are replaced.
 
 Tests combine the two attachment links to exercise a multiple-file detail and
 remove the digital marker and content section to exercise undigitized
-filings. `captcha.html` is a synthetic challenge page.
+filings. `unexpected-page.html` is a synthetic page with a challenge form in
+place of results.

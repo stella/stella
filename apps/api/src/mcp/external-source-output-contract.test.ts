@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { buildSearchQuery, searchConsolidatedLegislation } from "@stll/boe";
+import { SbirkaUnreadablePageError } from "@stll/business-registries/sbirka";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ThirdPartyOutboundReadToolName } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
@@ -460,6 +461,28 @@ describe("external-source output contracts", () => {
       });
     }
     expect(requests).toEqual([]);
+  });
+
+  test("a register page the read cannot use says not to retry", async () => {
+    const result = await handleListBusinessRegistryFilings({
+      args: { registry: "cz-sbirka-listin", query: "99000008" },
+      context: fixtureContext({
+        listSbirkaFilings: async () =>
+          Result.err(
+            new SbirkaUnreadablePageError({
+              message: "The page lacks its results",
+            }),
+          ),
+      }),
+    });
+    expect(result).toMatchObject({
+      status: "error",
+      error: {
+        code: "upstream_unavailable",
+        hint: "Don't retry; open the Collection of Deeds on the official register.",
+        retryable: false,
+      },
+    });
   });
 
   test("rejects malformed filing IDs before any upstream work", async () => {

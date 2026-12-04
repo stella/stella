@@ -32,7 +32,7 @@ const fixtures = {
   listing: "filings-company.html",
   pdfDetail: "detail-pdf.html",
   xhtmlDetail: "detail-xhtml.html",
-  captcha: "captcha.html",
+  unexpectedPage: "unexpected-page.html",
 };
 
 const fixture = async (name: keyof typeof fixtures): Promise<string> =>
@@ -113,6 +113,7 @@ test("lists the matched Czech company, preserving filing types, dates, pages and
       "zpráva o vztazích [2025]",
       "zpráva auditora [2025]",
     ],
+    note: "ve formátu XHTML",
     createdOn: "2025-12-31",
     receivedOn: "2026-07-08",
     filedOn: "2026-07-13",
@@ -122,10 +123,16 @@ test("lists the matched Czech company, preserving filing types, dates, pages and
   });
   expect(rows.find((row) => row.id === pdfId)).toMatchObject({
     types: ["notářský zápis [NZ 404/2026]", "stanovy společnosti"],
+    note: null,
     receivedOn: null,
     pages: 43,
   });
   expect(rows.every((row) => isSbirkaFilingId(row.id))).toBe(true);
+  expect(rows.map((row) => row.note)).toEqual([
+    "ve formátu XHTML",
+    "audit zahajovací rozvahy k 1.1.2026",
+    null,
+  ]);
   expect(requests.map(({ url }) => url.href)).toEqual([
     `${origin}/ias/ui/rejstrik-$firma?ico=${ico}`,
     `${origin}/ias/ui/vypis-sl-firma?subjektId=${subjectId}`,
@@ -176,7 +183,7 @@ test("distinguishes no company, no filings, and a filing without a digital copy"
     _tag: "no_digital_copy",
   });
   expect(errorOf(await client.listFilings(subjectId))).toMatchObject({
-    _tag: "upstream_unavailable",
+    _tag: "unreadable_page",
   });
   expect(requests).toHaveLength(5);
 });
@@ -227,11 +234,11 @@ test("resolves all attachments and preserves attachment IDs when links are refre
   );
 });
 
-test("applies Retry-After to access refusals and CAPTCHA pages", async () => {
+test("applies Retry-After to access refusals and challenge pages", async () => {
   const { client, cooldowns, requests } = setup(
     new Response(null, { status: 403, headers: { "Retry-After": "123" } }),
     new Response(null, { status: 429 }),
-    new Response(await fixture("captcha"), {
+    new Response(await fixture("unexpectedPage"), {
       headers: { "Retry-After": "180" },
     }),
   );
@@ -313,7 +320,7 @@ test("classifies misleading file responses without relying on filename or Conten
     new Response('<html xmlns="http://www.w3.org/1999/xhtml"><body></html>', {
       headers: { "Content-Type": "application/xhtml+xml" },
     }),
-    new Response("<title>Request blocked</title>", {
+    new Response('<form action="/captcha"><input name="captcha"></form>', {
       headers: { "Content-Type": "application/pdf" },
     }),
   );
@@ -424,7 +431,7 @@ test("the transport reports a response over the byte limit as too large", async 
     {
       method: "GET",
       maxBytes: 1024,
-      timeoutMs: 30_000,
+      timeout: { type: "headers", ms: 30_000 },
       redirect: "manual",
     },
   ]);

@@ -12012,6 +12012,9 @@
                   "type": "string"
                 }
               },
+              "note": {
+                "type": ["string", "null"]
+              },
               "createdOn": {
                 "type": ["string", "null"]
               },
@@ -12035,6 +12038,7 @@
               "id",
               "reference",
               "types",
+              "note",
               "createdOn",
               "receivedOn",
               "filedOn",
@@ -12067,7 +12071,7 @@
       "downloadable": true
     },
     "name": "read_business_registry_filing",
-    "description": "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. To file it into a matter, pass downloadUrl as download_url to save_document.",
+    "description": "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. Use read_file_delivery_text for more text pages. To file it into a matter, pass downloadUrl as download_url to save_document.",
     "inputSchema": {
       "type": "object",
       "required": ["filing_id"],
@@ -12086,12 +12090,6 @@
         "include_text": {
           "type": "boolean",
           "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
-        },
-        "text_cursor": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "Pass the prior text.nextCursor with include_text to read the next window."
         }
       }
     },

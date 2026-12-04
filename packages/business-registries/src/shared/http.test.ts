@@ -7,7 +7,7 @@ import {
   readRegistryJson,
   registryFetch,
 } from "./http.js";
-import { parseRetryAfterMs } from "./retry-after.js";
+import { MAX_RETRY_AFTER_MS, parseRetryAfterMs } from "./retry-after.js";
 
 // Distinct marker errors so assertions can tell which mapping fired.
 class RequestMarkerError extends Error {
@@ -349,6 +349,16 @@ describe("parseRetryAfterMs", () => {
       headers: { "Retry-After": "soon" },
     });
     expect(parseRetryAfterMs(response)).toBeNull();
+  });
+  test.each([
+    ["a huge delta", "99999999999999"],
+    ["a far-future date", "Fri, 01 Jan 9999 00:00:00 GMT"],
+  ])("caps %s at one hour", (_label, header) => {
+    const response = new Response(null, {
+      status: 429,
+      headers: { "Retry-After": header },
+    });
+    expect(parseRetryAfterMs(response)).toBe(MAX_RETRY_AFTER_MS);
   });
 });
 

@@ -128,7 +128,7 @@ const readInput = nullAsAbsent(
         ),
       ),
     ),
-    ...fileDeliveryTextInput,
+    include_text: fileDeliveryTextInput.include_text,
   }),
 );
 
@@ -165,7 +165,7 @@ export const READ_BUSINESS_REGISTRY_FILING_DEFINITION = defineValibotMcpTool({
     readOnlyHint: true,
   },
   description:
-    "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. To file it into a matter, pass downloadUrl as download_url to save_document.",
+    "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. Use read_file_delivery_text for more text pages. To file it into a matter, pass downloadUrl as download_url to save_document.",
   inputSchema: readInput,
   jsonSchemaProjectionWaiver: {
     ignoreActions: ["check"],
@@ -230,6 +230,14 @@ const sourceError = (error: SbirkaError) => {
         code: "filing_too_large",
         message: "The filing attachment exceeds stella's document limit.",
         hint: "Download it directly from the official register.",
+      });
+    case "unreadable_page":
+      return structuredErrorResult({
+        code: "upstream_unavailable",
+        message:
+          "The Czech Collection of Deeds served a page this read cannot use.",
+        hint: "Don't retry; open the Collection of Deeds on the official register.",
+        retryable: false,
       });
     case "upstream_unavailable":
       return structuredErrorResult({
@@ -331,7 +339,6 @@ export const handleReadBusinessRegistryFiling =
       attachment_id: attachmentId,
       filing_id: filingId,
       include_text: includeText = true,
-      text_cursor: textCursor,
     } = parsed.output;
 
     const release = await DOCUMENT_BYTES_ADMISSION.acquire(
@@ -438,7 +445,7 @@ export const handleReadBusinessRegistryFiling =
         signal: context.request?.signal ?? AbortSignal.any([]),
         source: { kind: "background", reason: "MCP credential request" },
         sourceUrl,
-        textCursor,
+        expectedSha256: file.sha256,
         userId: context.userId,
       });
       if (Result.isError(stored)) {

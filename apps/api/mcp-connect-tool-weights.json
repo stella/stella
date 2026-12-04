@@ -384,10 +384,10 @@
     {
       "name": "read_business_registry_filing",
       "nameChars": 29,
-      "descriptionChars": 356,
-      "inputSchemaChars": 708,
-      "totalChars": 1093,
-      "estimatedTokens": 424
+      "descriptionChars": 405,
+      "inputSchemaChars": 546,
+      "totalChars": 980,
+      "estimatedTokens": 373
     },
     {
       "name": "read_capability",
@@ -735,7 +735,7 @@
     }
   ],
   "totals": {
-    "characters": 159799,
-    "estimatedTokens": 63495
+    "characters": 159686,
+    "estimatedTokens": 63444
   }
 }
