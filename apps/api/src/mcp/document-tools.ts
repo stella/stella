@@ -2188,12 +2188,12 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
     description:
       "Create a document or folder, or update an existing one. Omit document_id " +
       "to create: pass matter_id and name, optionally a parent_id folder " +
-      "and kind ('document' by default, or 'folder'). Creating makes an empty named " +
-      "entity; uploading file content is a separate step. Pass document_id to " +
+      "and kind ('document' by default, or 'folder'). Creating makes an empty " +
+      "entity; file content is a separate upload. Pass document_id to " +
       "update: set name to rename; parent_id to move it into a folder or " +
       "move_to_root to move it to the matter root; version_id with label " +
       "and/or description to annotate a version. An update needs at least one change. " +
-      "Returns the document's id as entityId.",
+      "Creating returns entityId; updating returns updated.",
     inputSchema: saveDocumentArgsSchema,
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],
