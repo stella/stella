@@ -79,8 +79,18 @@ test("workspace covering inputs stay stable as files move and imports change wit
           tasks: { "@stll/api#typecheck:src": { inputs: values } },
         }),
       );
-    writeInputs([...inputs, "extra/**"]);
+    writeInputs(inputs);
     expect(await apiTypecheckInputIssues(root, programs)).toEqual([]);
+    // An input the program does not load is reported with the command that
+    // drops it, so a stale one cannot outlive the files it once covered.
+    writeInputs([...inputs, "$TURBO_ROOT$/packages/retired/**"]);
+    expect(await apiTypecheckInputIssues(root, programs)).toEqual([
+      {
+        path: "turbo.json",
+        message:
+          "@stll/api#typecheck:src cache inputs name what its program does not load ($TURBO_ROOT$/packages/retired/**); regenerate with `bun packages/scripts/src/api-typecheck-regenerate.ts`",
+      },
+    ]);
     for (const excluded of [
       "!src/**/*.test.ts",
       "!src/not-yet-created/**",
@@ -89,15 +99,50 @@ test("workspace covering inputs stay stable as files move and imports change wit
       "!$TURBO_ROOT$/.npmrc",
     ]) {
       writeInputs([...inputs, excluded]);
-      expect(await apiTypecheckInputIssues(root, programs)).toHaveLength(1);
+      expect(
+        (await apiTypecheckInputIssues(root, programs)).map(({ message }) =>
+          message.split(";").at(0),
+        ),
+        excluded,
+      ).toContain(
+        `@stll/api#typecheck:src cache inputs name what its program does not load (${excluded})`,
+      );
     }
+    // A negation the program needs is as much a part of the inputs as a root.
+    const negation = inputs.find((input) => input.startsWith("!"));
+    if (negation === undefined) {
+      throw new Error("The program's inputs exclude nothing");
+    }
+    writeInputs(inputs.filter((input) => input !== negation));
+    expect(await apiTypecheckInputIssues(root, programs)).toEqual([
+      {
+        path: "turbo.json",
+        message: `@stll/api#typecheck:src cache inputs leave out what its program loads (${negation}); regenerate with \`bun packages/scripts/src/api-typecheck-regenerate.ts\``,
+      },
+    ]);
+    const repeatedInput = inputs.at(0) ?? "";
+    writeInputs([...inputs, repeatedInput]);
+    expect(await apiTypecheckInputIssues(root, programs)).toEqual([
+      {
+        path: "turbo.json",
+        message: `@stll/api#typecheck:src cache inputs repeat ${repeatedInput}; regenerate with \`bun packages/scripts/src/api-typecheck-regenerate.ts\``,
+      },
+    ]);
     writeInputs(inputs.filter((input) => input !== "**"));
+    // An empty program still needs its own sources' root, and no longer
+    // loads the shared workspace the inputs name.
     expect(
-      await apiTypecheckInputIssues(
-        root,
-        new Map([["@stll/api#typecheck:src", []]]),
-      ),
-    ).toHaveLength(1);
+      (
+        await apiTypecheckInputIssues(
+          root,
+          new Map([["@stll/api#typecheck:src", []]]),
+        )
+      ).map(({ message }) => message.split(";").at(0)),
+    ).toEqual([
+      "@stll/api#typecheck:src cache inputs must cover the native resolved program and workspace discovery",
+      "@stll/api#typecheck:src cache inputs leave out what its program loads (**)",
+      "@stll/api#typecheck:src cache inputs name what its program does not load ($TURBO_ROOT$/packages/shared/**)",
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

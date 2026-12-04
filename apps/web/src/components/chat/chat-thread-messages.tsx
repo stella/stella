@@ -1633,13 +1633,16 @@ export const ChatErrorMessage = ({
     failureKind !== undefined && isFixedInDesktopSettings(failureKind);
   // The resend an "Open stella desktop" click holds until a computer
   // connects belongs to this refusal: Resend, another refusal in its place,
-  // or the card leaving the page (a new send, another thread) drops it.
+  // or the card leaving the page (a new send, another thread) drops it. A
+  // read of the thread derives the same refusal again as a new error object,
+  // so the hold is keyed on what the refusal says, not on that object.
   const desktopResend = useRef<AbortController | null>(null);
+  const refusalIdentity = `${error.name}:${error.message}`;
   useExternalSyncEffect(
     () => () => {
       desktopResend.current?.abort();
     },
-    [error],
+    [refusalIdentity],
   );
   const holdDesktopResend = () => {
     desktopResend.current?.abort();

@@ -22,6 +22,7 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 | `captureDetails` | The member's choice to record window titles and documents. | Never |
 | `appNameOnlyApps` | Apps recorded by name only: identifier and name. | Never |
 | `browserTitleApps` | Browsers the member allowed to record tab titles: identifier and name. | Never |
+| `scopedExclusions` | Apps and title keywords that keep future matching windows at app name only. | Never |
 | `ignoreCalls` | The member's choice not to detect calls. | Never |
 | `calendarSource` | Where the day review reads calendar events from. Events are shown, never recorded. | Never |
 

@@ -266,6 +266,7 @@ export const ACTIVITY_SETTINGS = {
   stoppedReason: null,
   retention: "month",
   excludedApps: [{ identifier: "com.example.music", name: "Example Music" }],
+  scopedExclusions: [],
   otherAccountHistoryDays: 2,
   captureDetails: true,
   detectCalls: true,

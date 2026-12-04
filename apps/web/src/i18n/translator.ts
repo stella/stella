@@ -1,11 +1,28 @@
+import { panic } from "better-result";
 import { createTranslator } from "use-intl/core";
+import type { IntlConfig } from "use-intl/core";
 
-import en from "@/i18n/langs/en.json";
+import { shellMessages } from "@/i18n/shell-messages";
 
-let translator = createTranslator({ locale: "en", messages: en });
+type IntlErrorHandlers = Required<
+  Pick<IntlConfig, "onError" | "getMessageFallback">
+>;
 
-export const getTranslator = () => translator;
+// The handlers come from the caller: their telemetry owner imports modules
+// that import this one, so importing them here would close a cycle.
+export const createShellTranslator = (handlers: IntlErrorHandlers) =>
+  createTranslator({ locale: "en", messages: shellMessages, ...handlers });
 
-export const setTranslator = (next: typeof translator): void => {
+type AppTranslator = ReturnType<typeof createShellTranslator>;
+
+let translator: AppTranslator | undefined;
+
+export const getTranslator = (): AppTranslator =>
+  translator ??
+  panic(
+    "No translator is installed: `@/i18n/i18n-store` installs one when it loads.",
+  );
+
+export const setTranslator = (next: AppTranslator): void => {
   translator = next;
 };

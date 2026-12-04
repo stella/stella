@@ -49,9 +49,6 @@ pub struct FocusedWindowDetails {
   pub window_title: Option<String>,
   pub document: Option<String>,
   pub browser_host: Option<String>,
-  /// The window's `AXIdentifier`, only when the caller asked for it. Arc
-  /// names its private windows there and not in the title.
-  pub window_identifier: Option<String>,
 }
 
 pub fn accessibility_trusted() -> bool {
@@ -204,24 +201,21 @@ fn local_document_path(value: &str) -> Option<String> {
   Some(path.to_string())
 }
 
-type BrowserPagePermission = fn(Option<&str>, Option<&str>) -> bool;
-
 /// Reads one focused window without prompting or logging captured values.
 /// `None` when the app did not answer in time, a read failed or focus moved
 /// during the bounded reads. An app that answered without a window, this
 /// process and a process this one may not read give empty details.
-/// For a browser, the caller checks the raw title and window identifier
-/// before requesting the document. A failed identifier read aborts capture.
+/// The caller checks the raw title and, for browsers, the window identifier
+/// before reading document metadata. A failed browser identifier read aborts capture.
 pub fn focused_window_details(
   pid: i32,
-  read_document_metadata: bool,
-  browser_allows_page: Option<BrowserPagePermission>,
+  is_browser: bool,
+  allows_metadata: impl FnOnce(Option<&str>, Option<&str>) -> bool,
 ) -> Option<FocusedWindowDetails> {
   let nothing = FocusedWindowDetails {
     window_title: None,
     document: None,
     browser_host: None,
-    window_identifier: None,
   };
   if pid <= 0
     || !accessibility_trusted()
@@ -239,15 +233,17 @@ pub fn focused_window_details(
     return Some(nothing);
   };
   let window_title = string_attribute(&window, "AXTitle").ok()?;
-  let window_identifier = if browser_allows_page.is_some() {
+  // Arc names private windows in AXIdentifier. Only browsers need this read.
+  let window_identifier = if is_browser {
     string_attribute(&window, "AXIdentifier").ok()?
   } else {
     None
   };
-  let (document, browser_host) = match (read_document_metadata, browser_allows_page) {
-    (true, Some(allows))
-      if allows(window_title.as_deref(), window_identifier.as_deref()) =>
-    {
+  let (document, browser_host) = match (
+    allows_metadata(window_title.as_deref(), window_identifier.as_deref()),
+    is_browser,
+  ) {
+    (true, true) => {
       let host = string_attribute(&window, "AXDocument")
         .ok()
         .flatten()
@@ -255,7 +251,7 @@ pub fn focused_window_details(
         .and_then(page_host);
       (None, host)
     }
-    (true, None) => {
+    (true, false) => {
       let path = string_attribute(&window, "AXDocument")
         .ok()?
         .as_deref()
@@ -271,7 +267,6 @@ pub fn focused_window_details(
     window_title,
     document,
     browser_host,
-    window_identifier,
   })
 }
 

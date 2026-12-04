@@ -188,6 +188,8 @@ macro_rules! with_stella_commands {
       activity_settings::activity_delete_all => "activity_delete_all",
       activity_settings::activity_delete_other_account_history => "activity_delete_other_account_history",
       activity_settings::activity_set_browser_title_capture => "activity_set_browser_title_capture",
+      activity_settings::activity_preview_scoped_exclusion => "activity_preview_scoped_exclusion",
+      activity_settings::activity_set_scoped_exclusion => "activity_set_scoped_exclusion",
       activity_settings::activity_set_app_detail_capture => "activity_set_app_detail_capture",
       activity_settings::activity_open_accessibility_settings => "activity_open_accessibility_settings",
       activity_commands::activity_copy_text => "activity_copy_text",

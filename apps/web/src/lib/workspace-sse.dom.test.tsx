@@ -44,7 +44,8 @@ const { QueryClient, QueryClientProvider, QueryObserver } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
-const { bundledEnglishMessages } = await import("@/i18n/i18n-store");
+const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+const englishMessages = await loadLocaleMessages("en");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { observeAuthQueryOwner } =
@@ -136,11 +137,7 @@ const mount = async (
   await appRouter.load();
   const content = (activeClient: InstanceType<typeof QueryClient>) => (
     <QueryClientProvider client={activeClient}>
-      <IntlProvider
-        locale="en"
-        messages={bundledEnglishMessages}
-        timeZone="UTC"
-      >
+      <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <router.RouterProvider router={appRouter} />
       </IntlProvider>
     </QueryClientProvider>
