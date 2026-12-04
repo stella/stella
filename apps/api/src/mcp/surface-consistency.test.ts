@@ -754,8 +754,10 @@ describe("MCP surface vocabulary", () => {
     for (const [echo, entry] of Object.entries(
       SURFACE_VOCABULARY.echoedInputSubtrees,
     )) {
+      // An echo stated with no looser place is as tight as its input.
       expect(SURFACE_ECHOES[echo]?.looserThanInput).toEqual(
-        SURFACE_EXCEPTIONS.echoesLooserThanInput[echoLooserKey(echo, entry)],
+        SURFACE_EXCEPTIONS.echoesLooserThanInput[echoLooserKey(echo, entry)] ??
+          [],
       );
     }
     const echoKeys = new Set(

@@ -2,7 +2,9 @@ import { panic, Result } from "better-result";
 
 import {
   MCP_ALIAS_ARRAY_ITEMS,
+  MCP_LIST_IDS_INPUT,
   mcpDeprecatedAliasesFor,
+  mcpDeprecatedSingleReadFor,
   resolveDeprecatedInputAliases,
 } from "@stll/api-contract/mcp-deprecated-aliases";
 
@@ -42,6 +44,24 @@ import {
  */
 
 /**
+ * A list tool's earlier id input holds a ref of the kind its `ids` holds. A
+ * call made through it is stored and replayed as the model made it, so the
+ * ref is resolved and hydrated where the model wrote it.
+ */
+const withEarlierIdInputRef = (
+  toolName: string,
+  inputRefs: readonly InputRefParam[],
+): readonly InputRefParam[] => {
+  const earlierId = mcpDeprecatedSingleReadFor(toolName)?.old;
+  const idsRef = inputRefs.find(
+    ({ param }) => param === `${MCP_LIST_IDS_INPUT}[]`,
+  );
+  return earlierId === undefined || idsRef === undefined
+    ? inputRefs
+    : [...inputRefs, { kind: idsRef.kind, param: earlierId }];
+};
+
+/**
  * Declared input refs per chat-projected registry tool, read and write. Built
  * from the two ref-field maps rather than restated, so a tool whose input refs
  * change is hydrated by the same declaration that dehydrates it.
@@ -65,7 +85,7 @@ const buildInputRefsByTool = (): ReadonlyMap<
       if (byTool.has(toolName)) {
         panic(`Duplicate chat input ref policy: ${toolName}`);
       }
-      byTool.set(toolName, entry.inputRefs);
+      byTool.set(toolName, withEarlierIdInputRef(toolName, entry.inputRefs));
     }
   }
   return byTool;
@@ -235,6 +255,47 @@ const currentInputLocation = (toolName: string, location: string): string => {
     : `${location.slice(0, -alias.old.length)}${alias.new}`;
 };
 
+/**
+ * The stored arguments with each renamed input under its current name, by the
+ * rule the MCP path applies. A list tool's earlier id input is no renamed
+ * input: it stands for `ids` with `detail: "full"`, which only the tool's
+ * execution reads it as. The model's call keeps it where the model wrote it,
+ * so every later request replays the call byte for byte.
+ */
+const withCurrentInputNames = (
+  toolName: string,
+  input: Record<string, unknown>,
+): ReturnType<typeof resolveDeprecatedInputAliases> => {
+  const earlierId = mcpDeprecatedSingleReadFor(toolName)?.old;
+  if (earlierId === undefined || !Object.hasOwn(input, earlierId)) {
+    return resolveDeprecatedInputAliases(toolName, input);
+  }
+  const current = resolveDeprecatedInputAliases(
+    toolName,
+    Object.fromEntries(
+      Object.entries(input).filter(([key]) => key !== earlierId),
+    ),
+  );
+  if (!current.ok) {
+    return current;
+  }
+  const renamed = current.value;
+  // Each key where the model wrote it; a renamed one after them, as the
+  // rename itself places it.
+  const keys = new Set([...Object.keys(input), ...Object.keys(renamed)]);
+  return {
+    ok: true,
+    value: Object.fromEntries(
+      [...keys].flatMap((key) => {
+        if (key === earlierId) {
+          return [[key, input[key]]];
+        }
+        return Object.hasOwn(renamed, key) ? [[key, renamed[key]]] : [];
+      }),
+    ),
+  };
+};
+
 export const hydrateRegistryToolInputRefs = ({
   entityContexts = [],
   input,
@@ -250,7 +311,7 @@ export const hydrateRegistryToolInputRefs = ({
   // with. It is read under the current name, by the rule the MCP path
   // applies, so its refs are found where they are declared now; a call that
   // states both names with different values stays as stored.
-  const current = resolveDeprecatedInputAliases(toolName, input);
+  const current = withCurrentInputNames(toolName, input);
   const named = current.ok ? current.value : input;
   const inputRefs = INPUT_REFS_BY_TOOL.get(toolName);
   if (inputRefs === undefined) {

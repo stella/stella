@@ -113,15 +113,15 @@ export const resolveListSelection = ({
       `Omit cursor, or omit ${MCP_LIST_DETAIL_INPUT} to continue the listing.`,
     );
   }
-  const [id, ...others] = ids ?? [];
-  if (id === undefined) {
+  const id = ids?.at(0);
+  if (ids === undefined || id === undefined) {
     return refusal(
       MCP_LIST_DETAIL_INPUT,
       `${MCP_LIST_DETAIL_INPUT} "full" reads one record and needs its id in ${MCP_LIST_IDS_INPUT}`,
       `Pass ${MCP_LIST_IDS_INPUT} with one id, or omit ${MCP_LIST_DETAIL_INPUT} to list.`,
     );
   }
-  if (others.length > 0) {
+  if (ids.length > 1) {
     return refusal(
       MCP_LIST_IDS_INPUT,
       `${MCP_LIST_DETAIL_INPUT} "full" reads one record per call`,

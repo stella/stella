@@ -1,4 +1,4 @@
-import { isRecord } from "@/api/lib/type-guards";
+import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
 /**
  * The rules of the tool surface, as functions over a listing. The census in
@@ -42,13 +42,13 @@ export type SchemaInspection = {
 
 const listAt = (schema: Record<string, unknown>, keyword: string) => {
   const value: unknown = schema[keyword];
-  return Array.isArray(value) ? (value as readonly unknown[]) : [];
+  return isUnknownArray(value) ? value : [];
 };
 
 const typesOf = (schema: Record<string, unknown>): readonly unknown[] => {
   const type: unknown = schema["type"];
-  if (Array.isArray(type)) {
-    return type as readonly unknown[];
+  if (isUnknownArray(type)) {
+    return type;
   }
   return type === undefined ? [] : [type];
 };
@@ -335,7 +335,7 @@ export const uniqueSorted = (values: readonly string[]): string[] =>
  * a gazette, a publisher. A tool is named for the thing it returns, so the
  * same tool can read a second source without a second name.
  */
-export const SOURCE_NAME_WORDS: ReadonlySet<string> = new Set([
+const SOURCE_NAME_WORDS: ReadonlySet<string> = new Set([
   "ares",
   "boe",
   "borme",
@@ -380,7 +380,7 @@ export const toolNameGaps = (
  * caller that learned `query` on one search sends `query` to the next, and it
  * does so inside a nested filter as readily as at the top of the arguments.
  */
-export const SUPERSEDED_INPUT_NAMES: ReadonlyMap<string, string> = new Map([
+const SUPERSEDED_INPUT_NAMES: ReadonlyMap<string, string> = new Map([
   ["q", "query"],
   ["search", "query"],
   ["term", "query"],
@@ -418,25 +418,18 @@ export const supersededInputs = (
   exceptions: Readonly<Record<string, unknown>>,
 ): string[] =>
   uniqueSorted(
-    inputs
-      .filter(
-        ({ name, path }) =>
-          SUPERSEDED_INPUT_NAMES.has(name) && !Object.hasOwn(exceptions, path),
-      )
-      .map(
-        ({ path, name }) =>
-          `${path} (use ${SUPERSEDED_INPUT_NAMES.get(name) ?? "the settled name"})`,
-      ),
+    inputs.flatMap(({ name, path }) => {
+      // A name the map lacks is already the settled one.
+      const settled = SUPERSEDED_INPUT_NAMES.get(name);
+      return settled === undefined || Object.hasOwn(exceptions, path)
+        ? []
+        : [`${path} (use ${settled})`];
+    }),
   );
 
 // --- dates ---------------------------------------------------------------
 
 const DATE_NAME = /^(?:date|as_of)$|^date_(?:from|to|worked|of_birth)$|_date$/u;
-
-const branchesOf = (schema: Record<string, unknown>, keyword: string) => {
-  const branches: unknown = schema[keyword];
-  return Array.isArray(branches) ? (branches as readonly unknown[]) : [];
-};
 
 const isNullBranch = (schema: unknown): boolean =>
   isRecord(schema) && schema["type"] === "null";
@@ -447,18 +440,18 @@ const isNullBranch = (schema: unknown): boolean =>
  * alternative of a union has to enforce the format itself; an intersection
  * enforces it when one of its members does.
  */
-export const declaresCalendarDate = (schema: unknown): boolean => {
+const declaresCalendarDate = (schema: unknown): boolean => {
   if (!isRecord(schema)) {
     return false;
   }
   if (schema["format"] === "date") {
     return true;
   }
-  if (branchesOf(schema, "allOf").some(declaresCalendarDate)) {
+  if (listAt(schema, "allOf").some(declaresCalendarDate)) {
     return true;
   }
   return (["anyOf", "oneOf"] as const).some((keyword) => {
-    const alternatives = branchesOf(schema, keyword).filter(
+    const alternatives = listAt(schema, keyword).filter(
       (branch) => !isNullBranch(branch),
     );
     return alternatives.length > 0 && alternatives.every(declaresCalendarDate);
@@ -491,7 +484,7 @@ const shapedLikeADate = (schema: unknown): boolean =>
   (schema["format"] === "date" ||
     schema["format"] === "date-time" ||
     (["allOf", "anyOf", "oneOf"] as const).some((keyword) =>
-      branchesOf(schema, keyword).some(shapedLikeADate),
+      listAt(schema, keyword).some(shapedLikeADate),
     ));
 
 /**
@@ -603,7 +596,7 @@ const snakeCaseOf = (name: string): string =>
  * none of them out, so one of these names on its payload is a second meaning
  * for a name the caller already passes elsewhere.
  */
-export const WORKSPACE_RECORD_ID_NAMES: ReadonlySet<string> = new Set([
+const WORKSPACE_RECORD_ID_NAMES: ReadonlySet<string> = new Set([
   "category_id",
   "clause_id",
   "contact_id",
@@ -728,31 +721,30 @@ export const capabilityInputProperties = (
  * inputs are camelCase, and a caller that learned `query`, `dateFrom` and
  * `cursor` on one capability sends them to the next.
  */
-export const SUPERSEDED_CAPABILITY_INPUT_NAMES: ReadonlyMap<string, string> =
-  new Map([
-    ["q", "query"],
-    ["search", "query"],
-    ["searchTerm", "query"],
-    ["term", "query"],
-    ["keyword", "query"],
-    ["from", "dateFrom"],
-    ["since", "dateFrom"],
-    ["startDate", "dateFrom"],
-    ["to", "dateTo"],
-    ["until", "dateTo"],
-    ["endDate", "dateTo"],
-    ["countryCode", "country"],
-    ["nation", "country"],
-    ["lang", "language"],
-    ["localeCode", "language"],
-    ["pageSize", "limit"],
-    ["perPage", "limit"],
-    ["maxResults", "limit"],
-    ["offset", "cursor"],
-    ["page", "cursor"],
-    ["pageToken", "cursor"],
-    ["nextCursor", "cursor"],
-  ]);
+const SUPERSEDED_CAPABILITY_INPUT_NAMES: ReadonlyMap<string, string> = new Map([
+  ["q", "query"],
+  ["search", "query"],
+  ["searchTerm", "query"],
+  ["term", "query"],
+  ["keyword", "query"],
+  ["from", "dateFrom"],
+  ["since", "dateFrom"],
+  ["startDate", "dateFrom"],
+  ["to", "dateTo"],
+  ["until", "dateTo"],
+  ["endDate", "dateTo"],
+  ["countryCode", "country"],
+  ["nation", "country"],
+  ["lang", "language"],
+  ["localeCode", "language"],
+  ["pageSize", "limit"],
+  ["perPage", "limit"],
+  ["maxResults", "limit"],
+  ["offset", "cursor"],
+  ["page", "cursor"],
+  ["pageToken", "cursor"],
+  ["nextCursor", "cursor"],
+]);
 
 /**
  * Capability inputs that carry a replaced name or a snake_case one, at any
@@ -840,9 +832,9 @@ export type EchoedSubtree = {
    * there is still one the input takes; the schema does not say so yet.
    * Each names the place, `.` for the echo itself, and the one keyword of
    * the input excused there; anything else the input refuses at the place
-   * is still found.
+   * is still found. Empty when the output states the echo as tightly.
    */
-  looserThanInput?: readonly { at: string; keyword: string }[] | undefined;
+  looserThanInput: readonly { at: string; keyword: string }[];
 };
 
 /** One thing the input refuses: where, by which of its keywords, and why. */
@@ -1044,9 +1036,8 @@ const requiredOf = (schema: SchemaNode): readonly unknown[] =>
 
 /** The values a schema names outright, when it names them. */
 const namedValues = (schema: SchemaNode): readonly unknown[] | undefined => {
-  const listed = Array.isArray(schema["enum"])
-    ? (schema["enum"] as readonly unknown[])
-    : undefined;
+  const named: unknown = schema["enum"];
+  const listed = isUnknownArray(named) ? named : undefined;
   if (!("const" in schema)) {
     return listed;
   }
@@ -1082,7 +1073,8 @@ const admittedTypes = (schema: SchemaNode): string[] => {
   if (isRecord(schema["properties"])) {
     return ["object"];
   }
-  return uniqueSorted((namedValues(schema) ?? []).map(jsonTypeOf));
+  const named = namedValues(schema);
+  return named === undefined ? [] : uniqueSorted(named.map(jsonTypeOf));
 };
 
 const takesType = (accepted: readonly string[], type: string): boolean =>
@@ -1816,7 +1808,7 @@ export const echoedSubtreeGaps = ({
     );
     // An entry excuses one keyword at one place: whatever else the input
     // refuses there is still found.
-    const looser = (echo.looserThanInput ?? []).map(({ at, keyword }) => ({
+    const looser = echo.looserThanInput.map(({ at, keyword }) => ({
       at: at === ECHO_ITSELF ? subtree : `${subtree}.${at}`,
       keyword,
     }));

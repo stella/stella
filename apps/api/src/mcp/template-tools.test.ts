@@ -4763,10 +4763,15 @@ describe("MCP template tools", () => {
       });
     };
 
-    const configuredPaths = (): unknown =>
-      configureTemplateFieldsMock.mock.calls
-        .at(-1)?.[0]
-        .fields.map((field: { path: string }) => field.path);
+    const configuredPaths = (): unknown => {
+      const input: unknown = configureTemplateFieldsMock.mock.lastCall?.[0];
+      const fields = isRecord(input) ? input["fields"] : undefined;
+      return Array.isArray(fields)
+        ? fields.map((field: unknown) =>
+            isRecord(field) ? field["path"] : undefined,
+          )
+        : undefined;
+    };
 
     test("an entry stating the document's condition, or none for a field under none, is applied", async () => {
       const result = await configureConditions([

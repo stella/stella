@@ -345,7 +345,7 @@
   {
     "access": "destructive",
     "command": ["template", "configure-fields"],
-    "description": "Configure a template's field owner, input control, options and validation. Rewrites its field markers and affected {% if %} or registry markers, then publishes. Entries name existing field paths; omitted keys stay as marked. Read stella://reference/template-fields first. Returns the configuration and unapplied entries.",
+    "description": "Configure template_id's field owner, input control, options and validation. Rewrites its field markers and affected {% if %} or registry markers, then publishes. Entries name existing field paths; omitted keys are unchanged. Read stella://reference/template-fields first. Returns the configuration and unapplied entries.",
     "name": "configure_template_fields",
     "title": "Configure template fields"
   },

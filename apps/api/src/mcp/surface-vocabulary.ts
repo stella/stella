@@ -216,7 +216,7 @@ export const parseSurfaceVocabulary = (
     return { ok: true, value: parsed.output };
   }
   const [issue] = parsed.issues;
-  const at = (issue.path ?? []).map((item) => String(item.key)).join(".");
+  const at = v.getDotPath(issue) ?? "";
   return { ok: false, issue: `${at}: ${issue.message}` };
 };
 
@@ -243,23 +243,27 @@ export const SURFACE_ECHOES: Readonly<
   Record<
     string,
     v.InferOutput<typeof echoedSubtree> & {
-      looserThanInput?: v.InferOutput<typeof looserPlace>[];
+      looserThanInput: v.InferOutput<typeof looserPlace>[];
     }
   >
 > = (() => {
-  const looser = new Map(Object.entries(file.exceptions.echoesLooserThanInput));
+  const stated = Object.entries(file.exceptions.echoesLooserThanInput);
+  const echoKeys = new Set<string>();
   const echoes = Object.fromEntries(
     Object.entries(file.vocabulary.echoedInputSubtrees).map(([echo, entry]) => {
       const key = echoLooserKey(echo, entry);
-      const places = looser.get(key);
-      looser.delete(key);
-      return [
-        echo,
-        places === undefined ? entry : { ...entry, looserThanInput: places },
-      ];
+      echoKeys.add(key);
+      // The places stated for this echo; one stated for none is as tight as
+      // its input.
+      const looserThanInput = stated
+        .filter(([statedKey]) => statedKey === key)
+        .flatMap(([, places]) => places);
+      return [echo, { ...entry, looserThanInput }];
     }),
   );
-  const [orphan] = looser.keys();
+  const orphan = stated
+    .map(([statedKey]) => statedKey)
+    .find((statedKey) => !echoKeys.has(statedKey));
   return orphan === undefined
     ? echoes
     : panic(
