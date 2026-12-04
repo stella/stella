@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
 
 import {
+  BASE_NOISE_BYTES,
   type BuiltChunk,
   checkRatchet,
   coldLoadHops,
   evaluateStartup,
   INITIAL_GROWTH_LIMIT_BYTES,
   initialGzipBytes,
+  type MergeBase,
   PENDING_MODULE_LIMIT_BYTES,
   PENDING_SLACK_BYTES,
   pendingLayer,
@@ -15,7 +20,16 @@ import {
   type StartupGraph,
   startupPageCode,
   startupSummary,
+  type StartupTotals,
 } from "./bundle-startup-gates";
+
+const UNMEASURED = { type: "unmeasured" } as const satisfies MergeBase;
+
+const evaluate = (
+  graph: StartupGraph,
+  budget: StartupTotals,
+  base: MergeBase = UNMEASURED,
+) => evaluateStartup(graph, { budget, base, writeHint: "rebaseline" });
 
 const chunk = (
   fileName: string,
@@ -62,8 +76,12 @@ describe("initial JS ratchet", () => {
   test("fails only past the growth limit and prompts past the same shrink", () => {
     const budget = 1_000_000;
     const status = (measured: number) =>
-      checkRatchet({ measured, budget, slack: INITIAL_GROWTH_LIMIT_BYTES })
-        .status;
+      checkRatchet({
+        measured,
+        budget,
+        slack: INITIAL_GROWTH_LIMIT_BYTES,
+        base: undefined,
+      }).status;
 
     expect(status(budget + INITIAL_GROWTH_LIMIT_BYTES)).toBe("ok");
     expect(status(budget + INITIAL_GROWTH_LIMIT_BYTES + 1)).toBe("over");
@@ -72,15 +90,13 @@ describe("initial JS ratchet", () => {
   });
 
   test("an over-budget build fails the run; a shrunk one only notices", () => {
-    const over = evaluateStartup(
+    const over = evaluate(
       graphOf([chunk("index-a.js", {}, { gzipBytes: 20_000 })]),
       { initial: 10_000, pending: 0 },
-      "rebaseline",
     );
-    const shrunk = evaluateStartup(
+    const shrunk = evaluate(
       graphOf([chunk("index-a.js", {}, { gzipBytes: 1000 })]),
       { initial: 10_000, pending: 0 },
-      "rebaseline",
     );
 
     expect(over.failures.map((f) => f.title)).toEqual([
@@ -488,11 +504,7 @@ describe("page code and hops", () => {
   );
 
   test("every offender fails, each late page of a route on its own", () => {
-    const result = evaluateStartup(
-      offending,
-      { initial: 0, pending: 0 },
-      "rebaseline",
-    );
+    const result = evaluate(offending, { initial: 0, pending: 0 });
 
     expect(result.failures.map((f) => f.title)).toEqual([
       "Page code at startup: src/routes/law/coverage.page.tsx",
@@ -508,14 +520,12 @@ describe("page code and hops", () => {
   test("a build without offenders passes", () => {
     const clean = graphOf([chunk("vendor-a.js", { "src/shell.tsx": 900 })]);
 
-    expect(
-      evaluateStartup(clean, { initial: 0, pending: 0 }, "rebaseline").failures,
-    ).toEqual([]);
+    expect(evaluate(clean, { initial: 0, pending: 0 }).failures).toEqual([]);
   });
 
   test("the job summary shows the totals and each offender", () => {
     const summary = startupSummary(
-      evaluateStartup(offending, { initial: 0, pending: 0 }, "rebaseline"),
+      evaluate(offending, { initial: 0, pending: 0 }),
     );
 
     expect(summary).toContain("| Page code at startup | 1 | 0 | **fail** |");
@@ -594,18 +604,14 @@ describe("pending layer ratchet", () => {
       }),
     ]);
 
-  const evaluate = (total: number, committed = COMMITTED) =>
-    evaluateStartup(
-      buildWith(total),
-      { initial: 0, pending: committed },
-      "rebaseline",
-    );
+  const evaluatePending = (total: number, committed = COMMITTED) =>
+    evaluate(buildWith(total), { initial: 0, pending: committed });
 
   const pendingFailures = (result: ReturnType<typeof evaluateStartup>) =>
     result.failures.filter((f) => f.title.startsWith("Pending layer"));
 
   test("growth within the slack passes", () => {
-    const result = evaluate(COMMITTED + PENDING_SLACK_BYTES);
+    const result = evaluatePending(COMMITTED + PENDING_SLACK_BYTES);
 
     expect(result.pendingBudget.status).toBe("ok");
     expect(pendingFailures(result)).toEqual([]);
@@ -613,7 +619,7 @@ describe("pending layer ratchet", () => {
 
   test("growth past the slack fails and asks for a justified re-anchor", () => {
     expect(
-      pendingFailures(evaluate(COMMITTED + PENDING_SLACK_BYTES + 1)),
+      pendingFailures(evaluatePending(COMMITTED + PENDING_SLACK_BYTES + 1)),
     ).toEqual([
       {
         title: "Pending layer over budget",
@@ -625,7 +631,7 @@ describe("pending layer ratchet", () => {
   });
 
   test("a shrink past the slack passes and asks for the lower total", () => {
-    const result = evaluate(COMMITTED - 10_000);
+    const result = evaluatePending(COMMITTED - 10_000);
 
     expect(result.pendingBudget.status).toBe("shrunk");
     expect(pendingFailures(result)).toEqual([]);
@@ -636,11 +642,148 @@ describe("pending layer ratchet", () => {
 
   test("a re-anchored total is the budget the summary names", () => {
     const reanchored = COMMITTED + 50_000;
-    const result = evaluate(reanchored, reanchored);
+    const result = evaluatePending(reanchored, reanchored);
 
     expect(pendingFailures(result)).toEqual([]);
     expect(startupSummary(result)).toContain(
       "| 244.1 KiB + 1.0 KiB, 6.0 KiB each |",
+    );
+  });
+});
+
+describe("merge-base comparison", () => {
+  const BUDGET = 1_000_000;
+  const LIMIT = BUDGET + INITIAL_GROWTH_LIMIT_BYTES;
+
+  /** A startup build whose initial chunks gzip to `bytes`. */
+  const buildOf = (bytes: number): StartupGraph =>
+    graphOf([
+      chunk("index-a.js", { "src/shell.tsx": 900 }, { gzipBytes: bytes }),
+    ]);
+
+  const measuredBase = (initial: number): MergeBase => ({
+    type: "measured",
+    totals: { initial, pending: 0 },
+  });
+
+  const judge = (head: number, base: MergeBase = UNMEASURED) =>
+    evaluate(buildOf(head), { initial: BUDGET, pending: 0 }, base);
+
+  test("a build under budget passes without measuring the merge base", () => {
+    const result = judge(LIMIT);
+
+    expect(result.verdict).toBe("pass");
+    expect(result.warnings).toEqual([]);
+  });
+
+  test("a build over budget asks for its merge base before failing", () => {
+    const result = judge(LIMIT + 1);
+
+    expect(result.verdict).toBe("measure-base");
+    expect(result.failures.map((f) => f.title)).toEqual([
+      "Initial JS over budget",
+    ]);
+  });
+
+  test("an unchanged build over budget passes with a warning", () => {
+    const main = LIMIT + 600;
+    const result = judge(main + 3, measuredBase(main));
+
+    expect(result.verdict).toBe("pass");
+    expect(result.initial.status).toBe("inherited");
+    expect(result.failures).toEqual([]);
+    expect(result.warnings).toEqual([
+      expect.stringContaining("already at the merge base"),
+    ]);
+    expect(startupSummary(result)).toContain(
+      "| pass: over at the merge base (985.1 KiB), not grown |",
+    );
+  });
+
+  test("a build that grows past an over-budget merge base fails", () => {
+    const main = LIMIT + 600;
+    const result = judge(main + BASE_NOISE_BYTES + 1, measuredBase(main));
+
+    expect(result.verdict).toBe("fail");
+    expect(result.warnings).toEqual([]);
+    expect(result.failures).toEqual([
+      {
+        title: "Initial JS over budget",
+        message: expect.stringContaining(
+          `This change adds ${BASE_NOISE_BYTES + 1} B over its merge base`,
+        ),
+      },
+    ]);
+  });
+
+  test("a change that pushes main over the limit fails on its own growth", () => {
+    const result = judge(LIMIT + 2000, measuredBase(LIMIT - 2000));
+
+    expect(result.verdict).toBe("fail");
+  });
+
+  test("other failures fail at once, without measuring the merge base", () => {
+    const graph = graphOf([
+      chunk(
+        "index-a.js",
+        { "src/routes/law/coverage.page.tsx": 2048 },
+        { gzipBytes: LIMIT + 1 },
+      ),
+    ]);
+
+    expect(evaluate(graph, { initial: BUDGET, pending: 0 }).verdict).toBe(
+      "fail",
+    );
+  });
+
+  test("an unchanged pending layer over its total passes with a warning", () => {
+    const graph = graphOf([
+      chunk("vendor-a.js", {
+        "src/a.pending.tsx": PENDING_MODULE_LIMIT_BYTES,
+        "src/b.pending.tsx": PENDING_MODULE_LIMIT_BYTES,
+      }),
+    ]);
+    const total = 2 * PENDING_MODULE_LIMIT_BYTES;
+    const budget = { initial: 0, pending: total - PENDING_SLACK_BYTES - 1 };
+
+    expect(evaluate(graph, budget).verdict).toBe("measure-base");
+    expect(
+      evaluate(graph, budget, {
+        type: "measured",
+        totals: { initial: 0, pending: total },
+      }).verdict,
+    ).toBe("pass");
+    expect(
+      evaluate(graph, budget, {
+        type: "measured",
+        totals: { initial: 0, pending: total - BASE_NOISE_BYTES - 1 },
+      }).verdict,
+    ).toBe("fail");
+  });
+
+  test("only a change's own growth past the noise fails an over-budget total", () => {
+    assertProperty(
+      "bundle-startup-gates.own-growth",
+      fc.property(
+        fc.integer({ min: 0, max: 2_000_000 }),
+        fc.integer({ min: 0, max: 64 * 1024 }),
+        fc.integer({ min: 0, max: 2_000_000 }),
+        fc.integer({ min: -64 * 1024, max: 64 * 1024 }),
+        (budget, slack, base, growth) => {
+          const measured = Math.max(0, base + growth);
+          const { status } = checkRatchet({ measured, budget, slack, base });
+          const overLimit = measured > budget + slack;
+          const grew = measured - base > BASE_NOISE_BYTES;
+
+          expect(status === "over").toBe(overLimit && grew);
+          expect(status === "inherited").toBe(overLimit && !grew);
+          // Without a merge base the committed budget is absolute.
+          expect(
+            checkRatchet({ measured, budget, slack, base: undefined })
+              .status === "over",
+          ).toBe(overLimit);
+        },
+      ),
     );
   });
 });
