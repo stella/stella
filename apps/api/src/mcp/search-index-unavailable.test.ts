@@ -793,7 +793,12 @@ describe("public corpus statement budgets", () => {
     let admissions = 0;
     const result = await handleMcpToolCall({
       toolName: "create_reader_annotation",
-      args: {},
+      args: {
+        target_type: "decision",
+        target_id: "00000000-0000-4000-8000-0000000a00d1",
+        mark: { kind: "highlight" },
+        passages: [{ anchor: "p-reasons-1", quote: "smlouva" }],
+      },
       context: { ...createContext(), memberRole: "external" },
       dependencies: {
         admitPublicRead: async () => {
@@ -931,7 +936,7 @@ describe("public corpus statement budgets", () => {
     try {
       const result = await handleMcpToolCall({
         toolName: "read_statute",
-        args: {},
+        args: { eli: "eli/cz/sb/2006/262" },
         context: createContext(),
         dependencies: {
           admitPublicRead: async (options) =>
