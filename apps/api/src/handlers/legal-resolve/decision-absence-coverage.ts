@@ -40,6 +40,7 @@ type AbsenceKnownGaps =
         | { year: number; type: "complete" }
         | { year: number; type: "gaps" | "unlisted"; missing: number }
         | { year: number; type: "not_yet_surveyed" }
+        | { year: number; type: "rechecks_incomplete" }
       )[];
     }
   | { type: "not_reconciled"; reason: string };
@@ -235,7 +236,11 @@ export const sourceAbsenceVerdict = (
   const unreconciled: number[] = [];
   for (let year = years.from; year <= years.to; year += 1) {
     const entry = byYear.get(year);
-    if (entry === undefined || entry.type === "not_yet_surveyed") {
+    if (
+      entry === undefined ||
+      entry.type === "not_yet_surveyed" ||
+      entry.type === "rechecks_incomplete"
+    ) {
       unreconciled.push(year);
     } else if (entry.type !== "complete") {
       gapYears.push({ year, missing: entry.missing });

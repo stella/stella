@@ -61,7 +61,9 @@ type CaseLawCoverageYear = (
       notYetSurveyedSlices: number;
     }
 ) &
-  PublicationProofSummary & { incompleteRechecks?: PublicationRecheck[] };
+  PublicationProofSummary & {
+    incompleteRechecks?: PublicationRecheck[] | undefined;
+  };
 
 export type CaseLawKnownGaps =
   | {
