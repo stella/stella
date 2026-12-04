@@ -1,8 +1,7 @@
-import { Temporal } from "@stll/time";
 /**
  * Pure helpers shared by the chat message export handler, kept DB-free so the
- * markdown assembly, citation composition, and download-response shape are
- * exhaustively unit-testable without a request or object store.
+ * markdown assembly and citation composition can be tested without a request
+ * or object store.
  */
 
 import { chatPartText } from "@/api/handlers/chat/chat-message-parts";
@@ -136,32 +135,3 @@ export const extractPersistedSearchSummarySources = (
     sourcesMarkdown: sources,
   };
 };
-
-export type ChatExportDownload = {
-  downloadUrl: string;
-  fileName: string;
-  /** ISO-8601 instant the presigned URL stops working. */
-  expiresAt: string;
-};
-
-type BuildChatExportDownloadArgs = {
-  downloadUrl: string;
-  fileName: string;
-  expiresInSeconds: number;
-  now: Date;
-};
-
-/** Shape the export response: the presigned URL plus its absolute expiry, so
- *  the client can show/refresh a deadline instead of a relative TTL. */
-export const buildChatExportDownload = ({
-  downloadUrl,
-  fileName,
-  expiresInSeconds,
-  now,
-}: BuildChatExportDownloadArgs): ChatExportDownload => ({
-  downloadUrl,
-  fileName,
-  expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime())
-    .add({ seconds: expiresInSeconds })
-    .toString({ fractionalSecondDigits: 3 }),
-});

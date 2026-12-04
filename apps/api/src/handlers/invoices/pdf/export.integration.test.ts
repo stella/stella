@@ -32,6 +32,7 @@ import { assertInvoicePaymentRequest } from "@/api/lib/billing/invoice-pdf/payme
 import type { RenderInvoicePdfOptions } from "@/api/lib/billing/invoice-pdf/render-helpers";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { redeemFileDeliveryLink } from "@/api/lib/file-delivery/grant";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
@@ -438,7 +439,14 @@ describe("invoice document export", () => {
     if (!("downloadUrl" in response)) {
       return;
     }
-    const url = new URL(response.downloadUrl);
+    const deliveryUrl = new URL(response.downloadUrl);
+    expect(deliveryUrl.pathname).toStartWith("/v1/file-content/delivery/");
+    const grant = deliveryUrl.pathname.split("/").at(-1) ?? "";
+    const target = redeemFileDeliveryLink(grant);
+    if (target === null) {
+      throw new TypeError("the file delivery link could not be redeemed");
+    }
+    const url = new URL(target);
     expect(url.pathname).toContain(
       `exports/${fixture.ids.orgA}/${fixture.ids.wsA1}/invoices/${invoiceId}/`,
     );

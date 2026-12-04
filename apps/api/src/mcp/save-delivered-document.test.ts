@@ -1,0 +1,108 @@
+import { Result } from "better-result";
+import { expect, mock, test } from "bun:test";
+
+import { envBase } from "@/api/env-base";
+import { toSafeId } from "@/api/lib/branded-types";
+import { SameBytesFiledError } from "@/api/lib/entities/create-from-buffer";
+import { deliverFile } from "@/api/lib/file-delivery/delivery";
+import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
+import { DOCUMENT_TOOL_HANDLERS } from "@/api/mcp/document-tools";
+import { DOCX_MIME_TYPE } from "@/api/mime-types";
+import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+
+test("saving a delivered file reports when deduplication prevents the requested placement", async () => {
+  const storage = startFakeS3();
+  try {
+    const organizationId = toSafeId<"organization">("org_1");
+    const userId = toSafeId<"user">("user_1");
+    const uploadId = toSafeId<"fileComparisonUpload">(
+      "00000000-0000-4000-8000-000000000001",
+    );
+    const matterId = toSafeId<"workspace">(
+      "00000000-0000-4000-8000-000000000002",
+    );
+    const folderId = toSafeId<"entity">("00000000-0000-4000-8000-000000000003");
+    const existingId = toSafeId<"entity">(
+      "00000000-0000-4000-8000-000000000004",
+    );
+    const bytes = await minimalDocx(
+      "<w:p><w:r><w:t>Agreement</w:t></w:r></w:p>",
+    );
+    storage.put(
+      envBase.S3_BUCKET,
+      fileComparisonObjectKey({ organizationId, uploadId }),
+      bytes,
+    );
+    const delivery = await deliverFile({
+      bytes,
+      contentType: DOCX_MIME_TYPE,
+      fileName: "agreement.docx",
+      downloadUrl: "https://storage.example.test/file",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      owner: {
+        organizationId,
+        userId,
+        source: { type: "temporary", uploadId },
+      },
+    });
+    const createEntityFromBufferOnce = mock(
+      async () =>
+        await Promise.resolve(
+          Result.err(
+            new SameBytesFiledError({
+              message: "Already filed",
+              entityId: existingId,
+              name: "Original agreement.docx",
+            }),
+          ),
+        ),
+    );
+    const { safeDb, scopedDb } = createScopedDbMock({
+      query: {
+        fileComparisonUploads: { findFirst: async () => ({ id: uploadId }) },
+      },
+    });
+    const result = await DOCUMENT_TOOL_HANDLERS.save_document({
+      args: {
+        download_url: delivery.downloadUrl,
+        matter_id: matterId,
+        parent_id: folderId,
+        name: "Requested agreement.docx",
+      },
+      context: authorizedMcpContextForTest({
+        accessibleWorkspaceIds: [matterId],
+        accessibleWorkspaceIdSet: new Set([matterId]),
+        accessibleWorkspaceStatusById: new Map([[matterId, "active"]]),
+        accessibleWorkspaces: [{ id: matterId, status: "active" }],
+        grantedScopes: [],
+        memberRole: "owner",
+        organizationId,
+        recordAuditEvent: async () => await Promise.resolve(),
+        safeDb,
+        scopedDb,
+        userId,
+        userEmail: "standard@example.test",
+        testDependencies: { createEntityFromBufferOnce },
+      }),
+    });
+
+    expect(createEntityFromBufferOnce).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parentId: folderId,
+        fileName: "Requested agreement.docx",
+      }),
+    );
+    expect(result).toMatchObject({
+      status: "error",
+      error: {
+        code: "conflict",
+        message: expect.stringContaining(existingId),
+      },
+    });
+  } finally {
+    storage.stop();
+  }
+});

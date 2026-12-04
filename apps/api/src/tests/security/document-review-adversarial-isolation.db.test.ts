@@ -132,6 +132,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -1098,12 +1099,24 @@ describe("document review, matter documents & workflow adversarial runtime isola
         }),
         "authorized control: ownerB getFlowDefinition",
       );
-      expectOk(
-        await invokeOrgHandler(fx.ownerB, getTemplate, {
-          params: { templateId: fx.templateB },
-        }),
-        "authorized control: ownerB getTemplate",
-      );
+      // The template answer states the stored file's size and digest, so its
+      // object is in storage for the authorized read.
+      const templateStore = startFakeS3();
+      try {
+        templateStore.put(
+          env.S3_BUCKET,
+          `${fx.orgB}/templates/${fx.templateB}/v1.docx`,
+          "template",
+        );
+        expectOk(
+          await invokeOrgHandler(fx.ownerB, getTemplate, {
+            params: { templateId: fx.templateB },
+          }),
+          "authorized control: ownerB getTemplate",
+        );
+      } finally {
+        templateStore.stop();
+      }
       const cases: readonly [string, () => Promise<unknown>][] = [
         [
           "readLists",
