@@ -38,7 +38,11 @@ import {
   EMPTY_BINDING_CONTEXT,
 } from "@/api/lib/template-binding/apply-source-fields";
 
-import { applyLookupFields, type LookupResolver } from "./lookup-fields";
+import {
+  applyLookupFields,
+  type FillStepRefusal,
+  type LookupResolver,
+} from "./lookup-fields";
 
 /**
  * Capture each date field's raw ISO value (the submitted `YYYY-MM-DD`, still
@@ -111,7 +115,7 @@ export const applyManifestFillSteps = async ({
   manifest: { fields: FieldMeta[] } | null;
   resolveLookup: LookupResolver;
   bindingContext?: BindingContext | null | undefined;
-}): Promise<string | null> => {
+}): Promise<FillStepRefusal | null> => {
   // Data-bound fields resolve first so the formula, dependent select,
   // condition, and date-format steps below all see the filled values.
   applySourceFields(values, manifest, bindingContext ?? EMPTY_BINDING_CONTEXT);
@@ -127,12 +131,12 @@ export const applyManifestFillSteps = async ({
 
   const dependentError = checkDependentFields(values, manifest);
   if (dependentError !== null) {
-    return dependentError;
+    return { message: dependentError };
   }
 
   const arrayBoundsError = checkArrayBounds(values, manifest);
   if (arrayBoundsError !== null) {
-    return arrayBoundsError;
+    return { message: arrayBoundsError };
   }
 
   // Capture raw ISO dates before applyDateFields overwrites them with display
@@ -142,5 +146,6 @@ export const applyManifestFillSteps = async ({
     stashRawDateValues(values, manifest.fields);
   }
 
-  return applyDateFields(values, manifest);
+  const dateError = applyDateFields(values, manifest);
+  return dateError === null ? null : { message: dateError };
 };

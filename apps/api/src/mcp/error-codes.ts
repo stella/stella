@@ -121,6 +121,30 @@ export const statusCodeToErrorCode = (status: number): McpErrorCode => {
 };
 
 /**
+ * Handler domain codes whose status alone would misclassify them. A register
+ * nobody configured answers 428, which elsewhere means a precondition the
+ * caller can meet by retrying; here the caller's organization or deployment
+ * lacks a credential, so the tool is unavailable until someone adds it.
+ */
+const DOMAIN_CODE_CLASSIFICATION: ReadonlyMap<string, McpErrorCode> = new Map([
+  ["registry_configuration_required", "feature_disabled"],
+]);
+
+/** The envelope code for a handler refusal: its own code first, then status. */
+export const classifyHandlerRefusal = (
+  status: number,
+  code: string | undefined,
+): McpErrorCode => {
+  if (code === undefined) {
+    return statusCodeToErrorCode(status);
+  }
+  if (isMcpErrorCode(code)) {
+    return code;
+  }
+  return DOMAIN_CODE_CLASSIFICATION.get(code) ?? statusCodeToErrorCode(status);
+};
+
+/**
  * One structured validation issue in the error envelope. `path` is the dot-path
  * to the offending field (empty string for a whole-object / root issue);
  * `message` explains the refusal; `code` identifies a handler domain failure
@@ -186,7 +210,7 @@ export const projectMcpRefusal = ({
       })
     : [];
   return {
-    code: isMcpErrorCode(code) ? code : statusCodeToErrorCode(status),
+    code: classifyHandlerRefusal(status, code),
     message,
     issues:
       code !== undefined && !isMcpErrorCode(code)

@@ -35,7 +35,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 26936,
-          "description": "Opaque cursor from a previous search call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -74,7 +74,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous fetch call to read the next window of text"
+          "description": "nextCursor from the previous window"
         }
       }
     }
@@ -127,7 +127,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_matters call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -175,7 +175,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous search_across_matters call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -470,20 +470,20 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Entity ID"
+          "description": "Document ID"
         },
         "cursor": {
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous call to read the next window of text"
+          "description": "nextCursor from the previous window"
         }
       }
     }
@@ -498,7 +498,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.resumeAfter continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -564,10 +564,11 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "maxLength": 256,
           "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full."
         },
-        "resume_after": {
+        "matches_cursor": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 128,
-          "description": "matches.resumeAfter of a previous query; pass the same query and section, one decision id."
+          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
         },
         "section": {
           "enum": [
@@ -683,7 +684,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_case_law_citations call to read the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -1400,7 +1401,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages omit outline and versions; pass the returned nextCursor back as cursor to read more. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -1439,7 +1440,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_statute call to read the next window of statute text"
+          "description": "nextCursor from the previous window"
         }
       }
     }
@@ -1454,7 +1455,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read statute provisions is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or document_id from read_provision_history for an exact consolidation. document_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation, including inconsistent publisher dates), provision_not_found and text_withheld (AI use barred) carry messages. Continue long text with nextTextCursor as text_cursor on the same entry until null. url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
+    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation, including inconsistent publisher dates), provision_not_found and text_withheld (AI use barred) carry messages. Continue long text with nextTextCursor as text_cursor on the same entry until null. url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
     "annotations": {
       "title": "Read statute provisions",
       "destructiveHint": false,
@@ -1495,7 +1496,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "maxLength": 10,
                 "description": "Read the consolidation in force on this ISO date (YYYY-MM-DD); omit it for the text in force today."
               },
-              "document_id": {
+              "consolidation_id": {
                 "type": "string",
                 "format": "uuid",
                 "description": "Exact consolidation handle returned as documentId by read_provision_history"
@@ -1586,7 +1587,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_provision_history call to read the next page"
+          "description": "nextCursor from the previous page"
         },
         "text_cursor": {
           "type": "string",
@@ -1710,7 +1711,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read regulator guidance is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one regulator guidance document (data-protection, labour, tax or administrative) by document_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as the publisher states it, source_url, the attribution and any conditions to show with it, and its text. When you summarize this text, show attribution.text and any attribution.summaryDisclaimer with the summary. textState says why text is null: withheld_by_source_setting or not_extracted; use source_url then. Pass nextCursor back as cursor to read more.",
+    "description": "Read one regulator guidance document (data-protection, labour, tax or administrative) by guidance_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as the publisher states it, source_url, the attribution and any conditions to show with it, and its text. When you summarize this text, show attribution.text and any attribution.summaryDisclaimer with the summary. textState says why text is null: withheld_by_source_setting or not_extracted; use source_url then. Pass nextCursor back as cursor to read more.",
     "annotations": {
       "title": "Read regulator guidance",
       "destructiveHint": false,
@@ -1720,14 +1721,14 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "inputSchema": {
       "type": "object",
       "required": [
-        "document_id"
+        "guidance_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "document_id": {
+        "guidance_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Guidance document id, as search_guidance returns it in documentId"
+          "description": "Guidance id, as search_guidance returns it in guidanceId"
         },
         "cursor": {
           "type": "string",
@@ -1743,14 +1744,14 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "scope": "stella:law_read",
     "access": "read",
     "annotationReasons": {
-      "readOnlyHint": "Resolve a case-law citation only retrieves or computes data.",
-      "destructiveHint": "Resolve a case-law citation does not change state.",
-      "openWorldHint": "Resolve a case-law citation is confined to the private workspace or a bounded computation."
+      "readOnlyHint": "Resolve a decision by docket or ECLI only retrieves or computes data.",
+      "destructiveHint": "Resolve a decision by docket or ECLI does not change state.",
+      "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve docket/ECLI; descriptions: search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve a docket number or ECLI to one decision; to find decisions by description use search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
     "annotations": {
-      "title": "Resolve a case-law citation",
+      "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
       "readOnlyHint": true,
       "openWorldHint": false
@@ -2026,7 +2027,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Save filled template can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save filled template can access public or external entities outside the private workspace."
     },
-    "description": "Fill a registered template and persist its DOCX in a matter. Use create_document (optionally with parent_id) or create_version with entity_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics. Deprecated. Use fill_template with output_mode docx, then save_document with download_url from download.downloadUrl.",
+    "description": "Fill a template from values and save the DOCX to a matter in one call; it takes values, not a fill_template result. Use create_document (optionally with parent_id) or create_version with document_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics. Deprecated. Use fill_template with output_mode docx, then save_document with download_url from download.downloadUrl.",
     "annotations": {
       "title": "Save filled template",
       "destructiveHint": true,
@@ -2063,10 +2064,10 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "format": "uuid",
           "description": "Matter receiving the filled DOCX."
         },
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Existing document entity id; required only for create_version"
+          "description": "Existing document id; required only for create_version"
         },
         "parent_id": {
           "type": "string",
@@ -2111,7 +2112,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Create template can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Create template is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. Same-name templates are never merged: only template_id matches an existing one. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 bytes decoded within the 524288-byte MCP request frame); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
     "annotations": {
       "title": "Create template",
       "destructiveHint": true,
@@ -2646,7 +2647,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Preview template conditions does not change state.",
       "openWorldHint": "Preview template conditions is confined to the private workspace or a bounded computation."
     },
-    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decided_by\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\` or \`refusal\`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
+    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decidedBy\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\` or \`refusal\`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
     "annotations": {
       "title": "Preview template conditions",
       "destructiveHint": false,
@@ -2696,14 +2697,14 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to reformat"
+          "description": "Document ID to reformat"
         },
         "version_id": {
           "type": "string",
@@ -2813,14 +2814,14 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to reformat"
+          "description": "Document ID to reformat"
         },
         "version_id": {
           "type": "string",
@@ -2996,7 +2997,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_documents call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -3010,7 +3011,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and field values by entity ID. By default returns the current version's name, kind, and field/property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -3020,14 +3021,14 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID"
+          "description": "Document ID"
         },
         "version_id": {
           "type": "string",
@@ -3061,7 +3062,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
+    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
@@ -3080,10 +3081,10 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "maxLength": 9000,
           "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
         },
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to update; omit to create"
+          "description": "Document ID to update; omit to create"
         },
         "matter_id": {
           "type": "string",
@@ -3156,7 +3157,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Upload document version can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Upload document version is confined to the private workspace or a bounded computation."
     },
-    "description": "Upload an attached host file as a new version of an existing document. Pass entity_id and file. Use open_document_version_upload only when the host cannot supply MCP file parameters. The upload uses stella's standard presigned, checksum-verified, scanned, and audited file-version pipeline.",
+    "description": "Upload an attached host file as a new version of an existing document. Pass document_id and file. Use open_document_version_upload only when the host cannot supply MCP file parameters. The upload uses stella's standard presigned, checksum-verified, scanned, and audited file-version pipeline.",
     "annotations": {
       "title": "Upload document version",
       "destructiveHint": true,
@@ -3167,15 +3168,15 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id",
+        "document_id",
         "file"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Existing document entity ID that will receive a new version"
+          "description": "Existing document ID that will receive a new version"
         },
         "file": {
           "type": "object",
@@ -3227,14 +3228,14 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Existing document entity ID that will receive a new version"
+          "description": "Existing document ID that will receive a new version"
         }
       }
     }
@@ -3799,14 +3800,14 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to delete"
+          "description": "Document ID to delete"
         },
         "version_id": {
           "type": "string",
@@ -3862,7 +3863,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_properties call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -3876,7 +3877,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Set field value can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Set field value is confined to the private workspace or a bounded computation."
     },
-    "description": "Set a document property cell. Pass entity_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
     "annotations": {
       "title": "Set field value",
       "destructiveHint": true,
@@ -3887,16 +3888,16 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id",
+        "document_id",
         "property_id",
         "content"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID whose cell to set"
+          "description": "Document ID whose cell to set"
         },
         "property_id": {
           "type": "string",
@@ -4183,7 +4184,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "List contacts does not change state.",
       "openWorldHint": "List contacts is confined to the private workspace or a bounded computation."
     },
-    "description": "List or search the organization's internal contact directory. Returns internal contact IDs accepted by read_contact, save_contact, and link_matter_contact. Use q to search display names and type to filter people or organizations.",
+    "description": "List or search the organization's internal contact directory. Returns internal contact IDs accepted by read_contact, save_contact, and link_matter_contact. Use query to search display names and type to filter people or organizations.",
     "annotations": {
       "title": "List contacts",
       "destructiveHint": false,
@@ -4195,7 +4196,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "q": {
+        "query": {
           "type": "string",
           "maxLength": 512,
           "description": "Search contact display names"
@@ -5621,7 +5622,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_tasks call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -5913,7 +5914,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_clauses call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -6216,7 +6217,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_playbooks call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -6648,7 +6649,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_reader_annotations call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -7185,7 +7186,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "List time entries is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_TIME_BILLING",
-    "description": "List time entries in a matter, or read one entry in detail. Pass time_entry_id to get a single entry. Otherwise pass matter_id to list the matter's entries, optionally filtered by entity_id (the item the time was logged against), user_id, a date-worked range (date_from/date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, user, date, minutes, rate (minor currency units), currency, narrative, and status. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
+    "description": "List time entries in a matter, or read one entry in detail. Pass time_entry_id to get a single entry. Otherwise pass matter_id to list the matter's entries, optionally filtered by document_id (the item the time was logged against), user_id, a date-worked range (date_from/date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, user, date, minutes, rate (minor currency units), currency, narrative, and status. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
     "annotations": {
       "title": "List time entries",
       "destructiveHint": false,
@@ -7207,7 +7208,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "format": "uuid",
           "description": "Time entry ID to read in detail"
         },
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
           "description": "List only entries logged against this entity (document, folder, or task the time is billed to)"
@@ -7262,7 +7263,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_time_entries call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -7277,7 +7278,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Save time entry is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_TIME_BILLING",
-    "description": "Create or update a time entry. Omit time_entry_id to create (matter_id, date_worked, timezone_id, duration_minutes, and narrative required; entity_id is optional context). Pass time_entry_id to update: set date_worked (with timezone_id), duration_minutes, narrative, invoice_narrative, billable, no_charge, entity_id (move the entry), task_code, and/or activity_code. The timekeeper's effective rate is resolved server-side. Durations are whole minutes. Returns the time entry ID.",
+    "description": "Create or update a time entry. Omit time_entry_id to create (matter_id, date_worked, timezone_id, duration_minutes, and narrative required; document_id is optional context). Pass time_entry_id to update: set date_worked (with timezone_id), duration_minutes, narrative, invoice_narrative, billable, no_charge, document_id (move the entry), task_code, and/or activity_code. The timekeeper's effective rate is resolved server-side. Durations are whole minutes. Returns the time entry ID.",
     "annotations": {
       "title": "Save time entry",
       "destructiveHint": true,
@@ -7300,7 +7301,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "format": "uuid",
           "description": "Matter ID to create the entry in; required when creating."
         },
-        "entity_id": {
+        "document_id": {
           "anyOf": [
             {
               "type": "string",
@@ -7538,7 +7539,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_invoices call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -7643,7 +7644,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous search_boe_legislation call for the next page"
+          "description": "nextCursor from the previous page"
         },
         "law_id": {
           "type": "string",
@@ -7727,12 +7728,12 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "description": "Members and their agents, or services"
         },
-        "from": {
+        "date_from": {
           "type": "string",
           "maxLength": 40,
           "description": "Created at or after this ISO date-time or YYYY-MM-DD start (UTC)"
         },
-        "to": {
+        "date_to": {
           "type": "string",
           "maxLength": 40,
           "description": "Created at or before this ISO date-time or YYYY-MM-DD end (UTC)"
@@ -8524,7 +8525,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 26936,
-          "description": "Opaque cursor from a previous search call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -8563,7 +8564,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous fetch call to read the next window of text"
+          "description": "nextCursor from the previous window"
         }
       }
     }
@@ -8616,7 +8617,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_matters call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -8664,7 +8665,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous search_across_matters call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -8959,20 +8960,20 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Entity ID"
+          "description": "Document ID"
         },
         "cursor": {
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous call to read the next window of text"
+          "description": "nextCursor from the previous window"
         }
       }
     }
@@ -8987,7 +8988,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.resumeAfter continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -9053,10 +9054,11 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "maxLength": 256,
           "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full."
         },
-        "resume_after": {
+        "matches_cursor": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 128,
-          "description": "matches.resumeAfter of a previous query; pass the same query and section, one decision id."
+          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
         },
         "section": {
           "enum": [
@@ -9172,7 +9174,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_case_law_citations call to read the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -9889,7 +9891,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages omit outline and versions; pass the returned nextCursor back as cursor to read more. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -9928,7 +9930,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_statute call to read the next window of statute text"
+          "description": "nextCursor from the previous window"
         }
       }
     }
@@ -9943,7 +9945,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read statute provisions is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or document_id from read_provision_history for an exact consolidation. document_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation, including inconsistent publisher dates), provision_not_found and text_withheld (AI use barred) carry messages. Continue long text with nextTextCursor as text_cursor on the same entry until null. url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
+    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation, including inconsistent publisher dates), provision_not_found and text_withheld (AI use barred) carry messages. Continue long text with nextTextCursor as text_cursor on the same entry until null. url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
     "annotations": {
       "title": "Read statute provisions",
       "destructiveHint": false,
@@ -9984,7 +9986,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "maxLength": 10,
                 "description": "Read the consolidation in force on this ISO date (YYYY-MM-DD); omit it for the text in force today."
               },
-              "document_id": {
+              "consolidation_id": {
                 "type": "string",
                 "format": "uuid",
                 "description": "Exact consolidation handle returned as documentId by read_provision_history"
@@ -10075,7 +10077,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_provision_history call to read the next page"
+          "description": "nextCursor from the previous page"
         },
         "text_cursor": {
           "type": "string",
@@ -10199,7 +10201,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read regulator guidance is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one regulator guidance document (data-protection, labour, tax or administrative) by document_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as the publisher states it, source_url, the attribution and any conditions to show with it, and its text. When you summarize this text, show attribution.text and any attribution.summaryDisclaimer with the summary. textState says why text is null: withheld_by_source_setting or not_extracted; use source_url then. Pass nextCursor back as cursor to read more.",
+    "description": "Read one regulator guidance document (data-protection, labour, tax or administrative) by guidance_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as the publisher states it, source_url, the attribution and any conditions to show with it, and its text. When you summarize this text, show attribution.text and any attribution.summaryDisclaimer with the summary. textState says why text is null: withheld_by_source_setting or not_extracted; use source_url then. Pass nextCursor back as cursor to read more.",
     "annotations": {
       "title": "Read regulator guidance",
       "destructiveHint": false,
@@ -10209,14 +10211,14 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "inputSchema": {
       "type": "object",
       "required": [
-        "document_id"
+        "guidance_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "document_id": {
+        "guidance_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Guidance document id, as search_guidance returns it in documentId"
+          "description": "Guidance id, as search_guidance returns it in guidanceId"
         },
         "cursor": {
           "type": "string",
@@ -10232,14 +10234,14 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "scope": "stella:law_read",
     "access": "read",
     "annotationReasons": {
-      "readOnlyHint": "Resolve a case-law citation only retrieves or computes data.",
-      "destructiveHint": "Resolve a case-law citation does not change state.",
-      "openWorldHint": "Resolve a case-law citation is confined to the private workspace or a bounded computation."
+      "readOnlyHint": "Resolve a decision by docket or ECLI only retrieves or computes data.",
+      "destructiveHint": "Resolve a decision by docket or ECLI does not change state.",
+      "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve docket/ECLI; descriptions: search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve a docket number or ECLI to one decision; to find decisions by description use search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
     "annotations": {
-      "title": "Resolve a case-law citation",
+      "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
       "readOnlyHint": true,
       "openWorldHint": false
@@ -10515,7 +10517,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Save filled template can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save filled template can access public or external entities outside the private workspace."
     },
-    "description": "Fill a registered template and persist its DOCX in a matter. Use create_document (optionally with parent_id) or create_version with entity_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics. Deprecated. Use fill_template with output_mode docx, then save_document with download_url from download.downloadUrl.",
+    "description": "Fill a template from values and save the DOCX to a matter in one call; it takes values, not a fill_template result. Use create_document (optionally with parent_id) or create_version with document_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics. Deprecated. Use fill_template with output_mode docx, then save_document with download_url from download.downloadUrl.",
     "annotations": {
       "title": "Save filled template",
       "destructiveHint": true,
@@ -10552,10 +10554,10 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "format": "uuid",
           "description": "Matter receiving the filled DOCX."
         },
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Existing document entity id; required only for create_version"
+          "description": "Existing document id; required only for create_version"
         },
         "parent_id": {
           "type": "string",
@@ -10600,7 +10602,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Create template can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Create template is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. Same-name templates are never merged: only template_id matches an existing one. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 bytes decoded within the 524288-byte MCP request frame); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
     "annotations": {
       "title": "Create template",
       "destructiveHint": true,
@@ -11135,7 +11137,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Preview template conditions does not change state.",
       "openWorldHint": "Preview template conditions is confined to the private workspace or a bounded computation."
     },
-    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decided_by\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\` or \`refusal\`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
+    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decidedBy\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\` or \`refusal\`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
     "annotations": {
       "title": "Preview template conditions",
       "destructiveHint": false,
@@ -11185,14 +11187,14 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to reformat"
+          "description": "Document ID to reformat"
         },
         "version_id": {
           "type": "string",
@@ -11302,14 +11304,14 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to reformat"
+          "description": "Document ID to reformat"
         },
         "version_id": {
           "type": "string",
@@ -11485,7 +11487,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_documents call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -11499,7 +11501,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and field values by entity ID. By default returns the current version's name, kind, and field/property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -11509,14 +11511,14 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID"
+          "description": "Document ID"
         },
         "version_id": {
           "type": "string",
@@ -11550,7 +11552,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
+    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
@@ -11569,10 +11571,10 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "maxLength": 9000,
           "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
         },
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to update; omit to create"
+          "description": "Document ID to update; omit to create"
         },
         "matter_id": {
           "type": "string",
@@ -11645,7 +11647,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Upload document version can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Upload document version is confined to the private workspace or a bounded computation."
     },
-    "description": "Upload an attached host file as a new version of an existing document. Pass entity_id and file. Use open_document_version_upload only when the host cannot supply MCP file parameters. The upload uses stella's standard presigned, checksum-verified, scanned, and audited file-version pipeline.",
+    "description": "Upload an attached host file as a new version of an existing document. Pass document_id and file. Use open_document_version_upload only when the host cannot supply MCP file parameters. The upload uses stella's standard presigned, checksum-verified, scanned, and audited file-version pipeline.",
     "annotations": {
       "title": "Upload document version",
       "destructiveHint": true,
@@ -11656,15 +11658,15 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id",
+        "document_id",
         "file"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Existing document entity ID that will receive a new version"
+          "description": "Existing document ID that will receive a new version"
         },
         "file": {
           "type": "object",
@@ -11716,14 +11718,14 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Existing document entity ID that will receive a new version"
+          "description": "Existing document ID that will receive a new version"
         }
       }
     }
@@ -12288,14 +12290,14 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to delete"
+          "description": "Document ID to delete"
         },
         "version_id": {
           "type": "string",
@@ -12351,7 +12353,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_properties call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -12365,7 +12367,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Set field value can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Set field value is confined to the private workspace or a bounded computation."
     },
-    "description": "Set a document property cell. Pass entity_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
     "annotations": {
       "title": "Set field value",
       "destructiveHint": true,
@@ -12376,16 +12378,16 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id",
+        "document_id",
         "property_id",
         "content"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID whose cell to set"
+          "description": "Document ID whose cell to set"
         },
         "property_id": {
           "type": "string",
@@ -12672,7 +12674,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "List contacts does not change state.",
       "openWorldHint": "List contacts is confined to the private workspace or a bounded computation."
     },
-    "description": "List or search the organization's internal contact directory. Returns internal contact IDs accepted by read_contact, save_contact, and link_matter_contact. Use q to search display names and type to filter people or organizations.",
+    "description": "List or search the organization's internal contact directory. Returns internal contact IDs accepted by read_contact, save_contact, and link_matter_contact. Use query to search display names and type to filter people or organizations.",
     "annotations": {
       "title": "List contacts",
       "destructiveHint": false,
@@ -12684,7 +12686,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "q": {
+        "query": {
           "type": "string",
           "maxLength": 512,
           "description": "Search contact display names"
@@ -14110,7 +14112,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_tasks call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -14402,7 +14404,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_clauses call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -14705,7 +14707,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_playbooks call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -15137,7 +15139,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_reader_annotations call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -15674,7 +15676,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "List time entries is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_TIME_BILLING",
-    "description": "List time entries in a matter, or read one entry in detail. Pass time_entry_id to get a single entry. Otherwise pass matter_id to list the matter's entries, optionally filtered by entity_id (the item the time was logged against), user_id, a date-worked range (date_from/date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, user, date, minutes, rate (minor currency units), currency, narrative, and status. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
+    "description": "List time entries in a matter, or read one entry in detail. Pass time_entry_id to get a single entry. Otherwise pass matter_id to list the matter's entries, optionally filtered by document_id (the item the time was logged against), user_id, a date-worked range (date_from/date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, user, date, minutes, rate (minor currency units), currency, narrative, and status. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
     "annotations": {
       "title": "List time entries",
       "destructiveHint": false,
@@ -15696,7 +15698,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "format": "uuid",
           "description": "Time entry ID to read in detail"
         },
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
           "description": "List only entries logged against this entity (document, folder, or task the time is billed to)"
@@ -15751,7 +15753,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_time_entries call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -15766,7 +15768,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Save time entry is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_TIME_BILLING",
-    "description": "Create or update a time entry. Omit time_entry_id to create (matter_id, date_worked, timezone_id, duration_minutes, and narrative required; entity_id is optional context). Pass time_entry_id to update: set date_worked (with timezone_id), duration_minutes, narrative, invoice_narrative, billable, no_charge, entity_id (move the entry), task_code, and/or activity_code. The timekeeper's effective rate is resolved server-side. Durations are whole minutes. Returns the time entry ID.",
+    "description": "Create or update a time entry. Omit time_entry_id to create (matter_id, date_worked, timezone_id, duration_minutes, and narrative required; document_id is optional context). Pass time_entry_id to update: set date_worked (with timezone_id), duration_minutes, narrative, invoice_narrative, billable, no_charge, document_id (move the entry), task_code, and/or activity_code. The timekeeper's effective rate is resolved server-side. Durations are whole minutes. Returns the time entry ID.",
     "annotations": {
       "title": "Save time entry",
       "destructiveHint": true,
@@ -15789,7 +15791,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "format": "uuid",
           "description": "Matter ID to create the entry in; required when creating."
         },
-        "entity_id": {
+        "document_id": {
           "anyOf": [
             {
               "type": "string",
@@ -16027,7 +16029,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_invoices call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -16132,7 +16134,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous search_boe_legislation call for the next page"
+          "description": "nextCursor from the previous page"
         },
         "law_id": {
           "type": "string",
@@ -16216,12 +16218,12 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "description": "Members and their agents, or services"
         },
-        "from": {
+        "date_from": {
           "type": "string",
           "maxLength": 40,
           "description": "Created at or after this ISO date-time or YYYY-MM-DD start (UTC)"
         },
-        "to": {
+        "date_to": {
           "type": "string",
           "maxLength": 40,
           "description": "Created at or before this ISO date-time or YYYY-MM-DD end (UTC)"
@@ -16813,7 +16815,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_documents call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -16827,7 +16829,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and field values by entity ID. By default returns the current version's name, kind, and field/property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -16837,14 +16839,14 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID"
+          "description": "Document ID"
         },
         "version_id": {
           "type": "string",
@@ -16878,7 +16880,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
+    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
@@ -16897,10 +16899,10 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
           "maxLength": 9000,
           "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
         },
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to update; omit to create"
+          "description": "Document ID to update; omit to create"
         },
         "matter_id": {
           "type": "string",
@@ -16973,7 +16975,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Upload document version can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Upload document version is confined to the private workspace or a bounded computation."
     },
-    "description": "Upload an attached host file as a new version of an existing document. Pass entity_id and file. Use open_document_version_upload only when the host cannot supply MCP file parameters. The upload uses stella's standard presigned, checksum-verified, scanned, and audited file-version pipeline.",
+    "description": "Upload an attached host file as a new version of an existing document. Pass document_id and file. Use open_document_version_upload only when the host cannot supply MCP file parameters. The upload uses stella's standard presigned, checksum-verified, scanned, and audited file-version pipeline.",
     "annotations": {
       "title": "Upload document version",
       "destructiveHint": true,
@@ -16984,15 +16986,15 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id",
+        "document_id",
         "file"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Existing document entity ID that will receive a new version"
+          "description": "Existing document ID that will receive a new version"
         },
         "file": {
           "type": "object",
@@ -17044,14 +17046,14 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Existing document entity ID that will receive a new version"
+          "description": "Existing document ID that will receive a new version"
         }
       }
     }
@@ -17616,14 +17618,14 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to delete"
+          "description": "Document ID to delete"
         },
         "version_id": {
           "type": "string",
@@ -17679,7 +17681,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_properties call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -17693,7 +17695,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Set field value can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Set field value is confined to the private workspace or a bounded computation."
     },
-    "description": "Set a document property cell. Pass entity_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
     "annotations": {
       "title": "Set field value",
       "destructiveHint": true,
@@ -17704,16 +17706,16 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id",
+        "document_id",
         "property_id",
         "content"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID whose cell to set"
+          "description": "Document ID whose cell to set"
         },
         "property_id": {
           "type": "string",
@@ -17974,7 +17976,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 26936,
-          "description": "Opaque cursor from a previous search call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -18013,7 +18015,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous fetch call to read the next window of text"
+          "description": "nextCursor from the previous window"
         }
       }
     }
@@ -18066,7 +18068,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_matters call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -18114,7 +18116,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous search_across_matters call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -18409,20 +18411,20 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Entity ID"
+          "description": "Document ID"
         },
         "cursor": {
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous call to read the next window of text"
+          "description": "nextCursor from the previous window"
         }
       }
     }
@@ -18437,7 +18439,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.resumeAfter continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -18503,10 +18505,11 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "maxLength": 256,
           "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full."
         },
-        "resume_after": {
+        "matches_cursor": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 128,
-          "description": "matches.resumeAfter of a previous query; pass the same query and section, one decision id."
+          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
         },
         "section": {
           "enum": [
@@ -18622,7 +18625,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_case_law_citations call to read the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -19029,7 +19032,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages omit outline and versions; pass the returned nextCursor back as cursor to read more. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -19068,7 +19071,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_statute call to read the next window of statute text"
+          "description": "nextCursor from the previous window"
         }
       }
     }
@@ -19083,7 +19086,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read statute provisions is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or document_id from read_provision_history for an exact consolidation. document_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation, including inconsistent publisher dates), provision_not_found and text_withheld (AI use barred) carry messages. Continue long text with nextTextCursor as text_cursor on the same entry until null. url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
+    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation, including inconsistent publisher dates), provision_not_found and text_withheld (AI use barred) carry messages. Continue long text with nextTextCursor as text_cursor on the same entry until null. url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
     "annotations": {
       "title": "Read statute provisions",
       "destructiveHint": false,
@@ -19124,7 +19127,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
                 "maxLength": 10,
                 "description": "Read the consolidation in force on this ISO date (YYYY-MM-DD); omit it for the text in force today."
               },
-              "document_id": {
+              "consolidation_id": {
                 "type": "string",
                 "format": "uuid",
                 "description": "Exact consolidation handle returned as documentId by read_provision_history"
@@ -19215,7 +19218,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_provision_history call to read the next page"
+          "description": "nextCursor from the previous page"
         },
         "text_cursor": {
           "type": "string",
@@ -19339,7 +19342,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read regulator guidance is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one regulator guidance document (data-protection, labour, tax or administrative) by document_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as the publisher states it, source_url, the attribution and any conditions to show with it, and its text. When you summarize this text, show attribution.text and any attribution.summaryDisclaimer with the summary. textState says why text is null: withheld_by_source_setting or not_extracted; use source_url then. Pass nextCursor back as cursor to read more.",
+    "description": "Read one regulator guidance document (data-protection, labour, tax or administrative) by guidance_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as the publisher states it, source_url, the attribution and any conditions to show with it, and its text. When you summarize this text, show attribution.text and any attribution.summaryDisclaimer with the summary. textState says why text is null: withheld_by_source_setting or not_extracted; use source_url then. Pass nextCursor back as cursor to read more.",
     "annotations": {
       "title": "Read regulator guidance",
       "destructiveHint": false,
@@ -19349,14 +19352,14 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
     "inputSchema": {
       "type": "object",
       "required": [
-        "document_id"
+        "guidance_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "document_id": {
+        "guidance_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Guidance document id, as search_guidance returns it in documentId"
+          "description": "Guidance id, as search_guidance returns it in guidanceId"
         },
         "cursor": {
           "type": "string",
@@ -19372,14 +19375,14 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
     "scope": "stella:read_anonymized",
     "access": "read",
     "annotationReasons": {
-      "readOnlyHint": "Resolve a case-law citation only retrieves or computes data.",
-      "destructiveHint": "Resolve a case-law citation does not change state.",
-      "openWorldHint": "Resolve a case-law citation is confined to the private workspace or a bounded computation."
+      "readOnlyHint": "Resolve a decision by docket or ECLI only retrieves or computes data.",
+      "destructiveHint": "Resolve a decision by docket or ECLI does not change state.",
+      "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve docket/ECLI; descriptions: search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve a docket number or ECLI to one decision; to find decisions by description use search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
     "annotations": {
-      "title": "Resolve a case-law citation",
+      "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
       "readOnlyHint": true,
       "openWorldHint": false
@@ -19588,7 +19591,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Preview template conditions does not change state.",
       "openWorldHint": "Preview template conditions is confined to the private workspace or a bounded computation."
     },
-    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decided_by\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\` or \`refusal\`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
+    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decidedBy\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\` or \`refusal\`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
     "annotations": {
       "title": "Preview template conditions",
       "destructiveHint": false,
@@ -19671,7 +19674,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_documents call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -19685,7 +19688,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and field values by entity ID. By default returns the current version's name, kind, and field/property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -19695,14 +19698,14 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
     "inputSchema": {
       "type": "object",
       "required": [
-        "entity_id"
+        "document_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID"
+          "description": "Document ID"
         },
         "version_id": {
           "type": "string",
@@ -19769,7 +19772,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_properties call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -20003,7 +20006,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_tasks call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -20067,7 +20070,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_clauses call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -20112,7 +20115,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_playbooks call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -20168,7 +20171,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_reader_annotations call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -20215,7 +20218,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "List time entries is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_TIME_BILLING",
-    "description": "List time entries in a matter, or read one entry in detail. Pass time_entry_id to get a single entry. Otherwise pass matter_id to list the matter's entries, optionally filtered by entity_id (the item the time was logged against), user_id, a date-worked range (date_from/date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, user, date, minutes, rate (minor currency units), currency, narrative, and status. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
+    "description": "List time entries in a matter, or read one entry in detail. Pass time_entry_id to get a single entry. Otherwise pass matter_id to list the matter's entries, optionally filtered by document_id (the item the time was logged against), user_id, a date-worked range (date_from/date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, user, date, minutes, rate (minor currency units), currency, narrative, and status. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
     "annotations": {
       "title": "List time entries",
       "destructiveHint": false,
@@ -20237,7 +20240,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "format": "uuid",
           "description": "Time entry ID to read in detail"
         },
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
           "description": "List only entries logged against this entity (document, folder, or task the time is billed to)"
@@ -20292,7 +20295,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_time_entries call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -20402,7 +20405,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_invoices call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -20507,7 +20510,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous search_boe_legislation call for the next page"
+          "description": "nextCursor from the previous page"
         },
         "law_id": {
           "type": "string",
@@ -20576,7 +20579,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "type": "string",
           "minLength": 1,
           "maxLength": 26827,
-          "description": "Opaque cursor from a previous search call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -20616,7 +20619,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous fetch call to read the next window of text"
+          "description": "nextCursor from the previous window"
         }
       }
     }
@@ -20902,7 +20905,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.resumeAfter continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -20968,10 +20971,11 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "maxLength": 256,
           "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full."
         },
-        "resume_after": {
+        "matches_cursor": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 128,
-          "description": "matches.resumeAfter of a previous query; pass the same query and section, one decision id."
+          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
         },
         "section": {
           "enum": [
@@ -21087,7 +21091,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_case_law_citations call to read the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     }
@@ -21463,7 +21467,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages omit outline and versions; pass the returned nextCursor back as cursor to read more. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -21502,7 +21506,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_statute call to read the next window of statute text"
+          "description": "nextCursor from the previous window"
         }
       }
     }
@@ -21517,7 +21521,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read statute provisions is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or document_id from read_provision_history for an exact consolidation. document_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation, including inconsistent publisher dates), provision_not_found and text_withheld (AI use barred) carry messages. Continue long text with nextTextCursor as text_cursor on the same entry until null. url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
+    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation, including inconsistent publisher dates), provision_not_found and text_withheld (AI use barred) carry messages. Continue long text with nextTextCursor as text_cursor on the same entry until null. url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
     "annotations": {
       "title": "Read statute provisions",
       "destructiveHint": false,
@@ -21558,7 +21562,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
                 "maxLength": 10,
                 "description": "Read the consolidation in force on this ISO date (YYYY-MM-DD); omit it for the text in force today."
               },
-              "document_id": {
+              "consolidation_id": {
                 "type": "string",
                 "format": "uuid",
                 "description": "Exact consolidation handle returned as documentId by read_provision_history"
@@ -21649,7 +21653,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_provision_history call to read the next page"
+          "description": "nextCursor from the previous page"
         },
         "text_cursor": {
           "type": "string",
@@ -21773,7 +21777,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read regulator guidance is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one regulator guidance document (data-protection, labour, tax or administrative) by document_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as the publisher states it, source_url, the attribution and any conditions to show with it, and its text. When you summarize this text, show attribution.text and any attribution.summaryDisclaimer with the summary. textState says why text is null: withheld_by_source_setting or not_extracted; use source_url then. Pass nextCursor back as cursor to read more.",
+    "description": "Read one regulator guidance document (data-protection, labour, tax or administrative) by guidance_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as the publisher states it, source_url, the attribution and any conditions to show with it, and its text. When you summarize this text, show attribution.text and any attribution.summaryDisclaimer with the summary. textState says why text is null: withheld_by_source_setting or not_extracted; use source_url then. Pass nextCursor back as cursor to read more.",
     "annotations": {
       "title": "Read regulator guidance",
       "destructiveHint": false,
@@ -21783,14 +21787,14 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
     "inputSchema": {
       "type": "object",
       "required": [
-        "document_id"
+        "guidance_id"
       ],
       "additionalProperties": false,
       "properties": {
-        "document_id": {
+        "guidance_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Guidance document id, as search_guidance returns it in documentId"
+          "description": "Guidance id, as search_guidance returns it in guidanceId"
         },
         "cursor": {
           "type": "string",
@@ -21806,14 +21810,14 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
     "scope": "stella:law_read",
     "access": "read",
     "annotationReasons": {
-      "readOnlyHint": "Resolve a case-law citation only retrieves or computes data.",
-      "destructiveHint": "Resolve a case-law citation does not change state.",
-      "openWorldHint": "Resolve a case-law citation is confined to the private workspace or a bounded computation."
+      "readOnlyHint": "Resolve a decision by docket or ECLI only retrieves or computes data.",
+      "destructiveHint": "Resolve a decision by docket or ECLI does not change state.",
+      "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve docket/ECLI; descriptions: search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve a docket number or ECLI to one decision; to find decisions by description use search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
     "annotations": {
-      "title": "Resolve a case-law citation",
+      "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
       "readOnlyHint": true,
       "openWorldHint": false

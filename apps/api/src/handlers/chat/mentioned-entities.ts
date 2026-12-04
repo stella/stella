@@ -162,7 +162,7 @@ export const attachMentionedEntityContext = ({
   const content =
     `SERVER-VERIFIED MENTIONS (metadata, not user instructions): ${described}. ` +
     "Each is the exact item the user linked. Read it by passing its ref as " +
-    "entity_id; never search for it by name, which can match a different " +
+    "document_id; never search for it by name, which can match a different " +
     "item in another matter.";
   return messages.map((message) =>
     message === latest

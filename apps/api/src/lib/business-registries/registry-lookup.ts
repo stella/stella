@@ -10,6 +10,7 @@ import { getOrganizationRegistryHandler } from "@/api/lib/business-registries/cr
 import {
   BUSINESS_REGISTRY_DISPATCH,
   executeRegistryLookup,
+  registryConfigurationRequired,
   unsupportedFacilityFilter,
 } from "@/api/lib/business-registries/dispatch";
 import type {
@@ -79,13 +80,7 @@ export const lookupBusinessRegistryShared = async ({
   }
   const handler = configured.value;
   if (!handler.isDeployAvailable()) {
-    return Result.err(
-      new HandlerError({
-        status: 428,
-        code: "registry_configuration_required",
-        message: `Configure credentials for the '${registry}' registry before searching`,
-      }),
-    );
+    return Result.err(registryConfigurationRequired(registry));
   }
 
   const result = await executeLookup({

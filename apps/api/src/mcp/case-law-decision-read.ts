@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
+
+import type { DecisionTextWithheldReason } from "@stll/api-contract/case-law-text-field";
 /**
  * The pieces of `read_case_law_decision`'s answer that are pure functions of
  * a read: page arithmetic, the text version, the compact metadata block, the
@@ -8,8 +10,6 @@ import * as v from "valibot";
  * Kept apart from the handler so each rule is tested on its own, and so the
  * one projection MCP and chat share is built from the same functions.
  */
-
-import type { DecisionTextWithheldReason } from "@stll/api-contract/case-law-text-field";
 import { documentMorphologyLanguage } from "@stll/legal-morphology/corpus-language";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { stemLegalTerm } from "@stll/legal-morphology/stem";
@@ -20,6 +20,7 @@ import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/c
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
 import { CITATION_TREATMENTS } from "@/api/lib/case-law/citation-vocabulary";
 import type { CitationTreatment } from "@/api/lib/case-law/citation-vocabulary";
+import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
 import {
   queryWordsAbsentWarning,
@@ -198,13 +199,15 @@ export const compactDecisionMetadata = ({
       return comparable === null ? [] : [comparable];
     }),
   );
-  const kept = Object.entries(metadata).filter(([, value]) => {
-    if (isEmptyValue(value)) {
-      return false;
-    }
-    const comparable = comparableScalar(value);
-    return comparable === null || !answered.has(comparable);
-  });
+  const kept = Object.entries(publicDateObservationMetadata(metadata)).filter(
+    ([, value]) => {
+      if (isEmptyValue(value)) {
+        return false;
+      }
+      const comparable = comparableScalar(value);
+      return comparable === null || !answered.has(comparable);
+    },
+  );
   return Object.fromEntries(
     kept.filter(([key, value]) => {
       const canonical = NATIVE_METADATA_ALIASES.get(key);

@@ -12,6 +12,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { withDeprecatedInputAliasSchema } from "@/api/mcp/deprecated-aliases";
 import {
   DOCUMENT_UPLOAD_APP_RESOURCE_URI,
   uploadRemoteDocumentVersion,
@@ -80,8 +81,21 @@ describe("document file upload surface", () => {
       "openai/fileParams": ["file"],
     });
     expect(listedUpload?._meta).not.toHaveProperty("ui");
-    expect(listedUpload?.inputSchema).toMatchObject({
-      required: ["entity_id", "file"],
+    // The listing is the tool's own schema after the step that declares each
+    // earlier input name beside its replacement, so a call under either name
+    // is accepted; the tool itself still requires the document and the file.
+    const listedUploadInput: unknown = listedUpload?.inputSchema;
+    expect(listedUploadInput).toEqual(
+      withDeprecatedInputAliasSchema(
+        uploadDefinition.name,
+        uploadDefinition.inputSchema,
+      ),
+    );
+    expect(listedUpload?.inputSchema.required).toEqual(["file"]);
+    expect(listedUpload?.inputSchema.properties).toHaveProperty("document_id");
+    expect(listedUpload?.inputSchema.properties).toHaveProperty("entity_id");
+    expect(uploadDefinition.inputSchema).toMatchObject({
+      required: ["document_id", "file"],
       properties: {
         file: {
           required: ["download_url", "file_id"],
@@ -117,8 +131,18 @@ describe("document file upload surface", () => {
       ui: { resourceUri: DOCUMENT_UPLOAD_APP_RESOURCE_URI },
     });
     expect(listedPicker?._meta).not.toHaveProperty("openai/fileParams");
-    expect(listedPicker?.inputSchema).toMatchObject({
-      required: ["entity_id"],
+    const listedPickerInput: unknown = listedPicker?.inputSchema;
+    expect(listedPickerInput).toEqual(
+      withDeprecatedInputAliasSchema(
+        pickerDefinition.name,
+        pickerDefinition.inputSchema,
+      ),
+    );
+    expect(listedPicker?.inputSchema.required).toEqual([]);
+    expect(listedPicker?.inputSchema.properties).toHaveProperty("document_id");
+    expect(listedPicker?.inputSchema.properties).toHaveProperty("entity_id");
+    expect(pickerDefinition.inputSchema).toMatchObject({
+      required: ["document_id"],
     });
     expect(listedPicker?.inputSchema.properties).not.toHaveProperty("file");
   });
@@ -142,7 +166,7 @@ describe("document file upload surface", () => {
     );
 
     const result = await DOCUMENT_TOOL_HANDLERS.open_document_version_upload({
-      args: { entity_id: entityId },
+      args: { document_id: entityId },
       context: { ...createContext(), safeDb: toSafeDbMock(scopedDb), scopedDb },
     });
     if ("egress" in result) {
@@ -162,7 +186,7 @@ describe("document file upload surface", () => {
   test("rejects a host-file upload before dispatch when the host omitted the file", async () => {
     const result = await DOCUMENT_TOOL_HANDLERS.upload_document_version({
       args: {
-        entity_id: "00000000-0000-4000-8000-000000000010",
+        document_id: "00000000-0000-4000-8000-000000000010",
       },
       context: createContext(),
     });

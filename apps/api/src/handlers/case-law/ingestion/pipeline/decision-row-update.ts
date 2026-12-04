@@ -110,6 +110,13 @@ const replacedDecisionState = async (
   return { ...row, identifiers };
 };
 
+const datePolicyBasisMoved = (
+  basis: DecisionRowWrite["datePolicyBasis"],
+  state: Awaited<ReturnType<typeof replacedDecisionState>>,
+) =>
+  basis !== undefined &&
+  (state === null || state.decisionDate !== basis.storedDate);
+
 /**
  * The stored identifier rows an observation answers for: the observed ones,
  * and a declared alias only where this observation derives it too. A declared
@@ -623,6 +630,10 @@ export const describeRowUpdateTx = async (
     replacedState,
     payloadNeedsGuard,
     set,
+    staleDatePolicyBasis: datePolicyBasisMoved(
+      write.datePolicyBasis,
+      replacedState,
+    ),
     staleCitationScopePayload: scopeState.stale,
     where,
   };

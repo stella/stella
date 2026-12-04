@@ -74,6 +74,7 @@ import {
 } from "@/api/lib/docx/extract-text";
 import {
   createDispatchLookupResolver,
+  type FillStepRefusal,
   type LookupOutcome,
   type LookupResolver,
 } from "@/api/lib/docx/lookup-fields";
@@ -226,8 +227,17 @@ export const loadStoredTemplateSource = async ({
 type TemplateServiceError = {
   error: string;
   /** The stored-file failure for callers that expose a structured error. */
-  storedTemplateError?: HandlerError<404 | 422 | 500 | 503>;
+  storedTemplateError?: HandlerError<404 | 422 | 428 | 500 | 503>;
 };
+
+/** A refused fill step, keeping a configuration refusal typed. */
+const fillStepRejection = ({
+  message,
+  configurationRequired,
+}: FillStepRefusal): TemplateServiceError =>
+  configurationRequired === undefined
+    ? { error: message }
+    : { error: message, storedTemplateError: configurationRequired };
 
 /** A failed stored-template load with its status and issue details intact. */
 const storedTemplateLoadError = (
@@ -1232,7 +1242,10 @@ const prepareClauseOccurrences = async ({
       bindingContext,
     });
     if (scopeError !== null) {
-      return { type: "refused" as const, rejection: { error: scopeError } };
+      return {
+        type: "refused" as const,
+        rejection: fillStepRejection(scopeError),
+      };
     }
     const scopedDrafted = await resolveAiFields({
       values,
@@ -1869,7 +1882,7 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
       decideAiCondition,
     });
     if (drafting.type === "fields-refused") {
-      return { error: drafting.error };
+      return fillStepRejection(drafting.error);
     }
     if (drafting.type === "refused") {
       return {

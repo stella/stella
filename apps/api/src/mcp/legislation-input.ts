@@ -61,8 +61,7 @@ export const readProvisionHistoryArgsSchema = nullAsAbsent(
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous read_provision_history call to read the next page",
+      description: "nextCursor from the previous page",
     }),
     text_cursor: cursorInput({
       description:
