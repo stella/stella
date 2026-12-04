@@ -105,17 +105,21 @@ export const Route = createRootRouteWithContext<{
         presentationPrefs: await loadDocumentPresentation(context.queryClient),
       };
     }
-    // Development fixtures supply their own auth providers without an API,
-    // and render in English with every catalog domain.
+    // Development fixtures supply their own auth providers without an API.
+    // They render in the document's locale, which hydration restores with
+    // every catalog domain; a client that has not loaded one yet loads it
+    // here, and a failed load throws to the root error view instead of
+    // leaving the fixtures on the shell.
     if (isDev && location.pathname === "/dev") {
-      // A failed load throws to the root error view instead of leaving the
-      // fixtures on the shell.
       const presentationPrefs = getBrowserPresentationPrefs();
-      applyClientDocumentLocale({
-        locale: "en",
-        messages: await loadLocaleMessages("en"),
-        prefs: presentationPrefs,
-      });
+      if (!useI18nStore.getState().hasLoadedOnce) {
+        const { locale } = documentPresentationSnapshot(presentationPrefs);
+        applyClientDocumentLocale({
+          locale,
+          messages: await loadLocaleMessages(locale),
+          prefs: presentationPrefs,
+        });
+      }
       return { presentationPrefs };
     }
     await requireProfessionalUseForSignedInRoute({
