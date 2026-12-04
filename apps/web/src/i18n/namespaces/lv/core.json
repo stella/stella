@@ -801,6 +801,8 @@
   "session": {
     "expired": "Jūsu sesija ir beigusies",
     "expiredDescription": "Pierakstieties jaunā cilnē. Ievadītais paliek šajā lapā.",
+    "rateLimitExceeded": "Pārāk daudz mēģinājumu. Lūdzu, mēģiniet vēlāk.",
+    "reauthenticationRequired": "Lai turpinātu šo darbību, pierakstieties vēlreiz.",
     "signIn": "Pieslēgties",
     "sso": {
       "continueWithSso": "Turpināt ar SSO",

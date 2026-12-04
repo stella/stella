@@ -801,6 +801,8 @@
   "session": {
     "expired": "Teie seanss on aegunud",
     "expiredDescription": "Logige sisse uuel vahekaardil. Sisestatud tekst jääb sellele lehele alles.",
+    "rateLimitExceeded": "Liiga palju katseid. Palun proovige hiljem uuesti.",
+    "reauthenticationRequired": "Selle toimingu jätkamiseks logige uuesti sisse.",
     "signIn": "Logi sisse",
     "sso": {
       "continueWithSso": "Jätka SSO-ga",

@@ -1,4 +1,4 @@
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 
 export type ChatUserContext = {
@@ -33,7 +33,7 @@ export const getWordEditShortcut = (user: WordEditUser): string =>
 export const useChatUserContext = (): ChatUserContext => {
   const user = useAuthenticatedUser();
   // Base language (e.g. "ar"), not the formatting locale with -u- extensions.
-  const locale = useI18nStore((s) => s.loadedLang);
+  const locale = useI18nStore(selectLoadedLang);
   return {
     userName: user.name ?? "",
     locale,

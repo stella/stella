@@ -3,11 +3,11 @@ import * as v from "valibot";
 import { ORGANIZATION_NAME_MAX_LENGTH } from "@stll/api-contract/organization-create";
 import { ORGANIZATION_SLUG_RULES } from "@stll/auth-model";
 
-import { getTranslator } from "@/i18n/i18n-store";
+import { getCoreTranslator } from "@/i18n/i18n-store";
 import { requiredTrimmedStringSchema } from "@/lib/schema";
 
 export const getOrganizationSchema = () => {
-  const t = getTranslator();
+  const t = getCoreTranslator();
 
   return v.strictObject({
     name: v.pipe(

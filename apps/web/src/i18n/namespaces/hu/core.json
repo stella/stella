@@ -801,6 +801,8 @@
   "session": {
     "expired": "A munkamenete lejárt",
     "expiredDescription": "Jelentkezzen be egy új lapon. A beírt tartalom ezen az oldalon marad.",
+    "rateLimitExceeded": "Túl sok próbálkozás. Kérjük, próbálja újra később.",
+    "reauthenticationRequired": "A művelet folytatásához jelentkezzen be újra.",
     "signIn": "Bejelentkezés",
     "sso": {
       "continueWithSso": "Folytatás SSO-val",

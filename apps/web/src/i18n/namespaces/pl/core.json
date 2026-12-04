@@ -801,6 +801,8 @@
   "session": {
     "expired": "Twoja sesja wygasła",
     "expiredDescription": "Zaloguj się w nowej karcie. Wpisana treść pozostanie na tej stronie.",
+    "rateLimitExceeded": "Zbyt wiele prób. Spróbuj ponownie później.",
+    "reauthenticationRequired": "Zaloguj się ponownie, aby kontynuować tę czynność.",
     "signIn": "Zaloguj się",
     "sso": {
       "continueWithSso": "Kontynuuj przez SSO",

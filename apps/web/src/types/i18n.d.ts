@@ -2,12 +2,14 @@ import type { ReactNode } from "react";
 
 import type { IntlConfig } from "use-intl";
 
-import type { LocaleMessages } from "@/i18n/i18n-store";
+import type { CoreMessages, LocaleMessages } from "@/i18n/i18n-store";
 import type I18nMessages from "@/i18n/langs/messages.gen";
 
 type LocalizedIntlProviderProps = Omit<IntlConfig, "messages"> & {
   children: ReactNode;
-  messages: LocaleMessages;
+  // A locale's whole catalog, or the shell's `core` domain for the views that
+  // render before one is ready (root pending, error and not found).
+  messages: LocaleMessages | CoreMessages;
 };
 
 declare module "use-intl" {

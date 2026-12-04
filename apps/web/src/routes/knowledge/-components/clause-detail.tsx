@@ -74,7 +74,7 @@ import { InlineEdit } from "@/components/inline-edit";
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -1088,7 +1088,7 @@ const ClauseLanguageField = ({
   onRefresh: () => void;
 }) => {
   const t = useTranslations();
-  const lang = useI18nStore((s) => s.lang);
+  const lang = useI18nStore(selectLang);
 
   const compareLabel = compareByLocale(lang);
   const options: LanguagePick[] = LANGUAGES.map((language) => ({

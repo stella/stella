@@ -801,6 +801,8 @@
   "session": {
     "expired": "Votre session a expiré",
     "expiredDescription": "Reconnectez-vous dans un nouvel onglet. Votre saisie reste sur cette page.",
+    "rateLimitExceeded": "Trop de tentatives. Veuillez réessayer plus tard.",
+    "reauthenticationRequired": "Reconnectez-vous pour poursuivre cette action.",
     "signIn": "Se connecter",
     "sso": {
       "continueWithSso": "Continuer avec SSO",

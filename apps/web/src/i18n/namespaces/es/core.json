@@ -801,6 +801,8 @@
   "session": {
     "expired": "Su sesión ha caducado",
     "expiredDescription": "Inicie sesión en una pestaña nueva. Lo que ha escrito se mantiene en esta página.",
+    "rateLimitExceeded": "Demasiados intentos. Inténtelo de nuevo más tarde.",
+    "reauthenticationRequired": "Vuelva a iniciar sesión para continuar con esta acción.",
     "signIn": "Iniciar sesión",
     "sso": {
       "continueWithSso": "Continuar con SSO",

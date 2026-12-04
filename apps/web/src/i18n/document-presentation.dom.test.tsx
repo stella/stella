@@ -20,7 +20,8 @@ const {
 } = await import("@/lib/account/presentation-prefs/provider");
 const { loadClientDocumentPresentation } =
   await import("./document-presentation");
-const { useI18nStore } = await import("./i18n-store");
+const { selectLoadedLang, selectRenderedMessages, useI18nStore } =
+  await import("./i18n-store");
 const { seedLegacyBrowserStorage } =
   await import("@/lib/account/browser-storage.test-fixtures");
 const { legacyBrowserStorage } = await import("@/lib/account/browser-storage");
@@ -56,15 +57,15 @@ test("account changes replace the catalogue before navigation completes without 
         memberSessionFor({ userId: user.id, locale: user.locale }),
       );
       await loadClientDocumentPresentation(queryClient);
-      expect(useI18nStore.getState().loadedLang).toBe(user.locale);
-      expect(useI18nStore.getState().messages.common.legalDatabase).toBe(
-        user.navigation,
-      );
+      expect(selectLoadedLang(useI18nStore.getState())).toBe(user.locale);
+      expect(
+        selectRenderedMessages(useI18nStore.getState()).common.legalDatabase,
+      ).toBe(user.navigation);
     }
   } finally {
     initializeBrowserPresentationPrefs(defaultPresentationPrefs);
     queryClient.clear();
-    await useI18nStore.getState().loadMessages(initialI18n.loadedLang);
+    await useI18nStore.getState().loadMessages(selectLoadedLang(initialI18n));
     useI18nStore.setState(initialI18n);
   }
 });
@@ -84,11 +85,11 @@ test("navigation by the same account retains a freshly selected catalogue despit
     await loadClientDocumentPresentation(queryClient);
     await useI18nStore.getState().loadMessages("cs");
     await loadClientDocumentPresentation(queryClient);
-    expect(useI18nStore.getState().loadedLang).toBe("cs");
+    expect(selectLoadedLang(useI18nStore.getState())).toBe("cs");
   } finally {
     initializeBrowserPresentationPrefs(defaultPresentationPrefs);
     queryClient.clear();
-    await useI18nStore.getState().loadMessages(initialI18n.loadedLang);
+    await useI18nStore.getState().loadMessages(selectLoadedLang(initialI18n));
     useI18nStore.setState(initialI18n);
   }
 });
@@ -146,14 +147,14 @@ test("document migration updates an already mounted preference provider", async 
     expect(view.getByLabelText("mounted locale").textContent).toBe("de");
     expect(savedPrefs.theme).toBe("dark");
     expect(savedPrefs.visitorLocale).toBe("de");
-    expect(useI18nStore.getState().loadedLang).toBe("de");
+    expect(selectLoadedLang(useI18nStore.getState())).toBe("de");
     expect(legacyBrowserStorage.getItem(key).unwrap()).toBeNull();
   } finally {
     view.unmount();
     initializeBrowserPresentationPrefs(defaultPresentationPrefs);
     legacyBrowserStorage.removeItem(key);
     queryClient.clear();
-    await useI18nStore.getState().loadMessages(initialI18n.loadedLang);
+    await useI18nStore.getState().loadMessages(selectLoadedLang(initialI18n));
     useI18nStore.setState(initialI18n);
   }
 });

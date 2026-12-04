@@ -46,7 +46,6 @@ test("not found renders a message and a route back without redirecting", () => {
   const markup = renderToStaticMarkup(
     <IntlProvider
       locale="en"
-      // @ts-expect-error -- the shell is the core subset of the total catalog type; rendering against it is what this test checks
       messages={en}
       timeZone="UTC"
       {...intlErrorHandlers("en")}
@@ -126,7 +125,6 @@ for (const { locale, messages } of [
         <QueryClientProvider client={client}>
           <IntlProvider
             locale={locale}
-            // @ts-expect-error -- the shell is the core subset of the total catalog type; rendering against it is what this test checks
             messages={messages}
             timeZone="UTC"
             {...intlErrorHandlers(locale)}

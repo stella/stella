@@ -801,6 +801,8 @@
   "session": {
     "expired": "انتهت جلستك",
     "expiredDescription": "سجّل الدخول من علامة تبويب جديدة. يبقى ما كتبته في هذه الصفحة.",
+    "rateLimitExceeded": "محاولات كثيرة جدًا. يُرجى المحاولة مرة أخرى لاحقًا.",
+    "reauthenticationRequired": "سجّل الدخول مرة أخرى للمتابعة بهذا الإجراء.",
     "signIn": "تسجيل الدخول",
     "sso": {
       "continueWithSso": "المتابعة عبر SSO",
