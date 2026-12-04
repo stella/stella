@@ -27,6 +27,7 @@ base_totals="$RUNNER_TEMP/bundle-startup-base.json"
 echo "Measuring the startup bundle of merge base $base_sha"
 bash scripts/retry.sh git fetch --no-tags --depth=1 origin "$base_sha"
 git worktree add --detach "$base_dir" "$base_sha"
+trap 'git worktree remove --force "$base_dir"' EXIT
 (
   cd "$base_dir"
   cp apps/web/.env.example apps/web/.env
