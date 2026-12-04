@@ -1,3 +1,4 @@
+// parser-output-unchanged: Archive classification leaves the same XML entry in use for accepted documents.
 // parser-output-unchanged: [at-findok] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -17,6 +18,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   PublisherPageError,
+  readPublisherBytesPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
@@ -904,11 +906,16 @@ const buildDecision = async ({
   const entryPath = `Gesamt/${item.stammNr}.Entscheidungstext.xml`;
   const xml = await archive.readEntryString(entryPath);
   if (xml === null) {
-    throw new PublisherPageError({
-      reason: "invalid-shape",
+    const invalidArchive = readPublisherBytesPage({
+      body: compressed,
       adapterKey: ADAPTER_KEYS.AT_FINDOK,
       cursor,
+      inspect: () => Result.err({ type: "invalid-shape" }),
     });
+    if (invalidArchive.isErr()) {
+      throw invalidArchive.error;
+    }
+    return panic("Findok archive validation accepted an absent decision entry");
   }
   const validatedXml = validatePublisherPage({
     body: xml,

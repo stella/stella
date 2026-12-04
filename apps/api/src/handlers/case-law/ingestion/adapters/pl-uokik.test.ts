@@ -791,6 +791,40 @@ describe("what the register does not serve", () => {
   });
 
   test.each([
+    [
+      "challenge page",
+      () =>
+        new Response('<script src="/_Incapsula_Resource"></script>', {
+          headers: { "Content-Type": "text/html" },
+        }),
+    ],
+    [
+      "challenge header with no body",
+      () =>
+        new Response(null, {
+          headers: { "cf-mitigated": "challenge" },
+        }),
+    ],
+  ] as const)(
+    "a view %s is a publisher refusal on the first request",
+    async (_, reply) => {
+      let attempts = 0;
+      testFetchState.set(
+        asFetchMock(async () => {
+          attempts += 1;
+          return await Promise.resolve(reply());
+        }),
+      );
+
+      const result = await plUokikAdapter.fetchPage(null, {});
+      expect(result.isErr() ? result.error.stopKind : null).toBe(
+        INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      );
+      expect(attempts).toBe(1);
+    },
+  );
+
+  test.each([
     ["a view without its total", { viewentry: [] }],
     ["another shape", { rows: [] }],
     ["a bare list", []],

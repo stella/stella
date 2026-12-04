@@ -1,3 +1,4 @@
+// parser-output-unchanged: classify listing and detail responses before parsing their existing HTML contracts.
 // parser-output-unchanged: [pl-kio] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -17,6 +18,7 @@ import { Buffer } from "node:buffer";
 import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day-slice-walk";
 import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
+import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisher,
@@ -96,7 +98,7 @@ import {
   readPresent,
   readUnavailable,
 } from "@/api/lib/errors/read-outcome";
-import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 /**
  * Polish public-procurement rulings from the UZP decision database.
@@ -1276,18 +1278,6 @@ export const assemblePlKioDecision = ({
 
 // ── Requests ─────────────────────────────────────────────
 
-const publisherError = (
-  cursor: string,
-  message: string,
-  httpStatus?: number,
-): AdapterFetchError =>
-  new AdapterFetchError({
-    message: `orzeczenia.uzp.gov.pl: ${message}`,
-    adapterKey: ADAPTER_KEYS.PL_KIO,
-    cursor,
-    ...(httpStatus === undefined ? {} : { httpStatus }),
-  });
-
 type RequestOptions = {
   fetchStage: DocumentFetchStage;
   cursor: string;
@@ -1299,7 +1289,10 @@ type RequestOptions = {
 };
 
 /** A response read up to the cap, typed by what the publisher established. */
-type Received = { outcome: ReadOutcome<Uint8Array>; url: string };
+type Received = {
+  outcome: ReadOutcome<{ bytes: Uint8Array; headers: Headers }>;
+  url: string;
+};
 
 const receive = async ({
   cursor,
@@ -1338,10 +1331,13 @@ const receive = async ({
   if (responseOutcome.type !== "present") {
     return { outcome: responseOutcome, url };
   }
-  const { body, status } = responseOutcome.value;
+  const { body, headers, status } = responseOutcome.value;
   if (body === null) {
     return {
-      outcome: readUnavailable({ kind: "empty-body", status }),
+      outcome:
+        responseKind === "document"
+          ? readUnavailable({ kind: "empty-body", status })
+          : readPresent({ bytes: new Uint8Array(), headers }),
       url,
     };
   }
@@ -1372,21 +1368,30 @@ const receive = async ({
       url,
     };
   }
-  if (read.value.length === 0) {
+  if (read.value.length === 0 && responseKind === "document") {
     return {
       outcome: readUnavailable({ kind: "empty-body", status }),
       url,
     };
   }
-  return { outcome: readPresent(read.value), url };
+  return { outcome: readPresent({ bytes: read.value, headers }), url };
 };
 
 const request = async (
   options: RequestOptions,
-): Promise<{ outcome: ReadOutcome<string>; url: string }> => {
+): Promise<{
+  outcome: ReadOutcome<{ body: string; headers: Headers }>;
+  url: string;
+}> => {
   const { outcome, url } = await receive(options);
   return outcome.type === "present"
-    ? { outcome: readPresent(new TextDecoder().decode(outcome.value)), url }
+    ? {
+        outcome: readPresent({
+          body: new TextDecoder().decode(outcome.value.bytes),
+          headers: outcome.value.headers,
+        }),
+        url,
+      }
     : { outcome, url };
 };
 
@@ -1455,29 +1460,35 @@ const listPage = async ({
       }),
     );
   }
-  const listing = readPlKioListing(requested.outcome.value);
-  if (listing === null) {
-    return Result.err(
-      publisherError(cursor, "listing answered a page with no result count"),
-    );
-  }
-  const total = listing.counts[RESULT_COUNT_INDEX.ALL];
-  const expected = expectedRows(total, page);
-  if (listing.rows.length !== expected) {
-    // The count promises rows the markup did not yield: unknown markup, not
-    // a shorter window, so nothing past them may be checkpointed.
-    return Result.err(
-      publisherError(
-        cursor,
-        `listing page ${page} held ${listing.rows.length} rows where its count of ${total} promises ${expected}`,
-      ),
-    );
-  }
-  return Result.ok({
-    ...listing,
-    total,
-    url: requested.url,
-    form: form.toString(),
+  return readPublisherTextPage({
+    ...requested.outcome.value,
+    adapterKey: ADAPTER_KEYS.PL_KIO,
+    cursor,
+    inspect: (body) => {
+      const listing = readPlKioListing(body);
+      if (listing === null) {
+        return Result.err({
+          type: "invalid-shape",
+          message:
+            "orzeczenia.uzp.gov.pl: listing answered a page with no result count",
+        });
+      }
+      const total = listing.counts[RESULT_COUNT_INDEX.ALL];
+      const expected = expectedRows(total, page);
+      if (listing.rows.length !== expected) {
+        // A short answer cannot checkpoint past the rows its count promises.
+        return Result.err({
+          type: "invalid-shape",
+          message: `orzeczenia.uzp.gov.pl: listing page ${page} held ${listing.rows.length} rows where its count of ${total} promises ${expected}`,
+        });
+      }
+      return Result.ok({
+        ...listing,
+        total,
+        url: requested.url,
+        form: form.toString(),
+      });
+    },
   });
 };
 
@@ -1548,13 +1559,26 @@ export const fetchPlKioDecision = async ({
       }),
     );
   }
-  const detailBody = detailRequested.outcome.value;
-  const record = readPlKioDetail(detailBody);
-  if (record === null) {
-    return Result.err(
-      publisherError(cursor, `record ${id} answered unreadable detail`, 200),
-    );
+  const detail = readPublisherTextPage({
+    ...detailRequested.outcome.value,
+    adapterKey: ADAPTER_KEYS.PL_KIO,
+    cursor,
+    refusalScope: "document",
+    inspect: (body) => {
+      const record = readPlKioDetail(body);
+      return record === null
+        ? Result.err({
+            type: "invalid-shape",
+            message: `orzeczenia.uzp.gov.pl: record ${id} answered unreadable detail`,
+            httpStatus: 200,
+          })
+        : Result.ok({ record, body });
+    },
+  });
+  if (detail.isErr()) {
+    return detail;
   }
+  const { record, body: detailBody } = detail.value;
   const content = await receive({
     cursor,
     fetchStage: "document",
@@ -1602,7 +1626,7 @@ export const fetchPlKioDecision = async ({
       detailHtml: detailBody,
       document: {
         type: "read",
-        html: new TextDecoder().decode(content.outcome.value),
+        html: new TextDecoder().decode(content.outcome.value.bytes),
       },
     }),
   );

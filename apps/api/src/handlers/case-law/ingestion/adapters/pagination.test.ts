@@ -22,17 +22,12 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
-import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
   mockFetchWithFixtures,
   saveFixture,
 } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import {
-  asFetchMock,
-  asTestRaw,
-  readTestJson,
-} from "@/api/tests/helpers/test-tool-set";
+import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const testFetchState = createTestFetch();
 
@@ -41,6 +36,13 @@ const HTML_FIXTURE_NAME = "pagination-test-html.json";
 
 type TestItem = { id: number };
 type TestResponse = { results: TestItem[]; total: number };
+
+const testResponseSchema = v.object({
+  results: v.array(v.object({ id: v.number() })),
+  total: v.number(),
+});
+const isTestResponse = (value: unknown): value is TestResponse =>
+  v.is(testResponseSchema, value);
 
 const makeFixture = (items: TestItem[], total: number) =>
   JSON.stringify({ results: items, total });
@@ -77,8 +79,8 @@ const createTestPageFetcher = (opts?: {
       url: `https://example.com/test-api?page=${page}`,
     }),
 
-    parseResponse: async (resp) =>
-      Result.ok(await readTestJson<TestResponse>(resp)),
+    isResponse: isTestResponse,
+    unparseablePage: "retry-once",
 
     extractItems: (data) => ({
       items: data.results,
@@ -243,11 +245,6 @@ describe("createPagePaginatedFetch", () => {
       { pattern: "/test-api", fixture: FIXTURE_NAME },
     ]);
 
-    const refusal = new AdapterFetchError({
-      message: "test: the body states no results array",
-      adapterKey: ADAPTER_KEYS.PL_COURTS,
-      cursor: null,
-    });
     const fetchPage = createPagePaginatedFetch<TestResponse>({
       adapterKey: ADAPTER_KEYS.PL_COURTS,
       pageSize: 3,
@@ -255,7 +252,7 @@ describe("createPagePaginatedFetch", () => {
       buildRequest: (page) => ({
         url: `https://example.com/test-api?page=${page}`,
       }),
-      parseResponse: async () => await Promise.resolve(Result.err(refusal)),
+      isResponse: (_value): _value is TestResponse => false,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
     });
@@ -266,7 +263,10 @@ describe("createPagePaginatedFetch", () => {
     if (!Result.isError(result)) {
       return;
     }
-    expect(result.error.message).toBe("test: the body states no results array");
+    expect(result.error).toMatchObject({
+      reason: "invalid-shape",
+      cursor: "offset:3",
+    });
   });
 
   test("a page that stays unparseable after its retry is the publisher unavailable", async () => {
@@ -284,9 +284,72 @@ describe("createPagePaginatedFetch", () => {
     if (!Result.isError(result)) {
       return;
     }
-    expect(result.error.message).toContain("retry unparseable");
     expect(result.error.stopKind).toBe(INGESTION_STOP_KIND.SOURCE_UNREACHABLE);
   });
+
+  test.each([
+    {
+      label: "a body challenge on the first attempt",
+      responses: [
+        () => new Response('<script src="/_Incapsula_Resource"></script>'),
+      ],
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    },
+    {
+      label: "a header-only challenge on the first attempt",
+      responses: [
+        () => new Response(null, { headers: { "cf-mitigated": "challenge" } }),
+      ],
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    },
+    {
+      label: "a login interstitial on the first attempt",
+      responses: [
+        () =>
+          new Response(
+            '<!-- gateway --><html><form><input type="password"></form></html>',
+            {
+              headers: { "content-type": "text/html" },
+            },
+          ),
+      ],
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    },
+    {
+      label: "a challenge after a syntax retry",
+      responses: [
+        () => new Response("{"),
+        () => new Response(null, { headers: { "cf-mitigated": "challenge" } }),
+      ],
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    },
+    {
+      label: "an invalid envelope after a syntax retry",
+      responses: [() => new Response("{"), () => Response.json({})],
+      stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+    },
+  ])(
+    "holds the cursor and keeps the classification for $label",
+    async ({ responses, stopKind }) => {
+      let attempts = 0;
+      testFetchState.set(
+        asFetchMock(
+          async () => responses.at(attempts++)?.() ?? Response.json({}),
+        ),
+      );
+      restore = () => {
+        testFetchState.restore();
+      };
+
+      const result = await createTestPageFetcher()("offset:3", {});
+
+      expect(result.isErr()).toBe(true);
+      if (result.isErr()) {
+        expect(result.error).toMatchObject({ stopKind, cursor: "offset:3" });
+      }
+      expect(attempts).toBe(responses.length);
+    },
+  );
 
   test("returns error for invalid cursor", async () => {
     const fetchPage = createTestPageFetcher();
@@ -361,8 +424,7 @@ describe("createPagePaginatedFetch", () => {
       buildRequest: (page) => ({
         url: `https://example.com/test-api?page=${page}`,
       }),
-      parseResponse: async (response) =>
-        Result.ok(await readTestJson<TestResponse>(response)),
+      isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => {
         const item = asTestRaw<TestItem>(raw);
@@ -400,8 +462,7 @@ describe("createPagePaginatedFetch", () => {
       buildRequest: (page) => ({
         url: `https://example.com/test-api?page=${page}&pageSize=20`,
       }),
-      parseResponse: async (resp) =>
-        Result.ok(await readTestJson<TestResponse>(resp)),
+      isResponse: isTestResponse,
       extractItems: (data) => ({
         items: data.results,
         total: data.total,
@@ -426,8 +487,7 @@ describe("createPagePaginatedFetch", () => {
       buildRequest: (page) => ({
         url: `https://example.com/test-api?page=${page}&pageSize=100`,
       }),
-      parseResponse: async (resp) =>
-        Result.ok(await readTestJson<TestResponse>(resp)),
+      isResponse: isTestResponse,
       extractItems: (data) => ({
         items: data.results,
         total: data.total,
@@ -463,8 +523,7 @@ describe("createPagePaginatedFetch", () => {
       buildRequest: (page) => ({
         url: `https://example.com/test-api?page=${page}`,
       }),
-      parseResponse: async (resp) =>
-        Result.ok(await readTestJson<TestResponse>(resp)),
+      isResponse: isTestResponse,
       extractItems: (data) => ({
         items: data.results,
         total: data.total,
@@ -942,8 +1001,7 @@ test("a walk whose name carries the cursor separator is refused", () => {
           followedBy: null,
         },
       ],
-      parseResponse: async (resp) =>
-        Result.ok(await readTestJson<TestResponse>(resp)),
+      isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
     });
@@ -985,8 +1043,7 @@ describe("a walk that names itself as its successor", () => {
           followedBy,
         },
       ],
-      parseResponse: async (resp) =>
-        Result.ok(await readTestJson<TestResponse>(resp)),
+      isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
     });
@@ -1043,8 +1100,7 @@ describe("walks configured by the source", () => {
             }),
         }),
       },
-      parseResponse: async (resp) =>
-        Result.ok(await readTestJson<TestResponse>(resp)),
+      isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
     });
@@ -1231,8 +1287,7 @@ describe("the plain walk recovers from what a configured one left behind", () =>
           }),
         }),
       },
-      parseResponse: async (resp) =>
-        Result.ok(await readTestJson<TestResponse>(resp)),
+      isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
     });
@@ -1296,8 +1351,7 @@ test("a walk may not take the name a plain cursor carries", () => {
           followedBy: null,
         },
       ],
-      parseResponse: async (resp) =>
-        Result.ok(await readTestJson<TestResponse>(resp)),
+      isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
     });

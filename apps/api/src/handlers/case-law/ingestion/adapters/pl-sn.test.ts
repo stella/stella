@@ -558,6 +558,85 @@ describe("walking decision-date months oldest first", () => {
     },
   );
 
+  test.each([
+    [
+      "refusal without an upstream status",
+      envelope({ error: "Brak tokenu" }),
+      "publisher_refusal",
+      undefined,
+    ],
+    [
+      "outer refusal without an upstream status",
+      JSON.stringify({
+        success: true,
+        message: 401,
+        data: { error: "Brak tokenu" },
+      }),
+      "publisher_refusal",
+      undefined,
+    ],
+    [
+      "upstream unavailable",
+      envelope({ error: "Service unavailable", debug: { json_status: 503 } }),
+      "source_unreachable",
+      503,
+    ],
+    [
+      "unusable result",
+      envelope({ error: "Invalid request", debug: { json_status: 422 } }),
+      "adapter_error",
+      422,
+    ],
+  ])(
+    "holds the crawl on a relayed %s",
+    async (_label, body, stopKind, status) => {
+      let requests = 0;
+      testFetchState.set(
+        asFetchMock(async () => {
+          requests += 1;
+          return await Promise.resolve(jsonResponse(body));
+        }),
+      );
+
+      const cursor = "1994-03:0";
+      const result = await plSnAdapter.fetchPage(cursor, {});
+
+      expect(Result.isError(result) && result.error).toMatchObject({
+        stopKind,
+        cursor,
+      });
+      expect(Result.isError(result) && result.error.httpStatus).toBe(status);
+      expect(requests).toBe(1);
+    },
+  );
+
+  test.each([null, ""])(
+    "recognises refusal headers with an empty body (%p)",
+    async (body) => {
+      let requests = 0;
+      testFetchState.set(
+        asFetchMock(async () => {
+          requests += 1;
+          return await Promise.resolve(
+            new Response(body, {
+              headers: { "cf-mitigated": "challenge", "Retry-After": "30" },
+            }),
+          );
+        }),
+      );
+
+      const cursor = "1994-03:0";
+      const result = await plSnAdapter.fetchPage(cursor, {});
+
+      expect(Result.isError(result) && result.error).toMatchObject({
+        stopKind: "publisher_refusal",
+        cursor,
+        retryAfter: "30",
+      });
+      expect(requests).toBe(1);
+    },
+  );
+
   // The publisher's bot management answers in the proxy's place, at 200 and
   // as HTML, for every task. That is sn.pl refusing automated clients, which
   // the source's health must say, not an envelope this adapter misread.
@@ -596,7 +675,7 @@ describe("walking decision-date months oldest first", () => {
 
       expect(Result.isError(result) && result.error).toMatchObject({
         stopKind: "publisher_refusal",
-        message: `sn.pl: ${challengedTask} answered a bot challenge (imperva)`,
+        message: expect.stringContaining("answered a bot challenge (imperva)"),
       });
     },
   );

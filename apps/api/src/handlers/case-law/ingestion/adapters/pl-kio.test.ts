@@ -9,12 +9,14 @@ import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { buildPlDecision } from "@stll/case-law-adapters/pl-courts";
+import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { sha256Hex as hashContent } from "@stll/sha256/node";
 
 import {
@@ -692,11 +694,13 @@ type Seen = { url: string; body: string };
 type StubOverrides = {
   detailStatus?: number;
   detailHtml?: string;
+  detailResponse?: () => Response;
   contentStatus?: number;
   contentHtml?: string;
   /** Serves a document body of this many bytes instead of the fixture. */
   contentBytes?: number;
   listingStatus?: number;
+  listingResponse?: () => Response;
   /** Replaces the captured month listing, keyed by page number. */
   monthPages?: Readonly<Record<string, string>>;
 };
@@ -722,6 +726,9 @@ const stubPublisher = async (
       const body = typeof init?.body === "string" ? init.body : "";
       seen.push({ url, body });
       if (url.endsWith("/Home/GetResults")) {
+        if (overrides.listingResponse !== undefined) {
+          return overrides.listingResponse();
+        }
         if (overrides.listingStatus !== undefined) {
           return html("", overrides.listingStatus);
         }
@@ -733,6 +740,9 @@ const stubPublisher = async (
         return html(pages[form.get("Pg") ?? ""] ?? pages["2"] ?? "");
       }
       if (url.includes("/Home/Details/")) {
+        if (overrides.detailResponse !== undefined) {
+          return overrides.detailResponse();
+        }
         if (overrides.detailHtml !== undefined) {
           return html(overrides.detailHtml);
         }
@@ -836,6 +846,55 @@ describe("walking a month", () => {
     const page = await plKioAdapter.fetchPage("2025-09:0+0", {});
     expect(Result.isError(page)).toBe(true);
     expect(listingRequests(seen)).toHaveLength(6);
+  });
+
+  test.each([
+    [
+      "challenge page",
+      () => html('<script src="/_Incapsula_Resource"></script>'),
+    ],
+    [
+      "challenge header with no body",
+      () =>
+        new Response(null, {
+          headers: { "cf-mitigated": "challenge" },
+        }),
+    ],
+  ] as const)(
+    "a listing %s stops after the first request",
+    async (_, listingResponse) => {
+      const seen = await stubPublisher({ listingResponse });
+      const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+      expect(result.isErr() ? result.error.stopKind : null).toBe(
+        INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      );
+      expect(listingRequests(seen)).toHaveLength(1);
+    },
+  );
+
+  test("a detail challenge records a document refusal and skips the content request", async () => {
+    const seen = await stubPublisher({
+      monthPages: {
+        "1": listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
+      },
+      detailResponse: () =>
+        new Response(null, {
+          headers: { "cf-mitigated": "challenge" },
+        }),
+    });
+    const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+    const error = result.isErr() ? result.error : undefined;
+    expect(error).toBeInstanceOf(PublisherPageError);
+    expect(error).toMatchObject({
+      classification: "refusal",
+      refusalScope: "document",
+    });
+    expect(
+      seen.filter(({ url }) => url.includes("/Home/Details/")),
+    ).toHaveLength(1);
+    expect(seen.some(({ url }) => url.includes("/Home/ContentHtml/"))).toBe(
+      false,
+    );
   });
 
   test("a page yielding fewer rows than its count promises fails rather than advancing", async () => {

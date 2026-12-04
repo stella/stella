@@ -1,3 +1,4 @@
+// parser-output-unchanged: Response classification preserves the accepted proxy envelope and its raw text.
 // parser-output-unchanged: [pl-sn] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -106,7 +107,6 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
  * what relates a row here to its SAOS copy.
  */
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
-import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -119,7 +119,10 @@ import {
 } from "./internal-helpers";
 import { buildPlainTextItem } from "./item-build";
 import { plSupremeCourtRulingKeys } from "./pl-sn-ruling-keys";
-import { readBotChallenge } from "./publisher-page";
+import {
+  type PublisherPageEvidence,
+  readPublisherTextPage,
+} from "./publisher-page";
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import {
   readBodyText,
@@ -361,16 +364,11 @@ type ProxyRequestOptions = {
   timeoutMs: number;
 };
 
-const proxyError = (
-  cursor: string,
-  message: string,
-  httpStatus?: number,
-): AdapterFetchError =>
+const proxyError = (cursor: string, message: string): AdapterFetchError =>
   new AdapterFetchError({
     message: `sn.pl: ${message}`,
     adapterKey: ADAPTER_KEYS.PL_SN,
     cursor,
-    ...(httpStatus === undefined ? {} : { httpStatus }),
   });
 
 type ProxyResponse = {
@@ -380,6 +378,35 @@ type ProxyResponse = {
   payload: unknown;
   /** The URL that answered, for a recorded fixture's provenance. */
   url: string;
+};
+
+const inspectProxyBody = (
+  raw: string,
+  task: ProxyTask,
+  url: string,
+): Result<ProxyResponse, PublisherPageEvidence> => {
+  const parsed = Result.try({
+    try: (): unknown => JSON.parse(raw),
+    catch: () => null,
+  });
+  const message = `sn.pl: ${task} answered no readable envelope`;
+  if (parsed.isErr()) {
+    return Result.err({ type: "invalid-syntax", message });
+  }
+  const payload = readPlSnEnvelope(parsed.value);
+  const refused = readPlSnRefusal(
+    payload ?? (isRecord(parsed.value) ? parsed.value["data"] : null),
+  );
+  if (refused !== null) {
+    return Result.err({
+      type: "relayed-error",
+      message: `sn.pl: ${task} was refused: ${refused.error}`,
+      httpStatus: refused.status,
+    });
+  }
+  return payload === null
+    ? Result.err({ type: "invalid-shape", message })
+    : Result.ok({ raw, payload, url });
 };
 
 /**
@@ -434,57 +461,31 @@ const requestProxy = async ({
   const response = fetched.value;
 
   const body = await readBodyText(fetched, signal);
-  if (body.type !== "present") {
-    const error = unreadPublisherError({
-      outcome: body,
+  if (
+    body.type === "present" ||
+    (body.type === "unavailable" && body.cause.kind === "empty-body")
+  ) {
+    return readPublisherTextPage({
+      body: body.type === "present" ? body.value : "",
+      headers: response.headers,
       adapterKey: ADAPTER_KEYS.PL_SN,
       cursor,
-      message: "sn.pl proxy body unread",
+      inspect: (raw) => inspectProxyBody(raw, task, target.toString()),
     });
-    // Transport failures retain their rejection path and Error identity.
-    if (body.type === "unavailable" && body.cause.kind === "thrown") {
-      return await Promise.reject(
-        body.cause.error instanceof Error ? body.cause.error : error,
-      );
-    }
-    return Result.err(error);
   }
-  const raw = body.value;
-  // The proxy answers 200 for whatever stands in front of it, so a challenge
-  // would otherwise read as an envelope the parser cannot find: a defect in
-  // this adapter, when it is the publisher refusing automated clients.
-  const challenge = readBotChallenge(raw, response.headers);
-  if (challenge !== null) {
-    return Result.err(
-      new AdapterFetchError({
-        message: `sn.pl: ${task} answered a bot challenge (${challenge})`,
-        adapterKey: ADAPTER_KEYS.PL_SN,
-        cursor,
-        stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-      }),
+  const error = unreadPublisherError({
+    outcome: body,
+    adapterKey: ADAPTER_KEYS.PL_SN,
+    cursor,
+    message: "sn.pl proxy body unread",
+  });
+  // Transport failures retain their rejection path and Error identity.
+  if (body.type === "unavailable" && body.cause.kind === "thrown") {
+    return await Promise.reject(
+      body.cause.error instanceof Error ? body.cause.error : error,
     );
   }
-  const parsed = Result.try({
-    try: (): unknown => JSON.parse(raw),
-    catch: () => null,
-  }).unwrapOr(null);
-  const payload = readPlSnEnvelope(parsed);
-  if (payload === null) {
-    return Result.err(
-      proxyError(cursor, `${task} answered no readable envelope`),
-    );
-  }
-  const refusal = readPlSnRefusal(payload);
-  if (refusal !== null) {
-    return Result.err(
-      proxyError(
-        cursor,
-        `${task} was refused: ${refusal.error}`,
-        refusal.status,
-      ),
-    );
-  }
-  return Result.ok({ raw, payload, url: target.toString() });
+  return Result.err(error);
 };
 
 type ListWindowOptions = {

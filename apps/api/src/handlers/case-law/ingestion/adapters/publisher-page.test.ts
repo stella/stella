@@ -1,8 +1,11 @@
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
   PublisherPageError,
-  readBotChallenge,
+  type PublisherPageEvidence,
+  readPublisherBytesPage,
+  readPublisherTextPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -13,11 +16,16 @@ import { readEvidence } from "@/api/lib/observability/failure-evidence";
 
 const context = { adapterKey: "cz-regional", cursor: "2026-01-01:0" };
 
+const pageError = (result: Result<unknown, PublisherPageError>) =>
+  result.isErr() ? result.error : panic("Expected a publisher page error");
+
 describe("publisher response failure grading inputs", () => {
   const expected = {
     "too-small": "source_unreachable",
     "content-type": "source_unreachable",
     interstitial: "publisher_refusal",
+    "relayed-refusal": "publisher_refusal",
+    "unexpected-format": "source_unreachable",
     "invalid-syntax": "adapter_error",
     "invalid-shape": "adapter_error",
   } as const satisfies Record<PublisherPageError["reason"], string>;
@@ -25,6 +33,8 @@ describe("publisher response failure grading inputs", () => {
     "too-small",
     "content-type",
     "interstitial",
+    "relayed-refusal",
+    "unexpected-format",
     "invalid-syntax",
     "invalid-shape",
   ] as const satisfies readonly PublisherPageError["reason"][];
@@ -33,6 +43,18 @@ describe("publisher response failure grading inputs", () => {
     publisher_refusal: "anticipated",
     adapter_error: "defect",
   } as const;
+  const evidence = {
+    "too-small": "too-small",
+    "content-type": "content-type",
+    interstitial: "invalid-shape",
+    "relayed-refusal": "relayed-error",
+    "unexpected-format": "unexpected-format",
+    "invalid-syntax": "invalid-syntax",
+    "invalid-shape": "invalid-shape",
+  } as const satisfies Record<
+    PublisherPageError["reason"],
+    PublisherPageEvidence["type"]
+  >;
 
   test("covers every publisher response rejection", () => {
     expect(Object.keys(expected).toSorted()).toEqual([...reasons].toSorted());
@@ -40,7 +62,17 @@ describe("publisher response failure grading inputs", () => {
 
   for (const reason of reasons) {
     test(`classifies ${reason} without losing the publisher outcome`, () => {
-      const error = new PublisherPageError({ ...context, reason });
+      const error = pageError(
+        readPublisherTextPage({
+          ...context,
+          body: "{}",
+          headers:
+            reason === "interstitial"
+              ? new Headers({ "retry-after": "5" })
+              : undefined,
+          inspect: () => Result.err({ type: evidence[reason] }),
+        }),
+      );
       expect(error.stopKind).toBe(expected[reason]);
       expect(
         gradeFailure(
@@ -287,7 +319,13 @@ test("inherited publisher failures preserve their finite rejection reason", () =
     ["too-small", "upstream_unavailable"],
     ["invalid-shape", "tagged_failure"],
   ] as const) {
-    const error = new PublisherPageError({ ...context, reason });
+    const error = pageError(
+      readPublisherTextPage({
+        ...context,
+        body: "{}",
+        inspect: () => Result.err({ type: reason }),
+      }),
+    );
     expect(readEvidence(error).nodes.at(0)?.discriminators).toEqual({
       reason,
       failureReason,
@@ -343,17 +381,25 @@ describe("a bot-management challenge in place of the publisher", () => {
     ["cloudflare", new Headers({ "cf-mitigated": "challenge" })],
     ["aws-waf", new Headers({ "x-amzn-waf-action": "captcha" })],
   ] as const)("%s says so in a header", (vendor, headers) => {
-    expect(
-      readBotChallenge("<html><body>Just a moment</body></html>", headers),
-    ).toBe(vendor);
-    expect(
-      validatePublisherPage({
+    for (const result of [
+      readPublisherTextPage({
         ...context,
-        body: "{}",
+        body: "",
         headers,
-        expectation: { kind: "json" },
-      }).isErr(),
-    ).toBe(true);
+        inspect: Result.ok,
+      }),
+      readPublisherBytesPage({
+        ...context,
+        body: new Uint8Array(),
+        headers,
+        inspect: Result.ok,
+      }),
+    ]) {
+      expect(pageError(result)).toMatchObject({
+        classification: "refusal",
+        message: expect.stringContaining(vendor),
+      });
+    }
   });
 
   test.each([
@@ -368,13 +414,23 @@ describe("a bot-management challenge in place of the publisher", () => {
       '<iframe src="https://geo.captcha-delivery.com/captcha/"></iframe>',
     ],
   ] as const)("%s is known by its challenge page", (vendor, body) => {
-    expect(readBotChallenge(body)).toBe(vendor);
+    expect(
+      pageError(
+        readPublisherTextPage({
+          ...context,
+          body,
+          inspect: Result.ok,
+        }),
+      ),
+    ).toMatchObject({
+      classification: "refusal",
+      message: expect.stringContaining(vendor),
+    });
   });
 
   test("a published page that quotes a marker is still the publisher's", () => {
     const page = `<html><body><p>${"Text of the decision. ".repeat(4000)}</p><p>_Incapsula_Resource</p></body></html>`;
 
-    expect(readBotChallenge(page)).toBeNull();
     expect(
       validatePublisherPage({
         ...context,
@@ -385,12 +441,22 @@ describe("a bot-management challenge in place of the publisher", () => {
   });
 
   test("the publisher's own answers carry no challenge", () => {
-    expect(readBotChallenge('{"data":[{"data":[]}]}')).toBeNull();
+    const json = '{"data":[{"quotedText":"_Incapsula_Resource"}]}';
+    const html = "<html><body><p>_Incapsula_Resource</p></body></html>";
     expect(
-      readBotChallenge(
-        "<html><body>ok</body></html>",
-        new Headers({ "x-iinfo": "0-0-0 0NNN RT(0 0)" }),
-      ),
-    ).toBeNull();
+      readPublisherTextPage({
+        ...context,
+        body: json,
+        inspect: Result.ok,
+      }).unwrap(),
+    ).toBe(json);
+    expect(
+      readPublisherTextPage({
+        ...context,
+        body: html,
+        headers: new Headers({ "x-iinfo": "0-0-0 0NNN RT(0 0)" }),
+        inspect: Result.ok,
+      }).unwrap(),
+    ).toBe(html);
   });
 });

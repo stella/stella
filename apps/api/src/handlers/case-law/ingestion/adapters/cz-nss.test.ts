@@ -1238,7 +1238,7 @@ describe("cz-nss fetchPage", () => {
     setSystemTime();
   });
 
-  test("an uncounted search checkpoints its retry and refreshes the session", async () => {
+  test("an uncounted search fails the saved page and refreshes the session", async () => {
     const { requests } = installStub({
       search: [
         htmlResponse(SESSION_PAGE),
@@ -1248,16 +1248,12 @@ describe("cz-nss fetchPage", () => {
       ],
     });
     const cursor = `${SLICE}:0`;
-    const failed = (await czNssAdapter.fetchPage(cursor, {})).unwrap();
-    expect(JSON.parse(failed.nextCursor ?? "")).toEqual({
-      date: SLICE,
-      page: 0,
-      missingCountAttempts: 1,
-    });
+    const failed = await czNssAdapter.fetchPage(cursor, {});
+    expect(Result.isError(failed)).toBe(true);
     const sessionReads = requests.filter(
       ({ method }) => method === "GET",
     ).length;
-    const retried = await czNssAdapter.fetchPage(failed.nextCursor, {});
+    const retried = await czNssAdapter.fetchPage(cursor, {});
     expect(Result.isError(retried)).toBe(false);
     expect(Result.isError(retried) ? null : retried.value.nextCursor).toBe(
       "2026-06-11:0",
@@ -1267,68 +1263,59 @@ describe("cz-nss fetchPage", () => {
     );
   });
 
-  test("persistent uncounted days reset their durable budget and return to plain cursors", async () => {
-    const recording = installRecordingLogger();
-    try {
-      installStub({
-        search: Array.from({ length: 7 }, () => htmlResponse(SESSION_PAGE)),
-      });
-      const cursor: { current: string | null } = { current: `${SLICE}:0` };
-      for (const attempt of [1, 2]) {
-        const result = (
-          await czNssAdapter.fetchPage(cursor.current, {})
-        ).unwrap();
-        cursor.current = result.nextCursor;
-        expect(JSON.parse(cursor.current ?? "")).toEqual({
-          date: SLICE,
-          page: 0,
-          missingCountAttempts: attempt,
-        });
-      }
-      const skipped = (
-        await czNssAdapter.fetchPage(cursor.current, {})
-      ).unwrap();
-      expect(skipped.nextCursor).toBe("2026-06-11:0");
-      expect(skipped.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 1,
-      });
-      cursor.current = skipped.nextCursor;
-      for (const attempt of [1, 2]) {
-        const result = (
-          await czNssAdapter.fetchPage(cursor.current, {})
-        ).unwrap();
-        cursor.current = result.nextCursor;
-        expect(JSON.parse(cursor.current ?? "")).toEqual({
-          date: "2026-06-11",
-          page: 0,
-          missingCountAttempts: attempt,
-        });
-      }
-      const nextDaySkipped = (
-        await czNssAdapter.fetchPage(cursor.current, {})
-      ).unwrap();
-      expect(nextDaySkipped.nextCursor).toBe("2026-06-12:0");
-      expect(
-        recording.records.filter(
-          ({ message }) => message === "case_law.ingestion.nss_unsettled_day",
+  test.each([
+    ["uncounted answer", SESSION_PAGE, "adapter_error"],
+    [
+      "publisher challenge",
+      '<script src="/_Incapsula_Resource"></script>',
+      "publisher_refusal",
+    ],
+  ])("holds a saved day after %s", async (_label, html, stopKind) => {
+    installStub({
+      search: [
+        htmlResponse(html),
+        htmlResponse(
+          searchPage({ statedCount: 0, rows: [], withScript: false }),
         ),
-      ).toHaveLength(2);
-      // The plain checkpoint remains usable after the retry budget resets.
-      installStub({
-        search: [
-          htmlResponse(
-            searchPage({ statedCount: 0, rows: [], withScript: false }),
-          ),
-        ],
-      });
-      const empty = (
-        await czNssAdapter.fetchPage(nextDaySkipped.nextCursor, {})
-      ).unwrap();
-      expect(empty.nextCursor).toBe("2026-06-13:0");
-    } finally {
-      recording.restore();
-    }
+      ],
+    });
+    const cursor = JSON.stringify({
+      date: SLICE,
+      page: 0,
+      missingCountAttempts: 2,
+    });
+    const result = await czNssAdapter.fetchPage(cursor, {});
+    expect(
+      Result.isError(result) ? result.error.stopKind : result.value.nextCursor,
+    ).toBe(stopKind);
+    const recovered = (await czNssAdapter.fetchPage(cursor, {})).unwrap();
+    expect(recovered.nextCursor).toBe("2026-06-11:0");
+  });
+
+  test("holds the cursor when a counted listing supplies no readable rows", async () => {
+    installStub({
+      search: [htmlResponse(searchPage({ statedCount: 1, rows: [] }))],
+    });
+
+    const result = await czNssAdapter.fetchPage(`${SLICE}:0`, {});
+    expect(result.isErr() && result.error.stopKind).toBe("adapter_error");
+  });
+
+  test("holds a continuation when it receives a page in place of its rows", async () => {
+    installStub({
+      search: [
+        htmlResponse(
+          searchPage({
+            statedCount: CZ_NSS_FIRST_PAGE_ROWS + 1,
+            rows: fullPageRows(CZ_NSS_FIRST_PAGE_ROWS),
+          }),
+        ),
+      ],
+      continuation: [htmlResponse("<html><body>Maintenance</body></html>")],
+    });
+
+    const result = await czNssAdapter.fetchPage(`${SLICE}:1`, {});
+    expect(result.isErr() && result.error.stopKind).toBe("adapter_error");
   });
 
   test("short parsed pages account for their gaps and advance across the whole stated day", async () => {
