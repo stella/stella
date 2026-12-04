@@ -19,7 +19,7 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { loadAdapterByKey } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   censusScope,
   currentCensusSourceScopes,
@@ -36,6 +36,23 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 const LEASE_EXPIRES_AT = new Date("2100-01-01T00:00:00Z");
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+const registeredCensusScope = async (
+  id: SafeId<"caseLawSource">,
+  adapterKey: string,
+  instant: string,
+) => {
+  const [entry] = await currentCensusSourceScopes({
+    sources: [{ id, adapterKey }],
+    now: new Date(instant),
+    loadAdapter: loadAdapterByKey,
+  });
+  if (entry?.scope === null || entry?.scope === undefined) {
+    panic("Registered publisher walk must expose its current census scope");
+  }
+  expect(entry.id).toBe(id);
+  return entry.scope;
+};
 
 describe.skipIf(!enabled)(
   "publisher completeness observations (postgres)",
@@ -512,40 +529,54 @@ describe.skipIf(!enabled)(
       });
     });
 
-    test("the registered adapter scope advances at the current publisher year boundary without observing it", async () => {
+    test("the publication scope advances only when UTC months close", async () => {
       const id = createSafeId<"caseLawSource">();
-      const sources = [{ id, adapterKey: "cz-us" }];
-      const initial = (
-        await currentCensusSourceScopes({
-          sources,
-          now: new Date("2026-12-31T23:59:59Z"),
-          loadAdapter: loadAdapterByKey,
-        })
-      ).at(0);
-      const current = (
-        await currentCensusSourceScopes({
-          sources,
-          now: new Date("2027-01-01T00:00:00Z"),
-          loadAdapter: loadAdapterByKey,
-        })
-      ).at(0);
-      if (
-        initial?.scope === null ||
-        initial?.scope === undefined ||
-        current?.scope === null ||
-        current?.scope === undefined
-      ) {
-        panic("Registered publisher walk must expose its current census scope");
-      }
-      expect(initial.id).toBe(id);
-      expect(current.id).toBe(id);
-      expect(initial.scope.last).toBe("2026");
-      expect(current.scope.last).toBe("2027");
-      expect(current.scope.first).toBe(initial.scope.first);
-      expect(current.scope.expectedSlices).toBe(
-        initial.scope.expectedSlices + 1,
+      const november = await registeredCensusScope(
+        id,
+        "cz-us",
+        "2026-12-31T23:59:59Z",
       );
+      const december = await registeredCensusScope(
+        id,
+        "cz-us",
+        "2027-01-01T00:00:00Z",
+      );
+      const january = await registeredCensusScope(
+        id,
+        "cz-us",
+        "2027-02-01T00:00:00Z",
+      );
+
+      expect(november.last).toBe("0000pub:2026-11");
+      expect(december.last).toBe("0000pub:2026-12");
+      expect(january.last).toBe("0000pub:2027-01");
+      expect(december.first).toBe(november.first);
+      expect(january.first).toBe(december.first);
+      expect(december.expectedSlices).toBe(november.expectedSlices + 1);
+      expect(january.expectedSlices).toBe(december.expectedSlices + 1);
     });
+
+    test.each(["cz-ns-sbirka", "eu-ecj", "pl-tk", "pl-uodo", "pl-uokik"])(
+      "%s keeps its annual census scope across New Year",
+      async (adapterKey) => {
+        const id = createSafeId<"caseLawSource">();
+        const initial = await registeredCensusScope(
+          id,
+          adapterKey,
+          "2026-12-31T23:59:59Z",
+        );
+        const current = await registeredCensusScope(
+          id,
+          adapterKey,
+          "2027-01-01T00:00:00Z",
+        );
+
+        expect(initial.last).toBe("2026");
+        expect(current.last).toBe("2027");
+        expect(current.first).toBe(initial.first);
+        expect(current.expectedSlices).toBe(initial.expectedSlices + 1);
+      },
+    );
 
     test.each(["day", "month", "year"] as const)(
       "a new %s slice invalidates a complete census before another observation is written",

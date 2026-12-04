@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import { summarizePublicationCoverage } from "@/api/handlers/case-law/decisions/coverage-years";
@@ -85,7 +86,7 @@ test("an annual row cannot cover a publication month and an oversized child stay
   ];
   const daily = publicationRange(`${root}-last`).children;
   const mostDays = daily.slice(1).map((slice) => row(slice, 1));
-  const firstDay = daily[0];
+  const firstDay = daily[0] ?? panic("Expected a publication day in the range");
   expect(
     summarizePublicationCoverage(
       [...rows, ...mostDays, row(`${firstDay}:cannot-fit`, null)],

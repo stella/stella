@@ -170,7 +170,7 @@ describe("coverage summary publication eligibility", () => {
       );
       const answer = await readCaseLawCoverageHandler(readDb, readers.load.now);
       if ("message" in answer) {
-        return panic("Expected the stored coverage answer");
+        panic("Expected the stored coverage answer");
       }
       const gaps = answer.countries.at(0)?.sources.at(0)?.knownGaps;
       expect(gaps).toMatchObject(

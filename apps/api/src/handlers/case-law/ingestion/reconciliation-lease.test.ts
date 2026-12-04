@@ -140,6 +140,14 @@ const leaseFixture = (pilot = false) => {
       }
       if (
         pilot &&
+        query.includes("WITH changed AS") &&
+        query.includes('UPDATE "case_law_reconciliation_items"')
+      ) {
+        expect(fence).toBe(true);
+        return { rows: [{ count: 0 }] };
+      }
+      if (
+        pilot &&
         query.startsWith('insert into "case_law_reconciliation_items"')
       ) {
         expect(fence).toBe(true);

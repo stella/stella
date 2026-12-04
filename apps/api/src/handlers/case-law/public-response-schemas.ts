@@ -66,9 +66,8 @@ import {
   populationCountsReadFreshnessSchema,
 } from "@/api/lib/case-law/population-count-freshness";
 import {
+  createPublicationProofFields,
   publicationCoverageBasisField,
-  publicationProofSummaryFields,
-  publicationProofYearFields,
 } from "@/api/lib/case-law/publication-coverage-contract";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
@@ -418,6 +417,11 @@ const unreadParts = v.optional(
   ),
   [],
 );
+const {
+  summary: publicationProofSummaryFields,
+  year: publicationProofYearFields,
+} = createPublicationProofFields(boundedString);
+
 const countryCoverage = {
   // An enum record keeps the literal union; a mapped array would widen it.
   country: v.enum(

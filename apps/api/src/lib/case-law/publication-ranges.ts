@@ -132,20 +132,18 @@ export const publicationCoverageLeaves = <Row extends PublicationCoverageRow>(
       return publicationCoverageLeaves(publicationRange(slice).children, rows);
     }
     const observed = rows.get(slice);
+    const proofAt =
+      observed?.reported === null ? undefined : observed?.checkedAt;
     const refused = rows.get(
       publicationFailureKey(slice, PUBLICATION_RANGE_FAILURE.cannotFit),
     );
     const cannotFit =
       refused !== undefined &&
-      (observed === undefined ||
-        observed.reported === null ||
-        refused.checkedAt >= observed.checkedAt);
+      (proofAt === undefined || refused.checkedAt >= proofAt);
     const attempt = rows.get(publicationRecheckKey(slice));
     const recheck =
       attempt !== undefined &&
-      (observed === undefined ||
-        observed.reported === null ||
-        attempt.checkedAt >= observed.checkedAt)
+      (proofAt === undefined || attempt.checkedAt >= proofAt)
         ? attempt
         : undefined;
     return [

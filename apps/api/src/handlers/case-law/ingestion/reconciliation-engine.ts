@@ -2167,9 +2167,9 @@ const walkSlice = async ({
       summary.deferred += fillable.length - index;
       break;
     }
-    // db-await-in-loop: paced publisher fetch per item, under a lease and a wall-clock budget
     const fetched = await Result.tryPromise({
       try: async () =>
+        // db-await-in-loop: paced publisher fetch per item, under a lease and a wall-clock budget
         await ingestWithinRequestDay({
           adapterKey,
           lease,

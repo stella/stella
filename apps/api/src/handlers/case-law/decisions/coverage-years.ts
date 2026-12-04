@@ -195,19 +195,20 @@ export const summarizeCaseLawCoverageYears = (
     shortSlices += row.shortSlices;
     unlistedSlices += row.unlistedSlices;
     const unsurveyed = row.notYetSurveyedSlices ?? 0;
+    const incomplete = row.provedWithIncompleteRecheck ?? 0;
+    const needsWiderBudget = row.needsWiderBudgetSlices ?? 0;
+    const cannotFit = row.cannotFitSlices ?? 0;
     notYetSurveyedSlices += unsurveyed;
     proofObservedAt = oldestProof(proofObservedAt, row.proofObservedAt);
-    provedWithIncompleteRecheck += row.provedWithIncompleteRecheck ?? 0;
-    needsWiderBudgetSlices += row.needsWiderBudgetSlices ?? 0;
+    provedWithIncompleteRecheck += incomplete;
+    needsWiderBudgetSlices += needsWiderBudget;
     const proof = {
       ...(row.proofObservedAt === undefined
         ? {}
         : { proofObservedAt: row.proofObservedAt }),
-      ...(row.provedWithIncompleteRecheck
-        ? { provedWithIncompleteRecheck: row.provedWithIncompleteRecheck }
-        : {}),
-      ...(row.needsWiderBudgetSlices
-        ? { needsWiderBudgetSlices: row.needsWiderBudgetSlices }
+      ...(incomplete > 0 ? { provedWithIncompleteRecheck: incomplete } : {}),
+      ...(needsWiderBudget > 0
+        ? { needsWiderBudgetSlices: needsWiderBudget }
         : {}),
       ...(row.incompleteRechecks === undefined
         ? {}
@@ -225,9 +226,7 @@ export const summarizeCaseLawCoverageYears = (
         shortSlices: row.shortSlices,
         unlistedSlices: row.unlistedSlices,
         ...(unsurveyed > 0 ? { notYetSurveyedSlices: unsurveyed } : {}),
-        ...(row.cannotFitSlices
-          ? { cannotFitSlices: row.cannotFitSlices }
-          : {}),
+        ...(cannotFit > 0 ? { cannotFitSlices: cannotFit } : {}),
       });
       continue;
     }
@@ -255,9 +254,7 @@ export const summarizeCaseLawCoverageYears = (
     years.push({
       ...proof,
       year: row.year,
-      type: row.provedWithIncompleteRecheck
-        ? "rechecks_incomplete"
-        : "complete",
+      type: incomplete > 0 ? "rechecks_incomplete" : "complete",
     });
   }
 
@@ -368,18 +365,13 @@ export const readCaseLawCoverageYearsQuery = async (
   const reconciledSourceIds: SafeId<"caseLawSource">[] = [];
   const undatedSlices: SQL[] = [];
 
-  const publicationSources = sources.filter(
+  const publicationSource = sources.find(
     ({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_US,
   );
-  const publicationReads = await Promise.all(
-    publicationSources.map(async ({ id }) => ({
-      id,
-      read: await readPublicationCoverageRows(tx, id),
-    })),
-  );
-  for (const { id, read } of publicationReads) {
+  if (publicationSource !== undefined) {
+    const read = await readPublicationCoverageRows(tx, publicationSource.id);
     result.set(
-      String(id),
+      String(publicationSource.id),
       read.type === "overflow"
         ? {
             type: "not_reconciled",

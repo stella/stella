@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq, inArray, isNull, like, sql } from "drizzle-orm";
 /**
  * Crawl-coverage ledger.
@@ -173,30 +174,35 @@ export const recordSliceWalkFailure = async (
     // streak. A newer successful proof supersedes it.
     const markerSlice = publicationRecheckKey(slice);
     const failedAt = publicationAttempt?.failedAt;
-    const prior =
+    const read =
       failedAt === undefined
-        ? []
-        : await tx
-            .select({
-              slice: caseLawCoverageSlices.slice,
-              checkedAt: caseLawCoverageSlices.checkedAt,
-              reported: caseLawCoverageSlices.reported,
-            })
-            .from(caseLawCoverageSlices)
-            .where(
-              and(
-                eq(caseLawCoverageSlices.sourceId, sourceId),
-                inArray(caseLawCoverageSlices.slice, [slice, markerSlice]),
+        ? undefined
+        : await readBounded(
+            tx
+              .select({
+                slice: caseLawCoverageSlices.slice,
+                checkedAt: caseLawCoverageSlices.checkedAt,
+                reported: caseLawCoverageSlices.reported,
+              })
+              .from(caseLawCoverageSlices)
+              .where(
+                and(
+                  eq(caseLawCoverageSlices.sourceId, sourceId),
+                  inArray(caseLawCoverageSlices.slice, [slice, markerSlice]),
+                ),
               ),
-            )
-            .limit(2);
+            2,
+          );
+    if (read?.type === "overflow") {
+      panic("Publication coverage and its recheck marker exceed two rows");
+    }
+    const prior = read?.rows ?? [];
     const proof = prior.find((row) => row.slice === slice);
     const marker = prior.find((row) => row.slice === markerSlice);
+    const proofAt = proof?.reported === null ? undefined : proof?.checkedAt;
     const active =
       marker !== undefined &&
-      (proof === undefined ||
-        proof.reported === null ||
-        marker.checkedAt >= proof.checkedAt)
+      (proofAt === undefined || marker.checkedAt >= proofAt)
         ? marker
         : undefined;
     const timeouts = publicationAttempt?.listingTimedOut
@@ -221,10 +227,7 @@ export const recordSliceWalkFailure = async (
           reported: null,
           collected: null,
           walkError: needsWiderBudget ? "needs-wider-budget" : walkError,
-          checkedAt:
-            proof !== undefined && proof.reported !== null
-              ? proof.checkedAt
-              : failedAt,
+          checkedAt: proofAt ?? failedAt,
         },
         ...(failedAt === undefined
           ? []

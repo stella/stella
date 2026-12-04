@@ -59,9 +59,8 @@ import {
   DECISION_READ_STATUS,
 } from "@/api/lib/case-law/decision-read-vocabulary";
 import {
+  createPublicationProofFields,
   publicationCoverageBasisField,
-  publicationProofSummaryFields,
-  publicationProofYearFields,
 } from "@/api/lib/case-law/publication-coverage-contract";
 import { DECISION_QUERY_WARNING_CODES } from "@/api/lib/case-law/search-warnings";
 import { MANAGED_AI_RESIDENCIES } from "@/api/lib/chat/ai-data-policy";
@@ -1541,6 +1540,13 @@ const publisherCensusProjection = v.union(
   createPublisherCensusSchema((maxBytes) =>
     v.pipe(v.string(), v.maxLength(maxBytes)),
   ).options.map((option) => projectionBranch(option)),
+);
+
+const {
+  summary: publicationProofSummaryFields,
+  year: publicationProofYearFields,
+} = createPublicationProofFields((maxBytes) =>
+  v.pipe(v.string(), v.maxLength(maxBytes)),
 );
 
 /** Coverage keeps grouped court rows explicit when the public data has no names. */

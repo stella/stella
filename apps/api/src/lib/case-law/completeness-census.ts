@@ -247,7 +247,7 @@ export const readCompletenessCensusQuery = async (
   }
   const scopes = new Map(sources.map(({ id, scope }) => [String(id), scope]));
   const [first, ...remainingSources] = sources.map(({ id, scope }) =>
-    scope !== null && scope.first.startsWith(PUBLICATION_RANGE_PREFIX)
+    scope?.first.startsWith(PUBLICATION_RANGE_PREFIX) === true
       ? publicationMonthObservations(tx, id, scope)
       : tx
           .select({

@@ -1010,35 +1010,36 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
           return country;
         }
         const sources = country["sources"];
+        let updatedSources = sources;
         let retiredYearCoverage = false;
-        const updatedSources = Array.isArray(sources)
-          ? sources.map((source: unknown) => {
-              if (
-                !isRecord(source) ||
-                typeof source["adapterKey"] !== "string"
-              ) {
-                return source;
-              }
-              const gaps = source["knownGaps"];
-              if (
-                source["adapterKey"] === ADAPTER_KEYS.CZ_US &&
-                (!isRecord(gaps) ||
-                  gaps["basis"] !== PUBLICATION_COVERAGE_BASIS)
-              ) {
-                retiredYearCoverage = true;
-                return {
-                  ...source,
-                  knownGaps: {
-                    type: "not_reconciled",
-                    reason:
-                      "Publication-range coverage has not been measured yet.",
-                  },
-                  publisherCensus: publisherCensusOf(
-                    unmeasuredSourceCensus(ADAPTER_KEYS.CZ_US),
-                  ),
-                };
-              }
-              return source["publisherCensus"] === undefined &&
+        if (Array.isArray(sources)) {
+          const normalized: unknown[] = [];
+          for (const source of sources as unknown[]) {
+            if (!isRecord(source) || typeof source["adapterKey"] !== "string") {
+              normalized.push(source);
+              continue;
+            }
+            const gaps = source["knownGaps"];
+            if (
+              source["adapterKey"] === ADAPTER_KEYS.CZ_US &&
+              (!isRecord(gaps) || gaps["basis"] !== PUBLICATION_COVERAGE_BASIS)
+            ) {
+              retiredYearCoverage = true;
+              normalized.push({
+                ...source,
+                knownGaps: {
+                  type: "not_reconciled",
+                  reason:
+                    "Publication-range coverage has not been measured yet.",
+                },
+                publisherCensus: publisherCensusOf(
+                  unmeasuredSourceCensus(ADAPTER_KEYS.CZ_US),
+                ),
+              });
+              continue;
+            }
+            normalized.push(
+              source["publisherCensus"] === undefined &&
                 censusCapabilityFor(source["adapterKey"]) !== undefined
                 ? {
                     ...source,
@@ -1046,9 +1047,11 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
                       unmeasuredSourceCensus(source["adapterKey"]),
                     ),
                   }
-                : source;
-            })
-          : sources;
+                : source,
+            );
+          }
+          updatedSources = normalized;
+        }
         return {
           ...country,
           censusVerdict: retiredYearCoverage

@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "Retiring superseded reconciliation items of a source under its lease is scheduler bookkeeping with no tenant or user actor to audit."
-}

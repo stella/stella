@@ -5,26 +5,36 @@ export const PUBLICATION_COVERAGE_BASIS = "publication-month";
 export const PUBLICATION_YEAR_DESCRIPTION =
   "In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.";
 
-export const publicationProofSummaryFields = {
-  proofObservedAt: v.optional(
-    v.pipe(v.string(), v.description("Oldest proof used by these counts.")),
-  ),
-  provedWithIncompleteRecheck: v.optional(v.number()),
-  needsWiderBudgetSlices: v.optional(v.number()),
-};
-
-export const publicationProofYearFields = {
-  ...publicationProofSummaryFields,
-  incompleteRechecks: v.optional(
-    v.array(
-      v.strictObject({
-        slice: v.string(),
-        type: v.picklist(["recheck-incomplete", "needs-wider-budget"]),
-        proofObservedAt: v.nullable(v.string()),
-        incompleteSince: v.string(),
-      }),
-    ),
-  ),
+export const createPublicationProofFields = <
+  TText extends v.GenericSchema<string, string>,
+>(
+  text: (maxBytes: number) => TText,
+) => {
+  const summary = {
+    proofObservedAt: v.optional(text(128)),
+    provedWithIncompleteRecheck: v.optional(v.number()),
+    needsWiderBudgetSlices: v.optional(v.number()),
+  };
+  return {
+    summary,
+    year: {
+      ...summary,
+      incompleteRechecks: v.optional(
+        v.pipe(
+          v.array(
+            v.strictObject({
+              slice: text(256),
+              type: v.picklist(["recheck-incomplete", "needs-wider-budget"]),
+              proofObservedAt: v.nullable(text(128)),
+              incompleteSince: text(128),
+            }),
+          ),
+          // Disjoint ranges can produce at most one entry per day in a leap year.
+          v.maxLength(366),
+        ),
+      ),
+    },
+  };
 };
 
 export const publicationCoverageBasisField = v.optional(

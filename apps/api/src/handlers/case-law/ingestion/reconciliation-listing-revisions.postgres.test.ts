@@ -249,7 +249,7 @@ describe.skipIf(!enabled)(
           sourceId,
         });
         if (lease === null) {
-          return panic("The annual retry fixture did not acquire its lease");
+          panic("The annual retry fixture did not acquire its lease");
         }
         const owner = { sourceId, leaseToken: lease.leaseToken };
         try {

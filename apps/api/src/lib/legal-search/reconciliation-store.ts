@@ -32,6 +32,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { PUBLICATION_RANGE_PREFIX } from "@/api/lib/case-law/publication-ranges";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import {
+  defineScopedTransitions,
+  transitionScopedCount,
+} from "@/api/lib/db/transitions";
 import { escapeLike } from "@/api/lib/escape-like";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -67,6 +71,14 @@ const hasReconciliationLease = async (
 const HOUR_IN_MS = 60 * 60 * 1000;
 const ANNUAL_SLICE_RETIRED = "annual-slice-retired" as const;
 const RETIRED_ANNUAL_SLICE_PREFIX = "retired-annual:";
+const ANNUAL_RETIREMENT_TRANSITIONS = defineScopedTransitions({
+  table: caseLawReconciliationItems,
+  key: "id",
+  scope: [],
+  stateColumn: "status",
+  edges: { parked: ["terminal"], terminal: ["terminal"] },
+  initial: ["parked"],
+});
 
 const legacyAnnualItems = (sourceId: SafeId<"caseLawSource">) =>
   and(
@@ -105,21 +117,22 @@ export const closeLegacyAnnualItems = async (
       .where(legacyAnnualItems(sourceId))
       .orderBy(caseLawReconciliationItems.id)
       .limit(250);
-    // audit: skip — closing obsolete public corpus retry coordinates under the source lease
-    await tx
-      .update(caseLawReconciliationItems)
-      .set({
-        slice: sql`${RETIRED_ANNUAL_SLICE_PREFIX} || ${caseLawReconciliationItems.slice}`,
-        status: RECONCILIATION_ITEM_STATUS.TERMINAL,
-        lastError: ANNUAL_SLICE_RETIRED,
-        nextAttemptAt: null,
-      })
-      .where(
-        and(
-          legacyAnnualItems(sourceId),
-          inArray(caseLawReconciliationItems.id, items),
-        ),
-      );
+    await transitionScopedCount({
+      tx,
+      spec: ANNUAL_RETIREMENT_TRANSITIONS,
+      where: sql`${legacyAnnualItems(sourceId)} AND ${inArray(caseLawReconciliationItems.id, items)}`,
+      options: {
+        from: ["parked", "terminal"],
+        to: "terminal",
+        set: {
+          slice: sql`${RETIRED_ANNUAL_SLICE_PREFIX} || ${caseLawReconciliationItems.slice}`,
+          lastError: ANNUAL_SLICE_RETIRED,
+          nextAttemptAt: null,
+        },
+      },
+      // Retiring superseded items under the source lease has no tenant or user actor.
+      recordTransitionAuditEvent: () => undefined,
+    });
   });
 };
 
