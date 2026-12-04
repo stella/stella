@@ -20,6 +20,9 @@ import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixt
 
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 
+const RETRIEVED_AT = new Date(Date.UTC(2026, 11, 2, 10));
+const DELIVERY_LINK_LIFETIME_MS = 60 * 60 * 1000;
+
 const upstreamFixtureContext = (
   fixture: ReadFixture,
   testDependencies: NonNullable<McpRequestContext["testDependencies"]>,
@@ -155,7 +158,7 @@ export const measureBusinessRegistryFilingRead = async (fixture: ReadFixture) =>
               filename: selected.filename,
               contentType,
               sha256: digest,
-              retrievedAt: "2026-12-02T10:00:00.000Z",
+              retrievedAt: RETRIEVED_AT.toISOString(),
             }),
           );
         },
@@ -174,7 +177,9 @@ export const measureBusinessRegistryFilingRead = async (fixture: ReadFixture) =>
               sizeBytes: scannedBytes.byteLength,
               sha256: digest,
               downloadUrl: "https://files.example.test/delivered-filing",
-              expiresAt: "2026-12-02T11:00:00.000Z",
+              expiresAt: new Date(
+                RETRIEVED_AT.getTime() + DELIVERY_LINK_LIFETIME_MS,
+              ).toISOString(),
               ...(deliveredSourceUrl === undefined
                 ? {}
                 : { source_url: deliveredSourceUrl }),
