@@ -7,9 +7,13 @@ import {
   infoSoudReplayBody,
   replayInfoSoudClient,
 } from "@/api/mcp/__fixtures__/external-source/infosoud-replay";
-import { handleCourtProceedingTool } from "@/api/mcp/court-proceeding-tool";
+import {
+  COURT_PROCEEDING_DEFINITION,
+  handleCourtProceedingTool,
+} from "@/api/mcp/court-proceeding-tool";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { mcpToolArgs } from "@/api/tests/helpers/mcp-tool-args";
 
 import type { seedEntityReadScaling } from "./entity-fixture";
 
@@ -23,7 +27,7 @@ export const measureInfoSoudLookup = async ({
   return await runWithMeasuredQueryCounter(async (counter) => {
     const result = await handleCourtProceedingTool(
       {
-        args: INFO_SOUD_LOOKUP_ARGS,
+        args: mcpToolArgs(COURT_PROCEEDING_DEFINITION, INFO_SOUD_LOOKUP_ARGS),
         context: authorizedMcpContextForTest({
           accessibleWorkspaceIds: [workspaceId],
           accessibleWorkspaceIdSet: new Set([workspaceId]),

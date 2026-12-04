@@ -349,8 +349,10 @@ describe("generateRouteMap: discriminator split (S2)", () => {
     });
     expect(newDocument?.inputOnly).toEqual(["values"]);
     expect(newVersion?.inputOnly).toEqual(["values"]);
-    expect(flagFor(newDocument ?? errorSpec(), "--entity-id")).toBeUndefined();
-    expect(flagFor(newVersion ?? errorSpec(), "--entity-id")?.required).toBe(
+    expect(
+      flagFor(newDocument ?? errorSpec(), "--document-id"),
+    ).toBeUndefined();
+    expect(flagFor(newVersion ?? errorSpec(), "--document-id")?.required).toBe(
       true,
     );
   });

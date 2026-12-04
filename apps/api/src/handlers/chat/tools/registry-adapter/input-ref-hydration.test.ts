@@ -144,6 +144,61 @@ describe("registry tool input ref hydration", () => {
     );
   });
 
+  test("reads a call stored under an earlier input name under the current one", () => {
+    const hydrate = (input: unknown) =>
+      hydrateRegistryToolInputRefs({
+        input,
+        inputState: PERSISTED_REF_INPUT_STATE,
+        refRegistry: createChatRefRegistry(),
+        toolName: "list_time_entries",
+      });
+
+    const stored = { matter_id: WS_UUID, entity_id: TASK_UUID };
+    expect(hydrate(stored)).toEqual({
+      matter_id: "mat_1",
+      document_id: "ent_1",
+    });
+    expect(hydrate(stored)).toEqual(
+      hydrate({ matter_id: WS_UUID, document_id: TASK_UUID }),
+    );
+    // Two names that disagree are not settled here: the earlier name stays
+    // as stored, and the tool's own validation reports the call.
+    const conflicting = {
+      matter_id: WS_UUID,
+      entity_id: TASK_UUID,
+      document_id: WS_UUID,
+    };
+    expect(hydrate(conflicting)).toMatchObject({ entity_id: TASK_UUID });
+  });
+
+  test.each([
+    CHAT_REF_INPUT_STATE.PERSISTED_RESOURCE_IDS_V1,
+    CHAT_REF_INPUT_STATE.PERSISTED_RESOURCE_REFS_V2,
+  ])(
+    "keeps a ref stored unresolved under an earlier input name unresolved (%s)",
+    (inputState) => {
+      const stored = { matter_id: WS_UUID, entity_id: "ent_9" };
+      const hydrated = hydrateRegistryToolInputRefs({
+        input: stored,
+        inputState,
+        refRegistry: createChatRefRegistry(),
+        toolName: "list_time_entries",
+        unresolvedInputRefs: [
+          {
+            kind: "entity",
+            param: "entity_id",
+            ref: "ent_9",
+            toolCallId: "tool-1",
+          },
+        ],
+      });
+
+      // The token is the one the model wrote; no ref is minted for it.
+      expect(hydrated).toMatchObject({ document_id: "ent_9" });
+      expect(hydrated).not.toHaveProperty("entity_id");
+    },
+  );
+
   test("reuses the ref a matter already has this turn", () => {
     const registry = createChatRefRegistry();
     const existingRef = registry.toMatterRef(toSafeId<"workspace">(WS_UUID));
@@ -262,7 +317,7 @@ describe("registry tool input ref hydration", () => {
 
     expect(
       resolveRegistryToolInputRefs({
-        input: { entity_id: entityRef },
+        input: { document_id: entityRef },
         onEntityRefResolved: (target) => {
           entityContexts.push({
             entity: resourceRef({
@@ -279,17 +334,17 @@ describe("registry tool input ref hydration", () => {
         refRegistry: resolvingRegistry,
         toolName: "read_document",
       }),
-    ).toEqual({ entity_id: entityId });
+    ).toEqual({ document_id: entityId });
 
     expect(
       hydrateRegistryToolInputRefs({
         entityContexts,
-        input: { entity_id: entityId },
+        input: { document_id: entityId },
         inputState: CHAT_REF_INPUT_STATE.PERSISTED_RESOURCE_REFS_V2,
         refRegistry: createChatRefRegistry(),
         toolName: "read_document",
       }),
-    ).toEqual({ entity_id: "ent_1" });
+    ).toEqual({ document_id: "ent_1" });
   });
 
   describe("a nested ref path (save_playbook position sources)", () => {

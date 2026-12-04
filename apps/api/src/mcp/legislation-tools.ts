@@ -20,6 +20,10 @@ import {
   PUBLIC_LEGISLATION_COUNTRIES,
   publicLegislationCountry,
 } from "@stll/api-contract/legislation-publication";
+import {
+  mcpAliasConflictMessage,
+  mcpItemAliasConflict,
+} from "@stll/api-contract/mcp-deprecated-aliases";
 import { publicCountryUnavailable } from "@stll/api-contract/public-country-capability";
 import { statuteActNumber } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
@@ -255,8 +259,7 @@ const readStatuteArgsSchema = nullAsAbsent(
     language: v.optional(languageInputSchema),
     as_of: v.optional(asOfInputSchema),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous read_statute call to read the next window of statute text",
+      description: "nextCursor from the previous window",
     }),
   }),
 );
@@ -265,7 +268,7 @@ const provisionRequestSchema = v.strictObject({
   eli: eliInputSchema,
   anchor: anchorInputSchema,
   as_of: v.optional(asOfInputSchema),
-  document_id: v.optional(
+  consolidation_id: v.optional(
     uuidInputSchema(
       "Exact consolidation handle returned as documentId by read_provision_history",
     ),
@@ -377,9 +380,8 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "window, `pendingChanges` (publisher-stated future or undated effects), " +
       "`versions` (the newest page of the work's consolidations, with `amendedBy` effects), " +
       "`outline` (its heading anchors, the input read_statute_provisions " +
-      "takes) on page 1, plus its plain text. Later pages omit outline and " +
-      "versions; pass the " +
-      "returned nextCursor back as cursor to read more. A source that bars " +
+      "takes) on page 1, plus its plain text. Later pages (nextCursor) omit " +
+      "outline and versions. A source that bars " +
       "AI use of its wording still answers with metadata, versions and " +
       "outline, and `textWithheldReason` in place of the text. " +
       "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
@@ -403,8 +405,8 @@ const LEGISLATION_TOOL_DEFINITIONS = [
     },
     description:
       "Read statute provisions: items[] entries are { eli, anchor } with optional " +
-      "as_of and language, or document_id from read_provision_history for an exact " +
-      "consolidation. document_id and as_of are mutually exclusive. " +
+      "as_of and language, or consolidation_id from read_provision_history for an exact " +
+      "consolidation. consolidation_id and as_of are mutually exclusive. " +
       "Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). " +
       "Entries return in input order: found carries text and governingText " +
       "(enclosing units' lead-in and closing wording; governingTextTruncated " +
@@ -938,7 +940,7 @@ const provisionRequestKey = (item: ProvisionRequest): string =>
     item.eli,
     item.language ?? null,
     item.as_of ?? null,
-    item.document_id ?? null,
+    item.consolidation_id ?? null,
   ]);
 
 type ProvisionItemBuildResult =
@@ -1023,12 +1025,12 @@ const provisionItemResult = ({
         return {
           type: "item",
           item:
-            item.document_id === undefined
+            item.consolidation_id === undefined
               ? unknownWork
               : {
                   ...subject,
                   message:
-                    "This document_id does not belong to the requested eli.",
+                    "This consolidation_id does not belong to the requested eli.",
                   status: PROVISION_STATUS.notFound,
                 },
         };
@@ -1168,7 +1170,7 @@ const parseProvisionEntries = (
     if (entry.success) {
       if (
         entry.output.as_of !== undefined &&
-        entry.output.document_id !== undefined
+        entry.output.consolidation_id !== undefined
       ) {
         return {
           type: "invalid",
@@ -1176,16 +1178,31 @@ const parseProvisionEntries = (
             index,
             issues: [
               {
-                message: "Pass document_id or as_of, not both",
-                path: "items[].document_id",
+                message: "Pass consolidation_id or as_of, not both",
+                path: "items[].consolidation_id",
               },
             ],
-            message: "Pass document_id or as_of, not both",
+            message: "Pass consolidation_id or as_of, not both",
             status: PROVISION_STATUS.invalid,
           },
         };
       }
       return { type: "entry", request: entry.output };
+    }
+    // An entry that states one input under its earlier name as well, with
+    // another value, is told which name to keep.
+    const conflict = mcpItemAliasConflict("read_statute_provisions", item);
+    if (conflict !== undefined) {
+      const message = mcpAliasConflictMessage(conflict);
+      return {
+        type: "invalid",
+        result: {
+          index,
+          issues: [{ message, path: `items[].${conflict.old}` }],
+          message,
+          status: PROVISION_STATUS.invalid,
+        },
+      };
     }
     const issues = mapValibotIssues(entry.issues);
     return {
@@ -1234,10 +1251,10 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
     operation: async (key) => {
       const request =
         requestsByKey.get(key) ?? panic("Lost a provision request key");
-      if (request.document_id !== undefined) {
+      if (request.consolidation_id !== undefined) {
         return {
           type: "expression",
-          id: brandPersistedLegislationDocumentId(request.document_id),
+          id: brandPersistedLegislationDocumentId(request.consolidation_id),
         } as const;
       }
       return await resolve(

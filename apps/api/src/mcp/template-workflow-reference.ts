@@ -177,8 +177,8 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
       `${PREVIEW_TEMPLATE_CONDITIONS} with \`template_id\` and \`values\` ` +
       "answers every `ai` condition from `conditions[]` without filling " +
       "anything: each entry carries its `path`, `label`, and either " +
-      '`state: "decided"` with `decided_by` and the `value` its block would ' +
-      "be gated on (`probability` is present only when `decided_by` is " +
+      '`state: "decided"` with `decidedBy` and the `value` its block would ' +
+      "be gated on (`probability` is present only when `decidedBy` is " +
       '`decision_model`), or `state: "undecided"` with a `reason` ' +
       "(`no_decision_model`, `below_floor`, `failed`, `refusal`). Only the decision " +
       "model runs, so it costs a fraction of a fill. Skip this step for a " +
@@ -202,7 +202,7 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
       "`partial`), `templateName`, `fileName`, `unmatchedPlaceholders`, " +
       "`unusedValues`, `structureErrors`, and `decisions` — one entry per " +
       "AI-decided condition in the same shape " +
-      `${PREVIEW_TEMPLATE_CONDITIONS} returns, with \`decided_by\` naming ` +
+      `${PREVIEW_TEMPLATE_CONDITIONS} returns, with \`decidedBy\` naming ` +
       "which settled it (`decision_model`, `generative_model`, or `user` " +
       "for a value you supplied). Read it: the rendered paragraphs cannot " +
       "tell an excluded block from one the template never carried. " +
@@ -221,7 +221,7 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
       `Call ${FILL_TEMPLATE} with \`output_mode: "docx"\`, then save_document ` +
       "with `download_url` set to the returned `download.downloadUrl`. " +
       `The deprecated ${SAVE_FILLED_TEMPLATE} accepts \`action\` (\`create_document\`, ` +
-      "optionally under `parent_id`, or `create_version` with `entity_id`), " +
+      "optionally under `parent_id`, or `create_version` with `document_id`), " +
       "`template_id`, `matter_id`, `values`, and an `idempotency_key` unique " +
       "to this save — reuse it only to recover the same timed-out request. " +
       "The fill happens server-side; no byte upload. Returns the entity and " +

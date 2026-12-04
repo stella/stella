@@ -132,7 +132,7 @@ import {
 import { runAdmittedAiFill } from "@/api/lib/templates/template-fill-usage";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { MCP_MAX_REQUEST_BODY_BYTES } from "@/api/mcp/constants";
+import { withEarlierInputNames } from "@/api/mcp/deprecated-aliases";
 import { OPENAI_FILE_REFERENCE_SCHEMA } from "@/api/mcp/document-file-upload";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import { projectMcpRefusal } from "@/api/mcp/error-codes";
@@ -346,12 +346,11 @@ export const CREATE_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
     "Create a template from a DOCX, or publish a new version of one. To " +
     "create, pass a name and the document. To publish over an existing " +
     "template, pass its template_id with the document; template_id with only " +
-    "a name renames it. Same-name templates are never merged: only " +
-    "template_id matches an existing one. For the document, pass " +
+    "a name renames it. A name never matches an existing template. " +
+    "For the document, pass " +
     "file (preferred, " +
     `up to ${MAX_DOCX_MEGABYTES} MB) or the original bytes as docx_base64 ` +
-    `(max ${MAX_INLINE_DOCX_BYTES} bytes decoded within the ` +
-    `${MCP_MAX_REQUEST_BODY_BYTES}-byte MCP request frame); never retype the ` +
+    `(max ${MAX_INLINE_DOCX_BYTES} decoded bytes); never retype the ` +
     `file or strip parts out to fit. Read ${TEMPLATE_MARKER_REFERENCE_URI} ` +
     "before authoring: markers are the docxtpl dialect of Jinja, and a value " +
     "marker's filters ARE its field's configuration. Returns the template " +
@@ -404,7 +403,7 @@ const PREVIEW_TEMPLATE_CONDITIONS_TOOL_DEFINITION = defineValibotMcpTool({
   description:
     "Ask what current values decide without filling. Returns every AI " +
     'condition with `path`, `label`, and either `state: "decided"`, its ' +
-    "`value`, `decided_by` (`user`, `decision_model`, or `generative_model`), and `probability` " +
+    "`value`, `decidedBy` (`user`, `decision_model`, or `generative_model`), and `probability` " +
     'for model answers; or `state: "undecided"` and `reason` ' +
     "(`failed` or `refusal`). The decision model uses the generative model " +
     "when it cannot settle a question. Consumes AI usage. A boolean in " +
@@ -600,10 +599,8 @@ const saveFilledTemplateArgsSchema = nullAsAbsent(
     ),
     template_id: uuidInputSchema("Template id, as returned by list_templates"),
     matter_id: uuidInputSchema("Matter receiving the filled DOCX."),
-    entity_id: v.optional(
-      uuidInputSchema(
-        "Existing document entity id; required only for create_version",
-      ),
+    document_id: v.optional(
+      uuidInputSchema("Existing document id; required only for create_version"),
     ),
     parent_id: v.optional(
       uuidInputSchema(
@@ -639,9 +636,10 @@ const saveFilledTemplateArgsSchema = nullAsAbsent(
 const SAVE_FILLED_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
   consumesServices: true,
   description:
-    "Fill a registered template and persist its DOCX in a matter. Use " +
+    "Fill a template from values and save the DOCX to a matter in one call; " +
+    "it takes values, not a fill_template result. Use " +
     "create_document (optionally with parent_id) or create_version with " +
-    "entity_id. Call list_templates for field paths; never guess required " +
+    "document_id. Call list_templates for field paths; never guess required " +
     "values. Missing required values always fail. Unfilled placeholders or " +
     "failed AI drafts stop writes unless completion_mode is allow_partial. " +
     "Returns document/version ids and fill diagnostics. Deprecated. Use " +
@@ -1482,7 +1480,7 @@ const validateFilledTemplateDestination = async ({
       where: {
         id: {
           eq: brandPersistedEntityId(
-            entityId ?? panic("create_version preflight requires entity_id"),
+            entityId ?? panic("create_version preflight requires document_id"),
           ),
         },
         workspaceId: { eq: workspaceId },
@@ -1527,20 +1525,20 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   const input = parsed.output;
 
   if (
-    (input.action === "create_version" && input.entity_id === undefined) ||
-    (input.action === "create_document" && input.entity_id !== undefined) ||
+    (input.action === "create_version" && input.document_id === undefined) ||
+    (input.action === "create_document" && input.document_id !== undefined) ||
     (input.action === "create_version" && input.parent_id !== undefined)
   ) {
-    let invalidPath = "entity_id";
-    if (input.action === "create_version" && input.entity_id !== undefined) {
+    let invalidPath = "document_id";
+    if (input.action === "create_version" && input.document_id !== undefined) {
       invalidPath = "parent_id";
     }
     return structuredErrorResult({
       code: "validation_error",
       message:
         input.action === "create_version"
-          ? "create_version requires entity_id and does not accept parent_id"
-          : "create_document does not accept entity_id",
+          ? "create_version requires document_id and does not accept parent_id"
+          : "create_document does not accept document_id",
       issues: [
         {
           path: invalidPath,
@@ -1583,13 +1581,23 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   // arguments (a different completion_mode included) reports a conflict
   // instead of replaying a receipt that answered a different question.
   const { idempotency_key: _idempotencyKey, ...fingerprintedInput } = input;
-  const requestFingerprint = (
+  const fingerprint =
     context.testDependencies?.fingerprintTemplatePersistenceRequest ??
-    fingerprintTemplatePersistenceRequest
-  )({
+    fingerprintTemplatePersistenceRequest;
+  const requestFingerprint = fingerprint({
     ...fingerprintedInput,
     workspaceId,
   });
+  // A receipt stored before an input was renamed was fingerprinted under the
+  // earlier name, so a retry of that request is recognised under both.
+  const earlierInput = withEarlierInputNames(
+    SAVE_FILLED_TEMPLATE_TOOL_DEFINITION.name,
+    fingerprintedInput,
+  );
+  const earlierRequestFingerprints =
+    earlierInput === null
+      ? []
+      : [fingerprint({ ...earlierInput, workspaceId })];
   const claim = await (
     context.testDependencies?.claimTemplatePersistenceRequest ??
     claimTemplatePersistenceRequest
@@ -1600,6 +1608,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     userId: context.userId,
     idempotencyKey: input.idempotency_key,
     requestFingerprint,
+    earlierRequestFingerprints,
   });
   if (Result.isError(claim)) {
     return internalFailureResult(
@@ -1677,7 +1686,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   const destinationError = await validateFilledTemplateDestination({
     action: input.action,
     context,
-    entityId: input.entity_id,
+    entityId: input.document_id,
     parentId: input.parent_id,
     workspaceId,
   });
@@ -1904,7 +1913,8 @@ const handleSaveFilledTemplateTool: McpToolHandler<
             };
       }
       const entityId = brandPersistedEntityId(
-        input.entity_id ?? panic("create_version reached without an entity_id"),
+        input.document_id ??
+          panic("create_version reached without an document_id"),
       );
       let result: TemplatePersistenceResult | undefined;
       const created = await (

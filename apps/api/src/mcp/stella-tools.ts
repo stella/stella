@@ -328,8 +328,7 @@ const listMattersArgsSchema = nullAsAbsent(
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous list_matters call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );
@@ -352,8 +351,7 @@ const searchAcrossMattersArgsSchema = nullAsAbsent(
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous search_across_matters call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );
@@ -376,10 +374,9 @@ const SET_PRACTICE_JURISDICTIONS_TOOL = "set_practice_jurisdictions";
 
 const readContentAcrossMattersArgsSchema = nullAsAbsent(
   v.strictObject({
-    entity_id: uuidInputSchema("Entity ID"),
+    document_id: uuidInputSchema("Document ID"),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous call to read the next window of text",
+      description: "nextCursor from the previous window",
     }),
   }),
 );
@@ -468,15 +465,11 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
         ),
       ),
     ),
-    resume_after: v.optional(
-      v.pipe(
-        v.string(),
-        v.maxLength(LIMITS.caseLawDecisionQueryCursorMaxLength),
-        v.description(
-          "matches.resumeAfter of a previous query; pass the same query and section, one decision id.",
-        ),
-      ),
-    ),
+    matches_cursor: cursorInput({
+      maxLength: LIMITS.caseLawDecisionQueryCursorMaxLength,
+      description:
+        "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id.",
+    }),
     section: v.optional(
       v.pipe(
         v.picklist(DECISION_QUERY_SECTIONS),
@@ -694,7 +687,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       "Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as " +
       "text_version; versionChanged flags text changes. " +
       `\`full: true\` returns whole text up to ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars. ` +
-      "`query`: matches/neighbours/deep links; matches.resumeAfter continues them. Page 1: " +
+      "`query`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: " +
       "reader/publisher URLs, metadata, textFields, citation summaries (top " +
       `citers may be bounded by ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
       "All citations: read_case_law_citations. One id adds outline. " +
@@ -1475,7 +1468,7 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
-  const { cursor, entity_id: rawEntityId } = parsed.output;
+  const { cursor, document_id: rawEntityId } = parsed.output;
 
   const entityId = brandPersistedEntityId(rawEntityId);
 
@@ -2227,7 +2220,7 @@ const decisionTextPart = ({
         ...(found.nextAfter === null
           ? {}
           : {
-              resumeAfter: encodeDecisionQueryCursor({
+              nextMatchesCursor: encodeDecisionQueryCursor({
                 after: found.nextAfter,
                 decisionId,
                 query: position.query,
@@ -2574,15 +2567,15 @@ const decisionReadArgumentError = (
 
 type DecisionReadArgs = v.InferOutput<typeof readCaseLawDecisionArgsSchema>;
 
-/** A `resume_after` read back, or null when absent or issued for something else. */
+/** A `matches_cursor` read back, or null when absent or issued for something else. */
 const decodedResumeAfter = ({
   decision_ids: decisionIds,
   query,
-  resume_after: resumeAfter,
+  matches_cursor: resumeAfter,
   section,
 }: Pick<
   DecisionReadArgs,
-  "decision_ids" | "query" | "resume_after" | "section"
+  "decision_ids" | "query" | "matches_cursor" | "section"
 >) =>
   query === undefined || resumeAfter === undefined
     ? null
@@ -2601,7 +2594,7 @@ const decisionReadArgumentRefusal = ({
   max_chars: maxChars,
   page,
   query,
-  resume_after: resumeAfter,
+  matches_cursor: resumeAfter,
   section,
   text_version: seenTextVersion,
 }: DecisionReadArgs) => {
@@ -2623,9 +2616,9 @@ const decisionReadArgumentRefusal = ({
   if (query === undefined) {
     if (resumeAfter !== undefined || section !== undefined) {
       return decisionReadArgumentError(
-        resumeAfter === undefined ? "section" : "resume_after",
-        "resume_after and section apply to a query.",
-        "Pass query, or drop resume_after and section to read pages.",
+        resumeAfter === undefined ? "section" : "matches_cursor",
+        "matches_cursor and section apply to a query.",
+        "Pass query, or drop matches_cursor and section to read pages.",
       );
     }
     return null;
@@ -2633,23 +2626,23 @@ const decisionReadArgumentRefusal = ({
   if (resumeAfter !== undefined) {
     if (decisionIds.length > 1) {
       return decisionReadArgumentError(
-        "resume_after",
-        `resume_after continues one decision; the call carries ${String(decisionIds.length)} decision ids.`,
-        "Pass resume_after with the one decision id it came from.",
+        "matches_cursor",
+        `matches_cursor continues one decision; the call carries ${String(decisionIds.length)} decision ids.`,
+        "Pass matches_cursor with the one decision id it came from.",
       );
     }
     if (
       decodedResumeAfter({
         decision_ids: decisionIds,
         query,
-        resume_after: resumeAfter,
+        matches_cursor: resumeAfter,
         section,
       }) === null
     ) {
       return decisionReadArgumentError(
-        "resume_after",
-        "This resume_after is unreadable or belongs to another query.",
-        "Pass matches.resumeAfter of this query unchanged, with the same section, or drop it to start over.",
+        "matches_cursor",
+        "This matches_cursor is unreadable or belongs to another query.",
+        "Pass matches.nextMatchesCursor of this query unchanged, with the same section, or drop it to start over.",
       );
     }
   }
