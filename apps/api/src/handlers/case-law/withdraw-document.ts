@@ -93,7 +93,7 @@ type WithdrawalTransaction = Parameters<Parameters<ScopedDb>[0]>[0];
  * The instant a withdrawal from publication wrote, and the one the row held
  * before it (null when the text was shown), as exact tokens.
  */
-export type WithdrawalMark = {
+type WithdrawalMark = {
   previous: TimestampCasToken | null;
   since: TimestampCasToken;
 };

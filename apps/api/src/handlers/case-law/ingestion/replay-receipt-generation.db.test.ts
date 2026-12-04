@@ -40,6 +40,7 @@ CREATE TABLE case_law_decisions (
   parsed_source_raw_s3_key text,
   parsed_input_state text,
   redacted_at timestamptz,
+  text_withdrawn_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now(),
   corpus_mirror_status text NOT NULL DEFAULT 'settled'
 );
