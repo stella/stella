@@ -845,7 +845,7 @@ describe("the pinned revision", () => {
     expect(total).toEqual({
       type: "count",
       total: 2_254_392,
-      basis: "publisher-stated",
+      basis: "own-listing",
     });
   });
 

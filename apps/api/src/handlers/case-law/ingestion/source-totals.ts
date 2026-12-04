@@ -307,9 +307,9 @@ export const setSourceReportedTotal = async ({
         ...(origin === SOURCE_TOTAL_ORIGIN.OPERATOR
           ? {}
           : {
-              reportedTotalReadAt: asOf,
-              reportedTotalUnreadableSince: null,
-              reportedTotalErrorTag: null,
+              reportedTotalReadAt: latestReadAt(asOf),
+              reportedTotalUnreadableSince: sql`CASE WHEN ${readIsLatest(asOf)} THEN NULL ELSE ${caseLawSources.reportedTotalUnreadableSince} END`,
+              reportedTotalErrorTag: sql`CASE WHEN ${readIsLatest(asOf)} THEN NULL ELSE ${caseLawSources.reportedTotalErrorTag} END`,
             }),
       },
       where: eq(caseLawSources.adapterKey, adapterKey),
@@ -318,6 +318,18 @@ export const setSourceReportedTotal = async ({
     return updated.length > 0;
   });
 };
+
+/**
+ * Whether a read observed at `at` is at least as recent as the read the row
+ * holds. Reads of one publisher can commit out of order (the standing sweep
+ * beside an operator's poll), so each read-state column changes only for a
+ * read no older than the stored one, and the stored read time only grows.
+ */
+const readIsLatest = (at: Date) =>
+  sql`(${caseLawSources.reportedTotalReadAt} IS NULL OR ${caseLawSources.reportedTotalReadAt} <= ${at.toISOString()}::timestamptz)`;
+
+const latestReadAt = (at: Date) =>
+  sql`greatest(${caseLawSources.reportedTotalReadAt}, ${at.toISOString()}::timestamptz)`;
 
 /** The longest error tag the source row keeps. */
 const REPORTED_TOTAL_ERROR_TAG_LENGTH = 64;
@@ -344,12 +356,12 @@ export const recordSourceReportedTotalUnreadable = async ({
     await writeSourceTotals({
       tx,
       values: {
-        reportedTotalReadAt: at,
-        reportedTotalUnreadableSince: sql`coalesce(${caseLawSources.reportedTotalUnreadableSince}, ${at.toISOString()}::timestamptz)`,
-        reportedTotalErrorTag: errorTag.slice(
+        reportedTotalReadAt: latestReadAt(at),
+        reportedTotalUnreadableSince: sql`CASE WHEN ${readIsLatest(at)} THEN coalesce(${caseLawSources.reportedTotalUnreadableSince}, ${at.toISOString()}::timestamptz) ELSE ${caseLawSources.reportedTotalUnreadableSince} END`,
+        reportedTotalErrorTag: sql`CASE WHEN ${readIsLatest(at)} THEN ${errorTag.slice(
           0,
           REPORTED_TOTAL_ERROR_TAG_LENGTH,
-        ),
+        )} ELSE ${caseLawSources.reportedTotalErrorTag} END`,
       },
       where: eq(caseLawSources.adapterKey, adapterKey),
     });

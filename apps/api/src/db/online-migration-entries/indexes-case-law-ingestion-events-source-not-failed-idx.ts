@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 export default {
   id: "indexes-case-law-ingestion-events-source-not-failed-idx",
   revision: 1631,
-  lifecycle: "pending",
+  lifecycle: "finalized",
   type: "indexes",
   values: [
     {

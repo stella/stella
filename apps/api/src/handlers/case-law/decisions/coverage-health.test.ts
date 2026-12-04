@@ -351,6 +351,26 @@ describe("a source nothing asks while ingestion runs", () => {
     ).toBe(CASE_LAW_COVERAGE_HEALTH.STALLED);
   });
 
+  test("an event stamped ahead of now past skew shows no activity", () => {
+    const ahead = new Date(NOW.getTime() + COVERAGE_CLOCK_SKEW_MS + 1);
+    // A future latest event does not make ingestion read as running.
+    expect(
+      sourceStateUnasked({
+        lastAttemptAt: ago(3 * DAY_IN_MS),
+        lastEventAt: ahead,
+        lastSyncAt: ago(3 * DAY_IN_MS),
+      }),
+    ).toBe(CASE_LAW_COVERAGE_HEALTH.DELAYED);
+    // A source's future attempt is no attempt while the rest run.
+    expect(
+      sourceStateUnasked({
+        lastAttemptAt: ahead,
+        lastEventAt: ago(0),
+        lastSyncAt: ago(0),
+      }),
+    ).toBe(CASE_LAW_COVERAGE_HEALTH.NOT_RUN);
+  });
+
   test("an attempt within the silence bound is asked, its edge included", () => {
     expect(
       sourceStateUnasked({
@@ -373,7 +393,7 @@ const syncAges = [
   -COVERAGE_CLOCK_SKEW_MS - 1,
 ] as const;
 
-/** The health rule as t19 stated it, written apart from the code. */
+/** The health rule restated independently of the code, as the oracle. */
 const expectedHealthState = ({
   enabled,
   snapshot,
@@ -395,11 +415,10 @@ const expectedHealthState = ({
   if (snapshot) {
     return CASE_LAW_COVERAGE_HEALTH.SNAPSHOT;
   }
-  const ingestionRuns = eventAgeMs !== null && eventAgeMs <= 2 * DAY_IN_MS;
-  if (
-    ingestionRuns &&
-    (attemptAgeMs === null || attemptAgeMs > 2 * DAY_IN_MS)
-  ) {
+  // An event stamped ahead of now past skew observed nothing.
+  const observed = (ageMs: number | null) =>
+    ageMs !== null && ageMs >= -5 * 60 * 1000 && ageMs <= 2 * DAY_IN_MS;
+  if (observed(eventAgeMs) && !observed(attemptAgeMs)) {
     return CASE_LAW_COVERAGE_HEALTH.NOT_RUN;
   }
   if (failureRun !== null && failureRun.failedCycles >= 3) {
@@ -449,6 +468,8 @@ const attemptAges = [
   0,
   COVERAGE_INGESTION_SILENT_AFTER_MS,
   COVERAGE_INGESTION_SILENT_AFTER_MS + 1,
+  -COVERAGE_CLOCK_SKEW_MS,
+  -COVERAGE_CLOCK_SKEW_MS - 1,
 ] as const;
 
 describe("source health truth table", () => {
@@ -571,7 +592,7 @@ test("the country cases name every representative once", () => {
   expect(listed.toSorted()).toEqual(Object.keys(HEALTH_CASES).toSorted());
 });
 
-/** The country rule as t19 stated it, written apart from the code. */
+/** The country rule restated independently of the code, as the oracle. */
 const expectedCountry = (
   sources: readonly {
     health: CaseLawSourceHealth;
@@ -837,7 +858,7 @@ const completenessOf = (c: CompletenessCase) =>
     now: NOW,
   });
 
-/** The completeness rule as t19 stated it, written apart from the code. */
+/** The completeness rule restated independently of the code, as the oracle. */
 const expectedCompleteness = (
   c: CompletenessCase,
 ): {

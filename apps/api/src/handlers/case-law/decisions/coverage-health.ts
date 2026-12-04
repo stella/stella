@@ -197,9 +197,7 @@ const sourceNotRun = ({
   now,
 }: Pick<SourceHealthRead, "lastAttemptAt" | "lastEventAt" | "now">) =>
   caseLawIngestionRun({ lastEventAt, now }).state === "running" &&
-  (lastAttemptAt === null ||
-    now.getTime() - lastAttemptAt.getTime() >
-      COVERAGE_INGESTION_SILENT_AFTER_MS);
+  (lastAttemptAt === null || !recentlyObserved(lastAttemptAt, now));
 
 /**
  * A source's health. A source nothing asks while ingestion runs is not run,
@@ -272,6 +270,18 @@ export const caseLawSourceHealth = ({
 export const COVERAGE_INGESTION_SILENT_AFTER_MS = 2 * DAY_IN_MS;
 
 /**
+ * Whether an event happened within the silence bound. One stamped ahead of
+ * now past clock skew observed nothing, so it shows no activity.
+ */
+const recentlyObserved = (at: Date, now: Date) => {
+  const ageMs = now.getTime() - at.getTime();
+  return (
+    ageMs >= -COVERAGE_CLOCK_SKEW_MS &&
+    ageMs <= COVERAGE_INGESTION_SILENT_AFTER_MS
+  );
+};
+
+/**
  * Whether ingestion is reaching the sources at all, stated once for the
  * whole page. While it is not, no source can read current either: a sync
  * writes an event, so none is within the current window.
@@ -292,8 +302,7 @@ export const caseLawIngestionRun = ({
   lastEventAt: Date | null;
   now: Date;
 }): CaseLawIngestionRun =>
-  lastEventAt !== null &&
-  now.getTime() - lastEventAt.getTime() <= COVERAGE_INGESTION_SILENT_AFTER_MS
+  lastEventAt !== null && recentlyObserved(lastEventAt, now)
     ? { state: "running" }
     : {
         state: "not-running",

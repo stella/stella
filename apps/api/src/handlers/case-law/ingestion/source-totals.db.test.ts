@@ -220,6 +220,65 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
+  test("a read that commits after a newer one leaves the newer outcome standing", async () => {
+    const adapterKey = await seedSource();
+    const readOutcome = async () =>
+      (
+        await db
+          .select({
+            readAt: caseLawSources.reportedTotalReadAt,
+            unreadableSince: caseLawSources.reportedTotalUnreadableSince,
+            errorTag: caseLawSources.reportedTotalErrorTag,
+          })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.adapterKey, adapterKey))
+          .limit(1)
+      ).at(0);
+    const older = new Date("2026-08-01T10:00:00.000Z");
+    const newer = new Date("2026-08-01T10:01:00.000Z");
+
+    // The newer good read commits first; the older failure arrives late.
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 12,
+      asOf: newer,
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+    });
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: older,
+      errorTag: "http-status",
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: newer,
+      unreadableSince: null,
+      errorTag: null,
+    });
+
+    // The newer failure commits first; the older good read arrives late.
+    const latest = new Date("2026-08-01T10:03:00.000Z");
+    await recordSourceReportedTotalUnreadable({
+      scopedDb,
+      adapterKey,
+      at: latest,
+      errorTag: "timeout",
+    });
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 13,
+      asOf: new Date("2026-08-01T10:02:00.000Z"),
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+    });
+    expect(await readOutcome()).toEqual({
+      readAt: latest,
+      unreadableSince: latest,
+      errorTag: "timeout",
+    });
+  });
+
   test("a later set replaces every member, origin included", async () => {
     const adapterKey = await seedSource();
     await setSourceReportedTotal({

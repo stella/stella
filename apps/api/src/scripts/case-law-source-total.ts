@@ -79,7 +79,8 @@ Modes (exactly one):
 
 Options:
   --adapter <key>        Required with --total and --census; narrows --poll.
-  --as-of <YYYY-MM-DD>   The day the figure was stated (default: now).
+  --as-of <YYYY-MM-DD>   With --total: the day the figure was stated
+                         (default: now). A poll is always dated now.
   --max-slices <n>       Census: slices this run may list (required to run).
   --from <YYYY-MM-DD>    Census floor (default: the source's sweep floor).
   --to <YYYY-MM-DD>      Census end and as-of (default: resume the stored
@@ -122,6 +123,14 @@ if (modes.length !== 1) {
   console.error(
     "Exactly one of --list, --total, --poll or --census is required.",
   );
+  console.error(USAGE);
+  process.exit(1);
+}
+
+// A poll reads the publisher now, and its outcome is dated now: a past day
+// would date a failure observed today back to it.
+if (poll && asOfFlag !== undefined) {
+  console.error("--as-of applies to --total, not to --poll.");
   console.error(USAGE);
   process.exit(1);
 }
