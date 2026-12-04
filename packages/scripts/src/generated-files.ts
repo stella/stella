@@ -37,6 +37,7 @@ export const CI_GENERATED_OUTPUTS = {
   ],
   webMessages: [
     "apps/web/src/i18n/langs/messages.gen.ts",
+    "apps/web/src/i18n/langs/loaders.gen.ts",
     "apps/web/src/i18n/langs/ar.json",
     "apps/web/src/i18n/langs/cs.json",
     "apps/web/src/i18n/langs/de.json",
