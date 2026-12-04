@@ -2901,7 +2901,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty named entity; uploading file content is a separate step. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the document's id as entityId.",
+    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty entity; file content is a separate upload. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
@@ -10954,7 +10954,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty named entity; uploading file content is a separate step. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the document's id as entityId.",
+    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty entity; file content is a separate upload. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
@@ -15967,7 +15967,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty named entity; uploading file content is a separate step. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the document's id as entityId.",
+    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty entity; file content is a separate upload. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
