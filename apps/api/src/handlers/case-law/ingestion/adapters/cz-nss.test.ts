@@ -392,7 +392,7 @@ type RecordedRequest = { method: string; url: string; body: string };
 
 type StubOptions = {
   /** Landing response before the search is submitted. */
-  landing?: Response;
+  landing?: () => Response;
   /** Search responses, one per POST /Home/Index, last one repeats. */
   search?: readonly Response[];
   /** Continuation responses, one per POST /Home/MyResTRowsCont. */
@@ -429,7 +429,7 @@ const installStub = ({
   documentStatus = 200,
   detailStatus = documentStatus,
   htmlDocumentStatus = documentStatus,
-  landing = htmlResponse(SESSION_PAGE),
+  landing = () => htmlResponse(SESSION_PAGE),
   legalSentence,
   search = [],
 }: StubOptions): { requests: RecordedRequest[]; timeouts: number[] } => {
@@ -494,7 +494,7 @@ const installStub = ({
           );
         }
         if (url.pathname === "/") {
-          return landing;
+          return landing();
         }
         return htmlResponse(`unexpected request: ${url.toString()}`, 500);
       };
@@ -1253,7 +1253,7 @@ describe("cz-nss listSlicePage", () => {
       setSystemTime(new Date("2100-01-01T00:00:00Z"));
       try {
         const { requests } = installStub({
-          landing: htmlResponse(body, 200, headers),
+          landing: () => htmlResponse(body, 200, headers),
         });
         expect(
           await rejectionOf(

@@ -1932,7 +1932,7 @@ export const czNsAdapter = defineSourceAdapter({
           body: listPage.body,
           isEmpty: (value) =>
             isDominoViewResponse(value) &&
-            (Number(value["@toplevelentries"]) === 0 ||
+            (/^0+$/u.test(value["@toplevelentries"] ?? "") ||
               !normalizeViewEntries(value.viewentry).some(isDominoViewEntry)),
           expectation: {
             kind: "json",

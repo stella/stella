@@ -289,8 +289,15 @@ describe("publisher response contracts", () => {
       expect(result.isErr()).toBe(true);
       if (result.isErr()) {
         expect(result.error).toBeInstanceOf(PublisherPageError);
-        expect(result.error).toMatchObject({
-          ...context,
+        const { adapterKey, cursor, reason, stopKind } = result.error;
+        expect({
+          adapterKey,
+          cursor,
+          reason,
+          ...("stopKind" in fixture ? { stopKind } : {}),
+        }).toEqual({
+          adapterKey: context.adapterKey,
+          cursor: context.cursor,
           reason: fixture.reason,
           ...("stopKind" in fixture ? { stopKind: fixture.stopKind } : {}),
         });
