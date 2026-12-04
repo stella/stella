@@ -29,7 +29,10 @@ import listResearchColumns from "@/api/handlers/case-law/research/columns-list";
 import reorderResearchColumns from "@/api/handlers/case-law/research/columns-reorder";
 import updateResearchColumn from "@/api/handlers/case-law/research/columns-update";
 import { runResearchAnswersBodySchema } from "@/api/handlers/case-law/research/schema";
-import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
@@ -844,6 +847,7 @@ const retireResearchDocument = async (
 ) => {
   const outcome = await withdrawCaseLawDecisionDocument({
     decisionId,
+    removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
     reason: "Fixture document state changed",
     scopedDb: asTestRaw(
       async <T>(run: (tx: unknown) => Promise<T>) =>

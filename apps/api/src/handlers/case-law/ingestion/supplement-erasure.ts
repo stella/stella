@@ -54,14 +54,42 @@ import {
   discoverDecisionSupplementHolders,
   type SupplementHolder,
 } from "@/api/handlers/case-law/ingestion/supplement-holder-discovery";
-import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import type { RemovalEvidence } from "@/api/lib/legal-search/removal-evidence";
+import {
+  readErasureHolderWithdrawals,
+  recordErasureHolderWithdrawalTx,
+} from "@/api/lib/legal-search/removal-reconciliation-store";
 import type { RemovalRetryItem } from "@/api/lib/legal-search/removal-reconciliation-store";
+
+/** Module-private, so only this module constructs an `ErasureWithdrawalEnd`. */
+const ERASURE_WITHDRAWAL: unique symbol = Symbol("erasureWithdrawalEnd");
+
+/**
+ * Lets the rebuild of a judgment this erasure withdrew end that withdrawal
+ * and no other: the instant it wrote, on that judgment
+ * (`withdrawalEndBy` in pipeline/types.ts).
+ */
+export type ErasureWithdrawalEnd = {
+  readonly [ERASURE_WITHDRAWAL]: true;
+  readonly judgmentId: SafeId<"caseLawDecision">;
+  readonly since: TimestampCasToken;
+};
+
+/**
+ * The withdrawal instant this erasure wrote, by holding judgment; kept in
+ * the accepted erasure's durable work, so a resumed run carries it.
+ */
+type HolderWithdrawals = Map<string, TimestampCasToken>;
 
 /** How long a run waits for a crawl to release the source's lease. */
 const HOLDER_LEASE_WAIT_MS = 2 * 60 * 1000;
@@ -125,13 +153,34 @@ const withholdHolder = async (
   claim: CaseLawRedactionClaim,
   judgmentId: SafeId<"caseLawDecision">,
   withdrawDocument: typeof withdrawCaseLawDecisionDocument,
+  own: HolderWithdrawals,
 ): Promise<Result<"withheld" | "incomplete", DatabaseError>> => {
   const { scopedDb } = claim;
+  const marked: { since: TimestampCasToken | null } = { since: null };
   const withdrawn = await withdrawDocument({
     decisionId: judgmentId,
+    removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
     reason: `a supplement composed into decision ${judgmentId} was erased`,
     scopedDb,
+    recordMark: async (tx, { previous, since }) => {
+      // Ours when the text was shown, or when the withdrawal it was under is
+      // one this erasure wrote; a holder already withdrawn otherwise stays so.
+      // Tokens are read in the same database, so equal text is the same
+      // instant; a mismatch only leaves the holder withheld.
+      const ours = previous === null || previous === own.get(judgmentId);
+      marked.since = ours ? since : null;
+      await recordErasureHolderWithdrawalTx(tx, {
+        decisionId: claim.decisionId,
+        holderId: judgmentId,
+        since: marked.since,
+      });
+    },
   });
+  if (marked.since === null) {
+    own.delete(judgmentId);
+  } else {
+    own.set(judgmentId, marked.since);
+  }
   if (Result.isError(withdrawn)) {
     return withdrawn;
   }
@@ -162,12 +211,18 @@ const withholdHolders = async (
   claim: CaseLawRedactionClaim,
   holders: readonly SupplementHolder[],
   withdrawDocument: typeof withdrawCaseLawDecisionDocument,
+  own: HolderWithdrawals,
 ): Promise<Result<void, DatabaseError>> => {
   const withheld = await mapWithConcurrency({
     items: holders,
     limit: 1,
     operation: async (holder) => {
-      const result = await withholdHolder(claim, holder.id, withdrawDocument);
+      const result = await withholdHolder(
+        claim,
+        holder.id,
+        withdrawDocument,
+        own,
+      );
       return { holder, result };
     },
   });
@@ -192,6 +247,7 @@ const withholdHolders = async (
 const recomposeHolder = async ({
   claim,
   judgmentId,
+  endsWithdrawal,
   sourceId,
   readStoredRaw,
   leaseWaitMs,
@@ -199,6 +255,7 @@ const recomposeHolder = async ({
 }: {
   claim: CaseLawRedactionClaim;
   judgmentId: SafeId<"caseLawDecision">;
+  endsWithdrawal: ErasureWithdrawalEnd;
   sourceId: SafeId<"caseLawSource">;
   readStoredRaw: StoredRawResultReader;
   leaseWaitMs: number;
@@ -251,6 +308,7 @@ const recomposeHolder = async ({
               const written = await processStoredDecision({
                 input: rebuilt.result,
                 decisionId: judgmentId,
+                endsWithdrawal,
                 sourceRawS3Key: rebuilt.sourceRawS3Key,
                 sourceId,
                 scopedDb,
@@ -341,6 +399,7 @@ export const redactCaseLawDecisionWithSupplementHolders = async ({
 > => {
   let acceptedClaim: CaseLawRedactionClaim | undefined;
   let discovered: SupplementHolder[] = [];
+  const own: HolderWithdrawals = new Map();
   const redaction = await redactDecision({
     decisionId,
     scopedDb,
@@ -348,8 +407,14 @@ export const redactCaseLawDecisionWithSupplementHolders = async ({
     retryItem,
     prepareSupplementHolders: async (claim) => {
       acceptedClaim = claim;
+      for (const [holderId, since] of await readErasureHolderWithdrawals(
+        claim.scopedDb,
+        claim.decisionId,
+      )) {
+        own.set(holderId, since);
+      }
       discovered = await discoverClaimHolders(claim);
-      return await withholdHolders(claim, discovered, withdrawDocument);
+      return await withholdHolders(claim, discovered, withdrawDocument, own);
     },
   });
   if (Result.isError(redaction)) {
@@ -372,6 +437,7 @@ export const redactCaseLawDecisionWithSupplementHolders = async ({
     claim,
     current,
     withdrawDocument,
+    own,
   );
   if (Result.isError(currentWithheld)) {
     return currentWithheld;
@@ -389,14 +455,26 @@ export const redactCaseLawDecisionWithSupplementHolders = async ({
     operation: async (
       holder,
     ): Promise<Result<ErasedSupplementHolderOutcome, DatabaseError>> => {
-      const recomposed = await recomposeHolder({
-        claim,
-        judgmentId: holder.id,
-        sourceId: holder.sourceId,
-        readStoredRaw,
-        leaseWaitMs,
-        reparseOverride: reparseStoredRaw,
-      });
+      const since = own.get(holder.id);
+      const recomposed =
+        since === undefined
+          ? {
+              type: "withheld" as const,
+              reason: "it was withdrawn before this erasure",
+            }
+          : await recomposeHolder({
+              claim,
+              judgmentId: holder.id,
+              endsWithdrawal: {
+                [ERASURE_WITHDRAWAL]: true,
+                judgmentId: holder.id,
+                since,
+              },
+              sourceId: holder.sourceId,
+              readStoredRaw,
+              leaseWaitMs,
+              reparseOverride: reparseStoredRaw,
+            });
       if (recomposed.type === "recomposed") {
         return Result.ok({ type: "recomposed", judgmentId: holder.id });
       }
@@ -406,6 +484,7 @@ export const redactCaseLawDecisionWithSupplementHolders = async ({
         claim,
         [holder],
         withdrawDocument,
+        own,
       );
       if (Result.isError(rewithheld)) {
         return rewithheld;

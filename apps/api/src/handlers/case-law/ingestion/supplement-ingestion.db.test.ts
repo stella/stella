@@ -56,7 +56,10 @@ import { absorbStandaloneSupplementRow } from "@/api/handlers/case-law/ingestion
 import { DOCUMENT_SUPPLEMENTS_METADATA_KEY } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { discoverDecisionSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-holder-discovery";
-import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorption";
@@ -129,6 +132,19 @@ beforeEach(() => {
 afterEach(() => {
   fake.stop();
 });
+
+const withdrawalOf = async (id: SafeId<"caseLawDecision">) =>
+  (
+    await db
+      .select({
+        fulltext: caseLawDecisions.fulltext,
+        textWithdrawn: sql<
+          string | null
+        >`${caseLawDecisions.textWithdrawnAt}::text`,
+      })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, id))
+  ).at(0) ?? panic("the ruling is gone");
 
 const readStoredRaw: StoredRawResultReader = async (key) =>
   await Promise.resolve(
@@ -1785,6 +1801,145 @@ describe("the reasons' stored payload", () => {
     expect(withheld.fulltext).toBeNull();
     expect(await citationsOf(ruling.id)).toEqual([]);
     expect(await publishedIds(fixture.sourceId)).not.toContain("339002");
+  });
+
+  test("a ruling withdrawn before their erasure stays withdrawn and is not rebuilt", async () => {
+    const fixture = await newSource();
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestDecision(fixture, decisionOf(RULING));
+    const absorbed = await decisionBy(fixture.sourceId, "339001");
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    await advanceSourceCounter(fixture.sourceId);
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: new Date("2026-01-02T00:00:00.000Z") })
+      .where(eq(caseLawDecisions.id, ruling.id));
+    let rebuilds = 0;
+
+    const erased = await redactCaseLawDecisionWithSupplementHolders({
+      decisionId: absorbed.id,
+      scopedDb,
+      readStoredRaw,
+      reparseStoredRaw: async (...args) => {
+        rebuilds++;
+        return await reparseStoredRaw(...args);
+      },
+      leaseWaitMs: 0,
+    });
+
+    expect(Result.isOk(erased) && erased.value.holders).toEqual([
+      {
+        type: "withheld",
+        judgmentId: ruling.id,
+        reason: "it was withdrawn before this erasure",
+      },
+    ]);
+    expect(rebuilds).toBe(0);
+    const after = await withdrawalOf(ruling.id);
+    expect(after.textWithdrawn).not.toBeNull();
+    expect(after.fulltext).toBeNull();
+  });
+
+  test("a withdrawal arriving between their erasure's mark and its rebuild stays in force", async () => {
+    const fixture = await newSource();
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestDecision(fixture, decisionOf(RULING));
+    const absorbed = await decisionBy(fixture.sourceId, "339001");
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    await advanceSourceCounter(fixture.sourceId);
+    const marks: string[] = [];
+
+    const erased = await redactCaseLawDecisionWithSupplementHolders({
+      decisionId: absorbed.id,
+      scopedDb,
+      readStoredRaw,
+      // An unrelated withdrawal lands after the erasure's own mark.
+      reparseStoredRaw: async (...args) => {
+        const unrelated = await withdrawCaseLawDecisionDocument({
+          decisionId: ruling.id,
+          removal: DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED,
+          reason: "Fixture document state changed",
+          scopedDb,
+          recordMark: async (_tx, { since }) => {
+            marks.push(since);
+            await Promise.resolve();
+          },
+        });
+        expect(unrelated.isOk() && unrelated.value.type).toBe("withdrawn");
+        return await reparseStoredRaw(...args);
+      },
+      leaseWaitMs: 0,
+    });
+
+    expect(Result.isOk(erased) && erased.value.holders).toEqual([
+      { type: "withheld", judgmentId: ruling.id, reason: expect.any(String) },
+    ]);
+    expect(marks).toHaveLength(1);
+    // The rebuild wrote nothing: the row is still withdrawn, and no text
+    // came back.
+    const after = await withdrawalOf(ruling.id);
+    expect(after.textWithdrawn).not.toBeNull();
+    expect(after.fulltext).toBeNull();
+  });
+
+  test("a resumed erasure rebuilds the ruling it withdrew in an earlier run", async () => {
+    const fixture = await newSource();
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestDecision(fixture, decisionOf(RULING));
+    const absorbed = await decisionBy(fixture.sourceId, "339001");
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    await advanceSourceCounter(fixture.sourceId);
+
+    const first = await redactCaseLawDecisionWithSupplementHolders({
+      decisionId: absorbed.id,
+      scopedDb,
+      readStoredRaw,
+      reparseStoredRaw: async () => {
+        await Promise.resolve();
+        throw new TypeError("synthetic rebuild interruption");
+      },
+      leaseWaitMs: 0,
+    });
+    expect(Result.isOk(first) && first.value.holders).toEqual([
+      { type: "withheld", judgmentId: ruling.id, reason: expect.any(String) },
+    ]);
+    const withdrawn =
+      (await withdrawalOf(ruling.id)).textWithdrawn ??
+      panic("the first run left the ruling shown");
+    const item =
+      (
+        await selectDueRemovalRetries({
+          scopedDb,
+          sourceId: fixture.sourceId,
+          now: new Date("2099-01-01T00:00:00.000Z"),
+          perKindLimit: 10,
+        })
+      ).at(0) ?? panic("Missing durable erasure retry");
+    if (item.payload.type !== "pending" || item.payload.operation !== "erase") {
+      return panic("The accepted erasure must retain its evidence");
+    }
+    expect(item.payload.holderWithdrawals).toEqual({
+      [ruling.id]: withdrawn,
+    });
+
+    const resumed = await redactCaseLawDecisionWithSupplementHolders({
+      decisionId: absorbed.id,
+      scopedDb,
+      readStoredRaw,
+      reparseStoredRaw,
+      leaseWaitMs: 0,
+      retryItem: item,
+      evidence: item.payload.evidence,
+    });
+
+    expect(Result.isOk(resumed) && resumed.value.holders).toEqual([
+      { type: "recomposed", judgmentId: ruling.id },
+    ]);
+    const after = await withdrawalOf(ruling.id);
+    expect(after.textWithdrawn).toBeNull();
+    expect(after.fulltext).toContain(RULING_TEXT);
+    expect(after.fulltext).not.toContain(REASONS_TEXT);
+    return undefined;
   });
 
   test("go with an erasure of their ruling, and stay gone", async () => {

@@ -6,6 +6,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 
 /**
  * Whether a decision's text, and everything derived from it, may be served.
@@ -79,6 +80,19 @@ export const whileDecisionTextShownSql = <T>(
   value: SQL<T>,
 ): SQL<T | null> =>
   sql<T | null>`CASE WHEN ${decisionTextShownSql(table)} THEN ${value} END`;
+
+/**
+ * Whether sentences cut from the decision's document (the provision citation
+ * rows) may be served: the text is shown, and the row still holds the
+ * document they were cut from. Those rows are written outside this
+ * repository and carry no tie to that document, so a row emptied because its
+ * stored bytes yield no document keeps them; this keeps them unserved until
+ * a document is written onto the row again.
+ */
+export const extractedSentencesShownSql = (
+  table: AvailabilityTable & Parameters<typeof rowHoldsDocumentFor>[0],
+): SQL =>
+  sql`(${decisionTextShownSql(table)} AND ${rowHoldsDocumentFor(table)})`;
 
 /**
  * The publisher metadata a reader may serve: all of it while the text is

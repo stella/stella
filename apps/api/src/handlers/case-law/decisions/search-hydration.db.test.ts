@@ -289,6 +289,7 @@ beforeAll(
         language: "cs",
         languageGroupKey: "hydration-group",
         contentHash: "hash-cze",
+        fulltext: "Synthetic decision text.",
         decisionType: "nález",
         citationAuthority: 2,
         citationCount: 7,
@@ -303,6 +304,7 @@ beforeAll(
         language: "sk",
         languageGroupKey: "hydration-group",
         contentHash: "hash-svk",
+        fulltext: "Synthetic decision text.",
         metadata: { category: "B" },
         decisionType: "Nález",
         citationAuthority: 1,
@@ -316,6 +318,7 @@ beforeAll(
         country: "SVK",
         language: "sk",
         contentHash: "hash-foreign",
+        fulltext: "Synthetic decision text.",
         decisionType: "Nález",
         indexedHash: "hash-foreign",
       },
@@ -327,6 +330,7 @@ beforeAll(
         country: "CZE",
         language: "cs",
         contentHash: "hash-closed",
+        fulltext: "Synthetic decision text.",
       },
       {
         id: projectedId,
@@ -337,6 +341,7 @@ beforeAll(
         language: "cs",
         languageGroupKey: "projected-group",
         contentHash: "hash-projected",
+        fulltext: "Synthetic decision text.",
       },
       {
         id: queuedId,
@@ -347,6 +352,7 @@ beforeAll(
         language: "cs",
         languageGroupKey: "queued-group",
         contentHash: "hash-queued",
+        fulltext: "Synthetic decision text.",
       },
       {
         id: erasingId,
@@ -357,6 +363,7 @@ beforeAll(
         language: "cs",
         languageGroupKey: "erasing-group",
         contentHash: "hash-erasing",
+        fulltext: "Synthetic decision text.",
       },
     ]);
 
@@ -2530,6 +2537,7 @@ const withSparseFilteredCorpus = async (
       language: "cs",
       decisionDate,
       citationAuthority: 100 + index,
+      fulltext: "Synthetic decision text.",
     })),
   );
   await db

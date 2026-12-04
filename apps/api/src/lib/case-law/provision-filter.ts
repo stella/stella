@@ -12,7 +12,7 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
-import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import { extractedSentencesShownSql } from "@/api/lib/case-law/decision-text-availability";
 import {
   orderedProvisionAnchorSubtreeSql,
   provisionAnchorSubtreeSql,
@@ -537,12 +537,13 @@ export const readProvisionCitingSentences = async (
       sentence: sql<string>`(array_agg(${link.sentenceText} ORDER BY ${link.spanStart}, ${link.anchor}))[1]`,
     })
     .from(link)
-    // A sentence is read from its decision's text: none while it is not shown.
+    // A sentence is read from its decision's text: none while it is not shown
+    // or the row no longer holds the document it was cut from.
     .innerJoin(
       publishedCaseLawDecisions,
       and(
         eq(publishedCaseLawDecisions.id, link.decisionId),
-        decisionTextShownSql(publishedCaseLawDecisions),
+        extractedSentencesShownSql(publishedCaseLawDecisions),
       ),
     )
     .where(

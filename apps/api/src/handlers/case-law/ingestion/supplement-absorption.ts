@@ -46,7 +46,10 @@ import {
 } from "@/api/handlers/case-law/citation-resolution";
 import { observationStillOwns } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
-import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   decisionAbsorptionSql,
@@ -331,6 +334,7 @@ export const absorbStandaloneSupplementRow = async ({
 
   const withdrawn = await withdraw({
     decisionId: row.id,
+    removal: DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED,
     reason: `${kind} ${sourceDocumentId} absorbed into decision ${judgmentId}`,
     scopedDb,
   });

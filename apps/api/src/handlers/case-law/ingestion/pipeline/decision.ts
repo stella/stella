@@ -67,8 +67,8 @@ import {
   DECISION_REFRESH,
   DECISION_ROW_WRITE_STATUS,
   FOREIGN_OWNER,
-  inputReadFromPublisher,
   RECONCILE_CONTENTION,
+  withdrawalEndBy,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
   AttemptStep,
@@ -83,6 +83,7 @@ import {
   composeDecisionWithSupplements,
   type StoredSupplement,
 } from "@/api/handlers/case-law/ingestion/supplement-composition";
+import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { detached } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -183,10 +184,29 @@ const settleRowWriteStatus = async ({
 const rowClosedToInput = (
   existing: DecisionRowWrite["existing"],
   input: ProcessDecisionAttemptOptions["inputProvenance"],
-): boolean =>
-  existing !== undefined &&
-  (existing.redactedAt !== null ||
-    (existing.textWithdrawnAt !== null && !inputReadFromPublisher(input)));
+): boolean => {
+  if (existing === undefined || existing.redactedAt !== null) {
+    return existing !== undefined;
+  }
+  const withdrawn = existing.textWithdrawnToken;
+  if (withdrawn === null) {
+    return false;
+  }
+  const end = withdrawalEndBy(input);
+  switch (end.type) {
+    case "publisher":
+      return false;
+    case "erasure-own-mark":
+      // Tokens read in the same database: equal text is the same instant, and
+      // any mismatch only closes the row, which the row write's guard repeats.
+      return withdrawn !== end.since;
+    case "none":
+      return true;
+    default:
+      end satisfies never;
+      return panic("Unhandled withdrawal end");
+  }
+};
 
 const storedInputMatchesDecision = (
   input: ProcessDecisionAttemptOptions["inputProvenance"],
@@ -922,17 +942,29 @@ type ProcessStoredDecisionOptions = Omit<ProcessDecisionOptions, "refresh"> & {
   /** The immutable raw object actually read, not a later decision pointer. */
   sourceRawS3Key: string;
   decisionId: SafeId<"caseLawDecision">;
+  /** A supplement erasure's rebuild of a judgment it withdrew itself. */
+  endsWithdrawal?: ErasureWithdrawalEnd;
 };
 
 export const processStoredDecision = async (
-  { sourceRawS3Key, decisionId, ...options }: ProcessStoredDecisionOptions,
+  {
+    sourceRawS3Key,
+    decisionId,
+    endsWithdrawal,
+    ...options
+  }: ProcessStoredDecisionOptions,
   resolveSourceContract?: SourceContractResolver,
 ): Promise<Result<ProcessResult, unknown>> =>
   await processDecisionFromInput(
     {
       ...options,
       refresh: DECISION_REFRESH.ALWAYS,
-      inputProvenance: { type: "stored", sourceRawS3Key, decisionId },
+      inputProvenance: {
+        type: "stored",
+        sourceRawS3Key,
+        decisionId,
+        ...(endsWithdrawal === undefined ? {} : { endsWithdrawal }),
+      },
     },
     resolveSourceContract,
   );

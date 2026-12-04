@@ -160,6 +160,57 @@ export type ProbedDecisionTextSurfaceKey = Exclude<
   { provenBy: object }
 >["key"];
 
+type DecisionTextState = {
+  key: string;
+  /**
+   * What every fenced surface serves in this state: the text, the identity
+   * alone, or the text until the row is emptied and after that the identity
+   * with the publisher's metadata (headnote, keywords).
+   */
+  serves:
+    | "text"
+    | "identity"
+    | "text-until-emptied-then-identity-and-publisher-metadata";
+  why: string;
+};
+
+/**
+ * The states the conformance probes put a decision in, each with the result
+ * decided for it, so a change to any answer is a change to this list.
+ */
+export const DECISION_TEXT_STATES = [
+  {
+    key: "shown",
+    serves: "text",
+    why: "The baseline: every probe reads the text, so a probe that reads nothing cannot pass.",
+  },
+  {
+    key: "withdrawal-recorded",
+    serves: "identity",
+    why: "A withdrawal from publication with only its first write: one that stopped there, or any later state once its tombstones were compacted.",
+  },
+  {
+    key: "withdrawal-stopped",
+    serves: "identity",
+    why: "A withdrawal from publication whose object delete failed: the row still names every copy, and the column fences them.",
+  },
+  {
+    key: "withdrawal-completed",
+    serves: "identity",
+    why: "A withdrawal from publication that emptied the row, with the column set.",
+  },
+  {
+    key: "parse-yielded-no-document",
+    serves: "text-until-emptied-then-identity-and-publisher-metadata",
+    why: "A parse outcome, not a withdrawal from publication (DOCUMENT_REMOVAL in withdraw-document.ts): it says something about our parse, not about what the publisher states, so the column is not set and the publisher's metadata stays. The text is served until the row is emptied; after that, sentences cut from the document are not served (extractedSentencesShownSql) until a document is written onto the row again. The stored raw is kept, so a replay after a parser fix restores what it finds.",
+  },
+] as const satisfies readonly DecisionTextState[];
+
+export type TakenBackDecisionTextState = Exclude<
+  (typeof DECISION_TEXT_STATES)[number]["key"],
+  "shown"
+>;
+
 /**
  * Modules that read a decision's text to write, repair or measure the
  * corpus, or only test it for presence, never to serve it to a reader or a

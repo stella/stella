@@ -19,7 +19,10 @@ import {
 } from "@/api/db/schema";
 import { status } from "@/api/http/status";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
-import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import {
+  decisionTextShownSql,
+  extractedSentencesShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import {
   paginationCursorSchema,
@@ -267,7 +270,7 @@ const readLegacyProvisionPage = async ({
     .where(
       and(
         eq(caseLawProvisionCitations.decisionId, decisionId),
-        decisionTextShownSql(publishedCaseLawDecisions),
+        extractedSentencesShownSql(publishedCaseLawDecisions),
         cursor === null
           ? undefined
           : sql`(${caseLawProvisionCitations.spanStart}, ${caseLawProvisionCitations.anchor}) > (${cursor.spanStart}::integer, ${cursor.anchor}::text)`,
@@ -355,7 +358,7 @@ export const listDecisionProvisionsHandler = async ({
   }));
   const pageConditions = [
     eq(caseLawProvisionCitations.decisionId, decisionId),
-    decisionTextShownSql(decision),
+    extractedSentencesShownSql(decision),
     ...(cursor === null
       ? []
       : [

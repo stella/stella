@@ -8,7 +8,10 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
@@ -132,6 +135,7 @@ const withdrawUntilObjectDeleteFails = async (
 ) => {
   const outcome = await withdrawCaseLawDecisionDocument({
     decisionId,
+    removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
     reason: "Fixture document state changed",
     scopedDb: asTestRaw(
       async <T>(run: (tx: unknown) => Promise<T>) =>
@@ -202,6 +206,7 @@ test("citation text after a completed withdrawal", async () => {
 
   const outcome = await withdrawCaseLawDecisionDocument({
     decisionId,
+    removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
     reason: "Fixture document state changed",
     scopedDb: asTestRaw(
       async <T>(run: (tx: unknown) => Promise<T>) =>

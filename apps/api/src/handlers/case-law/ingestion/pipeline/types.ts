@@ -13,8 +13,10 @@ import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph
 import type { AttachToHeldDecisionOptions } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { SourceRetention } from "@/api/handlers/case-law/ingestion/retention/retention-sources";
+import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import type { RawSourceUploadAdmission } from "@/api/lib/legal-search/raw-source-storage";
@@ -189,23 +191,40 @@ export type DecisionInputProvenance =
       type: "stored";
       sourceRawS3Key: string;
       decisionId: SafeId<"caseLawDecision">;
+      /** Only a supplement erasure constructs this; see `withdrawalEndBy`. */
+      endsWithdrawal?: ErasureWithdrawalEnd;
     };
 
+/** Which withdrawal of the row, if any, this attempt's document may end. */
+export type WithdrawalEnd =
+  /** Any: the document was read from the publisher now. */
+  | { type: "publisher" }
+  /** Only the one written at `since`, by the erasure rebuilding the row. */
+  | { type: "erasure-own-mark"; since: TimestampCasToken }
+  | { type: "none" };
+
 /**
- * Whether this attempt's document was read from the publisher now, rather
- * than rebuilt from bytes stored earlier (a replay, a re-parse, a recovery).
- * Only a document read from the publisher ends a withdrawal
- * (`withdraw-document.ts`); stored bytes never write onto a withdrawn row.
+ * Which withdrawal this attempt may end. A document read from the publisher
+ * ends any (`withdraw-document.ts`). Bytes stored earlier (a replay, a
+ * re-parse, a recovery) end none, so they never write onto a withdrawn row,
+ * with one exception: a supplement erasure that withdrew a judgment only
+ * because its composed text held the erased reasons rebuilds it from its own
+ * stored raw without them. The judgment was never withdrawn from publication,
+ * so that rebuild may end exactly the withdrawal the erasure wrote (matched
+ * by its instant), and no other.
  */
-export const inputReadFromPublisher = (
+export const withdrawalEndBy = (
   provenance: DecisionInputProvenance,
-): boolean => {
+): WithdrawalEnd => {
   switch (provenance.type) {
     case "observation":
-      return true;
+      return { type: "publisher" };
     case "stored":
+      return provenance.endsWithdrawal?.judgmentId === provenance.decisionId
+        ? { type: "erasure-own-mark", since: provenance.endsWithdrawal.since }
+        : { type: "none" };
     case "recovery":
-      return false;
+      return { type: "none" };
     default:
       provenance satisfies never;
       return panic("Unhandled decision input provenance");

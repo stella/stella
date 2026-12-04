@@ -2,6 +2,8 @@ import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 
+import { isTimestampCasToken } from "@/api/lib/db/timestamp-cas";
+
 import {
   REMOVAL_SUPERSEDED_REASON,
   removalEvidenceSchema,
@@ -104,6 +106,14 @@ export const removalRetryPayloadSchema = v.union([
     type: v.literal("pending"),
     operation: v.literal("erase"),
     claim: v.optional(v.literal("accepted")),
+    /**
+     * The withdrawal instant this erasure wrote on each judgment holding the
+     * erased text, by judgment id: its rebuild may end that withdrawal and
+     * no other, and a resumed run carries it.
+     */
+    holderWithdrawals: v.optional(
+      v.record(uuid, v.pipe(v.string(), v.check(isTimestampCasToken))),
+    ),
     evidence: removalEvidenceSchema,
     decisionId: uuid,
     reason: v.picklist([

@@ -5,9 +5,9 @@ import { and, eq, sql } from "drizzle-orm";
  *
  * Separate from `erasure.ts` on purpose. A redaction is a takedown: it
  * marks the row erased for good, and every later pass — the replay
- * included — steps over it. This is the opposite claim about the same
- * columns: what was stored was never a document, the row is otherwise
- * fine, and a parser fix may still turn its stored payload into one.
+ * included — steps over it. This takes only the document: the row keeps
+ * its identity and metadata, and after a parse outcome a parser fix may
+ * still turn its stored payload into a document again (`DOCUMENT_REMOVAL`).
  * The two share the object-deletion step and nothing else.
  */
 
@@ -22,6 +22,11 @@ import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import {
+  timestampCasToken,
+  timestampMatchesCasToken,
+} from "@/api/lib/db/timestamp-cas";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import {
   cancelCaseLawCorpusUploadIntents,
@@ -44,8 +49,66 @@ import {
 } from "@/api/lib/legal-search/corpus-tombstones";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
+/**
+ * Why a decision's document leaves its row. Named apart on purpose: only
+ * the first two withdraw the document from publication, and only those set
+ * `text_withdrawn_at`, which no write rebuilt from stored bytes may clear.
+ *
+ * - `supplement-erased`: a supplement composed into the decision was
+ *   erased (`supplement-erasure.ts`), so the document that composed it is
+ *   withdrawn from publication.
+ * - `supplement-absorbed`: a standalone supplement joined its judgment
+ *   (`supplement-absorption.ts`); its text is published there, not here.
+ * - `parse-yielded-no-document`: a replay re-parsed the stored raw and
+ *   found no document (`replay.ts`). A parse outcome, not a publication
+ *   withdrawal: the column stays clear and the stored raw is kept, so a
+ *   later parser fix replays the row and restores what it finds.
+ */
+export const DOCUMENT_REMOVAL = {
+  SUPPLEMENT_ERASED: "supplement-erased",
+  SUPPLEMENT_ABSORBED: "supplement-absorbed",
+  PARSE_YIELDED_NO_DOCUMENT: "parse-yielded-no-document",
+} as const;
+
+export type DocumentRemoval =
+  (typeof DOCUMENT_REMOVAL)[keyof typeof DOCUMENT_REMOVAL];
+
+/** Whether the removal withdraws the document from publication. */
+const withdrawsFromPublication = (removal: DocumentRemoval): boolean => {
+  switch (removal) {
+    case DOCUMENT_REMOVAL.SUPPLEMENT_ERASED:
+    case DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED:
+      return true;
+    case DOCUMENT_REMOVAL.PARSE_YIELDED_NO_DOCUMENT:
+      return false;
+    default:
+      removal satisfies never;
+      return panic("Unhandled document removal");
+  }
+};
+
+type WithdrawalTransaction = Parameters<Parameters<ScopedDb>[0]>[0];
+
+/**
+ * The instant a withdrawal from publication wrote, and the one the row held
+ * before it (null when the text was shown), as exact tokens.
+ */
+export type WithdrawalMark = {
+  previous: TimestampCasToken | null;
+  since: TimestampCasToken;
+};
+
 type WithdrawInput = {
   decisionId: SafeId<"caseLawDecision">;
+  removal: DocumentRemoval;
+  /**
+   * Runs in the mark's own transaction, so a caller that may later end
+   * exactly this withdrawal records its instant atomically with it.
+   */
+  recordMark?: (
+    tx: WithdrawalTransaction,
+    mark: WithdrawalMark,
+  ) => Promise<void>;
   /**
    * Why the document is being taken back, recorded verbatim on the audit
    * row. The caller states it because only the caller knows: the row
@@ -62,9 +125,10 @@ export type WithdrawCaseLawDecisionDocumentOutcome =
   /** The row keeps its identity and metadata; its document is gone. */
   | { type: "withdrawn" }
   /**
-   * A corpus object still holds the payload, so only the withdrawal mark
-   * was written: the row keeps its document, which no reader shows, and the
-   * next run retries the whole withdrawal rather than resuming a
+   * A corpus object still holds the payload, so at most the withdrawal mark
+   * was written: the row keeps its document (shown to no reader after a
+   * withdrawal from publication, still served after a parse outcome), and
+   * the next run retries the whole removal rather than resuming a
    * half-finished one.
    */
   | { type: "corpus-objects-remain"; error: unknown };
@@ -96,13 +160,14 @@ const holdsCorpusObject = ({
   textS3Key !== null || normalizedS3Key !== null || astS3Key !== null;
 
 /**
- * Take back a decision's stored document, keeping the decision.
+ * Take back a decision's stored document, keeping the decision, for one of
+ * the reasons in `DOCUMENT_REMOVAL`.
  *
- * The row's text is what a parser derived, and a parser fix can decide
- * that what it once derived was never a document — a page the publisher
- * served where a decision would be, say. Re-parsing that row produces no
- * result at all, so the pipeline has nothing to write over it and the
- * text would stand indefinitely.
+ * A parse outcome is the case this began with: the row's text is what a
+ * parser derived, and a parser fix can decide that what it once derived was
+ * never a document — a page the publisher served where a decision would be,
+ * say. Re-parsing that row produces no result at all, so the pipeline has
+ * nothing to write over it and the text would stand indefinitely.
  *
  * Not a redaction, and deliberately not `redactCaseLawDecision`: a
  * redaction is a tombstone, and a tombstoned row is excluded from every
@@ -112,9 +177,11 @@ const holdsCorpusObject = ({
  * goes. Nulling the content hash is what the projection reads: its
  * descriptor turns a row with no hash into an erase for every generation.
  *
- * The first write is the mark `text_withdrawn_at`, committed alone: every
- * reader asks it (`lib/case-law/decision-text-availability.ts`), so the text
- * is withdrawn from that moment, whatever later step stops.
+ * For a withdrawal from publication (`DOCUMENT_REMOVAL`) the first write is
+ * the mark `text_withdrawn_at`, committed alone: every reader asks it
+ * (`lib/case-law/decision-text-availability.ts`), so the text is withdrawn
+ * from that moment, whatever later step stops. A parse outcome marks
+ * nothing: its text is served until the row is emptied, as before.
  *
  * The corpus objects are deleted before the row stops naming them, and a
  * deletion that cannot be confirmed abandons the withdrawal with only the
@@ -128,48 +195,135 @@ const holdsCorpusObject = ({
 const textWithdrawnSince = sql<Date>`coalesce(${caseLawDecisions.textWithdrawnAt}, clock_timestamp())`;
 
 /**
+ * Every mark writes an instant later than the one the row holds, so each
+ * withdrawal is told apart from any other: a caller that may end only its own
+ * (`WithdrawalMark`) never ends one written after it.
+ */
+const nextWithdrawalInstant = sql<Date>`greatest(
+  clock_timestamp(),
+  ${caseLawDecisions.textWithdrawnAt} + interval '1 microsecond'
+)`;
+
+/**
  * The withdrawal's first write, before any stored copy is touched and
  * committed on its own: from here every reader treats the text as
  * withdrawn, so a withdrawal that stops at any later step is already in
- * force. A retry keeps the first instant. Returns the row's corpus
- * pointers, or undefined when there is no such decision.
+ * force. Returns the row's corpus pointers, or undefined when there is no
+ * such decision.
  */
 const markTextWithdrawn = async (
   scopedDb: ScopedDb,
   decisionId: SafeId<"caseLawDecision">,
-) => {
+  recordMark: WithdrawInput["recordMark"],
+): Promise<Result<CorpusPointers | undefined, DatabaseError>> => {
   const mark = replayWrite(caseLawDecisions, {
-    textWithdrawnAt: textWithdrawnSince,
+    textWithdrawnAt: nextWithdrawalInstant,
   });
-  return await scopedDb(async (tx) => {
-    // audit: skip — reader fence only; the withdrawal's audit row lands with its emptying step
-    await tx
-      .update(caseLawDecisions)
-      .set(mark.set)
-      .where(and(mark.setWhere, eq(caseLawDecisions.id, decisionId)));
-    return (
+  const marked = await scopedDb(async (tx): Promise<MarkStep> => {
+    const row = (
       await tx
         .select({
-          textS3Key: caseLawDecisions.textS3Key,
-          normalizedS3Key: caseLawDecisions.normalizedS3Key,
-          astS3Key: caseLawDecisions.astS3Key,
+          previous: timestampCasToken(caseLawDecisions.textWithdrawnAt),
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, decisionId))
         .limit(1)
     ).at(0);
+    if (row === undefined) {
+      return { type: "missing" };
+    }
+    // Written only over the withdrawal read above, so `previous` is exact.
+    // audit: skip — reader fence only; the withdrawal's audit row lands with its emptying step
+    const written = await tx
+      .update(caseLawDecisions)
+      .set(mark.set)
+      .where(
+        and(
+          mark.setWhere,
+          eq(caseLawDecisions.id, decisionId),
+          timestampMatchesCasToken(
+            caseLawDecisions.textWithdrawnAt,
+            row.previous,
+          ),
+        ),
+      )
+      .returning({
+        since: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+      });
+    // Nothing was written when another mark landed first.
+    const since = written.at(0)?.since ?? null;
+    if (since === null) {
+      return { type: "contended" };
+    }
+    await recordMark?.(tx, { previous: row.previous, since });
+    const pointers = await selectCorpusPointers(tx, decisionId);
+    return pointers === undefined
+      ? { type: "missing" }
+      : { type: "marked", pointers };
   });
+  switch (marked.type) {
+    case "marked":
+      return Result.ok(marked.pointers);
+    case "missing":
+      return Result.ok(undefined);
+    case "contended":
+      return Result.err(
+        new DatabaseError({
+          message: `Another withdrawal of case-law decision ${decisionId} was marked at the same time; retry`,
+        }),
+      );
+    default:
+      marked satisfies never;
+      return panic("Unhandled withdrawal mark");
+  }
 };
+
+/** What the mark's transaction did. */
+type MarkStep =
+  | { type: "marked"; pointers: CorpusPointers }
+  | { type: "missing" }
+  | { type: "contended" };
+
+/** The row's corpus pointers, for a removal that marks nothing first. */
+const readCorpusPointers = async (
+  scopedDb: ScopedDb,
+  decisionId: SafeId<"caseLawDecision">,
+) => await scopedDb(async (tx) => await selectCorpusPointers(tx, decisionId));
+
+const selectCorpusPointers = async (
+  tx: WithdrawalTransaction,
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<CorpusPointers | undefined> =>
+  (
+    await tx
+      .select({
+        textS3Key: caseLawDecisions.textS3Key,
+        normalizedS3Key: caseLawDecisions.normalizedS3Key,
+        astS3Key: caseLawDecisions.astS3Key,
+      })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, decisionId))
+      .limit(1)
+  ).at(0);
 
 export const withdrawCaseLawDecisionDocument = async ({
   decisionId,
+  removal,
+  recordMark,
   reason,
   scopedDb,
   deleteCorpus = deleteCorpusDocument,
 }: WithdrawInput): Promise<
   Result<WithdrawCaseLawDecisionDocumentOutcome, DatabaseError>
 > => {
-  const pointers = await markTextWithdrawn(scopedDb, decisionId);
+  const publication = withdrawsFromPublication(removal);
+  const read = publication
+    ? await markTextWithdrawn(scopedDb, decisionId, recordMark)
+    : Result.ok(await readCorpusPointers(scopedDb, decisionId));
+  if (Result.isError(read)) {
+    return read;
+  }
+  const pointers = read.value;
   if (pointers === undefined) {
     return Result.ok({ type: "not-found" });
   }
@@ -247,7 +401,7 @@ export const withdrawCaseLawDecisionDocument = async ({
       normalizedS3Key: null,
       astS3Key: null,
       // Set again: a document ingested since the first step cleared it.
-      textWithdrawnAt: textWithdrawnSince,
+      ...(publication ? { textWithdrawnAt: textWithdrawnSince } : {}),
     });
     await tx
       .update(caseLawDecisions)

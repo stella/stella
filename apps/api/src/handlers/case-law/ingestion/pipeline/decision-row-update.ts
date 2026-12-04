@@ -43,7 +43,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import {
   DECISION_ROW_WRITE_STATUS,
-  inputReadFromPublisher,
+  withdrawalEndBy,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
   DecisionInputProvenance,
@@ -62,6 +62,7 @@ import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-iden
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionSnapshot } from "@/api/lib/db/aggregate-lock";
+import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
@@ -334,21 +335,39 @@ const plannedPayloadFence = ({
 };
 
 /**
- * The row write's part in a withdrawal (`withdraw-document.ts`). A document
- * read from the publisher ends it, with the columns; a write built from
- * stored bytes never lands on a withdrawn row, including one withdrawn after
- * the attempt read it.
+ * The row write's part in a withdrawal (`withdraw-document.ts`), by
+ * `withdrawalEndBy`: the rows this attempt may write. A document read from
+ * the publisher writes any; a supplement erasure's rebuild writes one under
+ * no withdrawal or under exactly the one it wrote; any other write built from
+ * stored bytes writes only one under no withdrawal, including when the
+ * withdrawal came after the attempt read the row.
  */
-const withdrawalWrite = (
+const withdrawalGuard = (provenance: DecisionInputProvenance) => {
+  const end = withdrawalEndBy(provenance);
+  switch (end.type) {
+    case "publisher":
+      return undefined;
+    case "erasure-own-mark":
+      return or(
+        isNull(caseLawDecisions.textWithdrawnAt),
+        timestampMatchesCasToken(caseLawDecisions.textWithdrawnAt, end.since),
+      );
+    case "none":
+      return isNull(caseLawDecisions.textWithdrawnAt);
+    default:
+      end satisfies never;
+      return panic("Unhandled withdrawal end");
+  }
+};
+
+/** A document an attempt may write ends the withdrawal its guard admitted. */
+const withdrawalClear = (
   provenance: DecisionInputProvenance,
   incomingCarriesDocument: boolean,
 ) =>
-  inputReadFromPublisher(provenance)
-    ? {
-        set: incomingCarriesDocument ? { textWithdrawnAt: null } : {},
-        where: undefined,
-      }
-    : { set: {}, where: isNull(caseLawDecisions.textWithdrawnAt) };
+  incomingCarriesDocument && withdrawalEndBy(provenance).type !== "none"
+    ? { textWithdrawnAt: null }
+    : {};
 
 export const describeRowUpdateTx = async (
   tx: CitationGraphTransaction<Transaction>,
@@ -462,7 +481,7 @@ export const describeRowUpdateTx = async (
     OR ${caseLawDecisions.metadata} IS DISTINCT FROM ${markedMetadata ?? describedMetadataSql}
   )`;
 
-  const withdrawal = withdrawalWrite(
+  const withdrawalCleared = withdrawalClear(
     write.inputProvenance,
     incomingCarriesDocument,
   );
@@ -481,7 +500,7 @@ export const describeRowUpdateTx = async (
           ...(s3UploadFailed ? {} : { sourceRawS3Key, sourceRawContentType }),
         }),
     ...writtenPayload,
-    ...withdrawal.set,
+    ...withdrawalCleared,
     // Partial observations preserve the authoritative detail hash.
     // When S3 upload failed, keeping the old hash also makes the next
     // cycle retry instead of permanently accepting a stale raw source.
@@ -546,7 +565,7 @@ export const describeRowUpdateTx = async (
       : undefined,
     storedObservationPrecedes({ order: observationOrder }),
     isNull(caseLawDecisions.redactedAt),
-    withdrawal.where,
+    withdrawalGuard(write.inputProvenance),
     corpusPlan.type === "preserve-stored"
       ? eq(
           caseLawDecisions.corpusMirrorStatus,

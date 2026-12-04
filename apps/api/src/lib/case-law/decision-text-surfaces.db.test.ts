@@ -9,7 +9,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { createTestClock } from "@stll/test-kit";
 
 import { databaseRelations } from "@/api/db/database-relations";
-import type { SafeDb } from "@/api/db/safe-db-types";
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawDecisions,
   caseLawSearchDocuments,
@@ -30,7 +30,11 @@ import {
 } from "@/api/handlers/case-law/decisions/search";
 import { readDecisionSummary } from "@/api/handlers/case-law/decisions/summary/get";
 import { listDecisionProvisionsHandler } from "@/api/handlers/case-law/provisions/list-for-decision";
-import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
+import type { DocumentRemoval } from "@/api/handlers/case-law/withdraw-document";
 import { buildActiveDecisionSection } from "@/api/handlers/chat/chat-prompt";
 import type { IncomingActiveDecision } from "@/api/handlers/chat/chat-schema";
 import { resolveAnnotationTarget } from "@/api/handlers/legal-reader/annotations/document-blocks";
@@ -64,14 +68,17 @@ import {
   withPublicLawReaderRole,
 } from "@/api/tests/pglite-test-db";
 
-import type { ProbedDecisionTextSurfaceKey } from "./decision-text-surfaces";
+import { DECISION_TEXT_STATES } from "./decision-text-surfaces";
+import type {
+  ProbedDecisionTextSurfaceKey,
+  TakenBackDecisionTextState,
+} from "./decision-text-surfaces";
 
 /**
- * Every fenced surface in `DECISION_TEXT_SURFACES`, asked for a decision
- * whose text is shown and then for one whose text was taken back. While the
- * text is shown each probe returns the passage (or the publisher's headnote,
- * which is read from it), so a probe that reads nothing cannot pass; once it
- * is taken back, none returns either.
+ * Every fenced surface in `DECISION_TEXT_SURFACES`, asked for a decision in
+ * each state of `DECISION_TEXT_STATES`, against the result written there.
+ * While the text is shown each probe returns the passage (or the publisher's
+ * headnote), so a probe that reads nothing cannot pass.
  */
 
 const PASSAGE = "Synthetic holding about a countersigned delivery note.";
@@ -322,34 +329,142 @@ const PROBES = {
 /** What a probe returns while the text is shown, as JSON. */
 const shownOutput = (output: unknown) => JSON.stringify(output) ?? "";
 
-const takenBackStates = {
-  /** A withdrawal that stopped right after recording itself, or any later stop once its tombstones were compacted. */
-  recorded: async (id: SafeId<"caseLawDecision">) => {
+const scopedTestDb = asTestRaw<ScopedDb>(
+  async <T>(run: (tx: unknown) => Promise<T>) =>
+    await db.transaction(async (tx) => await run(tx)),
+);
+
+/** Remove the document as `removal` says, with the object store up or down. */
+const removeDocument = async (
+  id: SafeId<"caseLawDecision">,
+  removal: DocumentRemoval,
+  objectStore: "available" | "unavailable",
+) =>
+  await withdrawCaseLawDecisionDocument({
+    decisionId: id,
+    removal,
+    reason: "Fixture document state changed",
+    scopedDb: scopedTestDb,
+    deleteCorpus: async (keys, options) =>
+      await deleteCorpusDocument(keys, {
+        ...options,
+        deleteObject: async () => {
+          if (objectStore === "unavailable") {
+            throw new Error("synthetic object store unavailable");
+          }
+          await Promise.resolve();
+        },
+      }),
+  });
+
+const expectOutcome = (
+  outcome: Awaited<ReturnType<typeof removeDocument>>,
+  type: "withdrawn" | "corpus-objects-remain",
+) => {
+  expect(outcome.isOk() && outcome.value.type).toBe(type);
+};
+
+/** Put the decision in each state the registry lists (`DECISION_TEXT_STATES`). */
+const TAKEN_BACK = {
+  "withdrawal-recorded": async (id) => {
     await db
       .update(caseLawDecisions)
       .set({ textWithdrawnAt: new Date(clock.now()) })
       .where(eq(caseLawDecisions.id, id));
   },
-  /** A withdrawal whose object delete failed: the row keeps every copy. */
-  stopped: async (id: SafeId<"caseLawDecision">) => {
-    const outcome = await withdrawCaseLawDecisionDocument({
-      decisionId: id,
-      reason: "Fixture document state changed",
-      scopedDb: asTestRaw(
-        async <T>(run: (tx: unknown) => Promise<T>) =>
-          await db.transaction(async (tx) => await run(tx)),
+  "withdrawal-stopped": async (id) => {
+    expectOutcome(
+      await removeDocument(
+        id,
+        DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
+        "unavailable",
       ),
-      deleteCorpus: async (keys, options) =>
-        await deleteCorpusDocument(keys, {
-          ...options,
-          deleteObject: async () => {
-            throw new Error("synthetic object store unavailable");
-          },
-        }),
-    });
-    expect(outcome.isOk() && outcome.value.type).toBe("corpus-objects-remain");
+      "corpus-objects-remain",
+    );
   },
-} as const;
+  "withdrawal-completed": async (id) => {
+    expectOutcome(
+      await removeDocument(id, DOCUMENT_REMOVAL.SUPPLEMENT_ERASED, "available"),
+      "withdrawn",
+    );
+  },
+  // Before the row is emptied (its object delete failed), then after.
+  "parse-yielded-no-document": async (id, beforeEmptied) => {
+    expectOutcome(
+      await removeDocument(
+        id,
+        DOCUMENT_REMOVAL.PARSE_YIELDED_NO_DOCUMENT,
+        "unavailable",
+      ),
+      "corpus-objects-remain",
+    );
+    await beforeEmptied();
+    expectOutcome(
+      await removeDocument(
+        id,
+        DOCUMENT_REMOVAL.PARSE_YIELDED_NO_DOCUMENT,
+        "available",
+      ),
+      "withdrawn",
+    );
+  },
+} satisfies Record<
+  TakenBackDecisionTextState,
+  (
+    id: SafeId<"caseLawDecision">,
+    beforeEmptied: () => Promise<void>,
+  ) => Promise<void>
+>;
+
+/** The probes whose output still holds the passage or the headnote. */
+const servingProbes = async (id: SafeId<"caseLawDecision">) => {
+  const serving: string[] = [];
+  for (const [key, probe] of Object.entries(PROBES)) {
+    const output = shownOutput(await probe(id));
+    const parts = [
+      ...(output.includes(PASSAGE) ? ["text"] : []),
+      ...(output.includes(HEADNOTE) ? ["headnote"] : []),
+    ];
+    if (parts.length > 0) {
+      serving.push(`${key}: ${parts.join(", ")}`);
+    }
+  }
+  return serving;
+};
+
+const ALL_PROBES = Object.keys(PROBES);
+
+/** The probes that serve the publisher's headnote, which sits in the row's metadata. */
+const PUBLISHER_METADATA_PROBES = [
+  "decision-read",
+  "decision-summary",
+  "decision-row-columns",
+  "matter-link-decisions",
+  "latest-decisions",
+] as const satisfies readonly ProbedDecisionTextSurfaceKey[];
+
+/** The probes that serve sentences cut from the document (provision citations). */
+const EXTRACTED_SENTENCE_PROBES = [
+  "provisions-of-decision",
+  "provision-citing-decisions",
+] as const satisfies readonly ProbedDecisionTextSurfaceKey[];
+
+/** A document written onto the row again, as a replay that finds one writes it. */
+const restoreDocument = async (id: SafeId<"caseLawDecision">) => {
+  await db
+    .update(caseLawDecisions)
+    .set({
+      fulltext: PASSAGE,
+      documentAst: astOf(id),
+      sections: [
+        { index: 0, text: PASSAGE, type: "argumentation", title: null },
+      ],
+      contentHash: `synthetic-hash-${id}`,
+    })
+    .where(eq(caseLawDecisions.id, id));
+};
+const probeKeys = (serving: readonly string[] | null) =>
+  serving?.map((entry) => entry.split(":")[0]) ?? null;
 
 // timeout: constructing the embedded database and its role policies is bounded setup, not a request wait.
 beforeAll(async () => {
@@ -368,36 +483,48 @@ afterAll(async () => {
   await client.close();
 });
 
-describe("decision text surfaces once the text is taken back", () => {
-  test.each(Object.entries(takenBackStates))(
-    "no surface serves the text after a %s withdrawal",
-    async (_state, takeBack) => {
-      const id = await seedDecision();
-      const shown: string[] = [];
-      for (const [key, probe] of Object.entries(PROBES)) {
-        const output = shownOutput(await probe(id));
-        if (!output.includes(PASSAGE) && !output.includes(HEADNOTE)) {
-          shown.push(
-            `${key} reads nothing while the text is shown: ${output.slice(0, 400)}`,
-          );
-        }
-      }
-      expect(shown).toEqual([]);
+describe("decision text surfaces in every state", () => {
+  test.each(
+    DECISION_TEXT_STATES.filter(
+      (
+        state,
+      ): state is Extract<typeof state, { key: TakenBackDecisionTextState }> =>
+        state.key !== "shown",
+    ).map((state) => [state.key, state] as const),
+  )("%s serves what the registry decided", async (key, state) => {
+    const id = await seedDecision();
+    // The baseline (`shown`): every probe reads the text.
+    expect(probeKeys(await servingProbes(id))).toEqual(ALL_PROBES);
 
-      await takeBack(id);
+    const seen: { beforeEmptied: string[] | null } = { beforeEmptied: null };
+    await TAKEN_BACK[key](id, async () => {
+      seen.beforeEmptied = await servingProbes(id);
+    });
+    const after = await servingProbes(id);
 
-      const served: string[] = [];
-      for (const [key, probe] of Object.entries(PROBES)) {
-        const output = shownOutput(await probe(id));
-        if (output.includes(PASSAGE) || output.includes(HEADNOTE)) {
-          served.push(key);
+    switch (state.serves) {
+      case "identity":
+        expect(after).toEqual([]);
+        break;
+      case "text-until-emptied-then-identity-and-publisher-metadata": {
+        expect(probeKeys(seen.beforeEmptied)).toEqual(ALL_PROBES);
+        expect(after).toEqual(
+          PUBLISHER_METADATA_PROBES.map((probe) => `${probe}: headnote`),
+        );
+        // The sentences come back with a document.
+        await restoreDocument(id);
+        const restored = await servingProbes(id);
+        for (const probe of EXTRACTED_SENTENCE_PROBES) {
+          expect(restored).toContain(`${probe}: text`);
         }
+        break;
       }
-      expect(served).toEqual([]);
-      // The search copy stays until its projection is rebuilt (search-copies).
-      await db
-        .delete(caseLawSearchDocuments)
-        .where(eq(caseLawSearchDocuments.decisionId, id));
-    },
-  );
+      default:
+        state satisfies never;
+    }
+    // The search copy stays until its projection is rebuilt (search-copies).
+    await db
+      .delete(caseLawSearchDocuments)
+      .where(eq(caseLawSearchDocuments.decisionId, id));
+  });
 });

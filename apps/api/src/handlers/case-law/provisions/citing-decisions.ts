@@ -26,7 +26,7 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import { courtPresentation } from "@/api/lib/case-law/court-presentation";
 import type { CourtRegistry } from "@/api/lib/case-law/court-presentation";
-import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import { extractedSentencesShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import { provisionAnchorSubtreeSql } from "@/api/lib/case-law/provision-anchor-lineage";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
@@ -300,8 +300,9 @@ export const citingDecisionsPageQuery = ({
       languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
       decisionDate: publishedCaseLawDecisions.decisionDate,
       citationAuthority: publishedCaseLawDecisions.citationAuthority,
+      // Its citing sentence only while the document it was cut from is held.
       textShown:
-        sql<boolean>`${decisionTextShownSql(publishedCaseLawDecisions)}`.as(
+        sql<boolean>`${extractedSentencesShownSql(publishedCaseLawDecisions)}`.as(
           "text_shown",
         ),
     })

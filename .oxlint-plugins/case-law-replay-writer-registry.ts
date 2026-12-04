@@ -164,12 +164,12 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
-    line: 717,
+    line: 721,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
-    line: 1021,
+    line: 1025,
     kind: "pending",
   },
   {
@@ -179,7 +179,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
-    line: 573,
+    line: 592,
     kind: "pending",
   },
   {
@@ -364,7 +364,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/removal-reconciliation-store.ts",
-    line: 170,
+    line: 176,
     kind: "transition",
     invariant: {
       file: "apps/api/src/handlers/case-law/ingestion/removal-retry-lane.postgres.test.ts",
@@ -373,7 +373,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/removal-reconciliation-store.ts",
-    line: 367,
+    line: 452,
     kind: "transition",
     invariant: {
       file: "apps/api/src/handlers/case-law/ingestion/removal-retry-lane.postgres.test.ts",

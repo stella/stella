@@ -66,7 +66,10 @@ import {
   type ReplayRowOutcome,
 } from "@/api/handlers/case-law/ingestion/replay-failure";
 import { composeWithStoredSupplements } from "@/api/handlers/case-law/ingestion/supplement-composition";
-import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
 import type { WithdrawCaseLawDecisionDocumentOutcome } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
@@ -209,6 +212,8 @@ export type ReplayRejectionPolicy =
  */
 type WithdrawDocument = (options: {
   decisionId: SafeId<"caseLawDecision">;
+  /** Replay removes only what a re-parse found to be no document. */
+  removal: typeof DOCUMENT_REMOVAL.PARSE_YIELDED_NO_DOCUMENT;
   reason: string;
   scopedDb: ScopedDb;
 }) => Promise<Result<WithdrawCaseLawDecisionDocumentOutcome, DatabaseError>>;
@@ -1105,6 +1110,7 @@ const withdrawRejectedRow = async ({
   await sourceLease.beforeDatabaseMark();
   const attempt = await withdraw({
     decisionId: row.id,
+    removal: DOCUMENT_REMOVAL.PARSE_YIELDED_NO_DOCUMENT,
     reason: `re-parse yielded no document under parser version ${row.parserVersion ?? 0}: ${detail}`,
     scopedDb,
   });

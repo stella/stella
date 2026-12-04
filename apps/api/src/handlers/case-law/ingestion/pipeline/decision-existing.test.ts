@@ -70,7 +70,7 @@ const stored = (result: IngestionResult): ExistingDecision => ({
   sourceObservedAt: new Date("2026-10-01T00:00:00Z"),
   sourceObservationHash: result.rawHash,
   redactedAt: null,
-  textWithdrawnAt: null,
+  textWithdrawnToken: null,
   corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
   fulltext: result.fulltext ?? null,
   sections: result.sections ?? null,

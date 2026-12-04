@@ -84,8 +84,9 @@ const decision = async ({
 }: DecisionOptions = {}): Promise<SafeId<"caseLawDecision">> => {
   const id = createSafeId<"caseLawDecision">();
   await run(sql`INSERT INTO case_law_decisions
-    (id, source_id, country, language, court, case_number, content_hash, redacted_at)
+    (id, source_id, country, language, court, case_number, fulltext, content_hash, redacted_at)
     VALUES (${id}, ${SOURCE_ID}, ${country}, ${language}, 'Court', ${id},
+      ${redacted ? null : "Synthetic decision text."},
       ${redacted ? null : contentHash},
       ${redacted ? "2026-01-01T00:00:00Z" : null}::timestamptz)`);
   return id;
