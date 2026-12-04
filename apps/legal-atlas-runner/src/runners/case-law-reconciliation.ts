@@ -28,6 +28,8 @@ export const RECONCILIATION_TURN = {
   IDLE: "idle",
   /** Another writer holds the source. Not an error; asked again next turn. */
   LEASED: "leased",
+  /** The unit stopped after losing or failing to confirm its source lease. */
+  LEASE_LOST: "lease-lost",
   /**
    * The source states something no unit can act on. Nothing was asked of the
    * publisher and nothing will be until an operator changes the row, so the
@@ -89,6 +91,8 @@ export type ReconciliationSweepSummary = ReconciliationCounts & {
   idle: number;
   /** Turns that found the source held by another writer. */
   leased: number;
+  /** Turns that stopped after losing ownership. */
+  leaseLost: number;
   /** Turns that found the source stating something no unit can act on. */
   misconfigured: number;
   /** Turns cancelled by a deadline or process drain. */
@@ -115,6 +119,7 @@ const emptySummary = (): ReconciliationSweepSummary => ({
   worked: 0,
   idle: 0,
   leased: 0,
+  leaseLost: 0,
   misconfigured: 0,
   aborted: 0,
   errored: 0,
@@ -141,10 +146,15 @@ const emptySummary = (): ReconciliationSweepSummary => ({
 const summaryIsEmpty = ({
   aborted,
   errored,
+  leaseLost,
   misconfigured,
   worked,
 }: ReconciliationSweepSummary): boolean =>
-  worked === 0 && aborted === 0 && errored === 0 && misconfigured === 0;
+  worked === 0 &&
+  aborted === 0 &&
+  errored === 0 &&
+  leaseLost === 0 &&
+  misconfigured === 0;
 
 const addCounts = (
   summary: ReconciliationSweepSummary,
@@ -299,6 +309,9 @@ export const runCaseLawReconciliationLoop = async ({
             break;
           case RECONCILIATION_TURN.LEASED:
             summary.leased += 1;
+            break;
+          case RECONCILIATION_TURN.LEASE_LOST:
+            summary.leaseLost += 1;
             break;
           case RECONCILIATION_TURN.MISCONFIGURED:
             summary.misconfigured += 1;

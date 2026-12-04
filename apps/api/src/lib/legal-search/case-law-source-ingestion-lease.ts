@@ -1,5 +1,7 @@
+import { Result } from "better-result";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 
+import { sleep } from "@stll/concurrency/sleep";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -7,9 +9,18 @@ import { caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { lockCaseLawSourceIngestionLease } from "@/api/lib/db/aggregate-lock";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 const SOURCE_INGESTION_LEASE_MS = 60 * 60 * 1000;
+const SOURCE_LEASE_HEARTBEAT_MS = SOURCE_INGESTION_LEASE_MS / 6;
+export const SOURCE_LEASE_LOSS_MESSAGE = {
+  rejected: "Case-law source ingestion lease was lost",
+  unconfirmed: "Case-law source ingestion lease renewal could not be confirmed",
+  interrupted: "Case-law source ingestion lease heartbeat was interrupted",
+} as const;
 
 type CaseLawSourceLeasePurpose =
   (typeof caseLawSources.$inferSelect)["ingestionLeasePurpose"];
@@ -115,7 +126,7 @@ export const acquireCaseLawSourceIngestionLease = async ({
     const renewed = await scopedDb(renewLeaseTx);
     if (!renewed) {
       throw new ConcurrentModificationError({
-        message: "Case-law source ingestion lease was lost",
+        message: SOURCE_LEASE_LOSS_MESSAGE.rejected,
       });
     }
   };
@@ -173,6 +184,167 @@ export const withCaseLawSourceIngestionLease = async <T>(
   } finally {
     await lease.release();
   }
+};
+
+type SourceLeaseLoss = {
+  type: "lease-lost";
+  reason: keyof typeof SOURCE_LEASE_LOSS_MESSAGE;
+  message: string;
+};
+
+export type WaitForSourceLeaseRenewal = (
+  delayMs: number,
+  signal: AbortSignal,
+) => Promise<void>;
+
+type RenewingSourceLeaseOptions = AcquireCaseLawSourceIngestionLeaseOptions & {
+  signal: AbortSignal | undefined;
+  waitForRenewal: WaitForSourceLeaseRenewal | undefined;
+};
+
+export type RenewingCaseLawSourceIngestionLease = Pick<
+  CaseLawSourceIngestionLease,
+  "beforeDatabaseMark" | "leaseToken"
+> & { fencedDb: ScopedDb };
+
+type RenewingSourceLease = {
+  lease: RenewingCaseLawSourceIngestionLease;
+  signal: AbortSignal;
+};
+
+const SOURCE_LEASE_RELEASE_FAILURE = failureSink({
+  event: "case_law.source_ingestion_lease.release_failed",
+  expected: [],
+});
+
+/** Own renewal for a unit that can spend a full lease between database marks. */
+export const withRenewingCaseLawSourceIngestionLease = async <T>(
+  {
+    signal: callerSignal,
+    waitForRenewal = async (ms, signal) => {
+      await sleep(ms, { signal });
+    },
+    ...options
+  }: RenewingSourceLeaseOptions,
+  work: (owned: RenewingSourceLease) => Promise<T>,
+): Promise<{ type: "finished"; value: T } | SourceLeaseLoss | null> => {
+  let loss: SourceLeaseLoss | undefined;
+  return await withCaseLawSourceIngestionLease(options, async (claimed) => {
+    const ownership = new AbortController();
+    const stop = new AbortController();
+    const signal =
+      callerSignal === undefined
+        ? ownership.signal
+        : AbortSignal.any([callerSignal, ownership.signal]);
+    const heartbeatSignal = AbortSignal.any([signal, stop.signal]);
+    const lose = (reason: SourceLeaseLoss["reason"]): void => {
+      loss ??= {
+        type: "lease-lost",
+        reason,
+        message: SOURCE_LEASE_LOSS_MESSAGE[reason],
+      };
+      ownership.abort(loss);
+    };
+
+    let pending: Promise<void> | undefined;
+    const renew = async (): Promise<void> => {
+      // The heartbeat and immediate marks share an in-flight renewal. Once
+      // ownership is uncertain the unit never attempts to renew again.
+      if (signal.aborted) {
+        return;
+      }
+      pending ??= (async () => {
+        const result = await Result.tryPromise({
+          try: claimed.beforeDatabaseMark,
+          catch: (error) => error,
+        });
+        if (Result.isError(result)) {
+          lose(
+            ConcurrentModificationError.is(result.error)
+              ? "rejected"
+              : "unconfirmed",
+          );
+        }
+      })().finally(() => {
+        pending = undefined;
+      });
+      await pending;
+    };
+
+    const beforeDatabaseMark = async (): Promise<void> => {
+      signal.throwIfAborted();
+      await renew();
+      signal.throwIfAborted();
+    };
+    const fencedDb: ScopedDb = async (write) =>
+      await options.scopedDb(async (tx) => {
+        signal.throwIfAborted();
+        if (
+          !(await lockCaseLawSourceIngestionLease({
+            tx,
+            sourceId: options.sourceId,
+            leaseToken: claimed.leaseToken,
+          }))
+        ) {
+          lose("rejected");
+        }
+        signal.throwIfAborted();
+        const result = await write(tx);
+        signal.throwIfAborted();
+        return result;
+      });
+    const lease = {
+      beforeDatabaseMark,
+      fencedDb,
+      leaseToken: claimed.leaseToken,
+    };
+
+    const heartbeat = async (): Promise<void> => {
+      while (!heartbeatSignal.aborted) {
+        const waited = await Result.tryPromise({
+          try: async () =>
+            await waitForRenewal(SOURCE_LEASE_HEARTBEAT_MS, heartbeatSignal),
+          catch: (error) => error,
+        });
+        if (heartbeatSignal.aborted) {
+          return;
+        }
+        if (Result.isError(waited)) {
+          lose("interrupted");
+          return;
+        }
+        // db-await-in-loop: one renewal per heartbeat, joined before release
+        await renew();
+      }
+    };
+    const renewing = heartbeat();
+    const result = await Result.tryPromise({
+      try: async () => {
+        signal.throwIfAborted();
+        return await work({ lease, signal });
+      },
+      catch: (error) => error,
+    }).finally(async () => {
+      stop.abort();
+      await renewing;
+    });
+    if (loss !== undefined) {
+      return loss;
+    }
+    if (Result.isError(result)) {
+      throw result.error;
+    }
+    return { type: "finished" as const, value: result.value };
+  }).catch((error: unknown) => {
+    if (loss === undefined) {
+      throw error;
+    }
+    observeFailure(error, {
+      sink: SOURCE_LEASE_RELEASE_FAILURE,
+      ctx: { source: options.sourceId },
+    });
+    return loss;
+  });
 };
 
 export type HeldCaseLawSourceIngestionLease = {

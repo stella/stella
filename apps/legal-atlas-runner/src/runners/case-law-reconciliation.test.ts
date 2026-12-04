@@ -484,6 +484,22 @@ describe("case law reconciliation loop", () => {
     expect(run.summaries.at(0)).toMatchObject({ aborted: 1 });
   });
 
+  test("a turn that loses its source lease is reported in the summary", async () => {
+    const run = await runLoop({
+      responders: [
+        ["cz-regional", () => ({ turn: RECONCILIATION_TURN.LEASE_LOST })],
+      ],
+      turns: 1,
+    });
+
+    expect(run.summaries).toHaveLength(1);
+    expect(run.summaries.at(0)).toMatchObject({
+      leaseLost: 1,
+      aborted: 0,
+      errored: 0,
+    });
+  });
+
   test("a failure is reported with the error that caused it", async () => {
     const failure = new Error("transient");
     const run = await runLoop({
