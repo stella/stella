@@ -1880,14 +1880,16 @@ export const fetchPlKioDecision = async ({
 
 // ── Replay ───────────────────────────────────────────────
 
+const plKioStoredListingId = (listing: Record<string, unknown>) =>
+  sourceDocumentIdOf(normalizePlKioListingItem(listing));
+
 const reparsePlKioStoredRaw = (
   stored: StoredRawReparseInput,
 ): StoredRawReparseOutcome => {
   const read = readStoredRawListing({
     stored,
     part: RAW_PART.LISTING,
-    identityOf: (listing) =>
-      sourceDocumentIdOf(normalizePlKioListingItem(listing)),
+    identityOf: plKioStoredListingId,
   });
   if (read.type === "rejected") {
     return read;
@@ -2363,6 +2365,7 @@ export const plKioAdapter = defineSourceAdapter({
   getTotalCount: plKioTotalCount,
 
   reconciliation: {
+    identityOfStoredListing: plKioStoredListingId,
     // Listing identity and decision labels exclude row markup and result coordinates.
     revisionOf: (payload) =>
       isRecord(payload)

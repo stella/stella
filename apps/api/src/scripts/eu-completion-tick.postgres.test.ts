@@ -216,13 +216,35 @@ if (!databaseUrl || !enabled) {
 
     const createCompletionDecisionFixture = async (
       sourceId: SafeId<"caseLawSource">,
-      options: { offloaded?: { textS3Key?: string; astS3Key?: string } } = {},
+      options: {
+        offloaded?: { textS3Key?: string; astS3Key?: string };
+        pendingFormex?: boolean;
+      } = {},
     ) => {
       const store = createEuCompletionStore({
         db,
         now: () => Temporal.Now.instant().epochMilliseconds,
       });
+      const pendingRead = {
+        type: "unavailable",
+        scope: "part",
+        cause: { kind: "status", status: 503 },
+        consecutiveCycles: 1,
+      };
+      const pendingParts =
+        options.pendingFormex === true
+          ? {
+              notice: await (
+                await successfulPublisher(
+                  "https://publications.europa.eu/resource/celex/62021CJ0128",
+                )
+              ).text(),
+              "formex-state": "formex:pending",
+              "formex-pending-cause": JSON.stringify(pendingRead),
+            }
+          : {};
       const payload = encodeSourceRawEnvelope({
+        ...pendingParts,
         document: await Bun.file(
           new URL(
             "../handlers/case-law/ingestion/adapters/__fixtures__/eu-ecj-fulltext-en.html",
@@ -273,6 +295,18 @@ if (!databaseUrl || !enabled) {
           documentUrl: candidate.documentUrl,
           metadata,
           ...options.offloaded,
+          ...(options.pendingFormex === true
+            ? {
+                sourceRaw: payload,
+                sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+                fulltext: candidate.fulltext,
+                metadata: {
+                  ...metadata,
+                  _stellaPartialObservation: { detail: "secondary-pending" },
+                  readOutcome: pendingRead,
+                },
+              }
+            : {}),
           parserVersion: 1,
         },
       ]);
@@ -292,6 +326,7 @@ if (!databaseUrl || !enabled) {
       options: {
         offloaded?: { textS3Key?: string; astS3Key?: string };
         receiptStage?: "fetched" | "pending";
+        pendingFormex?: boolean;
       } = {},
     ) => {
       const { store, row, candidate, payload } =
@@ -1196,6 +1231,77 @@ if (!databaseUrl || !enabled) {
             }
           },
         });
+      });
+    }, 30_000);
+
+    // timeout: Creates a supervised approval and applies the completion through PostgreSQL and the corpus mirror.
+    test("the scheduled runner enrols and completes a stored pending Formex part", async () => {
+      await withSource(async (sourceId) => {
+        const storage = startCompletionFixtureStorage();
+        try {
+          const { row, receipt } = await fetchedApprovedFixture(sourceId, {
+            pendingFormex: true,
+            receiptStage: "pending",
+          });
+          // The supervised dry-run supplies approval. The scheduler itself
+          // must discover the stored judgment and create its apply receipt.
+          await db
+            .delete(euCompletionReceipts)
+            .where(eq(euCompletionReceipts.id, receipt.id));
+          const gate = fixtureGate();
+          await withPublisher({
+            respond: successfulPublisher,
+            run: async (sent) => {
+              const report = await withPublisherGateFixture(
+                gate.dependencies,
+                async () =>
+                  await runEuCompletionTickFixture(
+                    AbortSignal.timeout(20_000),
+                    healthyCompletionFixture,
+                  ),
+              );
+              expect(report).toMatchObject({
+                status: "completed",
+                attempted: 1,
+                applied: 1,
+                requests: 1,
+              });
+              expect(sent.map(({ url }) => new URL(url).pathname)).toEqual([
+                expect.stringMatching(/\/DOC_1$/u),
+              ]);
+              const completed = (
+                await db
+                  .select()
+                  .from(caseLawDecisions)
+                  .where(eq(caseLawDecisions.id, row.id))
+              ).at(0);
+              expect(completed?.fulltext).toBe(row.fulltext);
+              expect(completed?.metadata?.["formexCelex"]).toBeDefined();
+              expect(completed?.metadata?.["readOutcome"]).toBeUndefined();
+              expect(
+                completed?.metadata?.["_stellaPartialObservation"],
+              ).toBeUndefined();
+              const applied = await db
+                .select()
+                .from(euCompletionReceipts)
+                .where(
+                  and(
+                    eq(euCompletionReceipts.decisionId, row.id),
+                    eq(euCompletionReceipts.mode, "apply"),
+                  ),
+                );
+              expect(applied).toEqual([
+                expect.objectContaining({
+                  status: "applied",
+                  target: "formex",
+                }),
+              ]);
+              expect(applied[0]?.id).not.toBe(receipt.id);
+            },
+          });
+        } finally {
+          storage.stop();
+        }
       });
     }, 30_000);
 

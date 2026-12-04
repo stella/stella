@@ -144,6 +144,30 @@ if (!databaseUrl || !enabled) {
       if (lastId === undefined) {
         throw new TypeError("Expected fixture decisions");
       }
+      const otherSource = createSafeId<"caseLawSource">();
+      sourceIds.push(otherSource);
+      await db.insert(caseLawSources).values({
+        id: otherSource,
+        adapterKey: `completion-${otherSource}`,
+        name: "canary index fixture",
+      });
+      await db.insert(caseLawDecisions).values({
+        id: createSafeId<"caseLawDecision">(),
+        sourceId: otherSource,
+        sourceDocumentId: "other-ruling",
+        caseNumber: "C-2/24",
+        country: "EU",
+        court: "Court of Justice",
+        language: "en",
+        fulltext: "A judgment from another source.",
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({
+          fulltext: "A stored judgment that can serve as a canary.",
+          sourceDocumentId: sql`${caseLawDecisions.id}::text`,
+        })
+        .where(eq(caseLawDecisions.sourceId, sourceId));
       const marker = {
         type: "document-held",
         scope: "document",
@@ -152,6 +176,9 @@ if (!databaseUrl || !enabled) {
         reason: "Fixture document is unavailable",
       } as const;
       await db.transaction(async (tx) => {
+        // Prove the index can supply the filter and order independently of table statistics.
+        await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+        await tx.execute(sql`SET LOCAL enable_sort = off`);
         for (const removedCanaryIds of [[], [lastId]]) {
           const query = selectDocumentCanary(tx, {
             sourceId,
@@ -168,6 +195,7 @@ if (!databaseUrl || !enabled) {
             "Index Scan Backward using case_law_decisions_source_generation_cursor_idx",
           );
           expect(plan).not.toContain("Seq Scan");
+          expect(plan).not.toContain("Sort");
         }
       });
     });

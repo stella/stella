@@ -17,6 +17,9 @@ import { caseLawDecisions } from "@/api/db/schema";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import type { SafeId } from "@/api/lib/branded-types";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import { isRecord } from "@/api/lib/type-guards";
+
+const MAX_CANARY_REMOVALS_PER_CYCLE = 3;
 
 type CanaryOptions = {
   sourceId: SafeId<"caseLawSource">;
@@ -41,6 +44,7 @@ export const selectDocumentCanary = (
       and(
         eq(row.sourceId, sourceId),
         isNotNull(row.fulltext),
+        sql`length(${row.fulltext}) > 0`,
         isNull(row.redactedAt),
         ne(row.sourceDocumentId, state.documentId),
         removedCanaryIds.length === 0
@@ -52,41 +56,46 @@ export const selectDocumentCanary = (
       ),
     )
     .orderBy(desc(row.createdAt), desc(row.id))
-    .limit(1);
+    .limit(
+      Math.min(
+        MAX_CANARY_REMOVALS_PER_CYCLE,
+        MAX_DOCUMENT_CANARY_SKIPS - removedCanaryIds.length,
+      ),
+    );
 };
 
-export type DocumentCanaryOutcome =
+type CanaryRead =
   | { type: "served" }
   | { type: "unavailable"; error?: AdapterFetchError }
-  | { type: "removed"; id: SafeId<"caseLawDecision"> }
-  | { type: "none" };
+  | { type: "removed" };
+
+export type DocumentCanaryOutcome = (
+  Exclude<CanaryRead, { type: "removed" }> | { type: "none" | "removal-limit" }
+) & { removedIds: SafeId<"caseLawDecision">[] };
 
 type ReadCanaryOptions = CanaryOptions & {
   scopedDb: IngestionScopedDb;
   buildDecision: SourceReconciliation["buildDecision"];
+  identityOfStoredListing: SourceReconciliation["identityOfStoredListing"];
   signal: AbortSignal;
   withRemoteEffect: <T>(effect: () => Promise<T>) => Promise<T>;
 };
 
-export const readDocumentCanary = async ({
-  scopedDb,
-  sourceId,
-  state,
+type CanaryCandidate = Awaited<ReturnType<typeof selectDocumentCanary>>[number];
+
+const readCandidate = async ({
+  candidate,
   buildDecision,
+  identityOfStoredListing,
   signal,
   withRemoteEffect,
-}: ReadCanaryOptions): Promise<DocumentCanaryOutcome> => {
-  if ((state.removedCanaryIds?.length ?? 0) >= MAX_DOCUMENT_CANARY_SKIPS) {
-    return { type: "none" };
-  }
-  const candidate = (
-    await scopedDb(
-      async (tx) => await selectDocumentCanary(tx, { sourceId, state }),
-    )
-  ).at(0);
-  if (candidate === undefined) {
-    return { type: "none" };
-  }
+}: Pick<ReadCanaryOptions, "buildDecision" | "signal" | "withRemoteEffect"> & {
+  identityOfStoredListing: NonNullable<
+    SourceReconciliation["identityOfStoredListing"]
+  >;
+} & {
+  candidate: CanaryCandidate;
+}): Promise<CanaryRead> => {
   let raw = candidate.sourceRaw;
   const storedRawKey = candidate.sourceRawS3Key;
   if (raw === null && storedRawKey !== null) {
@@ -96,16 +105,30 @@ export const readDocumentCanary = async ({
     if (read.status === "error") {
       return { type: "unavailable" };
     }
-    raw = read.value === null ? null : new TextDecoder().decode(read.value);
+    const bytes = read.value;
+    if (bytes === null) {
+      return { type: "removed" };
+    }
+    const decoded = Result.try(() =>
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    );
+    if (decoded.status === "error") {
+      return { type: "removed" };
+    }
+    raw = decoded.value;
   }
   const listing =
     raw === null ? undefined : decodeSourceRawEnvelope(raw)?.["listing"];
   if (listing === undefined) {
-    return { type: "removed", id: candidate.id };
+    return { type: "removed" };
   }
   const payload = Result.try((): unknown => JSON.parse(listing));
-  if (payload.status === "error") {
-    return { type: "removed", id: candidate.id };
+  if (
+    payload.status === "error" ||
+    !isRecord(payload.value) ||
+    identityOfStoredListing(payload.value) !== candidate.documentId
+  ) {
+    return { type: "removed" };
   }
   const read = await Result.tryPromise({
     try: async () =>
@@ -123,10 +146,10 @@ export const readDocumentCanary = async ({
   const built = read.value;
   if (built.type === "built") {
     if (built.decision.sourceDocumentId !== candidate.documentId) {
-      return { type: "unavailable" };
+      return { type: "removed" };
     }
     if (built.permanentlyUnavailable === true) {
-      return { type: "removed", id: candidate.id };
+      return { type: "removed" };
     }
     return hasFullyReadDocument(built.decision)
       ? { type: "served" }
@@ -135,6 +158,46 @@ export const readDocumentCanary = async ({
   return built.type === "unkeyable" ||
     (built.type === "detail-unavailable" &&
       built.permanentlyUnavailable === true)
-    ? { type: "removed", id: candidate.id }
+    ? { type: "removed" }
     : { type: "unavailable" };
+};
+
+export const readDocumentCanary = async ({
+  scopedDb,
+  sourceId,
+  state,
+  identityOfStoredListing,
+  ...readOptions
+}: ReadCanaryOptions): Promise<DocumentCanaryOutcome> => {
+  const removedIds: SafeId<"caseLawDecision">[] = [];
+  if (
+    identityOfStoredListing === undefined ||
+    (state.removedCanaryIds?.length ?? 0) >= MAX_DOCUMENT_CANARY_SKIPS
+  ) {
+    return { type: "none", removedIds };
+  }
+  const candidates = await scopedDb(
+    async (tx) => await selectDocumentCanary(tx, { sourceId, state }),
+  );
+  for (const candidate of candidates) {
+    const read = await readCandidate({
+      candidate,
+      identityOfStoredListing,
+      ...readOptions,
+    });
+    if (read.type !== "removed") {
+      return { ...read, removedIds };
+    }
+    removedIds.push(candidate.id);
+  }
+  const remaining =
+    MAX_DOCUMENT_CANARY_SKIPS - (state.removedCanaryIds?.length ?? 0);
+  return {
+    type:
+      removedIds.length === MAX_CANARY_REMOVALS_PER_CYCLE &&
+      remaining > removedIds.length
+        ? "removal-limit"
+        : "none",
+    removedIds,
+  };
 };

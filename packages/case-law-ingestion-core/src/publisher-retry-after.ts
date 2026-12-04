@@ -1,9 +1,15 @@
 // parser-output-unchanged: Retry timing leaves returned responses unchanged.
+import * as v from "valibot";
+
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 
 const PUBLISHER_BASE_DELAY_MS = 2000;
 const PUBLISHER_MAX_DELAY_MS = 300_000;
 export const RETRY_AFTER_MAX_MS = 900_000;
+
+const deltaSeconds = v.pipe(v.string(), v.regex(/^\d+$/u), v.toNumber());
+const HTTP_DATE =
+  /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-[A-Z][a-z]{2}-\d{2} \d{2}:\d{2}:\d{2} GMT|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})$/u;
 
 /** Parse the protocol value before a publisher policy applies its own bounds. */
 export const parsePublisherRetryAfter = (
@@ -14,19 +20,16 @@ export const parsePublisherRetryAfter = (
     return null;
   }
   const value = retryAfter.trim();
-  // The platform date parser accepts bare numbers and non-HTTP dates; reject those rather
-  // than interpreting malformed delta-seconds as a calendar date.
-  let parsed = Number.NaN;
-  if (/^\d+$/u.test(value)) {
-    parsed = Number.parseInt(value, 10) * 1000;
-  } else if (
-    /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-[A-Z][a-z]{2}-\d{2} \d{2}:\d{2}:\d{2} GMT|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})$/u.test(
-      value,
-    )
-  ) {
-    // HTTP-date is a legacy protocol grammar rather than Temporal's ISO grammar.
-    parsed = new Date(value).getTime() - now;
+  const delta = v.safeParse(deltaSeconds, value);
+  if (delta.success) {
+    return delta.output * 1000;
   }
+  // HTTP-date is a legacy protocol grammar. The platform date parser also accepts
+  // bare numbers and non-HTTP dates, so check the grammar before using it.
+  if (!HTTP_DATE.test(value)) {
+    return null;
+  }
+  const parsed = new Date(value).getTime() - now;
   return Number.isNaN(parsed) ? null : parsed;
 };
 

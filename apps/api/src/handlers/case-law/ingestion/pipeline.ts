@@ -674,8 +674,10 @@ const runScopedIngestionPipeline = async ({
     page: SyncPage,
   ): Promise<DocumentCanaryOutcome | undefined> => {
     const held = page.orderedDocumentHold;
+    if (held === undefined) {
+      return undefined;
+    }
     if (
-      held === undefined ||
       held.resumeCursor === undefined ||
       !mayReadDocumentCanary(
         held.state,
@@ -690,6 +692,7 @@ const runScopedIngestionPipeline = async ({
       sourceId: source.id,
       state: held.state,
       buildDecision: adapter.reconciliation.buildDecision,
+      identityOfStoredListing: adapter.reconciliation.identityOfStoredListing,
       withRemoteEffect: sourceLease.beforeRemoteEffect,
       signal:
         deadline === undefined
@@ -712,6 +715,19 @@ const runScopedIngestionPipeline = async ({
       return await persistDocumentHold(null);
     }
     cursor = page.unreadItemsHoldCursor ?? cursor;
+    const { removedIds = [] } = canary ?? {};
+    const { removedCanaryIds = [] } = held.state;
+    const state = {
+      ...held.state,
+      ...(canary === undefined
+        ? {}
+        : { canaryAttempted: canary.type !== "removal-limit" }),
+      ...(removedIds.length === 0
+        ? {}
+        : {
+            removedCanaryIds: [...removedCanaryIds, ...removedIds],
+          }),
+    };
     if (canary?.type === "served") {
       const failures = s3UploadFailures;
       const halted = await applyPageDecisions({
@@ -720,7 +736,7 @@ const runScopedIngestionPipeline = async ({
         requireStoredDecisions: true,
       });
       if (halted !== null) {
-        return (await persistDocumentHold(held.state)) ?? halted;
+        return (await persistDocumentHold(state)) ?? halted;
       }
       if (s3UploadFailures === failures) {
         const failed = await persistDocumentHold(null);
@@ -734,21 +750,12 @@ const runScopedIngestionPipeline = async ({
         return failed;
       }
       termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
-      return "Could not store the held listing; cursor held for retry";
+      return (
+        (await persistDocumentHold(state)) ??
+        "Could not store the held listing; cursor held for retry"
+      );
     }
 
-    const state = {
-      ...held.state,
-      ...(canary === undefined ? {} : { canaryAttempted: true }),
-      ...(canary?.type === "removed"
-        ? {
-            removedCanaryIds: [
-              ...(held.state.removedCanaryIds ?? []),
-              canary.id,
-            ],
-          }
-        : {}),
-    };
     const persistFailed = await persistDocumentHold(state);
     if (persistFailed !== null) {
       return persistFailed;

@@ -233,11 +233,13 @@ const insertCanary = async ({
   documentId,
   payload,
   createdAt,
+  fulltext = "The stored ruling is preserved byte for byte.",
 }: {
   sourceId: SafeId<"caseLawSource">;
   documentId: string;
   payload: unknown;
   createdAt: Date;
+  fulltext?: string;
 }) => {
   await db.insert(caseLawDecisions).values({
     id: createSafeId<"caseLawDecision">(),
@@ -247,7 +249,7 @@ const insertCanary = async ({
     language: "pl",
     court: "Fixture court",
     caseNumber: `Decision ${documentId}`,
-    fulltext: "The stored ruling is preserved byte for byte.",
+    fulltext,
     sourceRaw: encodeSourceRawEnvelope({ listing: JSON.stringify(payload) }),
     sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
     createdAt,
@@ -413,7 +415,7 @@ describe("a listed item whose read stays unavailable", () => {
     expect(await decisionRow(sourceId, "first")).toBeUndefined();
   });
 
-  test("real KIO cycles read one stored canary while the publisher withholds new decisions", async () => {
+  test("real KIO cycles skip removed and mismatched candidates before reading a newly stored canary", async () => {
     resetPublisherGateFixtures();
     const cursor = "2025-09:0+0";
     const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
@@ -430,6 +432,34 @@ describe("a listed item whose read stays unavailable", () => {
       payload: rows[8],
       createdAt: new Date("2025-09-02"),
     });
+    await insertCanary({
+      sourceId,
+      documentId: "30315",
+      payload: rows[0],
+      createdAt: new Date("2025-09-04"),
+    });
+    await insertCanary({
+      sourceId,
+      documentId: "30314",
+      payload: rows[6],
+      createdAt: new Date("2025-09-01"),
+    });
+    await insertCanary({
+      sourceId,
+      documentId: "30313",
+      payload: rows[5],
+      createdAt: new Date("2025-09-05"),
+      fulltext: "",
+    });
+    const mismatched = await decisionRow(sourceId, "30315");
+    const oldestRemoved = await decisionRow(sourceId, "30314");
+    const otherSource = await crawlSource(ADAPTER_KEYS.PL_UOKIK);
+    await insertCanary({
+      sourceId: otherSource,
+      documentId: "30317",
+      payload: rows[9],
+      createdAt: new Date("2025-09-06"),
+    });
     const removed = await decisionRow(sourceId, "30316");
     const seen: string[] = [];
     testFetchState.set(
@@ -443,7 +473,10 @@ describe("a listed item whose read stays unavailable", () => {
         }
         if (url.pathname.startsWith("/Home/ContentHtml/")) {
           seen.push(url.pathname);
-          if (url.pathname.endsWith("/30316")) {
+          if (
+            url.pathname.endsWith("/30316") ||
+            url.pathname.endsWith("/30314")
+          ) {
             return new Response(null, { status: 404 });
           }
           return new Response(
@@ -466,10 +499,13 @@ describe("a listed item whose read stays unavailable", () => {
       "/Home/ContentHtml/30306",
       "/Home/ContentHtml/30306",
       "/Home/ContentHtml/30316",
+      "/Home/ContentHtml/30314",
     ]);
     expect(
       (await sourceState(sourceId)).config?.[ORDERED_DOCUMENT_HOLD_KEY],
-    ).toMatchObject({ removedCanaryIds: [removed?.id] });
+    ).toMatchObject({
+      removedCanaryIds: [mismatched?.id, removed?.id, oldestRemoved?.id],
+    });
     const storedSource = await sourceState(sourceId);
     const hold =
       orderedDocumentHoldState(storedSource.config) ??
@@ -478,17 +514,19 @@ describe("a listed item whose read stays unavailable", () => {
       hold,
       { documentId: hold.documentId, marker: hold.marker },
     ]) {
-      const plan = await scopedDb(
-        async (tx) =>
-          await tx.execute(
-            sql`EXPLAIN (COSTS OFF) ${selectDocumentCanary(tx, { sourceId, state })}`,
-          ),
-      );
+      const plan = await scopedDb(async (tx) => {
+        await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+        await tx.execute(sql`SET LOCAL enable_sort = off`);
+        return await tx.execute(
+          sql`EXPLAIN (COSTS OFF) ${selectDocumentCanary(tx, { sourceId, state })}`,
+        );
+      });
       const lines = JSON.stringify(plan);
       expect(lines).toContain(
         "Index Scan Backward using case_law_decisions_source_generation_cursor_idx",
       );
       expect(lines).not.toContain("Seq Scan");
+      expect(lines).not.toContain("Sort");
     }
     seen.length = 0;
     const exhausted = await runSourceCycle(sourceId);

@@ -1568,13 +1568,16 @@ export const buildPlTkDecision = async ({
 
 // ── Replay ───────────────────────────────────────────────
 
+const plTkStoredListingId = (listing: Record<string, unknown>) =>
+  optionalString(listing["documentId"]);
+
 const reparsePlTkStoredRaw = (
   stored: StoredRawReparseInput,
 ): StoredRawReparseOutcome => {
   const read = readStoredRawListing({
     stored,
     part: PL_TK_RAW_PART.LISTING,
-    identityOf: (listing) => optionalString(listing["documentId"]),
+    identityOf: plTkStoredListingId,
   });
   if (read.type === "rejected") {
     return read;
@@ -2249,6 +2252,7 @@ export const plTkAdapter = defineSourceAdapter({
   },
 
   reconciliation: {
+    identityOfStoredListing: plTkStoredListingId,
     // Publisher identity and content fields exclude listing position, query decoration, and repair aliases.
     revisionOf: (payload) =>
       isRecord(payload)

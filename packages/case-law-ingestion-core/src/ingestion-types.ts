@@ -1546,6 +1546,9 @@ export type SourceReconciliation = SourceSliceWalk & {
   listSlicePage: (
     options: ReconciliationSlicePageOptions,
   ) => Promise<ReconciliationSlicePage>;
+  /** Identifies a stored listing before publisher recovery makes a request. */
+  identityOfStoredListing?:
+    ((listing: Record<string, unknown>) => string | undefined) | undefined;
   buildDecision: (
     payload: unknown,
     signal?: AbortSignal,
@@ -2229,6 +2232,10 @@ export const defineSourceAdapter = <
     nextSlice: scoped(reconciliation.nextSlice),
     previousSlice: scoped(reconciliation.previousSlice),
     listSlicePage: scoped(reconciliation.listSlicePage),
+    identityOfStoredListing:
+      reconciliation.identityOfStoredListing === undefined
+        ? undefined
+        : scoped(reconciliation.identityOfStoredListing),
     buildDecision: inspectBuild(reconciliation.buildDecision),
     heldWithoutDetail:
       reconciliation.heldWithoutDetail === undefined

@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { createPlTkPublisherSessionCooldown } from "@stll/case-law-adapters/pl-tk";
+import { plTkSessionCooldown } from "@stll/case-law-adapters/pl-tk";
 import {
   PublisherPageError,
   readPublisherTextPage,
@@ -15,9 +15,9 @@ import {
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
 
-import "@/api/lib/rate-limit/publisher-request-gate";
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
+import { withPublisherGateFixture } from "@/api/lib/rate-limit/publisher-request-gate";
 import {
   publisherRefusalFixture,
   readPublisherFixture,
@@ -49,12 +49,15 @@ const EXPECTED_GRADING = {
 >;
 
 const failedGate = async () =>
-  await createPlTkPublisherSessionCooldown({
-    redis: () => {
-      throw new Error("Gate operation failed");
+  await withPublisherGateFixture(
+    {
+      redis: () => {
+        throw new Error("Gate operation failed");
+      },
+      sleep: async () => undefined,
     },
-    sleep: async () => undefined,
-  }).read("merits:1,0,0");
+    async () => await plTkSessionCooldown.read("merits:1,0,0"),
+  );
 
 const expectGrading = (error: AdapterFetchError) => {
   expect(
