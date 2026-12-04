@@ -4549,7 +4549,10 @@ describe("MCP template tools", () => {
   });
 
   describe("configure_template_fields compares a stated condition with the document", () => {
-    const conditionedField = (path: string, visibleWhen: string | null) => ({
+    const conditionedField = (
+      path: string,
+      visibleWhen: string | null,
+    ): DescribedTemplateSuccess["fields"][number] => ({
       path,
       label: null,
       inputType: "text",
@@ -4602,7 +4605,9 @@ describe("MCP template tools", () => {
 
       expect(result.isError).toBeFalsy();
       expect(configuredPaths()).toEqual(["company", "signed_on"]);
-      expect(parseToolPayload(result)["issues"]).toEqual([]);
+      expect(parseToolPayload(result)).toEqual(
+        expect.objectContaining({ issues: [] }),
+      );
     });
 
     test("a described field sent back under its described key is applied", async () => {
@@ -4648,14 +4653,18 @@ describe("MCP template tools", () => {
 
         expect(result.isError).toBeFalsy();
         expect(configuredPaths()).toEqual(["other"]);
-        expect(parseToolPayload(result)["issues"]).toEqual([
-          {
-            path: "fields.1.visible_when",
-            index: 1,
-            message: `The entry was not applied: ${stated}.`,
-            hint: expect.stringContaining("{% if %}"),
-          },
-        ]);
+        expect(parseToolPayload(result)).toEqual(
+          expect.objectContaining({
+            issues: [
+              {
+                path: "fields.1.visible_when",
+                index: 1,
+                message: `The entry was not applied: ${stated}.`,
+                hint: expect.stringContaining("{% if %}"),
+              },
+            ],
+          }),
+        );
       },
     );
   });

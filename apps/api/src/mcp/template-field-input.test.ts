@@ -518,7 +518,9 @@ describe("template field input schema", () => {
     ]);
 
     expect(parsed.success).toBe(true);
-    expect(parsed.output?.fields.at(0)).toHaveProperty("visible_when", null);
+    expect(parsed.output).toMatchObject({
+      fields: [{ path: "company", visible_when: null }],
+    });
   });
 
   test("does not erase null typos borrowed from a different schema level", () => {

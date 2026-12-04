@@ -230,8 +230,12 @@ type TemplateFieldInput = v.InferOutput<typeof templateFieldInputSchema>;
 
 /** A described field: the same entry `configure_template_fields` accepts,
  *  with `source` always spelled out so the caller never has to infer the
- *  default. */
-export type DescribedTemplateField = Omit<TemplateFieldInput, "source"> & {
+ *  default. Its condition is described as `visibleWhen`, the key the
+ *  deprecated alias still takes back as `visible_when`. */
+export type DescribedTemplateField = Omit<
+  TemplateFieldInput,
+  "source" | "visible_when"
+> & {
   source: TemplateFieldSourceInput;
 };
 type TemplateFieldValidationInput = v.InferOutput<
