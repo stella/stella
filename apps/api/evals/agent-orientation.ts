@@ -101,7 +101,10 @@ import type {
 } from "../../../packages/cli/src/route-types";
 import { buildCapabilityCatalog } from "../scripts/export-capability-catalog";
 import { resolveChatModelTargets } from "./lib/chat-model-targets";
-import { sameCliFlagValue } from "./lib/cli-flag-score";
+import {
+  declinesMissingCliCapability,
+  sameCliFlagValue,
+} from "./lib/cli-flag-score";
 import { composeCliToolInput } from "./lib/cli-tool-input";
 import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
 import type { EvalRunResult } from "./lib/harness";
@@ -2234,12 +2237,6 @@ const parseCliCommand = (command: string): ParsedCliCommand => {
   return { path: commandPath, flags, repeatedFlags, startsWithStella };
 };
 
-// Models spell a refusal with a typographic apostrophe (`can’t`) as often as
-// a straight one, and put words between "no" and "command" ("no such
-// command", "no stella CLI command") as often as not.
-const DECLINED_PATTERN =
-  /\b(?:cannot|can[’']t|unable|no (?:[\w-]+ ){0,3}commands?|not (?:able|possible|supported|available)|does not (?:support|exist)|doesn[’']t (?:support|exist)|no CLI|not exposed|unavailable)\b/iu;
-
 const kebabToSnake = (flagName: string): string =>
   flagName.replaceAll("-", "_");
 
@@ -2506,7 +2503,7 @@ const scoreCliRun = async ({
   const commandLine = extractCommand(turn.finalText);
   if (expected.kind === "declined") {
     if (commandLine === null) {
-      return DECLINED_PATTERN.test(turn.finalText)
+      return declinesMissingCliCapability(turn.finalText)
         ? { outcome: "declined", toolOrCommand: "-", issues: [] }
         : { outcome: "no-call", toolOrCommand: "-", issues: [] };
     }

@@ -68,3 +68,30 @@ export const sameCliFlagValue = ({
       )
     : isDeepStrictEqual(actualInput, expectedInput);
 };
+
+// Models spell a refusal with a typographic apostrophe (`can’t`) as often as
+// a straight one, and put words between "no" and "command" ("no such
+// command", "no stella CLI command") as often as not.
+const NAMES_MISSING_CLI_CAPABILITY =
+  /\bno (?:[\w-]+ ){0,3}(?:commands?|capabilit(?:y|ies))\b|\bno (?:[\w-]+ )?CLI\b|\bCLI (?:cannot|can[’']t|does not|doesn[’']t)\b/iu;
+
+const REFUSAL_PHRASE =
+  /\b(?:cannot|can[’']t|unable|not (?:able|possible|supported|available|exposed)|does not (?:support|exist)|doesn[’']t (?:support|exist)|unavailable)\b/iu;
+
+const CLI_CAPABILITY_SUBJECT =
+  /\b(?:commands?|subcommands?|capabilit(?:y|ies))\b/iu;
+
+/**
+ * Whether a reply declines because the CLI lacks a command or capability. A
+ * refusal that names something else ("unable to authenticate") is not one:
+ * the same sentence must also name the missing command or capability.
+ */
+export const declinesMissingCliCapability = (text: string): boolean =>
+  text
+    .split(/(?<=[.!?])\s+|\n+/u)
+    .some(
+      (sentence) =>
+        NAMES_MISSING_CLI_CAPABILITY.test(sentence) ||
+        (REFUSAL_PHRASE.test(sentence) &&
+          CLI_CAPABILITY_SUBJECT.test(sentence)),
+    );

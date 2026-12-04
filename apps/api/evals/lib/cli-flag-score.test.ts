@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { sameCliFlagValue } from "./cli-flag-score";
+import {
+  declinesMissingCliCapability,
+  sameCliFlagValue,
+} from "./cli-flag-score";
 
 describe("sameCliFlagValue", () => {
   test("treats valid --input JSON with different whitespace and key order as equal", () => {
@@ -45,5 +48,24 @@ describe("sameCliFlagValue", () => {
         actual: "strict ",
       }),
     ).toBe(false);
+  });
+});
+
+describe("declinesMissingCliCapability", () => {
+  test.each([
+    "There is no stella CLI command for this.",
+    "I can’t do that: the CLI has no such command.",
+    "That capability is not supported by the CLI.",
+    "The stella CLI doesn't do this.",
+  ])("accepts %s", (text) => {
+    expect(declinesMissingCliCapability(text)).toBe(true);
+  });
+
+  test.each([
+    "I am unable to authenticate with stella.",
+    "I cannot reach the network right now.",
+    "Here is the answer without a refusal.",
+  ])("rejects %s", (text) => {
+    expect(declinesMissingCliCapability(text)).toBe(false);
   });
 });
