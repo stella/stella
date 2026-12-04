@@ -257,9 +257,13 @@ describe("lookupEruLicence", () => {
       status: "Udělená licence",
       holder: { status: "published", ico: "99000008" },
     });
-    expect(new URLSearchParams(String(requests[0]?.body)).get("LicId")).toBe(
-      "119900029",
-    );
+    const filterBody = requests[0]?.body;
+    expect(typeof filterBody).toBe("string");
+    expect(
+      new URLSearchParams(typeof filterBody === "string" ? filterBody : "").get(
+        "LicId",
+      ),
+    ).toBe("119900029");
     expect(requests).toHaveLength(3);
   });
 

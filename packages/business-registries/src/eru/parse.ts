@@ -263,15 +263,15 @@ export const parseListPage = (
   const totalMatch = TOTAL_RE.exec(htmlText(html));
   const counted =
     totalMatch === null
-      ? null
+      ? Result.ok(null)
       : capturedDigits(
           totalMatch[1]?.replaceAll(/\s/gu, ""),
           "list total does not cover its rows",
         );
-  if (counted !== null && counted.isErr()) {
+  if (counted.isErr()) {
     return Result.err(counted.error);
   }
-  const total = counted === null ? null : counted.value;
+  const total = counted.value;
   if (rows.length === 0) {
     if (rowsWithClass(html, ["indexHeader"]).length !== 1) {
       return Result.err("list without its header row");
