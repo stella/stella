@@ -517,6 +517,7 @@
   "clipboard.registrySearchPlaceholder": "Company name or registration number",
   "clipboard.registrySearching": "Searching…",
   "clipboard.registrySelect": "Select registry",
+  "clipboard.registryTradeLicence": "Trade licence",
   "clipboard.registryTradeRegisterUnavailable": "Trade register details are temporarily unavailable.",
   "clipboard.registryUnavailable": "No registries are enabled for your practice jurisdictions.",
   "clipboard.registryUseAsDefaultFormat": "Always use this format",
