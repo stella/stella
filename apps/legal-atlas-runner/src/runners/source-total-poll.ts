@@ -105,6 +105,11 @@ export type SourceTotalPollOptions = {
 type ProbedSourceTotal = {
   adapter: SourceAdapter;
   count: SourceTotalCount;
+  /**
+   * When this publisher answered: it dates the figure and orders the read
+   * against others, so a fast answer is not dated by the slowest probe.
+   */
+  answeredAt: Date;
 };
 
 type SettledSourceTotal = {
@@ -115,6 +120,7 @@ type SettledSourceTotal = {
 type ProbeSourceTotalOptions = {
   adapter: SourceAdapter;
   timeoutMs: number;
+  now: () => number;
 };
 
 /**
@@ -127,22 +133,18 @@ type ProbeSourceTotalOptions = {
 const probeSourceTotal = async ({
   adapter,
   timeoutMs,
+  now,
 }: ProbeSourceTotalOptions): Promise<ProbedSourceTotal> => {
-  try {
-    return {
-      adapter,
-      count: await adapter.getTotalCount(AbortSignal.timeout(timeoutMs)),
-    };
-  } catch (error) {
-    return {
-      adapter,
-      count: { type: "probe-failed", errorTag: errorTag(error) },
-    };
-  }
+  const count: SourceTotalCount = await adapter
+    .getTotalCount(AbortSignal.timeout(timeoutMs))
+    .catch((error: unknown) => ({
+      type: "probe-failed",
+      errorTag: errorTag(error),
+    }));
+  return { adapter, count, answeredAt: new Date(now()) };
 };
 
 type RecordProbedTotalOptions = {
-  asOf: Date;
   probed: ProbedSourceTotal;
   recordTotal: (options: RecordSourceTotalOptions) => Promise<boolean>;
   recordUnreadable: (options: RecordUnreadableTotalOptions) => Promise<void>;
@@ -181,8 +183,7 @@ const recordUnreadableTotal = async ({
  * a throw would lose the result of every other source in the sweep.
  */
 const recordProbedTotal = async ({
-  asOf,
-  probed: { adapter, count },
+  probed: { adapter, count, answeredAt: asOf },
   recordTotal,
   recordUnreadable,
 }: RecordProbedTotalOptions): Promise<SettledSourceTotal> => {
@@ -289,7 +290,11 @@ const sweepSourceTotals = async ({
   const probed = await Promise.all(
     due.map(
       async (adapter) =>
-        await probeSourceTotal({ adapter, timeoutMs: timing.probeTimeoutMs }),
+        await probeSourceTotal({
+          adapter,
+          timeoutMs: timing.probeTimeoutMs,
+          now,
+        }),
     ),
   );
 
@@ -299,12 +304,10 @@ const sweepSourceTotals = async ({
     return null;
   }
 
-  const asOf = new Date(now());
   const settled = await Promise.all(
     probed.map(
       async (probe) =>
         await recordProbedTotal({
-          asOf,
           probed: probe,
           recordTotal,
           recordUnreadable,

@@ -1788,6 +1788,9 @@ const walkSlice = async ({
     // a failed slice, exactly as a rejected page request is.
     throw listing.error;
   }
+  // The listing is the read of the publisher: its total is dated by when the
+  // listing finished, not by when the walk's ingestion behind it did.
+  const listedAt = now();
   const { keyed } = listing.value;
   summary.listed = listing.value.listed;
   summary.unidentifiable = listing.value.unidentifiable;
@@ -1950,7 +1953,6 @@ const walkSlice = async ({
   // reported total follows the listing on every walk of it.
   if (reconciliation.wholeSource?.slice === slice && summary.keyable > 0) {
     await lease.beforeDatabaseMark();
-    const listedAt = now();
     await setSourceReportedTotal({
       scopedDb,
       adapterKey,

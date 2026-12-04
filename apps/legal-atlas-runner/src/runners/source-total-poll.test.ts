@@ -444,4 +444,66 @@ describe("runSourceTotalPoll", () => {
 
     expect(reads).toBe(0);
   });
+
+  test("each publisher's answer is dated when it arrived, not by the slowest", async () => {
+    let clock = NOW;
+    let fastAnswered = false;
+    // The slow publisher answers a minute later, once the fast answer's time
+    // has been read.
+    const fastDated = Promise.withResolvers<undefined>();
+    const written: RecordSourceTotalOptions[] = [];
+    const unreadable: RecordUnreadableTotalOptions[] = [];
+    await runSourceTotalPoll({
+      adapters: [
+        adapter(ADAPTER_KEYS.CZ_NSS, async () => {
+          fastAnswered = true;
+          return { type: "probe-failed", errorTag: "http-status" };
+        }),
+        adapter(ADAPTER_KEYS.CZ_US, async () => {
+          await fastDated.promise;
+          clock += 60_000;
+          return { type: "count", total: 8000, basis: "publisher-stated" };
+        }),
+      ],
+      isDraining: () => clock > NOW + 60_000,
+      now: () => {
+        if (fastAnswered) {
+          fastDated.resolve(undefined);
+        }
+        return clock;
+      },
+      readTotals: async () => [
+        unmeasured(ADAPTER_KEYS.CZ_NSS),
+        unmeasured(ADAPTER_KEYS.CZ_US),
+      ],
+      recordTotal: async (options) => {
+        written.push(options);
+        return true;
+      },
+      recordUnreadable: async (options) => {
+        unreadable.push(options);
+      },
+      report: () => undefined,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      timing: TIMING,
+    });
+
+    expect(unreadable).toEqual([
+      {
+        adapterKey: ADAPTER_KEYS.CZ_NSS,
+        at: new Date(NOW),
+        errorTag: "http-status",
+      },
+    ]);
+    expect(written).toEqual([
+      {
+        adapterKey: ADAPTER_KEYS.CZ_US,
+        asOf: new Date(NOW + 60_000),
+        total: 8000,
+        basis: "publisher-stated",
+      },
+    ]);
+  });
 });

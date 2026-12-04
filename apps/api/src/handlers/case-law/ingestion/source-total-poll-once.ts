@@ -31,7 +31,11 @@ export type PollResult = {
 
 type PollSourceTotalOnceOptions = {
   adapter: SourceAdapter;
-  asOf: Date;
+  /**
+   * The clock read when the publisher answers: that moment dates the figure
+   * and orders the read against others, however long the poll waited first.
+   */
+  now: () => Date;
   timeoutMs: number;
   /** Records one total; false when no source carries the adapter key. */
   recordTotal: (options: {
@@ -59,7 +63,7 @@ type PollSourceTotalOnceOptions = {
  */
 export const pollSourceTotalOnce = async ({
   adapter,
-  asOf,
+  now,
   timeoutMs,
   recordTotal,
   recordUnreadable,
@@ -75,6 +79,7 @@ export const pollSourceTotalOnce = async ({
       reportError(`${adapterKey}: poll failed`, error);
       return { type: "probe-failed", errorTag: errorTag(error) } as const;
     });
+  const asOf = now();
   const reading = readingOfSourceTotal({ adapterKey, count });
   switch (reading.type) {
     case "no-count":
@@ -123,7 +128,6 @@ export const pollSourceTotalOnce = async ({
   const { basis, total } = reading;
   const origin = sourceTotalOriginOf(basis);
   const write = await Result.tryPromise({
-    // A poll reads the publisher at the moment its figure describes.
     try: async () =>
       await recordTotal({ adapterKey, total, asOf, origin, readAt: asOf }),
     catch: (error: unknown) => error,

@@ -366,6 +366,11 @@ export type RunListingCensusOptions = InspectListingCensusOptions & {
   /** Slices this call may list, at most `MAX_LISTING_CENSUS_SLICES_PER_RUN`. */
   maxSlices: number;
   sleep: (ms: number) => Promise<void>;
+  /**
+   * Read when a slice's count returns. The last slice's time dates the read
+   * of the publisher, apart from the range end the total describes.
+   */
+  clock: () => Date;
 };
 
 type RecordSliceOptions = {
@@ -587,6 +592,7 @@ export const runListingCensus = async (
     if (Result.isError(counted)) {
       return counted;
     }
+    const readAt = options.clock();
     const range = {
       fromSlice: checkpoint.fromSlice,
       toSlice: checkpoint.toSlice,
@@ -620,7 +626,7 @@ export const runListingCensus = async (
           adapterKey: adapter.key,
           sourceId: plan.sourceId,
           asOf: plan.asOf,
-          readAt: options.now,
+          readAt,
           observed: previous,
           next,
         }),

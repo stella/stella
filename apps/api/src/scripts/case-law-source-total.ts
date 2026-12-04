@@ -219,6 +219,7 @@ if (census) {
     sleep: async (ms) => {
       await Bun.sleep(ms);
     },
+    clock: () => new Date(),
   });
   if (Result.isError(ran)) {
     printError(
@@ -335,7 +336,7 @@ const pollOne = async (adapterKey: string): Promise<PollResult> => {
   }
   return await pollSourceTotalOnce({
     adapter,
-    asOf,
+    now: () => new Date(),
     timeoutMs: POLL_TIMEOUT_MS,
     recordTotal: async (options) =>
       await setSourceReportedTotal({ scopedDb: ingestionDb, ...options }),

@@ -61,7 +61,7 @@ const pollWith = async (getTotalCount: SourceAdapter["getTotalCount"]) => {
   const reported: string[] = [];
   const result = await pollSourceTotalOnce({
     adapter: adapter(getTotalCount),
-    asOf: AS_OF,
+    now: () => AS_OF,
     timeoutMs: 1000,
     recordTotal: async (options) => {
       totals.push(options);
@@ -115,6 +115,27 @@ describe("operator total poll", () => {
         errorTag: UNDECLARED_TOTAL_BASIS,
       },
     ]);
+  });
+
+  test("the figure is dated when the publisher answered", async () => {
+    const answeredAt = new Date(AS_OF.getTime() + 60_000);
+    let answered = false;
+    const totals: unknown[] = [];
+    await pollSourceTotalOnce({
+      adapter: adapter(async () => {
+        answered = true;
+        return sourceTotalRead(1234);
+      }),
+      now: () => (answered ? answeredAt : AS_OF),
+      timeoutMs: 1000,
+      recordTotal: async (options) => {
+        totals.push(options);
+        return true;
+      },
+      recordUnreadable: async () => undefined,
+      reportError: () => undefined,
+    });
+    expect(totals).toMatchObject([{ asOf: answeredAt, readAt: answeredAt }]);
   });
 
   test("a declared count is written with its origin", async () => {

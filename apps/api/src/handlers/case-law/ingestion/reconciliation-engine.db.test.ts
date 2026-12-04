@@ -646,6 +646,58 @@ test("a walk of the slice that lists the whole source records its total", async 
   expect(await walkTip(OWED_SLICE)).toEqual({ total: null, origin: null });
 });
 
+test("a walk dates the whole source's total by when its listing finished", async () => {
+  // The clock moves on once the listing is in: the total carries the first
+  // reading after it, not one taken after the walk's ingestion behind it.
+  let listingDone = false;
+  const listedAt = new Date(NOW.getTime() + 60_000);
+  let listingDated = false;
+  const sourceId = await seedSource();
+  await runReconciliationWorkUnit({
+    adapterKey: `reconciliation-${sourceId}`,
+    sourceId,
+    reconciliation: {
+      ...stubReconciliation,
+      listSlicePage: async (options) => {
+        const page = await stubReconciliation.listSlicePage(options);
+        listingDone = true;
+        return page;
+      },
+      wholeSource: {
+        slice: day(0),
+        ingestBudget: 50,
+        dailyDocumentRequests: 4000,
+        documentRequestsOf: () => 1,
+      },
+    },
+    reparseStoredRaw: undefined,
+    scopedDb,
+    now: () => {
+      if (!listingDone) {
+        return NOW;
+      }
+      if (!listingDated) {
+        listingDated = true;
+        return listedAt;
+      }
+      return new Date(NOW.getTime() + 120_000);
+    },
+    fetchDelayMs: 0,
+    sleep: async () => {
+      await Promise.resolve();
+    },
+    sliceRetries: new Map(),
+  });
+  const [row] = await db
+    .select({
+      asOf: caseLawSources.reportedTotalAsOf,
+      readAt: caseLawSources.reportedTotalReadAt,
+    })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.id, sourceId));
+  expect(row).toEqual({ asOf: listedAt, readAt: listedAt });
+});
+
 test("a walk ingests no more than the unit's slice budget and defers the rest", async () => {
   // Two listed misses, a budget of one: the walk fetches one and records the
   // other as deferred, so the slice stays short and is selected again.
