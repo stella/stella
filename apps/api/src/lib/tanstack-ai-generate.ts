@@ -953,15 +953,16 @@ const retriedChatRunChunks = (
     model: admitted.model,
     open: (retryGuard, request) => {
       const options = admittedChatRunOptions(admitted);
+      const sent =
+        admitted.analytics === undefined
+          ? []
+          : [admitted.analytics.middlewareFor(request.send())];
       return streamChatChunks({
         ...options,
-        middleware: [
-          ...(admitted.analytics === undefined
-            ? []
-            : [admitted.analytics.middlewareFor(request.send())]),
-          ...(options.middleware ?? []),
-          retryGuard,
-        ],
+        middleware:
+          options.middleware === undefined
+            ? [...sent, retryGuard]
+            : [...sent, ...options.middleware, retryGuard],
       });
     },
   });
@@ -3100,20 +3101,23 @@ export const generateTanStackChatObject = async <
       sendOnce: offersTools(options.tools),
       // The caller's model options carry its tier; nothing falls back here.
       serviceTier: "standard",
-      run: async (_serviceTier, request) =>
-        await generateChatObject({
+      run: async (_serviceTier, request) => {
+        const sent =
+          analytics === undefined
+            ? []
+            : [analytics.middlewareFor(request.send())];
+        return await generateChatObject({
           ...options,
-          middleware: [
-            ...(analytics === undefined
-              ? []
-              : [analytics.middlewareFor(request.send())]),
-            ...(options.middleware ?? []),
-          ],
+          middleware:
+            options.middleware === undefined
+              ? sent
+              : [...sent, ...options.middleware],
           messages,
           outputSchema: ownerValidatedSchema(
             toTanStackValibotSchema(outputSchema),
           ),
-        }),
+        });
+      },
     });
   return await settleStructuredOutput({
     model,

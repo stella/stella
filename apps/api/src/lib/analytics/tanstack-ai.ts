@@ -61,7 +61,9 @@ import {
 } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { emitPromptCacheMetric } from "@/api/lib/observability/request-metrics";
 import type { PromptCacheMetricSurface } from "@/api/lib/observability/request-metrics";
 import {
@@ -97,6 +99,13 @@ type AnalyticsMetadata = Record<string, AnalyticsPrimitive>;
 
 // What a cancelled send's model-call record names as its error.
 const SEND_CANCELLED_MESSAGE = "The model call was cancelled";
+
+// A fault recording a request's end, inside its retry loop: reported, never
+// thrown in place of the request's own outcome.
+const VERDICT_RECORD_FAILED = failureSink({
+  event: "tanstack_ai.analytics.verdict_record_failed",
+  expected: [],
+});
 
 /** What one run accumulates across its middleware hooks. */
 type RunAnalyticsState = {
@@ -990,13 +999,10 @@ const createFamilyMember = (
       catch: (error) => error,
     });
     if (Result.isError(captured)) {
-      captureTelemetryError(
-        captured.error,
-        handlerErrorContext("analytics.generation.verdict_error", {
-          source: "analytics.tanstack_ai",
-          trace_id: config.traceId,
-        }),
-      );
+      observeFailure(captured.error, {
+        sink: VERDICT_RECORD_FAILED,
+        ctx: { feature: config.feature, source: "analytics.tanstack_ai" },
+      });
     }
   };
 
