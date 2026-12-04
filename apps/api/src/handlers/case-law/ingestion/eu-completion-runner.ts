@@ -43,6 +43,7 @@ import {
   readCorpusText,
 } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import {
   readS3ObjectBoundedIfPresent,
   S3ObjectBudgetError,
@@ -375,6 +376,16 @@ const fetchFullCompletionCandidate = async (
           code: "parse",
           scope: "row",
           cause: candidate.plainTextOutcome.error,
+        }),
+      );
+    }
+    if (candidate.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING) {
+      return Result.err(
+        new CompletionStageFailure({
+          message: "Publisher has not yet supplied every completion surface",
+          code: "publisher-part",
+          scope: "row",
+          cause: null,
         }),
       );
     }

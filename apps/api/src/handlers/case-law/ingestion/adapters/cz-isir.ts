@@ -1,3 +1,4 @@
+// parser-output-unchanged: The checked SOAP boundary uses the existing event and tip parsers.
 // parser-output-unchanged: [cz-isir] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -73,10 +74,15 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import {
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
+  readPageResponseText,
+  readPublisher,
   readPublisherBytes,
-  readPublisherText,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
@@ -269,12 +275,18 @@ const czIsirDocumentIdOrPanic = (documentId: string): string =>
     ? documentId
     : panic(`Not an ISIR document id: ${documentId}`);
 
-const feedRead = async (
+type FeedInspection<TValue> = {
+  parse: (xml: string) => Result<TValue, { message: string }>;
+  isEmpty: (value: TValue) => boolean;
+};
+
+const feedRead = async <TValue>(
   body: string,
   cursor: string | null,
   signal: AbortSignal | undefined,
-): Promise<Result<string, AdapterFetchError>> => {
-  const read = await readPublisherText(
+  { parse, isEmpty }: FeedInspection<TValue>,
+): Promise<Result<TValue, AdapterFetchError>> => {
+  const response = await readPublisher(
     `${ORIGIN}/isir_public_ws/IsirWsPublicService`,
     {
       adapterKey: KEY,
@@ -290,16 +302,34 @@ const feedRead = async (
       ...(signal === undefined ? {} : { signal }),
     },
   );
-  return read.type === "present"
-    ? Result.ok(read.value)
-    : Result.err(
-        unreadPublisherError({
-          outcome: read,
-          message: "The insolvency register feed could not be read",
-          adapterKey: KEY,
-          cursor,
-        }),
-      );
+  const read =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
+  if (read.type !== "present") {
+    return Result.err(
+      unreadPublisherError({
+        outcome: read,
+        message: "The insolvency register feed could not be read",
+        adapterKey: KEY,
+        cursor,
+      }),
+    );
+  }
+  const context = { adapterKey: KEY, cursor, refusalScope: "source" } as const;
+  const checked = readPublisherTextPage<TValue>({
+    ...context,
+    ...read.value,
+    inspect: (xml) =>
+      parse(xml).mapError((error) => ({
+        type: /<(?:[\w.-]+:)?Envelope(?:\s|>)/u.test(xml)
+          ? "expected-content-invalid"
+          : "expected-content-missing",
+        message: error.message,
+      })),
+    isEmpty,
+  });
+  return await settleCheckedPublisherPage(checked, context);
 };
 
 /**
@@ -323,21 +353,14 @@ const readActions = async (
   cursor: string | null,
   signal: AbortSignal | undefined,
 ) =>
-  (await feedRead(czIsirActionsRequest(afterId), cursor, signal))
-    .andThen((xml) =>
-      readCzIsirActionPage(xml).mapError(
-        (cause) =>
-          new AdapterFetchError({
-            message: cause.message,
-            adapterKey: KEY,
-            cursor,
-            cause,
-          }),
-      ),
-    )
-    .tap((page) => {
-      observeTip(page.lastId);
-    });
+  (
+    await feedRead(czIsirActionsRequest(afterId), cursor, signal, {
+      parse: readCzIsirActionPage,
+      isEmpty: (page) => page.actions.length === 0,
+    })
+  ).tap((page) => {
+    observeTip(page.lastId);
+  });
 
 /** Why a decision action produced no decision. */
 export const CZ_ISIR_UNBUILT = {
@@ -1178,19 +1201,12 @@ const NO_COUNT: SourceTotalCount = { type: "no-count-endpoint" };
 
 /** The last published action id; the walk's distance to the tip. */
 export const readCzIsirTipId = async (signal: AbortSignal) =>
-  (await feedRead(CZ_ISIR_LAST_ID_REQUEST, null, signal))
-    .andThen((xml) =>
-      readCzIsirLastId(xml).mapError(
-        (cause) =>
-          new AdapterFetchError({
-            message: cause.message,
-            adapterKey: KEY,
-            cursor: null,
-            cause,
-          }),
-      ),
-    )
-    .tap(observeTip);
+  (
+    await feedRead(CZ_ISIR_LAST_ID_REQUEST, null, signal, {
+      parse: readCzIsirLastId,
+      isEmpty: (id) => id === 0,
+    })
+  ).tap(observeTip);
 
 export const czIsirAdapter = defineSourceAdapter({
   key: KEY,

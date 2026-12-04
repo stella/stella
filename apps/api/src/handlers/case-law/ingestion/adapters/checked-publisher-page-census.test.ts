@@ -4,22 +4,33 @@ import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { createTestClock } from "@stll/test-kit";
 
 import {
   getAdapter,
   listAdapters,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
 import { CZ_NSS_FIRST_PAGE_ROWS } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
 import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk-fcl-removal";
+import { isRecord } from "@/api/lib/type-guards";
 import {
   AT_FINDOK_MANIFEST,
   type AT_RIS_SOURCES,
+  brTjdftFixture,
+  czNsFixture,
+  czNssFixture,
   czRegionalFixture,
   euEcjFixture,
+  huBhgyFixture,
   plKioFixture,
+  plNcourtFixture,
+  plNsaFixture,
   plSnFixture,
   plTkFixture,
+  skCourtsFixture,
+  skUsFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import {
   type CheckedPageFixture,
@@ -57,6 +68,8 @@ type Surface =
   | "reconciliation-continuation"
   | "search-form"
   | "search-submit"
+  | "sitemap"
+  | "print"
   | "session"
   | "stage-search";
 type PagePath = `${AdapterKey}/${Surface}`;
@@ -266,6 +279,100 @@ const formexCase = (type: "xml" | "zip", mime: string): PageCase => ({
   expectOutcome: expectFormexOutcome,
 });
 
+// Name each alias so a newly registered RIS source gets no implicit exception.
+const APPROVED_RIS_KEYS = [
+  "at-courts",
+  "at-vfgh",
+  "at-vwgh",
+  "at-bvwg",
+  "at-lvwg",
+  "at-asylgh",
+  "at-ubas",
+  "at-uvs",
+  "at-verg",
+  "at-umse",
+  "at-bks",
+] as const satisfies readonly (keyof typeof AT_RIS_SOURCES)[];
+
+const sourceListingCases = (
+  key: AdapterKey,
+  matches: CheckedPageFixture["matches"],
+  empty: () => Response,
+  requests: { crawl: number; count: number; reconciliation?: number },
+  refusalTag: string,
+): PageCase[] => [
+  crawl(key, matches, zeroPage(empty, emptyCrawl, requests.crawl)),
+  reconciliation(
+    key,
+    matches,
+    zeroPage(empty, emptyListing, requests.reconciliation ?? 1),
+  ),
+  count(key, matches, zeroCount(empty, refusalTag, requests.count)),
+];
+
+const risZero = zeroJson({
+  OgdSearchResult: {
+    OgdDocumentResults: {
+      Hits: { "#text": "0", "@pageNumber": "1", "@pageSize": "100" },
+      OgdDocumentReference: [],
+    },
+  },
+});
+const ncourtZero = () =>
+  new Response('<judgements total="0" results="0"/>', {
+    headers: { "content-type": "text/xml" },
+  });
+const fclZero = () =>
+  new Response(
+    '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/"><opensearch:totalResults>0</opensearch:totalResults></feed>',
+    { headers: { "content-type": "application/atom+xml" } },
+  );
+
+const cellarSearch = endpoint(/\/webapi\/rdf\/sparql$/u);
+const dmsSearch = endpoint(/\/dms\/search$/u);
+const nsSearch = endpoint(/\bSearchView\b/u);
+const nsZero = () =>
+  publisherHtml("Nebyly nalezeny žádné výsledky vyhledávání");
+const dmsZero = zeroJson({ documents: [], numFound: 0 });
+const sparqlZero = zeroJson({ results: { bindings: [] } });
+const regionalYear = endpoint(/\/opendata\/20\d{2}$/u);
+const skDay = ({ url }: PageRequest) => url.searchParams.has("vydaniaOd");
+const isirFeed = endpoint(/\/isir_public_ws\/IsirWsPublicService$/u);
+const soapZero = () =>
+  new Response(
+    '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><ns2:getIsirWsPublicDataResponse xmlns:ns2="http://isirpublicws.cca.cz/types/"><status><stav>OK</stav></status></ns2:getIsirWsPublicDataResponse></soap:Body></soap:Envelope>',
+    { headers: { "content-type": "text/xml" } },
+  );
+
+const enrolledPage = (
+  path: PagePath,
+  matches: CheckedPageFixture["matches"],
+  run: CheckedPageFixture["run"],
+  expectOutcome?: PageCase["expectOutcome"],
+): PageCase => ({
+  path,
+  zero: "no-zero",
+  matches,
+  enrolled: true,
+  run,
+  ...(expectOutcome === undefined ? {} : { expectOutcome }),
+});
+
+const sbirkaIndex = endpoint(/\/sitemap_index\.xml$/u);
+const sbirkaSitemap = endpoint(/\/collection-sitemap\.xml$/u);
+const sbirkaPrerequisite = (request: PageRequest) =>
+  sbirkaIndex(request)
+    ? new Response(
+        `<sitemapindex><sitemap><loc>${request.url.origin}/collection-sitemap.xml</loc></sitemap></sitemapindex>`,
+      )
+    : undefined;
+const sbirkaSitemapZero = () => new Response("<urlset/>");
+const shardRange = ({ headers }: PageRequest) => headers.has("range");
+const shardLocator = ({ method, url }: PageRequest) =>
+  method === "HEAD"
+    ? new Response(null, { status: 302, headers: { Location: url.href } })
+    : undefined;
+
 const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   crawl("cz-ns", endpoint(/\bReadViewEntries\b/u), zeroPage(dominoZero), "1"),
   crawl("cz-nss", nssSession, "no-zero", `${DAY}:0`),
@@ -460,6 +567,229 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
       }
     },
   },
+  ...sourceListingCases(
+    "pl-kis",
+    endpoint(/\/wyszukiwarka\/informacje\//u),
+    zeroJson({ totalHits: 0, results: [] }),
+    { crawl: 1, count: 1, reconciliation: 2 },
+    "http-status",
+  ).map((entry) =>
+    entry.path === "pl-kis/crawl" && entry.zero !== "no-zero"
+      ? {
+          ...entry,
+          zero: {
+            ...entry.zero,
+            accepted: {
+              stopKind: "adapter_error",
+              message: "eureka.mf.gov.pl: the search lists no document",
+            },
+          },
+        }
+      : entry,
+  ),
+  ...sourceListingCases(
+    "pl-uodo",
+    endpoint(/\/api\/documents\/search\/PublicDocument/u),
+    zeroJson([]),
+    { crawl: 1, count: 1 },
+    "unreadable-payload",
+  ),
+  ...sourceListingCases(
+    "pl-ncourt",
+    endpoint(/\/ncourt-api\/judgements\?/u),
+    ncourtZero,
+    { crawl: 1, count: 1 },
+    "http-status",
+  ),
+  ...APPROVED_RIS_KEYS.flatMap((key) =>
+    sourceListingCases(
+      key,
+      endpoint(/\/ris\/api\/v2\.6\/Judikatur/u),
+      risZero,
+      { crawl: 1, count: key === "at-courts" ? 2 : 1 },
+      "AdapterFetchError",
+    ),
+  ),
+  ...sourceListingCases(
+    "hu-bhgy",
+    endpoint(/\/AnonimizaltHatarozat\/Search\?/u),
+    zeroJson({ Success: true, Count: 0, List: [] }),
+    { crawl: 14, count: 44 },
+    "http-status",
+  ),
+  ...sourceListingCases(
+    "br-tjdft",
+    endpoint(/\/api\/v1\/pesquisa$/u),
+    zeroJson({ hits: { value: 0 }, registros: [] }),
+    { crawl: 1, count: 3 },
+    "unreadable-payload",
+  ),
+  ...sourceListingCases(
+    "br-tst",
+    endpoint(/\/rest\/pesquisa-textual\/\d+\/\d+$/u),
+    zeroJson({ totalRegistros: 0, registros: [] }),
+    { crawl: 31, count: 1 },
+    "unreadable-payload",
+  ),
+  ...sourceListingCases(
+    "cz-uohs",
+    endpoint(/\/opendata\/rozhodnuti\.jsonld$/u),
+    zeroJson({ rozhodnutí: [] }),
+    { crawl: 1, count: 1 },
+    "unreadable-payload",
+  ),
+  ...sourceListingCases(
+    "uk-fcl",
+    endpoint(/\/atom\.xml\?/u),
+    fclZero,
+    { crawl: 17, count: 1 },
+    "unreadable-payload",
+  ),
+  ...sourceListingCases(
+    "eu-ecj",
+    cellarSearch,
+    sparqlZero,
+    { crawl: 1, count: 1 },
+    "http-status",
+  ),
+  enrolledPage(
+    "eu-ecj/branch-notice",
+    endpoint(/\/resource\/celex\//u),
+    euEcjFixture().buildDecision,
+    (value, fault) => {
+      if (isPublisherRefusalFault(fault)) {
+        expectPageFailure(value, fault);
+      } else {
+        expect(value).toMatchObject({
+          observationDetail: "secondary-pending",
+          sourceRaw: expect.stringContaining("notice:pending"),
+        });
+      }
+    },
+  ),
+  ...sourceListingCases(
+    "sk-us",
+    dmsSearch,
+    dmsZero,
+    { crawl: 1, count: 1 },
+    "AdapterFetchError",
+  ).map((entry) => ({
+    ...entry,
+    requests: (fault: PublisherPageFault) =>
+      isPublisherRefusalFault(fault) ? 1 : 2,
+  })),
+  reconciliation("sk-courts", skDay, zeroPage(slovakZero, emptyListing), DAY),
+  {
+    ...crawl("sk-courts", skDay, zeroPage(slovakZero), `frontier:${DAY}:0`),
+    path: "sk-courts/frontier",
+  },
+  count(
+    "sk-courts",
+    endpoint(/\/rozhodnutie\?page=0&size=1$/u),
+    zeroCount(slovakZero, "unreadable-payload"),
+  ),
+  reconciliation("cz-ns", nsSearch, zeroPage(nsZero, emptyListing), DAY),
+  {
+    path: "cz-ns/docket-search",
+    matches: nsSearch,
+    zero: zeroPage(nsZero, emptyListing),
+    run: async () =>
+      czNsAdapter.reconciliation.recapture.listLookup({
+        slice: "29 Odo 231/2002",
+        page: 0,
+      }),
+  },
+  count(
+    "cz-ns",
+    endpoint(/\bReadViewEntries\b/u),
+    zeroCount(dominoZero, "http-status"),
+  ),
+  {
+    ...count("cz-nss", nssSearch, zeroCount(nssZero, "http-status")),
+    prerequisite: nssPrerequisite,
+  },
+  {
+    ...count(
+      "cz-regional",
+      ({ url }) => url.pathname.endsWith("/opendata/2020"),
+      zeroCount(zeroJson([]), "http-status"),
+    ),
+    prerequisite: (request) =>
+      regionalYear(request) ? Response.json([]) : undefined,
+  },
+  crawl("cz-isir", isirFeed, zeroPage(soapZero)),
+  reconciliation("cz-isir", isirFeed, zeroPage(soapZero, emptyListing)),
+  enrolledPage(
+    "cz-ns/document",
+    endpoint(/\/WebSearch\/[a-f0-9]+\?/iu),
+    czNsFixture().buildDecision,
+  ),
+  enrolledPage(
+    "cz-ns/print",
+    endpoint(/\/WebPrint\/[a-f0-9]+\?/iu),
+    czNsFixture().buildDecision,
+  ),
+  enrolledPage(
+    "cz-nss/document",
+    endpoint(/\/DokumentOriginal\/Html\//u),
+    czNssFixture().buildDecision,
+  ),
+  enrolledPage(
+    "br-tjdft/detail",
+    endpoint(/\/api\/v1\/pesquisa$/u),
+    brTjdftFixture().buildDecision,
+  ),
+  enrolledPage(
+    "hu-bhgy/document",
+    endpoint(/\/hatarozat-letoltes\//u),
+    huBhgyFixture().buildDecision,
+  ),
+  enrolledPage(
+    "sk-courts/detail",
+    endpoint(/\/rozhodnutie\/[^/]+$/u),
+    skCourtsFixture().buildDecision,
+  ),
+  enrolledPage(
+    "sk-us/document",
+    endpoint(/\/dms\/content$/u),
+    skUsFixture().buildDecision,
+  ),
+  enrolledPage(
+    "pl-ncourt/detail",
+    endpoint(/\/judgement\/details\?/u),
+    plNcourtFixture().buildDecision,
+  ),
+  enrolledPage(
+    "pl-ncourt/document",
+    endpoint(/\/judgement\/content\?/u),
+    plNcourtFixture().buildDecision,
+  ),
+  enrolledPage("pl-nsa/crawl", shardRange, plNsaFixture().buildDecision),
+  {
+    ...reconciliation("pl-nsa", shardRange, "no-zero"),
+    prerequisite: shardLocator,
+  },
+  crawl("cz-ns-sbirka", sbirkaIndex, "no-zero"),
+  count(
+    "cz-ns-sbirka",
+    sbirkaIndex,
+    zeroCount(() => new Response("<sitemapindex/>"), "AdapterFetchError"),
+  ),
+  {
+    ...crawl("cz-ns-sbirka", sbirkaSitemap, zeroPage(sbirkaSitemapZero)),
+    path: "cz-ns-sbirka/sitemap",
+    prerequisite: sbirkaPrerequisite,
+  },
+  {
+    ...count(
+      "cz-ns-sbirka",
+      sbirkaSitemap,
+      zeroCount(sbirkaSitemapZero, "AdapterFetchError"),
+    ),
+    path: "cz-ns-sbirka/count-listing",
+    prerequisite: sbirkaPrerequisite,
+  },
+  reconciliation("cz-ns-sbirka", endpoint(/\/year-collection\//u), "no-zero"),
   formexCase("xml", "application/xml"),
   formexCase("zip", "application/zip"),
 ];
@@ -469,22 +799,26 @@ const expectPageFailure = (
   fault: PublisherPageFault,
   expectsJson = false,
 ): void => {
-  expect(value).toBeInstanceOf(PublisherPageError);
+  const error =
+    value instanceof AdapterFetchError &&
+    value.cause instanceof PublisherPageError
+      ? value.cause
+      : value;
+  expect(error).toBeInstanceOf(PublisherPageError);
   if (fault === "truncated-json" && expectsJson) {
-    expect(value).toMatchObject({
+    expect(error).toMatchObject({
       classification: "unusable",
       reason: "invalid-syntax",
     });
     return;
   }
-  expect(value).toMatchObject({
+  expect(error).toMatchObject({
     classification: isPublisherRefusalFault(fault) ? "refusal" : "unavailable",
   });
 };
 
 const ADAPTER_SOURCE_ROOT =
   "apps/api/src/handlers/case-law/ingestion/adapters/";
-const SHARED_SOURCE_ROOT = "packages/case-law-adapters/src/";
 
 const sourceReader = (
   file: string,
@@ -499,12 +833,6 @@ const apiReader = (
   callee: string,
   occurrences?: number,
 ) => sourceReader(`${ADAPTER_SOURCE_ROOT}${name}`, scope, callee, occurrences);
-const sharedReader = (
-  name: string,
-  scope: string,
-  callee: string,
-  occurrences?: number,
-) => sourceReader(`${SHARED_SOURCE_ROOT}${name}`, scope, callee, occurrences);
 
 type FullPageAllowance = {
   path: PagePath;
@@ -526,21 +854,6 @@ const allowedRead = (
     })),
   );
 
-// Name each alias so a newly registered RIS source gets no implicit exception.
-const APPROVED_RIS_KEYS = [
-  "at-courts",
-  "at-vfgh",
-  "at-vwgh",
-  "at-bvwg",
-  "at-lvwg",
-  "at-asylgh",
-  "at-ubas",
-  "at-uvs",
-  "at-verg",
-  "at-umse",
-  "at-bks",
-] as const satisfies readonly (keyof typeof AT_RIS_SOURCES)[];
-
 /**
  * Scope exceptions are by entry point or reader, never whole adapters.
  * The listed readers still consume a live body or binary stream without the
@@ -548,219 +861,10 @@ const APPROVED_RIS_KEYS = [
  */
 const UNCHECKED_PUBLISHER_PAGES = [
   ...allowedRead(
-    "pl-kis",
-    "EUREKA search JSON",
-    [
-      sharedReader("pl-kis", "search", "fetchEureka"),
-      sharedReader("pl-kis", "fetchEureka", "readPublisher"),
-    ],
-    "crawl",
-    "reconciliation",
-    "count",
-  ),
-  ...allowedRead(
-    "pl-uodo",
-    "UODO search JSON",
-    [sharedReader("pl-uodo", "search", "readPublisherBytes")],
-    "crawl",
-    "reconciliation",
-    "count",
-  ),
-  ...allowedRead(
-    "pl-ncourt",
-    "Common-court listing XML",
-    [
-      sharedReader("pl-ncourt", "request", "readCappedPublisherBytes"),
-      sharedReader("pl-ncourt", "listWindow", "readPlNcourtListing"),
-    ],
-    "crawl",
-    "reconciliation",
-    "count",
-  ),
-  ...allowedRead(
-    "pl-ncourt",
-    "Common-court detail and content XML",
-    [
-      sharedReader("pl-ncourt", "request", "readCappedPublisherBytes"),
-      sharedReader("pl-ncourt", "fetchPlNcourtDecision", "request", 2),
-    ],
-    "detail",
-    "document",
-  ),
-  ...allowedRead(
-    APPROVED_RIS_KEYS,
-    "Shared RIS listing JSON",
-    [
-      sharedReader("at-courts", "fetchListing", "dependencies.readText"),
-      sharedReader("at-ris-throttle", "readAtRisText", "readPublisherText"),
-    ],
-    "crawl",
-    "reconciliation",
-    "count",
-  ),
-  ...allowedRead(
-    "hu-bhgy",
-    "BHGY search responses",
-    [apiReader("hu-bhgy", "search", "readPublisherText")],
-    "crawl",
-    "reconciliation",
-    "count",
-  ),
-  ...allowedRead(
-    "hu-bhgy",
-    "BHGY document download",
-    [apiReader("hu-bhgy", "fetchDocument", "readPublisherBytes")],
-    "document",
-  ),
-  ...allowedRead(
-    "br-tjdft",
-    "TJDFT search and details",
-    [
-      apiReader("br-tjdft", "postSearch", "readPublisherText"),
-      apiReader("br-tjdft", "search", "postSearch"),
-      apiReader("br-tjdft", "readDetail", "postSearch"),
-    ],
-    "crawl",
-    "reconciliation",
-    "count",
-    "detail",
-  ),
-  ...allowedRead(
-    "br-tst",
-    "TST search responses",
-    [apiReader("br-tst", "search", "readPublisherText")],
-    "crawl",
-    "reconciliation",
-    "count",
-  ),
-  ...allowedRead(
-    "cz-uohs",
-    "ÚOHS export",
-    [
-      apiReader("cz-uohs", "readListing", "readListingText"),
-      apiReader("cz-uohs", "readListingText", "readPublisherText"),
-    ],
-    "crawl",
-    "reconciliation",
-    "count",
-  ),
-  ...allowedRead(
-    "sk-courts",
-    "SK courts details",
-    [apiReader("sk-courts", "fetchDetail", "readPublisherText")],
-    "detail",
-  ),
-  ...allowedRead(
-    "sk-courts",
-    "SK courts date search and numeric count",
-    [
-      apiReader("sk-courts", "listSkCourtsDayPage", "readPublisherText"),
-      apiReader(
-        "sk-courts",
-        "skCourtsAdapter/getTotalCount",
-        "readPublisherText",
-      ),
-    ],
-    "reconciliation",
-    "frontier",
-    "count",
-  ),
-  ...allowedRead(
-    "sk-us",
-    "SK ÚS search and document responses",
-    [
-      apiReader("sk-us", "executeSearch", "readPublisherText"),
-      apiReader("sk-us", "fetchDocumentXhtml", "readJson"),
-      apiReader("sk-us", "readJson", "readPublisherText"),
-    ],
-    "crawl",
-    "reconciliation",
-    "count",
-    "document",
-  ),
-  ...allowedRead(
-    "eu-ecj",
-    "Cellar SPARQL JSON",
-    [
-      apiReader("eu-ecj", "queryDecisions", "readPublisherText"),
-      apiReader("eu-ecj", "euEcjAdapter/getTotalCount", "readPublisherText"),
-    ],
-    "crawl",
-    "reconciliation",
-    "count",
-  ),
-  ...allowedRead(
-    "eu-ecj",
-    "Cellar branch notice XML",
-    [apiReader("eu-ecj", "fetchNotice", "readBodyText")],
-    "branch-notice",
-  ),
-  ...allowedRead(
     "eu-ecj",
     "Cellar manifestation challenge and absence paths await recorded answers for missing language versions",
     [apiReader("eu-ecj", "readDocumentResponse", "readBodyText")],
     "manifestation",
-  ),
-  ...allowedRead(
-    "cz-isir",
-    "ISIR SOAP event feed",
-    [apiReader("cz-isir", "feedRead", "readPublisherText")],
-    "crawl",
-    "reconciliation",
-  ),
-  ...allowedRead(
-    "uk-fcl",
-    "UK FCL Atom feed",
-    [apiReader("uk-fcl", "request", "readCappedBytes")],
-    "crawl",
-    "reconciliation",
-    "count",
-  ),
-  ...allowedRead(
-    "cz-ns",
-    "CZ Supreme Court count JSON",
-    [apiReader("cz-ns", "czNsAdapter/getTotalCount", "readBodyText")],
-    "count",
-  ),
-  ...allowedRead(
-    "cz-ns",
-    "CZ Supreme Court HTML search",
-    [apiReader("cz-ns", "readCzNsSearchListing", "readPublisherText")],
-    "reconciliation",
-    "docket-search",
-  ),
-  ...allowedRead(
-    "cz-ns",
-    "CZ Supreme Court detail and print HTML",
-    [
-      apiReader("cz-ns", "buildCzNsDecision/readDetail", "readPublisherText"),
-      apiReader("cz-ns", "buildCzNsDecision/readPrint", "readPublisherText"),
-    ],
-    "document",
-  ),
-  ...allowedRead(
-    "cz-regional",
-    "CZ Regional count probe",
-    [
-      apiReader(
-        "cz-regional",
-        "czRegionalAdapter/getTotalCount",
-        "readBodyText",
-      ),
-    ],
-    "count",
-  ),
-  ...allowedRead(
-    "cz-nss",
-    "NSS full-date-range count",
-    [apiReader("cz-nss", "czNssAdapter/getTotalCount", "readBodyText")],
-    "count",
-  ),
-  ...allowedRead(
-    "cz-nss",
-    "NSS original rich document",
-    [apiReader("cz-nss", "fetchRichDocument", "readPublisherBytes")],
-    "document",
   ),
   ...allowedRead(
     "cz-us",
@@ -781,34 +885,6 @@ const UNCHECKED_PUBLISHER_PAGES = [
     "search-form",
     "search-submit",
   ),
-  ...allowedRead(
-    "pl-nsa",
-    "PL NSA ranged snapshot shards",
-    [
-      sharedReader(
-        "pl-nsa",
-        "createPlNsaCrawler/readWindowAt",
-        "readPlNsaRows",
-      ),
-      sharedReader(
-        "pl-nsa",
-        "createPlNsaCrawler/listSlicePage",
-        "source.remote",
-      ),
-      sharedReader("pl-nsa", "productionCrawler", "huggingFaceShardSource"),
-      sharedReader("pl-nsa-dataset", "readRepositoryRange", "readCappedBytes"),
-    ],
-    "crawl",
-    "reconciliation",
-  ),
-  ...allowedRead(
-    "cz-ns-sbirka",
-    "CZ Supreme Court collection sitemap and archive listings",
-    [apiReader("cz-ns-sbirka", "readListing", "readPublisherText")],
-    "crawl",
-    "reconciliation",
-    "count",
-  ),
 ] satisfies readonly FullPageAllowance[];
 
 // These modules have an unchecked route and an independent enrolled route.
@@ -817,25 +893,15 @@ const UNCHECKED_PUBLISHER_PAGES = [
 const CHECKED_SCOPES_IN_ALLOWANCE_MODULES: Readonly<
   Record<string, readonly string[]>
 > = {
-  [`${ADAPTER_SOURCE_ROOT}cz-ns.ts`]: [
-    "czNsAdapter/fetchPage/try/validatedPage",
-  ],
-  [`${ADAPTER_SOURCE_ROOT}cz-nss.ts`]: [
-    "executeSearch/checked",
-    "fetchResultPage/checked",
-    "initSession/checked",
-  ],
-  [`${ADAPTER_SOURCE_ROOT}cz-regional.ts`]: [
-    "fetchFinaldoc/validatedPage",
-    "readCzRegionalPage/validatedPage",
-  ],
   [`${ADAPTER_SOURCE_ROOT}eu-ecj.ts`]: [
+    "euEcjAdapter/getTotalCount/total",
     "fetchFormex/checked",
     "fetchFormex/checked",
+    "fetchNotice/page",
     "hasFormexArchiveDocument/checked",
+    "queryDecisions/checked",
   ],
 };
-
 const repository = new URL("../../../../../../../", import.meta.url);
 
 test("every full allowance still has its audited unchecked reader", async () => {
@@ -913,50 +979,7 @@ type PartialPageAllowance = {
   reason: string;
 };
 
-const UNCHECKED_PAGE_FAULTS: readonly PartialPageAllowance[] = [
-  {
-    path: "at-findok/crawl",
-    fault: "challenge-header",
-    reason: "Manifest returns the empty-body read before forwarding headers",
-  },
-  {
-    path: "at-findok/reconciliation",
-    fault: "challenge-header",
-    reason: "Manifest returns the empty-body read before forwarding headers",
-  },
-  {
-    path: "at-findok/count",
-    fault: "challenge-header",
-    reason: "Count shares the manifest reader's early empty-body branch",
-  },
-  {
-    path: "at-findok/document",
-    fault: "challenge-header",
-    reason: "Archive returns the empty-body read before forwarding headers",
-  },
-  {
-    path: "at-findok/crawl",
-    fault: "retry-after-empty",
-    reason:
-      "Manifest returns the empty-body read before forwarding Retry-After",
-  },
-  {
-    path: "at-findok/reconciliation",
-    fault: "retry-after-empty",
-    reason:
-      "Manifest returns the empty-body read before forwarding Retry-After",
-  },
-  {
-    path: "at-findok/count",
-    fault: "retry-after-empty",
-    reason: "Count shares the manifest reader's early empty-body branch",
-  },
-  {
-    path: "at-findok/document",
-    fault: "retry-after-empty",
-    reason: "Archive returns the empty-body read before forwarding Retry-After",
-  },
-];
+const UNCHECKED_PAGE_FAULTS: readonly PartialPageAllowance[] = [];
 
 const REGISTERED_ENTRYPOINTS = [
   "crawl",
@@ -969,16 +992,17 @@ test("registered listing entry points have a fixture or a declared unchecked rea
   );
   const checked = CHECKED_PUBLISHER_PAGES.map(({ path }) => path);
   const unchecked = UNCHECKED_PUBLISHER_PAGES.map(({ path }) => path);
-  const partial = UNCHECKED_PAGE_FAULTS.map(
-    ({ path, fault }) => `${path}/${fault}`,
-  );
   expect(checked).toHaveLength(new Set(checked).size);
-  expect(unchecked).toHaveLength(new Set(unchecked).size);
-  expect(partial).toHaveLength(new Set(partial).size);
+  expect(unchecked).toEqual([
+    "eu-ecj/manifestation",
+    "cz-us/crawl",
+    "cz-us/reconciliation",
+    "cz-us/count",
+    "cz-us/search-form",
+    "cz-us/search-submit",
+  ]);
   expect(unchecked.filter((path) => checked.includes(path))).toEqual([]);
-  expect(
-    UNCHECKED_PAGE_FAULTS.filter(({ path }) => !checked.includes(path)),
-  ).toEqual([]);
+  expect(UNCHECKED_PAGE_FAULTS).toEqual([]);
   expect(
     registered.filter(
       (path) => !checked.includes(path) && !unchecked.includes(path),
@@ -991,6 +1015,39 @@ test("registered listing entry points have a fixture or a declared unchecked rea
     ),
   ).toEqual([]);
 });
+
+const newCanaryFixtures = [
+  ["cz-ns", czNsFixture],
+  ["cz-nss", czNssFixture],
+  ["sk-us", skUsFixture],
+] as const;
+
+for (const [key, fixture] of newCanaryFixtures) {
+  test(`${key} canary identifies a fully read decision from its stored listing`, async () => {
+    const decision = await fixture().buildDecision();
+    const id = decision?.sourceDocumentId;
+    const raw = decision?.sourceRaw;
+    expect(id).toBeDefined();
+    expect(typeof raw).toBe("string");
+    if (raw === undefined || id === undefined) {
+      return panic("Canary fixture failed to store its identity and envelope");
+    }
+    const listing = decodeSourceRawEnvelope(raw)?.["listing"];
+    if (listing === undefined) {
+      return panic("Canary fixture has no stored listing");
+    }
+    const payload: unknown = JSON.parse(listing);
+    if (!isRecord(payload)) {
+      return panic("Canary fixture did not store a listing record");
+    }
+    const identity = adapter(key).reconciliation.identityOfStoredListing;
+    if (identity === undefined) {
+      return panic("Adapter did not declare a stored listing identity");
+    }
+    expect(identity(payload)).toBe(id);
+    expect(identity({})).toBeUndefined();
+  });
+}
 
 const originalSleep = Bun.sleep;
 const fixtureClock = createTestClock({
@@ -1008,6 +1065,31 @@ afterEach(() => {
 });
 
 const INVALID_JSON_PATHS = new Set<PagePath>([
+  "eu-ecj/crawl",
+  "eu-ecj/reconciliation",
+  "sk-us/crawl",
+  "sk-us/reconciliation",
+  "sk-us/document",
+  "sk-courts/reconciliation",
+  "sk-courts/frontier",
+  "sk-courts/detail",
+  "br-tjdft/detail",
+  "pl-kis/crawl",
+  "pl-kis/reconciliation",
+  "pl-uodo/crawl",
+  "pl-uodo/reconciliation",
+  "hu-bhgy/crawl",
+  "hu-bhgy/reconciliation",
+  "br-tjdft/crawl",
+  "br-tjdft/reconciliation",
+  "br-tst/crawl",
+  "br-tst/reconciliation",
+  "cz-uohs/crawl",
+  "cz-uohs/reconciliation",
+  ...APPROVED_RIS_KEYS.flatMap((key): PagePath[] => [
+    `${key}/crawl`,
+    `${key}/reconciliation`,
+  ]),
   "at-findok/crawl",
   "at-findok/reconciliation",
   "cz-ns/crawl",
@@ -1027,9 +1109,6 @@ const INVALID_JSON_PATHS = new Set<PagePath>([
 
 for (const fixture of CHECKED_PUBLISHER_PAGES) {
   for (const fault of PUBLISHER_PAGE_FAULTS) {
-    const allowance = UNCHECKED_PAGE_FAULTS.find(
-      (entry) => entry.path === fixture.path && entry.fault === fault,
-    );
     test(`${fixture.path} / ${fault}`, async () => {
       const { value, hits, unexpected } = await runCheckedPageFixture(
         fixture,
@@ -1037,22 +1116,6 @@ for (const fixture of CHECKED_PUBLISHER_PAGES) {
       );
       expect(unexpected).toEqual([]);
       expect(hits).toHaveLength(fixture.requests?.(fault) ?? 1);
-      if (allowance !== undefined) {
-        expect(value, allowance.reason).not.toBeInstanceOf(PublisherPageError);
-        if (fixture.path.endsWith("/count")) {
-          expect(value).toMatchObject({
-            type: "probe-failed",
-            errorTag: "AdapterFetchError",
-          });
-        } else {
-          expect(value).toBeInstanceOf(AdapterFetchError);
-          expect(value).toMatchObject({
-            message: expect.stringContaining("200 empty-body"),
-            stopKind: "adapter_error",
-          });
-        }
-        return;
-      }
       if (fixture.expectOutcome !== undefined) {
         fixture.expectOutcome(value, fault);
       } else {

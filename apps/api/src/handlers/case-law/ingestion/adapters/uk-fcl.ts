@@ -1,3 +1,4 @@
+// parser-output-unchanged: Atom feed checks retain the existing entry projection and document parser.
 // parser-output-unchanged: [uk-fcl] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -11,6 +12,11 @@ import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { GBR_EWHC_DIVISIONS } from "@stll/api-contract/decision-docket-grammar";
+import {
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
+import type { PublisherPageEvidence } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisher,
@@ -73,7 +79,7 @@ const instant = (value: string) =>
     try: () => Temporal.Instant.from(value).epochMilliseconds,
     catch: () => fail("Invalid publisher timestamp"),
   });
-const request = async (url: string, signal?: AbortSignal) =>
+const requestBody = async (url: string, signal?: AbortSignal) =>
   Result.gen(async function* () {
     const target = restrictOutboundUrl({
       rawUrl: url,
@@ -129,11 +135,67 @@ const request = async (url: string, signal?: AbortSignal) =>
               catch: adapterCatch(KEY, null),
             }),
           );
-    if (bytes === null) {
-      return Result.err(fail("Unreadable publisher response"));
-    }
-    return Result.ok(new TextDecoder().decode(bytes));
+    return Result.ok({
+      body: bytes === null ? "" : new TextDecoder().decode(bytes),
+      hasBody: bytes !== null,
+      headers: response.headers,
+      httpStatus: response.status,
+    });
   });
+const request = async (url: string, signal?: AbortSignal) =>
+  (await requestBody(url, signal)).andThen((received) =>
+    received.hasBody
+      ? Result.ok(received.body)
+      : Result.err(fail("Unreadable publisher response")),
+  );
+
+const requestAtom = async <TValue>(
+  url: string,
+  signal: AbortSignal | undefined,
+  inspect: (body: string) => Result<TValue, PublisherPageEvidence>,
+  isEmpty: (value: TValue) => boolean,
+): Promise<Result<TValue, AdapterFetchError>> => {
+  const received = await requestBody(url, signal);
+  if (received.isErr()) {
+    return Result.err(received.error);
+  }
+  const context = {
+    adapterKey: KEY,
+    cursor: null,
+    refusalScope: "source",
+  } as const;
+  const checked = readPublisherTextPage<TValue>({
+    ...context,
+    ...received.value,
+    inspect,
+    isEmpty,
+  });
+  return await settleCheckedPublisherPage(checked, context);
+};
+
+const atomEvidence = (
+  body: string,
+  message: string,
+): PublisherPageEvidence => ({
+  type: /<(?:[\w.-]+:)?feed(?:\s|>)/u.test(body)
+    ? "expected-content-invalid"
+    : "expected-content-missing",
+  message,
+});
+
+const requestFeed = async (url: string, signal?: AbortSignal) =>
+  requestAtom(
+    url,
+    signal,
+    (feed) => {
+      const listed = readUkFclFeed(feed, PER_PAGE);
+      return listed.isErr()
+        ? Result.err(atomEvidence(feed, listed.error.message))
+        : Result.ok({ ...listed.value, feed });
+    },
+    (listed) => listed.entries.length === 0,
+  );
+
 type FeedUrlOptions = { year?: number; court?: string; page?: number };
 const feedUrl = ({ year, court, page = 1 }: FeedUrlOptions = {}) => {
   const url = new URL("/atom.xml", ORIGIN);
@@ -219,10 +281,7 @@ const fetchPage = async (cursor: string | null, signal?: AbortSignal) =>
   Result.gen(async function* () {
     let state: CrawlCursor;
     if (cursor === null) {
-      const head = yield* readUkFclFeed(
-        yield* Result.await(request(feedUrl(), signal)),
-        PER_PAGE,
-      );
+      const head = yield* Result.await(requestFeed(feedUrl(), signal));
       let boundary = "1970-01-01T00:00:00Z";
       for (const entry of head.entries) {
         if ((yield* instant(entry.updated)) > (yield* instant(boundary))) {
@@ -274,8 +333,8 @@ const fetchPage = async (cursor: string | null, signal?: AbortSignal) =>
       if (target?.pathname !== "/atom.xml") {
         return Result.err(fail("Invalid listing URL"));
       }
-      const feed = yield* Result.await(request(sourceUrl, signal));
-      const listed = yield* readUkFclFeed(feed, PER_PAGE);
+      const listed = yield* Result.await(requestFeed(sourceUrl, signal));
+      const { feed } = listed;
       if (listed.next === sourceUrl) {
         return Result.err(fail("Listing continuation repeats its page"));
       }
@@ -581,32 +640,29 @@ export const ukFclAdapter = defineSourceAdapter({
   },
   reparseStoredRaw: reparseUkFclStoredRaw,
   async getTotalCount(signal) {
-    const counted = await Result.gen(async function* () {
-      const raw = yield* Result.await(
-        request(
-          `${ORIGIN}/atom.xml?per_page=10&court=uksc&court=ewca%2Fciv&court=ewca%2Fcrim&${UK_FCL_COURTS.filter(
-            (court) => court.startsWith("ewhc/"),
-          )
-            .map((court) => `court=${encodeURIComponent(court)}`)
-            .join("&")}`,
-          signal,
-        ),
-      );
-      const $ = xml(raw);
-      const count = parseIntegerToken(
-        $("opensearch\\:totalResults").text().trim(),
-        {
+    const url = `${ORIGIN}/atom.xml?per_page=10&court=uksc&court=ewca%2Fciv&court=ewca%2Fcrim&${UK_FCL_COURTS.filter(
+      (court) => court.startsWith("ewhc/"),
+    )
+      .map((court) => `court=${encodeURIComponent(court)}`)
+      .join("&")}`;
+    const counted = await requestAtom<number>(
+      url,
+      signal,
+      (raw) => {
+        const $ = xml(raw);
+        const total = $("opensearch\\:totalResults");
+        const count = parseIntegerToken(total.text().trim(), {
           sign: "unsigned",
           min: 0,
-        },
-      );
-      if ($("opensearch\\:totalResults").length !== 1 || count.isErr()) {
-        return Result.err(fail("Publisher total unavailable"));
-      }
-      return Result.ok(sourceTotalRead(count.value));
-    });
+        });
+        return total.length === 1 && count.isOk()
+          ? Result.ok(count.value)
+          : Result.err(atomEvidence(raw, "Publisher total unavailable"));
+      },
+      (count) => count === 0,
+    );
     return counted.isOk()
-      ? counted.value
+      ? sourceTotalRead(counted.value)
       : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD);
   },
   reconciliation: {
@@ -669,15 +725,10 @@ export const ukFclAdapter = defineSourceAdapter({
         return await Promise.reject(coordinates.error);
       }
       const { year, court } = coordinates.value;
-      const requested = await request(
+      const listed = await requestFeed(
         feedUrl({ year, ...courtFilter(court), page: page + 1 }),
         signal,
       );
-      if (requested.isErr()) {
-        return await Promise.reject(requested.error);
-      }
-      const feed = requested.value;
-      const listed = readUkFclFeed(feed, PER_PAGE);
       if (listed.isErr()) {
         return await Promise.reject(listed.error);
       }
@@ -687,7 +738,10 @@ export const ukFclAdapter = defineSourceAdapter({
             type: "document" as const,
             sourceDocumentId: entry.sourceDocumentId,
           },
-          payload: { feed, sourceDocumentId: entry.sourceDocumentId },
+          payload: {
+            feed: listed.value.feed,
+            sourceDocumentId: entry.sourceDocumentId,
+          },
         })),
         totalPages: page + (listed.value.next === null ? 1 : 2),
       };

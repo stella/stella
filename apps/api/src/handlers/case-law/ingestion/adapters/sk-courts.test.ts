@@ -50,7 +50,6 @@ import {
   type StoredReadOutcome,
   UNAVAILABLE_CYCLES_BEFORE_MARKING,
 } from "@/api/lib/errors/read-outcome";
-import { FetchBoundaryError } from "@/api/lib/errors/tagged-errors";
 import { readGzipJson } from "@/api/lib/gzip-json";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
@@ -250,12 +249,17 @@ describe("Slovak court backfill rejects unreadable publisher listings", () => {
           expect(unread?.listing.caseNumber === bad.spisovaZnacka).toBe(true);
           expect(unread?.listing.isListingOnly).toBe(true);
           expect(unread?.outcome.type).toBe("unavailable");
-          expect(
+          const error =
             unread?.outcome.type === "unavailable" &&
-              unread.outcome.cause.kind === "thrown"
+            unread.outcome.cause.kind === "thrown"
               ? unread.outcome.cause.error
-              : undefined,
-          ).toBeInstanceOf(FetchBoundaryError);
+              : undefined;
+          expect(error).toBeInstanceOf(PublisherPageError);
+          expect(error).toMatchObject({
+            classification: "unusable",
+            reason: "invalid-shape",
+            refusalScope: "document",
+          });
           return;
         }
         expect(page.isOk()).toBe(true);

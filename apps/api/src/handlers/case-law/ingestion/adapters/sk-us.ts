@@ -1,3 +1,4 @@
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [sk-us] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -26,9 +27,18 @@ import * as v from "valibot";
 import type { SkUsEcliAvailability } from "@stll/api-contract/case-law-text-field";
 import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
+import {
+  inspectPublisherJson,
+  PublisherPageError,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
   publisherReadStatusError,
+  readBodyText,
+  readPageResponseText,
+  readPublisher,
   readPublisherBytes,
   readPublisherText,
   unreadPublisherError,
@@ -81,6 +91,13 @@ import type {
   UnreadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
+import {
+  isHeldRefusalDueForCanary,
+  orderedDocumentFailure,
+  type OrderedDocumentHold,
+  type OrderedDocumentHoldState,
+  orderedDocumentHoldState,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
@@ -507,7 +524,7 @@ const fetchPdfBytes = async (
  * an empty 204, a 500 or an empty body is a read that failed. A 401, 403 or
  * 451 is a refusal of what `refusalScope` names.
  */
-const readJson = async (
+const requestJson = async (
   path: string,
   init: {
     body?: string;
@@ -515,8 +532,8 @@ const readJson = async (
     fetchStage: DocumentFetchStage;
     refusalScope: ReadRefusalScope;
   },
-): Promise<ReadOutcome<string>> =>
-  await readPublisherText(`${SERVICE_URL}/${path}`, {
+): Promise<ReadOutcome<Response>> =>
+  await readPublisher(`${SERVICE_URL}/${path}`, {
     fetchStage: init.fetchStage,
     adapterKey: ADAPTER_KEYS.SK_US,
     refusalScope: init.refusalScope,
@@ -531,6 +548,12 @@ const readJson = async (
     timeoutMs: ADAPTER_TIMEOUT.REQUEST,
   });
 
+const readJson = async (
+  path: string,
+  init: Parameters<typeof requestJson>[1],
+): Promise<ReadOutcome<string>> =>
+  await readBodyText(await requestJson(path, init), init.signal);
+
 /**
  * The decision's text, as the service renders it.
  *
@@ -542,7 +565,7 @@ const fetchDocumentXhtml = async (
   documentId: string,
   signal?: AbortSignal,
 ): Promise<ReadOutcome<string>> => {
-  const read = await readJson(CONTENT_PATH, {
+  const response = await requestJson(CONTENT_PATH, {
     body: JSON.stringify({
       highlightText: "",
       documentId,
@@ -552,28 +575,35 @@ const fetchDocumentXhtml = async (
     refusalScope: "document",
     ...(signal === undefined ? {} : { signal }),
   });
+  const read =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
   if (read.type !== "present") {
     return read;
   }
-  const payload: unknown = Result.try({
-    try: (): unknown => JSON.parse(read.value),
-    catch: () => null,
-  }).unwrapOr(null);
-  const content = isRecord(payload) ? payload["content"] : undefined;
-  if (typeof content !== "string") {
-    return readUnavailable({
-      kind: "thrown",
-      error: new FetchBoundaryError({
-        url: `${SERVICE_URL}/${CONTENT_PATH}`,
-        message: "SK ÚS content response has no document",
+  const context = { adapterKey: ADAPTER_KEYS.SK_US, cursor: null };
+  const page = readPublisherTextPage<string>({
+    ...context,
+    ...read.value,
+    refusalScope: "document",
+    inspect: (body) =>
+      inspectPublisherJson(body, (payload) => {
+        const content = isRecord(payload) ? payload["content"] : undefined;
+        // The response wraps the publisher's XHTML in base64 and the document
+        // states its own charset.
+        return typeof content === "string" && content.length !== 0
+          ? decodeDeclared(Buffer.from(content, "base64"), {
+              contentType: null,
+            }).text
+          : undefined;
       }),
-    });
-  }
-  // The document states its own charset; read the bytes as that, not as
-  // UTF-8 by assumption.
-  return readPresent(
-    decodeDeclared(Buffer.from(content, "base64"), { contentType: null }).text,
-  );
+    isEmpty: () => false,
+  });
+  const settled = await settleCheckedPublisherPage(page, context, signal);
+  return settled.isOk()
+    ? readPresent(settled.value)
+    : readUnavailable({ kind: "thrown", error: settled.error });
 };
 
 /**
@@ -1852,6 +1882,16 @@ const quarantinedSkUsDecision = (
   });
 };
 
+const EMPTY_SK_US_RESPONSES = {
+  codelist: undefined,
+  documentXhtml: undefined,
+  facetsJson: undefined,
+  collectionJson: undefined,
+  courtFileJson: undefined,
+  pdfBytes: undefined,
+  withheld: undefined,
+} satisfies SkUsResponses;
+
 /**
  * Build one decision from a search-listing item, fetching every other
  * response the service serves for it. Shared by the crawl and the
@@ -1897,15 +1937,7 @@ export const buildSkUsDecision = async (
 
   const decisionDate = parseApiDate(doc.mkDateOfDecision);
 
-  const responses: SkUsResponses = {
-    codelist: undefined,
-    documentXhtml: undefined,
-    facetsJson: undefined,
-    collectionJson: undefined,
-    courtFileJson: undefined,
-    pdfBytes: undefined,
-    withheld: undefined,
-  };
+  const responses: SkUsResponses = { ...EMPTY_SK_US_RESPONSES };
   /** Take one read into the build; the outcome that stops it, if any. */
   const take = <T>(
     read: SkUsPartRead<T>,
@@ -2051,7 +2083,7 @@ const executeSearch = async ({
   range,
   signal,
 }: ExecuteSearchOptions): Promise<SearchRead> => {
-  const read = await readPublisherText(SEARCH_URL, {
+  const response = await readPublisher(SEARCH_URL, {
     fetchStage: "listing",
     refusalScope: "source",
     adapterKey: ADAPTER_KEYS.SK_US,
@@ -2085,6 +2117,11 @@ const executeSearch = async ({
     timeoutMs: ADAPTER_TIMEOUT.REQUEST,
   });
 
+  const read =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
+
   if (read.type === "unavailable" && read.cause.kind === "no-content") {
     return { type: "unavailable" };
   }
@@ -2099,11 +2136,25 @@ const executeSearch = async ({
     });
   }
 
-  const data: unknown = JSON.parse(read.value);
-  if (!isSearchResponse(data)) {
-    const preview = JSON.stringify(data).slice(0, 200);
-    panic(`SK ÚS search returned an invalid payload: ${preview}`);
+  const context = {
+    adapterKey: ADAPTER_KEYS.SK_US,
+    cursor: null,
+    refusalScope: "source",
+  } as const;
+  const checked = readPublisherTextPage<SearchResponse>({
+    ...context,
+    ...read.value,
+    inspect: (body) =>
+      inspectPublisherJson(body, (value) =>
+        isSearchResponse(value) ? value : undefined,
+      ),
+    isEmpty: (page) => page.documents.length === 0,
+  });
+  const settled = await settleCheckedPublisherPage(checked, context);
+  if (settled.isErr()) {
+    throw settled.error;
   }
+  const data = settled.value;
 
   return data.documents.length === 0
     ? { type: "absent", data }
@@ -2252,7 +2303,7 @@ const unservedListingItem = (offset: number): ReconciliationListingItem => ({
 /** What one window of a date range's results answered. */
 type ListedWindow = {
   items: (
-    | { type: "served"; document: SearchDocument }
+    | { type: "served"; document: SearchDocument; offset: number }
     | { type: "unserved"; offset: number }
   )[];
   /** The range's size, from whichever sub-window stated it; null if none did. */
@@ -2323,8 +2374,12 @@ const searchWindow = async ({
   return searchResult.value;
 };
 
-const listedWindow = (data: SearchResponse): ListedWindow => ({
-  items: data.documents.map((document) => ({ type: "served", document })),
+const listedWindow = (data: SearchResponse, offset: number): ListedWindow => ({
+  items: data.documents.map((document, index) => ({
+    type: "served",
+    document,
+    offset: offset + index,
+  })),
   numFound: data.numFound,
 });
 
@@ -2370,7 +2425,7 @@ const listSkUsWindow = async ({
 }: ListSkUsWindowOptions): Promise<ListedWindow> => {
   const data = await searchWindow({ offset, pageSize, range, signal, slice });
   if (data.type !== "unavailable") {
-    return listedWindow(data.data);
+    return listedWindow(data.data, offset);
   }
 
   if (pageSize <= 1) {
@@ -2383,7 +2438,7 @@ const listSkUsWindow = async ({
     });
     return confirmation.type === "unavailable"
       ? { items: [{ type: "unserved", offset }], numFound: null }
-      : listedWindow(confirmation.data);
+      : listedWindow(confirmation.data, offset);
   }
 
   if (budget.remaining < 2) {
@@ -2485,6 +2540,15 @@ const listSkUsSlicePage = async ({
 const isSearchDocument = (value: unknown): value is SearchDocument =>
   isRecord(value);
 
+const checkedSkUsPartError = (
+  outcome: UnreadOutcome,
+): PublisherPageError | undefined =>
+  outcome.type === "unavailable" &&
+  outcome.cause.kind === "thrown" &&
+  outcome.cause.error instanceof PublisherPageError
+    ? outcome.cause.error
+    : undefined;
+
 const buildSkUsFromPayload = async (
   payload: unknown,
   signal?: AbortSignal,
@@ -2501,10 +2565,14 @@ const buildSkUsFromPayload = async (
     case "unkeyable":
       return { type: "unkeyable" };
     case "detail-unavailable":
-    case "unread":
-      // The decision the listing describes is deliberately dropped: storing it
-      // would make the identity held while its document stayed unread.
       return { type: "detail-unavailable" };
+    case "unread": {
+      const error = checkedSkUsPartError(built.item.outcome);
+      if (error?.classification === "refusal") {
+        throw error;
+      }
+      return { type: "detail-unavailable" };
+    }
     default: {
       built satisfies never;
       return panic(`Unhandled SK ÚS build result: ${String(built)}`);
@@ -3179,6 +3247,194 @@ const unreadPage = (
 ): Pick<SyncPage, "unreadItems"> =>
   unreadItems.length === 0 ? {} : { unreadItems };
 
+type CollectSkUsWindowOptions = {
+  items: ListedWindow["items"];
+  year: number;
+  offset: number;
+  prior: OrderedDocumentHoldState | undefined;
+  signal: AbortSignal | undefined;
+};
+
+type CollectedSkUsWindow =
+  | { type: "held"; page: SyncPage }
+  | {
+      type: "collected";
+      decisions: IngestionResult[];
+      unreadItems: UnreadListedItem[];
+      failed: number;
+    };
+
+const collectSkUsWindow = async ({
+  items,
+  year,
+  offset,
+  prior,
+  signal,
+}: CollectSkUsWindowOptions): Promise<CollectedSkUsWindow> => {
+  const decisions: IngestionResult[] = [];
+  const unreadItems: UnreadListedItem[] = [];
+  let failed = 0;
+  // One context for the page: the vocabularies are fetched once for
+  // it, and a docket listed twice on it costs one facet query and one
+  // docket-file read.
+  const context = createSkUsPageContext();
+
+  for (const item of items) {
+    switch (item.type) {
+      case "unserved":
+        failed++;
+        getIngestionDiagnosticsSink().warn(
+          "case_law.ingestion.unserved_listing_record",
+          {
+            adapterKey: ADAPTER_KEYS.SK_US,
+            cursor: encodeCursor({ year, offset }),
+            resultIndex: item.offset,
+            outcome: "deterministic_refusal",
+            reconciliation: "reports_unserved",
+          },
+        );
+        continue;
+      case "served":
+        break;
+      default:
+        item satisfies never;
+        panic("Unhandled SK ÚS listing result");
+    }
+    const doc = item.document;
+    const failedAtRow = failed;
+    const heldPage = (hold: OrderedDocumentHold): CollectedSkUsWindow => ({
+      type: "held",
+      page: {
+        decisions,
+        ...unreadPage(unreadItems),
+        itemBuildFailures: {
+          type: "item_build_failed" as const,
+          count: failedAtRow,
+        },
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        unreadItemsHoldCursor: encodeCursor({ year, offset: item.offset }),
+        nextCursor: encodeCursor({ year, offset: item.offset }),
+        orderedDocumentHold: {
+          ...hold,
+          resumeCursor: encodeCursor({ year, offset: item.offset + 1 }),
+        },
+      },
+    });
+    if (prior !== undefined) {
+      const identity = skUsRecordIdentity(doc);
+      if (
+        identity.type === "document" &&
+        identity.documentId === prior.documentId
+      ) {
+        const listing = assembleSkUsDecision({
+          doc,
+          caseNumber: identity.caseNumber,
+          documentId: identity.documentId,
+          responses: EMPTY_SK_US_RESPONSES,
+        });
+        if (
+          isHeldRefusalDueForCanary(
+            prior,
+            listing,
+            Temporal.Now.instant().epochMilliseconds,
+          )
+        ) {
+          return heldPage({ listing, state: prior });
+        }
+      }
+    }
+    try {
+      const attempted = await buildPlainTextItem({
+        decisionOf: (value) => {
+          switch (value.type) {
+            case "built":
+            case "detail-unavailable":
+              return value.decision;
+            case "unread":
+              return value.item.listing;
+            case "unkeyable":
+              return undefined;
+            default:
+              value satisfies never;
+              return panic("Unhandled source build outcome");
+          }
+        },
+        adapterKey: ADAPTER_KEYS.SK_US,
+
+        rawListing: JSON.stringify(doc),
+        build: async () =>
+          await buildSkUsDecision(doc, {
+            context,
+            ...(signal === undefined ? {} : { signal }),
+          }),
+      });
+      if (attempted.type === "item_build_failed") {
+        failed++;
+        decisions.push(attempted.decision);
+        continue;
+      }
+      const built = attempted.value;
+      switch (built.type) {
+        case "unkeyable":
+          break;
+        // The cursor moves past this document either way, so the crawl
+        // keeps the listing-only row a failed PDF still describes; only
+        // the reconciliation refuses it.
+        case "detail-unavailable":
+        case "built":
+          decisions.push(built.decision);
+          break;
+        // The pipeline decides what an unread document costs the page.
+        case "unread": {
+          const error = checkedSkUsPartError(built.item.outcome);
+          if (error === undefined) {
+            unreadItems.push(built.item);
+            break;
+          }
+          const hold = orderedDocumentFailure({
+            prior,
+            listing: built.item.listing,
+            error,
+          });
+          if (hold === undefined) {
+            throw error;
+          }
+          return heldPage(hold);
+        }
+        default: {
+          built satisfies never;
+          panic(`Unhandled SK ÚS build result: ${String(built)}`);
+        }
+      }
+    } catch (error) {
+      if (
+        error instanceof DOMException ||
+        error instanceof AdapterFetchError ||
+        error instanceof FetchBoundaryError
+      ) {
+        throw error;
+      }
+      // The cursor moves past this document and the reconciliation walk
+      // is what recovers it; reported so a build failing on every row
+      // is not read as a page with nothing on it.
+      failed++;
+      getIngestionDiagnosticsSink().warn(
+        "case_law.ingestion.item_build_failed",
+        {
+          adapterKey: ADAPTER_KEYS.SK_US,
+          ...(typeof doc.documentId === "string"
+            ? { documentId: doc.documentId }
+            : {}),
+          "error.type": errorTag(error),
+        },
+      );
+      continue;
+    }
+  }
+
+  return { type: "collected", decisions, unreadItems, failed };
+};
+
 export const skUsAdapter = defineSourceAdapter({
   documentStage: "inline",
   key: ADAPTER_KEYS.SK_US,
@@ -3248,6 +3504,13 @@ export const skUsAdapter = defineSourceAdapter({
     return await buildSkUsFromPayload(parsed, signal);
   },
   reconciliation: {
+    identityOfStoredListing: (listing) => {
+      if (!isSearchDocument(listing)) {
+        return undefined;
+      }
+      const identity = skUsRecordIdentity(listing);
+      return identity.type === "document" ? identity.documentId : undefined;
+    },
     // Publisher identity and content fields exclude listing position, query decoration, and repair aliases.
     revisionOf: (payload) =>
       isRecord(payload)
@@ -3336,7 +3599,7 @@ export const skUsAdapter = defineSourceAdapter({
     buildDecision: buildSkUsFromPayload,
   },
 
-  async fetchPage(cursor, _config, signal) {
+  async fetchPage(cursor, config, signal) {
     return await Result.tryPromise({
       try: async () => {
         const { year, offset, status } = parseCursor(cursor);
@@ -3356,7 +3619,7 @@ export const skUsAdapter = defineSourceAdapter({
           window =
             read.type === "unavailable"
               ? { items: [], numFound: null }
-              : listedWindow(read.data);
+              : listedWindow(read.data, offset);
         } else {
           window = await listSkUsWindow({
             budget: { remaining: SPLIT_REQUEST_BUDGET },
@@ -3409,111 +3672,17 @@ export const skUsAdapter = defineSourceAdapter({
           };
         }
 
-        const decisions: IngestionResult[] = [];
-        const unreadItems: UnreadListedItem[] = [];
-        let failed = 0;
-        // One context for the page: the vocabularies are fetched once for
-        // it, and a docket listed twice on it costs one facet query and one
-        // docket-file read.
-        const context = createSkUsPageContext();
-
-        for (const item of items) {
-          switch (item.type) {
-            case "unserved":
-              failed++;
-              getIngestionDiagnosticsSink().warn(
-                "case_law.ingestion.unserved_listing_record",
-                {
-                  adapterKey: ADAPTER_KEYS.SK_US,
-                  cursor: encodeCursor({ year, offset }),
-                  resultIndex: item.offset,
-                  outcome: "deterministic_refusal",
-                  reconciliation: "reports_unserved",
-                },
-              );
-              continue;
-            case "served":
-              break;
-            default:
-              item satisfies never;
-              panic("Unhandled SK ÚS listing result");
-          }
-          const doc = item.document;
-          try {
-            const attempted = await buildPlainTextItem({
-              decisionOf: (value) => {
-                switch (value.type) {
-                  case "built":
-                  case "detail-unavailable":
-                    return value.decision;
-                  case "unread":
-                    return value.item.listing;
-                  case "unkeyable":
-                    return undefined;
-                  default:
-                    value satisfies never;
-                    return panic("Unhandled source build outcome");
-                }
-              },
-              adapterKey: ADAPTER_KEYS.SK_US,
-
-              rawListing: JSON.stringify(doc),
-              build: async () =>
-                await buildSkUsDecision(doc, {
-                  context,
-                  ...(signal === undefined ? {} : { signal }),
-                }),
-            });
-            if (attempted.type === "item_build_failed") {
-              failed++;
-              decisions.push(attempted.decision);
-              continue;
-            }
-            const built = attempted.value;
-            switch (built.type) {
-              case "unkeyable":
-                break;
-              // The cursor moves past this document either way, so the crawl
-              // keeps the listing-only row a failed PDF still describes; only
-              // the reconciliation refuses it.
-              case "detail-unavailable":
-              case "built":
-                decisions.push(built.decision);
-                break;
-              // The pipeline decides what an unread document costs the page.
-              case "unread":
-                unreadItems.push(built.item);
-                break;
-              default: {
-                built satisfies never;
-                panic(`Unhandled SK ÚS build result: ${String(built)}`);
-              }
-            }
-          } catch (error) {
-            if (
-              error instanceof DOMException ||
-              error instanceof AdapterFetchError ||
-              error instanceof FetchBoundaryError
-            ) {
-              throw error;
-            }
-            // The cursor moves past this document and the reconciliation walk
-            // is what recovers it; reported so a build failing on every row
-            // is not read as a page with nothing on it.
-            failed++;
-            getIngestionDiagnosticsSink().warn(
-              "case_law.ingestion.item_build_failed",
-              {
-                adapterKey: ADAPTER_KEYS.SK_US,
-                ...(typeof doc.documentId === "string"
-                  ? { documentId: doc.documentId }
-                  : {}),
-                "error.type": errorTag(error),
-              },
-            );
-            continue;
-          }
+        const collected = await collectSkUsWindow({
+          items,
+          year,
+          offset,
+          prior: orderedDocumentHoldState(config),
+          signal,
+        });
+        if (collected.type === "held") {
+          return collected.page;
         }
+        const { decisions, failed, unreadItems } = collected;
 
         const nextOffset = offset + PAGE_SIZE;
         const hasMore = items.length >= PAGE_SIZE && nextOffset < numFound;

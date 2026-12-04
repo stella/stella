@@ -67,6 +67,7 @@ import {
 } from "@stll/case-law-adapters/pl-tk";
 import type { PlTkListingRow } from "@stll/case-law-adapters/pl-tk";
 import { plUodoAdapter } from "@stll/case-law-adapters/pl-uodo";
+import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import {
   unreadPublisherError,
   type UnreadPublisherOutcome,
@@ -454,7 +455,7 @@ const CZ_NSS_DETAIL_PAGE = `<html><body>${CZ_NSS_FIXTURE_FIELD_IDS.map(
   "",
 )}<div data-field-id="krajskysoud"><span class="det-textval"><a href="/DokumentDetail/Index/641750">Krajský soud v Ostravě</a></span></div><table><tbody><tr><td class="det-textval" data-field-id="ecli">ECLI:CZ:NSS:2016:5.As.140.2014.53</td><td class="det-textval" data-field-id="datumvydanirozhodnuti">26.05.2016</td></tr></tbody></table></body></html>`;
 
-const CZ_NSS_DOCUMENT_PAGE = `<html><body>
+const CZ_NSS_DOCUMENT_PAGE = `<html><head><meta name="generator" content="Aspose.Words for .NET 18.9"></head><body>
   <p>ČESKÁ REPUBLIKA</p>
   <p>ROZSUDEK JMÉNEM REPUBLIKY</p>
   <p>Nejvyšší správní soud rozhodl v senátu složeném z předsedkyně JUDr. Lenky
@@ -505,6 +506,12 @@ export const czNssFixture = (
           session: { cookies: "", token: "", formFields: new Map() },
           signal: AbortSignal.timeout(30_000),
         });
+        if (
+          built.type === "detail-unavailable" &&
+          built.checkedError !== undefined
+        ) {
+          throw built.checkedError;
+        }
         // A row held listing-only states its typed read outcome.
         return built.decision;
       },
@@ -1686,6 +1693,13 @@ export const skCourtsFixture = (): EnrolledAdapterFixture => ({
           // listing-only row with the typed outcome.
           case "unread": {
             const { item } = built;
+            if (
+              item.outcome.type === "unavailable" &&
+              item.outcome.cause.kind === "thrown" &&
+              item.outcome.cause.error instanceof PublisherPageError
+            ) {
+              throw item.outcome.cause.error;
+            }
             return (
               planUnreadItems([item], {
                 [item.listing.sourceDocumentId]:
@@ -1979,6 +1993,13 @@ export const skUsFixture = (
           // What the pipeline stores for the item once its bound is spent: the
           // listing-only row with the typed outcome.
           const { item } = built;
+          if (
+            item.outcome.type === "unavailable" &&
+            item.outcome.cause.kind === "thrown" &&
+            item.outcome.cause.error instanceof PublisherPageError
+          ) {
+            throw item.outcome.cause.error;
+          }
           return (
             planUnreadItems([item], {
               [item.listing.sourceDocumentId]:

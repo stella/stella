@@ -332,7 +332,7 @@ const SESSION_PAGE = `<html><body><form>
   <input type="text" name="vyhledavaciSekce[1].vyhledavaciPodminka[0].vyhledavaciPodminkaHodnota[0].HodnotaDatumACasOd" />
 </form></body></html>`;
 
-const DOCUMENT_HTML = `<html><body>
+const DOCUMENT_HTML = `<html><head><meta name="generator" content="Aspose.Words for .NET 18.9"></head><body>
   <p>Nejvyšší správní soud rozhodl v senátě složeném z předsedy JUDr. Karla Šimky
   a soudců JUDr. Jaroslava Vlašína a Mgr. Evy Šonkové v právní věci žalobce:
   A. B., proti žalovanému: Ministerstvo vnitra, o kasační stížnosti.</p>
@@ -1332,6 +1332,60 @@ describe("cz-nss fetchPage", () => {
 
   afterAll(() => {
     setSystemTime();
+  });
+
+  test("a refused rich document keeps the settled prefix and holds at that row", async () => {
+    installStub({
+      search: [
+        htmlResponse(
+          searchPage({
+            statedCount: 3,
+            rows: [MUNICIPAL_ROW, REGIONAL_ROW, OPTIONAL_CITATION_ROW],
+          }),
+        ),
+      ],
+    });
+    const served = globalThis.fetch;
+    const documents: string[] = [];
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        if (url.pathname.startsWith("/DokumentOriginal/Html/")) {
+          documents.push(url.pathname);
+        }
+        if (
+          url.pathname === `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`
+        ) {
+          return new Response(null, { headers: { "Retry-After": "60" } });
+        }
+        return await served(input, init);
+      }),
+    );
+
+    const page = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();
+    expect(page.decisions.map((decision) => decision.sourceDocumentId)).toEqual(
+      [MUNICIPAL_ROW.documentId],
+    );
+    expect(page.nextCursor).toBe(
+      JSON.stringify({ date: SLICE, page: 0, offset: 1 }),
+    );
+    expect(page.orderedDocumentHold).toMatchObject({
+      state: {
+        documentId: REGIONAL_ROW.documentId,
+        marker: {
+          stopKind: "publisher_refusal",
+          retryAfter: "60",
+          consecutiveCycles: 1,
+        },
+      },
+      resumeCursor: JSON.stringify({ date: SLICE, page: 0, offset: 2 }),
+    });
+    expect(documents).toEqual([
+      `/DokumentOriginal/Html/${MUNICIPAL_ROW.documentId}`,
+      `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`,
+    ]);
   });
 
   test("an uncounted search checkpoints a retry at the saved page and refreshes the session", async () => {
@@ -2537,7 +2591,8 @@ describe("cz-nss buildDecision", () => {
 
   test("a rich document with no parsed blocks remains stored beside the fallback text", async () => {
     const payload = await listedRow();
-    const html = "<html><body><p>pokračování</p></body></html>";
+    const html =
+      '<html><head><meta name="generator" content="Aspose.Words for .NET 18.9"></head><body><p>pokračování</p></body></html>';
     expect(isNssDocumentPlaceholder(html)).toBe(false);
     expect(
       parseNssDecisionHtml({

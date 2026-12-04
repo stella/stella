@@ -185,7 +185,7 @@ describe("notice publication outcomes", () => {
     Bun.sleep = originalSleep;
   });
 
-  test("a 500 notice rejects the item and a later attempt can build it", async () => {
+  test("a 500 notice keeps the main text and marks the notice pending", async () => {
     let noticeRequests = 0;
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request) => {
@@ -205,21 +205,12 @@ describe("notice publication outcomes", () => {
       }),
     );
 
-    const initial = await Result.tryPromise({
-      try: async () => buildDecision(binding, AbortSignal.timeout(5000)),
-      catch: (error) => error,
-    });
-    expect(Result.isError(initial)).toBe(true);
-    if (
-      !Result.isError(initial) ||
-      !(initial.error instanceof AdapterFetchError)
-    ) {
-      throw new TypeError("Expected a notice fetch failure");
-    }
-    expect(initial.error.message).toContain("Cellar notice HTTP 500");
+    const initial = await buildDecision(binding, AbortSignal.timeout(5000));
+    expect(initial?.observationDetail).toBe("secondary-pending");
     const retried = await buildDecision(binding, AbortSignal.timeout(5000));
     expect(noticeRequests).toBe(2);
     expect(retried?.fulltext?.length).toBeGreaterThan(100);
+    expect(initial?.fulltext).toBe(retried?.fulltext);
     expect(retried?.judges).toBeUndefined();
   });
   const readNotice = async (status: number) =>
@@ -230,6 +221,26 @@ describe("notice publication outcomes", () => {
       fetch: async () =>
         new Response(status === 200 ? noticeEn : null, { status }),
     });
+
+  test("a notice container without a work and expression is not a served branch", async () => {
+    const read = await fetchNotice({
+      celex: CELEX,
+      languageUri: binding.language.value,
+      signal: AbortSignal.timeout(1000),
+      fetch: async () =>
+        new Response("<NOTICE/>", {
+          headers: { "Content-Type": "application/xml" },
+        }),
+    });
+    expect(read.status).toBe("error");
+    if (read.status === "error") {
+      expect(read.error).toMatchObject({
+        reason: "invalid-shape",
+        classification: "unusable",
+        refusalScope: "part",
+      });
+    }
+  });
 
   for (const status of [404, 410] as const) {
     test(`HTTP ${status} states the notice is not published`, async () => {

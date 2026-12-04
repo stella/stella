@@ -188,6 +188,7 @@ export type EuCompletionFailure = {
   code:
     | "timeout"
     | "publisher"
+    | "publisher-part"
     | "storage"
     | "parse"
     | "write"

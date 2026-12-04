@@ -1,3 +1,4 @@
+// parser-output-unchanged: Manifest and archive readers retain their accepted inputs and reject non-data responses before parsing.
 // parser-output-unchanged: Archive classification leaves the same XML entry in use for accepted documents.
 // parser-output-unchanged: [at-findok] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -19,6 +20,7 @@ import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   PublisherPageError,
   readPublisherBytesPage,
+  settleCheckedPublisherPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
@@ -475,23 +477,10 @@ const createManifestLoader = (
       );
     }
     const response = outcome.value;
-    if (response.body === null) {
-      return await Promise.reject(
-        unreadPublisherError({
-          outcome: {
-            type: "unavailable",
-            cause: { kind: "empty-body", status: response.status },
-          },
-          adapterKey: ADAPTER_KEYS.AT_FINDOK,
-          cursor: null,
-          message: "Findok manifest request failed",
-        }),
-      );
-    }
-    const responseBytes = await readStreamBounded(
-      response.body,
-      MAX_MANIFEST_BYTES,
-    );
+    const responseBytes =
+      response.body === null
+        ? new Uint8Array()
+        : await readStreamBounded(response.body, MAX_MANIFEST_BYTES);
     const bytes = await decompressGzipIfNeeded(responseBytes);
     const text = new TextDecoder().decode(bytes);
     const pageHeaders = new Headers(response.headers);
@@ -505,11 +494,13 @@ const createManifestLoader = (
     if (mime === "application/gzip" || mime === "application/x-gzip") {
       pageHeaders.delete("content-type");
     }
-    const validatedPage = validatePublisherPage({
+    const checked = validatePublisherPage({
       body: text,
       headers: pageHeaders,
       adapterKey: ADAPTER_KEYS.AT_FINDOK,
       cursor: null,
+      httpStatus: response.status,
+      refusalScope: "source",
       isEmpty: (value) =>
         isRecord(value) &&
         Array.isArray(value["data"]) &&
@@ -523,6 +514,11 @@ const createManifestLoader = (
           optionalString(value["generierungsdatum"]) !== undefined,
       },
     });
+    const validatedPage = await settleCheckedPublisherPage(
+      checked,
+      { adapterKey: ADAPTER_KEYS.AT_FINDOK, cursor: null },
+      signal,
+    );
     if (validatedPage.isErr()) {
       throw validatedPage.error;
     }
@@ -868,41 +864,24 @@ const buildDecision = async ({
     );
   }
   const response = outcome.value;
-  if (response.body === null) {
-    return await Promise.reject(
-      unreadPublisherError({
-        outcome: {
-          type: "unavailable",
-          cause: { kind: "empty-body", status: response.status },
-        },
-        adapterKey: ADAPTER_KEYS.AT_FINDOK,
-        cursor,
-        message: "Findok detail request failed",
-      }),
-    );
-  }
-  const compressed = await readStreamBounded(response.body, MAX_ARCHIVE_BYTES);
-  if (compressed.byteLength === 0) {
-    return await Promise.reject(
-      unreadPublisherError({
-        outcome: {
-          type: "unavailable",
-          cause: { kind: "empty-body", status: response.status },
-        },
-        adapterKey: ADAPTER_KEYS.AT_FINDOK,
-        cursor,
-        message: "Findok detail request failed",
-      }),
-    );
-  }
-  const validatedPage = validatePublisherPage({
-    body: compressed,
-    headers: response.headers,
-    adapterKey: ADAPTER_KEYS.AT_FINDOK,
-    cursor,
-    isEmpty: () => false,
-    expectation: { kind: "zip", minBytes: 22 },
-  });
+  const compressed =
+    response.body === null
+      ? new Uint8Array()
+      : await readStreamBounded(response.body, MAX_ARCHIVE_BYTES);
+  const context = { adapterKey: ADAPTER_KEYS.AT_FINDOK, cursor };
+  const validatedPage = await settleCheckedPublisherPage(
+    validatePublisherPage({
+      body: compressed,
+      headers: response.headers,
+      httpStatus: response.status,
+      ...context,
+      refusalScope: "document",
+      isEmpty: () => false,
+      expectation: { kind: "zip", minBytes: 22 },
+    }),
+    context,
+    signal,
+  );
   if (validatedPage.isErr()) {
     throw validatedPage.error;
   }
@@ -1502,6 +1481,12 @@ const buildFindokPageItems = async ({
         });
         signal?.throwIfAborted();
         if (attempt.isErr()) {
+          if (
+            attempt.error instanceof PublisherPageError &&
+            attempt.error.classification !== "unusable"
+          ) {
+            throw attempt.error;
+          }
           if (
             !(attempt.error instanceof PublisherPageError) &&
             !(attempt.error instanceof DocxArchiveError) &&

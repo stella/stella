@@ -1,3 +1,4 @@
+// parser-output-unchanged: The checked reader classifies missing data and returns valid payload values unchanged.
 // parser-output-unchanged: The shared classifier preserves accepted payloads and distinguishes failed reads by evidence.
 // parser-output-unchanged: expected payloads survive publisher interstitial markers.
 // parser-output-unchanged: the common publisher page classifier preserves accepted payloads.
@@ -215,10 +216,12 @@ export const unavailablePublisherPageCause = (
 const publisherSessionCooldownError = ({
   expiry,
   failure,
+  persistenceFailed,
   ...context
 }: PublisherPageContext & {
   expiry: Date;
   failure?: AdapterFetchError | undefined;
+  persistenceFailed?: boolean | undefined;
 }): PublisherPageError => {
   const cooldownUntil = expiry.toISOString();
   const reason =
@@ -233,7 +236,7 @@ const publisherSessionCooldownError = ({
     failure,
     cooldownUntil,
     reason,
-    message: `Publisher refusal holds the session until ${cooldownUntil}${retryAfter}${detail}`,
+    message: `Publisher refusal holds the session until ${cooldownUntil}${retryAfter}${detail}${persistenceFailed ? " (shared cooldown could not be stored)" : ""}`,
     httpStatus:
       failure instanceof PublisherPageError
         ? failure.responseStatus
@@ -377,14 +380,19 @@ export const parkPublisherReadRefusal = async (
       retryAfterMaxMs: publisherRefusalRetryCeiling(retryAfter, now),
     }),
   );
-  const stored = await deferPublisherGate(gateId, delay, signal);
-  const deadline = stored ?? now + delay;
+  const deferred = await Result.tryPromise({
+    try: async () => await deferPublisherGate(gateId, delay, signal),
+    catch: (cause) => cause,
+  });
+  signal?.throwIfAborted();
+  const deadline = deferred.unwrapOr(null) ?? now + delay;
   publisherRunControls(gateId)?.onRefusal?.(deadline);
   return refusal instanceof PublisherPageError
     ? publisherSessionCooldownError({
         ...context,
         expiry: new Date(deadline),
         failure: refusal,
+        persistenceFailed: deferred.isErr(),
         refusalScope: refusal.refusalScope,
       })
     : publisherRateLimitRefusal({
@@ -394,6 +402,24 @@ export const parkPublisherReadRefusal = async (
         retryAfter,
         cooldownUntilEpochMs: deadline,
       });
+};
+
+export const settleCheckedPublisherPage = async <TValue>(
+  checked: Result<TValue, PublisherPageError>,
+  context: { adapterKey: AdapterKey; cursor: string | null },
+  signal?: AbortSignal,
+): Promise<Result<TValue, AdapterFetchError>> => {
+  if (checked.isOk() || checked.error.classification !== "refusal") {
+    return checked;
+  }
+  return Result.err(
+    await parkPublisherReadRefusal(
+      ADAPTER_PUBLISHER_GATES[context.adapterKey],
+      checked.error,
+      context,
+      signal,
+    ),
+  );
 };
 
 /** Report an active shared publisher hold before a crawl sends a request. */
@@ -550,6 +576,21 @@ const relayedErrorReason = ({
 const startsJsonContainer = (text: string): boolean => {
   const first = text.trimStart().at(0);
   return first === "{" || first === "[";
+};
+
+/** JSON readers supply their existing envelope parser as shape evidence. */
+export const inspectPublisherJson = <TValue>(
+  body: string,
+  inspect: (json: unknown) => TValue | null | undefined,
+): Result<TValue, PublisherPageEvidence> => {
+  const parsed = Result.try((): unknown => JSON.parse(body));
+  if (parsed.isErr()) {
+    return Result.err({ type: "body-did-not-parse" });
+  }
+  const accepted = inspect(parsed.value);
+  return accepted === null || accepted === undefined
+    ? Result.err({ type: "expected-content-invalid" })
+    : Result.ok(accepted);
 };
 
 const inspectedFailureReason = (

@@ -205,6 +205,19 @@ describe("a publisher cooldown shared across workers", () => {
     },
   );
 
+  test("a second court requester cannot reserve during a shared three-day hold", async () => {
+    const clock = createGateClock();
+    const publisher = "nsoud-cz";
+    const original = createPublisherGateSlot(publisher, clock.dependencies);
+    const independent = createPublisherGateSlot(publisher, clock.dependencies);
+    const hold = 3 * DAY_IN_MS;
+    expect(await original.defer(hold)).toBe(hold);
+    clock.advanceTo(hold - 1);
+    expect(await independent.tryReserve()).toBe(false);
+    clock.advanceTo(hold);
+    expect(await independent.tryReserve()).toBe(true);
+  });
+
   test("cluster slot calculation matches known Redis vectors", () => {
     expect(redisKeySlot("123456789")).toBe(12_739);
     expect(redisKeySlot("{user1000}.following")).toBe(3443);

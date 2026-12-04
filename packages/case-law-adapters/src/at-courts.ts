@@ -1,3 +1,4 @@
+// parser-output-unchanged: Checked RIS listing envelopes use the same record parser and preserve the original document inputs.
 // parser-output-unchanged: [at-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -86,6 +87,11 @@ import {
   isAdapterRecord as isRecord,
 } from "./internal-helpers";
 import { buildPlainTextItem } from "./item-build";
+import {
+  inspectPublisherJson,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "./publisher-page";
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import { unreadPublisherError } from "./publisher-read";
 import { adapterCatch } from "./utils";
@@ -216,7 +222,7 @@ export const AT_COURTS_SOURCE = defineAtRisSource({
 const DEFAULT_DEPENDENCIES: AtRisDependencies = {
   now: () => new Date(),
   readText: readAtRisText,
-  sleep: Bun.sleep,
+  sleep: async (ms) => await Bun.sleep(ms),
 };
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
@@ -1445,23 +1451,29 @@ const fetchListing = async ({
       cursor,
     });
   }
-  const json = Result.try({
-    try: (): unknown => JSON.parse(outcome.value),
-    catch: () => undefined,
-  }).unwrapOr(undefined);
-  const parsed = parseListingPage(json);
-  if (
-    parsed === undefined ||
-    parsed.pageNumber !== page ||
-    parsed.pageSize !== PAGE_SIZE
-  ) {
-    throw new AdapterFetchError({
-      message: "RIS listing returned an invalid payload",
-      adapterKey: source.key,
-      cursor,
-    });
+  const context = {
+    adapterKey: source.key,
+    cursor,
+    refusalScope: "source",
+  } as const;
+  const checked = readPublisherTextPage<RisListingPage>({
+    ...context,
+    ...outcome.response,
+    body: outcome.value,
+    inspect: (body) =>
+      inspectPublisherJson(body, (json) => {
+        const parsed = parseListingPage(json);
+        return parsed?.pageNumber === page && parsed.pageSize === PAGE_SIZE
+          ? parsed
+          : undefined;
+      }),
+    isEmpty: (listing) => listing.items.length === 0,
+  });
+  const settled = await settleCheckedPublisherPage(checked, context);
+  if (settled.isErr()) {
+    throw settled.error;
   }
-  return { ...parsed, url };
+  return { ...settled.value, url };
 };
 
 const nextSliceCursor = (

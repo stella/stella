@@ -1,3 +1,4 @@
+// parser-output-unchanged: Rich document checks and held-row checkpoints leave parsed document fields unchanged.
 // parser-output-unchanged: [cz-nss] checked search responses hold the saved day when the listing is unusable.
 // parser-output-unchanged: [cz-nss] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -23,12 +24,15 @@ import {
 import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day-slice-walk";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
-  type PublisherPageError,
+  PublisherPageError,
   type PublisherPageEvidence,
   readPublisherTextPage,
+  settleCheckedPublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import {
   readBodyText,
+  readPageResponseBytes,
+  readPageResponseText,
   readPublisher,
   readPublisherBytes,
   readPublisherText,
@@ -81,10 +85,19 @@ import type {
   StoredDocumentBuildOutcome,
   StoredRawReparseInput,
   StoredRawReparseOutcome,
+  SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  isHeldRefusalDueForCanary,
+  orderedDocumentFailure,
+  type OrderedDocumentHold,
+  type OrderedDocumentHoldState,
+  orderedDocumentHoldState,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { parseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
+import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
 import { classifyFailure } from "@stll/errors";
 import { load } from "@stll/html";
 import type { CheerioAPI } from "@stll/html";
@@ -764,6 +777,7 @@ type DecisionContentRead =
   | {
       type: "unavailable";
       readOutcome: StoredReadOutcome | null;
+      checkedError?: PublisherPageError;
       content?: DecisionContent;
     };
 
@@ -799,7 +813,17 @@ const observeDocumentReadFailed = ({
       ctx: { adapterKey: ADAPTER_KEYS.CZ_NSS, documentId, phase },
     },
   );
-  return { type: "unavailable", readOutcome: storedDocumentReadOutcome(read) };
+  const checkedError =
+    read.type === "unavailable" &&
+    read.cause.kind === "thrown" &&
+    read.cause.error instanceof PublisherPageError
+      ? read.cause.error
+      : undefined;
+  return {
+    type: "unavailable",
+    readOutcome: storedDocumentReadOutcome(read),
+    ...(checkedError === undefined ? {} : { checkedError }),
+  };
 };
 
 /**
@@ -820,7 +844,7 @@ const fetchRichDocument = async (
   session: SessionState,
   signal: AbortSignal,
 ): Promise<ReadOutcome<string>> => {
-  const read = await readPublisherBytes(
+  const response = await readPublisher(
     `${BASE_URL}/DokumentOriginal/Html/${documentId}`,
     {
       fetchStage: "document",
@@ -836,11 +860,33 @@ const fetchRichDocument = async (
       refusalScope: "document",
     },
   );
+  const read =
+    response.type === "present"
+      ? await readPageResponseBytes(response.value, signal)
+      : response;
   if (read.type !== "present") {
     return read;
   }
-  const html = decodeNssDocument(read.value);
-  return { type: "present", value: html };
+  const context = { adapterKey: ADAPTER_KEYS.CZ_NSS, cursor: null };
+  const page = readPublisherTextPage<string>({
+    ...context,
+    ...read.value,
+    body: decodeNssDocument(read.value.body),
+    refusalScope: "document",
+    inspect: (html) => {
+      const $ = load(html);
+      const generator = $('meta[name="generator"]').attr("content");
+      const placeholder = visibleHtmlText($("body")).trim() === "N/A";
+      return placeholder || generator?.startsWith("Aspose.Words") === true
+        ? Result.ok(html)
+        : Result.err({ type: "expected-content-missing" });
+    },
+    isEmpty: () => false,
+  });
+  const settled = await settleCheckedPublisherPage(page, context, signal);
+  return settled.isOk()
+    ? { type: "present", value: settled.value }
+    : { type: "unavailable", cause: { kind: "thrown", error: settled.error } };
 };
 
 type FetchDecisionContentOptions = {
@@ -2899,7 +2945,11 @@ const EMPTY_CONTENT: DecisionContent = {
  */
 export type CzNssBuildResult =
   | { type: "built"; decision: IngestionResult }
-  | { type: "detail-unavailable"; decision: IngestionResult };
+  | {
+      type: "detail-unavailable";
+      decision: IngestionResult;
+      checkedError?: PublisherPageError;
+    };
 
 type BuildCzNssDecisionOptions = {
   row: ParsedRow;
@@ -2991,6 +3041,9 @@ export const buildCzNssDecision = async ({
     // representation.
     return {
       type: "detail-unavailable",
+      ...(contentRead.checkedError === undefined
+        ? {}
+        : { checkedError: contentRead.checkedError }),
       decision: listingOnlyDecision(
         rowToResult({
           row,
@@ -3260,6 +3313,9 @@ const buildCzNssFromPayload = async (
     case "built":
       return { type: "built", decision: built.decision };
     case "detail-unavailable":
+      if (built.checkedError !== undefined) {
+        throw built.checkedError;
+      }
       // The decision the listing describes is not written here: the walk
       // parks the document and asks for it again on its own schedule.
       return { type: "detail-unavailable" };
@@ -3404,6 +3460,7 @@ type CzNssCursor = {
   date: string;
   page: number;
   missingCountAttempts?: number;
+  offset?: number;
 };
 
 /** The retry counter shares the durable checkpoint without moving the date or page. */
@@ -3429,9 +3486,19 @@ const parseCursor = (cursor: string | null): CzNssCursor => {
     ) {
       return panic("Invalid NSS count attempt checkpoint");
     }
+    const offset = state["offset"];
+    if (
+      offset !== undefined &&
+      (typeof offset !== "number" ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0)
+    ) {
+      return panic("Invalid NSS document offset checkpoint");
+    }
     return {
       date: state["date"],
       page: state["page"],
+      ...(offset === undefined ? {} : { offset }),
       ...(attempts === undefined ? {} : { missingCountAttempts: attempts }),
     };
   }
@@ -3507,6 +3574,124 @@ const CZ_NSS_SOURCE_SURFACES = {
   >,
 } as const satisfies SourceSurfaceCensus;
 
+type CollectNssRowsOptions = {
+  rows: readonly ParsedRow[];
+  date: string;
+  page: number;
+  offset: number;
+  prior: OrderedDocumentHoldState | undefined;
+  session: SessionState;
+  effectiveSignal: AbortSignal;
+  readBudgetSpent: () => boolean;
+  initialFailures: number;
+};
+
+type CollectedNssRows =
+  | { type: "held"; page: SyncPage }
+  | { type: "collected"; decisions: IngestionResult[]; failed: number };
+
+const collectNssRows = async ({
+  rows,
+  date,
+  page,
+  offset,
+  prior,
+  session,
+  effectiveSignal,
+  readBudgetSpent,
+  initialFailures,
+}: CollectNssRowsOptions): Promise<CollectedNssRows> => {
+  const decisions: IngestionResult[] = [];
+  let failed = initialFailures;
+
+  // Every listed row is stored, and the cursor moves past the page. A
+  // document that was not read, including every row left once the
+  // page's read budget is spent, is stored listing-only, and the
+  // reconciliation reads it again.
+  for (const [index, row] of rows.entries()) {
+    if (index < offset) {
+      continue;
+    }
+    const listing = unreadRowDecision(row, null);
+    const failedAtRow = failed;
+    const heldPage = (hold: OrderedDocumentHold): CollectedNssRows => ({
+      type: "held",
+      page: {
+        decisions,
+        itemBuildFailures: {
+          type: "item_build_failed" as const,
+          count: failedAtRow,
+        },
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        unreadItemsHoldCursor: JSON.stringify({ date, page, offset: index }),
+        nextCursor: JSON.stringify({ date, page, offset: index }),
+        orderedDocumentHold: {
+          ...hold,
+          resumeCursor: JSON.stringify({ date, page, offset: index + 1 }),
+        },
+      },
+    });
+    if (
+      isHeldRefusalDueForCanary(
+        prior,
+        listing,
+        Temporal.Now.instant().epochMilliseconds,
+      )
+    ) {
+      return heldPage({ listing, state: prior });
+    }
+    const attempted = await buildPlainTextItem({
+      decisionOf: (value) => value.decision,
+      adapterKey: ADAPTER_KEYS.CZ_NSS,
+      rawListing: JSON.stringify(row),
+      build: async (): Promise<CzNssBuildResult> => {
+        if (readBudgetSpent()) {
+          return { type: "detail-unavailable", decision: listing };
+        }
+        const built = await Result.tryPromise({
+          try: async () =>
+            await buildCzNssDecision({
+              row,
+              session,
+              signal: effectiveSignal,
+            }),
+          catch: (cause: unknown) => cause,
+        });
+        if (built.isOk()) {
+          return built.value;
+        }
+        if (readBudgetSpent() && !(built.error instanceof PlainTextError)) {
+          return { type: "detail-unavailable", decision: listing };
+        }
+        throw built.error;
+      },
+    });
+    if (attempted.type === "item_build_failed") {
+      failed++;
+      decisions.push(attempted.decision);
+      continue;
+    }
+    const built = attempted.value;
+    if (
+      built.type === "detail-unavailable" &&
+      built.checkedError !== undefined
+    ) {
+      const hold = orderedDocumentFailure({
+        prior,
+        listing,
+        error: built.checkedError,
+      });
+      if (hold === undefined) {
+        throw built.checkedError;
+      }
+      return heldPage(hold);
+    }
+    decisions.push(built.decision);
+  }
+
+  return { type: "collected", decisions, failed };
+};
+
 export const czNssAdapter = defineSourceAdapter({
   documentStage: "inline",
   key: ADAPTER_KEYS.CZ_NSS,
@@ -3579,16 +3764,36 @@ export const czNssAdapter = defineSourceAdapter({
       // A zero here is not a corpus of nothing; it is a search that did not
       // run, which `sourceTotalRead` refuses along with every other value a
       // total cannot be.
-      const text = await readBodyText(read, signal);
+      const text = await readPageResponseText(read.value, signal);
       if (text.type !== "present") {
         return sourceTotalProbeFailed(
           SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
         );
       }
-      const count = statedResultCount(text.value);
-      return count === null
-        ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
-        : sourceTotalRead(count);
+      const context = { adapterKey: ADAPTER_KEYS.CZ_NSS, cursor: null };
+      const count = await settleCheckedPublisherPage(
+        readPublisherTextPage<number>({
+          ...context,
+          ...text.value,
+          refusalScope: "source",
+          isEmpty: (value) => value === 0,
+          inspect: (body) => {
+            const stated = statedResultCount(body);
+            return stated === null
+              ? Result.err({ type: "expected-content-missing" })
+              : Result.ok(stated);
+          },
+        }),
+        context,
+        signal,
+      );
+      return count.isOk()
+        ? sourceTotalRead(count.value)
+        : sourceTotalProbeFailed(
+            count.error.stopKind === "publisher_refusal"
+              ? SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS
+              : SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          );
     } catch (error) {
       return { type: "probe-failed", errorTag: errorTag(error) };
     }
@@ -3615,6 +3820,8 @@ export const czNssAdapter = defineSourceAdapter({
             documentId: payload["documentId"],
           }
         : null,
+    identityOfStoredListing: (listing) =>
+      isCzNssListingRow(listing) ? czNssSourceDocumentId(listing) : undefined,
     firstSlice: CZ_NSS_FIRST_SLICE,
     ...czNssDaySlices.walk,
     tipWindowDays: CZ_NSS_TIP_WINDOW_DAYS,
@@ -3624,7 +3831,7 @@ export const czNssAdapter = defineSourceAdapter({
     buildDecision: buildCzNssFromPayload,
   },
 
-  async fetchPage(cursor, _config, signal) {
+  async fetchPage(cursor, config, signal) {
     return await Result.tryPromise({
       try: async () => {
         const readBudget = AbortSignal.timeout(CZ_NSS_PAGE_READ_BUDGET_MS);
@@ -3636,7 +3843,13 @@ export const czNssAdapter = defineSourceAdapter({
         const readBudgetSpent = (): boolean =>
           readBudget.aborted && signal?.aborted !== true;
 
-        const { date, page, missingCountAttempts = 0 } = parseCursor(cursor);
+        const {
+          date,
+          page,
+          offset = 0,
+          missingCountAttempts = 0,
+        } = parseCursor(cursor);
+        const prior = orderedDocumentHoldState(config);
         const cursorFor = (nextDate: string, nextPage: number): string =>
           `${nextDate}:${nextPage}`;
         const today = todayIso();
@@ -3691,6 +3904,7 @@ export const czNssAdapter = defineSourceAdapter({
               date,
               page,
               missingCountAttempts: attempts,
+              ...(offset === 0 ? {} : { offset }),
             }),
           };
         }
@@ -3748,51 +3962,21 @@ export const czNssAdapter = defineSourceAdapter({
             },
           );
         }
-        const decisions: IngestionResult[] = [];
-        let failed = gap;
-
-        // Every listed row is stored, and the cursor moves past the page. A
-        // document that was not read, including every row left once the
-        // page's read budget is spent, is stored listing-only, and the
-        // reconciliation reads it again.
-        for (const row of rows) {
-          const attempted = await buildPlainTextItem({
-            decisionOf: (value) => value,
-            adapterKey: ADAPTER_KEYS.CZ_NSS,
-
-            rawListing: JSON.stringify(row),
-            build: async () => {
-              if (readBudgetSpent()) {
-                return unreadRowDecision(row, null);
-              }
-              const built = await Result.tryPromise({
-                try: async () =>
-                  await buildCzNssDecision({
-                    row,
-                    session,
-                    signal: effectiveSignal,
-                  }),
-                catch: (cause: unknown) => cause,
-              });
-              if (built.isOk()) {
-                return built.value.decision;
-              }
-              if (
-                readBudgetSpent() &&
-                !(built.error instanceof PlainTextError)
-              ) {
-                return unreadRowDecision(row, null);
-              }
-              throw built.error;
-            },
-          });
-          if (attempted.type === "item_build_failed") {
-            failed++;
-            decisions.push(attempted.decision);
-            continue;
-          }
-          decisions.push(attempted.value);
+        const built = await collectNssRows({
+          rows,
+          date,
+          page,
+          offset,
+          prior,
+          session,
+          effectiveSignal,
+          readBudgetSpent,
+          initialFailures: gap,
+        });
+        if (built.type === "held") {
+          return built.page;
         }
+        const { decisions, failed } = built;
 
         // Parsed rows can be short because malformed rows were dropped. The
         // publisher's count still requires the remaining pages to be read.

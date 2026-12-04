@@ -1,3 +1,4 @@
+// parser-output-unchanged: Completing a pending notice retires its read marker while preserving stored document bytes and fields.
 import { Result } from "better-result";
 
 import type { TextField } from "@stll/api-contract/case-law-text-field";
@@ -171,10 +172,13 @@ const metadataBeforeCompletion = (
     return stored;
   }
   const completed = decodeSourceRawEnvelope(candidate.sourceRaw ?? "");
-  if (
-    completed?.["formex-state"] !== "formex:completed" ||
-    completed["formex"] === undefined
-  ) {
+  const completedFormex =
+    completed?.["formex-state"] === "formex:completed" &&
+    completed["formex"] !== undefined;
+  const completedNotice =
+    completed?.["notice"] !== undefined &&
+    candidate.observationDetail === OBSERVATION_DETAIL.COMPLETE;
+  if (!completedFormex && !completedNotice) {
     return stored;
   }
   return Object.fromEntries(
@@ -427,8 +431,20 @@ export const protectEcjLegacyDocument = ({
     if (incoming === null) {
       return { type: "review-required", fields: ["sourceRaw"] };
     }
+    const filledPendingNotice =
+      stored["notice-state"] === "notice:pending" &&
+      stored["notice"] === undefined &&
+      Boolean(incoming["notice"]?.trim()) &&
+      incoming["notice-state"] === undefined &&
+      incoming["notice-pending-cause"] === undefined;
     const fields: string[] = [];
     for (const [part, original] of Object.entries(stored)) {
+      if (
+        filledPendingNotice &&
+        (part === "notice-state" || part === "notice-pending-cause")
+      ) {
+        continue;
+      }
       if (incoming[part] !== original) {
         fields.push(`sourceRaw.parts.${part}`);
       }

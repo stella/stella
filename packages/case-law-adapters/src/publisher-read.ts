@@ -1,3 +1,4 @@
+// parser-output-unchanged: Checked body reads preserve successful response bytes and add HTTP evidence for the page owner.
 // parser-output-unchanged: Live transport evidence changes only failed reads and preserves every accepted body.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: acceptRedirect is opt-in for manual redirect callers; existing readPublisher callers and decision parsing are unchanged.
@@ -201,6 +202,46 @@ export const readBodyText = async (
     ? readPresent(new TextDecoder().decode(bytes.value))
     : bytes;
 };
+
+type PublisherPageBody<T> = {
+  body: T;
+  headers: Headers;
+  httpStatus: number;
+};
+
+const readPageResponse = async <T>(
+  response: Response,
+  signal: AbortSignal | undefined,
+  readBody: (
+    outcome: ReadOutcome<Response>,
+    signal: AbortSignal | undefined,
+  ) => Promise<ReadOutcome<T>>,
+  empty: T,
+): Promise<ReadOutcome<PublisherPageBody<T>>> => {
+  const read = await readBody(readPresent(response), signal);
+  const { headers, status: httpStatus } = response;
+  if (read.type === "present") {
+    return readPresent({ body: read.value, headers, httpStatus });
+  }
+  if (read.type === "unavailable" && read.cause.kind === "empty-body") {
+    return readPresent({ body: empty, headers, httpStatus });
+  }
+  return read;
+};
+
+/** Preserve HTTP evidence, including on an empty body, for the checked page owner. */
+export const readPageResponseText = async (
+  response: Response,
+  signal: AbortSignal | undefined,
+): Promise<ReadOutcome<PublisherPageBody<string>>> =>
+  await readPageResponse(response, signal, readBodyText, "");
+
+/** Preserve HTTP evidence, including on an empty body, for a checked byte reader. */
+export const readPageResponseBytes = async (
+  response: Response,
+  signal: AbortSignal | undefined,
+): Promise<ReadOutcome<PublisherPageBody<Uint8Array>>> =>
+  await readPageResponse(response, signal, readBodyBytes, new Uint8Array());
 
 const sharedGateRead = (
   url: string | URL,

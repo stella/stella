@@ -1,3 +1,4 @@
+// parser-output-unchanged: RIS listing transport preserves response evidence alongside the original text.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: typed publisher read wrapper preserves the RIS origin/path policy and served response text.
@@ -6,7 +7,12 @@ import { panic } from "better-result";
 import type { ReadOutcome } from "@stll/case-law-ingestion-core/read-outcome";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 
-import { type PublisherReadInit, readPublisherText } from "./publisher-read";
+import {
+  type PublisherReadInit,
+  readPageResponseText,
+  readPublisher,
+  readPublisherText,
+} from "./publisher-read";
 
 /**
  * Every RIS request, pinned to the publisher's own origins and paths.
@@ -41,7 +47,11 @@ const RIS_PATH_PREFIXES = ["/ris/api/v2.6/Judikatur", "/Dokumente/"] as const;
 export type AtRisReadText = (
   url: string,
   init: PublisherReadInit,
-) => Promise<ReadOutcome<string>>;
+) => Promise<
+  ReadOutcome<string> & {
+    response?: { headers: Headers; httpStatus: number };
+  }
+>;
 
 export const readAtRisText: AtRisReadText = async (url, init) => {
   const target = restrictOutboundUrl({
@@ -52,5 +62,17 @@ export const readAtRisText: AtRisReadText = async (url, init) => {
   if (target === null) {
     return panic("RIS request escaped the publisher origin or path");
   }
-  return await readPublisherText(target, { ...init, redirect: "error" });
+  if (init.refusalScope !== "source") {
+    return await readPublisherText(target, { ...init, redirect: "error" });
+  }
+  const response = await readPublisher(target, { ...init, redirect: "error" });
+  if (response.type !== "present") {
+    return response;
+  }
+  const read = await readPageResponseText(response.value, init.signal);
+  if (read.type !== "present") {
+    return read;
+  }
+  const { body, ...evidence } = read.value;
+  return { type: "present", value: body, response: evidence };
 };

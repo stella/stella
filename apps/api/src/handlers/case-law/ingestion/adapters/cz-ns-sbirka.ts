@@ -1,3 +1,4 @@
+// parser-output-unchanged: Sitemap and archive checks preserve the existing XML and HTML field projections.
 // parser-output-unchanged: [cz-ns-sbirka] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -61,8 +62,15 @@ import {
   formatDecisionDocket,
 } from "@stll/api-contract/decision-docket-grammar";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
+import {
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
+import type { PublisherPageEvidence } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
+  readPageResponseText,
+  readPublisher,
   readPublisherText,
   unreadPublisherError,
   type UnreadPublisherOutcome,
@@ -693,7 +701,7 @@ export const buildCzNsSbirkaDecision = ({
 
 // ── Reads ────────────────────────────────────────────────
 
-type ListingRead = { type: "present"; body: string } | { type: "absent" };
+type ListingRead<T> = { type: "present"; listing: T } | { type: "absent" };
 
 const listingError = (message: string, cursor: string | null) =>
   new AdapterFetchError({ message, adapterKey: KEY, cursor });
@@ -703,11 +711,17 @@ const listingError = (message: string, cursor: string | null) =>
  * the page. A sitemap's address is one the index handed back: it is held to
  * the publisher's own hosts like every address read here.
  */
-const readListing = async (
+type ListingInspection<TListing> = {
+  inspect: (body: string) => Result<TListing, PublisherPageEvidence>;
+  isEmpty: (value: TListing) => boolean;
+};
+
+const readListing = async <TListing>(
   url: string,
   cursor: string | null,
   signal: AbortSignal | undefined,
-): Promise<Result<ListingRead, AdapterFetchError>> => {
+  { inspect, isEmpty }: ListingInspection<TListing>,
+): Promise<Result<ListingRead<TListing>, AdapterFetchError>> => {
   const target = publisherTarget(KEY, url);
   if (Result.isError(target)) {
     return Result.err(
@@ -719,7 +733,7 @@ const readListing = async (
       }),
     );
   }
-  const read = await readPublisherText(target.value, {
+  const response = await readPublisher(target.value, {
     fetchStage: "listing",
     adapterKey: KEY,
     signal,
@@ -727,9 +741,30 @@ const readListing = async (
     timeoutMs: ADAPTER_TIMEOUT.LIST,
     refusalScope: "source",
   });
+  const read =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
   switch (read.type) {
-    case "present":
-      return Result.ok({ type: "present", body: read.value });
+    case "present": {
+      const context = {
+        adapterKey: KEY,
+        cursor,
+        refusalScope: "source",
+      } as const;
+      const checked = readPublisherTextPage<TListing>({
+        ...context,
+        ...read.value,
+        inspect,
+        isEmpty,
+      });
+      return (await settleCheckedPublisherPage(checked, context)).map(
+        (listing) => ({
+          type: "present",
+          listing,
+        }),
+      );
+    }
     case "absent":
       return Result.ok({ type: "absent" });
     case "refused":
@@ -904,6 +939,35 @@ export const readCzNsSbirkaSitemap = (
   return Result.ok(entries);
 };
 
+const readSitemapIndex = async (cursor: string | null, signal?: AbortSignal) =>
+  readListing(SITEMAP_INDEX_URL, cursor, signal, {
+    inspect: (body) => {
+      if (!/<sitemapindex(?=[\s/>])/u.test(body)) {
+        return Result.err({ type: "expected-content-missing" });
+      }
+      return Result.ok(readCzNsSbirkaSitemapIndex(body));
+    },
+    isEmpty: (sitemaps) => sitemaps.length === 0,
+  });
+
+const readCollectionSitemap = async (
+  url: string,
+  cursor: string | null,
+  signal?: AbortSignal,
+) =>
+  readListing(url, cursor, signal, {
+    inspect: (body) => {
+      if (!/<urlset(?=[\s/>])/u.test(body)) {
+        return Result.err({ type: "expected-content-missing" });
+      }
+      return readCzNsSbirkaSitemap(body, url).mapError((error) => ({
+        type: "expected-content-invalid",
+        message: error.message,
+      }));
+    },
+    isEmpty: (entries) => entries.length === 0,
+  });
+
 /** Walk order: `lastmod`, then post id, as the publisher orders its sitemaps. */
 const compareEntries = (
   left: CzNsSbirkaSitemapEntry,
@@ -989,14 +1053,11 @@ const pendingEntries = async (
   cursorText: string | null,
   signal: AbortSignal | undefined,
 ): Promise<Result<PendingEntries, AdapterFetchError>> => {
-  const index = await readListing(SITEMAP_INDEX_URL, cursorText, signal);
+  const index = await readSitemapIndex(cursorText, signal);
   if (Result.isError(index)) {
     return Result.err(index.error);
   }
-  const sitemaps =
-    index.value.type === "present"
-      ? readCzNsSbirkaSitemapIndex(index.value.body)
-      : [];
+  const sitemaps = index.value.type === "present" ? index.value.listing : [];
   const lastPosition = sitemaps.length - 1;
   if (lastPosition < 0) {
     return Result.err(
@@ -1013,7 +1074,7 @@ const pendingEntries = async (
   ) {
     const sitemapUrl =
       sitemaps[position] ?? panic("sitemap position out of range");
-    const sitemap = await readListing(sitemapUrl, cursorText, signal);
+    const sitemap = await readCollectionSitemap(sitemapUrl, cursorText, signal);
     if (Result.isError(sitemap)) {
       return Result.err(sitemap.error);
     }
@@ -1025,11 +1086,7 @@ const pendingEntries = async (
         ),
       );
     }
-    const listed = readCzNsSbirkaSitemap(sitemap.value.body, sitemapUrl);
-    if (Result.isError(listed)) {
-      return Result.err(listed.error);
-    }
-    const pending = listed.value
+    const pending = sitemap.value.listing
       .filter((entry) => isAfter(entry, cursor.after))
       .toSorted(compareEntries);
     if (pending.length > 0 || position === lastPosition) {
@@ -1133,24 +1190,20 @@ const crawlPage = async (
 const countEntries = async (
   signal: AbortSignal,
 ): Promise<Result<number | null, AdapterFetchError>> => {
-  const index = await readListing(SITEMAP_INDEX_URL, null, signal);
+  const index = await readSitemapIndex(null, signal);
   if (Result.isError(index) || index.value.type === "absent") {
     return Result.isError(index) ? Result.err(index.error) : Result.ok(null);
   }
   let total = 0;
-  for (const url of readCzNsSbirkaSitemapIndex(index.value.body)) {
-    const sitemap = await readListing(url, null, signal);
+  for (const url of index.value.listing) {
+    const sitemap = await readCollectionSitemap(url, null, signal);
     if (Result.isError(sitemap)) {
       return Result.err(sitemap.error);
     }
     if (sitemap.value.type === "absent") {
       return Result.ok(null);
     }
-    const entries = readCzNsSbirkaSitemap(sitemap.value.body, url);
-    if (Result.isError(entries)) {
-      return Result.err(entries.error);
-    }
-    total += entries.value.length;
+    total += sitemap.value.listing.length;
   }
   return Result.ok(total);
 };
@@ -1258,7 +1311,18 @@ const listSlicePage = async ({
   signal,
 }: ReconciliationSlicePageOptions): Promise<ReconciliationSlicePage> => {
   const url = czNsSbirkaSliceUrl(slice, page);
-  const read = await readListing(url, slice, signal);
+  const read = await readListing(url, slice, signal, {
+    inspect: (html) => {
+      const listing = readCzNsSbirkaArchivePage(html);
+      return listing.postIds.length === 0
+        ? Result.err({
+            type: "expected-content-missing",
+            message: `Collection archive ${url} lists no entry`,
+          })
+        : Result.ok(listing);
+    },
+    isEmpty: () => false,
+  });
   if (Result.isError(read)) {
     return await Promise.reject(read.error);
   }
@@ -1269,12 +1333,7 @@ const listSlicePage = async ({
           listingError(`Collection archive ${url} is no longer served`, slice),
         );
   }
-  const { postIds, lastPage } = readCzNsSbirkaArchivePage(read.value.body);
-  if (postIds.length === 0) {
-    return await Promise.reject(
-      listingError(`Collection archive ${url} lists no entry`, slice),
-    );
-  }
+  const { postIds, lastPage } = read.value.listing;
   return {
     items: postIds.map((postId) =>
       postId === undefined

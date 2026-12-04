@@ -663,6 +663,43 @@ describe("full-refetch preserves every stored envelope part", () => {
       }),
     ).toEqual({ type: "accepted" });
   });
+  test("a newly served notice resolves its pending marker while the document stays protected", () => {
+    const raw = new TextEncoder().encode(
+      encodeSourceRawEnvelope({
+        ...parts,
+        "notice-state": "notice:pending",
+        "notice-pending-cause": JSON.stringify({
+          type: "unavailable",
+          scope: "part",
+        }),
+      }),
+    );
+    const verify = (notice: string | undefined, document: string) =>
+      protectEcjLegacyDocument({
+        storedRaw: raw,
+        candidate: {
+          sourceRaw: encodeSourceRawEnvelope({
+            ...parts,
+            document,
+            ...(notice === undefined ? {} : { notice }),
+          }),
+        },
+      });
+    expect(verify("served notice", parts.document)).toEqual({
+      type: "accepted",
+    });
+    expect(verify(undefined, parts.document)).toEqual({
+      type: "review-required",
+      fields: [
+        "sourceRaw.parts.notice-state",
+        "sourceRaw.parts.notice-pending-cause",
+      ],
+    });
+    expect(verify("served notice", "different document")).toEqual({
+      type: "review-required",
+      fields: ["sourceRaw.parts.document"],
+    });
+  });
   test.each(Object.keys(parts))(
     "rejects changed or missing stored %s even without a notice",
     (part) => {
