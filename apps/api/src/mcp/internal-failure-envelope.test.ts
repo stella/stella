@@ -430,7 +430,7 @@ describe("internalFailureResult preserves expected handler errors", () => {
     });
     expect(envelopeText(result)).not.toContain(DB_INTERNAL_LEAK_TOKEN);
     // Without its own next step, the shared hint still does not say retry.
-    const bare = JSON.parse(
+    const bare: { error: unknown } = JSON.parse(
       envelopeText(
         internalFailureResult(
           new HandlerError({
@@ -442,10 +442,12 @@ describe("internalFailureResult preserves expected handler errors", () => {
           "mcp.result.failure",
         ),
       ),
-    ) as { error: { hint: string; retryable: boolean } };
-    expect(bare.error.retryable).toBe(false);
-    expect(bare.error.hint).toBe(MCP_UPSTREAM_NOT_RETRYABLE_HINT);
-    expect(bare.error.hint).not.toMatch(/^Retry/u);
+    );
+    expect(bare.error).toMatchObject({
+      retryable: false,
+      hint: MCP_UPSTREAM_NOT_RETRYABLE_HINT,
+    });
+    expect(MCP_UPSTREAM_NOT_RETRYABLE_HINT).not.toMatch(/^Retry/u);
   });
 
   test("BOE outages reach the transient grading owner and caller failures stay actionable", () => {
