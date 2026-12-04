@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "When only assigned people can see a matter, at least one team member must stay assigned to it. Assign someone first.",
       "matterVisibilityWideningUnconfirmed": "This change shows the matter to more people. Confirm it and try again.",
       "mcpAuthorizationApprovalRequired": "An administrator must approve this connector before you can connect.",
+      "mcpOAuthRegistrationRefused": "The service behind this connector refused to register stella. Ask an administrator to check this connector.",
       "notOrganizationMember": "You are not a member of this organization.",
       "organizationDataBoxLimitReached": "This organization has reached its data box limit. Remove a data box before adding another.",
       "organizationDataBoxesChanged": "The organization's data boxes changed in the meantime. Reload the page and try again.",

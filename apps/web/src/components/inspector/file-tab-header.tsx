@@ -23,7 +23,6 @@ import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import { PdfSignButton } from "@/components/inspector/pdf-sign-action";
 import type { PdfSignTarget } from "@/components/inspector/pdf-sign-action";
 import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-open";
-import Tooltip from "@/components/tooltip";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { splitFileName } from "@/lib/files/file-name-edit";
@@ -203,21 +202,16 @@ export const MoveToMainButton = ({
 }) => {
   const t = useTranslations();
   return (
-    <Tooltip
-      content={t("inspector.moveToMain")}
-      render={
-        <Button
-          aria-label={t("inspector.moveToMain")}
-          onClick={() => {
-            detached(onOpenFullView(), "file-tab-panel.open-full-view");
-          }}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <Maximize2Icon className="size-3.5" />
-        </Button>
-      }
-    />
+    <Button
+      aria-label={t("inspector.moveToMain")}
+      onClick={() => {
+        detached(onOpenFullView(), "file-tab-panel.open-full-view");
+      }}
+      size="icon-xs"
+      variant="ghost"
+    >
+      <Maximize2Icon className="size-3.5" />
+    </Button>
   );
 };
 
@@ -228,19 +222,15 @@ export const BackToPeekButton = ({
 }) => {
   const t = useTranslations();
   return (
-    <Tooltip
-      content={t("workspaces.pdf.backToPeek")}
-      render={
-        <Button
-          onClick={() => {
-            onMinimize();
-          }}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <Minimize2Icon className="size-3.5" />
-        </Button>
-      }
-    />
+    <Button
+      aria-label={t("workspaces.pdf.backToPeek")}
+      onClick={() => {
+        onMinimize();
+      }}
+      size="icon-xs"
+      variant="ghost"
+    >
+      <Minimize2Icon className="size-3.5" />
+    </Button>
   );
 };

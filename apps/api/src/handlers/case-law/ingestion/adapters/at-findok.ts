@@ -36,7 +36,7 @@ import {
   isPersistableSourceDocumentId,
   PUBLISHER_REQUEST,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  sourceTotalRead,
+  sourceTotalListed,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
@@ -1786,7 +1786,9 @@ export const createAtFindokAdapter = (
       try {
         const { manifest: ufs } = await loadManifest("ufs", signal);
         const { manifest: bfg } = await loadManifest("bfg", signal);
-        return sourceTotalRead(ufs.items.length + bfg.items.length);
+        // parser-output-unchanged: [at-findok] the source total now states its basis; no decision it builds changes.
+        // The two manifests' own entries, counted here.
+        return sourceTotalListed(ufs.items.length + bfg.items.length);
       } catch (error) {
         return { type: "probe-failed", errorTag: errorTag(error) };
       }

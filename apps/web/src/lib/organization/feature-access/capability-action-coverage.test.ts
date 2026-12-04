@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
 import {
   type JSXElement,
   type JSXOpeningElement,
@@ -12,8 +13,6 @@ import {
   parseSource,
   walk,
 } from "@stll/scripts/src/syntax-tree";
-
-const SOURCE_INVENTORY_TIMEOUT_MS = 30_000;
 
 // Event handlers are inspected as syntax nodes: labels and imports cannot satisfy admission.
 const dependentFlow =
@@ -288,6 +287,7 @@ describe("capability flow action declarations", () => {
       ),
     ).toEqual([]);
   });
+  // timeout: parses every web source; SOURCE_TREE_SCAN_TIMEOUT_MS owns the budget.
   test(
     "every web action opening a capability-dependent flow declares admission",
     () => {
@@ -301,6 +301,6 @@ describe("capability flow action declarations", () => {
       );
       expect(missing).toEqual([]);
     },
-    SOURCE_INVENTORY_TIMEOUT_MS,
+    SOURCE_TREE_SCAN_TIMEOUT_MS,
   );
 });

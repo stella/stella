@@ -3695,6 +3695,9 @@
             "location": "apps/web/src/routes/_protected.contacts/-components/contact-person-details-editor.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.contacts/-components/contact-row-actions.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.contacts/-components/detail-section.pending.tsx#1"
           },
           {
@@ -5322,6 +5325,9 @@
           },
           {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#1"
           },
           {
             "location": "packages/ui/src/components/frame.tsx#1"
@@ -10504,6 +10510,9 @@
             "location": "apps/web/src/routes/_protected.contacts/-components/contact-person-details-editor.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.contacts/-components/contact-row-actions.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.contacts/-components/detail-section.pending.tsx#1"
           },
           {
@@ -12133,6 +12142,9 @@
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#1"
           },
           {
+            "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/frame.tsx#1"
           },
           {
@@ -12770,6 +12782,9 @@
             "location": "apps/api/src/lib/auth.ts#8"
           },
           {
+            "location": "apps/api/src/scripts/review-account.logic.ts#4"
+          },
+          {
             "location": "apps/api/src/lib/auth/agent-auth-user.ts#1"
           },
           {
@@ -12846,6 +12861,9 @@
           },
           {
             "location": "apps/api/src/lib/auth/registration-adapter.ts#5"
+          },
+          {
+            "location": "apps/api/src/scripts/review-account.logic.ts#5"
           },
           {
             "location": "apps/api/src/lib/auth/scim-management.ts#1"
@@ -13887,6 +13905,9 @@
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#2"
           },
           {
+            "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#2"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/toast.fixture.tsx#1"
           },
           {
@@ -14026,6 +14047,9 @@
           },
           {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#2"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#2"
           },
           {
             "location": "packages/ui/src/components/fixtures/toast.fixture.tsx#1"
@@ -15533,6 +15557,9 @@
           },
           {
             "location": "packages/ui/src/testing/browser-clock.ts#1"
+          },
+          {
+            "location": "packages/ui/src/testing/tap-targets.ts#3"
           }
         ]
       },
@@ -20296,6 +20323,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.contacts/-components/contact-owners-editor.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.contacts/-components/contact-row-actions.tsx#3"
           },
           {
             "location": "apps/web/src/routes/_protected.contacts/-components/editable-row.tsx#3"
@@ -26687,6 +26717,9 @@
             "location": "apps/web/src/routes/_protected.contacts/-components/contact-person-details-editor.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.contacts/-components/contact-row-actions.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.contacts/-components/detail-section.pending.tsx#1"
           },
           {
@@ -28314,6 +28347,9 @@
           },
           {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#1"
           },
           {
             "location": "packages/ui/src/components/frame.tsx#1"
@@ -33258,6 +33294,9 @@
             "location": "apps/web/src/routes/_protected.contacts/-components/contact-person-details-editor.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.contacts/-components/contact-row-actions.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.contacts/-components/detail-section.pending.tsx#1"
           },
           {
@@ -34887,6 +34926,9 @@
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#1"
           },
           {
+            "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/frame.tsx#1"
           },
           {
@@ -36194,7 +36236,7 @@
             "location": "apps/api/src/scripts/better-auth-sign-in-replay.ts#15"
           },
           {
-            "location": "apps/api/src/scripts/review-account.logic.ts#1"
+            "location": "apps/api/src/scripts/review-account.logic.ts#6"
           },
           {
             "location": "apps/web/src/lib/account/session-sign-ins-client.ts#1"
@@ -38402,6 +38444,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/tools/chat-history-tools.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/tools/chat-tool-copies.ts#1"
           },
           {
             "location": "apps/api/src/handlers/chat/tools/chat-tool-execution-audit.ts#1"
@@ -41791,6 +41836,9 @@
             "location": "apps/api/src/lib/business-registries/nbs-licences.ts#1"
           },
           {
+            "location": "apps/api/src/lib/business-registries/orsr-lookup-budget.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/business-registries/registry-lookup.ts#1"
           },
           {
@@ -45142,7 +45190,7 @@
             "location": "apps/api/src/scripts/better-auth-microsoft-identity-map.ts#11"
           },
           {
-            "location": "apps/api/src/scripts/better-auth-migration-audit-command.ts#13"
+            "location": "apps/api/src/scripts/better-auth-migration-audit-command.ts#14"
           },
           {
             "location": "apps/api/src/scripts/better-auth-migration-audit.logic.ts#9"
@@ -45394,7 +45442,7 @@
             "location": "apps/api/src/scripts/replay-tick-command.ts#1"
           },
           {
-            "location": "apps/api/src/scripts/review-account.logic.ts#2"
+            "location": "apps/api/src/scripts/review-account.logic.ts#7"
           },
           {
             "location": "apps/api/src/scripts/scheduler-job-pause.ts#8"
@@ -46694,6 +46742,9 @@
           },
           {
             "location": "apps/web/src/features/chat/lib/build-chat-request-message.ts#2"
+          },
+          {
+            "location": "apps/web/src/features/chat/lib/chat-attachment-read-error.ts#1"
           },
           {
             "location": "apps/web/src/features/chat/lib/chat-message-model-content.ts#1"
@@ -48589,6 +48640,9 @@
             "location": "packages/errors/src/query-error.ts#2"
           },
           {
+            "location": "packages/errors/src/rejection-cause.ts#2"
+          },
+          {
             "location": "packages/errors/src/script-error.ts#1"
           },
           {
@@ -49294,6 +49348,9 @@
             "location": "packages/ui/src/kanban/matrix.ts#1"
           },
           {
+            "location": "packages/ui/src/testing/tap-targets.ts#4"
+          },
+          {
             "location": "packages/uuid-codec/src/index.ts#16"
           },
           {
@@ -49666,13 +49723,13 @@
             "location": "scripts/generate-playwright-devices.ts#1"
           },
           {
-            "location": "scripts/generate-snowball-stemmers.ts#22"
+            "location": "scripts/generate-snowball-stemmers.ts#24"
           },
           {
             "location": "scripts/generate-tailwind-classes.ts#1"
           },
           {
-            "location": "scripts/generate-us-courts.ts#34"
+            "location": "scripts/generate-us-courts.ts#37"
           },
           {
             "location": "scripts/generate-us-reporters.ts#27"
@@ -51545,6 +51602,9 @@
           },
           {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#4"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#4"
           },
           {
             "location": "packages/ui/src/components/fixtures/toast.fixture.tsx#3"
@@ -53468,6 +53528,9 @@
             "location": "apps/api/src/handlers/case-law/ingestion/coverage-ledger.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/coverage-ledger.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/cz-regional-chain-backfill.ts#30"
           },
           {
@@ -53970,6 +54033,12 @@
           },
           {
             "location": "apps/api/src/handlers/chat/tools/chat-history-tools.ts#4"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/tools/chat-tool-copies.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/tools/chat-tool-copies.ts#3"
           },
           {
             "location": "apps/api/src/handlers/chat/tools/chat-tool-grants.ts#2"
@@ -58097,7 +58166,7 @@
             "location": "apps/api/src/scripts/better-auth-microsoft-identity-map.ts#12"
           },
           {
-            "location": "apps/api/src/scripts/better-auth-migration-audit-command.ts#14"
+            "location": "apps/api/src/scripts/better-auth-migration-audit-command.ts#15"
           },
           {
             "location": "apps/api/src/scripts/better-auth-migration-audit.logic.ts#10"
@@ -63648,6 +63717,9 @@
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#2"
           },
           {
+            "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#2"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/toast.fixture.tsx#1"
           },
           {
@@ -63787,6 +63859,9 @@
           },
           {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#2"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#2"
           },
           {
             "location": "packages/ui/src/components/fixtures/toast.fixture.tsx#1"
@@ -68149,6 +68224,9 @@
             "location": "apps/web/src/routes/_protected.contacts/-components/contact-person-details-editor.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.contacts/-components/contact-row-actions.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.contacts/-components/detail-section.pending.tsx#1"
           },
           {
@@ -69776,6 +69854,9 @@
           },
           {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/tap-targets.fixture.tsx#1"
           },
           {
             "location": "packages/ui/src/components/frame.tsx#1"
@@ -75023,6 +75104,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.contacts/-components/contact-person-details-editor.tsx#3"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.contacts/-components/contact-row-actions.tsx#4"
           },
           {
             "location": "apps/web/src/routes/_protected.contacts/-components/editable-row.tsx#4"
@@ -81321,7 +81405,7 @@
             "location": "scripts/generate-tailwind-classes.ts#19"
           },
           {
-            "location": "scripts/generate-us-courts.ts#37"
+            "location": "scripts/generate-us-courts.ts#40"
           },
           {
             "location": "scripts/generate-us-reporters.ts#29"

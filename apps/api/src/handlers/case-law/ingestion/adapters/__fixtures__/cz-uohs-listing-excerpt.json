@@ -1,0 +1,251 @@
+{
+  "@context": "https://uohs.gov.cz/opendata/kontexty/rozhodnuti.jsonld",
+  "rozhodnutí": [
+    {
+      "typ": [
+        "Digitální objekt",
+        "Rozhodnutí ÚOHS"
+      ],
+      "iri": "https://uohs.gov.cz/cs/verejne-zakazky/sbirky-rozhodnuti/detail-24613.html",
+      "věc": {
+        "cs": "Dětská skupina Hartvíkovice DESIGN & BUILD"
+      },
+      "číslo_jednací": "43471/2026/500",
+      "spisová_značka": "S0905/2026/VZ",
+      "instance": [
+        "https://uohs.gov.cz/cs/ciselniky/instance/1.html"
+      ],
+      "odbor": [
+        "https://uohs.gov.cz/cs/verejne-zakazky.html"
+      ],
+      "datum_právní_moci": {
+        "typ": "Časový okamžik",
+        "datum": "2026-11-27"
+      },
+      "účastník": [
+        {
+          "typ": "Osoba",
+          "jméno": {
+            "cs": "obec Hartvíkovice"
+          }
+        }
+      ],
+      "typ_řízení": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rizeni/8.html"
+      ],
+      "typ_rozhodnutí": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rozhodnuti/211.html"
+      ],
+      "dokument": [
+        {
+          "typ": "Digitální objekt",
+          "url": "https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/2026_S0905.pdf"
+        }
+      ]
+    },
+    {
+      "typ": [
+        "Digitální objekt",
+        "Rozhodnutí ÚOHS"
+      ],
+      "iri": "https://uohs.gov.cz/cs/hospodarska-soutez/sbirky-rozhodnuti/detail-24368.html",
+      "věc": {
+        "cs": "Narušení hospodářské soutěže na trhu provozování hazardních her na území hlavního města Prahy"
+      },
+      "číslo_jednací": "30215/2026/164",
+      "spisová_značka": "R0002/2023/HS",
+      "instance": [
+        "https://uohs.gov.cz/cs/ciselniky/instance/2.html"
+      ],
+      "odbor": [
+        "https://uohs.gov.cz/cs/hospodarska-soutez.html"
+      ],
+      "datum_právní_moci": {
+        "typ": "Časový okamžik",
+        "datum": "2026-08-24"
+      },
+      "účastník": [
+        {
+          "typ": "Osoba",
+          "jméno": {
+            "cs": "hlavní město Praha"
+          }
+        }
+      ],
+      "typ_řízení": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rizeni/15.html"
+      ],
+      "typ_rozhodnutí": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rozhodnuti/309.html"
+      ],
+      "dokument": [
+        {
+          "typ": "Digitální objekt",
+          "url": "https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/2023_R0002_1.pdf"
+        }
+      ]
+    },
+    {
+      "typ": [
+        "Digitální objekt",
+        "Rozhodnutí ÚOHS"
+      ],
+      "iri": "https://uohs.gov.cz/cs/pristup-k-dopravni-infrastrukture/sbirky-rozhodnuti/detail-23173.html",
+      "věc": {
+        "cs": "Změna plánu omezení provozování dráhy na trati Řetenice – Lovosice, v úseku Úpořiny – Lovosice, v souhrnném termínu od 8. 9. 2025 do 7. 10. 2025"
+      },
+      "číslo_jednací": "32282/2025/400",
+      "spisová_značka": "ÚOHS-S0555/2025",
+      "instance": [
+        "https://uohs.gov.cz/cs/ciselniky/instance/1.html"
+      ],
+      "odbor": [
+        "https://uohs.gov.cz/cs/pristup-k-dopravni-infrastrukture.html"
+      ],
+      "datum_právní_moci": {
+        "typ": "Časový okamžik",
+        "datum": "2025-09-12"
+      },
+      "účastník": [
+        {
+          "typ": "Osoba",
+          "jméno": {
+            "cs": "Správa železnic, státní organizace"
+          }
+        }
+      ],
+      "typ_řízení": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rizeni/21.html"
+      ],
+      "typ_rozhodnutí": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rozhodnuti/447.html"
+      ],
+      "dokument": [
+        {
+          "typ": "Digitální objekt",
+          "url": "https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/2025_S0555.docx"
+        }
+      ]
+    },
+    {
+      "typ": [
+        "Digitální objekt",
+        "Rozhodnutí ÚOHS"
+      ],
+      "iri": "https://uohs.gov.cz/cs/verejne-zakazky/sbirky-rozhodnuti/detail-18232.html",
+      "věc": {
+        "cs": "Dětské hřiště v obci Paceřice - osada Husa"
+      },
+      "číslo_jednací": "22204/2022/524",
+      "spisová_značka": "S0281/2022/VZ",
+      "instance": [
+        "https://uohs.gov.cz/cs/ciselniky/instance/1.html"
+      ],
+      "odbor": [
+        "https://uohs.gov.cz/cs/verejne-zakazky.html"
+      ],
+      "datum_právní_moci": {
+        "typ": "Časový okamžik",
+        "datum": "2022-07-12"
+      },
+      "účastník": null,
+      "typ_řízení": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rizeni/8.html"
+      ],
+      "typ_rozhodnutí": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rozhodnuti/229.html"
+      ],
+      "dokument": null
+    },
+    {
+      "typ": [
+        "Digitální objekt",
+        "Rozhodnutí ÚOHS"
+      ],
+      "iri": "https://uohs.gov.cz/cs/verejne-zakazky/sbirky-rozhodnuti/detail-10158.html",
+      "věc": {
+        "cs": "I/52 – Rajhrad"
+      },
+      "číslo_jednací": "R129/2012/VZ-1907/2013/310/MMl",
+      "spisová_značka": "R129",
+      "instance": [
+        "https://uohs.gov.cz/cs/ciselniky/instance/2.html"
+      ],
+      "odbor": [
+        "https://uohs.gov.cz/cs/verejne-zakazky.html"
+      ],
+      "datum_právní_moci": {
+        "typ": "Časový okamžik",
+        "datum": "2013-02-04"
+      },
+      "účastník": [
+        {
+          "typ": "Osoba",
+          "jméno": {
+            "cs": "Ředitelstvím silnic a dálnic ČR"
+          }
+        }
+      ],
+      "typ_řízení": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rizeni/8.html"
+      ],
+      "typ_rozhodnutí": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rozhodnuti/111.html"
+      ],
+      "dokument": [
+        {
+          "typ": "Digitální objekt",
+          "url": "https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/2012_R129.doc"
+        }
+      ]
+    },
+    {
+      "typ": [
+        "Digitální objekt",
+        "Rozhodnutí ÚOHS"
+      ],
+      "iri": "https://uohs.gov.cz/cs/verejna-podpora/sbirky-rozhodnuti/detail-1.html",
+      "věc": {
+        "cs": "Plošné a regionální programy podpory malého a středního podnikání"
+      },
+      "číslo_jednací": "VP/S069a/00-160",
+      "spisová_značka": "S069a",
+      "instance": [
+        "https://uohs.gov.cz/cs/ciselniky/instance/1.html"
+      ],
+      "odbor": [
+        "https://uohs.gov.cz/cs/verejna-podpora.html"
+      ],
+      "datum_právní_moci": {
+        "typ": "Časový okamžik",
+        "datum": "2000-12-11"
+      },
+      "účastník": [
+        {
+          "typ": "Osoba",
+          "jméno": {
+            "cs": "Ministerstvo pro místní rozvoj"
+          }
+        },
+        {
+          "typ": "Osoba",
+          "jméno": {
+            "cs": "MINISTERSTVO PRŮMYSLU A OBCHODU"
+          }
+        }
+      ],
+      "typ_řízení": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rizeni/1.html"
+      ],
+      "typ_rozhodnutí": [
+        "https://uohs.gov.cz/cs/ciselniky/typy-rozhodnuti/1.html"
+      ],
+      "dokument": [
+        {
+          "typ": "Digitální objekt",
+          "url": "https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/pis6087.pdf"
+        }
+      ]
+    }
+  ]
+}

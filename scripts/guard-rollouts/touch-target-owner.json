@@ -1,0 +1,22 @@
+{
+  "id": "touch-target-owner",
+  "rules": ["touch-target-owner/touch-target-owner"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-09T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "touch-target-owner/touch-target-owner",
+    "apps/web/src",
+    "apps/desktop/src",
+    "packages/ui/src",
+    "packages/chat/src",
+    "packages/workspace-ui/src"
+  ]
+}

@@ -65,6 +65,8 @@ const CACHE_FREE_BUN_JOBS: Record<string, string> = {
     "plans which mobile builds a release ships",
   ".github/workflows/network-baseline-deliver.yml#deliver":
     "validates and publishes the immutable main network recording",
+  ".github/workflows/refresh-upstream-pins.yml#regenerate":
+    "runs freshly refreshed upstream code, so it saves no cache that later jobs restore",
   ".github/workflows/release-mobile-ios.yml#testflight":
     "builds the iOS app shipped to TestFlight",
   ".github/workflows/release-proof.yml#dispatch":
@@ -93,6 +95,10 @@ const UNSTORED_BUN_JOBS: Record<string, string> = {
     "installs the mobile closure of the merge result on macOS",
   ".github/workflows/pr-lint.yml#pr-body-log-lines":
     "checks the pull request body with one dependency-free script; installs nothing",
+  ".github/workflows/refresh-upstream-pins.yml#publish":
+    "rewrites pins with one dependency-free script; installs nothing",
+  ".github/workflows/refresh-upstream-pins.yml#resolve":
+    "resolves pins with one dependency-free script; installs nothing",
 };
 
 const setsBunNoCache = (step: unknown) =>

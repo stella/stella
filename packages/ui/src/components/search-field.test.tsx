@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
 
+import { TOUCH_TARGET_BEHIND_CLASS } from "../lib/touch-target";
 import { SearchFieldFace } from "./control-face";
 import { SearchField } from "./search-field";
 
@@ -69,9 +70,10 @@ describe("SearchField sizes", () => {
     // A 26px line plus the border, at every width.
     expect(group.has("**:[input]:min-h-6.5")).toBe(true);
     expect(group.has("**:[input]:leading-6.5")).toBe(true);
-    // The touch target grows only above and below the box.
-    expect(group.has("pointer-coarse:after:min-h-11")).toBe(true);
-    expect(group.has("pointer-coarse:after:inset-x-0")).toBe(true);
+    // The touch target is the shared reach, drawn behind the field's input.
+    for (const token of TOUCH_TARGET_BEHIND_CLASS.split(" ")) {
+      expect(group.has(token)).toBe(true);
+    }
   });
 
   test("its loading face draws the line the live group gives its input", () => {

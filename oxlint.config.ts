@@ -444,6 +444,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("docs-source-policy.fixture.ts", [
     "docs-source-policy/docs-source-policy",
   ]),
+  fixtureRuleOverride("third-party-notices.fixture.ts", [
+    "third-party-notices/third-party-notices",
+  ]),
   fixtureRuleOverride("mcp-security.fixture.ts", [
     "mcp-security/no-direct-oauth-client-join",
     "mcp-security/redact-oauth-registration-response",
@@ -1949,6 +1952,10 @@ const config = defineConfig({
     "no-spread-input-in-query-key/no-spread-input-in-query-key": "error",
     "no-facade-imports/no-facade-imports": "error",
     "docs-source-policy/docs-source-policy": "error",
+    // Code or data ported from a named third-party project is backed by a
+    // notice file that names it, and a published package ships that notice.
+    // Changed lines only until its rollout in scripts/guard-rollouts ends.
+    "third-party-notices/third-party-notices": "error",
     "no-unsafe-inner-html/no-unsafe-inner-html": "error",
     "no-static-devtools-import/no-static-devtools-import": "error",
     "no-static-catalogue-route-import/no-static-catalogue-route-import": [
@@ -2377,6 +2384,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-deployment-feature-read.ts",
     "./.oxlint-plugins/require-caller-feature-access.ts",
     "./.oxlint-plugins/docs-source-policy.ts",
+    "./.oxlint-plugins/third-party-notices.ts",
     "./.oxlint-plugins/confine-server-reads.ts",
     "./.oxlint-plugins/no-facade-imports.ts",
     "./.oxlint-plugins/no-secret-in-log-sink.ts",
@@ -2477,6 +2485,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-global-fetch-replacement.ts",
     "./.oxlint-plugins/no-shared-checkout-mutation.ts",
     "./.oxlint-plugins/no-centered-scroll-column.ts",
+    "./.oxlint-plugins/touch-target-owner.ts",
     "./.oxlint-plugins/responsive-grid-base-columns.ts",
     "./.oxlint-plugins/inspector-header-title.ts",
     "./.oxlint-plugins/no-raw-overflow-scroll.ts",
@@ -4552,6 +4561,23 @@ const config = defineConfig({
       },
     },
     {
+      // A touch area's reach is owned by TOUCH_TARGET_CLASS
+      // (@stll/ui/touch-target): 2px past the control on every side, so no
+      // control's area covers its neighbour's face.
+      files: [
+        "apps/web/src/**/*.{ts,tsx}",
+        "apps/desktop/src/**/*.{ts,tsx}",
+        "packages/ui/src/**/*.{ts,tsx}",
+        "packages/chat/src/**/*.{ts,tsx}",
+        "packages/workspace-ui/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/touch-target-owner.fixture.tsx",
+      ],
+      excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
+      rules: {
+        "touch-target-owner/touch-target-owner": "error",
+      },
+    },
+    {
       // A grid that sets its columns only from a breakpoint leaves the phone
       // one implicit `auto` column, which content that does not wrap widens
       // past the screen; it names its narrow columns too (`grid-cols-1`).
@@ -4587,6 +4613,17 @@ const config = defineConfig({
       ],
       rules: {
         "icon-button-requires-tooltip/icon-button-requires-tooltip": "error",
+      },
+    },
+    {
+      // Tooltip content is not an accessible name: an icon-only control in a
+      // Tooltip still needs its own aria-label.
+      files: [
+        ...productUiComponentFiles,
+        ".oxlint-plugins/__fixtures__/icon-button-requires-tooltip.fixture.tsx",
+      ],
+      rules: {
+        "icon-button-requires-tooltip/tooltip-is-not-a-name": "error",
       },
     },
     {

@@ -1271,6 +1271,40 @@ export type SourceSliceWalk = {
   previousSlice: (slice: string) => string | null;
   /** Slices near the tip that get re-walked on a fast cadence. */
   tipWindowDays: number;
+  /**
+   * Where the publisher serves its whole holding in one listing: the slice
+   * that lists it, and how many missing decisions one walk of it ingests.
+   *
+   * A completed walk records the source's total from the identities it
+   * listed (counted from the source's own listing, never a publisher-stated
+   * count). While the slice still owes decisions no item already tracks, it
+   * is walked again at the next turn instead of the next day, so a backlog
+   * drains in `ceil(owed / ingestBudget)` walks; the tip window keeps its
+   * place ahead of it. `ingestBudget` is at most the engine's
+   * `MAX_SLICE_INGEST_BUDGET`.
+   *
+   * The publisher's day is bounded separately, in requests: every build of
+   * one of the slice's items, by a walk or by a parked retry, first reserves
+   * `documentRequestsOf(payload)` against `dailyDocumentRequests` for the UTC
+   * day of the request, and none is made once the remainder cannot cover it.
+   * A backlog walk that stores nothing spends the rest of the day's
+   * allowance, so it is not walked again before the next UTC day.
+   */
+  wholeSource?: WholeSourceSlice | undefined;
+};
+
+/** See `SourceSliceWalk.wholeSource`. */
+// parser-output-unchanged: reconciliation declarations and the basis of a listing total; no decision a parser builds reads them.
+export type WholeSourceSlice = {
+  readonly slice: string;
+  readonly ingestBudget: number;
+  /** Document requests the slice's walks may make in one UTC day. */
+  readonly dailyDocumentRequests: number;
+  /**
+   * The document requests building this listed item makes: its count before
+   * any request is made, so the walk never reserves after the fact.
+   */
+  readonly documentRequestsOf: (payload: unknown) => number;
 };
 
 /** See `SourceReconciliation.heldWithoutDocument`. */
@@ -1462,8 +1496,22 @@ export type SourceReconciliation = SourceSliceWalk & {
  * step where it did not (a refused status, an unreadable payload). Never a
  * message: these tags reach logs and dashboards.
  */
+/**
+ * What a count measures: a number the publisher states about its holding, or
+ * the length of the source's own listing as the adapter read it. The second
+ * cannot show a listing that is itself short, so it is never presented as the
+ * publisher's figure.
+ */
+export const SOURCE_TOTAL_BASIS = {
+  PUBLISHER_STATED: "publisher-stated",
+  OWN_LISTING: "own-listing",
+} as const;
+
+export type SourceTotalBasis =
+  (typeof SOURCE_TOTAL_BASIS)[keyof typeof SOURCE_TOTAL_BASIS];
+
 export type SourceTotalCount =
-  | { type: "count"; total: number }
+  | { type: "count"; total: number; basis: SourceTotalBasis }
   | { type: "no-count-endpoint" }
   | { type: "probe-failed"; errorTag: string };
 
@@ -1496,8 +1544,21 @@ export const sourceTotalProbeFailed = (
  * that every coverage figure is then measured against.
  */
 export const sourceTotalRead = (value: number): SourceTotalCount =>
+  sourceTotalOf(value, SOURCE_TOTAL_BASIS.PUBLISHER_STATED);
+
+/**
+ * The count answer for a source whose total is the length of its own listing,
+ * with the rule of {@link sourceTotalRead}.
+ */
+export const sourceTotalListed = (value: number): SourceTotalCount =>
+  sourceTotalOf(value, SOURCE_TOTAL_BASIS.OWN_LISTING);
+
+const sourceTotalOf = (
+  value: number,
+  basis: SourceTotalBasis,
+): SourceTotalCount =>
   Number.isSafeInteger(value) && value > 0
-    ? { type: "count", total: value }
+    ? { type: "count", total: value, basis }
     : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD);
 
 /**

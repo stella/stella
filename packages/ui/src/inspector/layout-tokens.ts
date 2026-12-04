@@ -15,6 +15,14 @@
 export const TOOLBAR_ROW_HEIGHT = "h-12" as const;
 export const TOOLBAR_ROW_HEIGHT_PX = 48 as const;
 
+/**
+ * The type size of a toolbar row's labels, at every width: the top bar's
+ * breadcrumb (a matter's name) and the view tabs in the row under it. One
+ * size with no breakpoint, so a phone's larger control type cannot set the
+ * tabs a size apart from the name above them.
+ */
+export const TOOLBAR_ROW_TEXT = "text-sm" as const;
+
 export const SIDE_RAIL_WIDTH = "w-12" as const;
 /**
  * Borders sit on both inline edges of the rail box so the total footprint

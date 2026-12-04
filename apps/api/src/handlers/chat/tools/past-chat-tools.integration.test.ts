@@ -2,11 +2,22 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import {
+  CHAT_DECISION_HREF_TEMPLATE,
+  RESOURCE_TYPE,
+  resourceRef,
+} from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { rejectionOf } from "@stll/property-testing/rejection";
+import { createTestClock } from "@stll/test-kit";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatMessages, chatThreads } from "@/api/db/schema";
+import {
+  caseLawDecisions,
+  caseLawSources,
+  chatMessages,
+  chatThreads,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { createChatHistoryTools } from "@/api/handlers/chat/tools/chat-history-tools";
@@ -17,8 +28,9 @@ import {
   SEARCH_PAST_CHATS_TOOL_NAME,
 } from "@/api/handlers/chat/tools/past-chat-tools";
 import type { PastChatScope } from "@/api/handlers/chat/tools/past-chat-tools";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import withdrawnLabels from "@/api/lib/case-law/withdrawn-decision-labels.gen.json";
 import {
   type ChatRefRegistry,
   createChatRefRegistry,
@@ -27,7 +39,9 @@ import {
   CHAT_REF_ENCODING,
   type ChatRefBinding,
 } from "@/api/lib/chat/ref-token";
+import { LIMITS } from "@/api/lib/limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createTestWithdrawalCopyReader } from "@/api/tests/helpers/withdrawn-copy-reader";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -164,10 +178,13 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+const readCopies = createTestWithdrawalCopyReader(() => testDb);
+
 const toolsFor = (scope: PastChatScope) => {
   const refRegistry = createChatRefRegistry();
   const tools = createPastChatTools({
     organizationId: ids.orgA,
+    readCopies,
     refRegistry,
     safeDb,
     scope,
@@ -197,15 +214,18 @@ const expandFor = async ({
   messageId,
   refRegistry = createChatRefRegistry(),
   scope,
+  copies = readCopies,
 }: {
   messageId: SafeId<"chatMessage">;
   /** This chat's registry; a fresh one by default. */
   refRegistry?: ChatRefRegistry;
   scope: PastChatScope;
+  copies?: typeof readCopies;
 }) => {
   const expandTool = createChatHistoryTools({
     organizationId: ids.orgA,
     pastChatScope: scope,
+    readCopies: copies,
     refRegistry,
     safeDb,
     threadId: current.threadId,
@@ -412,5 +432,504 @@ describe("past-chat search", () => {
     expect(expanded.messageIds?.at(0)).toBe(codeModeChat.userMessageId);
     expect(userContent).not.toMatch(/\bent_[0-9]+\b/u);
     expect(userContent).toContain("(unavailable reference)");
+  });
+});
+
+const SUBJECT_TERM = "receiptclause";
+const subjectClock = createTestClock();
+
+const seedDecision = async ({ redacted }: { redacted: boolean }) => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const decisionId = createSafeId<"caseLawDecision">();
+  await testDb.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: `past-chat-subject-${sourceId}`,
+    name: "Past chat subject source",
+  });
+  await testDb.insert(caseLawDecisions).values({
+    id: decisionId,
+    sourceId,
+    caseNumber: `past-chat-subject-${decisionId}`,
+    court: "Synthetic court",
+    country: "CZE",
+    language: "en",
+    redactedAt: redacted ? new Date(subjectClock.now()) : null,
+  });
+  return decisionId;
+};
+
+const seedMessage = async ({
+  threadId,
+  role,
+  text,
+  indexedText = text,
+  createdAt,
+}: {
+  threadId: SafeId<"chatThread">;
+  role: "user" | "assistant";
+  text: string;
+  /** The search document's text; the message's own unless it lags an edit. */
+  indexedText?: string;
+  createdAt: Date;
+}) => {
+  const messageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+  await testDb.insert(chatMessages).values({
+    id: messageId,
+    threadId,
+    userId: ids.userA1,
+    workspaceId: null,
+    role,
+    content: toPersistedChatMessageContentV3({
+      data: [{ type: "text", content: text }],
+    }),
+    createdAt,
+  });
+  await testDb.execute(sql`
+    INSERT INTO chat_message_search_documents (
+      message_id, thread_id, role, searchable_text, tsv, created_at
+    ) VALUES (
+      ${messageId}, ${threadId}, ${role}, ${indexedText},
+      to_tsvector('simple', unaccent(arabic_normalize(${indexedText}))),
+      ${createdAt}
+    )
+  `);
+  return messageId;
+};
+
+const decisionLink = (decisionId: SafeId<"caseLawDecision">) =>
+  `[the judgment](${CHAT_DECISION_HREF_TEMPLATE.replace("<decisionId>", () => decisionId)})`;
+
+type SubjectChatOptions = {
+  term?: string;
+  /** A legacy generated title, with the decision named only in messages. */
+  legacyTitle?: boolean;
+};
+
+/**
+ * A chat about one decision: the user's question, then the assistant's
+ * quote, which names the term more often and so ranks first.
+ */
+const seedSubjectChat = async (
+  decisionId: SafeId<"caseLawDecision">,
+  { term = SUBJECT_TERM, legacyTitle = false }: SubjectChatOptions = {},
+) => {
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  await testDb.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    title: `Generated title on the ${term}`,
+    titleSource: "ai",
+    workspaceId: null,
+    subjectDecisionId: legacyTitle ? null : decisionId,
+  });
+  seededThreadIds.push(threadId);
+  const named = legacyTitle ? ` in ${decisionLink(decisionId)}` : "";
+  const question = await seedMessage({
+    threadId,
+    role: "user",
+    text: `What does the ${term} say${named}?`,
+    createdAt: new Date(subjectClock.now() - 60_000),
+  });
+  const answer = await seedMessage({
+    threadId,
+    role: "assistant",
+    text: `The court held that the ${term} binds the buyer; the ${term} is valid and the ${term} governs${named}.`,
+    createdAt: new Date(subjectClock.now()),
+  });
+  return { threadId, question, answer };
+};
+
+type SearchOptions = {
+  term?: string;
+  limit?: number;
+  copies?: typeof readCopies;
+};
+
+describe("chat history tools and decisions no longer published", () => {
+  const searchHistory = async (
+    threadId: SafeId<"chatThread">,
+    {
+      term = SUBJECT_TERM,
+      limit = 10,
+      copies = readCopies,
+    }: SearchOptions = {},
+  ) => {
+    const tool = createChatHistoryTools({
+      organizationId: ids.orgA,
+      pastChatScope: ALL_CHATS_SCOPE,
+      readCopies: copies,
+      refRegistry: createChatRefRegistry(),
+      safeDb,
+      threadId,
+      userId: ids.userA1,
+    })["search-chat-history"];
+    const output = await tool.execute?.(
+      { query: term, limit },
+      asTestRaw<Parameters<NonNullable<typeof tool.execute>>[1]>({}),
+    );
+    return output?.results ?? [];
+  };
+
+  const searchPast = async ({
+    term = SUBJECT_TERM,
+    limit = 10,
+    copies = readCopies,
+  }: SearchOptions = {}) => {
+    const tool = createPastChatTools({
+      organizationId: ids.orgA,
+      readCopies: copies,
+      refRegistry: createChatRefRegistry(),
+      safeDb,
+      scope: ALL_CHATS_SCOPE,
+      threadId: current.threadId,
+      userId: ids.userA1,
+    })[SEARCH_ALL_PAST_CHATS_TOOL_NAME];
+    const output = await tool.execute?.(
+      { query: term, limit },
+      asTestRaw<Parameters<NonNullable<typeof tool.execute>>[1]>({}),
+    );
+    return output?.results ?? [];
+  };
+
+  test("a chat about a published decision is searched and expanded in full", async () => {
+    const chat = await seedSubjectChat(await seedDecision({ redacted: false }));
+
+    expect(
+      (await searchHistory(chat.threadId)).map((hit) => hit.messageId),
+    ).toEqual(expect.arrayContaining([chat.question, chat.answer]));
+    const past = (await searchPast()).filter(
+      (hit) => hit.threadId === chat.threadId,
+    );
+    expect(past.map((hit) => hit.messageId)).toEqual(
+      expect.arrayContaining([chat.question, chat.answer]),
+    );
+    expect(past.at(0)?.threadTitle).toContain(SUBJECT_TERM);
+    const expanded = await expandFor({
+      messageId: chat.answer,
+      scope: ALL_CHATS_SCOPE,
+    });
+    expect(expanded.contents.join("\n")).toContain("binds the buyer");
+  });
+
+  test("a chat about a decision no longer published keeps only the user's words", async () => {
+    const chat = await seedSubjectChat(await seedDecision({ redacted: true }));
+
+    const history = await searchHistory(chat.threadId);
+    expect(history.map((hit) => hit.messageId)).toEqual([chat.question]);
+    expect(JSON.stringify(history)).not.toContain("binds the buyer");
+
+    const past = (await searchPast()).filter(
+      (hit) => hit.threadId === chat.threadId,
+    );
+    expect(past.map((hit) => hit.messageId)).toEqual([chat.question]);
+    expect(past.at(0)?.threadTitle).not.toContain(SUBJECT_TERM);
+
+    const expanded = await expandFor({
+      messageId: chat.answer,
+      scope: ALL_CHATS_SCOPE,
+    });
+    expect(expanded.messageIds).toEqual([chat.question, chat.answer]);
+    expect(expanded.contents.at(0)).toContain(SUBJECT_TERM);
+    expect(expanded.contents.at(1)).toContain(withdrawnLabels.en);
+    expect(expanded.contents.join("\n")).not.toContain("binds the buyer");
+  });
+
+  test("a hit is judged by every decision its search document names", async () => {
+    const term = "lagclause";
+    const seedEditedChat = async (decisionId: SafeId<"caseLawDecision">) => {
+      const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+      await testDb.insert(chatThreads).values({
+        id: threadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        title: "Edited chat",
+        titleSource: "user",
+        workspaceId: null,
+      });
+      seededThreadIds.push(threadId);
+      // The message no longer names the decision; its search document,
+      // not yet refreshed, still does.
+      const answer = await seedMessage({
+        threadId,
+        role: "assistant",
+        text: `The ${term} governs.`,
+        indexedText: `The ${term} governs, as ${decisionLink(decisionId)} held.`,
+        createdAt: new Date(subjectClock.now()),
+      });
+      return { threadId, answer };
+    };
+    const shown = await seedEditedChat(await seedDecision({ redacted: false }));
+    const hidden = await seedEditedChat(await seedDecision({ redacted: true }));
+
+    expect(
+      (await searchHistory(shown.threadId, { term })).map(
+        (hit) => hit.messageId,
+      ),
+    ).toEqual([shown.answer]);
+    expect(await searchHistory(hidden.threadId, { term })).toEqual([]);
+    expect((await searchPast({ term })).map((hit) => hit.messageId)).toEqual([
+      shown.answer,
+    ]);
+  });
+
+  test("a hit hidden by the decision it names, ranked first, leaves a visible hit on the page", async () => {
+    const term = "rankedclause";
+    const chat = await seedSubjectChat(await seedDecision({ redacted: true }), {
+      term,
+      legacyTitle: true,
+    });
+
+    // Ranked first when nothing is hidden.
+    const unfiltered = await searchHistory(chat.threadId, {
+      term,
+      limit: 1,
+      copies: async (options) =>
+        await readCopies({ ...options, values: [], decisionIds: [] }),
+    });
+    expect(unfiltered.map((hit) => hit.messageId)).toEqual([chat.answer]);
+
+    expect(
+      (await searchHistory(chat.threadId, { term, limit: 1 })).map(
+        (hit) => hit.messageId,
+      ),
+    ).toEqual([chat.question]);
+    expect(
+      (await searchPast({ term, limit: 1 })).map((hit) => hit.messageId),
+    ).toEqual([chat.question]);
+  });
+
+  test("ten hits in a chat about a hidden decision leave a visible hit on the page", async () => {
+    const term = "subjectclause";
+    const chat = await seedSubjectChat(await seedDecision({ redacted: true }), {
+      term,
+    });
+    for (const offset of Array.from({ length: 9 }, (_, index) => index + 1)) {
+      await seedMessage({
+        threadId: chat.threadId,
+        role: "assistant",
+        text: `The ${term} applies; the ${term} binds; the ${term} governs.`,
+        createdAt: new Date(subjectClock.now() + offset * 1000),
+      });
+    }
+
+    expect(
+      (await searchHistory(chat.threadId, { term, limit: 1 })).map(
+        (hit) => hit.messageId,
+      ),
+    ).toEqual([chat.question]);
+    expect(
+      (await searchPast({ term, limit: 1 })).map((hit) => hit.messageId),
+    ).toEqual([chat.question]);
+  });
+
+  test("a legacy generated title is judged by a decision named in a message the query did not match", async () => {
+    const term = "unmatchedclause";
+    const decisionId = await seedDecision({ redacted: true });
+    const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: `Generated title on the ${term}`,
+      titleSource: "ai",
+      workspaceId: null,
+      subjectDecisionId: null,
+    });
+    seededThreadIds.push(threadId);
+    await seedMessage({
+      threadId,
+      role: "assistant",
+      text: `See ${decisionLink(decisionId)} for the holding.`,
+      createdAt: new Date(subjectClock.now() - 60_000),
+    });
+    const question = await seedMessage({
+      threadId,
+      role: "user",
+      text: `Does the ${term} still apply?`,
+      createdAt: new Date(subjectClock.now()),
+    });
+
+    const past = await searchPast({ term });
+    expect(past.map((hit) => hit.messageId)).toEqual([question]);
+    expect(past.at(0)?.threadTitle).not.toContain(term);
+  });
+
+  const seedLegacyChat = async (title: string) => {
+    const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title,
+      titleSource: "ai",
+      workspaceId: null,
+      subjectDecisionId: null,
+    });
+    seededThreadIds.push(threadId);
+    return threadId;
+  };
+
+  const syntheticIds = (count: number) =>
+    Array.from({ length: count }, () => Bun.randomUUIDv7()).join(" ");
+
+  test("a title naming a hidden decision stays masked when its chat names a published one", async () => {
+    const term = "unionclause";
+    const hidden = await seedDecision({ redacted: true });
+    const published = await seedDecision({ redacted: false });
+    const threadId = await seedLegacyChat(
+      `Generated title on the ${term} in ${decisionLink(hidden)}`,
+    );
+    const question = await seedMessage({
+      threadId,
+      role: "user",
+      text: `Does the ${term} still apply?`,
+      createdAt: new Date(subjectClock.now() - 60_000),
+    });
+    await seedMessage({
+      threadId,
+      role: "assistant",
+      text: `Compare ${decisionLink(published)}.`,
+      createdAt: new Date(subjectClock.now()),
+    });
+
+    const past = await searchPast({ term });
+    expect(past.map((hit) => hit.messageId)).toEqual([question]);
+    expect(past.at(0)?.threadTitle).not.toContain(term);
+  });
+
+  test("a title is judged by its chat's first messages, and masked past their bound", async () => {
+    const term = "messageboundclause";
+    const threadId = await seedLegacyChat(`Generated title on the ${term}`);
+    await seedMessage({
+      threadId,
+      role: "user",
+      text: `Does the ${term} still apply?`,
+      createdAt: new Date(subjectClock.now()),
+    });
+    for (const offset of Array.from(
+      { length: LIMITS.chatHistorySearchTitleMessagesMax - 1 },
+      (_, index) => index + 1,
+    )) {
+      await seedMessage({
+        threadId,
+        role: "assistant",
+        text: `Reply ${offset}.`,
+        createdAt: new Date(subjectClock.now() + offset * 1000),
+      });
+    }
+    expect((await searchPast({ term })).at(0)?.threadTitle).toContain(term);
+
+    await seedMessage({
+      threadId,
+      role: "assistant",
+      text: "One reply more.",
+      createdAt: new Date(subjectClock.now() + 3_600_000),
+    });
+    expect((await searchPast({ term })).at(0)?.threadTitle).not.toContain(term);
+  });
+
+  test("a title is masked when its chat names more identifiers than the bound", async () => {
+    const term = "referenceboundclause";
+    const threadId = await seedLegacyChat(`Generated title on the ${term}`);
+    await seedMessage({
+      threadId,
+      role: "user",
+      text: `Does the ${term} still apply? ${syntheticIds(LIMITS.chatHistorySearchTitleReferencesMax - 2)}`,
+      createdAt: new Date(subjectClock.now()),
+    });
+    // Two below the bound leaves room for any identifier stored with it.
+    const counted = await searchPast({ term });
+    expect(counted.at(0)?.threadTitle).toContain(term);
+
+    await seedMessage({
+      threadId,
+      role: "assistant",
+      text: syntheticIds(4),
+      createdAt: new Date(subjectClock.now() + 1000),
+    });
+    expect((await searchPast({ term })).at(0)?.threadTitle).not.toContain(term);
+  });
+
+  test("a legacy generated title is judged with the messages of its chat", async () => {
+    const term = "legacyclause";
+    const chat = await seedSubjectChat(await seedDecision({ redacted: true }), {
+      term,
+      legacyTitle: true,
+    });
+
+    const past = await searchPast({ term });
+    expect(past.map((hit) => hit.messageId)).toEqual([chat.question]);
+    expect(past.at(0)?.threadTitle).not.toContain(term);
+  });
+
+  test("an unreadable withdrawal status fails the tool call", async () => {
+    const chat = await seedSubjectChat(
+      await seedDecision({ redacted: false }),
+      {
+        term: "statusclause",
+      },
+    );
+    const unreadable: typeof readCopies = async () => {
+      throw new Error("synthetic status read failure");
+    };
+
+    expect(
+      await rejectionOf(
+        searchHistory(chat.threadId, {
+          term: "statusclause",
+          copies: unreadable,
+        }),
+      ),
+    ).toMatchObject({
+      _tag: "ChatToolError",
+      message: "Failed to search chat history.",
+    });
+    expect(
+      await rejectionOf(
+        searchPast({ term: "statusclause", copies: unreadable }),
+      ),
+    ).toMatchObject({
+      _tag: "ChatToolError",
+      message: "Failed to search past chats.",
+    });
+    const expandTool = createChatHistoryTools({
+      organizationId: ids.orgA,
+      pastChatScope: ALL_CHATS_SCOPE,
+      readCopies: unreadable,
+      refRegistry: createChatRefRegistry(),
+      safeDb,
+      threadId: current.threadId,
+      userId: ids.userA1,
+    })["expand-chat-history"];
+    expect(
+      await rejectionOf(
+        Promise.resolve(
+          expandTool.execute?.(
+            { messageId: chat.answer, before: 1, after: 1 },
+            asTestRaw<Parameters<NonNullable<typeof expandTool.execute>>[1]>(
+              {},
+            ),
+          ),
+        ),
+      ),
+    ).toMatchObject({
+      _tag: "ChatToolError",
+      message: "Failed to expand chat history.",
+    });
+
+    // A transcript that could not be read adds no matter to this chat.
+    const refRegistry = createChatRefRegistry();
+    expect(
+      await rejectionOf(
+        expandFor({
+          messageId: otherMatter.messageId,
+          scope: ALL_CHATS_SCOPE,
+          refRegistry,
+          copies: unreadable,
+        }),
+      ),
+    ).toMatchObject({ _tag: "ChatToolError" });
+    expect(refRegistry.getRegisteredWorkspaceIds()).not.toContain(ids.wsA2);
   });
 });

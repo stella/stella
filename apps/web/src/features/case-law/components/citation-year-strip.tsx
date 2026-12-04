@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 
+import { TOUCH_TARGET_CLASS } from "@stll/ui/touch-target";
 import { cn } from "@stll/ui/utils";
 
 import { CITATION_TREATMENT_FILL } from "@/features/case-law/citation-treatment";
@@ -17,13 +18,11 @@ import {
 } from "@/features/case-law/components/citation-timeline.logic";
 
 /**
- * The hit area a control wrapping the strip needs. The strip is 16px tall and
- * the row around it barely 20px, well under the 44px a finger is entitled to,
- * so a coarse pointer gets a centred pseudo-element instead: the target grows,
- * the drawing does not.
+ * The hit area a control wrapping the strip needs: the shared coarse-pointer
+ * reach around it (`TOUCH_TARGET_CLASS`), so the target grows and the
+ * drawing does not.
  */
-export const CITATION_TRIGGER_TOUCH_TARGET =
-  "relative pointer-coarse:after:absolute pointer-coarse:after:inset-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2";
+export const CITATION_TRIGGER_TOUCH_TARGET = cn("relative", TOUCH_TARGET_CLASS);
 
 const STRIP_HEIGHT = 16;
 const COLUMN_WIDTH = 5;

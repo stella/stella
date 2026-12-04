@@ -7,6 +7,7 @@ import {
   LAW_READ_SCOPE,
 } from "@/api/handlers/legal-resolve/scope";
 import type { BusinessRegistrySlug } from "@/api/lib/business-registries/dispatch";
+import { describeRegistrySelection } from "@/api/lib/business-registries/dispatch";
 import { deepFreeze } from "@/api/lib/legal-search/deep-freeze";
 import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestResources } from "@/api/mcp/context";
@@ -124,7 +125,10 @@ const narrowRegistryDefinition = (
       ...definition.inputSchema,
       properties: {
         ...definition.inputSchema.properties,
-        registry: enumProp("Business register to query", enabledSlugs),
+        registry: enumProp(
+          describeRegistrySelection(enabledSlugs),
+          enabledSlugs,
+        ),
       },
     },
   });

@@ -690,7 +690,9 @@ const UserMessageEditForm = ({
       "aria-multiline": "true",
       "aria-label": t("chat.editMessageInput"),
       dir: "auto",
-      class: "min-h-10 text-sm wrap-anywhere focus-visible:outline-none",
+      // 16px on phones: iOS zooms the page into smaller focused text.
+      class:
+        "min-h-10 text-base wrap-anywhere focus-visible:outline-none sm:text-sm",
     },
   }));
   const editor = useEditor({
