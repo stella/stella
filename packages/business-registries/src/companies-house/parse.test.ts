@@ -34,19 +34,19 @@ const officers =
 describe("parseAddress", () => {
   test("composes textAddress in UK postal order", () => {
     const out = parseAddress({
-      premises: "Example House",
-      address_line_1: "1 Sample Street",
-      address_line_2: "Sample Way",
-      locality: "Exampleton",
+      premises: "Fenwick House",
+      address_line_1: "1 Tanner Street",
+      address_line_2: "Mercer Way",
+      locality: "Linchester",
       postal_code: "ZZ99 1AA",
       country: "England",
     });
     expect(out.textAddress).toBe(
-      "Example House 1 Sample Street, Sample Way, Exampleton, ZZ99 1AA, England",
+      "Fenwick House 1 Tanner Street, Mercer Way, Linchester, ZZ99 1AA, England",
     );
-    expect(out.premises).toBe("Example House");
-    expect(out.addressLine1).toBe("1 Sample Street");
-    expect(out.locality).toBe("Exampleton");
+    expect(out.premises).toBe("Fenwick House");
+    expect(out.addressLine1).toBe("1 Tanner Street");
+    expect(out.locality).toBe("Linchester");
     expect(out.postalCode).toBe("ZZ99 1AA");
     expect(out.country).toBe("England");
   });
@@ -101,7 +101,7 @@ describe("parseCompanyProfile (active fixture)", () => {
   test("maps top-level identifiers", () => {
     const out = parseCompanyProfile(active);
     expect(out.companyNumber).toBe("99000001");
-    expect(out.name).toBe("EXAMPLE TRADING PLC");
+    expect(out.name).toBe("HALLOWBY TRADING PLC");
     expect(out.type).toBe("plc");
     expect(out.jurisdiction).toBe("england-wales");
     expect(out.dateOfCreation).toBe("1950-01-02");
@@ -118,7 +118,7 @@ describe("parseCompanyProfile (active fixture)", () => {
 
   test("parses the registered office address", () => {
     const out = parseCompanyProfile(active);
-    expect(out.registeredOfficeAddress?.locality).toBe("Exampleton");
+    expect(out.registeredOfficeAddress?.locality).toBe("Linchester");
     expect(out.registeredOfficeAddress?.postalCode).toBe("ZZ99 1AA");
     // Companies House surfaces "United Kingdom" for the country slot
     // on E&W-registered entities (the jurisdiction is carried by the
@@ -177,7 +177,7 @@ describe("parseCompanyProfile (renamed fixture)", () => {
     const out = parseCompanyProfile(renamed);
     expect(out.previousNames.length).toBeGreaterThanOrEqual(1);
     // Most-recent previous name first.
-    expect(out.previousNames[0]?.name).toBe("SAMPLE MACHINES LIMITED");
+    expect(out.previousNames[0]?.name).toBe("TRESWELL MACHINES LIMITED");
     expect(out.previousNames[0]?.effectiveFrom).toBe("1990-02-01");
     expect(out.previousNames[0]?.ceasedOn).toBe("1998-06-30");
   });
@@ -187,7 +187,7 @@ describe("parseCompanyProfile (renamed fixture)", () => {
     // The office sits on two address lines with the locality set to
     // the wider county; assert the postcode and locality, not `region`.
     expect(out.registeredOfficeAddress?.postalCode).toBe("ZZ99 2AA");
-    expect(out.registeredOfficeAddress?.locality).toBe("Sampleshire");
+    expect(out.registeredOfficeAddress?.locality).toBe("Brindleshire");
   });
 });
 
@@ -269,7 +269,7 @@ describe("parseSearchResponse", () => {
     expect(out).toHaveLength(5);
     // Top hit is the parent company.
     expect(out[0]?.companyNumber).toBe("99000001");
-    expect(out[0]?.name).toBe("EXAMPLE TRADING PLC");
+    expect(out[0]?.name).toBe("HALLOWBY TRADING PLC");
     expect(out[0]?.type).toBe("plc");
   });
 
@@ -294,7 +294,7 @@ describe("parseSearchResponse", () => {
     // The composed snippet for the top hit includes the postcode and
     // is what the search dropdown surfaces to the user. We pass it
     // through unchanged.
-    expect(out[0]?.address).toContain("Exampleton");
+    expect(out[0]?.address).toContain("Linchester");
     expect(out[0]?.address).toContain("ZZ99 1AA");
   });
 
@@ -353,7 +353,7 @@ describe("parseOfficersResponse", () => {
     const [secretary] = parseOfficersResponse({
       items: [
         {
-          name: "EXAMPLE SECRETARIAT LIMITED",
+          name: "HALLOWBY SECRETARIAT LIMITED",
           officer_role: "corporate-secretary",
           identification: {
             identification_type: "uk-limited-company",

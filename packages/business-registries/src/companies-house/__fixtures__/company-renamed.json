@@ -21,7 +21,7 @@
     "overdue": false
   },
   "can_file": true,
-  "company_name": "SAMPLE DESIGNS LIMITED",
+  "company_name": "TRESWELL DESIGNS LIMITED",
   "company_number": "99000002",
   "company_status": "active",
   "confirmation_statement": {
@@ -48,7 +48,7 @@
     {
       "ceased_on": "1998-06-30",
       "effective_from": "1990-02-01",
-      "name": "SAMPLE MACHINES LIMITED"
+      "name": "TRESWELL MACHINES LIMITED"
     },
     {
       "ceased_on": "1990-02-01",
@@ -57,9 +57,9 @@
     }
   ],
   "registered_office_address": {
-    "address_line_1": "2 Sample Road",
-    "address_line_2": "Sampleton",
-    "locality": "Sampleshire",
+    "address_line_1": "2 Fennel Road",
+    "address_line_2": "Brindlecombe",
+    "locality": "Brindleshire",
     "postal_code": "ZZ99 2AA"
   },
   "registered_office_is_in_dispute": false,

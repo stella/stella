@@ -586,7 +586,7 @@ describe("Companies House full lookup", () => {
       const cases = [
         ["companies-house", "99000001", "standard"],
         ["companies-house", "99000001", "full"],
-        ["companies-house", "Example Trading", undefined],
+        ["companies-house", "Hallowby Trading", undefined],
         ["denue", "9999999", undefined],
         ["denue", "restaurante", undefined],
         ["edgar", "9999999999", undefined],
@@ -624,7 +624,7 @@ describe("Companies House full lookup", () => {
     ) => {
       profileRequests.push(new Headers(init?.headers).get("Authorization"));
       return Response.json({
-        company_name: "EXAMPLE TRADING LP",
+        company_name: "HALLOWBY TRADING LP",
         company_number: companyNumber,
         company_status: "active",
         type: "scottish-partnership",
@@ -684,7 +684,7 @@ describe("Companies House full lookup", () => {
         ...options,
         detail: "full",
       });
-      expect(full?.name).toBe("EXAMPLE TRADING LP");
+      expect(full?.name).toBe("HALLOWBY TRADING LP");
       expect(full?.details).toMatchObject({
         full: {
           officers: { status: "not-registered" },

@@ -10,19 +10,19 @@
       "company_type": "plc",
       "company_number": "99000001",
       "address": {
-        "address_line_1": "Sample Way",
+        "address_line_1": "Mercer Way",
         "country": "United Kingdom",
-        "locality": "Exampleton",
+        "locality": "Linchester",
         "postal_code": "ZZ99 1AA",
-        "premises": "Example House, 1 Sample Street"
+        "premises": "Fenwick House, 1 Tanner Street"
       },
-      "title": "EXAMPLE TRADING PLC",
-      "address_snippet": "Example House, 1 Sample Street, Sample Way, Exampleton, United Kingdom, ZZ99 1AA",
+      "title": "HALLOWBY TRADING PLC",
+      "address_snippet": "Fenwick House, 1 Tanner Street, Mercer Way, Linchester, United Kingdom, ZZ99 1AA",
       "description": "99000001 - Incorporated on 2 January 1950",
       "links": {
         "self": "/company/99000001"
       },
-      "snippet": "EXAMPLE STORES (HOLDINGS) PUBLIC LIMITED COMPANY",
+      "snippet": "HALLOWBY STORES (HOLDINGS) PUBLIC LIMITED COMPANY",
       "matches": {
         "snippet": []
       }
@@ -38,19 +38,19 @@
       "company_type": "ltd",
       "company_number": "99000004",
       "address": {
-        "address_line_1": "4 Sample Street",
+        "address_line_1": "4 Tanner Street",
         "country": "England",
-        "locality": "Sampleton",
+        "locality": "Brindlecombe",
         "postal_code": "ZZ99 2AA",
-        "premises": "Sample Building"
+        "premises": "Mercer Building"
       },
       "title": "99000004 LTD",
-      "address_snippet": "Sample Building, 4 Sample Street, Sampleton, England, ZZ99 2AA",
+      "address_snippet": "Mercer Building, 4 Tanner Street, Brindlecombe, England, ZZ99 2AA",
       "description": "99000004 - Dissolved on 17 September 2024",
       "links": {
         "self": "/company/99000004"
       },
-      "snippet": "EXAMPLE TRADING INTERNATIONAL LTD",
+      "snippet": "HALLOWBY TRADING INTERNATIONAL LTD",
       "matches": {
         "snippet": []
       }
@@ -66,13 +66,13 @@
       "company_type": "ltd",
       "company_number": "99000005",
       "address": {
-        "address_line_1": "Example Place",
-        "locality": "Exampleford",
+        "address_line_1": "Linden Place",
+        "locality": "Corringford",
         "postal_code": "ZZ99 3AA",
         "premises": "5"
       },
-      "title": "EXAMPLE TRADING (FINANCE) LIMITED",
-      "address_snippet": "5 Example Place, Exampleford, ZZ99 3AA",
+      "title": "HALLOWBY TRADING (FINANCE) LIMITED",
+      "address_snippet": "5 Linden Place, Corringford, ZZ99 3AA",
       "description": "99000005 - Dissolved on 28 February 2023",
       "links": {
         "self": "/company/99000005"
@@ -92,13 +92,13 @@
       "company_type": "uk-establishment",
       "company_number": "BR999001",
       "address": {
-        "locality": "Sampleford",
+        "locality": "Brindleford",
         "postal_code": "ZZ99 4AA",
-        "premises": "Example Branch House",
-        "region": "Sample Road"
+        "premises": "Fenwick Branch House",
+        "region": "Fennel Road"
       },
-      "title": "EXAMPLE TRADING (BRANCH) LIMITED",
-      "address_snippet": "Example Branch House, Sampleford, Sample Road, ZZ99 4AA",
+      "title": "HALLOWBY TRADING (BRANCH) LIMITED",
+      "address_snippet": "Fenwick Branch House, Brindleford, Fennel Road, ZZ99 4AA",
       "description": "BR999001 - Closed",
       "links": {
         "self": "/company/BR999001"
@@ -118,14 +118,14 @@
       "company_type": "ltd",
       "company_number": "99000006",
       "address": {
-        "address_line_1": "Sample Way",
+        "address_line_1": "Mercer Way",
         "country": "United Kingdom",
-        "locality": "Exampleton",
+        "locality": "Linchester",
         "postal_code": "ZZ99 1AA",
-        "premises": "Example House, 1 Sample Street"
+        "premises": "Fenwick House, 1 Tanner Street"
       },
-      "title": "EXAMPLE TRADING PROPERTIES LIMITED",
-      "address_snippet": "Example House, 1 Sample Street, Sample Way, Exampleton, United Kingdom, ZZ99 1AA",
+      "title": "HALLOWBY TRADING PROPERTIES LIMITED",
+      "address_snippet": "Fenwick House, 1 Tanner Street, Mercer Way, Linchester, United Kingdom, ZZ99 1AA",
       "description": "99000006 - Incorporated on 19 April 2011",
       "links": {
         "self": "/company/99000006"

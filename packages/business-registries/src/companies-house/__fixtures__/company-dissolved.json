@@ -13,7 +13,7 @@
     "last_made_up_to": "2013-01-10"
   },
   "can_file": false,
-  "company_name": "EXAMPLE DIRECT LIMITED",
+  "company_name": "HALLOWBY DIRECT LIMITED",
   "company_number": "99000003",
   "company_status": "dissolved",
   "date_of_cessation": "2015-06-30",
@@ -36,11 +36,11 @@
     }
   ],
   "registered_office_address": {
-    "address_line_1": "3 Example Close",
-    "address_line_2": "Example Business Park",
-    "locality": "Exampleford",
+    "address_line_1": "3 Orchard Close",
+    "address_line_2": "Corringford Business Park",
+    "locality": "Corringford",
     "postal_code": "ZZ99 3AA",
-    "region": "Exampleshire"
+    "region": "Hallowshire"
   },
   "sic_codes": [
     "47190"

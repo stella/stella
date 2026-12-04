@@ -254,7 +254,7 @@ test.each(["profile", "search", "officers"] as const)(
         case "profile":
           return await lookupByCompanyNumber("99000001", config);
         case "search":
-          return await searchByName("Example", config);
+          return await searchByName("Hallowby", config);
         case "officers":
           return await lookupOfficersByCompanyNumber("99000001", config);
         default:

@@ -133,7 +133,7 @@ describe("lookupByCompanyNumber mocked", () => {
     });
     expect(result).not.toBeNull();
     expect(result?.companyNumber).toBe("99000001");
-    expect(result?.name).toBe("EXAMPLE TRADING PLC");
+    expect(result?.name).toBe("HALLOWBY TRADING PLC");
     expect(result?.status.type).toBe("active");
     expect(ctx.captured.url).toBe(
       "https://api.company-information.service.gov.uk/company/99000001",
@@ -219,13 +219,13 @@ describe("searchByName mocked", () => {
     const ctx = captureRequest(200, JSON.stringify(searchFixture));
     restore = ctx.restore;
 
-    const results = await searchByName("Example", {
+    const results = await searchByName("Hallowby", {
       observer: "unobserved",
       apiKey: TEST_API_KEY,
     });
     expect(results).toHaveLength(5);
-    expect(results[0]?.name).toBe("EXAMPLE TRADING PLC");
-    expect(ctx.captured.url).toContain("/search/companies?q=Example");
+    expect(results[0]?.name).toBe("HALLOWBY TRADING PLC");
+    expect(ctx.captured.url).toContain("/search/companies?q=Hallowby");
     expect(ctx.captured.url).toContain("items_per_page=20");
   });
 
@@ -234,7 +234,7 @@ describe("searchByName mocked", () => {
     restore = ctx.restore;
 
     await searchByName(
-      "Example",
+      "Hallowby",
       { observer: "unobserved", apiKey: TEST_API_KEY },
       { limit: 500 },
     );

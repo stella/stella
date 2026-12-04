@@ -157,17 +157,17 @@ describe("renderLookupHit", () => {
     const hit = {
       registry: "companies-house",
       id: "99000007",
-      name: "EXAMPLE ENGINES PLC",
+      name: "HALLOWBY ENGINES PLC",
       legalForm: "plc",
       address: {
-        line1: "Example House, 4 Sample Street",
+        line1: "Fenwick House, 4 Tanner Street",
         line2: null,
         postalCode: "ZZ99 7AA",
         city: "London",
         region: null,
         country: "United Kingdom",
         textAddress:
-          "Example House, 4 Sample Street, London, United Kingdom, ZZ99 7AA",
+          "Fenwick House, 4 Tanner Street, London, United Kingdom, ZZ99 7AA",
       },
       registryUrl:
         "https://find-and-update.company-information.service.gov.uk/company/99000007",
@@ -175,7 +175,7 @@ describe("renderLookupHit", () => {
         registry: "companies-house",
         company: {
           companyNumber: "99000007",
-          name: "EXAMPLE ENGINES PLC",
+          name: "HALLOWBY ENGINES PLC",
           status: { type: "active" },
           statusDetail: null,
           type: "plc",
@@ -199,7 +199,7 @@ describe("renderLookupHit", () => {
     } satisfies BusinessRegistryHit;
 
     expect(renderLookupOutput(null, hit)).toBe(
-      "**EXAMPLE ENGINES PLC**, public limited company registered in England and Wales (company number 99000007) whose registered office is at Example House, 4 Sample Street, London, United Kingdom, ZZ99 7AA",
+      "**HALLOWBY ENGINES PLC**, public limited company registered in England and Wales (company number 99000007) whose registered office is at Fenwick House, 4 Tanner Street, London, United Kingdom, ZZ99 7AA",
     );
   });
 
@@ -1297,9 +1297,13 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
       }),
     });
     const outcome = await resolver({ registry: "krs", query: "0000123456" });
-    expect(outcome).toEqual({
+    expect(outcome).toMatchObject({
       type: "error",
       message: "Configure credentials for the 'krs' registry before using it",
+      configurationRequired: {
+        status: 428,
+        code: "registry_configuration_required",
+      },
     });
     expect(lookupCalls).toBe(0);
   });
@@ -1377,9 +1381,9 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
         }),
       },
     );
-    expect(error).toBe(
-      'Field "buyer_krs": no company found in KRS for "0000123456".',
-    );
+    expect(error).toEqual({
+      message: 'Field "buyer_krs": no company found in KRS for "0000123456".',
+    });
     expect(values["buyer_krs"]).toBe("0000123456");
   });
 
@@ -1416,9 +1420,16 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
         }),
       },
     );
-    expect(error).toBe(
+    // The message names the field; the refusal keeps its status, code and
+    // setup hint for the fill caller.
+    expect(error?.message).toBe(
       `Field "buyer_krs": KRS lookup failed: Configure credentials for the 'krs' registry before using it`,
     );
+    expect(error?.configurationRequired).toMatchObject({
+      status: 428,
+      code: "registry_configuration_required",
+      hint: expect.stringContaining("organization settings"),
+    });
     // The registry was never called; the submitted number is left untouched.
     expect(lookupCalls).toBe(0);
     expect(values["buyer_krs"]).toBe("0000123456");
@@ -1962,7 +1973,7 @@ describe("built-in party clauses", () => {
     ({
       registry: "companies-house",
       id: "99000007",
-      name: "EXAMPLE ENGINES PLC",
+      name: "HALLOWBY ENGINES PLC",
       legalForm: "plc",
       address: textAddressOf(textAddress),
       registryUrl: "https://example.invalid/uk/99000007",
@@ -1970,7 +1981,7 @@ describe("built-in party clauses", () => {
         registry: "companies-house",
         company: {
           companyNumber: "99000007",
-          name: "EXAMPLE ENGINES PLC",
+          name: "HALLOWBY ENGINES PLC",
           status: { type: "active" },
           statusDetail: null,
           type: "plc",
@@ -2027,9 +2038,9 @@ describe("built-in party clauses", () => {
   test.each([
     [
       "llp",
-      "**EXAMPLE ENGINES PLC**, limited liability partnership (company number 99000007)",
+      "**HALLOWBY ENGINES PLC**, limited liability partnership (company number 99000007)",
     ],
-    [null, "**EXAMPLE ENGINES PLC** (company number 99000007)"],
+    [null, "**HALLOWBY ENGINES PLC** (company number 99000007)"],
   ])(
     "companies-house handles legal form %s without a full record",
     (legalForm, expected) => {
@@ -2042,18 +2053,18 @@ describe("built-in party clauses", () => {
     expect(
       renderLookupOutput(
         null,
-        companiesHouseHit("scotland", "7 Placeholder Lane, Sampleburgh"),
+        companiesHouseHit("scotland", "7 Rowan Lane, Kelburgh"),
       ),
     ).toBe(
-      "**EXAMPLE ENGINES PLC**, public limited company registered in Scotland (company number 99000007) whose registered office is at 7 Placeholder Lane, Sampleburgh",
+      "**HALLOWBY ENGINES PLC**, public limited company registered in Scotland (company number 99000007) whose registered office is at 7 Rowan Lane, Kelburgh",
     );
     expect(
-      renderLookupOutput(null, companiesHouseHit(null, "7 Placeholder Lane")),
+      renderLookupOutput(null, companiesHouseHit(null, "7 Rowan Lane")),
     ).toBe(
-      "**EXAMPLE ENGINES PLC**, public limited company (company number 99000007) whose registered office is at 7 Placeholder Lane",
+      "**HALLOWBY ENGINES PLC**, public limited company (company number 99000007) whose registered office is at 7 Rowan Lane",
     );
     expect(renderLookupOutput(null, companiesHouseHit("scotland", null))).toBe(
-      "**EXAMPLE ENGINES PLC**, public limited company registered in Scotland (company number 99000007)",
+      "**HALLOWBY ENGINES PLC**, public limited company registered in Scotland (company number 99000007)",
     );
   });
 
@@ -2212,7 +2223,7 @@ describe("built-in party clauses", () => {
     ["orsr", orsrHit(ORSR_COMPANY, "Einsteinova 24, Bratislava")],
     ["brreg", brregHit("Snarøyveien 30, 1360 Fornebu")],
     ["prh", prhHit("Mannerheimintie 1, Helsinki")],
-    ["companies-house", companiesHouseHit("scotland", "7 Placeholder Lane")],
+    ["companies-house", companiesHouseHit("scotland", "7 Rowan Lane")],
     ["recherche-entreprises", frenchHit(FR_HEAD_OFFICE)],
     ["krs", krsHit({})],
   ] as const)(

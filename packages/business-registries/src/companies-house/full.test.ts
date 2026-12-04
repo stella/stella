@@ -12,8 +12,8 @@ test("keeps ceased reported control and statements as separate records", () => {
   const reported = companiesHousePscPage.parse(sections.reportedControl, 0);
   expect(reported?.items.map(({ name, ceasedOn }) => [name, ceasedOn])).toEqual(
     [
-      ["EXAMPLE PARENT HOLDINGS LIMITED", "2023-08-17"],
-      ["EXAMPLE GROUP PLC", "2018-02-14"],
+      ["HALLOWBY PARENT HOLDINGS LIMITED", "2023-08-17"],
+      ["HALLOWBY GROUP PLC", "2018-02-14"],
     ],
   );
   expect(
@@ -61,14 +61,14 @@ test("projects officer names, roles and dates without forwarding private fields"
     total: 2,
     items: [
       {
-        name: "EXAMPLE, Alex",
+        name: "MARLOWE, Alex",
         role: "director",
         appointedOn: "2020-05-11",
         appointedBefore: null,
         resignedOn: null,
       },
       {
-        name: "SAMPLE, Jordan",
+        name: "PENROSE, Jordan",
         role: "secretary",
         appointedOn: "2011-09-21",
         appointedBefore: null,

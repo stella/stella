@@ -21,7 +21,7 @@
     "overdue": false
   },
   "can_file": true,
-  "company_name": "EXAMPLE TRADING PLC",
+  "company_name": "HALLOWBY TRADING PLC",
   "company_number": "99000001",
   "company_status": "active",
   "confirmation_statement": {
@@ -48,19 +48,19 @@
     {
       "ceased_on": "1985-06-30",
       "effective_from": "1980-01-01",
-      "name": "EXAMPLE STORES (HOLDINGS) PUBLIC LIMITED COMPANY"
+      "name": "HALLOWBY STORES (HOLDINGS) PUBLIC LIMITED COMPANY"
     },
     {
       "ceased_on": "1980-01-01",
       "effective_from": "1950-01-02",
-      "name": "EXAMPLE STORES (HOLDINGS) LIMITED"
+      "name": "HALLOWBY STORES (HOLDINGS) LIMITED"
     }
   ],
   "registered_office_address": {
-    "address_line_1": "Example House, 1 Sample Street",
-    "address_line_2": "Sample Way",
+    "address_line_1": "Fenwick House, 1 Tanner Street",
+    "address_line_2": "Mercer Way",
     "country": "United Kingdom",
-    "locality": "Exampleton",
+    "locality": "Linchester",
     "postal_code": "ZZ99 1AA"
   },
   "registered_office_is_in_dispute": false,

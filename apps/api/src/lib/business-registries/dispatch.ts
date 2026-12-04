@@ -835,13 +835,21 @@ const COMPANIES_HOUSE_API_KEY_ENV_VAR = "COMPANIES_HOUSE_API_KEY";
  * A register that needs a credential nobody configured for this caller. The
  * one typed answer for it, whichever surface asked.
  */
-export const registryConfigurationRequired = (registry: BusinessRegistrySlug) =>
+export const registryConfigurationRequired = (
+  registry: BusinessRegistrySlug,
+): HandlerError<428> =>
   new HandlerError({
     status: 428,
     code: "registry_configuration_required",
     message: `Configure credentials for the '${registry}' registry before using it`,
     hint: "An organization admin can add the registry's credential in organization settings, or the deployment operator can configure it for every organization.",
   });
+
+/** True for the refusal `registryConfigurationRequired` builds. */
+export const isRegistryConfigurationRequired = (
+  error: HandlerError,
+): error is HandlerError<428> =>
+  error.status === 428 && error.code === "registry_configuration_required";
 
 const isCompaniesHouseDeployAvailable = (credential?: string): boolean =>
   Boolean(

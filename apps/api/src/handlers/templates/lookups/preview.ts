@@ -145,7 +145,8 @@ const lookupPreview = createSafeRootHandler(
     }
     if (outcome.type === "error") {
       return Result.err(
-        outcome.upstreamFailure ??
+        outcome.configurationRequired ??
+          outcome.upstreamFailure ??
           new HandlerError({
             status: 502,
             code: "internal_error",

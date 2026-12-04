@@ -175,7 +175,7 @@ describe("sanctions check", () => {
         hit: {
           registry: "companies-house",
           id: "SL099001",
-          name: "EXAMPLE TRADING LP",
+          name: "HALLOWBY TRADING LP",
           legalForm: "scottish-partnership",
           address: null,
           registryUrl:
@@ -198,7 +198,7 @@ describe("sanctions check", () => {
       nameSource: "register",
       subject: {
         type: "organization",
-        name: "EXAMPLE TRADING LP",
+        name: "HALLOWBY TRADING LP",
         identifiers: ["SL099001"],
       },
     });
