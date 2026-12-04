@@ -144,6 +144,33 @@ describe("registry tool input ref hydration", () => {
     );
   });
 
+  test("reads a call stored under an earlier input name under the current one", () => {
+    const hydrate = (input: unknown) =>
+      hydrateRegistryToolInputRefs({
+        input,
+        inputState: PERSISTED_REF_INPUT_STATE,
+        refRegistry: createChatRefRegistry(),
+        toolName: "list_time_entries",
+      });
+
+    const stored = { matter_id: WS_UUID, entity_id: TASK_UUID };
+    expect(hydrate(stored)).toEqual({
+      matter_id: "mat_1",
+      document_id: "ent_1",
+    });
+    expect(hydrate(stored)).toEqual(
+      hydrate({ matter_id: WS_UUID, document_id: TASK_UUID }),
+    );
+    // Two names that disagree are not settled here: the earlier name stays
+    // as stored, and the tool's own validation reports the call.
+    const conflicting = {
+      matter_id: WS_UUID,
+      entity_id: TASK_UUID,
+      document_id: WS_UUID,
+    };
+    expect(hydrate(conflicting)).toMatchObject({ entity_id: TASK_UUID });
+  });
+
   test("reuses the ref a matter already has this turn", () => {
     const registry = createChatRefRegistry();
     const existingRef = registry.toMatterRef(toSafeId<"workspace">(WS_UUID));

@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
 
+import { resolveDeprecatedInputAliases } from "@stll/api-contract/mcp-deprecated-aliases";
+
 import type {
   ChatRefRegistry,
   EntityTarget,
@@ -209,13 +211,22 @@ export const hydrateRegistryToolInputRefs = ({
   toolName,
   unresolvedInputRefs = [],
 }: HydrateRegistryToolInputRefsProps): unknown => {
-  const inputRefs = INPUT_REFS_BY_TOOL.get(toolName);
-  if (inputRefs === undefined || !isRecord(input)) {
+  if (!isRecord(input)) {
     return input;
   }
+  // A call stored before an input was renamed carries the name it was made
+  // with. It is read under the current name, by the rule the MCP path
+  // applies, so its refs are found where they are declared now; a call that
+  // states both names with different values stays as stored.
+  const current = resolveDeprecatedInputAliases(toolName, input);
+  const named = current.ok ? current.value : input;
+  const inputRefs = INPUT_REFS_BY_TOOL.get(toolName);
+  if (inputRefs === undefined) {
+    return named;
+  }
 
-  const matterWorkspaceId = findMatterWorkspaceId({ input, inputRefs });
-  let hydrated = input;
+  const matterWorkspaceId = findMatterWorkspaceId({ input: named, inputRefs });
+  let hydrated = named;
   for (const { kind, param } of inputRefs) {
     hydrated = mapInputRefLeaves({
       input: hydrated,
