@@ -65,7 +65,7 @@
   {
     "access": "read",
     "command": ["case-law", "coverage"],
-    "description": "Check held years and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known. Completeness requires measurement. Slices may overlap. Unadmitted countries return unavailable. In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
+    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable. Publication-month year is when the court published.",
     "name": "case_law_coverage",
     "title": "Read case-law coverage"
   },

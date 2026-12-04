@@ -76,7 +76,6 @@ import {
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
 import { readPreferredLanguageVersionIds } from "@/api/lib/case-law/language-alternates";
-import { PUBLICATION_YEAR_DESCRIPTION } from "@/api/lib/case-law/publication-coverage-contract";
 import { withFacetValues } from "@/api/lib/case-law/search-warnings";
 import {
   CASE_LAW_COVERAGE_PROJECTION,
@@ -635,7 +634,9 @@ export const STELLA_TOOL_DEFINITIONS = [
       readOnlyHint: true,
       openWorldHint: false,
     },
-    description: `Check held years and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known. Completeness requires measurement. Slices may overlap. Unadmitted countries return unavailable. ${PUBLICATION_YEAR_DESCRIPTION}`,
+    description:
+      "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable. " +
+      "Publication-month year is when the court published.",
     inputSchema: caseLawCoverageArgsSchema,
     inputNormalization: {
       country: countryNormalization({
