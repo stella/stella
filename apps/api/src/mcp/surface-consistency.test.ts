@@ -369,7 +369,7 @@ const isInsideEchoedInput = (path: string): boolean =>
  * the surface is headed, so the distance stays visible in one place.
  */
 const MODEL_VISIBLE_TOOL_CEILING = 77;
-const MODEL_VISIBLE_TOKEN_CEILING = 56_557;
+const MODEL_VISIBLE_TOKEN_CEILING = 56_555;
 const MODEL_VISIBLE_TOOL_TARGET = 45;
 const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
 
