@@ -60,6 +60,7 @@ import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-orde
 import { admittedOAuthCredentialForTest } from "@/api/tests/helpers/admitted-oauth-credential";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
@@ -319,7 +320,10 @@ const handleCapabilityCall = async (
   await handleMcpToolCall({
     mode: "advanced",
     ...options,
-    toolName: capabilityExecutorFor(options.args),
+    toolName: uncheckedMcpToolName(
+      capabilityExecutorFor(options.args),
+      "executor picked from the capability id, which may be unknown",
+    ),
   });
 const callCapability = async (args: Record<string, unknown>) =>
   await call(capabilityExecutorFor(args), args);

@@ -254,7 +254,7 @@ describe("submit_feedback approval binding", () => {
 describe("submit_feedback confirmation gate", () => {
   test("a call without confirm is refused before the handler runs", async () => {
     const result = await handleMcpToolCall({
-      args: { ...MINIMAL_ARGS },
+      args: { ...MINIMAL_ARGS, approval_token: "token-from-prepare-feedback" },
       context,
       toolName: "submit_feedback",
     });
