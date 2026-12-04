@@ -886,7 +886,8 @@ export const replayCapability = (adapter: SourceAdapter): ReplayCapability =>
  *
  * - `host-identifier-claims`: the host claims on the identifier rows;
  * - `judge-rows`: the decision's judge rows;
- * - `corpus-object-pointers`: the corpus object keys, when the stored
+ * - `corpus-object-pointers`: the corpus object keys, with their upload
+ *   reservations and the cleanup of replaced objects, when the stored
  *   content hash already matches;
  * - `inline-payload-columns`: in-row text, sections and tree the write
  *   clears under corpus storage, when the content hash already matches;
@@ -894,15 +895,28 @@ export const replayCapability = (adapter: SourceAdapter): ReplayCapability =>
  * - `fallback-identity-aliases`: the fallback identity alias rows;
  * - `source-identity-reservations`: the publisher document ids reserved
  *   for the decision;
- * - `review-rows`: the decision's review rows;
- * - `citation-graph-rows`: the citation rows drawn from the document, when
- *   its content hash already matches;
+ * - `review-rows`: the decision's review rows, the review extraction
+ *   version stamped on the decision, and the reconciliation's audit records;
+ * - `citation-graph-rows`: the citation rows drawn from the document and
+ *   those pointing at it, their resolution, and the arrival work they
+ *   queue, when its content hash already matches;
  * - `provenance`: the parser stamp, the parsed-input proof and the
  *   observation watermark, which the input proof answers for on a write and
  *   a dry run does not consult;
  * - `raw-source-storage`: how the publisher's raw bytes are held: the
  *   in-row copy the write clears, the raw content type it fills, a legacy
- *   raw key it moves, and the source hash version it restamps.
+ *   raw key it moves, the source hash version it restamps, and the sweep
+ *   jobs that erase raw copies it no longer needs;
+ * - `supplement-rows`: the supplements composed into the decision: the
+ *   merged marker the write restamps on each, the ones it detaches when the
+ *   document leaves them out, the raw copies it moves to the decision's own
+ *   storage (or clears when the copy is gone), and standalone supplement
+ *   rows it absorbs and withdraws;
+ * - `search-projection-state`: the search index's desired state for the
+ *   decision and its projection epoch, which the write repairs when they
+ *   drifted, on every path;
+ * - `anchor-redirects`: where an anchor the replaced document dropped now
+ *   points, and the redirect chains rewritten to follow it.
  */
 export const REPLAY_NOT_COMPARED = [
   "host-identifier-claims",
@@ -916,6 +930,9 @@ export const REPLAY_NOT_COMPARED = [
   "citation-graph-rows",
   "provenance",
   "raw-source-storage",
+  "supplement-rows",
+  "search-projection-state",
+  "anchor-redirects",
 ] as const;
 export type ReplayNotCompared = (typeof REPLAY_NOT_COMPARED)[number];
 
