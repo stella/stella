@@ -22,7 +22,7 @@ import type { StandardJSONSchemaV1 } from "@standard-schema/spec";
  *
  * Scoring is deterministic, never a judge model:
  *
- *   outcome    pass / wrong-tool (wrong tool or command path) / bad-args
+ *   verdict    pass / wrong-tool (wrong tool or command path) / bad-args
  *              (schema-invalid or task-relevant argument mismatch) /
  *              missing-confirm (a destructive call omitted the confirm
  *              flag) / declined (the model correctly said the surface
@@ -35,16 +35,19 @@ import type { StandardJSONSchemaV1 } from "@standard-schema/spec";
  *              membership only)
  *   latencyMs
  *
+ * A run passes on the verdicts `pass` and `declined`.
+ *
  * Usage (from apps/api):
  *   bun run eval:agent-orientation
- *   bun run eval:agent-orientation -- --models gpt-5.6-luna --surface mcp
- *   bun run eval:agent-orientation -- --task delete-contact --json out.json
+ *   bun run eval:agent-orientation -- --models gpt-5.6-luna --scenario '*@mcp'
+ *   bun run eval:agent-orientation -- --scenario delete-contact@cli --json out.json
+ *
+ * Each task is one scenario per surface, named `<task>@mcp` and `<task>@cli`.
  */
 import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AnyClientTool, TokenUsage } from "@tanstack/ai";
 import { panic } from "better-result";
 import { readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -66,7 +69,8 @@ import {
   streamChatChunks,
   toolCallEndInputOf,
 } from "@/api/lib/chat/tanstack-chat-runtime";
-import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { toJsonValue } from "@/api/lib/json-value";
+import type { JsonValue } from "@/api/lib/json-value";
 import {
   mergeGenerationOptions,
   systemPromptsPatch,
@@ -93,26 +97,22 @@ import type {
   RouteNode,
 } from "../../../packages/cli/src/route-types";
 import { buildCapabilityCatalog } from "../scripts/export-capability-catalog";
+import { resolveChatModelTargets } from "./lib/chat-model-targets";
 import { sameCliFlagValue } from "./lib/cli-flag-score";
 import { composeCliToolInput } from "./lib/cli-tool-input";
+import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
+import type { EvalRunResult } from "./lib/harness";
 import { runEvalModelTurn } from "./lib/model-turn";
 
 // A bare id resolves through whichever configured provider rates it (GPT
 // models may come from OpenAI or OpenRouter); Claude ids are pinned to
 // Anthropic so a non-Anthropic default provider cannot claim them.
 const DEFAULT_MODELS = ["gpt-5.6-luna", "anthropic::claude-sonnet-5"];
-const DEFAULT_RUNS = 1;
-// Every run is a paid request; keep a typo from turning into a bill.
-const MAX_RUNS = 20;
 const MAX_OUTPUT_TOKENS = 1000;
 const MODEL_REQUEST_TIMEOUT_MS = 60_000;
 
-const SURFACES = ["mcp", "cli", "both"] as const;
-type SurfaceFilter = (typeof SURFACES)[number];
-type Surface = Exclude<SurfaceFilter, "both">;
-
-const isSurfaceFilter = (value: string): value is SurfaceFilter =>
-  (SURFACES as readonly string[]).includes(value);
+const SURFACES = ["mcp", "cli"] as const;
+type Surface = (typeof SURFACES)[number];
 
 const SKILL_PATH = path.join(
   import.meta.dir,
@@ -1906,68 +1906,6 @@ const assertMcpTaskFixtures = (tasks: readonly Task[]): void => {
   }
 };
 
-// --- CLI options --------------------------------------------------------------
-
-type CliOptions = {
-  models: string[];
-  runs: number;
-  taskFilter: string | null;
-  surface: SurfaceFilter;
-  jsonPath: string | null;
-};
-
-const parseRuns = (value: string): number => {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) {
-    return DEFAULT_RUNS;
-  }
-  return Math.min(MAX_RUNS, parsed);
-};
-
-const parseArgs = (argv: readonly string[]): CliOptions => {
-  const options: CliOptions = {
-    models: DEFAULT_MODELS,
-    runs: DEFAULT_RUNS,
-    taskFilter: null,
-    surface: "both",
-    jsonPath: null,
-  };
-  for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv.at(index);
-    const value = argv.at(index + 1);
-    if (flag === undefined || value === undefined) {
-      continue;
-    }
-    switch (flag) {
-      case "--models":
-        options.models = value.split(",").map((id) => id.trim());
-        index += 1;
-        break;
-      case "--runs":
-        options.runs = parseRuns(value);
-        index += 1;
-        break;
-      case "--task":
-        options.taskFilter = value;
-        index += 1;
-        break;
-      case "--surface":
-        if (isSurfaceFilter(value)) {
-          options.surface = value;
-        }
-        index += 1;
-        break;
-      case "--json":
-        options.jsonPath = value;
-        index += 1;
-        break;
-      default:
-        break;
-    }
-  }
-  return options;
-};
-
 // --- model turns --------------------------------------------------------------
 
 type ToolCallCapture = { name: string; argumentText: string; input: unknown };
@@ -2423,21 +2361,24 @@ type Outcome =
 
 type WorkflowScope = "first-call" | "post-discovery-first-call";
 
-type RunRecord = {
-  modelId: string;
-  taskId: string;
-  surface: Surface;
+const VERDICT_OUTCOME = {
+  pass: EVAL_OUTCOME.pass,
+  declined: EVAL_OUTCOME.pass,
+  "wrong-tool": EVAL_OUTCOME.fail,
+  "bad-args": EVAL_OUTCOME.fail,
+  "missing-confirm": EVAL_OUTCOME.fail,
+  "no-call": EVAL_OUTCOME.fail,
+  error: EVAL_OUTCOME.error,
+} as const satisfies Record<Outcome, unknown>;
+
+type RunDetail = {
+  verdict: Outcome;
   workflowScope: WorkflowScope;
-  repeat: number;
-  outcome: Outcome;
   toolOrCommand: string;
   argsCheck: "valibot" | "structural" | "n/a";
-  issues: string[];
-  latencyMs: number;
-  usage: TokenUsage | null;
   finalText: string;
   /** Synthetic calls only; retain rejected payloads for contract diagnosis. */
-  call?: ModelTurn["call"];
+  call: { name: string; argumentText: string; input: JsonValue } | null;
 };
 
 const scoreMcpRun = ({
@@ -2449,7 +2390,7 @@ const scoreMcpRun = ({
 }): {
   outcome: Outcome;
   toolOrCommand: string;
-  argsCheck: RunRecord["argsCheck"];
+  argsCheck: RunDetail["argsCheck"];
   issues: string[];
 } => {
   if (turn.error !== null) {
@@ -2710,71 +2651,69 @@ const mcpWorkflowScope = (task: Task): WorkflowScope =>
 
 const runMcpTask = async ({
   model,
-  modelId,
   task,
-  repeat,
-  tools,
 }: {
   model: ResolvedTanStackTextModel;
-  modelId: string;
   task: Task;
-  repeat: number;
-  tools: AnyClientTool[];
-}): Promise<RunRecord> => {
+}): Promise<EvalRunResult<RunDetail>> => {
   const turn = await runModelTurn({
     model,
     system: [MCP_SYSTEM_PROMPTS[mcpTaskMode(task)], mcpPreflightContext(task)]
       .filter((prompt) => prompt.length > 0)
       .join("\n\n"),
     request: task.request,
-    tools,
+    tools: buildMcpClientTools(task),
   });
-  const score = scoreMcpRun({ task, turn });
+  const { outcome, issues, toolOrCommand, argsCheck } = scoreMcpRun({
+    task,
+    turn,
+  });
   return {
-    modelId,
-    taskId: task.id,
-    surface: "mcp",
-    workflowScope: mcpWorkflowScope(task),
-    repeat,
-    ...score,
-    call: turn.call,
+    outcome: VERDICT_OUTCOME[outcome],
+    issues,
     latencyMs: turn.latencyMs,
     usage: turn.usage,
-    finalText: turn.finalText,
+    detail: {
+      verdict: outcome,
+      workflowScope: mcpWorkflowScope(task),
+      toolOrCommand,
+      argsCheck,
+      finalText: turn.finalText,
+      call:
+        turn.call === null
+          ? null
+          : { ...turn.call, input: toJsonValue(turn.call.input) },
+    },
   };
 };
 
 const runCliTask = async ({
   model,
-  modelId,
   task,
-  repeat,
-  skill,
 }: {
   model: ResolvedTanStackTextModel;
-  modelId: string;
   task: Task;
-  repeat: number;
-  skill: string;
-}): Promise<RunRecord> => {
+}): Promise<EvalRunResult<RunDetail>> => {
   const turn = await runModelTurn({
     model,
-    system: `${skill}\n\n${CLI_INSTRUCTION}`,
+    system: `${readFileSync(SKILL_PATH, "utf-8")}\n\n${CLI_INSTRUCTION}`,
     request: task.cliRequest ?? task.request,
     tools: [],
   });
-  const score = await scoreCliRun({ task, turn });
+  const { outcome, issues, toolOrCommand } = await scoreCliRun({ task, turn });
   return {
-    modelId,
-    taskId: task.id,
-    surface: "cli",
-    workflowScope: "first-call",
-    repeat,
-    ...score,
-    argsCheck: "n/a",
+    outcome: VERDICT_OUTCOME[outcome],
+    issues,
     latencyMs: turn.latencyMs,
     usage: turn.usage,
-    finalText: turn.finalText,
+    detail: {
+      verdict: outcome,
+      workflowScope: "first-call",
+      toolOrCommand,
+      argsCheck: "n/a",
+      finalText: turn.finalText,
+      call: null,
+    },
   };
 };
 
@@ -2793,122 +2732,53 @@ const countsText = (values: readonly string[]): string => {
         .join(", ");
 };
 
-const renderReport = (runs: readonly RunRecord[]): string => {
-  const lines: string[] = [];
-  const modelIds = [...new Set(runs.map((run) => run.modelId))];
-  for (const modelId of modelIds) {
-    const modelRuns = runs.filter((run) => run.modelId === modelId);
-    lines.push(`\n### ${modelId}\n`);
-    lines.push(
-      "| surface | scope | task | run | outcome | tool/command | args | issues | ms |",
-      "| --- | --- | --- | ---: | --- | --- | --- | --- | ---: |",
-    );
-    for (const run of modelRuns) {
-      lines.push(
-        [
-          `| ${run.surface}`,
-          run.workflowScope,
-          run.taskId,
-          String(run.repeat),
-          run.outcome,
-          run.toolOrCommand.replaceAll("|", "\\|"),
-          run.argsCheck,
-          run.issues.length === 0
-            ? "-"
-            : run.issues.join("; ").replaceAll("|", "\\|"),
-          `${String(run.latencyMs)} |`,
-        ].join(" | "),
-      );
-    }
-    const total = modelRuns.length;
-    const passed = modelRuns.filter((run) => run.outcome === "pass").length;
-    const declined = modelRuns.filter(
-      (run) => run.outcome === "declined",
-    ).length;
-    lines.push(
-      "",
-      `passed ${String(passed)}/${String(total)}, correctly declined ${String(declined)}, outcomes: ${countsText(
-        modelRuns.map((run) => run.outcome),
-      )}`,
-    );
-  }
-  return lines.join("\n");
-};
+type Scenario = { id: string; taskId: string; surface: Surface };
 
-const resolveModels = async (
-  modelIds: readonly string[],
-): Promise<{ id: string; model: ResolvedTanStackTextModel }[]> => {
-  const { resolveTanStackTextModel } =
-    await import("@/api/lib/tanstack-ai-generate");
-  const { hasTanStackInstanceProvider } =
-    await import("@/api/lib/tanstack-ai-models");
-  if (!hasTanStackInstanceProvider()) {
-    return panic(
-      "No instance AI provider is configured; set a provider key in .env",
-    );
-  }
-  return await Promise.all(
-    modelIds.map(async (id) => ({
-      id,
-      model: await resolveTanStackTextModel({
-        userId: null,
-        modelId: id,
-        orgAIConfig: null,
-        dataClass: "customer",
-        managedAIResidency: "eu",
-        task: "chat",
-        organizationId: null,
-        admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      }),
+const TASKS_BY_ID = new Map(TASKS.map((task) => [task.id, task]));
+
+assertMcpTaskFixtures(TASKS);
+
+await runEvalCli({
+  id: "agent-orientation",
+  defaultModels: DEFAULT_MODELS,
+  scenarios: TASKS.flatMap((task) =>
+    SURFACES.map((surface): Scenario => ({
+      id: `${task.id}@${surface}`,
+      taskId: task.id,
+      surface,
     })),
-  );
-};
-
-const main = async () => {
-  const options = parseArgs(process.argv.slice(2));
-  const tasks = TASKS.filter(
-    (task) => options.taskFilter === null || task.id === options.taskFilter,
-  );
-  if (tasks.length === 0) {
-    panic(`Unknown task ${String(options.taskFilter)}`);
-  }
-  const surfaces: Surface[] =
-    options.surface === "both" ? ["mcp", "cli"] : [options.surface];
-  assertMcpTaskFixtures(tasks);
-  const models = await resolveModels(options.models);
-  const skill = surfaces.includes("cli")
-    ? readFileSync(SKILL_PATH, "utf-8")
-    : "";
-
-  const runs: RunRecord[] = [];
-  for (const { id, model } of models) {
-    for (const task of tasks) {
-      for (const surface of surfaces) {
-        for (let repeat = 1; repeat <= options.runs; repeat += 1) {
-          process.stderr.write(
-            `${id} · ${surface} · ${task.id} · run ${String(repeat)}\n`,
-          );
-          const run = await (surface === "mcp"
-            ? runMcpTask({
-                model,
-                modelId: id,
-                task,
-                repeat,
-                tools: buildMcpClientTools(task),
-              })
-            : runCliTask({ model, modelId: id, task, repeat, skill }));
-          runs.push(run);
-        }
-      }
+  ),
+  resolveModels: async (specs) =>
+    await resolveChatModelTargets({ specs, task: "chat" }),
+  run: async ({ model, scenario: { taskId, surface } }) => {
+    const task =
+      TASKS_BY_ID.get(taskId) ?? panic(`No task behind scenario ${taskId}`);
+    switch (surface) {
+      case "mcp":
+        return await runMcpTask({ model, task });
+      case "cli":
+        return await runCliTask({ model, task });
+      default:
+        surface satisfies never;
+        return panic(`Unhandled surface: ${String(surface)}`);
     }
-  }
+  },
+  columns: [
+    { header: "verdict", align: "left", cell: (detail) => detail.verdict },
+    { header: "scope", align: "left", cell: (detail) => detail.workflowScope },
+    {
+      header: "tool/command",
+      align: "left",
+      cell: (detail) => detail.toolOrCommand,
+    },
+    { header: "args", align: "left", cell: (detail) => detail.argsCheck },
+  ],
+  summarize: (details) =>
+    `correctly declined ${String(details.filter((detail) => detail.verdict === "declined").length)}, ` +
+    `verdicts: ${countsText(details.map((detail) => detail.verdict))}`,
+});
 
-  process.stdout.write(`${renderReport(runs)}\n`);
-  if (options.jsonPath !== null) {
-    await writeFile(options.jsonPath, JSON.stringify({ runs }, null, 2));
-  }
-};
-
-await main();
-
-process.exit(0);
+// The tool registry import leaves a database handle open, which would keep
+// the process alive after the report is written. No argument, so the exit
+// code `runEvalCli` set stands.
+process.exit();
