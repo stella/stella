@@ -39,6 +39,7 @@ const DETAIL_LABELS = {
     dateRegistered: "Datum zápisu",
     czNace: "CZ-NACE",
     registryUrl: "Zdroj",
+    source: "Zdrojový registr",
     status: "Stav subjektu",
     courtFile: "Spisová značka",
     court: "Soud",

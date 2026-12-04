@@ -1,4 +1,5 @@
 import type { AresRzpEnrichment } from "./rzp.js";
+import type { AresSource } from "./sources.js";
 
 // ---------------------------------------------------------------------------
 // Raw ARES API response types (RES register)
@@ -46,6 +47,38 @@ export type AresResRecord = {
 export type AresResResponse = {
   icoId: string;
   zaznamy: AresResRecord[];
+};
+
+// ---------------------------------------------------------------------------
+// Raw ARES API response types (basic subject record across all sources)
+// ---------------------------------------------------------------------------
+
+/** One source register's view in a basic subject record (`dalsiUdaje`). */
+export type AresSubjectSourceDetail = {
+  pravniForma?: string;
+  pravniFormaRos?: string;
+  datovyZdroj?: string;
+};
+
+/**
+ * Basic subject record (`/ekonomicke-subjekty/{ico}`). This is the record
+ * kind the name search lists, aggregated over every source register, so it
+ * also covers subjects RES does not hold (for example trusts in ROS).
+ */
+export type AresSubjectRecord = (
+  { ico: string; icoId?: string } | { ico?: undefined; icoId: string }
+) & {
+  obchodniJmeno: string;
+  sidlo?: AresRawAddress;
+  pravniForma?: string;
+  pravniFormaRos?: string;
+  datumVzniku?: string;
+  datumZaniku?: string;
+  czNace?: string[];
+  primarniZdroj?: string;
+  /** Source code to state code (`stavZdrojeRos: "AKTIVNI"`, ...). */
+  seznamRegistraci?: Record<string, string>;
+  dalsiUdaje?: AresSubjectSourceDetail[];
 };
 
 // ---------------------------------------------------------------------------
@@ -247,6 +280,13 @@ export type AresCompany = {
   dateRegistered: string | null;
   czNace: string[];
   registryUrl: string;
+  /**
+   * The source register the base record was read from: `res` for the RES
+   * record, otherwise the primary source of the basic subject record (for
+   * example `ros` for a trust). `null` when ARES names a source this
+   * adapter does not know.
+   */
+  source: AresSource | null;
   status: string | null;
   // VR-enriched fields (null when entity is not in commercial register)
   courtFile: AresCourtFile | null;

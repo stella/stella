@@ -12,6 +12,10 @@ import type {
 } from "@stll/business-registries/ares";
 import { getAresCourtName } from "@stll/business-registries/ares/court-names";
 import { getAresLegalFormName } from "@stll/business-registries/ares/legal-forms";
+import {
+  getAresSourceName,
+  parseAresSource,
+} from "@stll/business-registries/ares/sources";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import {
   Accordion,
@@ -524,6 +528,10 @@ const RegistryDetailValue = ({
     }
     if (registry === "ares" && detailKey === "legalForm") {
       return <bdi>{getAresLegalFormName(value) ?? value}</bdi>;
+    }
+    if (registry === "ares" && detailKey === "source") {
+      const source = parseAresSource(value);
+      return <bdi>{source ? getAresSourceName(source) : value}</bdi>;
     }
     const date = Object.hasOwn(REGISTRY_DATE_FIELDS, detailKey)
       ? parseRegistryCalendarDate(value)

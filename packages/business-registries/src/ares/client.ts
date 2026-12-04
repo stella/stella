@@ -20,7 +20,13 @@ import {
   AresTooBroadError,
   AresValidationError,
 } from "./errors.js";
-import { enrichWithVr, parseResRecord, parseSearchEntry } from "./parse.js";
+import {
+  aresSubjectIco,
+  enrichWithVr,
+  parseResRecord,
+  parseSearchEntry,
+  parseSubjectRecord,
+} from "./parse.js";
 import {
   type AresRzpEnrichment,
   isRzpResponse,
@@ -32,6 +38,7 @@ import type {
   AresResResponse,
   AresSearchResponse,
   AresSearchResult,
+  AresSubjectRecord,
   AresVrResponse,
 } from "./types.js";
 import { normalizeIco, validateIco } from "./validation.js";
@@ -42,7 +49,8 @@ const RES_URL = `${BASE}/ekonomicke-subjekty-res`;
 const RZP_REQUEST_TIMEOUT_MS = 4000;
 const RZP_URL = `${BASE}/ekonomicke-subjekty-rzp`;
 const VR_URL = `${BASE}/ekonomicke-subjekty-vr`;
-const SEARCH_URL = `${BASE}/ekonomicke-subjekty/vyhledat`;
+const SUBJECT_URL = `${BASE}/ekonomicke-subjekty`;
+const SEARCH_URL = `${SUBJECT_URL}/vyhledat`;
 
 const DEFAULT_SEARCH_LIMIT = 50;
 // ARES documents `pocet` as a plain non-negative integer with no
@@ -179,6 +187,35 @@ const isAresResResponse = (value: unknown): value is AresResResponse =>
   typeof value["icoId"] === "string" &&
   Array.isArray(value["zaznamy"]) &&
   value["zaznamy"].every(isAresResRecord);
+
+const isAresSubjectSourceDetail = (value: unknown): boolean =>
+  isRecord(value) &&
+  ["pravniForma", "pravniFormaRos", "datovyZdroj"].every((key) =>
+    hasOptionalString(value, key),
+  );
+
+const isOptionalStringRecord = (value: unknown): boolean =>
+  value === undefined ||
+  (isRecord(value) &&
+    Object.values(value).every((entry) => typeof entry === "string"));
+
+const isAresSubjectRecord = (value: unknown): value is AresSubjectRecord =>
+  isRecord(value) &&
+  (typeof value["ico"] === "string" ||
+    (value["ico"] === undefined && typeof value["icoId"] === "string")) &&
+  hasOptionalString(value, "icoId") &&
+  typeof value["obchodniJmeno"] === "string" &&
+  isAresAddress(value["sidlo"]) &&
+  [
+    "pravniForma",
+    "pravniFormaRos",
+    "datumVzniku",
+    "datumZaniku",
+    "primarniZdroj",
+  ].every((key) => hasOptionalString(value, key)) &&
+  isOptionalStringArray(value["czNace"]) &&
+  isOptionalStringRecord(value["seznamRegistraci"]) &&
+  isOptionalArrayOf(value["dalsiUdaje"], isAresSubjectSourceDetail);
 
 const isAresVrRecord = (
   value: unknown,
@@ -447,12 +484,37 @@ const lookupRzp = async ({
 };
 
 /**
+ * Read the basic subject record, which covers every source register ARES
+ * aggregates. Used for subjects RES does not hold.
+ */
+const lookupSubjectRecord = async (
+  ico: string,
+  options: RegistryClientOptions,
+): Promise<AresCompany | null> => {
+  const subject = await aresGet({
+    url: `${SUBJECT_URL}/${encodeRegistryComponent(ico)}`,
+    isExpectedShape: isAresSubjectRecord,
+    signal: options.signal,
+    observer: options.observer,
+  });
+  // A record for a different subject is never attributed to the request.
+  if (!subject || aresSubjectIco(subject) !== ico) {
+    return null;
+  }
+  return parseSubjectRecord(subject);
+};
+
+/**
  * Look up a Czech economic subject by IČO.
  *
- * Fetches from the RES register first (universal). If `includeVr` is true
- * (default), also fetches from the VR register and merges the richer data.
+ * Reads the RES record. RES does not hold every subject ARES lists (trusts,
+ * for example, are only in ROS), so when RES has no record the basic
+ * subject record, the same record kind the name search returns, is read
+ * instead; `source` says which register the base record came from. If
+ * `includeVr` is true (default), the VR register is fetched in parallel and
+ * its richer data merged.
  *
- * @returns The company data, or `null` if the IČO does not exist.
+ * @returns The company data, or `null` if ARES does not know the IČO.
  * @throws {AresValidationError} if the IČO fails checksum validation
  * @throws {AresAPIError} on ARES API errors
  * @throws {AresRequestError} on network failures
@@ -497,21 +559,19 @@ export const lookupByIco = async (
   );
   try {
     const resData = await resPromise;
+    const primaryRecord = resData?.zaznamy.find((z) => z.primarniZaznam);
+    const company = primaryRecord
+      ? parseResRecord(primaryRecord)
+      : await lookupSubjectRecord(normalized, options);
 
-    if (!resData) {
+    if (!company) {
       return null;
     }
 
-    const primaryRecord = resData.zaznamy.find((z) => z.primarniZaznam);
-    if (!primaryRecord) {
-      return null;
-    }
-
-    const resCompany = parseResRecord(primaryRecord);
-    const [company, rzp] = await Promise.all([
+    const [enriched, rzp] = await Promise.all([
       vrResultPromise.then((vrResult) => {
         if (!includeVr) {
-          return resCompany;
+          return company;
         }
         if (vrResult.status === "rejected") {
           options.signal?.throwIfAborted();
@@ -520,17 +580,14 @@ export const lookupByIco = async (
             vrResult.reason instanceof AresRequestError
           ) {
             options.onVrError?.(vrResult.reason);
-            return {
-              ...resCompany,
-              vrEnrichmentStatus: "unavailable",
-            } as const;
+            return { ...company, vrEnrichmentStatus: "unavailable" } as const;
           }
           throw vrResult.reason;
         }
         if (!vrResult.value) {
-          return { ...resCompany, vrEnrichmentStatus: "not_found" } as const;
+          return { ...company, vrEnrichmentStatus: "not_found" } as const;
         }
-        return enrichWithVr(resCompany, vrResult.value);
+        return enrichWithVr(company, vrResult.value);
       }),
       options.rzp
         ? lookupRzp({
@@ -539,12 +596,13 @@ export const lookupByIco = async (
             observer: options.observer,
             signal: enrichmentSignal,
           })
-        : resCompany.rzp,
+        : company.rzp,
     ]);
     options.signal?.throwIfAborted();
-    return { ...company, rzp };
+    return { ...enriched, rzp };
   } finally {
-    // Stop parallel enrichment if the required RES lookup fails.
+    // Stop parallel enrichment if the base record cannot be read or no
+    // source holds the subject.
     enrichmentController.abort();
   }
 };
