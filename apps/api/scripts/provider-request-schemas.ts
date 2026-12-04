@@ -156,7 +156,7 @@ const FETCH_TIMEOUT_MS = 60_000;
 /** One download of `url`: its body, or why there is none. */
 const downloadOnce = async (
   url: string,
-): Promise<{ bytes: Uint8Array } | { problem: string }> =>
+): Promise<{ bytes: Uint8Array<ArrayBuffer> } | { problem: string }> =>
   await fetch(url, {
     redirect: "follow",
     // A host that stalls mid-response fails the attempt instead of hanging
@@ -176,7 +176,7 @@ const downloadOnce = async (
 export const fetchBytes = async (
   url: string,
   attempt = 1,
-): Promise<Uint8Array> => {
+): Promise<Uint8Array<ArrayBuffer>> => {
   const outcome = await downloadOnce(url);
   if ("bytes" in outcome) {
     return outcome.bytes;
@@ -192,7 +192,7 @@ export const fetchBytes = async (
 
 /** A downloaded specification's text, decompressed as its source states. */
 export const decodeSpecificationBytes = (
-  bytes: Uint8Array,
+  bytes: Uint8Array<ArrayBuffer>,
   compression: RequestSchemaSource["compression"],
 ): string => {
   if (compression === undefined) {
