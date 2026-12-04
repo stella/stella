@@ -18,16 +18,24 @@ import {
   AggregateLockBusy,
   AggregateLockUpgradeRefused,
   createAggregateSavepointDatabase,
+  withAggregateAdvisoryBatch,
   withAggregateLock,
   withAggregateSavepoint,
   withAggregateTransaction,
 } from "./aggregate-lock";
 
-const recorder = () => {
+const recorder = (advisoryKey2?: number) => {
   const statements: string[] = [];
+  const parameters: unknown[][] = [];
   const execute = async (statement: SQL) => {
-    statements.push(new PgDialect().sqlToQuery(statement).sql);
-    return aggregateExecutionRows(statement);
+    const query = new PgDialect().sqlToQuery(statement);
+    statements.push(query.sql);
+    parameters.push(query.params);
+    return aggregateExecutionRows(statement).map((row) =>
+      "key2" in row && advisoryKey2 !== undefined
+        ? { ...row, key2: advisoryKey2 }
+        : row,
+    );
   };
   const rollback = (): never => {
     throw new TransactionRollbackError();
@@ -38,7 +46,7 @@ const recorder = () => {
     transaction: async (run: (child: Transaction) => Promise<unknown>) =>
       await run(asTestRaw<Transaction>({ execute, rollback })),
   });
-  return { tx, statements };
+  return { tx, statements, parameters };
 };
 
 for (const mode of ADVISORY_LOCK_MODES) {
@@ -303,3 +311,147 @@ test("transaction-owning operations retain their parent's aggregate history thro
     message: "Use the aggregate savepoint owner for nested transactions",
   });
 });
+
+for (const aggregate of [
+  "legislationAddress",
+  "legislationAmendmentWork",
+] as const) {
+  test(`${aggregate} batch deduplicates arbitrary input order and retains the individual ledger`, async () => {
+    const fixture = aggregateFences();
+    const { tx, statements } = recorder();
+    if (aggregate === "legislationAddress") {
+      const low = { country: "CZE", slug: "100-2040-sb-a" };
+      const high = { country: "CZE", slug: "300-2040-sb-z" };
+      await withAggregateAdvisoryBatch({
+        aggregate,
+        ids: [high, low, high],
+        tx,
+      });
+      expect(statements).toHaveLength(1);
+      await withAggregateLock({ aggregate, id: low, tx });
+      expect(
+        await rejectionOf(
+          withAggregateLock({
+            aggregate,
+            id: { ...low, slug: "050-2040-sb-before" },
+            tx,
+          }),
+        ),
+      ).toMatchObject({ message: "Aggregate lock rank inversion" });
+    } else {
+      const low = fixture.legislationAmendmentWork.id;
+      const high = { ...low, eli: "eli/cz/sb/2040/300" };
+      await withAggregateAdvisoryBatch({
+        aggregate,
+        ids: [high, low, high],
+        tx,
+      });
+      expect(statements).toHaveLength(1);
+      await withAggregateLock({ aggregate, id: low, tx });
+      expect(
+        await rejectionOf(
+          withAggregateLock({
+            aggregate,
+            id: { ...low, eli: "eli/cz/sb/1900/1" },
+            tx,
+          }),
+        ),
+      ).toMatchObject({ message: "Aggregate lock rank inversion" });
+    }
+    expect(statements.at(0)).toContain("ORDER BY ordinal");
+    expect(statements.at(0)).toContain("AS MATERIALIZED");
+  });
+}
+
+test("batch savepoint rollback releases child ledger while preserving the Work fence", async () => {
+  const { tx } = recorder();
+  await withAggregateAdvisoryBatch({
+    aggregate: "legislationAmendmentWork",
+    ids: [aggregateFences().legislationAmendmentWork.id],
+    tx,
+  });
+  const outcome = await rejectionOf(
+    withAggregateSavepoint(tx, async (child) => {
+      await withAggregateAdvisoryBatch({
+        aggregate: "legislationAddress",
+        ids: [{ country: "CZE", slug: "300-2040-sb-z" }],
+        tx: child,
+      });
+      child.rollback();
+    }),
+  );
+  expect(outcome).toBeInstanceOf(TransactionRollbackError);
+  await withAggregateAdvisoryBatch({
+    aggregate: "legislationAddress",
+    ids: [{ country: "CZE", slug: "100-2040-sb-a" }],
+    tx,
+  });
+});
+
+test("typed advisory batches sort and deduplicate the same identity set deterministically", async () => {
+  const low = { country: "CZE", slug: "100-2040-sb-a" };
+  const high = { country: "CZE", slug: "300-2040-sb-z" };
+  const left = recorder();
+  const right = recorder();
+  await withAggregateAdvisoryBatch({
+    aggregate: "legislationAddress",
+    ids: [high, low, high],
+    tx: left.tx,
+  });
+  await withAggregateAdvisoryBatch({
+    aggregate: "legislationAddress",
+    ids: [low, high],
+    tx: right.tx,
+  });
+  expect(left.statements).toEqual(right.statements);
+  expect(left.parameters).toEqual(right.parameters);
+  expect(left.parameters).toEqual([
+    [
+      0x0f_10_cc_ba,
+      JSON.stringify([
+        { ordinal: 0, identity: JSON.stringify([low.country, low.slug]) },
+        { ordinal: 1, identity: JSON.stringify([high.country, high.slug]) },
+      ]),
+    ],
+  ]);
+});
+
+for (const alias of [false, true]) {
+  test(`typed batch refuses a held shared ${alias ? "physical alias" : "identity"} before new advisory acquisitions`, async () => {
+    const { tx, statements } = recorder(alias ? 7 : undefined);
+    const shared = { country: "CZE", slug: "100-2040-sb-shared" };
+    await withAggregateLock({
+      aggregate: "legislationAddress",
+      id: shared,
+      mode: "shared",
+      tx,
+    });
+    const requested = alias ? { ...shared, slug: "200-2040-sb-alias" } : shared;
+    const refused = await rejectionOf(
+      withAggregateAdvisoryBatch({
+        aggregate: "legislationAddress",
+        ids: [requested],
+        tx,
+      }),
+    );
+    expect(refused).toBeInstanceOf(AggregateLockUpgradeRefused);
+    expect(
+      statements.filter((statement) =>
+        statement.includes("pg_advisory_xact_lock"),
+      ),
+    ).toHaveLength(1);
+    expect(
+      await withAggregateLock({
+        aggregate: "legislationAddress",
+        id: shared,
+        mode: "shared",
+        tx,
+      }),
+    ).toEqual({ status: "locked" });
+    expect(
+      statements.filter((statement) =>
+        statement.includes("pg_advisory_xact_lock"),
+      ),
+    ).toHaveLength(1);
+  });
+}

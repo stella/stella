@@ -1,0 +1,219 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json";
+import type { api } from "@/lib/api";
+
+type PlaybookDetailData = Exclude<
+  NonNullable<
+    Extract<
+      Awaited<ReturnType<ReturnType<typeof api.playbooks>["get"]>>,
+      { data: unknown }
+    >["data"]
+  >,
+  Response
+>;
+
+const PLAYBOOK_ID = "00000000-0000-4000-8000-000000000514";
+const ORGANIZATION_ID = "editor-page-leave-organization";
+const LIST_TEXT = "The playbook list";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/" });
+
+const savedAt = "2026-10-08T08:01:00.000Z";
+let stored: PlaybookDetailData | null = null;
+const originalFetch = globalThis.fetch;
+// The playbook's own address only: a save answers with its new stamp, and a
+// read returns what was saved.
+globalThis.fetch = Object.assign(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const address = input instanceof Request ? input.url : String(input);
+    const url = new URL(address, "http://localhost:3000");
+    const method =
+      init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (url.pathname.endsWith(`/playbooks/${PLAYBOOK_ID}`) && stored) {
+      if (method === "PUT") {
+        let body = "";
+        if (typeof init?.body === "string") {
+          body = init.body;
+        } else if (input instanceof Request) {
+          body = await input.clone().text();
+        }
+        const fields: unknown = JSON.parse(body);
+        stored = {
+          ...stored,
+          ...(typeof fields === "object" && fields !== null ? fields : {}),
+          updatedAt: savedAt,
+        };
+        return Response.json({ updatedAt: savedAt });
+      }
+      if (method === "GET") {
+        return Response.json(stored);
+      }
+    }
+    return Response.json({ message: "Unexpected request" }, { status: 500 });
+  },
+  { preconnect: () => undefined },
+);
+
+const { act, cleanup, fireEvent, render, waitFor, within } =
+  await import("@testing-library/react");
+const {
+  Outlet,
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} = await import("@tanstack/react-router");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { documentTypesOptions, playbookDetailOptions } =
+  await import("@/lib/knowledge/queries");
+const { toSafeId } = await import("@/lib/safe-id");
+const { PlaybookEditor } = await import("./playbook-editor");
+
+const detail = (): PlaybookDetailData => ({
+  id: toSafeId<"playbookDefinition">(PLAYBOOK_ID),
+  name: "Saved playbook",
+  description: "Saved description",
+  scope: null,
+  positions: { version: 3, items: [] },
+  status: "draft",
+  approvedAt: null,
+  createdAt: "2026-10-08T08:00:00.000Z",
+  updatedAt: "2026-10-08T08:00:00.000Z",
+  positionDecisions: {},
+  positionSources: [],
+});
+
+/** The Knowledge page's shape: the open playbook is the address's, so
+ *  leaving the editor is a navigation back to the list. */
+const mountPage = async ({ edited = true }: { edited?: boolean } = {}) => {
+  stored = detail();
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Infinity, staleTime: Infinity },
+    },
+  });
+  client.setQueryData(roleOptions.queryKey, "owner");
+  client.setQueryData(
+    playbookDetailOptions(ORGANIZATION_ID, PLAYBOOK_ID).queryKey,
+    detail(),
+  );
+  client.setQueryData(documentTypesOptions(ORGANIZATION_ID).queryKey, {
+    items: [],
+  });
+  const root = createRootRoute({ component: Outlet });
+  const history = createMemoryHistory({ initialEntries: ["/editor"] });
+  // Through the history, as the page's own navigation goes, so the route
+  // blocker sees it.
+  const toList = () => {
+    history.replace("/list");
+  };
+  const editor = createRoute({
+    getParentRoute: () => root,
+    path: "/editor",
+    component: () => (
+      <PlaybookEditor
+        host={{
+          type: "page",
+          onBack: toList,
+          onSaved: toList,
+          tourAnchors: { back: () => ({}), basics: {}, addPosition: {} },
+        }}
+        organizationId={ORGANIZATION_ID}
+        playbookId={PLAYBOOK_ID}
+      />
+    ),
+  });
+  const list = createRoute({
+    getParentRoute: () => root,
+    path: "/list",
+    component: () => <p>{LIST_TEXT}</p>,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([editor, list]),
+    history,
+  });
+  await router.load();
+  const view = render(
+    <IntlProvider locale="en" messages={messages}>
+      <FormattingProvider locale="en" timeZone="UTC">
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  await waitFor(() =>
+    expect(view.getByDisplayValue(detail().name)).toBeDefined(),
+  );
+  if (edited) {
+    await act(async () => {
+      fireEvent.change(view.getByLabelText(messages.common.name), {
+        target: { value: "Edited playbook" },
+      });
+    });
+  }
+  return { view, client };
+};
+
+afterEach(() => {
+  cleanup();
+  stored = null;
+});
+afterAll(async () => {
+  globalThis.fetch = originalFetch;
+  await unregisterDomEnvironment();
+});
+
+test("Back on an unedited playbook shows the list without asking", async () => {
+  const { view, client } = await mountPage({ edited: false });
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.back }));
+  });
+  await waitFor(() => expect(view.getByText(LIST_TEXT)).toBeDefined());
+  expect(view.queryAllByRole("alertdialog")).toHaveLength(0);
+  client.clear();
+});
+
+test("Back on an edited playbook asks once, and Discard shows the list", async () => {
+  const { view, client } = await mountPage();
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.back }));
+  });
+  const dialog = await waitFor(() => {
+    const open = view.getAllByRole("alertdialog");
+    expect(open).toHaveLength(1);
+    return open[0];
+  });
+  if (dialog === undefined) {
+    throw new TypeError("No leave dialog");
+  }
+  await act(async () => {
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: messages.knowledge.playbooks.discardChanges,
+      }),
+    );
+  });
+  await waitFor(() => expect(view.getByText(LIST_TEXT)).toBeDefined());
+  expect(view.queryAllByRole("alertdialog")).toHaveLength(0);
+  client.clear();
+});
+
+test("saving an edited playbook goes back to the list without asking", async () => {
+  const { view, client } = await mountPage();
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  });
+  await waitFor(() => expect(view.getByText(LIST_TEXT)).toBeDefined());
+  expect(view.queryAllByRole("alertdialog")).toHaveLength(0);
+  client.clear();
+});

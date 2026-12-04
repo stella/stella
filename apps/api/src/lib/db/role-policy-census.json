@@ -13371,6 +13371,16 @@
   },
   {
     "schema": "public",
+    "table": "security_email_log",
+    "policy": "auth_no_stella_access",
+    "command": "ALL",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "false",
+    "withCheck": "false"
+  },
+  {
+    "schema": "public",
     "table": "seller_profiles",
     "policy": "organization_delete",
     "command": "DELETE",

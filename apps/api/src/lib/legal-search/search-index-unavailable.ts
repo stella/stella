@@ -73,15 +73,25 @@ export const corpusIndexReadRefusal = <TStatus extends HandlerErrorStatusCode>(
 };
 
 /**
+ * Whether an answer is the 503 body a search handler returns when the index
+ * is unavailable (`searchIndexUnavailableResponse`), which observed its cause
+ * where it was built.
+ */
+export const isSearchIndexUnavailableBody = (
+  answer: unknown,
+): answer is HttpStatusResponse =>
+  answer instanceof HttpStatusResponse &&
+  isRecord(answer.response) &&
+  answer.response["code"] === SEARCH_INDEX_UNAVAILABLE_CODE;
+
+/**
  * Whether a failure is the search index being unavailable: a thrown refusal,
  * read through the transport wrappers (`Result.tryPromise`, `Result.gen`) it
- * arrives in, or the 503 envelope a search handler returns.
+ * arrives in, or the 503 body a search handler returns.
  */
 export const isSearchIndexUnavailable = (error: unknown): boolean =>
   resolveHandlerError(error)?.code === SEARCH_INDEX_UNAVAILABLE_CODE ||
-  (error instanceof HttpStatusResponse &&
-    isRecord(error.response) &&
-    error.response["code"] === SEARCH_INDEX_UNAVAILABLE_CODE);
+  isSearchIndexUnavailableBody(error);
 
 const SEARCH_INDEX_UNAVAILABLE_REFUSAL_SINK = failureSink({
   event: "legal_search.index_unavailable",

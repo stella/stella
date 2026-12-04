@@ -31,6 +31,7 @@ import {
 } from "@stll/api-contract/legal-file-formats";
 import { SIGNED_DOSSIER_FORMATS } from "@stll/api-contract/signed-dossier-formats";
 import { STRUCTURED_DOCUMENT_FORMATS } from "@stll/api-contract/structured-document-formats";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { encodeDosCodePage } from "@stll/mojibake/dos-code-pages";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -71,6 +72,7 @@ import { readMarkedDownload } from "@/api/handlers/files/marked-download";
 import { readFilePartListEndpoint } from "@/api/handlers/files/part-list";
 import saveFilePartEndpoint from "@/api/handlers/files/part-save";
 import { createReadFileContentEndpoint } from "@/api/handlers/files/read-content";
+import { createRedeemDeliveryEndpoint } from "@/api/handlers/files/redeem-delivery";
 import { readScrubbedDownload } from "@/api/handlers/files/scrubbed-download";
 import { signaturePreviewEndpoint } from "@/api/handlers/files/signature";
 import { signedDossierPreviewEndpoint } from "@/api/handlers/files/signed-dossier";
@@ -88,6 +90,8 @@ import { DESKTOP_EDIT_FILE_TYPE_CONFIG } from "@/api/lib/desktop-edit-file-types
 import { dataBoxPayloadIdentity } from "@/api/lib/email/correspondence/data-box/payload-hash";
 import { parseDataBoxMessage } from "@/api/lib/email/correspondence/data-box/zfo";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { deliverFile } from "@/api/lib/file-delivery/delivery";
+import { readFileDeliveryGrant } from "@/api/lib/file-delivery/grant";
 import { DOCUMENT_ARCHIVE_MAX_BYTES } from "@/api/lib/files/archive-preview-protocol";
 import { xmlDocumentPreviewText } from "@/api/lib/files/e-invoice-text";
 import {
@@ -740,6 +744,77 @@ const redeemThroughEndpoint = async (grant: string, now: number) => {
 };
 
 describe("file URL grants", () => {
+  test("a scoped file delivery stops opening storage when its source matter starts deleting", async () => {
+    const { workspaceId } = await seedAssignedMatterFile();
+    const bytes = new TextEncoder().encode("reformatted document");
+    const delivery = await deliverFile({
+      bytes,
+      fileName: "agreement.docx",
+      contentType: DOCX_MIME_TYPE,
+      downloadUrl: "https://storage.example.test/object",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      owner: {
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        source: {
+          type: "temporary",
+          uploadId: createSafeId<"fileComparisonUpload">(),
+          workspaceId,
+        },
+      },
+    });
+    const grant = contentGrantFromUrl(delivery.downloadUrl);
+    const caller = readFileDeliveryGrant(grant);
+    if (caller === null) {
+      panic("Expected the issued delivery grant");
+    }
+    let opens = 0;
+    const endpoint = createRedeemDeliveryEndpoint({
+      database: (grantee) =>
+        asTestRaw<ScopedDb>(
+          createScopedDb(
+            testDb,
+            CURRENT_MEMBERSHIP,
+            grantee.organizationId,
+            grantee.userId,
+          ),
+        ),
+      openObject: async () => {
+        opens += 1;
+        return await Promise.resolve({
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(bytes);
+              controller.close();
+            },
+          }),
+          contentLength: bytes.byteLength,
+        });
+      },
+    });
+    const redeem = async () =>
+      await endpoint.handler(
+        asTestRaw<Parameters<typeof endpoint.handler>[0]>({
+          route: "/v1/file-content/delivery/:grant" satisfies ApiRoutePath,
+          caller,
+          params: { grant },
+          request: new Request(delivery.downloadUrl),
+        }),
+      );
+    const active = await redeem();
+    if (!(active instanceof Response)) {
+      panic("Expected the active matter's delivery response");
+    }
+    expect(await active.text()).toBe("reformatted document");
+    await testDb
+      .update(workspaces)
+      .set({ status: WORKSPACE_STATUS.deleting })
+      .where(eq(workspaces.id, workspaceId));
+
+    expect(await redeem()).toMatchObject({ code: 404 });
+    expect(opens).toBe(1);
+  });
+
   test("a dedicated principal receives a session-bound signed URL", async () => {
     const { download } = await setupDedicatedDownload();
 

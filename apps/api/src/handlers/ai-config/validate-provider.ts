@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
+import { ORGANIZATION_AI_PROVIDERS } from "@stll/ai-catalog";
 
 import { consumeValidateProviderRateLimit } from "@/api/handlers/ai-config/validate-provider-rate-limit";
 import { supportsRegion } from "@/api/lib/ai-config";
@@ -13,12 +13,13 @@ import {
 import type { SessionHandlerConfig } from "@/api/lib/api-handlers";
 import { isActiveOrganizationMember } from "@/api/lib/auth";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { azureFoundryDeploymentsInputSchema } from "@/api/lib/azure-foundry";
 import { ANTHROPIC_WORKSPACE_ID_PATTERN } from "@/api/lib/chat/anthropic-config";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
 
 export const validateProviderBody = v.object({
-  provider: v.picklist(TANSTACK_AI_PROVIDERS),
+  provider: v.picklist(ORGANIZATION_AI_PROVIDERS),
   apiKey: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
   anthropicWorkspaceId: v.optional(
     v.pipe(
@@ -29,6 +30,9 @@ export const validateProviderBody = v.object({
     ),
   ),
   region: v.optional(v.picklist(["global", "eu", "ch"])),
+  // Azure AI Foundry only: where the deployments are served and which to call.
+  endpoint: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(2048))),
+  deployments: v.optional(azureFoundryDeploymentsInputSchema),
 });
 
 const config = {
@@ -70,6 +74,19 @@ const validateProvider = createSafeSessionHandler(
           code: "ai_config_provider_invalid",
           status: 400,
           message: "Workspace ID is supported only for Anthropic",
+        }),
+      );
+    }
+    if (
+      body.provider !== "azure_foundry" &&
+      (body.endpoint !== undefined || body.deployments !== undefined)
+    ) {
+      return Result.err(
+        new HandlerError({
+          code: "ai_config_provider_invalid",
+          status: 400,
+          message:
+            "Endpoint and deployments are supported only for Azure AI Foundry",
         }),
       );
     }
@@ -129,6 +146,12 @@ const validateProvider = createSafeSessionHandler(
           await probeProvider({
             apiKey: body.apiKey,
             anthropicWorkspaceId: body.anthropicWorkspaceId,
+            ...(body.provider === "azure_foundry"
+              ? {
+                  endpoint: body.endpoint,
+                  azureDeployments: body.deployments,
+                }
+              : {}),
             permit: grantThirdPartyOutboundPermit(),
             provider: body.provider,
           }),

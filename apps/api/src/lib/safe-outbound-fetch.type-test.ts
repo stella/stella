@@ -17,11 +17,17 @@ type RequestContract<Name extends RequestExport> = Parameters<
   ? true
   : false;
 
-export const outboundPermitContract = {
+const numericTimeoutPermitContract = {
   fetchWithResolvedAddress: outbound.fetchWithResolvedAddress,
   fetchStreamWithResolvedAddress: outbound.fetchStreamWithResolvedAddress,
   safeOutboundFetchBytes: outbound.safeOutboundFetchBytes,
   safeOutboundFetchStream: outbound.safeOutboundFetchStream,
+} as const;
+
+export const outboundPermitContract = {
+  ...numericTimeoutPermitContract,
+  safeOutboundFetchStreamWithHeadersTimeout:
+    outbound.safeOutboundFetchStreamWithHeadersTimeout,
 } as const satisfies {
   [Name in RequestExport]: RequestContract<Name> extends true
     ? (typeof outbound)[Name]
@@ -38,7 +44,7 @@ const options = {
 // These calls are compiled as contracts and are never executed.
 export const requireOutboundPermit = async () =>
   await Promise.all(
-    Object.values(outboundPermitContract).map(async (request) => {
+    Object.values(numericTimeoutPermitContract).map(async (request) => {
       // @ts-expect-error An outbound request requires its boundary's permit.
       const missingPermit = await request(options);
       // @ts-expect-error The permit field requires an issued identity.
@@ -48,3 +54,15 @@ export const requireOutboundPermit = async () =>
       return { missingPermit, undefinedPermit, ordinaryPermit };
     }),
   );
+
+export const requireHeadersStreamPermit = async () => {
+  const headersOptions = {
+    maxBytes: options.maxBytes,
+    timeout: { type: "headers", ms: options.timeoutMs },
+    url: options.url,
+  } as const;
+  return await outbound.safeOutboundFetchStreamWithHeadersTimeout(
+    // @ts-expect-error A typed headers stream still requires an issued permit.
+    headersOptions,
+  );
+};

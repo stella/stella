@@ -74,20 +74,6 @@ describe("write tool scope classification", () => {
     );
   });
 
-  test("compares staged uploads without a matter, stored versions in one", () => {
-    expect(
-      writeCallNeedsMatter("compare_documents", {
-        source: { type: "uploads" },
-      }),
-    ).toBe(false);
-    for (const type of ["versions", "previous"]) {
-      expect(
-        writeCallNeedsMatter("compare_documents", { source: { type } }),
-        type,
-      ).toBe(true);
-    }
-  });
-
   test("keeps organization-scoped writes matter-free", () => {
     for (const name of [
       "save_matter",

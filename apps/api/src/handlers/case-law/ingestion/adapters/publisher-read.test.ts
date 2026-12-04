@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import {
+  BodyLengthMismatchError,
   PUBLISHER_BODY_MAX_BYTES,
   type PublisherReadInit,
   readBodyText,
@@ -344,6 +345,44 @@ describe.each([
       type: "unavailable",
       cause: { kind: "empty-body", status: 200 },
     });
+  });
+
+  test("a body that ends before the length its answer states is a failure to read, never a shorter document", async () => {
+    serve(
+      () =>
+        new Response(new TextEncoder().encode("<p>partial"), {
+          status: 200,
+          headers: { "Content-Length": "4096" },
+        }),
+    );
+    const outcome = await read(URL_UNDER_TEST, init());
+    if (outcome.type !== "unavailable" || outcome.cause.kind !== "thrown") {
+      throw new Error(`expected a thrown read, got ${JSON.stringify(outcome)}`);
+    }
+    expect(BodyLengthMismatchError.is(outcome.cause.error)).toBe(true);
+    expect(outcome.cause.error).toMatchObject({ stated: 4096, read: 10 });
+  });
+
+  test("a body of exactly the stated length is present", async () => {
+    serve(
+      () =>
+        new Response(new TextEncoder().encode("<p>whole</p>"), {
+          status: 200,
+          headers: { "Content-Length": "12" },
+        }),
+    );
+    expect((await read(URL_UNDER_TEST, init())).type).toBe("present");
+  });
+
+  test("a compressed answer's stated length counts the compressed bytes and bounds nothing read", async () => {
+    serve(
+      () =>
+        new Response(new TextEncoder().encode("<p>whole, decoded</p>"), {
+          status: 200,
+          headers: { "Content-Encoding": "gzip", "Content-Length": "9" },
+        }),
+    );
+    expect((await read(URL_UNDER_TEST, init())).type).toBe("present");
   });
 });
 

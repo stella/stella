@@ -499,6 +499,7 @@ const CODE_ERROR_KEYS = {
   mcp_oauth_binding_invalid: "errors.apiCodes.mcpAuthorizationApprovalRequired",
   mcp_authorization_approval_required:
     "errors.apiCodes.mcpAuthorizationApprovalRequired",
+  mcp_oauth_registration_refused: "errors.apiCodes.mcpOAuthRegistrationRefused",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:

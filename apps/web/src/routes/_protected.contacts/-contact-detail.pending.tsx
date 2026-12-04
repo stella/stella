@@ -5,7 +5,7 @@ import { useParams } from "@tanstack/react-router";
 import type { ContactType } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
-import { BuildingIcon, PlusIcon, UserIcon } from "@stll/ui/icons";
+import { PlusIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 
 import { usePendingCache } from "@/components/pending-cache";
@@ -155,14 +155,6 @@ export const ContactDetailHeader = ({
   </div>
 );
 
-/** The type's icon before the name. */
-export const ContactTypeIcon = ({ type }: { type: ContactType }) =>
-  type === "person" ? (
-    <UserIcon className="text-muted-foreground size-5" />
-  ) : (
-    <BuildingIcon className="text-muted-foreground size-5" />
-  );
-
 /** "New matter" in the header: its button and its content. */
 export const NEW_MATTER_BUTTON = { size: "sm", variant: "outline" } as const;
 export const NewMatterButtonContent = ({ label }: { label: ReactNode }) => (
@@ -277,10 +269,10 @@ const ContactDetailHeaderPending = ({
       )
     }
     icon={
-      summary === null ? (
-        <Skeleton className="size-5 rounded-full" />
+      summary?.type === "organization" ? (
+        <Skeleton className="size-7 rounded-md" />
       ) : (
-        <ContactTypeIcon type={summary.type} />
+        <Skeleton className="size-7 rounded-full" />
       )
     }
     name={

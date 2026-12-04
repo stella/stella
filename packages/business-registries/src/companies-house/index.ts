@@ -13,6 +13,14 @@ export {
   CompaniesHouseValidationError,
 } from "./errors.js";
 export {
+  buildCompaniesHouseSectionRequest,
+  companiesHouseChargesPage,
+  companiesHouseOfficersPage,
+  companiesHousePscPage,
+  companiesHousePscStatementsPage,
+  type CompaniesHousePage,
+} from "./full.js";
+export {
   parseAddress,
   parseCompanyProfile,
   parseOfficer,

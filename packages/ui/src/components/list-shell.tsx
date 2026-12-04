@@ -26,12 +26,16 @@ const ListGroup = ({
   />
 );
 
+/**
+ * The action wraps under the heading once it no longer fits beside it (a
+ * phone), and wraps its own controls within the row's width there.
+ */
 const ListGroupHeader = ({
   className,
   ...props
 }: React.ComponentProps<"header">) => (
   <header
-    className={cn("flex items-end gap-4 px-1", className)}
+    className={cn("flex flex-wrap items-end gap-x-4 gap-y-2 px-1", className)}
     data-slot="list-group-header"
     {...props}
   />
@@ -94,7 +98,10 @@ const ListGroupAction = ({
   ...props
 }: React.ComponentProps<"div">) => (
   <div
-    className={cn("flex shrink-0 items-center gap-1", className)}
+    className={cn(
+      "flex max-w-full shrink-0 flex-wrap items-center gap-1",
+      className,
+    )}
     data-slot="list-group-action"
     {...props}
   />

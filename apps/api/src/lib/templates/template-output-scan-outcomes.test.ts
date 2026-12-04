@@ -224,8 +224,14 @@ describe("template PDF output inspection", () => {
       },
       query: { format: "pdf" },
     });
-    expect(response.status).toBe(item.status);
     assertConversion(item.status);
+    if (!(response instanceof Response)) {
+      expect(item.status).toBe(200);
+      expect(response.contentType).toBe("application/pdf");
+      expect(analytics.exceptions()).toHaveLength(item.scanExceptions);
+      return;
+    }
+    expect(response.status).toBe(item.status);
     const body = await response.text();
     expect(body).not.toContain("private scanner cause");
     expect(body).not.toContain("private inspection cause");
@@ -288,8 +294,10 @@ test.each(["raw", "stored"] as const)(
         },
         query: { format: "docx" },
       });
-      expect(response.status).toBe(200);
-      expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+      if (response instanceof Response) {
+        panic("Expected a rendered fill");
+      }
+      expect(response.body).toEqual(bytes);
     } else {
       const result = Result.unwrap(
         await Result.gen(() =>

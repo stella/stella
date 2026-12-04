@@ -158,7 +158,7 @@ const SavedSearchNameDialog = ({
           </DialogTitle>
         </DialogHeader>
         <Form
-          className="gap-0"
+          layout="sections"
           onSubmit={(event) => {
             event.preventDefault();
             onSave();

@@ -1,0 +1,5 @@
+{
+  "capture": "synthetic",
+  "sha256": "a899fb4496afa7230c378d5be03cf3461990994993110fd2dad3257111081275",
+  "note": "The compound file header of a legacy Word document, as the export serves some decisions: the adapter detects and stores the format and reads no text from it."
+}

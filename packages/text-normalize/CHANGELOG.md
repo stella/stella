@@ -1,5 +1,11 @@
 # @stll/text-normalize
 
+## 0.8.1
+
+### Patch Changes
+
+- [#10102](https://github.com/stella/stella/pull/10102) [`175277c`](https://github.com/stella/stella/commit/175277c116d03eb0286ad85c8c005bd1b6f307c1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Ship the third-party notices for the Arabic fold tables, the hex color picker and the ref composition helpers.
+
 ## 0.8.0
 
 ### Minor Changes

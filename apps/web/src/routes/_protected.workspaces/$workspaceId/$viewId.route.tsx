@@ -20,10 +20,6 @@ import {
   ensureRouteQueryData,
   prefetchRouteQuery,
 } from "@/lib/react-query";
-import {
-  optionalIntegerSearchSchema,
-  optionalSearchStringSchema,
-} from "@/lib/schema";
 import type { EntityKind } from "@/lib/types";
 import { overviewOptions } from "@/lib/workspaces/queries";
 import {
@@ -55,7 +51,11 @@ import {
   workspaceViewRouteIds,
   workspaceViewsInclude,
 } from "@/lib/workspaces/view-params.logic";
-import { routeSearchSchema } from "@/route-search-params";
+import {
+  optionalIntegerSearchSchema,
+  optionalSearchStringSchema,
+  routeSearchSchema,
+} from "@/route-search-params";
 import { VIEW_SWITCH_PENDING } from "@/routes/-pending-view.logic";
 import { includesListItems } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 

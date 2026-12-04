@@ -535,6 +535,7 @@
       "matterStewardHandoverRequired": "Ja lietu redz tikai piešķirtie cilvēki, tai jāpaliek piešķirtam vismaz vienam komandas dalībniekam. Vispirms kādu piešķiriet.",
       "matterVisibilityWideningUnconfirmed": "Šīs izmaiņas padarīs lietu redzamu vairāk cilvēkiem. Apstipriniet tās un mēģiniet vēlreiz.",
       "mcpAuthorizationApprovalRequired": "Lai varētu izveidot savienojumu, administratoram šis savienotājs ir jāapstiprina.",
+      "mcpOAuthRegistrationRefused": "Šī savienotāja pakalpojums atteicās reģistrēt lietotni stella. Lūdziet administratoram pārbaudīt šo savienotāju.",
       "notOrganizationMember": "Jūs neesat šīs organizācijas dalībnieks.",
       "organizationDataBoxLimitReached": "Šī organizācija ir sasniegusi datu pastkastu limitu. Pirms jaunas pievienošanas noņemiet vienu datu pastkasti.",
       "organizationDataBoxesChanged": "Organizācijas datu pastkastes pa to laiku ir mainījušās. Pārlādējiet lapu un mēģiniet vēlreiz.",
@@ -753,7 +754,10 @@
     "registryCredentialUserAgent": "Kontaktinformācija SEC vajadzībām",
     "registryCredentialUserAgentHint": "Ievadiet organizācijas nosaukumu un saziņas e-pasta adresi. Dati tiks droši saglabāti visiem jūsu organizācijā.",
     "registryDetails": {
-      "enrichmentUnavailable": "Uzņēmumu reģistra informācija īslaicīgi nav pieejama"
+      "enrichmentUnavailable": "Uzņēmumu reģistra informācija īslaicīgi nav pieejama",
+      "tradeLicence": "Darbības atļauja",
+      "tradeLicencesAbsent": "ARES nav norādīta neviena darbības atļauja.",
+      "tradeRegisterUnavailable": "Darbības atļauju reģistra dati pašlaik nav pieejami."
     },
     "registryKrsHint": "KRS meklē pēc reģistrācijas numura, nevis uzņēmuma nosaukuma. Ievadiet 10 ciparu KRS numuru, ieskaitot sākuma nulles (piem., 0000006865).",
     "registryNameSearchNotFound": "Neviens pārbaudīts uzņēmums neatbilda šim nosaukumam. Tika noraidīti šādi kandidāti:",

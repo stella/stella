@@ -819,7 +819,7 @@ const OverviewSectionHeader = ({
       <TruncatedText>{title}</TruncatedText>
     </h2>
     <Button
-      className="relative h-7 shrink-0 after:absolute after:-inset-2 md:after:hidden"
+      className="h-7 shrink-0"
       disabled={actionDisabledReason !== undefined}
       disabledReason={actionDisabledReason}
       onClick={onAction}

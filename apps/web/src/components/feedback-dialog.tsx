@@ -244,7 +244,7 @@ const FeedbackReport = ({
     <Form
       dirty={dirty}
       onDiscard={() => form.reset()}
-      className="gap-0"
+      layout="sections"
       errors={formErrors}
       onSubmit={(event) => {
         event.preventDefault();

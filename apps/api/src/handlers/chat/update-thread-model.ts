@@ -111,6 +111,15 @@ const runTargetChange = (
         },
       };
 
+/** The settings a model update compares against for its audit record. */
+const STORED_THREAD_SETTINGS = {
+  id: chatThreads.id,
+  chatModel: chatThreads.chatModel,
+  chatReasoningEffort: chatThreads.chatReasoningEffort,
+  chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+  chatCloudApprovals: chatThreads.chatCloudApprovals,
+};
+
 const updateThreadModel = createSafeRootHandler(
   config,
   async function* ({
@@ -147,6 +156,7 @@ const updateThreadModel = createSafeRootHandler(
         (reasoningEffort !== null &&
           !isChatModelReasoningEffortAvailable({
             ...decoded,
+            orgAIConfig,
             reasoningEffort,
           }))
       ) {
@@ -179,13 +189,7 @@ const updateThreadModel = createSafeRootHandler(
           );
 
         const [existing] = await tx
-          .select({
-            id: chatThreads.id,
-            chatModel: chatThreads.chatModel,
-            chatReasoningEffort: chatThreads.chatReasoningEffort,
-            chatLocalRunTarget: chatThreads.chatLocalRunTarget,
-            chatCloudApprovals: chatThreads.chatCloudApprovals,
-          })
+          .select(STORED_THREAD_SETTINGS)
           .from(chatThreads)
           .where(threadPredicate())
           .limit(1);
@@ -267,13 +271,7 @@ const updateThreadModel = createSafeRootHandler(
         }
 
         const [racedExisting] = await tx
-          .select({
-            id: chatThreads.id,
-            chatModel: chatThreads.chatModel,
-            chatReasoningEffort: chatThreads.chatReasoningEffort,
-            chatLocalRunTarget: chatThreads.chatLocalRunTarget,
-            chatCloudApprovals: chatThreads.chatCloudApprovals,
-          })
+          .select(STORED_THREAD_SETTINGS)
           .from(chatThreads)
           .where(threadPredicate())
           .limit(1);

@@ -70,6 +70,7 @@
     "noLinkedClauses": "Žiadne prepojené ustanovenia",
     "noResults": "Zatiaľ žiadne ustanovenia",
     "noVariants": "Žiadne varianty",
+    "notFound": "Toto ustanovenie už neexistuje.",
     "outdatedVersion": "K dispozícii je aktualizácia",
     "overrideNotRenderedWarning": "Náhrada ustanovenia {clauseName} nebola použitá: jeho miesto sa v tomto dokumente nezobrazuje.",
     "renameSlot": "Premenovať slot",

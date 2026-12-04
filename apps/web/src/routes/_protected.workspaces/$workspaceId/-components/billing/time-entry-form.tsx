@@ -169,7 +169,6 @@ export const TimeEntryForm = ({
         form.reset();
         resetPricing();
       }}
-      className="flex flex-col gap-4"
       errors={formErrors}
       onSubmit={(e) => {
         e.preventDefault();
@@ -186,7 +185,7 @@ export const TimeEntryForm = ({
       <div className="flex flex-col gap-1.5">
         <form.Field name="matterId">
           {(field) => (
-            <Field className="w-full gap-1.5" name={field.name}>
+            <Field className="w-full" name={field.name}>
               <FieldLabel>{t("common.matter")}</FieldLabel>
               <MatterCombobox
                 onChange={field.handleChange}

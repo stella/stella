@@ -70,6 +70,7 @@
     "noLinkedClauses": "Nincs csatolt záradék",
     "noResults": "Még nincsenek záradékok",
     "noVariants": "Nincs változat",
+    "notFound": "Ez a záradék már nem létezik.",
     "outdatedVersion": "Frissítés elérhető",
     "overrideNotRenderedWarning": "A(z) {clauseName} záradék helyettesítése nem lett felhasználva: a helye nem jelenik meg ebben a dokumentumban.",
     "renameSlot": "Foglalat átnevezése",

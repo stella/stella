@@ -193,7 +193,7 @@ export const refusedCredentialIssuerProbes = {
     expectResultRefusal(result);
     expectResultRefusal(
       await verifyConfirmationOtp({
-        purpose: "two-factor-manage",
+        purpose: "two-factor-enable",
         email: SYNTHETIC_PRINCIPAL.user.email,
         code: "000000",
       }),

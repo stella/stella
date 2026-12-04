@@ -9,7 +9,7 @@ import {
   CASE_LAW_ANALYSIS_UNAVAILABLE_CODES,
 } from "@stll/api-contract";
 
-import { PROVIDER_KEYS } from "@/components/ai-config-role-models.logic";
+import { ORGANIZATION_PROVIDER_KEYS } from "@/components/ai-config-role-models.logic";
 import ar from "@/i18n/langs/ar.json";
 import cs from "@/i18n/langs/cs.json";
 import de from "@/i18n/langs/de.json";
@@ -248,7 +248,7 @@ describe("analysis error messages", () => {
   }
 
   test("a provider is named as organization settings name it, and an unknown one as given", () => {
-    for (const provider of PROVIDER_KEYS) {
+    for (const provider of ORGANIZATION_PROVIDER_KEYS) {
       expect(providerLabel(provider)).not.toBe(provider);
     }
     expect(providerLabel("google")).toBe("Google");

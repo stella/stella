@@ -116,6 +116,14 @@ const ListItemContent = ({
   />
 );
 
+/**
+ * A row's lines take their direction from their own text (`dir="auto"`), so
+ * a left-to-right line (an English name, an address) in a right-to-left
+ * interface reads in its own order; it still aligns to its end there, which
+ * is the row's start, so every line starts at the row's leading edge.
+ */
+const LIST_ITEM_LINE_CLASS = "rtl:[&:dir(ltr)]:text-end";
+
 const listItemTitleVariants = cva("text-foreground text-sm font-medium", {
   defaultVariants: { variant: "name" },
   variants: {
@@ -145,7 +153,11 @@ const ListItemTitle = ({
 }: React.ComponentProps<"span"> &
   VariantProps<typeof listItemTitleVariants>) => (
   <TruncatedText
-    className={cn(listItemTitleVariants({ variant }), className)}
+    className={cn(
+      listItemTitleVariants({ variant }),
+      LIST_ITEM_LINE_CLASS,
+      className,
+    )}
     data-slot="list-item-title"
     dir="auto"
     lines={LIST_ITEM_TITLE_LINES[variant ?? "name"]}
@@ -181,7 +193,11 @@ const ListItemDescription = ({
     lines?: TruncatedTextLines;
   }) => (
   <TruncatedText
-    className={cn(listItemDescriptionVariants({ variant }), className)}
+    className={cn(
+      listItemDescriptionVariants({ variant }),
+      LIST_ITEM_LINE_CLASS,
+      className,
+    )}
     data-slot="list-item-description"
     dir={variant === "code" ? "ltr" : "auto"}
     lines={lines ?? (variant === "paragraph" ? 2 : 1)}

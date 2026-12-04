@@ -60,6 +60,7 @@ import type {
   FlagSpec,
   LeafCommandSpec,
 } from "./route-types.js";
+import { saveDownload, type SaveDownloadOptions } from "./save-download.js";
 import { timingDuration, timingEnd } from "./timing.js";
 // The generic executor every generated leaf command dispatches through (spec 051
 // S3/S4). It builds the tool-args object from parsed flags (or the `--input`
@@ -1294,6 +1295,46 @@ export const renderCommandResult = ({
   }
 };
 
+/**
+ * `--save <path>`: write the file the successful result's downloadUrl points
+ * to. The JSON answer is already printed; a failed save says why on stderr
+ * and sets its own exit code.
+ */
+export const saveResultDownload = async ({
+  context,
+  flags,
+  result,
+  writers,
+  fetcher,
+}: {
+  context: Context;
+  flags: LeafFlags;
+  result: CallToolResult;
+  writers: Writers;
+  fetcher?: SaveDownloadOptions["fetcher"];
+}): Promise<void> => {
+  const savePath = flags[RESERVED_FLAG_KEYS.save];
+  if (typeof savePath !== "string" || result.isError === true) {
+    return;
+  }
+  const saved = await saveDownload({
+    path: savePath,
+    payload: parsePayload(result),
+    ...(fetcher === undefined ? {} : { fetcher }),
+  });
+  if (Result.isError(saved)) {
+    writers.stderr(`${saved.error.message}\n`);
+    setExit(
+      context,
+      saved.error.kind === "usage"
+        ? EXIT_CODES.validation
+        : EXIT_CODES.unexpected,
+    );
+    return;
+  }
+  writers.stderr(`Saved ${String(saved.value)} bytes to ${savePath}\n`);
+};
+
 /** Run one leaf command end to end. Sets `process.exitCode` per spec S4. */
 export const runLeafCommand = async ({
   context,
@@ -1523,6 +1564,9 @@ export const runLeafCommand = async ({
   }
 
   renderCall(call.value);
+  if (spec.downloadable === true) {
+    await saveResultDownload({ context, flags, result: call.value, writers });
+  }
 };
 
 type ConfirmGateOutcome = { aborted: boolean; args: Record<string, unknown> };

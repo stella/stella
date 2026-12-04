@@ -361,6 +361,13 @@ const runScopedIngestionPipeline = async ({
   let searchVectorFailures = 0;
   let s3UploadFailures = 0;
   let pagesProcessed = 0;
+  let heldCheckpoint: Pick<
+    Extract<
+      IngestionPipelineResult,
+      { outcome: typeof CYCLE_OUTCOME.COMPLETED }
+    >,
+    "holdCheckpoint"
+  > = {};
   /** Pages the publisher answered a request for, whatever they held. */
   let publisherAnsweredPages = 0;
   /** Track recent cursors to detect parking (stagnation or ping-pong). */
@@ -948,6 +955,13 @@ const runScopedIngestionPipeline = async ({
         break;
       }
 
+      if (page.holdCheckpoint !== undefined) {
+        heldCheckpoint = {
+          holdCheckpoint: { ...page.holdCheckpoint, cursorBefore: cursor },
+        };
+        cursor = page.nextCursor;
+        break;
+      }
       cursor = page.nextCursor;
       pagesProcessed++;
     } finally {
@@ -956,9 +970,7 @@ const runScopedIngestionPipeline = async ({
       }
     }
 
-    // Stop when the adapter signals exhaustion: null cursor
-    // or a cursor we've already visited (stagnation / ping-pong
-    // between two parked positions).
+    // Stop on exhaustion or a cursor already visited.
     if (!page.nextCursor || recentCursors.has(page.nextCursor)) {
       break;
     }
@@ -1016,7 +1028,12 @@ const runScopedIngestionPipeline = async ({
     nextCursor: cursor,
   };
   if (haltReason === null) {
-    return { ...counts, outcome: CYCLE_OUTCOME.COMPLETED, haltReason: null };
+    return {
+      ...counts,
+      outcome: CYCLE_OUTCOME.COMPLETED,
+      haltReason: null,
+      ...heldCheckpoint,
+    };
   }
   return {
     ...counts,

@@ -5,6 +5,8 @@ import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { SIDEWAYS_SCROLLER_ATTRIBUTE } from "@stll/ui/sideways-scroller";
+
 const APP_DOCUMENT = path.resolve(import.meta.dirname, "../../index.html");
 
 // The app's own viewport declaration. Without it a phone browser lays the
@@ -30,6 +32,14 @@ export const setPhoneContent = async (page: Page, body: string) => {
  *
  * - The page is laid out at screen width, not zoomed out to fit it.
  * - The page never scrolls sideways.
+ * - No box inside it scrolls sideways either: a sheet, dialog or panel whose
+ *   content is wider than the box means something refused to wrap. A
+ *   vertical scroller that hides that overflow cuts the content off instead,
+ *   which is the same fault. A box built to scroll sideways (a table, a chip
+ *   row, a board) says so: an `overflow-x-auto`/`overflow-x-scroll` class
+ *   names that axis alone, and anything else carries `data-scrolls-sideways`
+ *   (`@stll/ui/sideways-scroller`). Code blocks and form fields scroll their
+ *   own text and are exempt.
  * - No control is cut off: when a control runs past the edge of a box that
  *   clips it (or past the screen), that box must scroll so it can be reached.
  * - Touch targets are at least 24×24 px (WCAG 2.5.8), counting the hit area a
@@ -41,7 +51,9 @@ export const setPhoneContent = async (page: Page, body: string) => {
  * Runs inside the page, so it is self-contained: nothing from this module is
  * in scope there.
  */
-const collectPhoneLayoutProblems = (): string[] => {
+const collectPhoneLayoutProblems = (
+  sidewaysScrollerAttribute: string,
+): string[] => {
   // Layout positions are fractional under zoom; a pixel of slack absorbs it.
   const tolerance = 1;
   const minTarget = 24;
@@ -261,6 +273,57 @@ const collectPhoneLayoutProblems = (): string[] => {
   if (pageWidth > window.innerWidth + tolerance) {
     sideways.push(
       `page is ${pageWidth}px wide on a ${window.innerWidth}px screen, so it scrolls sideways`,
+    );
+  }
+
+  // Every box that scrolls, in either axis, and holds content wider than
+  // itself. A box that clips without scrolling (an ellipsis, a line clamp, a
+  // cropped avatar) truncates on purpose and is left alone, and so is one
+  // built to scroll sideways: it carries the attribute, or declares that axis
+  // alone with its class (computed styles cannot tell `overflow-x-auto` from
+  // `overflow-auto`).
+  const scrollsSidewaysByDesign = (box: HTMLElement) =>
+    box.matches(
+      `[${sidewaysScrollerAttribute}],pre,input,textarea,select,[contenteditable='true']`,
+    ) ||
+    [...box.classList].some((name) =>
+      /^overflow-x-(?:auto|scroll)$/u.test(name),
+    );
+  const sidewaysBoxes: string[] = [];
+  for (const box of document.body.querySelectorAll("*")) {
+    if (
+      !(box instanceof HTMLElement) ||
+      !clipsAsBox(box) ||
+      box.scrollWidth <= box.clientWidth + tolerance ||
+      scrollsSidewaysByDesign(box)
+    ) {
+      continue;
+    }
+    const style = getComputedStyle(box);
+    const scrollsX = isScrollable(style.overflowX);
+    if (!scrollsX && !isScrollable(style.overflowY)) {
+      continue;
+    }
+    // Name what sticks out furthest past the box's inline end, so the line
+    // points at the element that refused to wrap rather than at the box.
+    // Pseudo-elements have no box to measure: when no element sticks out,
+    // a `::before`/`::after` layer (a touch hit area) does.
+    const boxRect = box.getBoundingClientRect();
+    const rtl = style.direction === "rtl";
+    let widest: Element | null = null;
+    let furthest = tolerance;
+    for (const child of box.querySelectorAll("*")) {
+      const childRect = child.getBoundingClientRect();
+      const overhang = rtl
+        ? boxRect.left - childRect.left
+        : childRect.right - boxRect.right;
+      if (childRect.width > 0 && overhang >= furthest) {
+        furthest = overhang;
+        widest = child;
+      }
+    }
+    sidewaysBoxes.push(
+      `${describe(box)} holds ${box.scrollWidth}px of content in ${box.clientWidth}px, so it ${scrollsX ? "scrolls sideways" : "cuts it off at the side"}; ${widest === null ? "a ::before or ::after layer reaches past its edge" : `widest: ${describe(widest)}`}`,
     );
   }
 
@@ -571,6 +634,7 @@ const collectPhoneLayoutProblems = (): string[] => {
   return [
     ...summarize("zoomed-out layout", zoomed),
     ...summarize("sideways scroll", sideways),
+    ...summarize("boxes scrolling sideways", sidewaysBoxes),
     ...summarize("cut-off controls", cutOff),
     ...summarize("small touch targets", small),
     ...summarize("hover-only controls", hoverOnly),
@@ -578,12 +642,12 @@ const collectPhoneLayoutProblems = (): string[] => {
   ];
 };
 
-export const findPhoneLayoutProblems = async (
-  page: Page,
-): Promise<string[]> => {
-  // A sheet or panel still sliding in is not its final layout: measure once
-  // every finite animation has finished. Spinners and other endless loops
-  // never finish and are left to run.
+/**
+ * A sheet or panel still sliding in is not its final layout: resolves once
+ * every finite animation has finished. Spinners and other endless loops never
+ * finish and are left to run.
+ */
+export const waitForFiniteAnimations = async (page: Page) => {
   await page.waitForFunction(() =>
     document
       .getAnimations()
@@ -593,5 +657,14 @@ export const findPhoneLayoutProblems = async (
           animation.effect?.getComputedTiming().iterations === Infinity,
       ),
   );
-  return await page.evaluate(collectPhoneLayoutProblems);
+};
+
+export const findPhoneLayoutProblems = async (
+  page: Page,
+): Promise<string[]> => {
+  await waitForFiniteAnimations(page);
+  return await page.evaluate(
+    collectPhoneLayoutProblems,
+    SIDEWAYS_SCROLLER_ATTRIBUTE,
+  );
 };

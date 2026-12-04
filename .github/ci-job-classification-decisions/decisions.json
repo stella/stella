@@ -727,6 +727,10 @@
     "kind": "ordinary",
     "qualifier": "Read-only validation and conversion of pinned public CLDR inputs; uploads a CI evidence artifact without publication, deployment, secrets or repository writes."
   },
+  "candidate:.github/workflows/refresh-upstream-pins.yml/publish": {
+    "kind": "priority",
+    "qualifier": "Publishes refreshed upstream pins as a signed-commit pull request."
+  },
   "candidate:.github/workflows/release-desktop.yml/build": {
     "kind": "priority",
     "qualifier": "Builds and publishes desktop installers and updater artifacts with platform signing and Windows signature and timestamp verification."

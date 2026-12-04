@@ -70,6 +70,7 @@
     "noLinkedClauses": "Keine verknüpften Klauseln",
     "noResults": "Keine Klauseln gefunden",
     "noVariants": "Keine Varianten",
+    "notFound": "Diese Klausel gibt es nicht mehr.",
     "outdatedVersion": "Aktualisierung verfügbar",
     "overrideNotRenderedWarning": "Die Ersetzung für Klausel {clauseName} wurde nicht verwendet: Ihr Platzhalter erscheint in diesem Dokument nicht.",
     "renameSlot": "Slot umbenennen",

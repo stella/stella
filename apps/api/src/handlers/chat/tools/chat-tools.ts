@@ -39,6 +39,7 @@ import { createChatHistoryTools } from "@/api/handlers/chat/tools/chat-history-t
 import { auditChatToolExecutions } from "@/api/handlers/chat/tools/chat-tool-execution-audit";
 import { createConnectorTools } from "@/api/handlers/chat/tools/connector-tools";
 import { createCounterpartyCheckTools } from "@/api/handlers/chat/tools/counterparty-check-tools";
+import { createCourtProceedingTools } from "@/api/handlers/chat/tools/court-proceeding-tools";
 import {
   CREATE_DOCUMENT_TOOL_NAME,
   createCreateDocumentTool,
@@ -56,7 +57,6 @@ import {
   createSuggestChangesTools,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
-import { createInfosoudTools } from "@/api/handlers/chat/tools/infosoud-tools";
 import { createOrgTools } from "@/api/handlers/chat/tools/org-tools";
 import {
   createPastChatTools,
@@ -359,7 +359,7 @@ type CounterpartyCheckTools = ReturnType<typeof createCounterpartyCheckTools>;
 type BoeTools = ReturnType<typeof createBoeTools>;
 type BrowserControlTools = ReturnType<typeof createBrowserControlTool>;
 type BrowserSiteNotesTools = ReturnType<typeof createBrowserSiteNotesTools>;
-type InfosoudTools = ReturnType<typeof createInfosoudTools>;
+type CourtProceedingTools = ReturnType<typeof createCourtProceedingTools>;
 /**
  * `suggest_changes` is one tool name with two registrations: the manual,
  * client-executed queue variant and the automatic, server-executed apply
@@ -430,7 +430,7 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   BoeTools &
   BrowserControlTools &
   BrowserSiteNotesTools &
-  InfosoudTools &
+  CourtProceedingTools &
   WorkspaceTools &
   SuggestChangesTools &
   FolioAgentDocTools &
@@ -1051,15 +1051,29 @@ const resolveMemoryEnabled = (props: GetChatToolsProps) => {
   });
 };
 
-// An organization can switch off each native public-source tool by slug.
-const nativeSourceTools = (
-  disabledNativeToolSlugs: readonly string[] | undefined,
-) => ({
+const nativeSourceTools = ({
+  disabledNativeToolSlugs,
+  organizationId,
+  sourceScopes,
+  thirdPartyBoundary,
+}: Pick<GetChatToolsProps, "disabledNativeToolSlugs" | "organizationId"> & {
+  sourceScopes: readonly ChatSourceScope[];
+  thirdPartyBoundary: ChatThirdPartyBoundary;
+}) => ({
   boeTools: disabledNativeToolSlugs?.includes("boe") ? {} : createBoeTools(),
-  infosoudTools: disabledNativeToolSlugs?.includes("infosoud")
-    ? {}
-    : createInfosoudTools(),
+  courtProceedingTools:
+    thirdPartyBoundary.type === "raw" &&
+    !disabledNativeToolSlugs?.includes("infosoud")
+      ? createCourtProceedingTools(
+          actionRequestObserver(
+            organizationId,
+            ACTION_COST_CALL_KIND.registryRequest,
+          ),
+          { sourceScope: sourceScopes.length === 0 ? "unscoped" : "case-law" },
+        )
+      : {},
 });
+
 type CreateConnectorToolsForTurnProps = Pick<
   GetChatToolsProps,
   | "delegationDepth"
@@ -1315,9 +1329,12 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     thirdPartyBoundary.type === "raw"
       ? createCounterpartyCheckTools({ scopedDb, organizationId })
       : {};
-  const { boeTools, infosoudTools } = nativeSourceTools(
+  const { boeTools, courtProceedingTools } = nativeSourceTools({
     disabledNativeToolSlugs,
-  );
+    organizationId,
+    sourceScopes,
+    thirdPartyBoundary,
+  });
   const { browserControlTools, browserSiteNotesTools } = browserToolsForTurn({
     browserExtension: personal.browserExtension,
     forValidation,
@@ -1656,7 +1673,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ...boeTools,
       ...browserControlTools,
       ...browserSiteNotesTools,
-      ...infosoudTools,
+      ...courtProceedingTools,
       ...workspaceTools,
       ...templateTools,
       ...templateAuthoringTools,

@@ -61,7 +61,25 @@ export function MemberPlaybooksPage({
       search.intent === "useStarter" ? search.starter : undefined,
   });
   const navigate = playbooksRouteApi.useNavigate();
-  const [view, setView] = useState<View>({ kind: "list" });
+  // A link may name the playbook to open, or ask for a new one.
+  const linkedPlaybook = playbooksRouteApi.useSearch({
+    select: (search) => search.playbook,
+  });
+  // The open playbook is the address's: opening, closing and following a
+  // link on this page all change it, and the view follows.
+  const view: View =
+    linkedPlaybook === undefined
+      ? { kind: "list" }
+      : {
+          kind: "editor",
+          playbookId: linkedPlaybook === "new" ? null : linkedPlaybook,
+        };
+  const openPlaybook = (playbook: string) => {
+    detached(
+      navigate({ search: { playbook } }),
+      "knowledge-playbooks.open-playbook",
+    );
+  };
 
   // Extra playbooks from cursor-based pagination. nextCursor is three-state:
   // undefined = "not yet loaded extras" (fall back to initialNextCursor),
@@ -176,7 +194,12 @@ export function MemberPlaybooksPage({
   };
 
   const handleBackToList = () => {
-    setView({ kind: "list" });
+    if (linkedPlaybook !== undefined) {
+      detached(
+        navigate({ replace: true, search: {} }),
+        "knowledge-playbooks.clear-link",
+      );
+    }
     handleRefresh();
   };
 
@@ -184,6 +207,8 @@ export function MemberPlaybooksPage({
     return (
       <Suspense fallback={<div className="bg-background min-h-0 flex-1" />}>
         <LazyPlaybookEditor
+          // Another playbook is another editor, never this one's state.
+          key={view.playbookId ?? "new"}
           host={{
             type: "page",
             onBack: handleBackToList,
@@ -227,9 +252,9 @@ export function MemberPlaybooksPage({
         onLoadMore={() => {
           detached(handleLoadMore(), "knowledge-playbooks.load-more");
         }}
-        onNewPlaybook={() => setView({ kind: "editor", playbookId: null })}
+        onNewPlaybook={() => openPlaybook("new")}
         onRefresh={handleRefresh}
-        onSelect={(playbookId) => setView({ kind: "editor", playbookId })}
+        onSelect={openPlaybook}
         organizationId={activeOrganizationId}
         playbooks={playbooks}
       />

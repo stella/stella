@@ -1,4 +1,7 @@
-import type { BusinessRegistrySlug } from "@stll/api-contract";
+import {
+  type BusinessRegistrySlug,
+  isBusinessRegistryExplicitOnly,
+} from "@stll/api-contract";
 import { validateKrsNumber } from "@stll/business-registries/krs/number";
 import { validateVatFormat } from "@stll/business-registries/vies/validation";
 
@@ -21,11 +24,15 @@ export const getRegistryQueryHint = (
   return null;
 };
 
+export const AUTOMATIC_REGISTRY_OPTIONS = LOOKUP_REGISTRY_OPTIONS.filter(
+  ({ slug }) => !isBusinessRegistryExplicitOnly(slug),
+);
+
 export const REGISTRY_COUNTRY_GROUPS = Array.from(
-  new Set(LOOKUP_REGISTRY_OPTIONS.map((registry) => registry.country)),
+  new Set(AUTOMATIC_REGISTRY_OPTIONS.map((registry) => registry.country)),
   (country) => ({
     country,
-    registries: LOOKUP_REGISTRY_OPTIONS.filter(
+    registries: AUTOMATIC_REGISTRY_OPTIONS.filter(
       (registry) => registry.country === country,
     ),
   }),

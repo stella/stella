@@ -1,10 +1,5 @@
 [
   {
-    "table": "corpus_index_projection_revisions",
-    "column": "transactionId",
-    "reason": "not app-code dead: populated only by migration-owned triggers (apps/api/drizzle/20260901060000_concurrent_corpus_projection_revision_fence/migration.sql) for ON CONFLICT dedup; app code only ever selects `revision`. Migrations are excluded by design, so this column is invisible to the check even though it is live."
-  },
-  {
     "table": "case_law_corpus_jurisdictions",
     "column": "firstObservedAt",
     "reason": "not app-code dead: append-only audit timestamp written by a migration-owned trigger (see schema/case-law.ts comment). Migrations are excluded by design."

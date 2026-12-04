@@ -6,6 +6,7 @@ import {
   failureReason,
   messageDigest,
   redactErrorMessage,
+  rejectionReason,
 } from "../src/telemetry/desktop-telemetry";
 
 describe("redactErrorMessage", () => {
@@ -148,5 +149,27 @@ describe("failureReason", () => {
     for (const value of ["Article 12 of the lease", null, 42, { kind: "x" }]) {
       expect(failureReason(value)).toBe("unclassified");
     }
+  });
+});
+
+describe("rejectionReason", () => {
+  test("gives a report the closed reason of the rejection it caught", () => {
+    expect(rejectionReason("activity account is unavailable")).toEqual({
+      reason: "accountUnavailable",
+    });
+    expect(rejectionReason(new TypeError("Article 12 of the lease"))).toEqual({
+      reason: "typeError",
+    });
+  });
+
+  test("carries only the closed reason, never the rejection's text", () => {
+    expect(
+      JSON.stringify(rejectionReason(new Error("Article 12 of the lease"))),
+    ).toBe(JSON.stringify({ reason: "otherError" }));
+  });
+
+  test("adds no reason when the failure came with no rejection", () => {
+    expect(rejectionReason()).toEqual({});
+    expect(rejectionReason(undefined)).toEqual({});
   });
 });

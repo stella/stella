@@ -212,7 +212,7 @@ describe("getFollowingAssistantRestorations", () => {
 
 describe("stickyUserHeaderLayout", () => {
   // Pinned, the header's box spans [-stickAt, naturalHeight - stickAt] of the
-  // viewport and the answer starts at its bottom; the shelf paints
+  // viewport and the answer starts at its bottom; the pinned bubble paints
   // [0, pinnedHeight]. Any difference is an unpainted band over the answer.
   const unpaintedBand = (naturalHeight: number) => {
     const { pinnedHeight, stickAt } = stickyUserHeaderLayout(naturalHeight);
@@ -220,19 +220,19 @@ describe("stickyUserHeaderLayout", () => {
   };
 
   test("a pinned long message leaves no empty band above the answer", () => {
-    for (const naturalHeight of [0, 1, 44, 73, 74, 75, 120, 350, 2400]) {
+    for (const naturalHeight of [0, 1, 44, 75, 76, 77, 120, 350, 2400]) {
       expect(unpaintedBand(naturalHeight)).toBe(0);
     }
   });
 
-  test("a long message scrolls in flow until only the shelf's slice is left", () => {
+  test("a long message scrolls in flow until only the pinned slice is left", () => {
     expect(stickyUserHeaderLayout(350)).toEqual({
       pinnedHeight: STICKY_USER_HEADER_PINNED_MAX_HEIGHT_PX,
       stickAt: 350 - STICKY_USER_HEADER_PINNED_MAX_HEIGHT_PX,
     });
   });
 
-  test("a message shorter than the shelf pins at once at its own height", () => {
+  test("a message shorter than the slice pins at once at its own height", () => {
     expect(stickyUserHeaderLayout(44)).toEqual({
       pinnedHeight: 44,
       stickAt: 0,

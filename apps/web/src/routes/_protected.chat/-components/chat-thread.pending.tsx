@@ -127,7 +127,8 @@ export const ChatThreadShell = ({
           No bottom padding: the block hugs the pane bottom so the glass
           veil behind the tray reaches the bottom edge with no unblurred
           strip of transcript beneath the status row. The tray's `p-2`
-          keeps the composer breathing inside the veil. */}
+          keeps the composer breathing inside the veil; on a phone the
+          status row sits closer to the bottom edge. */}
       <div
         className={cn(
           CHAT_COMPOSER_COLUMN_CLASS_NAME,
@@ -138,7 +139,7 @@ export const ChatThreadShell = ({
         {aboveComposer}
         {/* The shared glass veil fills this `relative isolate` tray, so the
             floating status-row text stays readable over the transcript. */}
-        <div className="relative isolate p-2">
+        <div className="relative isolate p-2 max-md:pb-1">
           <ComposerVeil />
           {composer}
         </div>

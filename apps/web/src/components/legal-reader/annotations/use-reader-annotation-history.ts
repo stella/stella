@@ -227,8 +227,8 @@ export const useReaderAnnotationHistory = ({
         ...(result.opposite === null
           ? {}
           : {
-              actionProps: {
-                children: back === "undo" ? t("common.undo") : t("folio.redo"),
+              action: {
+                label: back === "undo" ? t("common.undo") : t("folio.redo"),
                 onClick: () => {
                   detached(step(back), "legal-reader.annotation-history");
                 },

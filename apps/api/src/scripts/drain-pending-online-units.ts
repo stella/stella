@@ -1,20 +1,28 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
-import { printError } from "@stll/errors";
+import { printError, sanitizeErrorAttributesForOutput } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
-import { resolveDatabaseUrl } from "../db-url";
+import { resolveDatabaseUrl, resolveMaintenanceDatabase } from "../db-url";
 import { createOnlineIndexHold } from "../db/online-index-gate";
 import {
   openOnlineIndexObserver,
   openOnlineRepairConnection,
 } from "../db/online-index-observer";
 import {
+  describeMaintenanceDeferral,
+  ONLINE_MAINTENANCE_EXIT_CODE,
   ONLINE_MIGRATION_REPAIRS,
+  onlineMaintenanceExitCode,
   runNextPendingOnlineUnit,
+  runSelectedOnlineMaintenance,
+} from "../db/online-migrations";
+import type {
+  OnlineMaintenanceTerminal,
+  PendingOnlineUnitOutcome,
 } from "../db/online-migrations";
 import { drainPendingOnlineUnits } from "../db/pending-online-drain";
-import { envDbLoadGate } from "../env-db-load-gate";
+import { createRdsFreeStorageReader } from "../lib/db/ebs-balance-reader";
 import {
   requireEbsConfiguration,
   resolveEbsConfiguration,
@@ -22,38 +30,161 @@ import {
 
 // Builds every pending online entry a `migrate --online=finalized` run left,
 // one unit per session, through the same health gate as the deploy.
-if (process.argv.length > 2) {
-  panic("Usage: db:drain-pending-online");
-}
-const ebs = requireEbsConfiguration(resolveEbsConfiguration(envDbLoadGate));
-if (ebs.isErr()) {
-  printError("[drain-pending-online] failed:", ebs.error);
-  process.exit(1);
-}
-const url = resolveDatabaseUrl();
-if (!url) {
-  panic("Draining pending online units requires a database connection");
-}
+const selector = "--maintenance-unit=corpus-projection-revision-space";
+const argument = process.argv[2];
+const usage = `Usage: db:drain-pending-online [${selector}]
 
-await runScriptWithErrorOutput(async () => {
-  const hold = createOnlineIndexHold();
-  const units = await drainPendingOnlineUnits({
-    runUnit: async (skip) =>
-      await runNextPendingOnlineUnit(
-        { reserve: async () => await openOnlineRepairConnection(url) },
+Without an argument, builds every pending online unit and waits out each
+deferral until nothing is pending.
+
+With ${selector}, runs that one maintenance unit once and exits:
+  ${ONLINE_MAINTENANCE_EXIT_CODE.done}   done
+  ${ONLINE_MAINTENANCE_EXIT_CODE["deferred-busy"]}  deferred: it prints the steps this run completed, or that nothing
+      was changed, and where it deferred; safe to dispatch again after the
+      advisory wait it prints
+  ${ONLINE_MAINTENANCE_EXIT_CODE["failed-step"]}   a step failed
+
+Dispatching again is safe because every step is repeatable: the receipt keeps
+each index's identity from before the first run, so a rerun records a fresh
+baseline, skips an index that a previous run already rebuilt, and drops the
+leftovers of an interrupted rebuild before building that index again.`;
+const databaseAccess = (url: string) => ({
+  pool: { reserve: async () => await openOnlineRepairConnection(url) },
+  reserveObserver: async () => await openOnlineIndexObserver(url),
+});
+
+const readConfiguration = async () => {
+  const { envDbLoadGate } = await import("../env-db-load-gate");
+  const ebs = requireEbsConfiguration(resolveEbsConfiguration(envDbLoadGate));
+  if (ebs.isErr()) {
+    return panic(ebs.error.message);
+  }
+  const url = resolveDatabaseUrl();
+  if (!url) {
+    return panic(
+      "Draining pending online units requires a database connection",
+    );
+  }
+  return {
+    ...databaseAccess(url),
+    indexGate: { ebs: ebs.value, hold: createOnlineIndexHold() },
+  };
+};
+
+// The terminal event carries fixed step names and reason slugs only.
+const emitMaintenanceTerminal = ({
+  type,
+  step,
+  retryAfterMs,
+  reason,
+  completed,
+}: {
+  type: OnlineMaintenanceTerminal["type"];
+  step: string;
+  retryAfterMs?: number | undefined;
+  reason?: string | undefined;
+  completed?: readonly string[] | undefined;
+}) => {
+  process.stdout.write(
+    `${JSON.stringify({ event: "online.maintenance_terminal", type, step, retryAfterMs, reason, completed })}\n`,
+  );
+};
+
+// A deferral's step and reason are fixed slugs, never error text.
+const printMaintenanceDeferral = (
+  step: string,
+  reason: string,
+  retryAfterMs: number | undefined,
+  completed: readonly string[],
+) => {
+  process.stderr.write(
+    `[online-maintenance] ${describeMaintenanceDeferral({ step, reason, retryAfterMs, completed })}\n`,
+  );
+};
+
+const runMaintenance = async () => {
+  const result = await Result.tryPromise({
+    try: async () => {
+      if (process.argv.length !== 3) {
+        return panic(usage);
+      }
+      const { url, ebs } = resolveMaintenanceDatabase();
+      const { pool, reserveObserver } = databaseAccess(url);
+      return await runSelectedOnlineMaintenance(
+        "corpus-projection-revision-space",
+        pool,
         {
-          indexGate: { ebs: ebs.value, hold },
-          reserveObserver: async () => await openOnlineIndexObserver(url),
-          repairs: ONLINE_MIGRATION_REPAIRS,
-          skip,
+          indexGate: { ebs, hold: createOnlineIndexHold() },
+          readFreeStorage: createRdsFreeStorageReader(ebs.instanceIdentifier),
+          reserveObserver,
+          reportWriterWindowDiagnostic: (diagnostic) => {
+            process.stderr.write(
+              `${JSON.stringify(sanitizeErrorAttributesForOutput(diagnostic))}\n`,
+            );
+          },
         },
-      ),
-    sleep: Bun.sleep,
-    emit: (outcome) => {
-      process.stdout.write(
-        `${JSON.stringify({ event: "online.pending_unit", ...outcome })}\n`,
       );
     },
+    catch: (cause: unknown): OnlineMaintenanceTerminal => ({
+      type: "failed-step",
+      step: "configuration",
+      cause,
+    }),
+  });
+  const terminal = result.isOk() ? result.value : result.error;
+  emitMaintenanceTerminal(
+    terminal.type === "deferred-busy"
+      ? {
+          type: terminal.type,
+          step: terminal.step,
+          retryAfterMs: terminal.retryAfterMs,
+          reason: terminal.reason,
+          completed: terminal.completed,
+        }
+      : { type: terminal.type, step: terminal.step },
+  );
+  if (terminal.type === "failed-step") {
+    printError("[online-maintenance] failed:", terminal.cause);
+  }
+  if (terminal.type === "deferred-busy") {
+    printMaintenanceDeferral(
+      terminal.step,
+      terminal.reason,
+      terminal.retryAfterMs,
+      terminal.completed,
+    );
+  }
+  process.exitCode = onlineMaintenanceExitCode(terminal);
+};
+
+await runScriptWithErrorOutput(async () => {
+  if (argument === "--help") {
+    process.stdout.write(`${usage}\n`);
+    return;
+  }
+  if (argument === selector) {
+    await runMaintenance();
+    return;
+  }
+  if (argument !== undefined) {
+    panic(usage);
+  }
+  const { pool, ...options } = await readConfiguration();
+  const emit = (outcome: PendingOnlineUnitOutcome) => {
+    process.stdout.write(
+      `${JSON.stringify({ event: "online.pending_unit", ...outcome })}\n`,
+    );
+  };
+  const runUnit = async (skip?: ReadonlySet<string>) =>
+    await runNextPendingOnlineUnit(pool, {
+      ...options,
+      repairs: ONLINE_MIGRATION_REPAIRS,
+      skip,
+    });
+  const units = await drainPendingOnlineUnits({
+    runUnit,
+    sleep: Bun.sleep,
+    emit,
   });
   process.stdout.write(
     `${JSON.stringify({ event: "online.pending_drained", units })}\n`,

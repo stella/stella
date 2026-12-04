@@ -514,19 +514,18 @@ export const AIKeyRequiredDialog = ({
         const nextProviders = providerDraftsFromStoredProviders(
           config.providers,
         ).slice(0, 1);
-        const providerValues = getProviderValues(nextProviders);
         setProviders(nextProviders);
         setInitialProviders(nextProviders);
         setInitialRoleModels(
           roleOverridesFromStoredModels({
             overrideModels: config.overrideModels,
-            providers: providerValues,
+            providers: nextProviders,
           }),
         );
         setRoleModels(
           roleOverridesFromStoredModels({
             overrideModels: config.overrideModels,
-            providers: providerValues,
+            providers: nextProviders,
           }),
         );
       } else {
@@ -540,11 +539,10 @@ export const AIKeyRequiredDialog = ({
   }
 
   const updateProviders = (nextProviders: ProviderCredentialDraft[]) => {
-    const providerValues = getProviderValues(nextProviders);
     setProviders(nextProviders);
     setRoleModels((prev) =>
       retainRoleOverridesForProviders({
-        providers: providerValues,
+        providers: nextProviders,
         overrides: prev,
       }),
     );
@@ -559,9 +557,8 @@ export const AIKeyRequiredDialog = ({
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const providerValues = getProviderValues(providers);
       const serialized = serializeRoleOverrides({
-        providers: providerValues,
+        providers,
         overrides: roleModels,
       });
       if (serialized.kind === "invalid") {
@@ -655,8 +652,8 @@ export const AIKeyRequiredDialog = ({
     configQuery.status === "success" &&
     defaultModels !== null &&
     hasUsableProviderDrafts(providers) &&
-    serializeRoleOverrides({ providers: providerValues, overrides: roleModels })
-      .kind === "valid";
+    serializeRoleOverrides({ providers, overrides: roleModels }).kind ===
+      "valid";
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
@@ -702,11 +699,11 @@ export const AIKeyRequiredDialog = ({
                   compact
                   disabled={saveMutation.isPending}
                   onModelChange={setRoleModel}
-                  providers={providerValues}
+                  providers={providers}
                   providerDefaultModels={providerDefaultModels}
                   roleModels={roleModelsFromOverrideModels({
                     overrideModels: roleModels,
-                    providers: providerValues,
+                    providers,
                     defaultModels,
                   })}
                 />

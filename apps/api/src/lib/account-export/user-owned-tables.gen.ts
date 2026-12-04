@@ -123,6 +123,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "search_history_entries",
   "search_history_owners",
   "search_history_tombstones",
+  "security_email_log",
   "session",
   "sharepoint_connections",
   "sharepoint_oauth_state",

@@ -5,6 +5,7 @@ import {
   FaceLabelPending,
   FieldFace,
   FieldTriggerFace,
+  FormFace,
   InputFace,
   LabelFace,
   SwitchFace,
@@ -13,7 +14,6 @@ import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
-import { FORM_STACK_CLASS } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
  * The time policy card's frame, drawn by both phases, and the card in its
@@ -56,7 +56,7 @@ const TimePolicyFieldPending = ({
 /** The card while the organization's settings load. */
 export const TimePolicyCardPending = () => (
   <TimePolicyCardFrame>
-    <div className={FORM_STACK_CLASS}>
+    <FormFace>
       <TimePolicyFieldPending
         help="settings.organization.timePolicy.minimumUnitHelp"
         label="settings.organization.timePolicy.minimumUnit"
@@ -105,6 +105,6 @@ export const TimePolicyCardPending = () => (
       <ButtonFace className="self-start" size="default" variant="default">
         <PendingText barClassName="w-24" id="common.saveChanges" />
       </ButtonFace>
-    </div>
+    </FormFace>
   </TimePolicyCardFrame>
 );

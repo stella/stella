@@ -5,21 +5,29 @@ import path from "node:path";
 import {
   aggregateLockBaseline,
   aggregateLockBaselineProblems,
+  type AggregateLockBaselineRow,
+  type AggregateLockRekey,
   aggregateLockSites,
 } from "../.oxlint-plugins/aggregate-lock-sites.ts";
 import {
+  AGGREGATE_LOCK_BASELINE_PATH,
   AGGREGATE_LOCK_NAMESPACES_PATH,
+  AGGREGATE_LOCK_REKEYS_DIR,
+  aggregateLockBaselineGeneratedProblems,
   aggregateLockNamespaceProblems,
   aggregateLockNamespacesFromSource,
   aggregateLockSourceIncluded,
+  generateAggregateLockBaseline,
   parseAggregateLockBaseline,
   parseAggregateLockGitBatch,
   parseAggregateLockNamespaces,
+  parseAggregateLockRekeys,
   parseRowLockGrants,
   parseSchemaTableNames,
   ROLE_PRIVILEGE_CENSUS_PATH,
   rowLockHolderProblems,
   SCHEMA_INDEX_DIR,
+  serializeAggregateLockBaseline,
 } from "./check-aggregate-locks.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -164,6 +172,204 @@ test("a first baseline cannot enroll a newly added source file", () => {
   expect(
     aggregateLockBaselineProblems({ actual: rows, baseline: rows, previous }),
   ).toContainEqual(expect.stringContaining("may only shrink"));
+});
+
+test("the committed baseline must be what its generator writes", () => {
+  const authFile = "apps/api/src/lib/auth.ts";
+  const otpFile = "apps/api/src/lib/confirmation-otp.ts";
+  const otpLock = 'await query.for("update");';
+  const baseRows = aggregateLockBaseline([
+    ...aggregateLockSites(
+      authFile,
+      'tx.execute("SELECT pg_advisory_xact_lock(1)");',
+    ),
+    ...aggregateLockSites(otpFile, otpLock),
+  ]).map((row) => (row.file === otpFile ? { ...row, holder: "owner" } : row));
+  const actual = aggregateLockBaseline([
+    ...aggregateLockSites(
+      authFile,
+      'tx.execute("SELECT pg_advisory_xact_lock(2)");',
+    ),
+    ...aggregateLockSites(otpFile, otpLock),
+  ]);
+  const [baseAuth, baseOtp] = baseRows;
+  const [auth, otp] = actual;
+  if (!baseAuth || !baseOtp || !auth || !otp) {
+    throw new Error("Expected an auth and a confirmation code row");
+  }
+  expect(auth.fingerprint).not.toBe(baseAuth.fingerprint);
+  const rekeys = [
+    {
+      file: authFile,
+      from: baseAuth.fingerprint,
+      to: auth.fingerprint,
+      reason: "The advisory key moved; same transaction, no additional lock.",
+    },
+  ];
+  // A hand edit: the fingerprint is rekeyed but the old reason stays.
+  const handEdited = [{ ...baseAuth, fingerprint: auth.fingerprint }, baseOtp];
+  const generated = generateAggregateLockBaseline({
+    actual,
+    existing: handEdited,
+    rekeys,
+  });
+  expect(generated).toEqual([
+    { ...auth, reason: rekeys[0]?.reason ?? "" },
+    { ...otp, holder: "owner" },
+  ]);
+  // Regenerating the generated baseline changes nothing.
+  expect(
+    generateAggregateLockBaseline({ actual, existing: generated, rekeys }),
+  ).toEqual(generated);
+  expect(
+    aggregateLockBaselineGeneratedProblems({
+      baselineText: serializeAggregateLockBaseline(generated),
+      generated,
+    }),
+  ).toEqual([]);
+  const fix =
+    "run `bun scripts/check-aggregate-locks.ts --generate` and commit the result.";
+  const authRow = `row 1 (${authFile}:${auth.fingerprint})`;
+  expect(
+    aggregateLockBaselineGeneratedProblems({
+      baselineText: serializeAggregateLockBaseline(handEdited),
+      generated,
+    }),
+  ).toEqual([
+    `scripts/aggregate-lock-baseline.json differs from what its generator writes at ${authRow}; ${fix}`,
+  ]);
+  expect(
+    aggregateLockBaselineGeneratedProblems({
+      baselineText: serializeAggregateLockBaseline(generated.toReversed()),
+      generated,
+    }),
+  ).toEqual([
+    `scripts/aggregate-lock-baseline.json differs from what its generator writes at ${authRow}; ${fix}`,
+  ]);
+  expect(
+    aggregateLockBaselineGeneratedProblems({
+      baselineText: JSON.stringify(generated),
+      generated,
+    }),
+  ).toEqual([
+    `scripts/aggregate-lock-baseline.json differs from what its generator writes at its formatting; ${fix}`,
+  ]);
+});
+
+const lockRow = (source: string) => {
+  const [row] = aggregateLockBaseline(
+    aggregateLockSites("apps/api/src/handlers/example.ts", source),
+  );
+  if (!row) {
+    throw new Error(`Expected one lock row for ${source}`);
+  }
+  return row;
+};
+const firstLock = lockRow('tx.select().from(mutableRows).for("update")');
+const secondLock = lockRow(
+  'tx.select().from(mutableRows).where(open).for("update")',
+);
+const thirdLock = lockRow(
+  'tx.select().from(mutableRows).where(open).limit(1).for("update")',
+);
+const chainRekeys = [
+  {
+    file: firstLock.file,
+    from: firstLock.fingerprint,
+    to: secondLock.fingerprint,
+    reason: "The lock gained a filter; same rows, no additional lock.",
+  },
+  {
+    file: secondLock.file,
+    from: secondLock.fingerprint,
+    to: thirdLock.fingerprint,
+    reason: "The lock reads one row; same rows, no additional lock.",
+  },
+];
+const regenerated = (
+  existing: readonly AggregateLockBaselineRow[],
+  actual: readonly AggregateLockBaselineRow[],
+  rekeys: readonly AggregateLockRekey[],
+) => {
+  const once = generateAggregateLockBaseline({ actual, existing, rekeys });
+  const twice = generateAggregateLockBaseline({
+    actual,
+    existing: once,
+    rekeys,
+  });
+  return { once, twice };
+};
+
+test("a chained rekey carries the holder of the row it started from", () => {
+  expect(
+    new Set([
+      firstLock.fingerprint,
+      secondLock.fingerprint,
+      thirdLock.fingerprint,
+    ]).size,
+  ).toBe(3);
+  const existing = [{ ...firstLock, holder: "stella_worker" }];
+  const { once, twice } = regenerated(existing, [thirdLock], chainRekeys);
+  expect(once).toEqual([
+    {
+      ...thirdLock,
+      reason: chainRekeys[1]?.reason ?? "",
+      holder: "stella_worker",
+    },
+  ]);
+  expect(serializeAggregateLockBaseline(twice)).toBe(
+    serializeAggregateLockBaseline(once),
+  );
+  // While the middle row still stands, both rows take the holder at once.
+  const both = regenerated(existing, [secondLock, thirdLock], chainRekeys);
+  expect(both.once.map((row) => row.holder)).toEqual([
+    "stella_worker",
+    "stella_worker",
+  ]);
+  expect(serializeAggregateLockBaseline(both.twice)).toBe(
+    serializeAggregateLockBaseline(both.once),
+  );
+});
+
+test("a row's own holder wins over the one a rekey carries", () => {
+  const { once } = regenerated(
+    [
+      { ...firstLock, holder: "stella_worker" },
+      { ...thirdLock, holder: "owner" },
+    ],
+    [thirdLock],
+    chainRekeys,
+  );
+  expect(once.map((row) => row.holder)).toEqual(["owner"]);
+});
+
+test("the committed baseline and rekeys regenerate to themselves", () => {
+  const text = readFileSync(
+    path.join(REPO_ROOT, AGGREGATE_LOCK_BASELINE_PATH),
+    "utf-8",
+  );
+  const committed = parseAggregateLockBaseline(text);
+  const rekeysDir = path.join(REPO_ROOT, AGGREGATE_LOCK_REKEYS_DIR);
+  const rekeys = readdirSync(rekeysDir)
+    .filter((name) => name.endsWith(".json"))
+    .toSorted()
+    .flatMap((name) =>
+      parseAggregateLockRekeys(
+        readFileSync(path.join(rekeysDir, name), "utf-8"),
+      ),
+    );
+  expect(rekeys.length).toBeGreaterThan(0);
+  expect(committed.some((row) => row.holder !== undefined)).toBe(true);
+  // The sources yield the rows without reviewed reasons or holders.
+  const actual = committed.map(({ file, fingerprint, count }) => ({
+    file,
+    fingerprint,
+    count,
+    reason: "Existing acquisition.",
+  }));
+  const { once, twice } = regenerated(committed, actual, rekeys);
+  expect(serializeAggregateLockBaseline(once)).toBe(text);
+  expect(serializeAggregateLockBaseline(twice)).toBe(text);
 });
 
 for (const primitive of [
