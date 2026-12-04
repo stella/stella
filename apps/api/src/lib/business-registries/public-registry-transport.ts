@@ -13,6 +13,8 @@ import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import { publicRegistryRequestControls } from "@/api/lib/business-registries/public-registry-budget";
 import { providerRetryDelayMs } from "@/api/lib/errors/provider-retry-delay";
 import { retryHintEvidence } from "@/api/lib/errors/provider-retry-evidence";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 const REGISTRY_REQUEST_TIMEOUT_MS = 10_000;
 // GLEIF can return 20 complete legal-entity records in one search page.
@@ -25,6 +27,11 @@ const SOURCES = {
   },
   "us-fdic": { origin: "https://api.fdic.gov", accept: "application/json" },
 } as const;
+
+const BODY_DISCARD_FAILURE = failureSink({
+  event: "businessregistries.public_registry.body_discard_failed",
+  expected: [],
+});
 
 const unavailable = (): RegistryFailure =>
   registryUnavailable("Could not read the public registry.");
@@ -73,7 +80,12 @@ export const authorizedRegistryTransport = (
     }
     const { status, headers, body } = fetched.value;
     if (!fetched.value.ok) {
-      await Result.tryPromise(async () => await body.cancel());
+      const discarded = await Result.tryPromise(
+        async () => await body.cancel(),
+      );
+      if (discarded.isErr()) {
+        observeFailure(discarded.error, { sink: BODY_DISCARD_FAILURE });
+      }
       if (status !== 429) {
         return Result.ok({ status, body: null });
       }
