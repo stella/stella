@@ -69,16 +69,29 @@ export const surfaceBaseRevision = ({
       : { ok: false, problem: `${name} is not a commit before HEAD` };
   };
 
+  /**
+   * Where a pull request's branch left its base. The base branch may have
+   * moved on since the branch was cut, and the run may check out the branch
+   * rather than a merge, so the base the event names need not be an
+   * ancestor: the change grew out of the commit the two share.
+   */
+  const whereBranchLeft = (eventBase: string): string => {
+    const shared = git(["merge-base", eventBase, "HEAD"]);
+    return shared.ok && COMMIT_SHA.test(shared.out) ? shared.out : eventBase;
+  };
+
   const eventName = env["GITHUB_EVENT_NAME"] ?? "";
   // Where an event ran the test, the event says what the change grew out
   // of, and nothing handed down in the environment is read: any older
   // ancestor would pass for a base and compare the file with a commit from
   // before an entry was removed, or from before the file existed.
   const fields = EVENT_BASE_FIELDS.get(eventName);
-  // The workflow exports the queue's base for a merge group; elsewhere the
-  // variable is empty.
+  // The workflow exports the queue's base for a merge group, and only a
+  // merge group reads it: any other event names its own base.
+  const exported =
+    eventName === "merge_group" ? env["MERGE_GROUP_BASE_SHA"] : undefined;
   const named: unknown =
-    env["MERGE_GROUP_BASE_SHA"] ||
+    exported ||
     (fields === undefined ? undefined : fieldAt(readEvent(), fields));
   // A branch's first push has no commit before it, so it is compared as any
   // change without an event is.
@@ -91,7 +104,9 @@ export const surfaceBaseRevision = ({
         problem: `the ${eventName} event names no base commit`,
       };
     }
-    const base = asBase(eventBase);
+    const base = asBase(
+      eventName === "pull_request" ? whereBranchLeft(eventBase) : eventBase,
+    );
     return base.ok
       ? base
       : {
@@ -132,11 +147,13 @@ export const surfaceBaseRevision = ({
  * under test is the one that introduces it.
  *
  * A base without the file is only that change while main has no file either.
- * Once main has one, every change grows out of a commit that holds it, and a
- * base without it is a commit from before, against which nothing would count
- * as added. The tested commit being main's own tip is the one case where
- * main says nothing about what came before: the base is then main's earlier
- * state itself.
+ * Once main has one, a change grows out of a commit that holds it: a base
+ * without it (a branch the change is stacked on, cut before the file came)
+ * gives way to where the change left main, when that commit holds the file.
+ * Otherwise the base is a commit from before, against which nothing would
+ * count as added, and the comparison fails. The tested commit being main's
+ * own tip is the one case where main says nothing about what came before:
+ * the base is then main's earlier state itself.
  */
 export const surfaceFileAtBase = ({
   git,
@@ -164,6 +181,16 @@ export const surfaceFileAtBase = ({
   }
   if (main.out === head.out) {
     return { ok: true, file: null };
+  }
+  const fork = git(["merge-base", main.out, "HEAD"]);
+  if (fork.ok && fork.out !== head.out && fork.out !== revision) {
+    const atFork = git(["ls-tree", "--name-only", fork.out, "--", path]);
+    if (atFork.ok && atFork.out !== "") {
+      const shown = git(["show", `${fork.out}:${path}`]);
+      return shown.ok
+        ? { ok: true, file: parsed(shown.out) }
+        : { ok: false, problem: `${path} cannot be read at ${fork.out}` };
+    }
   }
   const onMain = git(["ls-tree", "--name-only", main.out, "--", path]);
   if (!onMain.ok) {

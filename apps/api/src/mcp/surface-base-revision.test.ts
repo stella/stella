@@ -105,6 +105,34 @@ describe("the revision the surface file is compared with", () => {
     ).toEqual({ ok: true, revision: MAIN_BEFORE });
   });
 
+  test("a pull request whose base moved on is compared with where its branch left it", () => {
+    const MAIN_NEXT = sha("d");
+    expect(
+      surfaceBaseRevision({
+        env: { GITHUB_EVENT_NAME: "pull_request" },
+        git: checkout({
+          head: BRANCH_TIP,
+          main: MAIN_NEXT,
+          history: { ...HISTORY, [MAIN_NEXT]: [MAIN_TIP, MAIN_BEFORE] },
+        }),
+        readEvent: () => ({ pull_request: { base: { sha: MAIN_NEXT } } }),
+      }),
+    ).toEqual({ ok: true, revision: MAIN_TIP });
+  });
+
+  test("only a merge group reads the queue's base the workflow exports", () => {
+    expect(
+      surfaceBaseRevision({
+        env: {
+          GITHUB_EVENT_NAME: "pull_request",
+          MERGE_GROUP_BASE_SHA: MAIN_BEFORE,
+        },
+        git: checkout({ head: BRANCH_TIP, history: HISTORY }),
+        readEvent: () => ({ pull_request: { base: { sha: MAIN_TIP } } }),
+      }),
+    ).toEqual({ ok: true, revision: MAIN_TIP });
+  });
+
   test("a merge group is compared with the queue's base, from the workflow or the payload", () => {
     const git = checkout({ head: BRANCH_TIP, history: HISTORY });
     expect(
@@ -263,11 +291,14 @@ describe("the revision the surface file is compared with", () => {
     const holding = ({
       head = BRANCH_TIP,
       main = MAIN_TIP,
+      fork = MAIN_BEFORE,
       files,
     }: {
       head?: string;
       /** `null` where the checkout has no `origin/main`. */
       main?: string | null;
+      /** Where HEAD left main. */
+      fork?: string;
       files: Readonly<Record<string, string>>;
     }): GitRead => {
       const names = new Map([
@@ -278,6 +309,9 @@ describe("the revision the surface file is compared with", () => {
         if (command === "rev-parse") {
           const commit = names.get(rest.at(-1) ?? "");
           return { ok: commit !== undefined, out: commit ?? "" };
+        }
+        if (command === "merge-base") {
+          return { ok: true, out: fork };
         }
         const [, revision = ""] = rest;
         if (command === "ls-tree") {
@@ -316,6 +350,20 @@ describe("the revision the surface file is compared with", () => {
           problem: `origin/main has ${PATH} and the base ${MAIN_BEFORE} does not`,
         },
       );
+    });
+
+    test("a base without the file gives way to where the change left main, when that holds it", () => {
+      // A change stacked on a branch cut before the file came.
+      const STACKED_ON = sha("d");
+      expect(
+        at(
+          holding({
+            fork: MAIN_TIP,
+            files: { [MAIN_TIP]: '{"exceptions":{"a":{}}}' },
+          }),
+          STACKED_ON,
+        ),
+      ).toEqual({ ok: true, file: { exceptions: { a: {} } } });
     });
 
     test("a base or a main that cannot be read fails", () => {
