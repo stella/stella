@@ -613,7 +613,8 @@ type StoredTotalOutcomeFence =
 const storedTotalOutcomeFence = (fence: StoredTotalOutcomeFence) => {
   switch (fence.type) {
     case "slot":
-      return sql`coalesce(${caseLawSources.storedTotalNextRefreshAt}, to_timestamp(0)) = ${fence.slot.toISOString()}::timestamptz`;
+      // The slot was read in milliseconds; a removal schedules in microseconds.
+      return sql`date_trunc('milliseconds', coalesce(${caseLawSources.storedTotalNextRefreshAt}, to_timestamp(0))) = ${fence.slot.toISOString()}::timestamptz`;
     case "claim":
       return sql`${caseLawSources.storedTotalAttemptedAt} = ${fence.claimed.toISOString()}::timestamptz`;
     default:

@@ -193,7 +193,7 @@ const TRANSIENT_FAILURE_MAX_DELAY_MS = 60_000;
  * error is asked again within a minute: each clears without a change on our
  * side. An answer the publisher served and the adapter could not use is the
  * same answer next time, so its delay keeps doubling up to an hour, and only
- * a deployed fix or a changed answer ends it. The park reads the stored
+ * an adapter update or a changed answer ends it. The park reads the stored
  * events apart from this delay, which lives only in the loop.
  */
 export const failureBackoffMs = ({

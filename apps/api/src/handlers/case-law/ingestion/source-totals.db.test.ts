@@ -2419,6 +2419,20 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect((await readStoredPair(sourceId))?.storedTotal).toBeNull();
     // The removal schedules the source at its own clock, in microseconds.
     const next = new Date((await readEligibleDue(sourceId)).getTime() + 1);
+    // A refresh held at that slot still records its outcome.
+    expect(
+      await refreshForTest({
+        scopedDb,
+        sourceId,
+        now: next,
+        deadline: roomyDeadline(),
+        acquireAdmission: async () => "held",
+      }),
+    ).toBe("held");
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE,
+      since: next,
+    });
     expect(await refreshForTest({ scopedDb, sourceId, now: next })).toBe(
       "refreshed",
     );
