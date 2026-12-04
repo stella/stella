@@ -14729,6 +14729,58 @@ test("reports the text size limit for an owned file delivery", async () => {
 
 const REGISTRY_DOWNLOAD_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
 
+test("pages business registry filings by limit and refuses a cursor from another listing", async () => {
+  const filingAt = (index: number) => ({
+    id: `cz-sbirka:9000000${index}:10001:70001`,
+    reference: `B 99999/SL31${index}/MSPH`,
+    types: ["výroční zpráva"],
+    note: null,
+    createdOn: null,
+    receivedOn: null,
+    filedOn: "2026-03-10",
+    pages: 1,
+    hasDigitalCopy: true,
+    sourceUrl: `https://or.justice.cz/ias/ui/vypis-sl-detail?dokument=9000000${index}&subjektId=10001&spis=70001`,
+  });
+  const filings = [1, 2, 3].map(filingAt);
+  const context = createContext({
+    accessibleWorkspaceIds: [],
+    testDependencies: {
+      listSbirkaFilings: async () => Result.ok(filings),
+    },
+  });
+  const list = async (args: Record<string, unknown>) =>
+    await handleMcpToolCall({
+      toolName: "list_business_registry_filings",
+      args: { registry: "cz-sbirka-listin", query: "99000008", ...args },
+      context,
+    });
+
+  const first = await list({ limit: 2 });
+  expect(first.structuredContent).toMatchObject({
+    filings: [{ id: filings[0]?.id }, { id: filings[1]?.id }],
+    total: 3,
+  });
+  const page = v.parse(
+    v.object({ nextCursor: v.string() }),
+    first.structuredContent,
+  );
+  const { nextCursor } = page;
+
+  const second = await list({ limit: 2, cursor: nextCursor });
+  expect(second.structuredContent).toMatchObject({
+    filings: [{ id: filings[2]?.id }],
+    total: 3,
+    nextCursor: null,
+  });
+
+  const otherListing = await list({ limit: 2, cursor: nextCursor, year: 2025 });
+  expect(otherListing.isError).toBe(true);
+  expect(JSON.stringify(otherListing.content)).toContain(
+    "no longer valid for this result",
+  );
+});
+
 test("lists and reads a business registry filing through the read-only MCP contracts", async () => {
   const filing = {
     id: "cz-sbirka:90000001:10001:70001",

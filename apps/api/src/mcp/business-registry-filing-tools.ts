@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { businessRegistryQuerySchema } from "@stll/api-contract/domain-schemas";
+import {
+  businessRegistryQuerySchema,
+  positiveIntegerSchema,
+} from "@stll/api-contract/domain-schemas";
 import {
   isSbirkaAttachmentId,
   isSbirkaFilingId,
@@ -93,6 +96,12 @@ const listInput = nullAsAbsent(
         v.minValue(LIMITS.mcpRegistryFilingYearMin),
         v.maxValue(LIMITS.mcpRegistryFilingYearMax),
         v.description("Calendar year of the filing date."),
+      ),
+    ),
+    limit: v.optional(
+      v.pipe(
+        positiveIntegerSchema(LIMITS.mcpListPageSizeMax),
+        v.description("Max filings to return"),
       ),
     ),
     cursor: cursorInput({
@@ -267,7 +276,7 @@ export const handleListBusinessRegistryFilings = withThirdPartyOutbound<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
-  const { query: ico, type, year, cursor } = parsed.output;
+  const { query: ico, type, year, limit = PAGE_SIZE, cursor } = parsed.output;
   const list = context.testDependencies?.listSbirkaFilings ?? listSbirkaFilings;
   const listed = await list({
     ico,
@@ -305,15 +314,14 @@ export const handleListBusinessRegistryFilings = withThirdPartyOutbound<
       binding !== fingerprint ||
       typeof start !== "number" ||
       !Number.isSafeInteger(start) ||
-      start < PAGE_SIZE ||
-      start % PAGE_SIZE !== 0 ||
+      start <= 0 ||
       start >= filings.length
     ) {
       return invalidListCursor();
     }
     offset = start;
   }
-  const next = offset + PAGE_SIZE;
+  const next = offset + limit;
   return toolDataResult(
     projectionPayload(LIST_SBIRKA_FILINGS_PROJECTION, {
       filings: filings.slice(offset, next).map(({ sourceUrl, ...filing }) => ({

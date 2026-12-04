@@ -102,8 +102,8 @@
       "default": {"title": 14, "description": 122, "inputSchema": 1302, "outputSchema": 698, "annotations": 92, "payloadUtf8Bytes": 2374}
     },
     "list_business_registry_filings": {
-      "advanced": {"title": 36, "description": 362, "inputSchema": 843, "outputSchema": 684, "annotations": 113, "payloadUtf8Bytes": 2207},
-      "default": {"title": 36, "description": 362, "inputSchema": 843, "outputSchema": 684, "annotations": 113, "payloadUtf8Bytes": 2207}
+      "advanced": {"title": 36, "description": 362, "inputSchema": 1055, "outputSchema": 684, "annotations": 113, "payloadUtf8Bytes": 2419},
+      "default": {"title": 36, "description": 362, "inputSchema": 1055, "outputSchema": 684, "annotations": 113, "payloadUtf8Bytes": 2419}
     },
     "list_capabilities": {
       "advanced": {"title": 17, "description": 602, "inputSchema": 851, "outputSchema": 829, "annotations": 95, "payloadUtf8Bytes": 2543}

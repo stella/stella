@@ -185,9 +185,9 @@
       "name": "list_business_registry_filings",
       "nameChars": 30,
       "descriptionChars": 362,
-      "inputSchemaChars": 843,
-      "totalChars": 1235,
-      "estimatedTokens": 482
+      "inputSchemaChars": 1055,
+      "totalChars": 1447,
+      "estimatedTokens": 571
     },
     {
       "name": "list_capabilities",
@@ -735,7 +735,7 @@
     }
   ],
   "totals": {
-    "characters": 159057,
-    "estimatedTokens": 63181
+    "characters": 159269,
+    "estimatedTokens": 63270
   }
 }

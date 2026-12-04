@@ -11985,6 +11985,16 @@
           "maximum": 9999,
           "description": "Calendar year of the filing date."
         },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Max filings to return. Use a JSON number; a value outside the range is clamped to it.",
+          "x-stella-agent-input": {
+            "kind": "number",
+            "range": "clamp"
+          }
+        },
         "cursor": {
           "type": "string",
           "minLength": 1,
