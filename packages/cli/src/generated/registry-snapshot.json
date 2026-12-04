@@ -1039,7 +1039,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "case_law_coverage",
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable. Publication-month year is when the court published.",
+    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -1072,6 +1072,7 @@
       }
     },
     "outputSchema": {
+      "description": "In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
       "type": "object",
       "properties": {
         "code": {
@@ -9786,7 +9787,7 @@
         "detail": {
           "enum": ["standard", "full"],
           "type": "string",
-          "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, or trade licences (RŽP) for ARES. Default: standard."
+          "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, RŽP trade licences for ARES, or Companies House officers, PSCs and charges. Default: standard."
         }
       }
     },
@@ -10182,7 +10183,7 @@
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default), SK or PL. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default), SK, PL or GB. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -10455,7 +10456,7 @@
               }
             },
             "country": {
-              "examples": ["CZ", "SK", "PL"],
+              "examples": ["CZ", "SK", "PL", "GB"],
               "type": "string"
             }
           },
@@ -10674,7 +10675,8 @@
                       "stale",
                       "load-failed",
                       "company-not-found",
-                      "registry-unavailable"
+                      "registry-unavailable",
+                      "registry-not-configured"
                     ],
                     "type": "string"
                   },

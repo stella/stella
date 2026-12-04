@@ -485,24 +485,20 @@ const countryCoverage = {
                 v.union([
                   v.object({
                     ...publicationProofYearFields,
-                    year: v.number(),
                     type: v.literal("complete"),
                   }),
                   v.object({
                     ...publicationProofYearFields,
-                    year: v.number(),
                     type: v.literal("rechecks_incomplete"),
                   }),
                   v.object({
                     ...publicationProofYearFields,
-                    year: v.number(),
                     type: v.literal("gaps"),
                     missing: v.number(),
                     shortSlices: v.number(),
                   }),
                   v.object({
                     ...publicationProofYearFields,
-                    year: v.number(),
                     type: v.literal("unlisted"),
                     missing: v.number(),
                     shortSlices: v.number(),
@@ -512,7 +508,6 @@ const countryCoverage = {
                   }),
                   v.object({
                     ...publicationProofYearFields,
-                    year: v.number(),
                     type: v.literal("not_yet_surveyed"),
                     missing: v.number(),
                     shortSlices: v.number(),

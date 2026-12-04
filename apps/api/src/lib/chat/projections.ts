@@ -61,6 +61,7 @@ import {
 import {
   createPublicationProofFields,
   publicationCoverageBasisField,
+  publicationYearDescription,
 } from "@/api/lib/case-law/publication-coverage-contract";
 import { DECISION_QUERY_WARNING_CODES } from "@/api/lib/case-law/search-warnings";
 import { MANAGED_AI_RESIDENCIES } from "@/api/lib/chat/ai-data-policy";
@@ -1609,21 +1610,18 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
                       projectionBranch(
                         v.strictObject({
                           ...publicationProofYearFields,
-                          year: v.number(),
                           type: v.literal("complete"),
                         }),
                       ),
                       projectionBranch(
                         v.strictObject({
                           ...publicationProofYearFields,
-                          year: v.number(),
                           type: v.literal("rechecks_incomplete"),
                         }),
                       ),
                       projectionBranch(
                         v.strictObject({
                           ...publicationProofYearFields,
-                          year: v.number(),
                           type: v.literal("gaps"),
                           missing: v.number(),
                           shortSlices: v.number(),
@@ -1632,7 +1630,6 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
                       projectionBranch(
                         v.strictObject({
                           ...publicationProofYearFields,
-                          year: v.number(),
                           type: v.literal("unlisted"),
                           missing: v.number(),
                           shortSlices: v.number(),
@@ -1644,7 +1641,6 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
                       projectionBranch(
                         v.strictObject({
                           ...publicationProofYearFields,
-                          year: v.number(),
                           type: v.literal("not_yet_surveyed"),
                           missing: v.number(),
                           shortSlices: v.number(),
@@ -1696,10 +1692,13 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
  * for answers with its admission state, the same refusal search_case_law
  * returns, so every country the input advertises has a typed answer.
  */
-export const CASE_LAW_COVERAGE_PROJECTION = v.union([
-  projectionBranch(publicCountryUnavailableSchema),
-  CASE_LAW_COVERAGE_COUNTRIES_PROJECTION,
-]);
+export const CASE_LAW_COVERAGE_PROJECTION = v.pipe(
+  v.union([
+    projectionBranch(publicCountryUnavailableSchema),
+    CASE_LAW_COVERAGE_COUNTRIES_PROJECTION,
+  ]),
+  publicationYearDescription,
+);
 
 // Publisher-authored summaries, only those the publisher published: an
 // absent field is left out rather than spelled as an absence block.

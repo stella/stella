@@ -869,7 +869,11 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
             streaks = step.streaks;
             if (step.cadence !== cadence) {
               cadence = step.cadence;
-              logInfo(`[${adapterKey}] ${CADENCE_ENTRY_MESSAGE[cadence]}`);
+              const message =
+                cycle.holdCheckpointStopKind === undefined
+                  ? CADENCE_ENTRY_MESSAGE[cadence]
+                  : "Listing checkpoint held; switching to hourly polling";
+              logInfo(`[${adapterKey}] ${message}`);
             }
             if (step.unproductiveRescan) {
               logger.error("case_law.ingestion.unproductive_rescan", {

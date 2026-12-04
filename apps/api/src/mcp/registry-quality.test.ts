@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import * as v from "valibot";
 
 import { MCP_CHAT_TOOL_GRANT_POLICIES } from "@stll/api-contract";
 import {
@@ -20,6 +21,7 @@ import { SKILL_SLUG_MAX_LENGTH } from "@/api/handlers/skills/slug";
 import { ACCOUNT_ACCESS } from "@/api/lib/api-handlers";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
+import { CASE_LAW_COVERAGE_PROJECTION } from "@/api/lib/chat/projections";
 import {
   collisionSafeToolName,
   DYNAMIC_TOOL_NAMESPACES,
@@ -763,9 +765,17 @@ test("case-law coverage describes the publication year basis and coverage limits
   expect(tool?.description).toContain(
     "Unadmitted countries return unavailable.",
   );
-  expect(tool?.description).toEndWith(
-    "Publication-month year is when the court published.",
-  );
+  const expectedYearDescription =
+    "In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.";
+  const { knownGaps } =
+    CASE_LAW_COVERAGE_PROJECTION.options[1].entries.countries.item.entries
+      .sources.item.entries;
+  for (const year of knownGaps.options[1].entries.years.item.options) {
+    expect(v.getDescription(year.entries.year)).toBe(expectedYearDescription);
+  }
+  expect(
+    getStaticMcpToolOutputContract("case_law_coverage")?.outputSchema,
+  ).toMatchObject({ description: expectedYearDescription });
 });
 const anonymizedTools: readonly McpToolDefinition[] =
   ANONYMIZED_MCP_TOOL_DEFINITIONS;

@@ -20,6 +20,10 @@ test("arbitrary response bodies only pass a JSON listing contract when they pars
           body,
           adapterKey: "cz-regional",
           cursor: null,
+          isEmpty: (value) =>
+            isRecord(value) &&
+            Array.isArray(value["items"]) &&
+            value["items"].length === 0,
           expectation: {
             kind: "json",
             shape: (value) => isRecord(value) && Array.isArray(value["items"]),
