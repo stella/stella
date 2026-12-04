@@ -103,8 +103,10 @@ export const Route = createRootRouteWithContext<{
         presentationPrefs: await loadDocumentPresentation(context.queryClient),
       };
     }
-    // Development fixtures supply their own auth providers without an API.
+    // Development fixtures supply their own auth providers without an API,
+    // and render in English with every catalog domain.
     if (isDev && location.pathname === "/dev") {
+      await useI18nStore.getState().loadMessages("en");
       return { presentationPrefs: getBrowserPresentationPrefs() };
     }
     await requireProfessionalUseForSignedInRoute({

@@ -4,6 +4,7 @@ import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { reactCompilerBunPlugin } from "@stll/scripts/src/react-compiler-bun-plugin";
 import { DEFAULT_WAIT_TIMEOUT_MS } from "@stll/test-kit";
 
+import englishMessages from "@/i18n/langs/en.json";
 import {
   installDomNetworkGuard,
   markTestEnded,
@@ -92,6 +93,23 @@ await mock.module("@tanstack/start-fn-stubs", () => ({
     return isomorphic;
   },
 }));
+
+// The startup bundle carries only the English `core` domain (see
+// `@/i18n/shell-messages`). Tests render with the whole English catalog, as
+// the app does once its root has loaded a locale; a key that exists in no
+// domain still panics through `@/i18n/intl-errors`.
+await mock.module("@/i18n/shell-messages", () => ({
+  shellMessages: englishMessages,
+}));
+
+// The app installs the translator when `@/i18n/i18n-store` loads; a test of
+// a module that translates without importing the store needs it too.
+const [{ createShellTranslator, setTranslator }, { intlErrorHandlers }] =
+  await Promise.all([
+    import("@/i18n/translator"),
+    import("@/i18n/intl-errors"),
+  ]);
+setTranslator(createShellTranslator(intlErrorHandlers("en")));
 
 // A timer a test starts never outlives it (see `installTimerGuard`).
 installTimerGuard();

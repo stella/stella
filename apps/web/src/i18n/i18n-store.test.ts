@@ -1,7 +1,9 @@
 import { beforeEach, expect, spyOn, test } from "bun:test";
+import fc from "fast-check";
 import { runInNewContext } from "node:vm";
 import { createFormatter, createTranslator } from "use-intl";
 
+import { assertProperty } from "@stll/property-testing";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -11,13 +13,18 @@ import {
   getFormatter,
   getFormattingLocale,
   getMessageLocale,
+  loadDomainMessages,
   loadLocaleMessages,
-  messageLoaders,
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
 import type { NumberingPreference, SupportedLanguage } from "@/i18n/i18n-store";
 import en from "@/i18n/langs/en.json";
+import {
+  domainMessageLoaders,
+  MESSAGE_DOMAINS,
+} from "@/i18n/langs/loaders.gen";
+import enTemplates from "@/i18n/namespaces/en/templates.json";
 import { getAnalytics } from "@/lib/analytics/provider";
 
 type PrepaintOptions = {
@@ -286,7 +293,11 @@ test("loadedLang and messages advance together", async () => {
   expect(afterEn.hasLoadedOnce).toBe(true);
 });
 
-const expectFailedCsSwitchIsReported = async (
+// The failure cases switch to a locale no other test here loads, so its
+// domains are not already cached from a successful load.
+const UNLOADED_LOCALE = "lv";
+
+const expectFailedSwitchIsReported = async (
   bundleError: Error,
 ): Promise<void> => {
   const toastSpy = spyOn(stellaToast, "add").mockReturnValue("toast-1");
@@ -295,7 +306,7 @@ const expectFailedCsSwitchIsReported = async (
   );
 
   try {
-    await useI18nStore.getState().loadMessages("cs");
+    await useI18nStore.getState().loadMessages(UNLOADED_LOCALE);
 
     const state = useI18nStore.getState();
     expect(state.lang).toBe("en");
@@ -319,9 +330,16 @@ test("reports a language bundle that fails to load and keeps the previous langua
   const bundleError = new TypeError(
     "Failed to fetch dynamically imported module",
   );
-  const loaderSpy = spyOn(messageLoaders, "cs").mockRejectedValue(bundleError);
+  const loaderSpy = spyOn(
+    domainMessageLoaders[UNLOADED_LOCALE],
+    "billing",
+  ).mockRejectedValue(bundleError);
   try {
-    await expectFailedCsSwitchIsReported(bundleError);
+    await expectFailedSwitchIsReported(bundleError);
+    // The failed domain is forgotten: the next switch loads it again.
+    loaderSpy.mockRestore();
+    await useI18nStore.getState().loadMessages(UNLOADED_LOCALE);
+    expect(useI18nStore.getState().loadedLang).toBe(UNLOADED_LOCALE);
   } finally {
     loaderSpy.mockRestore();
   }
@@ -331,11 +349,12 @@ test("reports a folio catalog that fails to load and keeps the previous language
   const bundleError = new TypeError(
     "Failed to fetch dynamically imported module",
   );
-  const loaderSpy = spyOn(folioMessageLoaders, "cs").mockRejectedValue(
-    bundleError,
-  );
+  const loaderSpy = spyOn(
+    folioMessageLoaders,
+    UNLOADED_LOCALE,
+  ).mockRejectedValue(bundleError);
   try {
-    await expectFailedCsSwitchIsReported(bundleError);
+    await expectFailedSwitchIsReported(bundleError);
   } finally {
     loaderSpy.mockRestore();
   }
@@ -355,7 +374,7 @@ test("folio defaults preserve frozen app catalogs and app-owned messages", async
     },
   };
   const before = structuredClone(appMessages);
-  const folioCatalog = await folioMessageLoaders.cs();
+  const folioCatalog = await folioMessageLoaders.lt();
   const editorDefaults = folioCatalog.folio["editor"];
   if (editorDefaults === undefined || typeof editorDefaults === "string") {
     throw new TypeError("The editor catalog must contain message defaults");
@@ -365,9 +384,12 @@ test("folio defaults preserve frozen app catalogs and app-owned messages", async
     throw new TypeError("The editor catalog must contain its accessible name");
   }
   const catalogBefore = structuredClone(folioCatalog);
-  const loader = spyOn(messageLoaders, "cs").mockResolvedValue(appMessages);
+  const loader = spyOn(domainMessageLoaders.lt, "templates").mockResolvedValue({
+    ...enTemplates,
+    folio: appMessages.folio,
+  });
   try {
-    const merged = await loadLocaleMessages("cs");
+    const merged = await loadLocaleMessages("lt");
     expect(merged.folio.editor).not.toBe(appMessages.folio.editor);
     expect(merged.folio.editor.outlineDepthAll).toBe("App outline depths");
     expect(merged.folio.editor).toMatchObject({
@@ -378,4 +400,54 @@ test("folio defaults preserve frozen app catalogs and app-owned messages", async
   } finally {
     loader.mockRestore();
   }
+});
+
+test("concurrent and repeated loads of a domain resolve to one catalog", async () => {
+  const [first, second] = await Promise.all([
+    loadDomainMessages("pl", "chat"),
+    loadDomainMessages("pl", "chat"),
+  ]);
+  expect(second).toBe(first);
+  expect(await loadDomainMessages("pl", "chat")).toBe(first);
+  expect(first).toEqual(await domainMessageLoaders.pl.chat());
+});
+
+test("loading domains is idempotent in any order and overlap", async () => {
+  const firstResults = new Map<string, object>();
+  await assertProperty(
+    "loading domains is idempotent in any order and overlap",
+    fc.asyncProperty(
+      fc.array(fc.array(fc.constantFrom(...MESSAGE_DOMAINS))),
+      async (waves) => {
+        for (const wave of waves) {
+          const loaded = await Promise.all(
+            wave.map(async (domain) => ({
+              domain,
+              messages: await loadDomainMessages("et", domain),
+            })),
+          );
+          for (const { domain, messages } of loaded) {
+            const current: object = messages;
+            const first = firstResults.get(domain) ?? current;
+            firstResults.set(domain, first);
+            expect(current).toBe(first);
+          }
+        }
+      },
+    ),
+  );
+});
+
+test("a locale's catalog holds every domain and the folio editor strings", async () => {
+  const messages = await loadLocaleMessages("de");
+  for (const domain of MESSAGE_DOMAINS) {
+    const catalog: object = await loadDomainMessages("de", domain);
+    for (const key of Object.keys(catalog)) {
+      expect(Object.hasOwn(messages, key)).toBe(true);
+    }
+  }
+  const folio = await folioMessageLoaders.de();
+  expect(Object.keys(messages.folio)).toEqual(
+    expect.arrayContaining(Object.keys(folio.folio)),
+  );
 });
