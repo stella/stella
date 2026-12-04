@@ -7,7 +7,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
@@ -38,13 +38,11 @@ import {
 } from "@/api/db/schema";
 import {
   CASE_LAW_REPLAY_SCOPE,
-  REPLAY_COMPARED_COLUMNS,
   REPLAY_ROW_OUTCOME,
   replayCaseLawSource,
   replayResultLine,
 } from "@/api/handlers/case-law/ingestion/replay";
 import type {
-  ReplayComparedColumn,
   ReplayDocumentSide,
   ReplayFieldPreview,
   ReplayRowReport,
@@ -316,10 +314,7 @@ const replay = async ({
 
 const readTombstones = async (
   locations: Parameters<ReturnType<typeof corpusTombstoneReaderForTx>>[0],
-) =>
-  // SAFETY: pglite stands in for the transaction the reader expects.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
-  await corpusTombstoneReaderForTx(db as unknown as Transaction)(locations);
+) => await corpusTombstoneReaderForTx(db)(locations);
 
 /** The stored row, read on its own: the oracle the preview is held to. */
 const storedRow = async (id: SafeId<"caseLawDecision">) => {
@@ -370,13 +365,117 @@ const sideOf = ({ ast, sections, text }: StoredRow): ReplayDocumentSide => ({
   sections: { type: "read", count: sections?.length ?? 0 },
 });
 
-const NAMED: readonly ReplayComparedColumn[] = [
+const NAMED: readonly string[] = [
   "caseNumber",
   "court",
   "decisionDate",
   "documentUrl",
-  "language",
 ];
+
+/**
+ * Every stored column, and whether the oracle leaves it out of the columns a
+ * preview must name: `true` for what a write moves whatever the decision
+ * says (its watermark, raw input and input proof) and for what the oracle
+ * reads on its own (the payload the document flags cover, and the metadata).
+ * Any other column the write changes must be named by the preview, and a new
+ * column must be placed here.
+ */
+const NOT_DESCRIBED_COLUMNS = {
+  id: false,
+  sourceId: false,
+  caseNumber: false,
+  caseNumberType: false,
+  citationKey: false,
+  // Derived from the docket and filled by any write; never a change.
+  docketFamilyKey: true,
+  slug: false,
+  ecli: false,
+  court: false,
+  courtId: false,
+  country: false,
+  language: false,
+  languageGroupKey: false,
+  decisionDate: false,
+  decisionType: false,
+  extractionWarnings: true,
+  fulltext: true,
+  textlessDetailRecheckedAt: false,
+  sections: true,
+  documentAst: true,
+  analysis: false,
+  // Provenance: which parser read the input, answered by the input proof.
+  parserVersion: true,
+  reviewExtractionVersion: false,
+  sourceRaw: true,
+  sourceRawS3Key: true,
+  sourceRawContentType: true,
+  sourceUrl: false,
+  documentUrl: false,
+  sourceDocumentId: false,
+  fallbackIdentityKey: false,
+  fallbackCohortKey: false,
+  fallbackPublicationHash: false,
+  fallbackContentHash: false,
+  fallbackDocumentHash: false,
+  sheetNumber: false,
+  documentFetchRequestedAt: false,
+  documentFetchAttemptedAt: false,
+  documentFetchAttempts: false,
+  metadata: true,
+  sourceHash: true,
+  sourceHashVersion: true,
+  parsedSourceHash: true,
+  parsedSourceHashVersion: true,
+  parsedSourceRawS3Key: true,
+  parsedInputState: true,
+  sourceObservedAt: true,
+  sourceObservationOrder: true,
+  sourceObservationHash: true,
+  redactedAt: false,
+  sourceRedistribution: false,
+  corpusMirrorStatus: true,
+  citationAuthority: false,
+  citationCount: false,
+  citationAuthorityComputedAt: false,
+  textS3Key: true,
+  normalizedS3Key: true,
+  astS3Key: true,
+  contentHash: true,
+  indexedHash: false,
+  indexedGeneration: false,
+  indexedAt: false,
+  projectionEpoch: false,
+  createdAt: false,
+  updatedAt: true,
+  contentChangedAt: true,
+  nssReporterNumber: false,
+  nssReporterYear: false,
+  nssReporterIssue: false,
+  nssKeywordSearchCode: false,
+  nssRegistryCaseNumber: false,
+  nssRegistryReferral: false,
+  nssRegistryReferralDate: false,
+  nssRegistryAgainstCases: false,
+  nssRegistryStatus: false,
+  nssRegistryAnnotation: false,
+} as const satisfies Record<keyof StoredRow["row"], boolean>;
+const NOT_DESCRIBED: ReadonlySet<string> = new Set(
+  Object.entries(NOT_DESCRIBED_COLUMNS)
+    .filter(([, notDescribed]) => notDescribed)
+    .map(([column]) => column),
+);
+
+/** The stored columns a write changed, other than those it always moves. */
+const changedColumns = (before: StoredRow, after: StoredRow): string[] => {
+  const afterRow: Record<string, unknown> = after.row;
+  return Object.entries(before.row)
+    .filter(
+      ([column, value]) =>
+        !NOT_DESCRIBED.has(column) && !Bun.deepEquals(value, afterRow[column]),
+    )
+    .map(([column]) => column)
+    .toSorted();
+};
 
 /** The preview the difference between two stored rows makes true. */
 const previewOfDifference = (
@@ -384,15 +483,22 @@ const previewOfDifference = (
   after: StoredRow,
 ): Omit<
   Extract<ReplayFieldPreview, { type: "previewed" }>,
-  "keepsExistingDetail" | "mirrorPending" | "sourceChanged"
-> => {
+  | "keepsExistingDetail"
+  | "mirrorPending"
+  | "sourceChanged"
+  | "otherColumnsChanged"
+  | "textFields"
+> & {
+  /** Each text field's expected change, as a matcher where two fit. */
+  textFields: Record<string, unknown>;
+} => {
   const textFieldKeys = [
     ...DECISION_TEXT_FIELD_KEYS,
     DECISION_TEXT_ABSENCE_METADATA_KEY,
     DECISION_TEXT_ABSENCE_VERSION_METADATA_KEY,
   ];
-  const changed = (column: ReplayComparedColumn) =>
-    before.row[column] !== after.row[column];
+  const columns = changedColumns(before, after);
+  const changed = (column: string) => columns.includes(column);
   const metadata = (row: StoredRow) => row.row.metadata ?? {};
   const textChanged = (before.text ?? "") !== (after.text ?? "");
   const beforeSide = sideOf(before);
@@ -403,7 +509,10 @@ const previewOfDifference = (
     courtChanged: changed("court"),
     decisionDateChanged: changed("decisionDate"),
     documentUrlChanged: changed("documentUrl"),
-    languageChanged: before.row.language !== after.row.language,
+    metadataChanged: !Bun.deepEquals(
+      before.row.metadata ?? {},
+      after.row.metadata ?? {},
+    ),
     identifiersChanged: !Bun.deepEquals(before.identifiers, after.identifiers),
     // The document as read back, whichever storage holds it.
     payloadChanged: !Bun.deepEquals(
@@ -413,9 +522,6 @@ const previewOfDifference = (
     textFieldsChanged: textFieldKeys.some(
       (key) => !Bun.deepEquals(metadata(before)[key], metadata(after)[key]),
     ),
-    otherColumnsChanged: REPLAY_COMPARED_COLUMNS.filter(
-      (column) => !NAMED.includes(column) && changed(column),
-    ),
     textFields: Object.fromEntries(
       DECISION_TEXT_FIELD_KEYS.map((key) => [
         key,
@@ -423,7 +529,7 @@ const previewOfDifference = (
           ? expect.stringMatching(/^(unchanged|kept)$/u)
           : "replaced",
       ]),
-    ) as Extract<ReplayFieldPreview, { type: "previewed" }>["textFields"],
+    ),
     document: {
       keptByWrite: expect.any(Boolean),
       before: beforeSide,
@@ -435,6 +541,10 @@ const previewOfDifference = (
     },
   };
 };
+
+/** The columns the preview names beyond its named flags, as the write changed them. */
+const otherColumnsOfDifference = (before: StoredRow, after: StoredRow) =>
+  changedColumns(before, after).filter((column) => !NAMED.includes(column));
 
 /** Preview, then write, the same re-parse over the same row. */
 const previewThenWrite = async (seeded: Seeded, reparse: Reparse) => {
@@ -465,6 +575,8 @@ const STATES: readonly {
   afterSettle?: (seeded: Seeded) => Promise<void>;
   /** The effect the state is named for, so the oracle never passes vacuously. */
   shows: Record<string, unknown>;
+  /** The columns the preview names beyond its flags, sorted. */
+  otherColumns?: readonly string[];
 }[] = [
   {
     name: "a shorter text, a new date and a new document",
@@ -514,17 +626,24 @@ const STATES: readonly {
       decisionType: "judgment",
       sourceUrl: "https://publisher.example/cases/11",
     },
-    shows: {
-      // In REPLAY_COMPARED_COLUMNS order.
-      otherColumnsChanged: ["ecli", "decisionType", "sourceUrl"],
-      identifiersChanged: true,
-    },
+    shows: { identifiersChanged: true },
+    // The ECLI is part of the fallback identity and of the language group.
+    otherColumns: [
+      "decisionType",
+      "ecli",
+      "fallbackCohortKey",
+      "fallbackIdentityKey",
+      "languageGroupKey",
+      "sourceUrl",
+    ],
   },
   {
     name: "a newly stated sheet number alone",
     reparse: { sheetNumber: "12" },
+    // The sheet number is part of the fallback identity.
+    otherColumns: ["fallbackCohortKey", "fallbackIdentityKey", "sheetNumber"],
     shows: {
-      otherColumnsChanged: ["sheetNumber"],
+      metadataChanged: false,
       identifiersChanged: false,
       sourceChanged: false,
       textFieldsChanged: false,
@@ -557,6 +676,42 @@ const STATES: readonly {
       otherColumnsChanged: [],
       sourceChanged: false,
       textFieldsChanged: false,
+      payloadChanged: false,
+    },
+  },
+  {
+    name: "metadata the re-parse states differently, alone",
+    reparse: {
+      metadata: { celex: "62026CJ0011", keywords: ["state aid"] },
+    },
+    otherColumns: [],
+    shows: {
+      metadataChanged: true,
+      sourceChanged: false,
+      textFieldsChanged: false,
+      identifiersChanged: false,
+      payloadChanged: false,
+    },
+  },
+  {
+    name: "a publisher column the row's metadata already states, stale",
+    afterSettle: async ({ id }) => {
+      await db
+        .update(caseLawDecisions)
+        .set({
+          metadata: sql`${caseLawDecisions.metadata} || '{"nssRegistryStatus":"pending"}'::jsonb`,
+        })
+        .where(eq(caseLawDecisions.id, id));
+    },
+    reparse: {
+      metadata: { celex: "62026CJ0011", nssRegistryStatus: "pending" },
+    },
+    otherColumns: ["nssRegistryStatus"],
+    shows: {
+      metadataChanged: false,
+      sourceChanged: false,
+      textFieldsChanged: false,
+      identifiersChanged: false,
       payloadChanged: false,
     },
   },
@@ -622,6 +777,11 @@ describe("a dry run's preview equals what the write then changes", () => {
       const preview = previewed(report);
       expect(preview).toMatchObject(state.shows);
       expect(preview).toMatchObject(previewOfDifference(before, after));
+      const otherColumns: string[] = preview.otherColumnsChanged.toSorted();
+      expect(otherColumns).toEqual(otherColumnsOfDifference(before, after));
+      if (state.otherColumns !== undefined) {
+        expect(otherColumns).toEqual([...state.otherColumns]);
+      }
       // A row that would apply is never unexplained.
       expect(
         preview.mirrorPending ||
@@ -632,7 +792,7 @@ describe("a dry run's preview equals what the write then changes", () => {
           preview.courtChanged ||
           preview.decisionDateChanged ||
           preview.documentUrlChanged ||
-          preview.languageChanged ||
+          preview.metadataChanged ||
           preview.identifiersChanged ||
           preview.otherColumnsChanged.length > 0,
       ).toBe(true);
@@ -642,6 +802,8 @@ describe("a dry run's preview equals what the write then changes", () => {
   test("a less detailed observation of a settled row is unchanged, as the write leaves it", async () => {
     const seeded = await seedRow();
     const reparse: Reparse = {
+      // A new hash, so the write runs instead of the input proof skipping it.
+      rawHash: "hash-of-a-less-detailed-observation",
       caseNumberIsPlaceholder: true,
       decisionDate: "2021-03-04",
       documentUrl: "https://publisher.example/documents/second.pdf",
@@ -650,19 +812,21 @@ describe("a dry run's preview equals what the write then changes", () => {
       documentAst: SHORTER_AST,
     };
     const report = await replay({ seeded, reparse, write: false });
+    const before = await storedRow(seeded.id);
+    const written = await replay({ seeded, reparse, write: true });
+    const after = await storedRow(seeded.id);
+    // The write ran, as the input is not proved: it moved the row's
+    // observation watermark, and nothing it describes.
+    expect(written.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+    expect(after.row.sourceObservationHash).not.toEqual(
+      before.row.sourceObservationHash,
+    );
+    expect(changedColumns(before, after)).toEqual([]);
+    expect(after.row.metadata).toEqual(before.row.metadata);
+    expect(sideOf(after)).toEqual(sideOf(before));
+    // And the dry run said so before it.
     expect(report.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
     expect(report.fieldPreview).toBeUndefined();
-    const before = await storedRow(seeded.id);
-    await replay({ seeded, reparse, write: true });
-    const after = await storedRow(seeded.id);
-    expect(previewOfDifference(before, after)).toMatchObject({
-      decisionDateChanged: false,
-      documentUrlChanged: false,
-      textFieldsChanged: false,
-      otherColumnsChanged: [],
-      document: { textChanged: false, treeLost: false },
-    });
-    expect(sideOf(after)).toEqual(sideOf(before));
   });
 
   test("a cited US decision the write annotated is unchanged on its own re-parse", async () => {
@@ -713,6 +877,32 @@ describe("a dry run's preview equals what the write then changes", () => {
       tree: { type: "read", blocks: HELD_AST.blocks.length },
       sections: { type: "read", count: 0 },
     });
+  });
+
+  test("a held tree that cannot be read is not said to be lost, nor kept", async () => {
+    const seeded = await seedRow();
+    // The row keeps its tree in storage, and storage cannot serve it.
+    const astS3Key = `case-law/ast/${seeded.id}.json`;
+    await db
+      .update(caseLawDecisions)
+      .set({ astS3Key })
+      .where(eq(caseLawDecisions.id, seeded.id));
+    fake.failNext({
+      method: "GET",
+      keyIncludes: astS3Key,
+      code: "InternalError",
+      status: 500,
+      times: 100,
+    });
+    const report = await replay({
+      seeded,
+      reparse: { fulltext: "Alpha.", documentAst: EMPTY_AST },
+      write: false,
+    });
+    expect(report.outcome).toBe(REPLAY_ROW_OUTCOME.WOULD_APPLY);
+    const preview = previewed(report);
+    expect(preview.document.before.tree).toEqual({ type: "unreadable" });
+    expect(preview.document.treeLost).toBeNull();
   });
 });
 

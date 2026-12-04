@@ -90,11 +90,11 @@ const readReservedReplayInput = async (
     )
   ).at(0);
 
-// The runner always forwards its own (possibly absent) signal.
 /** The preview event states a row without a field preview as null. */
 const fieldPreviewOf = (report: ReplayRowReport | undefined) =>
   report?.fieldPreview ?? null;
 
+// The runner always forwards its own (possibly absent) signal.
 type ForwardedReplaySignal = {
   signal: BackgroundReplayRunnerOptions["signal"];
 };
