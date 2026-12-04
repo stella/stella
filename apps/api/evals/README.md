@@ -218,7 +218,8 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
 - `agent-orientation.ts`: given stella's MCP tool list or CLI skill, does a
   model pick the right tool or command and arguments for a natural-language
   task, scored without executing anything? Each task runs on two surfaces, as
-  `<task>@mcp` and `<task>@cli` (`--scenario '*@mcp'` for one surface). A run
+  `<task>@mcp` and `<task>@cli` (`--scenario '*@mcp'` for one surface); a task
+  that only exists on the MCP connection has no `@cli` scenario. A run
   passes when the call is right, or when the model correctly says the surface
   cannot do the task; the verdict column says which.
 - `site-notes-local.ts`: can an agent keep its research-website notes through

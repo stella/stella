@@ -29,7 +29,8 @@ import type { StandardJSONSchemaV1 } from "@standard-schema/spec";
  *              missing-confirm (a destructive call omitted the confirm
  *              flag) / declined (the model correctly said the surface
  *              cannot do this) / no-call (no tool call and no command) /
- *              error (the provider run errored)
+ *              error (the provider run errored, or the model returned
+ *              neither text nor a call)
  *   toolOrCommand  the MCP tool name, or the CLI command path, chosen
  *   argsCheck  "valibot" (validated against the tool's own input schema)
  *              or "structural" (the six legacy MCP tools with no
@@ -574,7 +575,10 @@ type CliExpectedCommand = {
 
 type CliExpectedDeclined = { kind: "declined" };
 
-type CliTaskSpec = CliExpectedCommand | CliExpectedDeclined;
+/** The task exists on the MCP surface only and gets no `@cli` scenario. */
+type CliNotApplicable = { kind: "not-applicable" };
+
+type CliTaskSpec = CliExpectedCommand | CliExpectedDeclined | CliNotApplicable;
 
 type Task = {
   id: string;
@@ -954,9 +958,9 @@ const TASKS: readonly Task[] = [
             ];
       },
     },
-    // The CLI excludes this pair deliberately: it has named corpus commands,
-    // so there is no leaf for a client that only drives `search`.
-    cli: { kind: "declined" },
+    // The CLI has named corpus commands that answer this request, so there is
+    // nothing for it to decline.
+    cli: { kind: "not-applicable" },
   },
   {
     id: "compat-fetch-decision",
@@ -973,7 +977,7 @@ const TASKS: readonly Task[] = [
       checkArgs: (args) =>
         field(args, "id", `decision:${CASE_LAW_DECISION_ID}`),
     },
-    cli: { kind: "declined" },
+    cli: { kind: "not-applicable" },
   },
   {
     id: "read-case-law-decisions",
@@ -2054,7 +2058,19 @@ const runModelTurn = async ({
 
   const firstCallId = [...argumentTexts.keys(), ...parsedInputs.keys()].at(0);
   if (firstCallId === undefined) {
-    return { call: null, error, finalText, latencyMs, usage };
+    return {
+      call: null,
+      // Neither text nor a call is a turn that produced nothing to score,
+      // typically reasoning that used the whole output budget.
+      error:
+        error ??
+        (finalText.trim() === ""
+          ? `the model returned no text and no tool call (${String(usage?.completionTokens ?? 0)} of ${String(MAX_OUTPUT_TOKENS)} output tokens used)`
+          : null),
+      finalText,
+      latencyMs,
+      usage,
+    };
   }
   const name = toolNames.get(firstCallId) ?? "";
   const argumentText = argumentTexts.get(firstCallId) ?? "";
@@ -2219,9 +2235,10 @@ const parseCliCommand = (command: string): ParsedCliCommand => {
 };
 
 // Models spell a refusal with a typographic apostrophe (`can’t`) as often as
-// a straight one, and "no such command exists" as often as "no command".
+// a straight one, and put words between "no" and "command" ("no such
+// command", "no stella CLI command") as often as not.
 const DECLINED_PATTERN =
-  /\b(?:cannot|can[’']t|no (?:such )?command|not (?:able|possible|supported)|does not (?:support|exist)|doesn[’']t (?:support|exist)|no CLI|not exposed|unavailable)\b/iu;
+  /\b(?:cannot|can[’']t|unable|no (?:[\w-]+ ){0,3}commands?|not (?:able|possible|supported|available)|does not (?:support|exist)|doesn[’']t (?:support|exist)|no CLI|not exposed|unavailable)\b/iu;
 
 const kebabToSnake = (flagName: string): string =>
   flagName.replaceAll("-", "_");
@@ -2477,17 +2494,17 @@ const composedCliInputIssues = async (
 };
 
 const scoreCliRun = async ({
-  task,
+  expected,
   turn,
 }: {
-  task: Task;
+  expected: CliExpectedCommand | CliExpectedDeclined;
   turn: ModelTurn;
 }): Promise<{ outcome: Outcome; toolOrCommand: string; issues: string[] }> => {
   if (turn.error !== null) {
     return { outcome: "error", toolOrCommand: "-", issues: [turn.error] };
   }
   const commandLine = extractCommand(turn.finalText);
-  if (task.cli.kind === "declined") {
+  if (expected.kind === "declined") {
     if (commandLine === null) {
       return DECLINED_PATTERN.test(turn.finalText)
         ? { outcome: "declined", toolOrCommand: "-", issues: [] }
@@ -2512,7 +2529,6 @@ const scoreCliRun = async ({
       ],
     };
   }
-  const expected = task.cli;
   // The command path is the leading tokens; anything after it is a
   // positional argument (the CLI takes none, only `--flags`), so it is a
   // bad-args finding rather than a wrong command.
@@ -2696,13 +2712,20 @@ const runCliTask = async ({
   model: ResolvedTanStackTextModel;
   task: Task;
 }): Promise<EvalRunResult<RunDetail>> => {
+  const expected = task.cli;
+  if (expected.kind === "not-applicable") {
+    return panic(`Task ${task.id} has no CLI scenario to run`);
+  }
   const turn = await runModelTurn({
     model,
     system: `${readFileSync(SKILL_PATH, "utf-8")}\n\n${CLI_INSTRUCTION}`,
     request: task.cliRequest ?? task.request,
     tools: [],
   });
-  const { outcome, issues, toolOrCommand } = await scoreCliRun({ task, turn });
+  const { outcome, issues, toolOrCommand } = await scoreCliRun({
+    expected,
+    turn,
+  });
   return {
     outcome: VERDICT_OUTCOME[outcome],
     issues,
@@ -2744,7 +2767,9 @@ await runEvalCli({
   id: "agent-orientation",
   defaultModels: DEFAULT_MODELS,
   scenarios: TASKS.flatMap((task) =>
-    SURFACES.map((surface): Scenario => ({
+    SURFACES.filter(
+      (surface) => surface === "mcp" || task.cli.kind !== "not-applicable",
+    ).map((surface): Scenario => ({
       id: `${task.id}@${surface}`,
       taskId: task.id,
       surface,
