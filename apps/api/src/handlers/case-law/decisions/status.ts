@@ -7,7 +7,10 @@ import {
   type PublicCaseLawCountry,
   publicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
-import type { AdapterEdition } from "@stll/case-law-ingestion-core/adapter-manifest";
+import type {
+  AdapterEdition,
+  AdapterSchedule,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
 import { CASE_LAW_SOURCE_ROWS_BOUND } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
@@ -266,6 +269,8 @@ export type CaseLawCorpusSnapshot = Omit<
     Pick<CaseLawCorpusStatusSource, "name" | "publicHomeUrl"> & {
       /** What the source's manifest declares it reads. */
       edition: AdapterEdition;
+      /** How the source's cycles are started. */
+      schedule: AdapterSchedule;
     })[];
 };
 
@@ -370,6 +375,7 @@ export const loadCaseLawCorpusSnapshot = async ({
               {
                 adapterKey,
                 edition: placement.edition,
+                schedule: placement.schedule,
                 enabled,
                 failureRun,
                 lastAttemptAt,

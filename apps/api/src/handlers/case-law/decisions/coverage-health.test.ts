@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { PublisherTotalDeclaration } from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  ADAPTER_SCHEDULE,
+  type PublisherTotalDeclaration,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
 import { DAY_IN_MS } from "@stll/time";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
@@ -38,17 +41,27 @@ const NOW = new Date("2026-09-19T12:00:00.000Z");
 const ago = (ms: number): Date => new Date(NOW.getTime() - ms);
 const LIVE = { type: "live" } as const;
 const SNAPSHOT = { type: "snapshot", snapshotDate: "2025-03-06" } as const;
+const STANDING = ADAPTER_SCHEDULE.STANDING;
 
 /** A source asked just now while ingestion runs. */
 const ASKED = { lastAttemptAt: ago(0), lastEventAt: ago(0) } as const;
 
-/** A source with no failing run, asked just now: the timed states alone. */
+/**
+ * A standing source with no failing run, asked just now: the timed states
+ * alone.
+ */
 const sourceState = (
   read: Omit<
     Parameters<typeof caseLawSourceHealth>[0],
-    "failureRun" | "lastAttemptAt" | "lastEventAt"
+    "failureRun" | "lastAttemptAt" | "lastEventAt" | "schedule"
   >,
-) => caseLawSourceHealth({ ...read, ...ASKED, failureRun: null }).state;
+) =>
+  caseLawSourceHealth({
+    ...read,
+    ...ASKED,
+    schedule: STANDING,
+    failureRun: null,
+  }).state;
 
 describe("source health", () => {
   test("a source that synced on time is current however little it found", () => {
@@ -223,6 +236,7 @@ const sourceStateUnasked = ({
 }) =>
   caseLawSourceHealth({
     edition: LIVE,
+    schedule: STANDING,
     enabled: true,
     failureRun: null,
     lastAttemptAt,
@@ -238,6 +252,7 @@ describe("a source whose latest attempts fail", () => {
         caseLawSourceHealth({
           ...ASKED,
           edition: LIVE,
+          schedule: STANDING,
           enabled: true,
           failureRun: runs({ failedCycles, spanMs: HOUR_IN_MS }),
           lastSyncAt: ago(HOUR_IN_MS),
@@ -261,6 +276,7 @@ describe("a source whose latest attempts fail", () => {
       caseLawSourceHealth({
         ...ASKED,
         edition: LIVE,
+        schedule: STANDING,
         enabled: true,
         failureRun: run,
         lastSyncAt: ago(0),
@@ -287,6 +303,7 @@ describe("a source whose latest attempts fail", () => {
       caseLawSourceHealth({
         ...ASKED,
         edition: LIVE,
+        schedule: STANDING,
         enabled: true,
         failureRun: run,
         lastSyncAt: null,
@@ -309,6 +326,7 @@ describe("a source nothing asks while ingestion runs", () => {
     expect(
       caseLawSourceHealth({
         edition: LIVE,
+        schedule: STANDING,
         enabled: true,
         failureRun: runs({ failedCycles: 40, spanMs: DAY_IN_MS }),
         lastAttemptAt,
@@ -323,10 +341,37 @@ describe("a source nothing asks while ingestion runs", () => {
     });
   });
 
+  test("a source run on request is never not run: its own cycles speak for it", () => {
+    const lastSyncAt = ago(COVERAGE_INGESTION_SILENT_AFTER_MS + 1);
+    const read = {
+      edition: LIVE,
+      schedule: ADAPTER_SCHEDULE.ON_REQUEST,
+      enabled: true,
+      lastEventAt: ago(0),
+      lastSyncAt,
+      now: NOW,
+    } as const;
+    for (const lastAttemptAt of [null, lastSyncAt]) {
+      expect(
+        caseLawSourceHealth({ ...read, failureRun: null, lastAttemptAt }),
+      ).toEqual({
+        state: CASE_LAW_COVERAGE_HEALTH.DELAYED,
+        lastSyncAt: lastSyncAt.toISOString(),
+      });
+    }
+    // Its failures still read as failing.
+    const run = runs({ failedCycles: FAILING_MIN_ATTEMPTS, spanMs: DAY_IN_MS });
+    expect(
+      caseLawSourceHealth({ ...read, failureRun: run, lastAttemptAt: null })
+        .state,
+    ).toBe(CASE_LAW_COVERAGE_HEALTH.FAILING);
+  });
+
   test("a source never asked reads not run yet, with no date", () => {
     expect(
       caseLawSourceHealth({
         edition: LIVE,
+        schedule: STANDING,
         enabled: true,
         failureRun: null,
         lastAttemptAt: null,
@@ -397,6 +442,7 @@ const syncAges = [
 const expectedHealthState = ({
   enabled,
   snapshot,
+  standing,
   syncAgeMs,
   failureRun,
   attemptAgeMs,
@@ -404,6 +450,7 @@ const expectedHealthState = ({
 }: {
   enabled: boolean;
   snapshot: boolean;
+  standing: boolean;
   syncAgeMs: number | null;
   failureRun: SourceFailureRuns | null;
   attemptAgeMs: number | null;
@@ -418,7 +465,8 @@ const expectedHealthState = ({
   // An event stamped ahead of now past skew observed nothing.
   const observed = (ageMs: number | null) =>
     ageMs !== null && ageMs >= -5 * 60 * 1000 && ageMs <= 2 * DAY_IN_MS;
-  if (observed(eventAgeMs) && !observed(attemptAgeMs)) {
+  // Silence says nothing about a source run on request.
+  if (standing && observed(eventAgeMs) && !observed(attemptAgeMs)) {
     return CASE_LAW_COVERAGE_HEALTH.NOT_RUN;
   }
   if (failureRun !== null && failureRun.failedCycles >= 3) {
@@ -473,46 +521,50 @@ const attemptAges = [
 ] as const;
 
 describe("source health truth table", () => {
-  test("every combination of switch, edition, sync age, failure runs and attempts reads as the rule states", () => {
+  test("every combination of switch, edition, schedule, sync age, failure runs and attempts reads as the rule states", () => {
     let cases = 0;
     for (const enabled of [true, false]) {
       for (const snapshot of [false, true]) {
-        for (const syncAgeMs of [null, ...syncAges]) {
-          for (const failureRun of failureRunCases) {
-            for (const attemptAgeMs of attemptAges) {
-              for (const eventAgeMs of attemptAges) {
-                const health = caseLawSourceHealth({
-                  edition: snapshot ? SNAPSHOT : LIVE,
-                  enabled,
-                  failureRun,
-                  lastAttemptAt:
-                    attemptAgeMs === null ? null : ago(attemptAgeMs),
-                  lastEventAt: eventAgeMs === null ? null : ago(eventAgeMs),
-                  lastSyncAt: syncAgeMs === null ? null : ago(syncAgeMs),
-                  now: NOW,
-                });
-                expect(health.state).toBe(
-                  expectedHealthState({
+        for (const schedule of Object.values(ADAPTER_SCHEDULE)) {
+          for (const syncAgeMs of [null, ...syncAges]) {
+            for (const failureRun of failureRunCases) {
+              for (const attemptAgeMs of attemptAges) {
+                for (const eventAgeMs of attemptAges) {
+                  const health = caseLawSourceHealth({
+                    edition: snapshot ? SNAPSHOT : LIVE,
+                    schedule,
                     enabled,
-                    snapshot,
-                    syncAgeMs,
                     failureRun,
-                    attemptAgeMs,
-                    eventAgeMs,
-                  }),
-                );
-                if (
-                  health.state === CASE_LAW_COVERAGE_HEALTH.FAILING ||
-                  health.state === CASE_LAW_COVERAGE_HEALTH.PARKED
-                ) {
-                  expect(health.since).toBe(
-                    new Date(
-                      failureRun?.failingSinceMs ??
-                        panic("A failing source has runs"),
-                    ).toISOString(),
+                    lastAttemptAt:
+                      attemptAgeMs === null ? null : ago(attemptAgeMs),
+                    lastEventAt: eventAgeMs === null ? null : ago(eventAgeMs),
+                    lastSyncAt: syncAgeMs === null ? null : ago(syncAgeMs),
+                    now: NOW,
+                  });
+                  expect(health.state).toBe(
+                    expectedHealthState({
+                      enabled,
+                      snapshot,
+                      standing: schedule === ADAPTER_SCHEDULE.STANDING,
+                      syncAgeMs,
+                      failureRun,
+                      attemptAgeMs,
+                      eventAgeMs,
+                    }),
                   );
+                  if (
+                    health.state === CASE_LAW_COVERAGE_HEALTH.FAILING ||
+                    health.state === CASE_LAW_COVERAGE_HEALTH.PARKED
+                  ) {
+                    expect(health.since).toBe(
+                      new Date(
+                        failureRun?.failingSinceMs ??
+                          panic("A failing source has runs"),
+                      ).toISOString(),
+                    );
+                  }
+                  cases += 1;
                 }
-                cases += 1;
               }
             }
           }
@@ -520,7 +572,7 @@ describe("source health truth table", () => {
       }
     }
     expect(cases).toBe(
-      2 * 2 * 8 * failureRunCases.length * attemptAges.length ** 2,
+      2 * 2 * 2 * 8 * failureRunCases.length * attemptAges.length ** 2,
     );
   });
 });

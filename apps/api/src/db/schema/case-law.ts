@@ -5162,12 +5162,12 @@ export const caseLawIngestionEvents = p.pgTable(
     p
       .index("case_law_ingestion_events_source_finished_idx")
       .on(t.sourceId, t.finishedAt.desc(), t.id.desc()),
-    // The latest attempt that did not fail, so a run of failures is bounded
-    // without reading it (`case_law_source_failure_runs`).
+    // The latest completed attempt, so a run of attempts that did not
+    // complete is bounded without reading it (`case_law_source_failure_runs`).
     p
-      .index("case_law_ingestion_events_source_not_failed_idx")
+      .index("case_law_ingestion_events_source_completed_idx")
       .on(t.sourceId, t.finishedAt.desc(), t.id.desc())
-      .where(sql`${t.status} <> 'failed'`),
+      .where(sql`${t.status} = '${sql.raw(CYCLE_OUTCOME.COMPLETED)}'`),
     ...globalCaseLawPolicies(),
   ],
 );

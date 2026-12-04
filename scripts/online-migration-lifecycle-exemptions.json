@@ -1,5 +1,5 @@
 {
   "entries": {
-    "apps/api/src/db/online-migration-entries/indexes-case-law-ingestion-events-source-not-failed-idx.ts": "The coverage and ingestion reads in the same release find a source's latest non-failed attempt through this partial index; without it that lookup walks the source's whole run of failed attempts, so the deploy builds it before the release serves."
+    "apps/api/src/db/online-migration-entries/indexes-case-law-ingestion-events-source-completed-idx.ts": "The coverage and ingestion reads in the same release find a source's latest completed attempt through this partial index; without it that lookup walks the source's whole run of attempts that did not complete, so the deploy builds it before the release serves."
   }
 }

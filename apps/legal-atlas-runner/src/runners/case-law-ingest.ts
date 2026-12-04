@@ -1,6 +1,10 @@
 import { panic, Result } from "better-result";
 
 import {
+  ADAPTER_MANIFESTS,
+  ADAPTER_SCHEDULE,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
   ADAPTER_KEYS,
   type AdapterKey,
   MAX_CYCLE_MS,
@@ -631,6 +635,15 @@ if (DISABLED_ADAPTER_KEYS.size > 0) {
   logInfo(`Disabled adapters: ${[...DISABLED_ADAPTER_KEYS].join(", ")}`);
 }
 
+/**
+ * The adapters the daemon runs on its own schedule. One whose manifest says
+ * its cycles run on request is run only when named on the command line.
+ */
+const STANDING_SOURCES = SOURCES.filter(
+  ({ adapterKey }) =>
+    ADAPTER_MANIFESTS[adapterKey].schedule === ADAPTER_SCHEDULE.STANDING,
+);
+
 const ensureSource = async (
   adapterKey: AdapterKey,
   name: string,
@@ -1037,7 +1050,7 @@ export const runCaseLawIngest = async (
       : 1;
   }
 
-  if (SOURCES.length === 0) {
+  if (STANDING_SOURCES.length === 0) {
     logError("No adapters enabled. Check DISABLED_ADAPTERS env var.");
     return 1;
   }
@@ -1051,7 +1064,7 @@ export const runCaseLawIngest = async (
   writeHeartbeat();
 
   const adapterLoops: Promise<void>[] = [];
-  for (const source of SOURCES) {
+  for (const source of STANDING_SOURCES) {
     adapterLoops.push(runAdapterLoop(source));
   }
 

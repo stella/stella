@@ -1,9 +1,11 @@
 import { panic } from "better-result";
 
-import type {
-  AdapterEdition,
-  PublisherTotalDeclaration,
-  PublisherTotalStatement,
+import {
+  ADAPTER_SCHEDULE,
+  type AdapterEdition,
+  type AdapterSchedule,
+  type PublisherTotalDeclaration,
+  type PublisherTotalStatement,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { SOURCE_TOTAL_BASIS } from "@stll/case-law-ingestion-core/ingestion-types";
 import { compareCodeUnit } from "@stll/collation";
@@ -46,7 +48,10 @@ export const CASE_LAW_COVERAGE_HEALTH = {
    * now past clock skew, so there is nothing to judge.
    */
   UNKNOWN: "unknown",
-  /** The source's latest `FAILING_MIN_ATTEMPTS` attempts all failed. */
+  /**
+   * The source's latest `FAILING_MIN_ATTEMPTS` attempts all ended without
+   * completing: failed, or timed out.
+   */
   FAILING: "failing",
   /**
    * The run of failures is long enough that the source now asks the
@@ -54,9 +59,10 @@ export const CASE_LAW_COVERAGE_HEALTH = {
    */
   PARKED: "parked",
   /**
-   * Ingestion as a whole runs, but nothing has asked this source for
+   * Ingestion as a whole runs, but nothing has asked this standing source for
    * `COVERAGE_INGESTION_SILENT_AFTER_MS`: it is not scheduled, which is a
-   * different remedy from a source asked and failing.
+   * different remedy from a source asked and failing. A source whose cycles
+   * run on request never reads so.
    */
   NOT_RUN: "not-run",
 } as const;
@@ -92,7 +98,10 @@ export type CaseLawSourceHealth =
       state: typeof CASE_LAW_COVERAGE_HEALTH.FAILING;
       /** The first failed attempt of the run. ISO 8601. */
       since: string;
-      /** Failed attempts in a row, counted up to 1000. */
+      /**
+       * Attempts in a row that failed or timed out, counted up to 1000; a
+       * paused attempt is not one.
+       */
       failedAttempts: number;
       /** The last successful sync, ISO 8601; null when there was none. */
       lastSyncAt: string | null;
@@ -153,11 +162,14 @@ type SourceHealthRead = {
   enabled: boolean;
   /** What the adapter's manifest declares it reads. */
   edition: AdapterEdition;
+  /** How the adapter's manifest declares its cycles are started. */
+  schedule: AdapterSchedule;
   /** `case_law_sources.last_sync_at`; null before the first run. */
   lastSyncAt: Date | null;
   /**
    * The failure runs the source's latest attempt ends, from its ingestion
-   * events; null when its latest attempt did not fail.
+   * events; null when its latest attempt completed. A paused attempt is
+   * skipped (`case_law_source_failure_runs`).
    */
   failureRun: SourceFailureRuns | null;
   /** The source's latest ingestion event, whatever its status; null if none. */
@@ -187,27 +199,44 @@ const syncedState = (lastSyncAt: Date, now: Date) => {
 };
 
 /**
- * Whether ingestion as a whole runs while this source has not been asked
- * within the silence bound. While nothing runs at all, the page states that
- * once and no source is singled out.
+ * Whether ingestion as a whole runs while this standing source has not been
+ * asked within the silence bound. While nothing runs at all, the page states
+ * that once and no source is singled out. A source run on request records
+ * nothing between requests, so silence says nothing about it.
  */
 const sourceNotRun = ({
+  schedule,
   lastAttemptAt,
   lastEventAt,
   now,
-}: Pick<SourceHealthRead, "lastAttemptAt" | "lastEventAt" | "now">) =>
-  caseLawIngestionRun({ lastEventAt, now }).state === "running" &&
-  (lastAttemptAt === null || !recentlyObserved(lastAttemptAt, now));
+}: Pick<
+  SourceHealthRead,
+  "schedule" | "lastAttemptAt" | "lastEventAt" | "now"
+>) => {
+  switch (schedule) {
+    case ADAPTER_SCHEDULE.ON_REQUEST:
+      return false;
+    case ADAPTER_SCHEDULE.STANDING:
+      return (
+        caseLawIngestionRun({ lastEventAt, now }).state === "running" &&
+        (lastAttemptAt === null || !recentlyObserved(lastAttemptAt, now))
+      );
+    default:
+      schedule satisfies never;
+      return panic("Unhandled adapter schedule");
+  }
+};
 
 /**
- * A source's health. A source nothing asks while ingestion runs is not run,
- * whatever its last attempts said. The latest attempts are read apart from
- * the last sync, by their status alone: a cycle that stores a page and then
- * fails still advances the sync time, so a source whose latest attempts all
- * fail is never "current" on the strength of it.
+ * A source's health. A standing source nothing asks while ingestion runs is
+ * not run, whatever its last attempts said. The latest attempts are read
+ * apart from the last sync, by their status alone: a cycle that stores a page
+ * and then fails or times out still advances the sync time, so a source whose
+ * latest attempts all end so is never "current" on the strength of it.
  */
 export const caseLawSourceHealth = ({
   edition,
+  schedule,
   enabled,
   failureRun,
   lastAttemptAt,
@@ -228,7 +257,7 @@ export const caseLawSourceHealth = ({
       return panic("Unhandled adapter edition");
   }
   const lastSync = lastSyncAt?.toISOString() ?? null;
-  if (sourceNotRun({ lastAttemptAt, lastEventAt, now })) {
+  if (sourceNotRun({ schedule, lastAttemptAt, lastEventAt, now })) {
     return {
       state: CASE_LAW_COVERAGE_HEALTH.NOT_RUN,
       lastAttemptAt: lastAttemptAt?.toISOString() ?? null,

@@ -72,25 +72,31 @@ export const adapterParkOf = (
 };
 
 /**
- * The failed attempts a source's latest event ends, as two runs: every
- * failed attempt, counted by status alone (whether the source is failing),
- * and the identical failures with no page stored at its end (whether it is
- * parked).
+ * The attempts that did not complete which a source's latest attempt ends,
+ * as two runs: every one since its latest completed attempt, failed or timed
+ * out alike, counted by status alone (whether the source is failing), and the
+ * identical failures with no page stored at its end (whether it is parked).
+ * Only a completed attempt ends a run. A paused attempt (our own brake or
+ * lease, not the publisher) is no attempt here: it neither extends nor ends
+ * a run.
  */
 export type SourceFailureRuns = {
-  /** Failed attempts in a row, counted up to 1000. */
+  /** Failed or timed-out attempts in a row, counted up to 1000. */
   failedCycles: number;
   /** The first failed attempt of the run. */
   failingSinceMs: number;
   /** The latest attempt. */
   lastAtMs: number;
-  /** Null when the latest failure stored a page or carries no message. */
+  /**
+   * Null when the latest attempt timed out, stored a page or carries no
+   * message.
+   */
   park: AdapterFailureRun | null;
 };
 
 /**
- * The failure runs of every source whose latest event failed; any other
- * source is absent from the map. Defined once, in
+ * The failure runs of every source whose latest attempt failed or timed out;
+ * any other source is absent from the map. Defined once, in
  * `case_law_source_failure_runs`, which the public coverage read shares;
  * the boundaries are compared there, at the column's microsecond precision,
  * never as a millisecond JS Date.

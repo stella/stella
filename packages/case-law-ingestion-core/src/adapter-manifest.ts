@@ -67,6 +67,23 @@ export type AdapterEdition =
 const LIVE_EDITION = { type: "live" } as const satisfies AdapterEdition;
 
 /**
+ * How the adapter's cycles are started.
+ *
+ * `standing` runs on the ingestion loop's own schedule: it records a cycle
+ * event every day, so a source with none while the rest run is not being run.
+ * `on-request` runs only when an operator starts a cycle: no event is expected
+ * between requests, so its health is read from what those cycles recorded and
+ * never from their absence.
+ */
+export const ADAPTER_SCHEDULE = {
+  STANDING: "standing",
+  ON_REQUEST: "on-request",
+} as const;
+
+export type AdapterSchedule =
+  (typeof ADAPTER_SCHEDULE)[keyof typeof ADAPTER_SCHEDULE];
+
+/**
  * What the publisher's total counts, set beside the rows this adapter stores.
  *
  * `stored-row` when one counted item is one stored row; `other` names what
@@ -216,6 +233,8 @@ type AdapterManifest<TKey extends string> = {
   readonly dateRange: AdapterDateRange;
   /** Required, so a new adapter states whether its publisher can still add. */
   readonly edition: AdapterEdition;
+  /** Required, so a new adapter states whether it runs on a schedule. */
+  readonly schedule: AdapterSchedule;
   /** Required, so a new adapter states what its total counts. */
   readonly publisherTotal: PublisherTotalDeclaration;
 } & AdapterJurisdictionDeclaration;
@@ -301,6 +320,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: {
       type: "count",
       basis: "publisher-stated",
@@ -328,6 +348,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: STATED_TOTAL_ROWS,
     dateRange: {
       type: "publication-date",
@@ -351,6 +372,7 @@ export const ADAPTER_MANIFESTS = {
       { type: "exact", text: "−" },
     ],
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -372,6 +394,7 @@ export const ADAPTER_MANIFESTS = {
       { type: "exact", text: "Právní věta není k dispozici." },
     ],
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -392,6 +415,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.DECISION,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -410,6 +434,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -429,6 +454,7 @@ export const ADAPTER_MANIFESTS = {
     // SAOS copies the courts' thesis into its summary, markers and all.
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -448,6 +474,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: NO_PUBLISHER_TOTAL,
     dateRange: {
       type: "decision-date",
@@ -472,6 +499,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -493,6 +521,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       type: "decision-date",
@@ -518,6 +547,7 @@ export const ADAPTER_MANIFESTS = {
     // The pinned dataset revision's own date (`PL_NSA_SNAPSHOT` reads it
     // from here); no run can add a decision the revision does not hold.
     edition: { type: "snapshot", snapshotDate: "2025-03-06" },
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       // The oldest and newest decision dates the pinned revision holds.
@@ -537,6 +567,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -556,6 +587,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: DERIVED_DIFFERENCE_ROWS,
     dateRange: {
       type: "decision-date",
@@ -574,6 +606,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -592,6 +625,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -610,6 +644,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -628,6 +663,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -646,6 +682,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -664,6 +701,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -682,6 +720,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -700,6 +739,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -718,6 +758,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -736,6 +777,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -754,6 +796,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       type: "decision-date",
@@ -772,6 +815,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
@@ -793,6 +837,7 @@ export const ADAPTER_MANIFESTS = {
     // résumé states `Rezume: null`.
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: {
       type: "count",
       basis: "publisher-stated",
@@ -823,6 +868,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       // One general interpretation of 2004 predates the individual ones, which
@@ -844,6 +890,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       // The authority's own decisions start in 2018; the court rulings the
@@ -866,6 +913,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: {
       type: "count",
       basis: "publisher-stated",
@@ -895,6 +943,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       type: "decision-date",
@@ -916,6 +965,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    // The collection is read in bounded cycles an operator starts.
+    schedule: ADAPTER_SCHEDULE.ON_REQUEST,
     publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       // The earliest decision date the collection states, in its Vážný
@@ -939,6 +990,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: NO_PUBLISHER_TOTAL,
     dateRange: {
       // The register opened on 1 January 2008 (insolvenční zákon in force).
@@ -962,6 +1014,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: DERIVED_DIFFERENCE_ROWS,
     dateRange: {
       // Sliced by publication date. The court sits since 1960, but the
@@ -984,6 +1037,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "publication-date",
@@ -1002,6 +1056,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: DERIVED_SUM_ROWS,
     dateRange: {
       type: "decision-date",
@@ -1023,6 +1078,8 @@ export const IMPORT_SOURCE_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
+    // An operator loads each release.
+    schedule: ADAPTER_SCHEDULE.ON_REQUEST,
     // An import of bulk records: no total is polled.
     publisherTotal: NO_PUBLISHER_TOTAL,
   },

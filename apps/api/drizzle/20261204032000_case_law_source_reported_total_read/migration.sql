@@ -24,18 +24,23 @@ GRANT SELECT (reported_total_read_at, reported_total_unreadable_since)
   TO stella_public_law_reader;
 --> statement-breakpoint
 
--- The run of failed attempts each listed source's latest event ends, for
--- every listed source whose latest event failed; one definition for the
--- ingestion report and the public coverage read.
--- - The failing run counts attempts by status alone: a page stored before the
---   failure, or an error text that varies, does not end it. It starts after
---   the source's latest attempt that did not fail, an indexed first row, so
---   its start is exact however long it is; `failed_cycles` is counted up to
---   1000, which every threshold read from it is far below.
+-- The run of attempts that did not complete which each listed source's latest
+-- attempt ends, for every listed source whose latest attempt failed or timed
+-- out; one definition for the ingestion report and the public coverage read.
+-- - A paused cycle is no attempt here: our own brake or lease stopped it, not
+--   the publisher, so it neither extends a run nor ends one. Every read below
+--   skips it.
+-- - The failing run counts attempts by status alone, failed and timed out
+--   alike: a page stored before the failure or the deadline, or an error text
+--   that varies, does not end it. Only a completed attempt does. It starts
+--   after the source's latest completed attempt, an indexed first row, so its
+--   start is exact however long it is; `failed_cycles` is counted up to 1000,
+--   which every threshold read from it is far below.
 -- - The park run is the identical failures that stored no page at the run's
 --   end, the evidence for asking the publisher once a day; it is read within
---   the failing run's latest 1000 attempts, and is empty when the latest
---   failure stored a page or carries no message.
+--   the failing run's latest 1000 attempts, a timeout ends it, and it is
+--   empty when the latest attempt timed out, stored a page or carries no
+--   message.
 -- Every boundary is compared as (finished_at, id), the order the reads use.
 CREATE FUNCTION public.case_law_source_failure_runs(source_ids uuid[])
 RETURNS TABLE (
@@ -55,7 +60,7 @@ AS $function$
   CROSS JOIN LATERAL (
     SELECT e.status, e.pages_processed, e.error_message, e.finished_at
     FROM public.case_law_ingestion_events AS e
-    WHERE e.source_id = s.id
+    WHERE e.source_id = s.id AND e.status <> 'paused'
     ORDER BY e.finished_at DESC, e.id DESC
     LIMIT 1
   ) AS latest
@@ -69,16 +74,17 @@ AS $function$
     FROM (
       SELECT e.finished_at, e.id
       FROM public.case_law_ingestion_events AS e
-      WHERE e.source_id = s.id AND e.status <> 'failed'
+      WHERE e.source_id = s.id AND e.status = 'completed'
       ORDER BY e.finished_at DESC, e.id DESC
       LIMIT 1
     ) AS e
-  ) AS last_other
+  ) AS last_completed
   CROSS JOIN LATERAL (
     SELECT e.finished_at
     FROM public.case_law_ingestion_events AS e
     WHERE e.source_id = s.id
-      AND (e.finished_at, e.id) > (last_other.finished_at, last_other.id)
+      AND e.status <> 'paused'
+      AND (e.finished_at, e.id) > (last_completed.finished_at, last_completed.id)
     ORDER BY e.finished_at ASC, e.id ASC
     LIMIT 1
   ) AS first_failed
@@ -88,7 +94,8 @@ AS $function$
       SELECT 1
       FROM public.case_law_ingestion_events AS e
       WHERE e.source_id = s.id
-        AND (e.finished_at, e.id) > (last_other.finished_at, last_other.id)
+        AND e.status <> 'paused'
+        AND (e.finished_at, e.id) > (last_completed.finished_at, last_completed.id)
       ORDER BY e.finished_at DESC, e.id DESC
       LIMIT 1000
     ) AS counted
@@ -98,24 +105,27 @@ AS $function$
     FROM (
       SELECT
         e.finished_at,
-        bool_and(e.pages_processed = 0
+        bool_and(e.status = 'failed'
+          AND e.pages_processed = 0
           AND e.error_message IS NOT DISTINCT FROM latest.error_message)
           OVER (ORDER BY e.finished_at DESC, e.id DESC) AS unbroken
       FROM (
-        SELECT e.finished_at, e.id, e.pages_processed, e.error_message
+        SELECT e.finished_at, e.id, e.status, e.pages_processed, e.error_message
         FROM public.case_law_ingestion_events AS e
         WHERE e.source_id = s.id
-          AND (e.finished_at, e.id) > (last_other.finished_at, last_other.id)
+          AND e.status <> 'paused'
+          AND (e.finished_at, e.id) > (last_completed.finished_at, last_completed.id)
         ORDER BY e.finished_at DESC, e.id DESC
         LIMIT 1000
       ) AS e
     ) AS run
     WHERE run.unbroken
+      AND latest.status = 'failed'
       AND latest.pages_processed = 0
       AND latest.error_message IS NOT NULL
   ) AS park
   WHERE s.id = ANY (source_ids)
-    AND latest.status = 'failed'
+    AND latest.status IN ('failed', 'timeout')
 $function$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.case_law_source_failure_runs(uuid[]) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.case_law_source_failure_runs(uuid[]) TO stella;--> statement-breakpoint

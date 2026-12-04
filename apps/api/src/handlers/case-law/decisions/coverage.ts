@@ -10,6 +10,7 @@ import { isPublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readi
 import {
   ADAPTER_MANIFESTS,
   type AdapterEdition,
+  type AdapterSchedule,
   IMPORT_SOURCE_MANIFESTS,
   type PublisherTotalDeclaration,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
@@ -401,6 +402,8 @@ export type CaseLawSourcePlacement =
       type: "placed";
       country: CaseLawJurisdiction;
       edition: AdapterEdition;
+      /** How the adapter's cycles are started. */
+      schedule: AdapterSchedule;
       /** What the manifest declares the publisher's total counts, and how. */
       publisherTotal: PublisherTotalDeclaration;
       publisher: string;
@@ -428,6 +431,7 @@ export const caseLawSourcePlacement = ({
           type: "placed",
           country: manifest.country,
           edition: { type: "snapshot", snapshotDate: importSnapshotDate },
+          schedule: manifest.schedule,
           // A bulk import states no total of its own.
           publisherTotal: { type: "none" },
           publisher: manifest.publisher,
@@ -442,6 +446,7 @@ export const caseLawSourcePlacement = ({
         type: "placed",
         country,
         edition: manifest.edition,
+        schedule: manifest.schedule,
         publisherTotal: manifest.publisherTotal,
         publisher: manifest.publisher,
         publicHomeUrl: manifest.publicHomeUrl,
@@ -769,16 +774,19 @@ const decisionYearRange = (
 const coverageSourceVerdicts = ({
   source,
   edition,
+  schedule,
   publisherTotal,
   now,
 }: {
   source: CaseLawCoverageSourceRow;
-  edition: Parameters<typeof caseLawSourceHealth>[0]["edition"];
+  edition: AdapterEdition;
+  schedule: AdapterSchedule;
   publisherTotal: PublisherTotalDeclaration;
   now: Date;
 }) => {
   const health = caseLawSourceHealth({
     edition,
+    schedule,
     enabled: source.enabled,
     failureRun: source.failureRun,
     lastAttemptAt: source.lastAttemptAt,
@@ -901,6 +909,7 @@ export const loadCaseLawCoverage = async ({
       ...coverageSourceVerdicts({
         source,
         edition,
+        schedule: placement.schedule,
         publisherTotal: placement.publisherTotal,
         now,
       }),
