@@ -1,3 +1,4 @@
+// parser-output-unchanged: validate the publisher's listing evidence while preserving accepted Domino records.
 // parser-output-unchanged: [pl-uokik] a view answer that is not JSON is typed as the source being unavailable; parsed decisions are unchanged.
 // parser-output-unchanged: [pl-uokik] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -16,6 +17,7 @@ import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import { plCommonCourtRulingKeys } from "@stll/case-law-adapters/pl-common-court-ruling-keys";
 import { plSupremeCourtRulingKeys } from "@stll/case-law-adapters/pl-sn-ruling-keys";
+import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisher,
@@ -154,7 +156,6 @@ import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
-import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256, sha256Hex as hashContent } from "@stll/sha256/bun";
 import { readCappedBytes } from "@stll/skills/streaming";
@@ -313,7 +314,13 @@ type RequestOptions = {
 
 /** One request, answered by its status and body, or refused at the boundary. */
 type Answer =
-  | { type: "body"; bytes: Uint8Array; url: string; contentType: string | null }
+  | {
+      type: "body";
+      bytes: Uint8Array;
+      url: string;
+      headers: Headers;
+      status: number;
+    }
   | { type: "status"; status: number }
   | { type: "redirected" }
   | { type: "too-large" };
@@ -401,6 +408,15 @@ const request = async ({
   }
   const { body, headers, status } = outcome.value;
   if (body === null) {
+    if (fetchStage === "listing") {
+      return Result.ok({
+        type: "body",
+        bytes: new Uint8Array(),
+        url: address,
+        headers,
+        status,
+      });
+    }
     return Result.err(
       unreadPublisherError({
         outcome: { type: "unavailable", cause: { kind: "empty-body", status } },
@@ -434,7 +450,7 @@ const request = async ({
   if (read.value === null) {
     return Result.ok({ type: "too-large" });
   }
-  if (read.value.length === 0) {
+  if (read.value.length === 0 && fetchStage !== "listing") {
     return Result.err(
       unreadPublisherError({
         outcome: { type: "unavailable", cause: { kind: "empty-body", status } },
@@ -448,7 +464,8 @@ const request = async ({
     type: "body",
     bytes: read.value,
     url: address,
-    contentType: headers.get("content-type"),
+    headers,
+    status,
   });
 };
 
@@ -607,7 +624,14 @@ export const readPlUokikView = (
   if (!isRecord(value)) {
     return null;
   }
-  const total = Number(value["@toplevelentries"]);
+  const rawTotal = value["@toplevelentries"];
+  if (
+    typeof rawTotal !== "number" &&
+    (typeof rawTotal !== "string" || !/^\d+$/u.test(rawTotal))
+  ) {
+    return null;
+  }
+  const total = Number(rawTotal);
   if (!Number.isSafeInteger(total) || total < 0) {
     return null;
   }
@@ -651,30 +675,17 @@ const rowsInRange = (
 const STAND_IN_TITLE_MAX_CHARS = 80;
 
 /**
- * A view read answered with a body that is not JSON at all: a page in front
- * of the register answering for it (an error, maintenance or challenge page).
- * That is the publisher not serving its view, not this adapter misreading
- * one, so it stops the cycle as the source being unavailable. JSON that is
- * not a view stays the adapter's failure: that is the format moving under it.
- * Either way the page fails and its cursor is asked again; nothing is worked
- * around. The answer's type and title are named so the failure says what was
- * served.
+ * The type and title of a response served in place of the JSON view.
  */
-const standInPageError = (
-  cursor: string,
+const unexpectedViewFormatMessage = (
   text: string,
   contentType: string | null,
-): AdapterFetchError => {
+): string => {
   const title = visibleHtmlText(load(text)("title").first())
     .replace(/\s+/gu, " ")
     .trim()
     .slice(0, STAND_IN_TITLE_MAX_CHARS);
-  return new AdapterFetchError({
-    message: `decyzje.uokik.gov.pl: view answered ${contentType ?? "no content type"} that is not JSON${title.length === 0 ? "" : ` (title: ${JSON.stringify(title)})`}`,
-    adapterKey: ADAPTER_KEYS.PL_UOKIK,
-    cursor,
-    stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-  });
+  return `decyzje.uokik.gov.pl: view answered ${contentType ?? "no content type"} that is not JSON${title.length === 0 ? "" : ` (title: ${JSON.stringify(title)})`}`;
 };
 
 type ReadViewOptions = {
@@ -719,36 +730,52 @@ const readView = async ({
       ),
     );
   }
-  const text = new TextDecoder().decode(answer.bytes);
-  const parsed = Result.try({
-    try: (): unknown => JSON.parse(text),
-    catch: () => null,
+  return readPublisherTextPage({
+    body: new TextDecoder().decode(answer.bytes),
+    headers: answer.headers,
+    httpStatus: answer.status,
+    adapterKey: ADAPTER_KEYS.PL_UOKIK,
+    cursor,
+    inspect: (text) => {
+      const parsed = Result.try({
+        try: (): unknown => JSON.parse(text),
+        catch: () => null,
+      });
+      if (Result.isError(parsed)) {
+        return Result.err({
+          type: "body-did-not-parse",
+          message: unexpectedViewFormatMessage(
+            text,
+            answer.headers.get("content-type"),
+          ),
+        });
+      }
+      const view = readPlUokikView(parsed.value);
+      if (view === null) {
+        return Result.err({
+          type: "expected-content-invalid",
+          message:
+            "decyzje.uokik.gov.pl: view answered JSON that is not a view",
+        });
+      }
+      const step = reverse ? -1 : 1;
+      const ordered = view.rows.every(
+        ({ row }, index) => row.position === start + step * index,
+      );
+      if (
+        !ordered ||
+        view.rows.length !== rowsInRange(start, count, reverse, view.total)
+      ) {
+        return Result.err({
+          type: "expected-content-invalid",
+          message:
+            "decyzje.uokik.gov.pl: view answered other rows than the positions asked hold",
+        });
+      }
+      return Result.ok({ ...view, url: answer.url });
+    },
+    isEmpty: (view) => view.rows.length === 0,
   });
-  if (Result.isError(parsed)) {
-    return Result.err(standInPageError(cursor, text, answer.contentType));
-  }
-  const view = readPlUokikView(parsed.value);
-  if (view === null) {
-    return Result.err(
-      publisherError(cursor, "view answered JSON that is not a view"),
-    );
-  }
-  const step = reverse ? -1 : 1;
-  const ordered = view.rows.every(
-    ({ row }, index) => row.position === start + step * index,
-  );
-  if (
-    !ordered ||
-    view.rows.length !== rowsInRange(start, count, reverse, view.total)
-  ) {
-    return Result.err(
-      publisherError(
-        cursor,
-        "view answered other rows than the positions asked hold",
-      ),
-    );
-  }
-  return Result.ok({ ...view, url: answer.url });
 };
 
 // ── Identity ─────────────────────────────────────────────

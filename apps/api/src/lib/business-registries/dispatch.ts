@@ -37,9 +37,15 @@ import {
   searchByName as searchBrregByName,
 } from "@stll/business-registries/brreg";
 import {
+  buildCompaniesHouseSectionRequest,
   CompaniesHouseAPIError,
   CompaniesHouseAuthError,
+  companiesHouseChargesPage,
   type CompaniesHouseCompany,
+  companiesHouseOfficersPage,
+  type CompaniesHousePage,
+  companiesHousePscPage,
+  companiesHousePscStatementsPage,
   CompaniesHouseRequestError,
   type CompaniesHouseSearchResult,
   CompaniesHouseValidationError,
@@ -145,10 +151,14 @@ import {
   type ViesValidation,
   ViesValidationError,
 } from "@stll/business-registries/vies";
+import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
+import { withTimeout } from "@stll/concurrency/with-timeout";
 import type { CountryCode } from "@stll/country-codes";
 import { classifyFailure } from "@stll/errors";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { captureError } from "@/api/lib/analytics/capture";
+import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { reserveAresRzpRequest } from "@/api/lib/business-registries/ares-rzp-budget";
 import { normalizeRegisteredCompanyName } from "@/api/lib/business-registries/company-name";
@@ -162,6 +172,11 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import {
+  abortableSleep,
+  createPublisherRequestSlot,
+  publisherGateReserves,
+} from "@/api/lib/rate-limit/publisher-request-gate";
 import { searchWeb } from "@/api/lib/web-search/search";
 import type { WebSearchRequestObserver } from "@/api/lib/web-search/search";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
@@ -238,7 +253,11 @@ type NameSearchCandidateFailure = {
 type BusinessRegistryHitDetails =
   | { registry: "ares"; company: AresCompany }
   | { registry: "brreg"; entity: BrregEntity }
-  | { registry: "companies-house"; company: CompaniesHouseCompany }
+  | {
+      registry: "companies-house";
+      company: CompaniesHouseCompany;
+      full?: Awaited<ReturnType<typeof readCompaniesHouseFull>>;
+    }
   | { registry: "denue"; establishment: DenueEstablishment }
   | { registry: "edgar"; company: EdgarCompany }
   | { registry: "gcis"; company: GcisCompany }
@@ -294,7 +313,7 @@ export type RegistryLookupResponse =
 
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
-  "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, or trade licences (RŽP) for ARES. Default: standard.";
+  "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, RŽP trade licences for ARES, or Companies House officers, PSCs and charges. Default: standard.";
 
 const RPO_REGISTRY_GUIDANCE = "Use rpo for ordinary Slovak company lookups.";
 const ORSR_REGISTRY_GUIDANCE =
@@ -708,6 +727,7 @@ const BRREG_HANDLER: RegistryHandler<"brreg"> = {
 
 const companiesHouseCompanyToHit = (
   company: CompaniesHouseCompany,
+  full?: Awaited<ReturnType<typeof readCompaniesHouseFull>>,
 ): BusinessRegistryHit => ({
   registry: "companies-house",
   id: company.companyNumber,
@@ -747,7 +767,7 @@ const companiesHouseCompanyToHit = (
   // Carry status discriminator, SIC codes, accounts / confirmation
   // statement timing, previous names, etc. so chat callers can answer
   // questions the baseline shape cannot.
-  details: { registry: "companies-house", company },
+  details: { registry: "companies-house", company, ...(full && { full }) },
 });
 
 const companiesHouseSearchResultToHit = (
@@ -828,6 +848,281 @@ const requireCompaniesHouseApiKey = (credential?: string): string => {
   return apiKey;
 };
 
+const COMPANIES_HOUSE_SECTION_TIMEOUT_MS = 4000;
+const COMPANIES_HOUSE_FULL_TIMEOUT_MS = 12_000;
+const COMPANIES_HOUSE_MAX_PAGE_BYTES = 1_048_576;
+const COMPANIES_HOUSE_MAX_PAGES_PER_SECTION = 4;
+
+const COMPANIES_HOUSE_ENRICHMENT_COOLDOWN_MS = 300_000;
+const COMPANIES_HOUSE_COOLDOWN_FAILURE = failureSink({
+  event: "businessregistries.companies_house.cooldown_failed",
+  expected: [],
+});
+type CompaniesHouseEnrichmentSlot = ReturnType<
+  typeof createPublisherRequestSlot
+>;
+// The map keeps the gate's dev-only local state between lookups, oldest
+// credential evicted first. Deployed workers share the keyed state in Redis.
+const COMPANIES_HOUSE_ENRICHMENT_SLOTS_MAX = 128;
+const companiesHouseEnrichmentSlots = new Map<
+  string,
+  CompaniesHouseEnrichmentSlot
+>();
+
+const companiesHouseEnrichmentSlot = (
+  apiKey: string,
+): CompaniesHouseEnrichmentSlot => {
+  // Companies House measures quota per key. A workspace using a different
+  // credential must neither see nor inherit this credential's cooldown.
+  const key = sha256Hex(`stella:companies-house:enrichment:v1:${apiKey}`);
+  const cached = companiesHouseEnrichmentSlots.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const oldest = companiesHouseEnrichmentSlots.keys().next();
+  if (
+    !oldest.done &&
+    companiesHouseEnrichmentSlots.size >= COMPANIES_HOUSE_ENRICHMENT_SLOTS_MAX
+  ) {
+    companiesHouseEnrichmentSlots.delete(oldest.value);
+  }
+  const slot = createPublisherRequestSlot({
+    ...PUBLISHER_GATES["gb-companies-house"],
+    key: `gb-companies-house-enrichment:${key}`,
+    publisherCode: "gb-companies-house",
+    cooldown: "shared",
+  });
+  companiesHouseEnrichmentSlots.set(key, slot);
+  return slot;
+};
+
+const reserveCompaniesHouseSection = async (
+  slot: CompaniesHouseEnrichmentSlot,
+  signal: AbortSignal,
+): Promise<boolean> => {
+  // A lookup can expire before a booked future slot, especially during a
+  // provider cooldown. Claim only a slot that can be used immediately.
+  while (!(await slot.tryReserve(signal))) {
+    const cooldown = await withTimeout(async () => await slot.readCooldown(), {
+      label: "Companies House enrichment cooldown",
+      signal,
+      timeoutMs: COMPANIES_HOUSE_SECTION_TIMEOUT_MS,
+    });
+    if (cooldown !== null) {
+      return false;
+    }
+    await abortableSleep(
+      PUBLISHER_GATES["gb-companies-house"].intervalMs,
+      signal,
+    );
+  }
+  return true;
+};
+
+type CompaniesHouseSectionResult<T> = { sourceUrl: string } & (
+  | { status: "ok"; items: T[] }
+  | { status: "not-covered" | "not-registered" }
+  | {
+      status: "unavailable";
+      reason:
+        "request-failed" | "invalid-response" | "page-limit" | "rate-limited";
+    }
+);
+
+type CompaniesHouseSectionPageRequest = {
+  path: Parameters<typeof buildCompaniesHouseSectionRequest>[0]["path"];
+  company: CompaniesHouseCompany;
+  apiKey: string;
+  options: RegistryLookupOptions;
+  signal: AbortSignal;
+  slot: CompaniesHouseEnrichmentSlot | null;
+  offset: number;
+};
+
+// Reserves the credential's enrichment slot, then fetches one section page.
+// Null means the slot is in a provider cooldown.
+const fetchCompaniesHouseSectionPage = async ({
+  path,
+  company,
+  apiKey,
+  options,
+  signal,
+  slot,
+  offset,
+}: CompaniesHouseSectionPageRequest) => {
+  if (slot && !(await reserveCompaniesHouseSection(slot, signal))) {
+    return null;
+  }
+  signal.throwIfAborted();
+  const request = buildCompaniesHouseSectionRequest({
+    companyNumber: company.companyNumber,
+    path,
+    offset,
+    apiKey,
+  });
+  if (options.observer !== "unobserved") {
+    options.observer.onRequest();
+  }
+  return await safeOutboundFetchBytes({
+    ...request,
+    permit: options.permit,
+    signal: AbortSignal.any([
+      signal,
+      AbortSignal.timeout(COMPANIES_HOUSE_SECTION_TIMEOUT_MS),
+    ]),
+    maxBytes: COMPANIES_HOUSE_MAX_PAGE_BYTES,
+    timeout: { type: "headers", ms: COMPANIES_HOUSE_SECTION_TIMEOUT_MS },
+  });
+};
+
+const readCompaniesHouseSection = async <T>({
+  resource,
+  company,
+  apiKey,
+  options,
+  signal,
+  sourceUrl,
+  slot,
+  distinctKey,
+}: {
+  resource: {
+    path: Parameters<typeof buildCompaniesHouseSectionRequest>[0]["path"];
+    parse: (value: unknown, offset: number) => CompaniesHousePage<T> | null;
+  };
+  company: CompaniesHouseCompany;
+  apiKey: string;
+  options: RegistryLookupOptions;
+  signal: AbortSignal;
+  sourceUrl: string;
+  slot: CompaniesHouseEnrichmentSlot | null;
+  distinctKey?: (item: T) => number;
+}): Promise<CompaniesHouseSectionResult<T>> => {
+  const items: T[] = [];
+  const keys = new Set<number>();
+  let total: number | undefined;
+  for (
+    let pageIndex = 0;
+    pageIndex < COMPANIES_HOUSE_MAX_PAGES_PER_SECTION;
+    pageIndex += 1
+  ) {
+    // Pages are read in sequence: each offset is the count the preceding
+    // pages returned, and the shared deadline and page cap bound the loop.
+    const response = await Result.tryPromise(
+      async () =>
+        await fetchCompaniesHouseSectionPage({
+          path: resource.path,
+          company,
+          apiKey,
+          options,
+          signal,
+          slot,
+          offset: items.length,
+        }),
+    );
+    if (response.isErr()) {
+      return { status: "unavailable", sourceUrl, reason: "request-failed" };
+    }
+    if (response.value === null) {
+      return { status: "unavailable", sourceUrl, reason: "rate-limited" };
+    }
+    if (response.value.isErr()) {
+      return { status: "unavailable", sourceUrl, reason: "request-failed" };
+    }
+    const { status, ok, body } = response.value.value;
+    if (status === 404 && pageIndex === 0) {
+      return { status: "not-covered", sourceUrl };
+    }
+    if (status === 429) {
+      if (slot) {
+        // The section is answered as rate-limited either way; a cooldown that
+        // fails to record is reported, and the next lookup probes again.
+        const deferred = await Result.tryPromise(
+          async () =>
+            await slot.defer(COMPANIES_HOUSE_ENRICHMENT_COOLDOWN_MS, signal),
+        );
+        if (deferred.isErr()) {
+          observeFailure(deferred.error, {
+            sink: COMPANIES_HOUSE_COOLDOWN_FAILURE,
+          });
+        }
+      }
+      return { status: "unavailable", sourceUrl, reason: "rate-limited" };
+    }
+    if (!ok) {
+      return { status: "unavailable", sourceUrl, reason: "request-failed" };
+    }
+    const parsed = Result.try(() => {
+      const payload: unknown = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(body),
+      );
+      return resource.parse(payload, items.length);
+    }).unwrapOr(null);
+    if (!parsed || (total !== undefined && parsed.total !== total)) {
+      return { status: "unavailable", sourceUrl, reason: "invalid-response" };
+    }
+    if (distinctKey) {
+      for (const item of parsed.items) {
+        const key = distinctKey(item);
+        if (keys.has(key)) {
+          return {
+            status: "unavailable",
+            sourceUrl,
+            reason: "invalid-response",
+          };
+        }
+        keys.add(key);
+      }
+    }
+    total = parsed.total;
+    items.push(...parsed.items);
+    if (items.length === total) {
+      return total === 0
+        ? { status: "not-registered", sourceUrl }
+        : { status: "ok", items, sourceUrl };
+    }
+  }
+  return { status: "unavailable", sourceUrl, reason: "page-limit" };
+};
+
+const readCompaniesHouseFull = async (
+  company: CompaniesHouseCompany,
+  apiKey: string,
+  options: RegistryLookupOptions,
+) => {
+  const shared = {
+    company,
+    apiKey,
+    options,
+    signal: AbortSignal.timeout(COMPANIES_HOUSE_FULL_TIMEOUT_MS),
+    slot: publisherGateReserves() ? companiesHouseEnrichmentSlot(apiKey) : null,
+  };
+  const registryUrl = company.registryUrl;
+  const [officers, psc, pscStatements, charges] = await Promise.all([
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHouseOfficersPage,
+      sourceUrl: `${registryUrl}/officers`,
+    }),
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHousePscPage,
+      sourceUrl: `${registryUrl}/persons-with-significant-control`,
+    }),
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHousePscStatementsPage,
+      sourceUrl: `${registryUrl}/persons-with-significant-control`,
+    }),
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHouseChargesPage,
+      sourceUrl: `${registryUrl}/charges`,
+      distinctKey: (charge) => charge.chargeNumber,
+    }),
+  ]);
+  return { officers, reportedControl: psc, pscStatements, charges };
+};
+
 const COMPANIES_HOUSE_HANDLER: RegistryHandler<"companies-house"> = {
   slug: "companies-house",
   displayName: "Companies House",
@@ -842,11 +1137,19 @@ const COMPANIES_HOUSE_HANDLER: RegistryHandler<"companies-house"> = {
   isCanonicalId: (input) =>
     /^(?:R0\d{6}|[A-Z]{2}\d{6}|\d{8})$/u.test(normalizeCompanyNumber(input)),
   lookup: async (input, options) => {
+    const apiKey = requireCompaniesHouseApiKey(options.credential);
     const company = await lookupByCompanyNumber(input, {
       observer: options.observer,
-      apiKey: requireCompaniesHouseApiKey(options.credential),
+      apiKey,
     });
-    return company ? companiesHouseCompanyToHit(company) : null;
+    if (!company) {
+      return null;
+    }
+    const full =
+      options.detail === "full"
+        ? await readCompaniesHouseFull(company, apiKey, options)
+        : undefined;
+    return companiesHouseCompanyToHit(company, full);
   },
   search: async (input, options) => {
     const results = await searchCompaniesHouseByName(

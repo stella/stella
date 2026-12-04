@@ -10478,7 +10478,7 @@
         "detail": {
           "enum": ["standard", "full"],
           "type": "string",
-          "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, or trade licences (RŽP) for ARES. Default: standard."
+          "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, RŽP trade licences for ARES, or Companies House officers, PSCs and charges. Default: standard."
         }
       }
     },
@@ -10874,7 +10874,7 @@
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default), SK or PL. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default), SK, PL or GB. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -11147,7 +11147,7 @@
               }
             },
             "country": {
-              "examples": ["CZ", "SK", "PL"],
+              "examples": ["CZ", "SK", "PL", "GB"],
               "type": "string"
             }
           },
@@ -11366,7 +11366,8 @@
                       "stale",
                       "load-failed",
                       "company-not-found",
-                      "registry-unavailable"
+                      "registry-unavailable",
+                      "registry-not-configured"
                     ],
                     "type": "string"
                   },
