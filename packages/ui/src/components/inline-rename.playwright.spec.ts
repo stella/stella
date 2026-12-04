@@ -322,3 +322,17 @@ for (const rtl of [false, true]) {
     );
   });
 }
+
+test("a field inside a left-to-right region of a right-to-left page aligns left", async ({
+  page,
+}) => {
+  await page.goto(`${fixturePath}?fill=true&rtl=true`);
+  await page
+    .locator("[data-title-container]")
+    .evaluate((element) => element.setAttribute("dir", "ltr"));
+  const input = await openEditor(page);
+  await input.fill("Contract");
+  expect(
+    await input.evaluate((element) => getComputedStyle(element).textAlign),
+  ).toBe("left");
+});

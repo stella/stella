@@ -47,10 +47,21 @@
 /* The input takes its text's direction, but its text stays at the chrome's
    inline start, where the title it replaces sat: Latin text in an Arabic UI
    must not jump to the far side. `match-parent` would say this, but Chromium
-   rejects it; the attribute forms cover WebKit before `:dir()`. */
-[data-slot="inline-rename"]:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *)
+   rejects it. The attribute form is only the fallback for WebKit before
+   `:dir()`: it cannot see a nearer `dir="ltr"` boundary. */
+[data-slot="inline-rename"]:where([dir="rtl"], [dir="rtl"] *)
   > [data-slot="inline-rename-input"] {
   text-align: right;
+}
+
+@supports selector(:dir(rtl)) {
+  [data-slot="inline-rename"]:dir(ltr) > [data-slot="inline-rename-input"] {
+    text-align: left;
+  }
+
+  [data-slot="inline-rename"]:dir(rtl) > [data-slot="inline-rename-input"] {
+    text-align: right;
+  }
 }
 
 [data-slot="inline-rename-input"]:focus {
