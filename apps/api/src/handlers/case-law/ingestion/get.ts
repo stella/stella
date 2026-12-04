@@ -48,6 +48,7 @@ import {
   PUBLICATION_RANGE_PREFIX,
 } from "@/api/lib/case-law/publication-ranges";
 import { boundedAll } from "@/api/lib/db/bounded-all";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { escapeLike } from "@/api/lib/escape-like";
 import { removalReconciliationCountsQuery } from "@/api/lib/legal-search/removal-reconciliation-store";
 import {
@@ -69,7 +70,7 @@ type SourceReconciliationStatus = {
   slices: number;
   /** Of those, slices holding fewer identities than the publisher listed. */
   shortSlices: number;
-  /** Of those, slices whose last listing walk failed; retried daily. */
+  /** Active slices whose last listing walk failed, including unsurveyed ones. */
   failedSlices: number;
   /** Listed decisions awaiting another attempt. */
   parked: number;
@@ -433,6 +434,12 @@ const readSourceAggregates = async ({
 
   const lastEventRows = await latestIngestionEventsQuery(db, sourceIds);
   const splits = alias(caseLawCoverageSlices, "publication_splits");
+  const proofs = alias(caseLawCoverageSlices, "publication_proofs");
+  const suffix = sql`split_part(${caseLawCoverageSlices.slice}, ':', 3)`;
+  const cannotFit = sql`${suffix} = ${PUBLICATION_RANGE_FAILURE.cannotFit}`;
+  const range = sql`case when ${cannotFit}
+    then split_part(${caseLawCoverageSlices.slice}, ':', 1) || ':' || split_part(${caseLawCoverageSlices.slice}, ':', 2)
+    else ${caseLawCoverageSlices.slice} end`;
 
   const coverageRows = await db
     .select({
@@ -441,7 +448,7 @@ const readSourceAggregates = async ({
       // is counted under `failedSlices` alone.
       slices: sql<number>`coalesce(sum(case when ${caseLawCoverageSlices.reported} is not null then 1 else 0 end), 0)::int`,
       shortSlices: sql<number>`coalesce(sum(case when ${caseLawCoverageSlices.collected} < ${caseLawCoverageSlices.reported} then 1 else 0 end), 0)::int`,
-      failedSlices: sql<number>`coalesce(sum(case when ${caseLawCoverageSlices.walkError} is not null then 1 else 0 end), 0)::int`,
+      failedSlices: sql<number>`count(distinct ${range}) filter (where ${caseLawCoverageSlices.walkError} is not null)::int`,
       // `max()` rather than raw SQL: drizzle then decodes the column with its
       // own timestamp mapper instead of handing back whatever the driver
       // returns for an untyped expression.
@@ -454,8 +461,16 @@ const readSourceAggregates = async ({
         eq(splits.sourceId, caseLawCoverageSlices.sourceId),
         eq(
           splits.slice,
-          sql`${caseLawCoverageSlices.slice} || ${`:${PUBLICATION_RANGE_FAILURE.split}`}`,
+          sql`${range} || ${`:${PUBLICATION_RANGE_FAILURE.split}`}`,
         ),
+      ),
+    )
+    .leftJoin(
+      proofs,
+      and(
+        cannotFit,
+        eq(proofs.sourceId, caseLawCoverageSlices.sourceId),
+        eq(proofs.slice, range),
       ),
     )
     .where(
@@ -470,7 +485,19 @@ const readSourceAggregates = async ({
                   caseLawCoverageSlices.slice,
                   `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
                 ),
-                sql`split_part(${caseLawCoverageSlices.slice}, ':', 3) = ''`,
+                or(
+                  sql`${suffix} = ''`,
+                  and(
+                    cannotFit,
+                    or(
+                      isNull(proofs.reported),
+                      gte(
+                        caseLawCoverageSlices.checkedAt,
+                        sql`${timestampCasToken(proofs.checkedAt)}::timestamptz`,
+                      ),
+                    ),
+                  ),
+                ),
                 isNull(splits.slice),
               ),
             ),
@@ -579,8 +606,11 @@ export const getIngestionStatus = async (
 
     for (const source of sources) {
       const aggregate = requireAggregate(aggregates, source.id);
+      const hasPublicationFailure =
+        source.adapterKey === ADAPTER_KEYS.CZ_US && aggregate.failedSlices > 0;
       const reconciliation: SourceReconciliationStatus | null =
         aggregate.slices === 0 &&
+        !hasPublicationFailure &&
         aggregate.parked === 0 &&
         aggregate.terminal === 0 &&
         aggregate.pendingRemovals === 0

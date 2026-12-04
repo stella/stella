@@ -44,6 +44,29 @@ export const publicationFloorConfig = (config: unknown): unknown => {
       };
 };
 
+type CountedPublicationRange = {
+  slice: string;
+  checkedAt: Date;
+  reported: number;
+  collected: number;
+};
+
+export const classifyCountedPublicationRange = (
+  row: CountedPublicationRange,
+  terminal: number,
+  staleBefore: number,
+  isTip: boolean,
+) => {
+  if (row.collected + terminal < row.reported) {
+    return row.checkedAt.getTime() < staleBefore
+      ? ({ type: "short", row: { ...row, terminal } } as const)
+      : ({ type: "waiting" } as const);
+  }
+  return isTip
+    ? ({ type: "settled-tip" } as const)
+    : ({ type: "settled-recheck", row } as const);
+};
+
 export const planPublicationUnit = async ({
   scopedDb,
   sourceId,
@@ -119,14 +142,36 @@ export const planPublicationUnit = async ({
         : [{ slice, checkedAt, reported, collected }],
   );
   const staleBefore = now.getTime() - RECONCILIATION_SLICE_STALE_MS;
-  const shorts = counted.filter(
-    ({ reported, collected, checkedAt }) =>
-      collected < reported && checkedAt.getTime() < staleBefore,
-  );
   const terminal = await countTerminalReconciliationItemsBySlice(scopedDb, {
     sourceId,
-    slices: shorts.map(({ slice }) => slice),
+    slices: counted.flatMap(({ slice, collected, reported }) =>
+      collected < reported ? [slice] : [],
+    ),
   });
+  const unsettledShortSlices = [];
+  let recheckCandidate: CountedPublicationRange | null = null;
+  for (const row of counted) {
+    const classified = classifyCountedPublicationRange(
+      row,
+      terminal.get(row.slice) ?? 0,
+      staleBefore,
+      tipSlices.has(row.slice),
+    );
+    switch (classified.type) {
+      case "short":
+        unsettledShortSlices.push(classified.row);
+        break;
+      case "settled-recheck":
+        recheckCandidate ??= classified.row;
+        break;
+      case "waiting":
+      case "settled-tip":
+        break;
+      default:
+        classified satisfies never;
+        panic("Unknown counted publication range classification");
+    }
+  }
   const unit = selectReconciliationWorkUnit({
     now,
     hasDueParkedItems: false,
@@ -135,12 +180,7 @@ export const planPublicationUnit = async ({
       attempted.map(({ slice, checkedAt }) => [slice, checkedAt]),
     ),
     wideRetrySlice: wideRetry?.slice,
-    unsettledShortSlices: shorts.flatMap((row) => {
-      const retired = terminal.get(row.slice) ?? 0;
-      return row.collected + retired < row.reported
-        ? [{ ...row, terminal: retired }]
-        : [];
-    }),
+    unsettledShortSlices,
     failedCandidate: failed ?? null,
     sweepSlice:
       leaves.find(
@@ -148,11 +188,7 @@ export const planPublicationUnit = async ({
           (row === undefined || (wideDay && row.slice !== slice)) &&
           !unavailable.has(slice),
       )?.slice ?? null,
-    recheckCandidate:
-      counted.find(
-        ({ slice, reported, collected }) =>
-          !tipSlices.has(slice) && collected >= reported,
-      ) ?? null,
+    recheckCandidate,
     slicesHeldForRetry: unavailable,
     staleAfterMs: RECONCILIATION_SLICE_STALE_MS,
     failedRetryAfterMs: RECONCILIATION_FAILED_SLICE_RETRY_MS,

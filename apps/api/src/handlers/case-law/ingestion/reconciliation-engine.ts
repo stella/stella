@@ -1989,15 +1989,6 @@ const settleListedSlice = async ({
     });
   }
 
-  await recordSliceCoverage(lease.fencedDb, {
-    sourceId,
-    proofObservedAt,
-    coverage: {
-      slice,
-      reported: summary.keyable,
-      collected: summary.heldBefore + summary.written,
-    },
-  });
   // A slice that lists everything the publisher holds states its total: the
   // reported total follows the listing on every walk of it.
   if (wholeSource !== undefined && summary.keyable > 0) {
@@ -2024,6 +2015,16 @@ const settleListedSlice = async ({
       observedAt: proofObservedAt ?? now(),
     },
     lease.fencedDb,
+    async (tx) =>
+      await recordSliceCoverage(async (write) => await write(tx), {
+        sourceId,
+        proofObservedAt,
+        coverage: {
+          slice,
+          reported: summary.keyable,
+          collected: summary.heldBefore + summary.written,
+        },
+      }),
   );
   return summary;
 };

@@ -7,6 +7,7 @@ import { chunk } from "@stll/concurrency/chunk";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCompletenessCensus as census } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { censusListingEvidenceKey } from "@/api/lib/case-law/census-listing-identity";
 import type { censusScope } from "@/api/lib/case-law/completeness-census";
@@ -90,12 +91,16 @@ export const recordCompletenessCensus = async (
   scopedDb: ScopedDb,
   options: RecordCensusOptions,
   writeDb: ScopedDb = scopedDb,
+  settle?: (tx: Transaction) => Promise<void>,
 ) => {
   const capability = censusCapabilityFor(options.adapterKey);
   if (capability === undefined) {
     createUnrecognizedSourceReporter(SOURCE_REPORT_FEATURE.completenessCensus)(
       options.adapterKey,
     );
+    if (settle !== undefined) {
+      await writeDb(settle);
+    }
     return;
   }
   const sliceDate = publicationRangeLabel(options.slice);
@@ -193,5 +198,6 @@ export const recordCompletenessCensus = async (
         // the stored column type, so no JavaScript Date precision is involved.
         setWhere: sql`${census.observedAt} <= excluded.observed_at`,
       });
+    await settle?.(tx);
   });
 };

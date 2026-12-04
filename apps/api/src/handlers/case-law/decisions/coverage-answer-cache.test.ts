@@ -316,6 +316,87 @@ describe("coverage summary publication eligibility", () => {
 });
 
 describe("publisher census remains independent of the gap ledger", () => {
+  test("a cached ledger failure preserves independently measured publication census observations", async () => {
+    const readers = answeringReaders();
+    const years = [
+      {
+        year: 2026,
+        basis: "publication" as const,
+        slices: 1,
+        publisher: 4,
+        stored: 4,
+        withText: 4,
+      },
+    ];
+    const { answer, complete } = await assembleCaseLawCoverageAnswer({
+      ...readers,
+      load: {
+        ...readers.load,
+        readSources: async () =>
+          (await readers.load.readSources()).map((source) => ({
+            ...source,
+            adapterKey: ADAPTER_KEYS.CZ_US,
+          })),
+        readYearCompleteness: async () => await Promise.reject(readFailure),
+        readCensus: async (sources) =>
+          new Map(
+            sources.map(({ id }) => [
+              String(id),
+              {
+                ...unmeasuredSourceCensus(ADAPTER_KEYS.CZ_US),
+                verdict: "complete",
+                years,
+                measuredSlices: 1,
+                expectedSlices: 1,
+                publisher: 4,
+                stored: 4,
+                withText: 4,
+                observedAt: readers.load.now.toISOString(),
+              },
+            ]),
+          ),
+      },
+    });
+    expect(complete).toBe(false);
+    const readDb = asTestRaw<CaseLawPublicReadDb>(
+      async (read: Parameters<CaseLawPublicReadDb>[0]) =>
+        await read(
+          asTestRaw<CaseLawPublicReadTransaction>({
+            execute: async () => [{ summary: { answer, policyCurrent: true } }],
+          }),
+        ),
+    );
+    const restored = await readCaseLawCoverageHandler(readDb, readers.load.now);
+    if ("message" in restored) {
+      panic("Expected cached coverage");
+    }
+    expect(
+      restored.countries.find(({ sources }) =>
+        sources.some(({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_US),
+      ),
+    ).toMatchObject({
+      censusVerdict: "unmeasured",
+      sources: [
+        {
+          knownGaps: {
+            type: "not_reconciled",
+            reason: "Slice completeness could not be read.",
+          },
+          publisherCensus: {
+            type: "unknown",
+            measurement: {
+              verdict: "unmeasured",
+              measuredSlices: 1,
+              publisher: 4,
+              stored: 4,
+              years,
+            },
+          },
+        },
+      ],
+    });
+  });
+
   test.each([
     { adapterKey: ADAPTER_KEYS.CZ_NS, basis: "decision", slice: "2026" },
     {

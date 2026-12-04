@@ -355,6 +355,73 @@ test("reconciliation totals are grouped per source", async () => {
   expect(quiet?.reconciliation).toBeNull();
 });
 
+test("ingestion status includes active cannot-fit ranges and their check time", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const checkedAt = minutesAgo(5);
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: ADAPTER_KEYS.CZ_US,
+    name: "publication status fixture",
+  });
+  try {
+    const reconciliation = async () =>
+      (await readStatus()).sources.find(
+        ({ name }) => name === "publication status fixture",
+      )?.reconciliation;
+    await db.insert(caseLawCoverageSlices).values({
+      sourceId,
+      slice: "0000pub:2026-07-01:cannot-fit",
+      walkError: "cannot-fit",
+      checkedAt,
+    });
+    expect(await reconciliation()).toMatchObject({
+      slices: 0,
+      shortSlices: 0,
+      failedSlices: 1,
+      lastCheckedAt: checkedAt.toISOString(),
+    });
+    await db.insert(caseLawCoverageSlices).values([
+      {
+        sourceId,
+        slice: "0000pub:2026-07:split",
+        walkError: "split",
+        checkedAt: minutesAgo(1),
+      },
+      {
+        sourceId,
+        slice: "0000pub:2026-07",
+        reported: 2,
+        collected: 1,
+        checkedAt: minutesAgo(2),
+      },
+      {
+        sourceId,
+        slice: "0000pub:2026-07-02:cannot-fit",
+        walkError: "cannot-fit",
+        checkedAt: minutesAgo(20),
+      },
+      {
+        sourceId,
+        slice: "0000pub:2026-07-02",
+        reported: 1,
+        collected: 1,
+        checkedAt: minutesAgo(10),
+      },
+    ]);
+    expect(await reconciliation()).toMatchObject({
+      slices: 1,
+      shortSlices: 0,
+      failedSlices: 1,
+      lastCheckedAt: checkedAt.toISOString(),
+    });
+  } finally {
+    await db
+      .delete(caseLawCoverageSlices)
+      .where(eq(caseLawCoverageSlices.sourceId, sourceId));
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
+});
+
 test("the fleet event estimate is labelled and follows table statistics", async () => {
   await db.execute(sql`ANALYZE case_law_ingestion_events`);
   const report = await readStatus();

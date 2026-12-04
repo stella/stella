@@ -3,6 +3,7 @@ import {
   and,
   count,
   eq,
+  exists,
   gte,
   inArray,
   lt,
@@ -44,6 +45,7 @@ import {
   PUBLICATION_RANGE_PREFIX,
   publicationMonthWalk,
   publicationRangeLabel,
+  publicationRecheckKey,
 } from "@/api/lib/case-law/publication-ranges";
 import { readBounded } from "@/api/lib/db/read-bounded";
 
@@ -168,8 +170,22 @@ const publicationMonthObservations = (
   scope: CensusScope,
 ) => {
   const splits = alias(caseLawCoverageSlices, "census_publication_splits");
+  const rechecks = alias(caseLawCoverageSlices, "census_publication_rechecks");
   const marker = `:${PUBLICATION_RANGE_FAILURE.split}`;
+  const recheckSuffix = publicationRecheckKey("");
   const root = sql<string>`left(${censusTable.slice}, ${scope.first.length})`;
+  const incompleteRecheck = exists(
+    tx
+      .select({ slice: rechecks.slice })
+      .from(rechecks)
+      .where(
+        and(
+          eq(rechecks.sourceId, censusTable.sourceId),
+          eq(rechecks.slice, sql`${censusTable.slice} || ${recheckSuffix}`),
+          gte(rechecks.checkedAt, sql`${censusTable.observedAt}::timestamptz`),
+        ),
+      ),
+  );
   const leaves = tx
     .select({
       sourceId: censusTable.sourceId,
@@ -182,6 +198,9 @@ const publicationMonthObservations = (
       textCount: censusTable.textCount,
       observedAt: censusTable.observedAt,
       evidenceRef: censusTable.evidenceRef,
+      incompleteRecheck: sql<boolean>`${incompleteRecheck}`.as(
+        "incomplete_recheck",
+      ),
     })
     .from(censusTable)
     .where(
@@ -235,6 +254,9 @@ const publicationMonthObservations = (
       textCount: sql<number>`sum(${leaves.textCount})::int`.as("text_count"),
       observedAt: sql<Date>`min(${leaves.observedAt})`.as("observed_at"),
       evidenceRef: sql<string>`min(${leaves.evidenceRef})`.as("evidence_ref"),
+      incompleteRecheck: sql<boolean>`bool_or(${leaves.incompleteRecheck})`.as(
+        "incomplete_recheck",
+      ),
     })
     .from(leaves)
     .groupBy(leaves.sourceId, leaves.month)
@@ -265,6 +287,7 @@ export const readCompletenessCensusQuery = async (
             textCount: censusTable.textCount,
             observedAt: censusTable.observedAt,
             evidenceRef: censusTable.evidenceRef,
+            incompleteRecheck: sql<boolean>`false`.as("incomplete_recheck"),
           })
           .from(censusTable)
           .where(
@@ -297,7 +320,7 @@ export const readCompletenessCensusQuery = async (
       .select({
         sourceId: census.sourceId,
         measured: count(),
-        unknown: sql<number>`count(*) FILTER (WHERE NOT (${measuredOutcome}) OR ${census.scopeExtent} = 'partial-publisher')::int`,
+        unknown: sql<number>`count(*) FILTER (WHERE NOT (${measuredOutcome}) OR ${census.scopeExtent} = 'partial-publisher' OR ${census.incompleteRecheck})::int`,
         unproven: sql<number>`count(*) FILTER (WHERE ${census.outcome} = 'identity-unproven')::int`,
         noneExposed: sql<number>`count(*) FILTER (WHERE ${census.outcome} = 'none-exposed')::int`,
         partial: sql<number>`count(*) FILTER (WHERE ${census.scopeExtent} = 'partial-publisher')::int`,

@@ -72,6 +72,8 @@ const hasReconciliationLease = async (
 const HOUR_IN_MS = 60 * 60 * 1000;
 const ANNUAL_SLICE_RETIRED = "annual-slice-retired" as const;
 const RETIRED_ANNUAL_SLICE_PREFIX = "retired-annual:";
+const LEGACY_ANNUAL_SLICE_PATTERN = "^[0-9]{4}$";
+const legacyAnnualSlice = new RegExp(LEGACY_ANNUAL_SLICE_PATTERN, "u");
 const ANNUAL_RETIREMENT_TRANSITIONS = defineScopedTransitions({
   table: caseLawReconciliationItems,
   key: "id",
@@ -84,7 +86,7 @@ const ANNUAL_RETIREMENT_TRANSITIONS = defineScopedTransitions({
 const legacyAnnualItems = (sourceId: SafeId<"caseLawSource">) =>
   and(
     eq(caseLawReconciliationItems.sourceId, sourceId),
-    sql`${caseLawReconciliationItems.slice} ~ '^[0-9]{4}$'`,
+    sql`${caseLawReconciliationItems.slice} ~ ${LEGACY_ANNUAL_SLICE_PATTERN}`,
     sql`${caseLawReconciliationItems.lastError} IS DISTINCT FROM ${ANNUAL_SLICE_RETIRED}`,
   );
 
@@ -744,7 +746,9 @@ export const refreshTrackedReconciliationItems = async (
             row.revivalCount < RECONCILIATION_MAX_REVIVALS);
         const rehomed =
           listingObservedAt !== undefined &&
-          row.slice.startsWith(RETIRED_ANNUAL_SLICE_PREFIX);
+          item.slice.startsWith(PUBLICATION_RANGE_PREFIX) &&
+          (row.slice.startsWith(RETIRED_ANNUAL_SLICE_PREFIX) ||
+            legacyAnnualSlice.test(row.slice));
         if (revived || rehomed) {
           refreshed.push(row.identityKey);
         }

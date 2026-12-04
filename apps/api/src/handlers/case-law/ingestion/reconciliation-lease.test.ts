@@ -43,11 +43,13 @@ const leaseFixture = (pilot = false) => {
   };
   let leaseToken: string | undefined;
   const ledgerWrites: string[] = [];
+  const censusWrites: string[] = [];
   const events: string[] = [];
   const slice = pilot ? publicationMonthKey("2025-12") : SLICE;
   const scopedDb: ScopedDb = async (work) => {
     let fence = false;
     const stagedWrites: string[] = [];
+    const stagedCensus: string[] = [];
     const transport = drizzle(async (query, params) => {
       if (query.startsWith('update "case_law_sources"')) {
         const expiryParam = /"ingestion_lease_expires_at" = \$(\d+)/u
@@ -127,6 +129,7 @@ const leaseFixture = (pilot = false) => {
       if (query.startsWith('insert into "case_law_completeness_census"')) {
         expect(fence).toBe(true);
         events.push("census-written");
+        stagedCensus.push("census");
         return { rows: [] };
       }
       if (query.startsWith('update "case_law_coverage_slices"')) {
@@ -209,6 +212,7 @@ const leaseFixture = (pilot = false) => {
     });
     const result = await work(asTestRaw<Transaction>(transport));
     ledgerWrites.push(...stagedWrites);
+    censusWrites.push(...stagedCensus);
     return result;
   };
 
@@ -277,6 +281,7 @@ const leaseFixture = (pilot = false) => {
     advance,
     buildDecision,
     clock,
+    censusWrites,
     events,
     ledgerWrites,
     run,
@@ -388,6 +393,39 @@ test("a coverage transaction rolls back when renewal becomes uncertain", async (
       cause: { type: "lease-lost", slice: SLICE },
     });
     expect(fixture.ledgerWrites).toEqual([]);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("losing the lease between census and coverage commits neither and the slice retries", async () => {
+  const fixture = leaseFixture(true);
+  const list = mock(async () => ({
+    items: [],
+    publisherCount: 0,
+    totalPages: 1,
+  }));
+  try {
+    fixture.state.beforeLedgerWrite = async () => {
+      expect(fixture.events).toContain("census-written");
+      fixture.state.beforeRenewal = async () => {
+        fixture.state.leaseExpiresAtMs = 0;
+      };
+      await fixture.advance(11);
+    };
+    expect(await fixture.run(list)).toMatchObject({
+      type: "aborted",
+      cause: { type: "lease-lost", reason: "rejected" },
+    });
+    expect(fixture.censusWrites).toEqual([]);
+    expect(fixture.ledgerWrites).toEqual([]);
+    expect(list).toHaveBeenCalledTimes(1);
+    fixture.state.beforeLedgerWrite = async () => await Promise.resolve();
+    fixture.state.beforeRenewal = async () => await Promise.resolve();
+    expect(await fixture.run(list)).toMatchObject({ type: "worked" });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(fixture.censusWrites).toEqual(["census"]);
+    expect(fixture.ledgerWrites).toContain(publicationMonthKey("2025-12"));
   } finally {
     fixture.clock.mockRestore();
   }
