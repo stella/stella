@@ -34,7 +34,7 @@ test("an annual row cannot cover a publication month and an oversized child stay
     checkedAt: now,
   });
   expect(summarizePublicationCoverage([row("1993", 99)], now)).toMatchObject({
-    years: [{ year: 1993, type: "unlisted", unlistedSlices: 1 }],
+    years: [{ year: 1993, type: "not_yet_surveyed", notYetSurveyedSlices: 1 }],
   });
   const rows = [
     row(root, 99),

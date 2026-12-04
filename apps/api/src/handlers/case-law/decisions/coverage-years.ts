@@ -36,6 +36,14 @@ type CaseLawCoverageYear =
       shortSlices: number;
       unlistedSlices: number;
       cannotFitSlices?: number | undefined;
+      notYetSurveyedSlices?: number | undefined;
+    }
+  | {
+      year: number;
+      type: "not_yet_surveyed";
+      missing: number;
+      shortSlices: number;
+      notYetSurveyedSlices: number;
     };
 
 export type CaseLawKnownGaps =
@@ -46,6 +54,7 @@ export type CaseLawKnownGaps =
         missing: number;
         shortSlices: number;
         unlistedSlices: number;
+        notYetSurveyedSlices?: number | undefined;
       };
       years: readonly CaseLawCoverageYear[];
     }
@@ -140,6 +149,7 @@ type CoverageYearAggregate = {
   shortSlices: number;
   unlistedSlices: number;
   cannotFitSlices?: number;
+  notYetSurveyedSlices?: number;
 };
 
 export const summarizeCaseLawCoverageYears = (
@@ -148,12 +158,15 @@ export const summarizeCaseLawCoverageYears = (
   let missing = 0;
   let shortSlices = 0;
   let unlistedSlices = 0;
+  let notYetSurveyedSlices = 0;
   const years: CaseLawCoverageYear[] = [];
 
   for (const row of rows) {
     missing += row.missing;
     shortSlices += row.shortSlices;
     unlistedSlices += row.unlistedSlices;
+    const unsurveyed = row.notYetSurveyedSlices ?? 0;
+    notYetSurveyedSlices += unsurveyed;
     // A slice with no reported count is one whose listing walk failed (the
     // ledger's counted-or-failed check). Why it failed is operator state:
     // the walk error text never leaves the ledger.
@@ -164,9 +177,20 @@ export const summarizeCaseLawCoverageYears = (
         missing: row.missing,
         shortSlices: row.shortSlices,
         unlistedSlices: row.unlistedSlices,
+        ...(unsurveyed > 0 ? { notYetSurveyedSlices: unsurveyed } : {}),
         ...(row.cannotFitSlices
           ? { cannotFitSlices: row.cannotFitSlices }
           : {}),
+      });
+      continue;
+    }
+    if (unsurveyed > 0) {
+      years.push({
+        year: row.year,
+        type: "not_yet_surveyed",
+        missing: row.missing,
+        shortSlices: row.shortSlices,
+        notYetSurveyedSlices: unsurveyed,
       });
       continue;
     }
@@ -184,7 +208,12 @@ export const summarizeCaseLawCoverageYears = (
 
   return {
     type: "reconciled",
-    summary: { missing, shortSlices, unlistedSlices },
+    summary: {
+      missing,
+      shortSlices,
+      unlistedSlices,
+      ...(notYetSurveyedSlices > 0 ? { notYetSurveyedSlices } : {}),
+    },
     years,
   };
 };
@@ -218,7 +247,9 @@ export const summarizePublicationCoverage = (
       shortSlices: 0,
       unlistedSlices: 0,
     };
-    if (row === undefined || row.reported === null || row.collected === null) {
+    if (row === undefined) {
+      counts.notYetSurveyedSlices = (counts.notYetSurveyedSlices ?? 0) + 1;
+    } else if (cannotFit || row.reported === null || row.collected === null) {
       counts.unlistedSlices += 1;
       if (cannotFit) {
         counts.cannotFitSlices = (counts.cannotFitSlices ?? 0) + 1;

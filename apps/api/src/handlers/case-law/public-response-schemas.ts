@@ -468,6 +468,7 @@ const countryCoverage = {
               missing: v.number(),
               shortSlices: v.number(),
               unlistedSlices: v.number(),
+              notYetSurveyedSlices: v.optional(v.number()),
             }),
             years: v.pipe(
               v.array(
@@ -486,6 +487,14 @@ const countryCoverage = {
                     shortSlices: v.number(),
                     unlistedSlices: v.number(),
                     cannotFitSlices: v.optional(v.number()),
+                    notYetSurveyedSlices: v.optional(v.number()),
+                  }),
+                  v.object({
+                    year: v.number(),
+                    type: v.literal("not_yet_surveyed"),
+                    missing: v.number(),
+                    shortSlices: v.number(),
+                    notYetSurveyedSlices: v.number(),
                   }),
                 ]),
               ),

@@ -1,5 +1,16 @@
 import { panic } from "better-result";
-import { and, count, eq, gte, inArray, lte, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  gte,
+  inArray,
+  lt,
+  lte,
+  notExists,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import {
   ADAPTER_KEYS,
@@ -25,9 +36,10 @@ import {
   CENSUS_MEASURED_OUTCOMES,
 } from "@/api/lib/case-law/completeness-census-values";
 import {
-  CZ_US_PUBLICATION_WALK,
+  movePublicationMonth,
   PUBLICATION_RANGE_FAILURE,
   PUBLICATION_RANGE_PREFIX,
+  publicationMonthWalk,
 } from "@/api/lib/case-law/publication-ranges";
 import { readBounded } from "@/api/lib/db/read-bounded";
 
@@ -95,7 +107,7 @@ export const currentCensusSourceScopes = async ({
             ? null
             : censusScope(
                 adapterKey === ADAPTER_KEYS.CZ_US
-                  ? CZ_US_PUBLICATION_WALK
+                  ? publicationMonthWalk(now)
                   : adapter.reconciliation,
                 now,
               ),
@@ -145,6 +157,86 @@ const censusOutcomeFromSummary = ({
   return stated === measured ? "publisher-count" : "listing-enumerated";
 };
 
+/** Count a split month once, after all of its disjoint leaves have proof. */
+const publicationMonthObservations = (
+  tx: CaseLawPublicReadTransaction,
+  id: SafeId<"caseLawSource">,
+  scope: CensusScope,
+) => {
+  const splits = alias(caseLawCoverageSlices, "census_publication_splits");
+  const marker = `:${PUBLICATION_RANGE_FAILURE.split}`;
+  const root = sql<string>`left(${censusTable.slice}, ${scope.first.length})`;
+  const leaves = tx
+    .select({
+      sourceId: censusTable.sourceId,
+      month: root.as("publication_month"),
+      year: censusTable.year,
+      outcome: censusTable.outcome,
+      scopeExtent: censusTable.scopeExtent,
+      publisherCount: censusTable.publisherCount,
+      storedCount: censusTable.storedCount,
+      textCount: censusTable.textCount,
+      observedAt: censusTable.observedAt,
+      evidenceRef: censusTable.evidenceRef,
+    })
+    .from(censusTable)
+    .where(
+      and(
+        eq(censusTable.sourceId, id),
+        gte(censusTable.slice, scope.first),
+        lt(censusTable.slice, movePublicationMonth(scope.last, 1)),
+        notExists(
+          tx
+            .select({ slice: splits.slice })
+            .from(splits)
+            .where(
+              and(
+                eq(splits.sourceId, id),
+                eq(splits.slice, sql`${censusTable.slice} || ${marker}`),
+              ),
+            ),
+        ),
+      ),
+    )
+    .as("publication_census_leaves");
+  const hasSplit = (suffix: string) => sql`exists (
+    select 1 from ${caseLawCoverageSlices}
+    where ${caseLawCoverageSlices.sourceId} = ${id}
+      and ${caseLawCoverageSlices.slice} = ${leaves.month} || ${suffix + marker}
+  )`;
+  const days = sql`extract(day from (to_date(right(${leaves.month}, 7) || '-01', 'YYYY-MM-DD') + interval '1 month - 1 day'))`;
+  const expected = sql`case when ${hasSplit("")} then
+    2 + case when ${hasSplit("-first")} then 14 else 0 end
+      + case when ${hasSplit("-last")} then ${days} - 16 else 0 end
+    else 1 end`;
+  type CensusRow = typeof censusTable.$inferSelect;
+  return tx
+    .select({
+      sourceId: leaves.sourceId,
+      slice: leaves.month,
+      year: sql<number | null>`min(${leaves.year})`.as("year"),
+      outcome: sql<CensusRow["outcome"]>`case
+      when bool_or(${leaves.outcome} = 'identity-unproven') then 'identity-unproven'
+      when bool_and(${leaves.outcome} = 'publisher-count') then 'publisher-count'
+      else 'listing-enumerated' end`.as("outcome"),
+      scopeExtent: sql<CensusRow["scopeExtent"]>`case
+      when bool_or(${leaves.scopeExtent} = 'partial-publisher') then 'partial-publisher'
+      else 'full-publisher' end`.as("scope_status"),
+      publisherCount: sql<number | null>`sum(${leaves.publisherCount})::int`.as(
+        "publisher_count",
+      ),
+      storedCount: sql<number>`sum(${leaves.storedCount})::int`.as(
+        "stored_count",
+      ),
+      textCount: sql<number>`sum(${leaves.textCount})::int`.as("text_count"),
+      observedAt: sql<Date>`min(${leaves.observedAt})`.as("observed_at"),
+      evidenceRef: sql<string>`min(${leaves.evidenceRef})`.as("evidence_ref"),
+    })
+    .from(leaves)
+    .groupBy(leaves.sourceId, leaves.month)
+    .having(sql`count(*) = ${expected}`);
+};
+
 /** Three indexed aggregates, bounded by the registry and response summary limits. */
 export const readCompletenessCensusQuery = async (
   tx: CaseLawPublicReadTransaction,
@@ -155,48 +247,31 @@ export const readCompletenessCensusQuery = async (
   }
   const scopes = new Map(sources.map(({ id, scope }) => [String(id), scope]));
   const [first, ...remainingSources] = sources.map(({ id, scope }) =>
-    tx
-      .select({
-        sourceId: censusTable.sourceId,
-        slice: censusTable.slice,
-        year: censusTable.year,
-        outcome: censusTable.outcome,
-        scopeExtent: censusTable.scopeExtent,
-        publisherCount: censusTable.publisherCount,
-        storedCount: censusTable.storedCount,
-        textCount: censusTable.textCount,
-        observedAt: censusTable.observedAt,
-        evidenceRef: censusTable.evidenceRef,
-      })
-      .from(censusTable)
-      .where(
-        scope === null
-          ? eq(censusTable.sourceId, id)
-          : and(
-              eq(censusTable.sourceId, id),
-              gte(censusTable.slice, scope.first),
-              lte(censusTable.slice, scope.last),
-              scope.first.startsWith(PUBLICATION_RANGE_PREFIX)
-                ? notExists(
-                    tx
-                      .select({ slice: caseLawCoverageSlices.slice })
-                      .from(caseLawCoverageSlices)
-                      .where(
-                        and(
-                          eq(
-                            caseLawCoverageSlices.sourceId,
-                            censusTable.sourceId,
-                          ),
-                          eq(
-                            caseLawCoverageSlices.slice,
-                            sql`${censusTable.slice} || ${`:${PUBLICATION_RANGE_FAILURE.split}`}`,
-                          ),
-                        ),
-                      ),
-                  )
-                : undefined,
-            ),
-      ),
+    scope !== null && scope.first.startsWith(PUBLICATION_RANGE_PREFIX)
+      ? publicationMonthObservations(tx, id, scope)
+      : tx
+          .select({
+            sourceId: censusTable.sourceId,
+            slice: censusTable.slice,
+            year: censusTable.year,
+            outcome: censusTable.outcome,
+            scopeExtent: censusTable.scopeExtent,
+            publisherCount: censusTable.publisherCount,
+            storedCount: censusTable.storedCount,
+            textCount: censusTable.textCount,
+            observedAt: censusTable.observedAt,
+            evidenceRef: censusTable.evidenceRef,
+          })
+          .from(censusTable)
+          .where(
+            scope === null
+              ? eq(censusTable.sourceId, id)
+              : and(
+                  eq(censusTable.sourceId, id),
+                  gte(censusTable.slice, scope.first),
+                  lte(censusTable.slice, scope.last),
+                ),
+          ),
   );
   if (first === undefined) {
     return panic("A census read requires at least one source");
@@ -207,7 +282,10 @@ export const readCompletenessCensusQuery = async (
     scoped.unionAll(branch);
   }
   const census = scoped.as("scoped_census");
-  const measuredOutcome = inArray(census.outcome, CENSUS_MEASURED_OUTCOMES);
+  const measuredOutcome = inArray(
+    sql`${census.outcome}`,
+    CENSUS_MEASURED_OUTCOMES,
+  );
   const short = sql`${measuredOutcome} AND ${census.publisherCount} IS NOT NULL AND (${census.storedCount} < ${census.publisherCount} OR ${census.textCount}::bigint * 1000 < ${census.storedCount}::bigint * 999)`;
 
   const totalsRead = await readBounded(
@@ -268,7 +346,7 @@ export const readCompletenessCensusQuery = async (
       publisher: census.publisherCount,
       stored: census.storedCount,
       withText: census.textCount,
-      observedAt: census.observedAt,
+      observedAt: sql<string>`(${census.observedAt})::text`.as("observed_at"),
       evidenceRef: census.evidenceRef,
       rank: sql<number>`row_number() over (partition by ${census.sourceId} order by (${census.publisherCount} - ${census.storedCount}) desc nulls first, (${census.storedCount} - ${census.textCount}) desc, ${census.slice})`.as(
         "rank",
@@ -328,7 +406,7 @@ export const readCompletenessCensusQuery = async (
             .filter(({ sourceId }) => sourceId === row.sourceId)
             .map(({ sourceId: _, rank: __, observedAt, ...slice }) => ({
               ...slice,
-              observedAt: observedAt.toISOString(),
+              observedAt: new Date(observedAt).toISOString(),
             })),
         } satisfies SourceCensus,
       ] as const;

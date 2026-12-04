@@ -86,7 +86,12 @@ export type SliceWalkReason =
  */
 export type ReconciliationWorkUnit =
   | { type: "parked-retries" }
-  | { type: "slice"; slice: string; reason: SliceWalkReason }
+  | {
+      type: "slice";
+      slice: string;
+      reason: SliceWalkReason;
+      publicationWideDay?: boolean;
+    }
   | { type: "textless-detail-rechecks" }
   | { type: "idle" };
 

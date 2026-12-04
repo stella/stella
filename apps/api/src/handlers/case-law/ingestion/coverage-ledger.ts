@@ -29,6 +29,7 @@ import { escapeLike } from "@/api/lib/escape-like";
 export const readPublicationCoverageRows = async (
   tx: Pick<Transaction, "select">,
   sourceId: SafeId<"caseLawSource">,
+  includeWalkError = false,
 ) =>
   await readBounded(
     tx
@@ -37,6 +38,9 @@ export const readPublicationCoverageRows = async (
         reported: caseLawCoverageSlices.reported,
         collected: caseLawCoverageSlices.collected,
         checkedAt: caseLawCoverageSlices.checkedAt,
+        ...(includeWalkError
+          ? { walkError: caseLawCoverageSlices.walkError }
+          : {}),
       })
       .from(caseLawCoverageSlices)
       .where(
@@ -134,7 +138,6 @@ export type RecordSliceWalkFailureInput = {
   slice: string;
   /** Why the walk failed, as the retry arm and an operator will read it. */
   walkError: string;
-  invalidateProof?: boolean | undefined;
 };
 
 /**
@@ -149,16 +152,13 @@ export type RecordSliceWalkFailureInput = {
  */
 export const recordSliceWalkFailure = async (
   scopedDb: ScopedDb,
-  { slice, sourceId, walkError, invalidateProof }: RecordSliceWalkFailureInput,
+  { slice, sourceId, walkError }: RecordSliceWalkFailureInput,
 ): Promise<void> => {
   await scopedDb(async (tx) => {
     // audit: skip — crawl bookkeeping, not a user action
     const write = replayWrite(caseLawCoverageSlices, {
       walkError,
       checkedAt: sql`now()`,
-      ...(invalidateProof
-        ? { reported: null, collected: null, proofObservedAt: null }
-        : {}),
     });
     await tx
       .insert(caseLawCoverageSlices)

@@ -28,10 +28,13 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
 import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { createSafeId } from "@/api/lib/branded-types";
+import { publicationMonthKey } from "@/api/lib/case-law/publication-ranges";
 import { toUtcDateString } from "@/api/lib/dates";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
+  closeLegacyAnnualItems,
   pruneUnlistedReconciliationItems,
+  refreshTrackedReconciliationItems,
   resolveReconciliationItem,
 } from "@/api/lib/legal-search/reconciliation-store";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -236,6 +239,51 @@ const publisher = (
 describe.skipIf(!enabled)(
   "reconciliation listing revisions on PostgreSQL",
   () => {
+    test("an annual retry closes until a verified publication range re-homes it", async () => {
+      await withFixture(async ({ scopedDb, sourceId, now, seed, row }) => {
+        const document = "legacy-annual-entry";
+        const payload = oldPayload(document);
+        await seed(document, "parked", payload);
+        const lease = await acquireCaseLawSourceIngestionLease({
+          scopedDb,
+          sourceId,
+        });
+        if (lease === null) {
+          return panic("The annual retry fixture did not acquire its lease");
+        }
+        const owner = { sourceId, leaseToken: lease.leaseToken };
+        try {
+          await closeLegacyAnnualItems(scopedDb, owner);
+          expect(await row(document)).toMatchObject({
+            slice: "retired-annual:2024",
+            status: "terminal",
+            lastError: "annual-slice-retired",
+            nextAttemptAt: null,
+          });
+          const month = publicationMonthKey("2025-01");
+          await refreshTrackedReconciliationItems(scopedDb, {
+            ...owner,
+            now,
+            listingObservedAt: now,
+            revisionOf: (value) => value,
+            items: [
+              { identityKey: `document:${document}`, slice: month, payload },
+            ],
+          });
+          expect(await row(document)).toMatchObject({
+            slice: month,
+            status: "parked",
+            lastError: null,
+            nextAttemptAt: now,
+            listingObservedAt: now,
+            revivalCount: 0,
+          });
+        } finally {
+          await lease.release();
+        }
+      }, "2024");
+    });
+
     test("a publication proof only prunes rows last seen before it started", async () => {
       await withFixture(
         async ({ db, scopedDb, sourceId, now, slice, seed, row }) => {

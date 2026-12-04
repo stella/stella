@@ -6,13 +6,16 @@ import {
   eq,
   gte,
   inArray,
+  isNull,
   like,
   lte,
   max,
+  ne,
   notInArray,
   or,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import {
   ADAPTER_KEYS,
@@ -40,7 +43,10 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
-import { PUBLICATION_RANGE_PREFIX } from "@/api/lib/case-law/publication-ranges";
+import {
+  PUBLICATION_RANGE_FAILURE,
+  PUBLICATION_RANGE_PREFIX,
+} from "@/api/lib/case-law/publication-ranges";
 import { boundedAll } from "@/api/lib/db/bounded-all";
 import { escapeLike } from "@/api/lib/escape-like";
 import { removalReconciliationCountsQuery } from "@/api/lib/legal-search/removal-reconciliation-store";
@@ -249,6 +255,7 @@ export const reconciliationCountsQuery = (
   db: Transaction,
   sourceIds: SafeId<"caseLawSource">[],
 ) => {
+  const splits = alias(caseLawCoverageSlices, "retry_publication_splits");
   const counts = db
     .select({
       parked:
@@ -261,7 +268,31 @@ export const reconciliationCountsQuery = (
         ),
     })
     .from(caseLawReconciliationItems)
-    .where(eq(caseLawReconciliationItems.sourceId, caseLawSources.id))
+    .leftJoin(
+      splits,
+      and(
+        eq(splits.sourceId, caseLawReconciliationItems.sourceId),
+        eq(
+          splits.slice,
+          sql`${caseLawReconciliationItems.slice} || ${`:${PUBLICATION_RANGE_FAILURE.split}`}`,
+        ),
+      ),
+    )
+    .where(
+      and(
+        eq(caseLawReconciliationItems.sourceId, caseLawSources.id),
+        or(
+          ne(caseLawSources.adapterKey, ADAPTER_KEYS.CZ_US),
+          and(
+            like(
+              caseLawReconciliationItems.slice,
+              `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+            ),
+            isNull(splits.slice),
+          ),
+        ),
+      ),
+    )
     .as("reconciliation_counts");
 
   const removalCounts = removalReconciliationCountsQuery(db, sourceIds).as(
@@ -401,6 +432,7 @@ const readSourceAggregates = async ({
     .limit(sourceIds.length * TOP_ERROR_TYPES_PER_SOURCE);
 
   const lastEventRows = await latestIngestionEventsQuery(db, sourceIds);
+  const splits = alias(caseLawCoverageSlices, "publication_splits");
 
   const coverageRows = await db
     .select({
@@ -416,6 +448,16 @@ const readSourceAggregates = async ({
       lastCheckedAt: max(caseLawCoverageSlices.checkedAt),
     })
     .from(caseLawCoverageSlices)
+    .leftJoin(
+      splits,
+      and(
+        eq(splits.sourceId, caseLawCoverageSlices.sourceId),
+        eq(
+          splits.slice,
+          sql`${caseLawCoverageSlices.slice} || ${`:${PUBLICATION_RANGE_FAILURE.split}`}`,
+        ),
+      ),
+    )
     .where(
       and(
         inArray(caseLawCoverageSlices.sourceId, sourceIds),
@@ -423,9 +465,13 @@ const readSourceAggregates = async ({
           ? undefined
           : or(
               notInArray(caseLawCoverageSlices.sourceId, publicationSourceIds),
-              like(
-                caseLawCoverageSlices.slice,
-                `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+              and(
+                like(
+                  caseLawCoverageSlices.slice,
+                  `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+                ),
+                sql`split_part(${caseLawCoverageSlices.slice}, ':', 3) = ''`,
+                isNull(splits.slice),
               ),
             ),
       ),

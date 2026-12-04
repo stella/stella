@@ -1590,6 +1590,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
                     missing: v.number(),
                     shortSlices: v.number(),
                     unlistedSlices: v.number(),
+                    notYetSurveyedSlices: v.optional(v.number()),
                   }),
                   years: v.array(
                     v.variant("type", [
@@ -1615,6 +1616,16 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
                           shortSlices: v.number(),
                           unlistedSlices: v.number(),
                           cannotFitSlices: v.optional(v.number()),
+                          notYetSurveyedSlices: v.optional(v.number()),
+                        }),
+                      ),
+                      projectionBranch(
+                        v.strictObject({
+                          year: v.number(),
+                          type: v.literal("not_yet_surveyed"),
+                          missing: v.number(),
+                          shortSlices: v.number(),
+                          notYetSurveyedSlices: v.number(),
                         }),
                       ),
                     ]),

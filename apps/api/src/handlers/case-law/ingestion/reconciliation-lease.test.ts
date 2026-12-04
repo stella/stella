@@ -14,6 +14,7 @@ import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census
 import {
   type PublicationCoverageRow,
   publicationMonthKey,
+  publicationRange,
 } from "@/api/lib/case-law/publication-ranges";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { withRenewingCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
@@ -36,6 +37,7 @@ const leaseFixture = (pilot = false) => {
     beforeRenewal: async () => await Promise.resolve(),
     beforeRelease: async () => await Promise.resolve(),
     beforeLedgerWrite: async () => await Promise.resolve(),
+    beforePublicationPlanning: async () => await Promise.resolve(),
     publicationRows: [] as PublicationCoverageRow[],
   };
   let leaseToken: string | undefined;
@@ -132,6 +134,17 @@ const leaseFixture = (pilot = false) => {
         events.push("requests-charged");
         return { rows: [[SLICE]] };
       }
+      if (pilot && query.startsWith('update "case_law_reconciliation_items"')) {
+        expect(fence).toBe(true);
+        return { rows: [] };
+      }
+      if (
+        pilot &&
+        query.startsWith('insert into "case_law_reconciliation_items"')
+      ) {
+        expect(fence).toBe(true);
+        return { rows: [[sourceId]] };
+      }
       if (query.startsWith('insert into "case_law_coverage_slices"')) {
         expect(fence).toBe(true);
         await state.beforeLedgerWrite();
@@ -146,13 +159,15 @@ const leaseFixture = (pilot = false) => {
           'select "slice", "reported", "collected", "checked_at"',
         )
       ) {
+        await state.beforePublicationPlanning();
         return {
           rows: state.publicationRows.map(
-            ({ slice: key, reported, collected, checkedAt }) => [
+            ({ slice: key, reported, collected, checkedAt, walkError }) => [
               key,
               reported,
               collected,
               checkedAt,
+              walkError ?? null,
             ],
           ),
         };
@@ -415,54 +430,163 @@ test("a changing publisher count fails the listing and releases the source", asy
   }
 });
 
-test.each(["oversized-count", "deadline"])(
-  "a publication month records its split and releases when listing hits %s",
-  async (reason) => {
-    const fixture = leaseFixture(true);
-    const pages: number[] = [];
-    const slice = publicationMonthKey("2025-12");
-    try {
-      const result = await fixture.run(async ({ page }) => {
-        pages.push(page);
-        if (reason === "deadline") {
-          await fixture.advance(15);
-        }
-        return { items: [], publisherCount: 533, totalPages: 7 };
-      });
-      expect(result).toEqual({
-        type: "aborted",
-        cause: {
-          type: "cannot-fit",
-          adapterKey: "cz-us",
-          slice,
-          split: true,
-        },
-      });
-      expect(pages).toEqual([0]);
-      expect(fixture.ledgerWrites).toContain(`${slice}:split`);
-      expect(fixture.ledgerWrites).not.toContain(slice);
-      expect(fixture.events.at(-1)).toBe("released");
-      fixture.state.publicationRows = [
-        {
-          slice: `${slice}:split`,
-          reported: null,
-          collected: null,
-          checkedAt: new Date(`${SLICE}T00:00:00Z`),
-        },
-      ];
-      const resumed = await fixture.run(async () => ({
-        items: [],
-        totalPages: 0,
-      }));
-      expect(resumed).toMatchObject({
-        type: "worked",
-        summary: { slice: `${slice}-last` },
-      });
-    } finally {
-      fixture.clock.mockRestore();
-    }
-  },
-);
+test("a publisher count above capacity splits the range and releases", async () => {
+  const fixture = leaseFixture(true);
+  const pages: number[] = [];
+  const slice = publicationMonthKey("2025-12");
+  try {
+    const result = await fixture.run(async ({ page }) => {
+      pages.push(page);
+      return { items: [], publisherCount: 533, totalPages: 7 };
+    });
+    expect(result).toEqual({
+      type: "aborted",
+      cause: {
+        type: "cannot-fit",
+        adapterKey: "cz-us",
+        slice,
+        split: true,
+      },
+    });
+    expect(pages).toEqual([0]);
+    expect(fixture.ledgerWrites).toContain(`${slice}:split`);
+    expect(fixture.ledgerWrites).not.toContain(slice);
+    expect(fixture.events.at(-1)).toBe("released");
+    fixture.state.publicationRows = [
+      {
+        slice: `${slice}:split`,
+        reported: null,
+        collected: null,
+        checkedAt: new Date(`${SLICE}T00:00:00Z`),
+      },
+    ];
+    const resumed = await fixture.run(async () => ({
+      items: [],
+      totalPages: 0,
+    }));
+    expect(resumed).toMatchObject({
+      type: "worked",
+      summary: { slice: `${slice}-last` },
+    });
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a timed-out publication month stays whole and retries", async () => {
+  const fixture = leaseFixture(true);
+  const slice = publicationMonthKey("2025-12");
+  try {
+    const error = await rejectionOf(
+      fixture.run(async () => {
+        await fixture.advance(15);
+        return { items: [], publisherCount: 0, totalPages: 0 };
+      }),
+    );
+    expect(AdapterFetchError.is(error)).toBe(true);
+    expect(fixture.ledgerWrites).toContain(slice);
+    expect(fixture.ledgerWrites).not.toContain(`${slice}:split`);
+    expect(fixture.events.at(-1)).toBe("released");
+    fixture.state.publicationRows = [
+      {
+        slice,
+        reported: null,
+        collected: null,
+        checkedAt: new Date(`${SLICE}T00:15:00Z`),
+        walkError: "listing timeout",
+      },
+    ];
+    await fixture.advance(25 * 60);
+    const retried = await fixture.run(async () => ({
+      items: [],
+      totalPages: 0,
+    }));
+    expect(retried).toMatchObject({ type: "worked", summary: { slice } });
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("an oversized publication day gets a bounded full proof turn", async () => {
+  const fixture = leaseFixture(true);
+  const month = publicationMonthKey("2025-12");
+  const day = `${month}-31`;
+  const pages: number[] = [];
+  const row = (slice: string, count: number | null) => ({
+    slice,
+    reported: count,
+    collected: count,
+    checkedAt: new Date(`${SLICE}T00:00:00Z`),
+  });
+  try {
+    fixture.state.publicationRows = [
+      row(`${month}:split`, null),
+      row(`${month}-last:split`, null),
+      row(`${month}-first`, 0),
+      row(`${day}:cannot-fit`, null),
+      ...publicationRange(`${month}-last`)
+        .children.filter((slice) => slice !== day)
+        .map((slice) => row(slice, 0)),
+    ];
+    const result = await fixture.run(async ({ slice, page }) => {
+      expect(slice).toBe(day);
+      pages.push(page);
+      return { items: [], publisherCount: 533, totalPages: 7 };
+    });
+    expect(result).toMatchObject({ type: "worked", summary: { slice: day } });
+    expect(pages).toEqual([0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4, 5, 6]);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a publication turn with no listing time left asks the publisher nothing", async () => {
+  const fixture = leaseFixture(true);
+  const list = mock(async () => ({ items: [], totalPages: 0 }));
+  try {
+    fixture.state.beforePublicationPlanning = async () =>
+      await fixture.advance(15);
+    expect(await fixture.run(list)).toMatchObject({
+      type: "aborted",
+      cause: { type: "cannot-fit", split: false },
+    });
+    expect(list).not.toHaveBeenCalled();
+    expect(fixture.ledgerWrites).toEqual([]);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a publication month ingests an older decision published on its last day", async () => {
+  const fixture = leaseFixture(true);
+  const cases = [
+    { id: "late", decidedOn: "2020-06-22", publishedOn: "2025-12-31" },
+    { id: "outside", decidedOn: "2025-12-01", publishedOn: "2026-01-01" },
+  ];
+  try {
+    const result = await fixture.run(async ({ slice }) => {
+      const { from, to } = publicationRange(slice);
+      const items = cases
+        .filter(({ publishedOn }) => publishedOn >= from && publishedOn <= to)
+        .map((payload) => ({
+          identity: { type: "document" as const, sourceDocumentId: payload.id },
+          payload,
+        }));
+      return { items, publisherCount: items.length, totalPages: 1 };
+    });
+    expect(result).toMatchObject({
+      type: "worked",
+      summary: { listed: 1, parked: 1 },
+    });
+    expect(fixture.buildDecision).toHaveBeenCalledTimes(1);
+    expect(fixture.buildDecision).toHaveBeenCalledWith(
+      cases[0],
+      expect.any(AbortSignal),
+    );
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
 
 test("caller cancellation stays aborted when a pending renewal times out", async () => {
   const fixture = leaseFixture();

@@ -62,7 +62,7 @@ export const planPublicationUnit = async ({
     return { type: "parked-retries" } as const;
   }
   const read = await scopedDb(
-    async (tx) => await readPublicationCoverageRows(tx, sourceId),
+    async (tx) => await readPublicationCoverageRows(tx, sourceId, true),
   );
   if (read.type === "overflow") {
     return panic("Publication range ledger exceeds its bound");
@@ -80,11 +80,12 @@ export const planPublicationUnit = async ({
     .toSorted(
       (left, right) => left.checkedAt.getTime() - right.checkedAt.getTime(),
     );
-  const failed = oldest.find(({ reported }) => reported === null);
-  const counted = oldest.flatMap(({ slice, checkedAt, reported, collected }) =>
-    reported === null || collected === null
-      ? []
-      : [{ slice, checkedAt, reported, collected }],
+  const failed = oldest.find(({ walkError }) => typeof walkError === "string");
+  const counted = oldest.flatMap(
+    ({ slice, checkedAt, reported, collected, walkError }) =>
+      reported === null || collected === null || typeof walkError === "string"
+        ? []
+        : [{ slice, checkedAt, reported, collected }],
   );
   const staleBefore = now.getTime() - RECONCILIATION_SLICE_STALE_MS;
   const shorts = counted.filter(
@@ -95,7 +96,7 @@ export const planPublicationUnit = async ({
     sourceId,
     slices: shorts.map(({ slice }) => slice),
   });
-  return selectReconciliationWorkUnit({
+  const unit = selectReconciliationWorkUnit({
     now,
     hasDueParkedItems: false,
     tipSlices: [...tipSlices],
@@ -111,7 +112,9 @@ export const planPublicationUnit = async ({
     failedCandidate: failed ?? null,
     sweepSlice:
       leaves.find(
-        ({ row, slice }) => row === undefined && !heldSlices.has(slice),
+        ({ row, slice, wideDay }) =>
+          (row === undefined || (wideDay && row.slice !== slice)) &&
+          !heldSlices.has(slice),
       )?.slice ?? null,
     recheckCandidate:
       counted.find(
@@ -123,4 +126,13 @@ export const planPublicationUnit = async ({
     failedRetryAfterMs: RECONCILIATION_FAILED_SLICE_RETRY_MS,
     recheckAfterMs: RECONCILIATION_SETTLED_RECHECK_MS,
   });
+  if (unit.type !== "slice") {
+    return unit;
+  }
+  return {
+    ...unit,
+    publicationWideDay: leaves.some(
+      ({ slice, wideDay }) => slice === unit.slice && wideDay,
+    ),
+  };
 };

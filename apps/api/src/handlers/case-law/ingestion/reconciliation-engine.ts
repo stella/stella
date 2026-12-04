@@ -125,14 +125,13 @@ import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
 import { selectAttachmentDocumentIds } from "@/api/lib/case-law/held-attachment-reads";
 import {
-  CZ_US_PUBLICATION_WALK,
   PUBLICATION_APPLY_MS,
   PUBLICATION_LISTING_MS,
   PUBLICATION_PAGE_ALLOWANCE_MS,
   PUBLICATION_RANGE_FAILURE,
   PUBLICATION_SETTLEMENT_MS,
-  PUBLICATION_TURN_MS,
   publicationFailureKey,
+  publicationMonthWalk,
   publicationRange,
 } from "@/api/lib/case-law/publication-ranges";
 import {
@@ -143,6 +142,7 @@ import {
   closeWholeSourceRequestDay,
   reserveWholeSourceDocumentRequests,
 } from "@/api/lib/case-law/whole-source-request-ledger";
+import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
   errorFingerprint,
   errorSystemFields,
@@ -161,8 +161,10 @@ import {
   storedObservationIsListingOnly,
 } from "@/api/lib/legal-search/partial-observation-sql";
 import {
+  closeLegacyAnnualItems,
   countTerminalReconciliationItemsBySlice,
   countTrackedReconciliationItems,
+  hasLegacyAnnualItems,
   parkReconciliationItem,
   pruneUnlistedReconciliationItems,
   refreshTrackedReconciliationItems,
@@ -1325,14 +1327,14 @@ const hasDueParkedItems = async (
   scopedDb: ScopedDb,
   sourceId: SafeId<"caseLawSource">,
   now: Date,
-  exceptSlice: string | undefined,
+  options: { exceptSlice?: string | undefined; publicationOnly?: boolean },
 ): Promise<boolean> =>
   (
     await selectDueReconciliationItems(scopedDb, {
       sourceId,
       now,
       limit: 1,
-      exceptSlice,
+      ...options,
     })
   ).length > 0;
 
@@ -1798,6 +1800,7 @@ type WalkSliceOptions = {
   sourceId: SafeId<"caseLawSource">;
   signal: AbortSignal;
   publicationTurnStartedAt?: number | undefined;
+  publicationListingMs: number;
 };
 
 const PUBLICATION_LISTING_CANNOT_FIT = Symbol("publication listing cannot fit");
@@ -1811,6 +1814,7 @@ const listSliceForReconciliation = async ({
   sleep,
   signal,
   publicationTurnStartedAt,
+  publicationListingMs,
 }: Pick<
   WalkSliceOptions,
   | "adapterKey"
@@ -1821,16 +1825,22 @@ const listSliceForReconciliation = async ({
   | "sleep"
   | "signal"
   | "publicationTurnStartedAt"
+  | "publicationListingMs"
 >) => {
   const listingEndsAt =
     publicationTurnStartedAt === undefined
       ? undefined
-      : publicationTurnStartedAt + PUBLICATION_LISTING_MS;
+      : publicationTurnStartedAt + publicationListingMs;
   const listingTimeout =
     listingEndsAt === undefined
       ? undefined
       : AbortSignal.timeout(Math.max(0, listingEndsAt - now().getTime()));
-  const incompatible = new AbortController();
+  const stopListing = new AbortController();
+  const timeoutError = new AdapterFetchError({
+    message: "Publication listing reached its time limit",
+    adapterKey,
+    cursor: slice,
+  });
   let proofObservedAt: Date | undefined;
   const listing = Result.flatten(
     await Result.tryPromise({
@@ -1845,7 +1855,7 @@ const listSliceForReconciliation = async ({
               listingEndsAt !== undefined &&
               requestAt.getTime() >= listingEndsAt
             ) {
-              incompatible.abort(PUBLICATION_LISTING_CANNOT_FIT);
+              stopListing.abort(timeoutError);
             }
             options.signal?.throwIfAborted();
             const isProbe =
@@ -1858,16 +1868,19 @@ const listSliceForReconciliation = async ({
               listingEndsAt !== undefined &&
               now().getTime() >= listingEndsAt
             ) {
-              incompatible.abort(PUBLICATION_LISTING_CANNOT_FIT);
+              stopListing.abort(timeoutError);
             }
-            if (isProbe && (page.totalPages > 1 || page.items.length > 0)) {
-              const remainingPages = 2 * Math.max(1, page.totalPages) - 1;
-              const required =
-                remainingPages *
-                (PUBLICATION_PAGE_ALLOWANCE_MS + LIST_DELAY_MS);
-              if (listingEndsAt - now().getTime() < required) {
-                incompatible.abort(PUBLICATION_LISTING_CANNOT_FIT);
-              }
+            if (
+              isProbe &&
+              publicationListingMs === PUBLICATION_LISTING_MS &&
+              page.publisherCount !== undefined &&
+              Number.isSafeInteger(page.publisherCount) &&
+              page.totalPages *
+                SLICE_LISTING_PASSES.identities *
+                (PUBLICATION_PAGE_ALLOWANCE_MS + LIST_DELAY_MS) >
+                PUBLICATION_LISTING_MS
+            ) {
+              stopListing.abort(PUBLICATION_LISTING_CANNOT_FIT);
             }
             options.signal?.throwIfAborted();
             return page;
@@ -1879,16 +1892,13 @@ const listSliceForReconciliation = async ({
           signal:
             listingTimeout === undefined
               ? signal
-              : AbortSignal.any([signal, listingTimeout, incompatible.signal]),
+              : AbortSignal.any([signal, listingTimeout, stopListing.signal]),
         }),
       catch: (error) => error,
     }),
   );
-  if (
-    !signal.aborted &&
-    (listingTimeout?.aborted || incompatible.signal.aborted)
-  ) {
-    return Result.err(PUBLICATION_LISTING_CANNOT_FIT);
+  if (!signal.aborted && listingTimeout?.aborted) {
+    return Result.err(timeoutError);
   }
   if (Result.isError(listing)) {
     return Result.err(listing.error);
@@ -1990,11 +2000,6 @@ const settleListedSlice = async ({
       origin: sourceTotalOriginOf(SOURCE_TOTAL_BASIS.OWN_LISTING),
     });
   }
-  // The aggregate census counts months. Its answer remains partial for a
-  // split month, whose verified children are reported by the coverage ledger.
-  if (proofObservedAt !== undefined && !publicationRange(slice).root) {
-    return summary;
-  }
   await lease.beforeDatabaseMark();
   await recordCompletenessCensus(
     scopedDb,
@@ -2031,6 +2036,7 @@ const walkSlice = async ({
   sourceId,
   signal,
   publicationTurnStartedAt,
+  publicationListingMs,
 }: WalkSliceOptions): Promise<Result<ReconciliationUnitSummary, unknown>> => {
   const summary = emptySummary("slice");
   summary.reason = reason;
@@ -2047,6 +2053,7 @@ const walkSlice = async ({
     sleep,
     signal,
     publicationTurnStartedAt,
+    publicationListingMs,
   });
   if (Result.isError(proof)) {
     return Result.err(proof.error);
@@ -2070,8 +2077,8 @@ const walkSlice = async ({
       : Math.min(
           now().getTime() + PUBLICATION_APPLY_MS,
           publicationTurnStartedAt +
-            PUBLICATION_TURN_MS -
-            PUBLICATION_SETTLEMENT_MS,
+            publicationListingMs +
+            PUBLICATION_APPLY_MS,
         );
   const ingestTimeout =
     publicationTurnStartedAt === undefined
@@ -2418,6 +2425,7 @@ const retryParkedItems = async ({
     now: now(),
     limit: PARKED_RETRY_BATCH,
     exceptSlice: spentWholeSourceSlice,
+    publicationOnly: adapterKey === ADAPTER_KEYS.CZ_US,
   });
   summary.keyable = due.length;
 
@@ -2562,7 +2570,6 @@ const executeSliceUnit = async (
     adapterKey,
     lease,
     now,
-    publicationTurnStartedAt,
     reason,
     signal,
     slice,
@@ -2625,7 +2632,6 @@ const executeSliceUnit = async (
         sourceId,
         slice,
         walkError: describeWalkError(error),
-        invalidateProof: publicationTurnStartedAt !== undefined,
       });
     } finally {
       if (!isSignalAborted(signal)) {
@@ -2673,19 +2679,24 @@ const executeReconciliationUnit = async ({
   if (unit.type === "idle") {
     return Result.ok({ type: "idle" });
   }
+  const publicationListingMs =
+    unit.type === "slice" && unit.publicationWideDay === true
+      ? RECONCILIATION_LISTING_WORST_CASE_MS
+      : PUBLICATION_LISTING_MS;
   const remainingTurnMs =
     publicationTurnStartedAt === undefined
       ? undefined
-      : publicationTurnStartedAt + PUBLICATION_TURN_MS - now().getTime();
-  if (remainingTurnMs !== undefined && remainingTurnMs <= 0) {
-    return Result.ok({ type: "aborted" });
-  }
+      : publicationTurnStartedAt +
+        publicationListingMs +
+        PUBLICATION_APPLY_MS +
+        PUBLICATION_SETTLEMENT_MS -
+        now().getTime();
   if (
     unit.type === "slice" &&
     remainingTurnMs !== undefined &&
     remainingTurnMs <
-      PUBLICATION_TURN_MS -
-        PUBLICATION_LISTING_MS +
+      PUBLICATION_APPLY_MS +
+        PUBLICATION_SETTLEMENT_MS +
         PUBLICATION_PAGE_ALLOWANCE_MS
   ) {
     return Result.ok({
@@ -2697,6 +2708,9 @@ const executeReconciliationUnit = async ({
         split: false,
       },
     });
+  }
+  if (remainingTurnMs !== undefined && remainingTurnMs <= 0) {
+    return Result.ok({ type: "aborted" });
   }
   const turnTimeout =
     remainingTurnMs === undefined
@@ -2720,6 +2734,12 @@ const executeReconciliationUnit = async ({
       lease,
       signal,
     }): Promise<Result<ReconciliationUnitOutcome, unknown>> => {
+      if (publicationTurnStartedAt !== undefined) {
+        await closeLegacyAnnualItems(lease.fencedDb, {
+          sourceId,
+          leaseToken: lease.leaseToken,
+        });
+      }
       const resolveSourceContract = createSourceContractResolver(scopedDb);
       switch (unit.type) {
         case "parked-retries":
@@ -2779,6 +2799,7 @@ const executeReconciliationUnit = async ({
             sourceId,
             signal,
             publicationTurnStartedAt,
+            publicationListingMs,
             sliceRetries,
           });
         default: {
@@ -2976,7 +2997,9 @@ const planLegacyReconciliationUnit = async ({
       fromSlice,
     }),
     selectOldestLedgerSlice(scopedDb, { sourceId, fromSlice }),
-    hasDueParkedItems(scopedDb, sourceId, startedAt, spentWholeSourceSlice),
+    hasDueParkedItems(scopedDb, sourceId, startedAt, {
+      exceptSlice: spentWholeSourceSlice,
+    }),
     // Asked every turn rather than only once the higher priorities come up
     // empty: idle is the steady state of a surveyed source, so the branch
     // that skipped it would almost never be taken, and one more bounded read
@@ -3087,7 +3110,11 @@ export const runReconciliationWorkUnit = async ({
     sliceIngestBudget,
   });
   const startedAt = now();
-  const publicationPilot = adapterKey === ADAPTER_KEYS.CZ_US;
+  const publicationWalk =
+    adapterKey === ADAPTER_KEYS.CZ_US
+      ? publicationMonthWalk(startedAt)
+      : undefined;
+  const publicationPilot = publicationWalk !== undefined;
   const config = await selectSourceConfig(scopedDb, sourceId);
 
   // Everything below reads the floored walk, so the configured floor is
@@ -3097,9 +3124,7 @@ export const runReconciliationWorkUnit = async ({
     adapterKey,
     config: publicationPilot ? publicationFloorConfig(config) : config,
     now: startedAt,
-    walk: publicationPilot
-      ? { ...adapterReconciliation, ...CZ_US_PUBLICATION_WALK }
-      : adapterReconciliation,
+    walk: { ...adapterReconciliation, ...publicationWalk },
   });
   if (Result.isError(floored)) {
     // Logged here because the loop's window tally counts these turns without
@@ -3137,7 +3162,7 @@ export const runReconciliationWorkUnit = async ({
             scopedDb,
             sourceId,
             startedAt,
-            undefined,
+            { publicationOnly: true },
           ),
         }),
         spentWholeSourceSlice: undefined,
@@ -3153,7 +3178,13 @@ export const runReconciliationWorkUnit = async ({
   if (plan === null || isSignalAborted(signal)) {
     return { type: "aborted" };
   }
-  const { unit, spentWholeSourceSlice } = plan;
+  const { spentWholeSourceSlice } = plan;
+  const unit =
+    plan.unit.type === "idle" &&
+    publicationPilot &&
+    (await hasLegacyAnnualItems(scopedDb, sourceId))
+      ? { type: "parked-retries" as const }
+      : plan.unit;
   if (unit.type === "idle") {
     return { type: "idle" };
   }
@@ -3166,7 +3197,7 @@ export const runReconciliationWorkUnit = async ({
             ? startedAt.getTime()
             : undefined,
           publisherScope: censusScope(
-            publicationPilot ? CZ_US_PUBLICATION_WALK : adapterReconciliation,
+            publicationWalk ?? adapterReconciliation,
             startedAt,
           ),
           adapterKey,

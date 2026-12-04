@@ -39,19 +39,19 @@ export const movePublicationMonth = (key: string, months: number): string =>
 const latestPublicationSlice = (now: Date): string =>
   publicationMonthKey(latestClosedPublicationMonth(now));
 
-export const CZ_US_PUBLICATION_WALK: SourceSliceWalk = {
+export const publicationMonthWalk = (now: Date): SourceSliceWalk => ({
   firstSlice: CZ_US_FIRST_PUBLICATION_SLICE,
   sliceOf: latestPublicationSlice,
   nextSlice: (slice) => {
     const next = movePublicationMonth(slice, 1);
-    return next > latestPublicationSlice(new Date()) ? null : next;
+    return next > latestPublicationSlice(now) ? null : next;
   },
   previousSlice: (slice) => {
     const previous = movePublicationMonth(slice, -1);
     return previous < CZ_US_FIRST_PUBLICATION_SLICE ? null : previous;
   },
   tipWindowDays: 1,
-};
+});
 
 export const publicationRange = (key: string) => {
   const parsed = RANGE.exec(key);
@@ -104,13 +104,19 @@ export type PublicationCoverageRow = {
   reported: number | null;
   collected: number | null;
   checkedAt: Date;
+  walkError?: string | null | undefined;
 };
 
 /** A split replaces the parent proof. Only unsplit ranges can answer for dates. */
 export const publicationCoverageLeaves = <Row extends PublicationCoverageRow>(
   roots: readonly string[],
   rows: ReadonlyMap<string, Row>,
-): { slice: string; row: Row | undefined; cannotFit: boolean }[] =>
+): {
+  slice: string;
+  row: Row | undefined;
+  cannotFit: boolean;
+  wideDay: boolean;
+}[] =>
   roots.flatMap((slice) => {
     if (
       rows.has(publicationFailureKey(slice, PUBLICATION_RANGE_FAILURE.split))
@@ -123,8 +129,17 @@ export const publicationCoverageLeaves = <Row extends PublicationCoverageRow>(
     );
     const cannotFit =
       refused !== undefined &&
-      (observed === undefined || refused.checkedAt >= observed.checkedAt);
-    return [{ slice, row: cannotFit ? refused : observed, cannotFit }];
+      (observed === undefined ||
+        observed.reported === null ||
+        refused.checkedAt >= observed.checkedAt);
+    return [
+      {
+        slice,
+        row: observed ?? refused,
+        cannotFit,
+        wideDay: refused !== undefined,
+      },
+    ];
   });
 
 export const publicationMonths = (first: string, last: string): string[] => {
@@ -139,10 +154,10 @@ export const publicationMonths = (first: string, last: string): string[] => {
   return months;
 };
 
-export const PUBLICATION_TURN_MS = 20 * 60_000;
+const PUBLICATION_TURN_MS = 20 * 60_000;
 export const PUBLICATION_LISTING_MS = 15 * 60_000;
 export const PUBLICATION_SETTLEMENT_MS = 60_000;
 export const PUBLICATION_APPLY_MS =
   PUBLICATION_TURN_MS - PUBLICATION_LISTING_MS - PUBLICATION_SETTLEMENT_MS;
-// Three NALUS requests, each with a gate slot and a wire-time allowance.
+// Three publisher requests, each with a gate slot and a wire-time allowance.
 export const PUBLICATION_PAGE_ALLOWANCE_MS = 3 * (18_000 + 10_000);

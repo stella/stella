@@ -12,7 +12,7 @@ import { panic } from "better-result";
  * Every read is bounded and scoped to one source. Nothing here contacts a
  * publisher; the payload is stored verbatim so a retry needs no listing walk.
  */
-import { and, count, eq, gt, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, like, lte, ne, sql } from "drizzle-orm";
 
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { ReconciliationBuildOutcome } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -30,7 +30,9 @@ import type { ReconciliationItemStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { PUBLICATION_RANGE_PREFIX } from "@/api/lib/case-law/publication-ranges";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { escapeLike } from "@/api/lib/escape-like";
 import { logger } from "@/api/lib/observability/logger";
 
 import { fingerprintReconciliationPayload } from "./reconciliation-payload";
@@ -63,6 +65,63 @@ const hasReconciliationLease = async (
 };
 
 const HOUR_IN_MS = 60 * 60 * 1000;
+const ANNUAL_SLICE_RETIRED = "annual-slice-retired" as const;
+const RETIRED_ANNUAL_SLICE_PREFIX = "retired-annual:";
+
+const legacyAnnualItems = (sourceId: SafeId<"caseLawSource">) =>
+  and(
+    eq(caseLawReconciliationItems.sourceId, sourceId),
+    sql`${caseLawReconciliationItems.slice} ~ '^[0-9]{4}$'`,
+    sql`${caseLawReconciliationItems.lastError} IS DISTINCT FROM ${ANNUAL_SLICE_RETIRED}`,
+  );
+
+export const hasLegacyAnnualItems = async (
+  scopedDb: ScopedDb,
+  sourceId: SafeId<"caseLawSource">,
+) =>
+  (
+    await scopedDb(
+      async (tx) =>
+        await tx
+          .select({ id: caseLawReconciliationItems.id })
+          .from(caseLawReconciliationItems)
+          .where(legacyAnnualItems(sourceId))
+          .limit(1),
+    )
+  ).length > 0;
+
+/** Close legacy retries in bounded batches. Exact publication observations can reopen them. */
+export const closeLegacyAnnualItems = async (
+  scopedDb: ScopedDb,
+  { sourceId, leaseToken }: ReconciliationLease,
+): Promise<void> => {
+  await scopedDb(async (tx) => {
+    if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
+      return;
+    }
+    const items = tx
+      .select({ id: caseLawReconciliationItems.id })
+      .from(caseLawReconciliationItems)
+      .where(legacyAnnualItems(sourceId))
+      .orderBy(caseLawReconciliationItems.id)
+      .limit(250);
+    // audit: skip — closing obsolete public corpus retry coordinates under the source lease
+    await tx
+      .update(caseLawReconciliationItems)
+      .set({
+        slice: sql`${RETIRED_ANNUAL_SLICE_PREFIX} || ${caseLawReconciliationItems.slice}`,
+        status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+        lastError: ANNUAL_SLICE_RETIRED,
+        nextAttemptAt: null,
+      })
+      .where(
+        and(
+          legacyAnnualItems(sourceId),
+          inArray(caseLawReconciliationItems.id, items),
+        ),
+      );
+  });
+};
 
 /**
  * Delay before attempt N+1, indexed by the attempt that just failed.
@@ -487,12 +546,19 @@ export type SelectDueReconciliationItemsInput = {
   limit: number;
   /** A slice whose items may not be fetched now; they stay due. */
   exceptSlice?: string | undefined;
+  publicationOnly?: boolean | undefined;
 };
 
 /** Parked items whose next attempt has come due, oldest due first. */
 export const selectDueReconciliationItems = async (
   scopedDb: ScopedDb,
-  { sourceId, now, limit, exceptSlice }: SelectDueReconciliationItemsInput,
+  {
+    sourceId,
+    now,
+    limit,
+    exceptSlice,
+    publicationOnly,
+  }: SelectDueReconciliationItemsInput,
 ): Promise<ParkedReconciliationItem[]> =>
   await scopedDb(
     async (tx) =>
@@ -509,6 +575,12 @@ export const selectDueReconciliationItems = async (
         .where(
           and(
             eq(caseLawReconciliationItems.sourceId, sourceId),
+            publicationOnly
+              ? like(
+                  caseLawReconciliationItems.slice,
+                  `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+                )
+              : undefined,
             eq(
               caseLawReconciliationItems.status,
               RECONCILIATION_ITEM_STATUS.PARKED,
@@ -648,7 +720,10 @@ export const refreshTrackedReconciliationItems = async (
           changed &&
           (row.status !== RECONCILIATION_ITEM_STATUS.TERMINAL ||
             row.revivalCount < RECONCILIATION_MAX_REVIVALS);
-        if (revived) {
+        const rehomed =
+          listingObservedAt !== undefined &&
+          row.slice.startsWith(RETIRED_ANNUAL_SLICE_PREFIX);
+        if (revived || rehomed) {
           refreshed.push(row.identityKey);
         }
         if (
@@ -658,13 +733,14 @@ export const refreshTrackedReconciliationItems = async (
           row.payloadHash === null ||
           row.slice !== item.slice
         ) {
+          const disposition = revived ? "revived" : "retained";
           updates.push({
             id: row.id,
             slice: item.slice,
             payload: item.payload,
             payload_hash: payloadHash,
             expected_hash: row.payloadHash,
-            disposition: revived ? "revived" : "retained",
+            disposition: rehomed ? "rehomed" : disposition,
           });
         }
       }
@@ -674,11 +750,11 @@ export const refreshTrackedReconciliationItems = async (
         UPDATE ${caseLawReconciliationItems} AS tracked
         SET slice = incoming.slice, payload = incoming.payload, payload_hash = incoming.payload_hash,
           listing_observed_at = greatest(tracked.listing_observed_at, ${listingObservedAt ?? null}::timestamptz),
-          status = CASE WHEN incoming.disposition = 'revived' THEN 'parked' ELSE tracked.status END,
+          status = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN 'parked' ELSE tracked.status END,
           revival_count = CASE WHEN incoming.disposition = 'revived' AND tracked.status = 'terminal' THEN tracked.revival_count + 1 ELSE tracked.revival_count END,
-          next_attempt_at = CASE WHEN incoming.disposition = 'revived' THEN ${now}::timestamptz ELSE tracked.next_attempt_at END,
-          last_error = CASE WHEN incoming.disposition = 'revived' THEN NULL ELSE tracked.last_error END,
-          last_attempt_at = CASE WHEN incoming.disposition = 'revived' THEN NULL ELSE tracked.last_attempt_at END
+          next_attempt_at = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN ${now}::timestamptz ELSE tracked.next_attempt_at END,
+          last_error = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_error END,
+          last_attempt_at = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_attempt_at END
         FROM jsonb_to_recordset(${JSON.stringify(updates)}::text::jsonb)
           AS incoming(id uuid, slice text, payload jsonb, payload_hash text, expected_hash text, disposition text)
         WHERE tracked.id = incoming.id AND tracked.source_id = ${sourceId}
