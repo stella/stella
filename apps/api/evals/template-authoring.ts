@@ -176,6 +176,7 @@ import {
   isEntryOverlayIssue,
   scoreAuthoringRun,
   scoreSyntaxQuiz,
+  summarizeSyntaxQuizzes,
 } from "./lib/template-authoring-score";
 
 // A bare id resolves through whichever configured provider rates it (GPT
@@ -2303,14 +2304,12 @@ await runEvalCli({
       (total, { score }) => total + score.propertyDrops.length,
       0,
     );
-    const quiz = details.find((detail) => detail.quiz !== null)?.quiz ?? null;
+    const quiz = summarizeSyntaxQuizzes(details.map((detail) => detail.quiz));
     return [
       ...stepTotals,
       `grammar traps ${String(traps)}`,
       `property drops ${String(propertyDrops)}`,
-      ...(quiz === null
-        ? []
-        : [`syntax quiz ${String(quiz.correct)}/${String(quiz.total)}`]),
+      ...(quiz === null ? [] : [quiz]),
     ].join(", ");
   },
 });
