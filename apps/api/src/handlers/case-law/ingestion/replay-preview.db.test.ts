@@ -901,6 +901,24 @@ describe("a dry run's preview equals what the write then changes", () => {
     expect(report.fieldPreview).toBeUndefined();
   });
 
+  test("a less detailed observation the write would not project is read as the write settles it", async () => {
+    const seeded = await seedRow();
+    const reparse: Reparse = {
+      rawHash: "hash-of-a-less-detailed-unprojectable-observation",
+      caseNumberIsPlaceholder: true,
+      // Citation scopes with no usable tree: a projection would refuse it,
+      // but the write settles a less detailed observation before it plans.
+      documentAst: EMPTY_AST,
+      citationScopes: [
+        { opinionId: "majority", blockIds: ["b1"], boundaries: "proven" },
+      ],
+    };
+    const report = await replay({ seeded, reparse, write: false });
+    const written = await replay({ seeded, reparse, write: true });
+    expect(written.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+    expect(report.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+  });
+
   test("a cited US decision the write annotated is unchanged on its own re-parse", async () => {
     const cited = "See 347 U.S. 483. Id. at 495.";
     const parsedTree = astWithBlocks([paragraph("b1", cited)]);

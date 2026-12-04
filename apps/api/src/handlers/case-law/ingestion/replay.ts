@@ -93,6 +93,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
   createSourceContractResolver,
+  type SourceContract,
   type SourceContractResolver,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -898,7 +899,10 @@ export const replayCapability = (adapter: SourceAdapter): ReplayCapability =>
  *   its content hash already matches;
  * - `provenance`: the parser stamp, the parsed-input proof and the
  *   observation watermark, which the input proof answers for on a write and
- *   a dry run does not consult.
+ *   a dry run does not consult;
+ * - `raw-source-storage`: how the publisher's raw bytes are held: the
+ *   in-row copy the write clears, the raw content type it fills, a legacy
+ *   raw key it moves, and the source hash version it restamps.
  */
 export const REPLAY_NOT_COMPARED = [
   "host-identifier-claims",
@@ -911,6 +915,7 @@ export const REPLAY_NOT_COMPARED = [
   "review-rows",
   "citation-graph-rows",
   "provenance",
+  "raw-source-storage",
 ] as const;
 export type ReplayNotCompared = (typeof REPLAY_NOT_COMPARED)[number];
 
@@ -1001,9 +1006,10 @@ export type ReplayFieldPreview =
       textFields: Record<DecisionTextFieldKey, ReplayTextFieldChange>;
       document: {
         /**
-         * The re-parse carries no document and the row holds a settled one,
-         * so the write keeps it. False for a pending mirror, whose payload
-         * the write settles (unchanged when the held one is valid).
+         * The write keeps the row's settled document: the re-parse carries
+         * none, or it is less detailed than the row. False for a pending
+         * mirror, whose payload the write settles (unchanged when the held
+         * one is valid).
          */
         keptByWrite: boolean;
         before: ReplayDocumentSide;
@@ -1568,6 +1574,7 @@ const textFieldChanges = ({
 const readReplayRowChange = async ({
   corpus,
   explain,
+  heldDecisionAttachment,
   metadataUrlSchema,
   reparsed,
   row,
@@ -1576,6 +1583,8 @@ const readReplayRowChange = async ({
 }: {
   corpus: CaseLawCorpusDependencies;
   explain: boolean;
+  /** The source's attachment declaration, as the writer reads it. */
+  heldDecisionAttachment: SourceContract["heldDecisionAttachment"];
   metadataUrlSchema?: unknown;
   reparsed: IngestionResult;
   row: ReplayDecisionRow;
@@ -1583,6 +1592,7 @@ const readReplayRowChange = async ({
   sourceId: SafeId<"caseLawSource">;
 }): Promise<Result<ReplayRowReading, unknown>> => {
   const observation = readObservedDecision({
+    heldDecisionAttachment,
     metadataUrlSchema,
     input: reparsed,
   });
@@ -1600,17 +1610,6 @@ const readReplayRowChange = async ({
     decisionId: row.id,
     observation: observed,
   });
-  // What the write stores, planned by the writer's own projection.
-  const projected = planDecisionProjection({
-    metadataUrlSchema,
-    result: composed,
-    sourceId,
-  });
-  if (Result.isError(projected)) {
-    return projected;
-  }
-  const projection = projected.value;
-  const result = projection.preparedResult;
   // The row as the writer reads it, without the lock its write takes.
   const existing = await scopedDb(
     async (tx) => await findIdentityRowTx(tx, row.id),
@@ -1624,13 +1623,14 @@ const readReplayRowChange = async ({
   // A row removed since the page was read has nothing left a write could
   // change; a less detailed observation of a settled row only moves its
   // watermark and writes the partial observation's own metadata. Either
-  // way the write leaves the document as it is.
+  // way the write leaves the document as it is, and settles the row before
+  // it would plan a projection, so neither does the reading.
   if (
     existing === undefined ||
     shape === undefined ||
     (shape.preservesExistingDetail && !mirrorPending)
   ) {
-    const canonical = caseLawCanonicalPayload(result);
+    const canonical = caseLawCanonicalPayload(composed);
     if (canonical.isErr()) {
       return canonical;
     }
@@ -1649,10 +1649,21 @@ const readReplayRowChange = async ({
             scopedDb,
           })),
       },
-      result,
+      result: composed,
       payload: canonical.value,
     });
   }
+  // What the write stores, planned by the writer's own projection.
+  const projected = planDecisionProjection({
+    metadataUrlSchema,
+    result: composed,
+    sourceId,
+  });
+  if (Result.isError(projected)) {
+    return projected;
+  }
+  const projection = projected.value;
+  const result = projection.preparedResult;
   const keepsExistingDetail = shape.preservesExistingDetail;
   const preserved = await readPreservedPayload({
     existing,
@@ -2192,9 +2203,11 @@ const replayRow = async ({
   // the inspection that precedes one, pay for no reading beyond the first
   // reason to write.
   const previews = fieldPreview && sourceLease === null;
+  const { heldDecisionAttachment } = await resolveSourceContract(sourceId);
   const reading = await readReplayRowChange({
     corpus,
     explain: previews,
+    heldDecisionAttachment,
     metadataUrlSchema,
     reparsed: reparsed.result,
     row,
