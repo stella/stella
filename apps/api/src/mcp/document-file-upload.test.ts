@@ -92,6 +92,8 @@ describe("document file upload surface", () => {
       ),
     );
     expect(listedUpload?.inputSchema.required).toEqual(["file"]);
+    expect(listedUpload?.inputSchema.properties).toHaveProperty("document_id");
+    expect(listedUpload?.inputSchema.properties).toHaveProperty("entity_id");
     expect(uploadDefinition.inputSchema).toMatchObject({
       required: ["document_id", "file"],
       properties: {
@@ -137,6 +139,8 @@ describe("document file upload surface", () => {
       ),
     );
     expect(listedPicker?.inputSchema.required).toEqual([]);
+    expect(listedPicker?.inputSchema.properties).toHaveProperty("document_id");
+    expect(listedPicker?.inputSchema.properties).toHaveProperty("entity_id");
     expect(pickerDefinition.inputSchema).toMatchObject({
       required: ["document_id"],
     });
