@@ -649,8 +649,8 @@ describe("compare_documents uploads source", () => {
       throw new Error("Expected a text cursor");
     }
 
-    const readPage = (textCursor: number) =>
-      handleReadFileDeliveryText(
+    const readPage = async (textCursor: number) =>
+      await handleReadFileDeliveryText(
         {
           args: {
             download_url: original.download.downloadUrl,
@@ -658,9 +658,9 @@ describe("compare_documents uploads source", () => {
           },
           context: harness.context,
         },
-        ({ url }) => {
+        async ({ url }) => {
           readUrls.push(url);
-          return Promise.resolve(
+          return await Promise.resolve(
             Result.ok({
               bytes: Uint8Array.from(bytes).buffer,
               fileName,

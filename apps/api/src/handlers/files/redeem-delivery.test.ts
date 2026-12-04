@@ -41,22 +41,23 @@ test("a generated matter delivery checks current access before opening storage",
     },
   });
   const database = mock(() => scopedDb);
-  const openObject = mock(() =>
-    Promise.resolve({
-      body: new ReadableStream({
-        start(controller) {
-          controller.enqueue(bytes);
-          controller.close();
-        },
+  const openObject = mock(
+    async () =>
+      await Promise.resolve({
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        }),
+        contentLength: bytes.byteLength,
       }),
-      contentLength: bytes.byteLength,
-    }),
   );
   const deliver = createRedeemDeliveryEndpoint({ database, openObject });
   const path = new URL(delivery.downloadUrl).pathname;
   const grant = path.split("/").at(-1) ?? "";
-  const redeem = () =>
-    deliver.run({
+  const redeem = async () =>
+    await deliver.run({
       ctx: {
         request: new Request(delivery.downloadUrl),
         server: null,
@@ -68,7 +69,7 @@ test("a generated matter delivery checks current access before opening storage",
         set: createResponseSet(),
       },
       route,
-      readBody: () => Promise.resolve(undefined),
+      readBody: async () => await Promise.resolve(undefined),
     });
 
   const response = await redeem();
@@ -88,7 +89,9 @@ test("a generated matter delivery checks current access before opening storage",
   expect(revoked).toMatchObject({ code: 404 });
   expect(openObject).toHaveBeenCalledTimes(1);
 
-  const lookUpDelivery = mock(() => Promise.resolve({ id: uploadId }));
+  const lookUpDelivery = mock(
+    async () => await Promise.resolve({ id: uploadId }),
+  );
   const { safeDb } = createScopedDbMock({
     query: { fileComparisonUploads: { findFirst: lookUpDelivery } },
   });

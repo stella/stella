@@ -29,7 +29,7 @@ test("saved template previews use the browser API mount for file delivery", asyn
   const client = new QueryClient();
   try {
     const url = new URL(deliveryPath, apiOrigin).href;
-    const result = await client.fetchQuery(
+    const result = await client.query(
       templateDocxBufferOptions(ORG_A, "template-a", url),
     );
     expect(new Uint8Array(result)).toEqual(bytes);

@@ -48,16 +48,17 @@ test("saving a delivered file reports when deduplication prevents the requested 
         source: { type: "temporary", uploadId },
       },
     });
-    const createEntityFromBufferOnce = mock(() =>
-      Promise.resolve(
-        Result.err(
-          new SameBytesFiledError({
-            message: "Already filed",
-            entityId: existingId,
-            name: "Original agreement.docx",
-          }),
+    const createEntityFromBufferOnce = mock(
+      async () =>
+        await Promise.resolve(
+          Result.err(
+            new SameBytesFiledError({
+              message: "Already filed",
+              entityId: existingId,
+              name: "Original agreement.docx",
+            }),
+          ),
         ),
-      ),
     );
     const { safeDb, scopedDb } = createScopedDbMock({
       query: {
@@ -79,7 +80,7 @@ test("saving a delivered file reports when deduplication prevents the requested 
         grantedScopes: [],
         memberRole: "owner",
         organizationId,
-        recordAuditEvent: () => Promise.resolve(),
+        recordAuditEvent: async () => await Promise.resolve(),
         safeDb,
         scopedDb,
         userId,

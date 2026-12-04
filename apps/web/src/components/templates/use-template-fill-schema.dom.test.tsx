@@ -304,7 +304,9 @@ test("submitting restored values copies nested paths and preserves existing nume
       fileName="Restored_Contract.docx"
       initialValues={initialValues}
       onBack={() => undefined}
-      onDone={(filename) => downloads.push(filename)}
+      onDone={(filename) => {
+        downloads.push(filename);
+      }}
       structureErrors={[]}
       templateId={TEMPLATE_ID}
     />,

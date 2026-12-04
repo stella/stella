@@ -713,8 +713,8 @@ const CONTRACT_CORPUS = {
           createEntityFromBuffer: () =>
             panic("A download must not save a document"),
           scanFile,
-          storeFileDelivery: ({ bytes, contentType, fileName }) =>
-            Promise.resolve(
+          storeFileDelivery: async ({ bytes, contentType, fileName }) =>
+            await Promise.resolve(
               Result.ok({
                 delivery: {
                   fileName,

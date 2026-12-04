@@ -86,16 +86,18 @@ export const createRedeemDeliveryEndpoint = ({
         const userId = brandPersistedUserId(file.userId);
         const scopedDb = database({ organizationId, userId });
         const workspace = yield* Result.await(
-          Result.tryPromise(() =>
-            scopedDb((tx) =>
-              tx.query.workspaces.findFirst({
-                columns: { id: true },
-                where: {
-                  id: { eq: workspaceId },
-                  status: VISIBLE_WORKSPACE_FILTER,
-                },
-              }),
-            ),
+          Result.tryPromise(
+            async () =>
+              await scopedDb(
+                async (tx) =>
+                  await tx.query.workspaces.findFirst({
+                    columns: { id: true },
+                    where: {
+                      id: { eq: workspaceId },
+                      status: VISIBLE_WORKSPACE_FILTER,
+                    },
+                  }),
+              ),
           ),
         );
         if (workspace === undefined) {
@@ -107,12 +109,13 @@ export const createRedeemDeliveryEndpoint = ({
         });
         // Serve matter reads here so the grant is checked on every download.
         const opened = yield* Result.await(
-          Result.tryPromise(() =>
-            openWithinDeadline({
-              open: (signal) => openObject(key, signal),
-              signal: request.signal,
-              timeoutMs: STORAGE_OPEN_TIMEOUT_MS,
-            }),
+          Result.tryPromise(
+            async () =>
+              await openWithinDeadline({
+                open: async (signal) => await openObject(key, signal),
+                signal: request.signal,
+                timeoutMs: STORAGE_OPEN_TIMEOUT_MS,
+              }),
           ),
         );
         return Result.ok(

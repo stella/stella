@@ -472,8 +472,8 @@ describe("MCP template tools", () => {
     recordTemplateFillMock.mockReset();
     storeFileDeliveryMock.mockReset();
     storeFileDeliveryMock.mockImplementation(
-      ({ bytes, fileName, contentType }: StoreFileDeliveryOptions) =>
-        Promise.resolve(
+      async ({ bytes, fileName, contentType }: StoreFileDeliveryOptions) =>
+        await Promise.resolve(
           Result.ok({
             delivery: {
               fileName,
@@ -1178,14 +1178,15 @@ describe("MCP template tools", () => {
       throw new TypeError("Expected the first template text cursor");
     }
 
-    const readFile = mock(() =>
-      Promise.resolve(
-        Result.ok({
-          bytes: Uint8Array.from(bytes).buffer,
-          contentType: DOCX_MIME_TYPE,
-          fileName: sanitizeFilenamePreservingExtension(fileName),
-        }),
-      ),
+    const readFile = mock(
+      async () =>
+        await Promise.resolve(
+          Result.ok({
+            bytes: Uint8Array.from(bytes).buffer,
+            contentType: DOCX_MIME_TYPE,
+            fileName: sanitizeFilenamePreservingExtension(fileName),
+          }),
+        ),
     );
     const page = await handleReadFileDeliveryText(
       {

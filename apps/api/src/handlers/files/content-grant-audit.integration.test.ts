@@ -766,7 +766,7 @@ describe("file URL grants", () => {
     const grant = contentGrantFromUrl(delivery.downloadUrl);
     const caller = readFileDeliveryGrant(grant);
     if (caller === null) {
-      return panic("Expected the issued delivery grant");
+      panic("Expected the issued delivery grant");
     }
     let opens = 0;
     const endpoint = createRedeemDeliveryEndpoint({
@@ -779,9 +779,9 @@ describe("file URL grants", () => {
             grantee.userId,
           ),
         ),
-      openObject: () => {
+      openObject: async () => {
         opens += 1;
-        return Promise.resolve({
+        return await Promise.resolve({
           body: new ReadableStream({
             start(controller) {
               controller.enqueue(bytes);
@@ -792,8 +792,8 @@ describe("file URL grants", () => {
         });
       },
     });
-    const redeem = () =>
-      endpoint.handler(
+    const redeem = async () =>
+      await endpoint.handler(
         asTestRaw<Parameters<typeof endpoint.handler>[0]>({
           route: "/v1/file-content/delivery/:grant" satisfies ApiRoutePath,
           caller,
@@ -803,7 +803,7 @@ describe("file URL grants", () => {
       );
     const active = await redeem();
     if (!(active instanceof Response)) {
-      return panic("Expected the active matter's delivery response");
+      panic("Expected the active matter's delivery response");
     }
     expect(await active.text()).toBe("reformatted document");
     await testDb

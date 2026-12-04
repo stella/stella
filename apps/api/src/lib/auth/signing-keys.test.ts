@@ -94,23 +94,21 @@ const VERIFIERS = {
       ),
   },
   fileDeliveryGrant: {
-    sign: (key) => {
+    sign: async (key) => {
       const iv = Buffer.alloc(12);
       const cipher = createCipheriv("aes-256-gcm", key.subarray(0, 32), iv);
-      return Promise.resolve(
-        Buffer.concat([
-          iv,
-          cipher.update(
-            JSON.stringify({ url: FILE_DELIVERY_URL, expiresAt: NOW + 60_000 }),
-            "utf-8",
-          ),
-          cipher.final(),
-          cipher.getAuthTag(),
-        ]).toString("base64url"),
-      );
+      return Buffer.concat([
+        iv,
+        cipher.update(
+          JSON.stringify({ url: FILE_DELIVERY_URL, expiresAt: NOW + 60_000 }),
+          "utf-8",
+        ),
+        cipher.final(),
+        cipher.getAuthTag(),
+      ]).toString("base64url");
     },
-    accepts: (grant) =>
-      Promise.resolve(redeemFileDeliveryLink(grant, NOW) === FILE_DELIVERY_URL),
+    accepts: async (grant) =>
+      redeemFileDeliveryLink(grant, NOW) === FILE_DELIVERY_URL,
   },
   feedbackApproval: {
     sign: async (key) =>

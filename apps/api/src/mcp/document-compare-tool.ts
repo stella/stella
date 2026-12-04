@@ -872,18 +872,17 @@ export const handleCompareDocumentsDownloadTool = async (
     return response;
   }
   const results = response.data.results.map((result) => {
-    switch (result.status) {
-      case "failed":
-      case "upload_failed":
-        return result;
-      case "downloadable":
-      case "upload_downloadable": {
-        const { fileName: _legacyName, ...canonical } = result;
-        return canonical;
-      }
-      default:
-        return panic("Download comparison returned a legacy comparison result");
+    if (result.status === "failed" || result.status === "upload_failed") {
+      return result;
     }
+    if (
+      result.status === "downloadable" ||
+      result.status === "upload_downloadable"
+    ) {
+      const { fileName: _legacyName, ...canonical } = result;
+      return canonical;
+    }
+    return panic("Download comparison returned a legacy comparison result");
   });
   return toolDataResult(
     projectionPayload(COMPARE_DOWNLOAD_OUTPUT_SCHEMA, { results }),

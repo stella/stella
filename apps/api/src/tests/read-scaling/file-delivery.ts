@@ -38,7 +38,7 @@ export const fileDeliveryScalingScenario = {
           set: createResponseSet(),
         },
         route: ROUTE,
-        readBody: async () => undefined,
+        readBody: async () => await Promise.resolve(undefined),
       });
       if (
         !(response instanceof Response) ||

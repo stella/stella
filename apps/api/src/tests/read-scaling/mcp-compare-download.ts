@@ -76,24 +76,27 @@ export const measureCompareDocumentsDownload = async ({
   const context = asTestRaw<AuthorizedMcpRequestContext>({
     accessibleWorkspaceIds: [workspaceId],
     organizationId,
-    recordAuditEvent: () => Promise.resolve(),
+    recordAuditEvent: async () => await Promise.resolve(),
     safeDb,
     scopedDb,
     userId,
   });
   const compare = createDocumentCompareGenerator({
-    applyDisposition: async (file) => file,
+    applyDisposition: async (file) => await Promise.resolve(file),
     compareDocx: async () =>
-      Result.ok({
-        buffer: scanned.bytes,
-        changes: [],
-        compatibility: { status: "standard-ooxml" },
-        verification: { status: "verified" },
-        unsupported: [],
-      }),
+      await Promise.resolve(
+        Result.ok({
+          buffer: scanned.bytes,
+          changes: [],
+          compatibility: { status: "standard-ooxml" },
+          verification: { status: "verified" },
+          unsupported: [],
+        }),
+      ),
     createEntityVersionFromBuffer: () =>
       panic("A download must not save a version"),
-    readEntityVersionFile: async () => Result.ok(scanned),
+    readEntityVersionFile: async () =>
+      await Promise.resolve(Result.ok(scanned)),
     readFileHandler: () => panic("A download must not read a saved redline"),
     deliverTemporaryRedline: async (options) =>
       Result.ok(

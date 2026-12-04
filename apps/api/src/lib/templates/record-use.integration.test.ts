@@ -201,20 +201,18 @@ const fillOverMcp: Transport["fill"] = async ({
       userEmail: "owner@example.test",
       testDependencies: {
         fillStoredTemplateWithTextStrict: fakeFill,
-        storeFileDelivery: ({ bytes, contentType, fileName }) =>
-          Promise.resolve(
-            Result.ok({
-              delivery: {
-                fileName,
-                contentType,
-                sizeBytes: bytes.byteLength,
-                sha256: "a".repeat(64),
-                downloadUrl: "https://files.example.test/filled-template",
-                expiresAt: TEMPLATE_DELIVERY_FIXTURE_EXPIRY,
-              },
-              uploadId: createSafeId<"fileComparisonUpload">(),
-            }),
-          ),
+        storeFileDelivery: async ({ bytes, contentType, fileName }) =>
+          Result.ok({
+            delivery: {
+              fileName,
+              contentType,
+              sizeBytes: bytes.byteLength,
+              sha256: "a".repeat(64),
+              downloadUrl: "https://files.example.test/filled-template",
+              expiresAt: TEMPLATE_DELIVERY_FIXTURE_EXPIRY,
+            },
+            uploadId: createSafeId<"fileComparisonUpload">(),
+          }),
       },
     },
     toolName: "fill_template",
