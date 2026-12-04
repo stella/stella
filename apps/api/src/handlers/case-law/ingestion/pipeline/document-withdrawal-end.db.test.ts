@@ -84,6 +84,7 @@ const observe = async (
   documentId: string,
   fulltext: string,
   observationOrder: bigint,
+  refresh: (typeof DECISION_REFRESH)[keyof typeof DECISION_REFRESH] = DECISION_REFRESH.ALWAYS,
 ) => {
   const result = (
     await processDecision({
@@ -93,7 +94,7 @@ const observe = async (
       scopedDb,
       observedAt: observedAtOf(observationOrder),
       observationOrder,
-      refresh: DECISION_REFRESH.ALWAYS,
+      refresh,
       corpus,
     })
   ).unwrap();
@@ -174,6 +175,28 @@ test("a document read from the publisher ends the withdrawal", async () => {
   const row = await rowOf("withdrawal-end-1");
   expect(row.textWithdrawnAt).toBeNull();
   expect(row.fulltext).toBe("Nové znění rozhodnutí.");
+});
+
+test("an unchanged document read from the publisher ends the withdrawal", async () => {
+  await observe(
+    "withdrawal-end-5",
+    FIRST_TEXT,
+    1n,
+    DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+  );
+  await withdraw("withdrawal-end-5");
+
+  // The same document again: its publisher hash matches the stored one.
+  await observe(
+    "withdrawal-end-5",
+    FIRST_TEXT,
+    2n,
+    DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+  );
+
+  const row = await rowOf("withdrawal-end-5");
+  expect(row.textWithdrawnAt).toBeNull();
+  expect(row.fulltext).toBe(FIRST_TEXT);
 });
 
 test("an observation without a document leaves the withdrawal in force", async () => {

@@ -451,6 +451,10 @@ export const resolveExistingDecisionPolicy = async ({
     existing !== undefined &&
     existing.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED &&
     refresh === DECISION_REFRESH.WHEN_SOURCE_CHANGED &&
+    // A matching publisher hash cannot settle a withdrawn row: the hash is
+    // of the document the withdrawal took down, and only the row write
+    // that stores the document again ends the withdrawal.
+    existing.textWithdrawnToken === null &&
     // A matching publisher hash cannot settle a row this observation
     // completes: the hash may leave out the detail that completes it.
     !upgradesStoredDetail &&
