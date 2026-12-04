@@ -38,16 +38,16 @@ describe("parseAddress", () => {
       address_line_1: "1 Sample Street",
       address_line_2: "Sample Way",
       locality: "Exampleton",
-      postal_code: "AB1 2CD",
+      postal_code: "ZZ99 1AA",
       country: "England",
     });
     expect(out.textAddress).toBe(
-      "Example House 1 Sample Street, Sample Way, Exampleton, AB1 2CD, England",
+      "Example House 1 Sample Street, Sample Way, Exampleton, ZZ99 1AA, England",
     );
     expect(out.premises).toBe("Example House");
     expect(out.addressLine1).toBe("1 Sample Street");
     expect(out.locality).toBe("Exampleton");
-    expect(out.postalCode).toBe("AB1 2CD");
+    expect(out.postalCode).toBe("ZZ99 1AA");
     expect(out.country).toBe("England");
   });
 
@@ -100,7 +100,7 @@ describe("parseAddress", () => {
 describe("parseCompanyProfile (active fixture)", () => {
   test("maps top-level identifiers", () => {
     const out = parseCompanyProfile(active);
-    expect(out.companyNumber).toBe("00001234");
+    expect(out.companyNumber).toBe("99000001");
     expect(out.name).toBe("EXAMPLE TRADING PLC");
     expect(out.type).toBe("plc");
     expect(out.jurisdiction).toBe("england-wales");
@@ -119,7 +119,7 @@ describe("parseCompanyProfile (active fixture)", () => {
   test("parses the registered office address", () => {
     const out = parseCompanyProfile(active);
     expect(out.registeredOfficeAddress?.locality).toBe("Exampleton");
-    expect(out.registeredOfficeAddress?.postalCode).toBe("AB1 2CD");
+    expect(out.registeredOfficeAddress?.postalCode).toBe("ZZ99 1AA");
     // Companies House surfaces "United Kingdom" for the country slot
     // on E&W-registered entities (the jurisdiction is carried by the
     // separate `jurisdiction` field).
@@ -167,7 +167,7 @@ describe("parseCompanyProfile (active fixture)", () => {
   test("builds a find-and-update registry URL", () => {
     const out = parseCompanyProfile(active);
     expect(out.registryUrl).toBe(
-      "https://find-and-update.company-information.service.gov.uk/company/00001234",
+      "https://find-and-update.company-information.service.gov.uk/company/99000001",
     );
   });
 });
@@ -186,7 +186,7 @@ describe("parseCompanyProfile (renamed fixture)", () => {
     const out = parseCompanyProfile(renamed);
     // The office sits on two address lines with the locality set to
     // the wider county; assert the postcode and locality, not `region`.
-    expect(out.registeredOfficeAddress?.postalCode).toBe("CD3 4EF");
+    expect(out.registeredOfficeAddress?.postalCode).toBe("ZZ99 2AA");
     expect(out.registeredOfficeAddress?.locality).toBe("Sampleshire");
   });
 });
@@ -268,7 +268,7 @@ describe("parseSearchResponse", () => {
     const out = parseSearchResponse(search);
     expect(out).toHaveLength(5);
     // Top hit is the parent company.
-    expect(out[0]?.companyNumber).toBe("00001234");
+    expect(out[0]?.companyNumber).toBe("99000001");
     expect(out[0]?.name).toBe("EXAMPLE TRADING PLC");
     expect(out[0]?.type).toBe("plc");
   });
@@ -295,7 +295,7 @@ describe("parseSearchResponse", () => {
     // is what the search dropdown surfaces to the user. We pass it
     // through unchanged.
     expect(out[0]?.address).toContain("Exampleton");
-    expect(out[0]?.address).toContain("AB1 2CD");
+    expect(out[0]?.address).toContain("ZZ99 1AA");
   });
 
   test("returns an empty array when items is absent", () => {

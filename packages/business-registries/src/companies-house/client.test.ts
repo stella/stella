@@ -78,11 +78,11 @@ describe("lookupByCompanyNumber validation", () => {
 
   test("rejects empty API key", async () => {
     const error = await captureThrown(
-      lookupByCompanyNumber("00001234", { observer: "unobserved", apiKey: "" }),
+      lookupByCompanyNumber("99000001", { observer: "unobserved", apiKey: "" }),
     );
     expect(error).toBeInstanceOf(CompaniesHouseAuthError);
     const whitespace = await captureThrown(
-      lookupByCompanyNumber("00001234", {
+      lookupByCompanyNumber("99000001", {
         observer: "unobserved",
         apiKey: "   ",
       }),
@@ -123,20 +123,20 @@ describe("lookupByCompanyNumber mocked", () => {
     restore();
   });
 
-  test("returns the parsed profile on hit and zero-pads the URL", async () => {
+  test("returns the parsed profile on hit", async () => {
     const ctx = captureRequest(200, JSON.stringify(activeFixture));
     restore = ctx.restore;
 
-    const result = await lookupByCompanyNumber("1234", {
+    const result = await lookupByCompanyNumber("99000001", {
       observer: "unobserved",
       apiKey: TEST_API_KEY,
     });
     expect(result).not.toBeNull();
-    expect(result?.companyNumber).toBe("00001234");
+    expect(result?.companyNumber).toBe("99000001");
     expect(result?.name).toBe("EXAMPLE TRADING PLC");
     expect(result?.status.type).toBe("active");
     expect(ctx.captured.url).toBe(
-      "https://api.company-information.service.gov.uk/company/00001234",
+      "https://api.company-information.service.gov.uk/company/99000001",
     );
     // HTTP Basic with empty password: base64("test-api-key-not-real:")
     expect(ctx.captured.authorization).toBe(
@@ -149,7 +149,7 @@ describe("lookupByCompanyNumber mocked", () => {
     restore = ctx.restore;
 
     const error = await captureThrown(
-      lookupByCompanyNumber("99000001", {
+      lookupByCompanyNumber("99000009", {
         observer: "unobserved",
         apiKey: TEST_API_KEY,
       }),
@@ -173,7 +173,7 @@ describe("lookupByCompanyNumber mocked", () => {
     restore = ctx.restore;
 
     const error = await captureThrown(
-      lookupByCompanyNumber("00001234", {
+      lookupByCompanyNumber("99000001", {
         observer: "unobserved",
         apiKey: TEST_API_KEY,
       }),
@@ -186,7 +186,7 @@ describe("lookupByCompanyNumber mocked", () => {
     restore = ctx.restore;
 
     const error = await captureThrown(
-      lookupByCompanyNumber("00001234", {
+      lookupByCompanyNumber("99000001", {
         observer: "unobserved",
         apiKey: TEST_API_KEY,
       }),
@@ -199,7 +199,7 @@ describe("lookupByCompanyNumber mocked", () => {
     restore = ctx.restore;
 
     const error = await captureThrown(
-      lookupByCompanyNumber("00001234", {
+      lookupByCompanyNumber("99000001", {
         observer: "unobserved",
         apiKey: TEST_API_KEY,
       }),
@@ -259,7 +259,7 @@ describe("lookupOfficersByCompanyNumber mocked", () => {
     const ctx = captureRequest(200, JSON.stringify(officersFixture));
     restore = ctx.restore;
 
-    const result = await lookupOfficersByCompanyNumber("00001234", {
+    const result = await lookupOfficersByCompanyNumber("99000001", {
       observer: "unobserved",
       apiKey: TEST_API_KEY,
     });
@@ -267,7 +267,7 @@ describe("lookupOfficersByCompanyNumber mocked", () => {
     expect(result.length).toBeGreaterThan(0);
     expect(result[0]?.role.code).toBeTruthy();
     expect(ctx.captured.url).toContain(
-      "https://api.company-information.service.gov.uk/company/00001234/officers?",
+      "https://api.company-information.service.gov.uk/company/99000001/officers?",
     );
     expect(ctx.captured.url).toContain("items_per_page=100");
     expect(ctx.captured.url).toContain("start_index=0");

@@ -2,22 +2,22 @@
   "accounts": {
     "accounting_reference_date": {
       "day": "31",
-      "month": "03"
+      "month": "12"
     },
     "last_accounts": {
-      "made_up_to": "2025-03-31",
-      "period_end_on": "2025-03-31",
-      "period_start_on": "2024-04-01",
+      "made_up_to": "2024-12-31",
+      "period_end_on": "2024-12-31",
+      "period_start_on": "2024-01-01",
       "type": "full"
     },
     "next_accounts": {
-      "due_on": "2026-12-31",
+      "due_on": "2026-09-30",
       "overdue": false,
-      "period_end_on": "2026-03-31",
-      "period_start_on": "2025-04-01"
+      "period_end_on": "2025-12-31",
+      "period_start_on": "2025-01-01"
     },
-    "next_due": "2026-12-31",
-    "next_made_up_to": "2026-03-31",
+    "next_due": "2026-09-30",
+    "next_made_up_to": "2025-12-31",
     "overdue": false
   },
   "can_file": true,
@@ -25,9 +25,9 @@
   "company_number": "99000002",
   "company_status": "active",
   "confirmation_statement": {
-    "last_made_up_to": "2025-11-14",
-    "next_due": "2026-11-28",
-    "next_made_up_to": "2026-11-14",
+    "last_made_up_to": "2025-03-09",
+    "next_due": "2026-03-23",
+    "next_made_up_to": "2026-03-09",
     "overdue": false
   },
   "date_of_creation": "1990-01-15",
@@ -60,11 +60,11 @@
     "address_line_1": "2 Sample Road",
     "address_line_2": "Sampleton",
     "locality": "Sampleshire",
-    "postal_code": "CD3 4EF"
+    "postal_code": "ZZ99 2AA"
   },
   "registered_office_is_in_dispute": false,
   "sic_codes": [
-    "82990"
+    "62012"
   ],
   "type": "ltd",
   "undeliverable_registered_office_address": false,

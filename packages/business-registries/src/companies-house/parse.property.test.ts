@@ -234,7 +234,7 @@ test.each(["profile", "search", "officers"] as const)(
         po_box: "2",
         locality: "City",
         region: "Region",
-        postal_code: "AB1 2CD",
+        postal_code: "ZZ99 1AA",
         country: "United Kingdom",
       },
       identification: {
@@ -242,7 +242,7 @@ test.each(["profile", "search", "officers"] as const)(
         legal_authority: "Act",
         legal_form: "Limited",
         place_registered: "England",
-        registration_number: "00001234",
+        registration_number: "99000001",
       },
       date_of_birth: { day: 1, month: 1, year: 1980 },
     } satisfies CompaniesHouseRawOfficer;
@@ -252,11 +252,11 @@ test.each(["profile", "search", "officers"] as const)(
       const config = { observer: "unobserved", apiKey: "fixture" } as const;
       switch (kind) {
         case "profile":
-          return await lookupByCompanyNumber("00001234", config);
+          return await lookupByCompanyNumber("99000001", config);
         case "search":
           return await searchByName("Example", config);
         case "officers":
-          return await lookupOfficersByCompanyNumber("00001234", config);
+          return await lookupOfficersByCompanyNumber("99000001", config);
         default:
           return kind satisfies never;
       }
@@ -318,7 +318,7 @@ test.each(["profile", "search", "officers"] as const)(
           }
           return;
         }
-        expect(result.companyNumber).toBe("00001234");
+        expect(result.companyNumber).toBe("99000001");
         expect(typeof result.name).toBe("string");
         for (const value of [
           result.statusDetail,

@@ -8,19 +8,19 @@
       "company_status": "active",
       "date_of_creation": "1950-01-02",
       "company_type": "plc",
-      "company_number": "00001234",
+      "company_number": "99000001",
       "address": {
         "address_line_1": "Sample Way",
         "country": "United Kingdom",
         "locality": "Exampleton",
-        "postal_code": "AB1 2CD",
+        "postal_code": "ZZ99 1AA",
         "premises": "Example House, 1 Sample Street"
       },
       "title": "EXAMPLE TRADING PLC",
-      "address_snippet": "Example House, 1 Sample Street, Sample Way, Exampleton, United Kingdom, AB1 2CD",
-      "description": "00001234 - Incorporated on 2 January 1950",
+      "address_snippet": "Example House, 1 Sample Street, Sample Way, Exampleton, United Kingdom, ZZ99 1AA",
+      "description": "99000001 - Incorporated on 2 January 1950",
       "links": {
-        "self": "/company/00001234"
+        "self": "/company/99000001"
       },
       "snippet": "EXAMPLE STORES (HOLDINGS) PUBLIC LIMITED COMPANY",
       "matches": {
@@ -33,20 +33,20 @@
         "dissolved-on"
       ],
       "company_status": "dissolved",
-      "date_of_creation": "2024-04-25",
-      "date_of_cessation": "2025-11-11",
+      "date_of_creation": "2021-03-08",
+      "date_of_cessation": "2024-09-17",
       "company_type": "ltd",
       "company_number": "99000004",
       "address": {
         "address_line_1": "4 Sample Street",
         "country": "England",
         "locality": "Sampleton",
-        "postal_code": "CD3 4EF",
+        "postal_code": "ZZ99 2AA",
         "premises": "Sample Building"
       },
       "title": "99000004 LTD",
-      "address_snippet": "Sample Building, 4 Sample Street, Sampleton, England, CD3 4EF",
-      "description": "99000004 - Dissolved on 11 November 2025",
+      "address_snippet": "Sample Building, 4 Sample Street, Sampleton, England, ZZ99 2AA",
+      "description": "99000004 - Dissolved on 17 September 2024",
       "links": {
         "self": "/company/99000004"
       },
@@ -61,19 +61,19 @@
         "dissolved-on"
       ],
       "company_status": "dissolved",
-      "date_of_creation": "2006-07-27",
-      "date_of_cessation": "2025-11-12",
+      "date_of_creation": "2004-05-12",
+      "date_of_cessation": "2023-02-28",
       "company_type": "ltd",
       "company_number": "99000005",
       "address": {
         "address_line_1": "Example Place",
         "locality": "Exampleford",
-        "postal_code": "EF5 6GH",
+        "postal_code": "ZZ99 3AA",
         "premises": "5"
       },
       "title": "EXAMPLE TRADING (FINANCE) LIMITED",
-      "address_snippet": "5 Example Place, Exampleford, EF5 6GH",
-      "description": "99000005 - Dissolved on 12 November 2025",
+      "address_snippet": "5 Example Place, Exampleford, ZZ99 3AA",
+      "description": "99000005 - Dissolved on 28 February 2023",
       "links": {
         "self": "/company/99000005"
       },
@@ -88,17 +88,17 @@
         "closed"
       ],
       "company_status": "closed",
-      "date_of_creation": "2006-08-09",
+      "date_of_creation": "2007-10-01",
       "company_type": "uk-establishment",
       "company_number": "BR999001",
       "address": {
         "locality": "Sampleford",
-        "postal_code": "GH7 8JK",
+        "postal_code": "ZZ99 4AA",
         "premises": "Example Branch House",
         "region": "Sample Road"
       },
       "title": "EXAMPLE TRADING (BRANCH) LIMITED",
-      "address_snippet": "Example Branch House, Sampleford, Sample Road, GH7 8JK",
+      "address_snippet": "Example Branch House, Sampleford, Sample Road, ZZ99 4AA",
       "description": "BR999001 - Closed",
       "links": {
         "self": "/company/BR999001"
@@ -114,19 +114,19 @@
         "incorporated-on"
       ],
       "company_status": "active",
-      "date_of_creation": "2009-07-22",
+      "date_of_creation": "2011-04-19",
       "company_type": "ltd",
       "company_number": "99000006",
       "address": {
         "address_line_1": "Sample Way",
         "country": "United Kingdom",
         "locality": "Exampleton",
-        "postal_code": "AB1 2CD",
+        "postal_code": "ZZ99 1AA",
         "premises": "Example House, 1 Sample Street"
       },
       "title": "EXAMPLE TRADING PROPERTIES LIMITED",
-      "address_snippet": "Example House, 1 Sample Street, Sample Way, Exampleton, United Kingdom, AB1 2CD",
-      "description": "99000006 - Incorporated on 22 July 2009",
+      "address_snippet": "Example House, 1 Sample Street, Sample Way, Exampleton, United Kingdom, ZZ99 1AA",
+      "description": "99000006 - Incorporated on 19 April 2011",
       "links": {
         "self": "/company/99000006"
       },
@@ -139,6 +139,6 @@
   "kind": "search#companies",
   "page_number": 1,
   "items_per_page": 20,
-  "total_results": 356,
+  "total_results": 42,
   "start_index": 0
 }

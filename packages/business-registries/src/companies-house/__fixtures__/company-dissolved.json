@@ -1,11 +1,11 @@
 {
   "accounts": {
     "accounting_reference_date": {
-      "day": "31",
-      "month": "12"
+      "day": "30",
+      "month": "09"
     },
     "last_accounts": {
-      "made_up_to": "2013-12-31",
+      "made_up_to": "2012-09-30",
       "type": "dormant"
     }
   },
@@ -39,11 +39,11 @@
     "address_line_1": "3 Example Close",
     "address_line_2": "Example Business Park",
     "locality": "Exampleford",
-    "postal_code": "EF5 6GH",
+    "postal_code": "ZZ99 3AA",
     "region": "Exampleshire"
   },
   "sic_codes": [
-    "47421"
+    "47190"
   ],
   "type": "ltd",
   "undeliverable_registered_office_address": false

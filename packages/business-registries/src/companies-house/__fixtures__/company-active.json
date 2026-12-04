@@ -1,33 +1,33 @@
 {
   "accounts": {
     "accounting_reference_date": {
-      "day": "26",
-      "month": "02"
+      "day": "30",
+      "month": "06"
     },
     "last_accounts": {
-      "made_up_to": "2025-02-26",
-      "period_end_on": "2025-02-26",
-      "period_start_on": "2024-02-25",
+      "made_up_to": "2024-06-30",
+      "period_end_on": "2024-06-30",
+      "period_start_on": "2023-07-01",
       "type": "group"
     },
     "next_accounts": {
-      "due_on": "2026-08-26",
+      "due_on": "2026-03-31",
       "overdue": false,
-      "period_end_on": "2026-02-26",
-      "period_start_on": "2025-02-27"
+      "period_end_on": "2025-06-30",
+      "period_start_on": "2024-07-01"
     },
-    "next_due": "2026-08-26",
-    "next_made_up_to": "2026-02-26",
+    "next_due": "2026-03-31",
+    "next_made_up_to": "2025-06-30",
     "overdue": false
   },
   "can_file": true,
   "company_name": "EXAMPLE TRADING PLC",
-  "company_number": "00001234",
+  "company_number": "99000001",
   "company_status": "active",
   "confirmation_statement": {
-    "last_made_up_to": "2025-06-18",
-    "next_due": "2026-07-02",
-    "next_made_up_to": "2026-06-18",
+    "last_made_up_to": "2025-01-20",
+    "next_due": "2026-02-03",
+    "next_made_up_to": "2026-01-20",
     "overdue": false
   },
   "date_of_creation": "1950-01-02",
@@ -38,11 +38,11 @@
   "jurisdiction": "england-wales",
   "last_full_members_list_date": "2014-01-01",
   "links": {
-    "self": "/company/00001234",
-    "charges": "/company/00001234/charges",
-    "filing_history": "/company/00001234/filing-history",
-    "officers": "/company/00001234/officers",
-    "exemptions": "/company/00001234/exemptions"
+    "self": "/company/99000001",
+    "charges": "/company/99000001/charges",
+    "filing_history": "/company/99000001/filing-history",
+    "officers": "/company/99000001/officers",
+    "exemptions": "/company/99000001/exemptions"
   },
   "previous_company_names": [
     {
@@ -61,11 +61,11 @@
     "address_line_2": "Sample Way",
     "country": "United Kingdom",
     "locality": "Exampleton",
-    "postal_code": "AB1 2CD"
+    "postal_code": "ZZ99 1AA"
   },
   "registered_office_is_in_dispute": false,
   "sic_codes": [
-    "47110"
+    "70100"
   ],
   "type": "plc",
   "undeliverable_registered_office_address": false,

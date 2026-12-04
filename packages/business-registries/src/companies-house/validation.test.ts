@@ -10,8 +10,8 @@ describe("normalizeCompanyNumber", () => {
   });
 
   test("zero-pads numeric-only CRNs to 8 digits", () => {
-    expect(normalizeCompanyNumber("1234")).toBe("00001234");
-    expect(normalizeCompanyNumber("00001234")).toBe("00001234");
+    expect(normalizeCompanyNumber("12345")).toBe("00012345");
+    expect(normalizeCompanyNumber("00012345")).toBe("00012345");
     expect(normalizeCompanyNumber("1")).toBe("00000001");
   });
 
@@ -34,8 +34,8 @@ describe("normalizeCompanyNumber", () => {
 
 describe("validateCompanyNumber", () => {
   test("accepts canonical 8-character numeric CRNs", () => {
-    expect(validateCompanyNumber("00001234")).toBe(true);
-    expect(validateCompanyNumber("1234")).toBe(true);
+    expect(validateCompanyNumber("00012345")).toBe(true);
+    expect(validateCompanyNumber("12345")).toBe(true);
     expect(validateCompanyNumber("12345678")).toBe(true);
   });
 

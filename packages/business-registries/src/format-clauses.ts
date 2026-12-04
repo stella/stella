@@ -20,7 +20,7 @@ export type RegistryFormatClause = {
   readonly requires: readonly string[];
   /**
    * Text joining this clause to the one before it. Defaults to ", "; a clause
-   * that continues the same sentence ("(company number 00004321)") uses " ".
+   * that continues the same sentence ("(company number 99000007)") uses " ".
    */
   readonly separator?: string;
 };
