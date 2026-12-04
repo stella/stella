@@ -299,6 +299,13 @@ const INDEX_SEAMS = [
 /** Where the seams are defined rather than used. */
 const SEAM_OWNER = "public-law-handlers.ts";
 
+/**
+ * The response deadline for a read whose handler answers at once. The call
+ * must end on the handler's answer, never on this deadline: a deadline the
+ * runner's scheduling can outlast turns the answer into a continuation.
+ */
+const ANSWERED_READ_DEADLINE_MS = 10_000;
+
 describe("search_index_unavailable", () => {
   test("is one of the closed envelope codes", () => {
     expect(MCP_ERROR_CODES).toContain("search_index_unavailable");
@@ -672,7 +679,7 @@ describe("a search the tool's latency budget ends is a timeout", () => {
         ...base,
         testDependencies: {
           ...base.testDependencies,
-          publicReadResponseDeadlineMs: 20,
+          publicReadResponseDeadlineMs: ANSWERED_READ_DEADLINE_MS,
         },
       };
       const timedOut = async () =>
@@ -1045,7 +1052,7 @@ describe("public corpus statement budgets", () => {
         ...base,
         testDependencies: {
           ...base.testDependencies,
-          publicReadResponseDeadlineMs: 20,
+          publicReadResponseDeadlineMs: ANSWERED_READ_DEADLINE_MS,
         },
       };
       const result = await handleMcpToolCall({
