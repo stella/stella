@@ -18,6 +18,7 @@ import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { docxWithMarkers } from "@/api/tests/helpers/docx-with-markers";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { expectDigestFromHead } from "@/api/tests/helpers/stored-file-digest";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -141,6 +142,7 @@ test("a committed template refusal cleans its candidate and keeps the published 
     if (publishedKey === undefined) {
       throw new Error("Expected the first create to publish its template");
     }
+    await expectDigestFromHead(fake, publishedKey);
     const refused = await create();
     expect(Result.isError(refused)).toBe(true);
     if (Result.isError(refused)) {
