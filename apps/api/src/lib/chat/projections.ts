@@ -3200,6 +3200,7 @@ const [
   unrequestedFileText,
   failedFileText,
   invalidFileTextCursor,
+  deferredFileText,
 ] = fileDeliveryTextSchema.options;
 const CHAT_FILE_DELIVERY_TEXT_PROJECTION = v.variant("status", [
   projectionBranch(
@@ -3214,6 +3215,7 @@ const CHAT_FILE_DELIVERY_TEXT_PROJECTION = v.variant("status", [
   projectionBranch(v.strictObject(unrequestedFileText.entries)),
   projectionBranch(v.strictObject(failedFileText.entries)),
   projectionBranch(v.strictObject(invalidFileTextCursor.entries)),
+  projectionBranch(v.strictObject(deferredFileText.entries)),
 ]);
 
 export const READ_FILE_DELIVERY_TEXT_PROJECTION = v.strictObject({

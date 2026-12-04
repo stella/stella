@@ -1,7 +1,14 @@
 import { PDF } from "@libpdf/core";
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  describe,
+  expect,
+  onTestFinished,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import * as v from "valibot";
 
+import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 
@@ -103,5 +110,31 @@ describe("file delivery text", () => {
     expect(
       await extractFileDeliveryText({ ...args, cursor: first.length + 1 }),
     ).toMatchObject({ status: "invalid_cursor" });
+  });
+
+  test("puts the read off while admission refuses it, and reads it once admitted", async () => {
+    onTestFinished(() => resetWorkAdmissionForTesting());
+    const args = {
+      bytes: await minimalDocx("<w:p><w:r><w:t>Terms</w:t></w:r></w:p>"),
+      contentType: DOCX_MIME_TYPE,
+      includeText: true,
+    };
+    resetWorkAdmissionForTesting({
+      readRssBytes: () => Number.MAX_SAFE_INTEGER,
+    });
+    const refused = await extractFileDeliveryText(args);
+    expect(v.safeParse(fileDeliveryTextSchema, refused).issues).toBeUndefined();
+    expect(refused.status).toBe("deferred");
+    expect(refused).toHaveProperty(
+      "hint",
+      expect.stringContaining("read_file_delivery_text"),
+    );
+
+    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+    expect(await extractFileDeliveryText(args)).toEqual({
+      status: "available",
+      content: "Terms",
+      nextCursor: null,
+    });
   });
 });

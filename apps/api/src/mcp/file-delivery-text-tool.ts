@@ -2,6 +2,10 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { READ_FILE_DELIVERY_TEXT_PROJECTION } from "@/api/lib/chat/projections";
+import {
+  ActionAdmissionError,
+  actionAdmissionRefusal,
+} from "@/api/lib/errors/action-admission-error";
 import { fileDeliveryUrlSchema } from "@/api/lib/file-delivery/delivery";
 import {
   FileDeliverySourceTooLarge,
@@ -20,6 +24,7 @@ import type { McpToolHandler } from "@/api/mcp/tool-types";
 import {
   internalFailureResult,
   notFoundResult,
+  structuredErrorResult,
   toolDataResult,
   validationErrorResult,
 } from "@/api/mcp/tool-utils";
@@ -108,6 +113,19 @@ export const handleReadFileDeliveryText = (async (
     includeText: true,
     cursor,
   });
+  // Load put the read off: the same call succeeds later, so the answer is the
+  // retryable admission refusal every busy tool gives, not a text status.
+  if (text.status === "deferred") {
+    return structuredErrorResult(
+      actionAdmissionRefusal(
+        new ActionAdmissionError({
+          message: "File text extraction is busy",
+          reason: "busy",
+          retryAfterMs: text.retryAfterMs,
+        }),
+      ),
+    );
+  }
   return toolDataResult(
     projectionPayload(READ_FILE_DELIVERY_TEXT_PROJECTION, { text }),
   );

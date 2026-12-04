@@ -14,6 +14,8 @@ export const FILE_DELIVERY_TEXT_MAX_BYTES =
 const FILE_DELIVERY_TEXT_MAX_CHARS = LIMITS.extractedContentMaxChars;
 const FILE_DELIVERY_TEXT_WORKER_RSS_BYTES = 512 * 1024 * 1024;
 const FILE_DELIVERY_TEXT_PAGE_CHARS = 20_000;
+const FILE_DELIVERY_TEXT_DEFERRED_HINT =
+  "The text is not read yet. After retryAfterMs, call read_file_delivery_text with this downloadUrl.";
 
 export const fileDeliveryTextCursorSchema = v.pipe(
   v.number(),
@@ -36,6 +38,13 @@ export const fileDeliveryTextSchema = v.variant("status", [
   v.object({ status: v.literal("not_requested") }),
   v.object({ status: v.literal("extraction_failed") }),
   v.object({ status: v.literal("invalid_cursor"), hint: v.string() }),
+  // The server had no capacity to read the text yet; the file is fine.
+  // read_file_delivery_text with the same downloadUrl reads it later.
+  v.object({
+    status: v.literal("deferred"),
+    hint: v.string(),
+    retryAfterMs: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  }),
 ]);
 
 type FileDeliveryText = v.InferOutput<typeof fileDeliveryTextSchema>;
@@ -133,6 +142,24 @@ export const extractFileDeliveryText = async ({
   const extracted = await Result.tryPromise(
     async (): Promise<FileDeliveryText> => {
       const { scanUpload } = await import("@/api/lib/file-scan/scan-upload");
+      // Loaded on use, like the scan: admission reads the server environment.
+      const { admitWork, WorkRefusal } =
+        await import("@/api/lib/load/work-admission");
+      const deferred = (refusal: unknown): FileDeliveryText | null => {
+        if (!WorkRefusal.is(refusal) || refusal.reason === "aborted") {
+          return null;
+        }
+        logger.warn("file_delivery.text_extraction_deferred", {
+          mimeType,
+          sizeBytes,
+          reason: refusal.reason,
+        });
+        return {
+          status: "deferred",
+          hint: FILE_DELIVERY_TEXT_DEFERRED_HINT,
+          retryAfterMs: refusal.retryAfterMs,
+        };
+      };
       const scanned = await scanUpload({
         bytes,
         declaredMimeType: mimeType,
@@ -141,10 +168,13 @@ export const extractFileDeliveryText = async ({
           (mimeType === PDF_MIME_TYPE ? "document.pdf" : "document.docx"),
       });
       if (scanned.isErr()) {
+        const scanDeferred = deferred(scanned.error.cause);
+        if (scanDeferred !== null) {
+          return scanDeferred;
+        }
         logger.warn("file_delivery.text_scan_failed", { mimeType, sizeBytes });
         return { status: "extraction_failed" };
       }
-      const { admitWork } = await import("@/api/lib/load/work-admission");
       const worker = await admitWork({
         pool: "heavy-sidecar",
         kind: "file-delivery-text",
@@ -169,6 +199,11 @@ export const extractFileDeliveryText = async ({
               });
         },
       });
+      // A refusal for load is not a failure of the file: the read is put off.
+      const workDeferred = worker.isErr() ? deferred(worker.error) : null;
+      if (workDeferred !== null) {
+        return workDeferred;
+      }
       if (worker.isErr() || worker.value.isErr()) {
         logger.warn("file_delivery.text_extraction_failed", {
           mimeType,
