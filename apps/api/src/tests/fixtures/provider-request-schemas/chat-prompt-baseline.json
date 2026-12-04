@@ -98,7 +98,7 @@
         "tokens": 38857
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 39103
       }
     ],
@@ -200,7 +200,7 @@
         "tokens": 39347
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 39594
       }
     ],
@@ -298,7 +298,7 @@
         "tokens": 39123
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 39369
       }
     ],
@@ -396,7 +396,7 @@
         "tokens": 39611
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 39858
       }
     ],
@@ -490,7 +490,7 @@
         "tokens": 37838
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 38085
       }
     ],
@@ -580,7 +580,7 @@
         "tokens": 38316
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 38562
       }
     ],
@@ -678,7 +678,7 @@
         "tokens": 40488
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 40745
       }
     ],
@@ -776,7 +776,7 @@
         "tokens": 41014
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 41271
       }
     ],
@@ -874,7 +874,7 @@
         "tokens": 40059
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 40309
       }
     ],
@@ -972,7 +972,7 @@
         "tokens": 40574
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 40825
       }
     ],
@@ -1070,7 +1070,7 @@
         "tokens": 40421
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 40671
       }
     ],
@@ -1168,7 +1168,7 @@
         "tokens": 40933
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 41183
       }
     ],
@@ -1266,7 +1266,7 @@
         "tokens": 40421
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 40671
       }
     ],
@@ -1364,7 +1364,7 @@
         "tokens": 40933
       },
       {
-        "reason": "chat gains read_file_delivery_text for file tool deliveries",
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 41183
       }
     ]

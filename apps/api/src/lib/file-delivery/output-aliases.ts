@@ -25,7 +25,11 @@ const filledDocx = v.strictObject({
   docxBase64: v.string(),
 });
 
-/** Old response paths kept through the first stable release with FileDelivery. */
+/**
+ * Old response paths kept through the first stable release with FileDelivery.
+ * Deleting them also lowers TOTAL_CONNECT_CHAR_BUDGET in
+ * `mcp/connect-tool-budget.test.ts` by their measured share.
+ */
 export const fileDeliveryOutputAliases = {
   legacyPaths: {
     compareMode: {
