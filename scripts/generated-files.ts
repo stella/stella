@@ -1,4 +1,5 @@
 import {
+  API_TYPECHECK_REGENERATE_COMMAND,
   CAPABILITY_RUNTIME_INPUTS,
   CI_GENERATED_OUTPUTS,
   MCP_APP_DIRECTORY_OUTPUTS,
@@ -2020,7 +2021,7 @@ const GENERATOR_DECLARATIONS = [
       "bun.lock",
       "patches/**",
     ],
-    write: ["bun", "packages/scripts/src/api-typecheck-regenerate.ts"],
+    write: [...API_TYPECHECK_REGENERATE_COMMAND],
     check: ["bun", "scripts/typecheck-coverage.ts"],
     checkedBy: "Typecheck coverage",
     autofix: true,

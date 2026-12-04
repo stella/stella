@@ -22,6 +22,7 @@ import {
   uncoveredApiTypecheckFiles,
 } from "./api-typecheck-inputs";
 import { declarationOutputName } from "./declaration-output-name";
+import { API_TYPECHECK_REGENERATE_COMMAND } from "./generated-files";
 import {
   readTurboTypecheckInputs,
   writeTurboTypecheckInputs,
@@ -315,6 +316,21 @@ export const apiTypecheckInputIssues = async (
       issues.push({
         path: "turbo.json",
         message: `${task} cache inputs must cover the native resolved program and workspace discovery; regenerate API test partition`,
+      });
+    }
+    // An input the program no longer loads still invalidates its cache, and
+    // a covering check alone would never notice it. The lockfile follows the
+    // cross-workspace rule of the cache contract instead.
+    const extra = inputs.filter(
+      (input) =>
+        !input.startsWith("!") &&
+        input !== "$TURBO_ROOT$/bun.lock" &&
+        !expected.includes(input),
+    );
+    if (extra.length > 0) {
+      issues.push({
+        path: "turbo.json",
+        message: `${task} cache inputs name what its program does not load (${extra.join(", ")}); regenerate with \`${API_TYPECHECK_REGENERATE_COMMAND.join(" ")}\``,
       });
     }
   }
