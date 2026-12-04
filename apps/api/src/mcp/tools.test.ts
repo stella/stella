@@ -7077,8 +7077,18 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "read_statute_provisions",
     });
     expect(result.isError).not.toBe(true);
+    const refusal =
+      "document_id is a deprecated alias of consolidation_id and the two disagree; send consolidation_id only.";
     expect(parseToolPayload(result)).toMatchObject({
-      items: [{ status: "found" }, { index: 1, status: "invalid" }],
+      items: [
+        { status: "found" },
+        {
+          index: 1,
+          issues: [{ message: refusal, path: "items[].document_id" }],
+          message: refusal,
+          status: "invalid",
+        },
+      ],
     });
   });
 

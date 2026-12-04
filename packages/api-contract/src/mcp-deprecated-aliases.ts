@@ -163,6 +163,31 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export type McpAliasIssue = { path: string; message: string };
 
+/** The refusal for an input stated under both names with different values. */
+export const mcpAliasConflictMessage = ({
+  old,
+  new: replacement,
+}: Pick<McpDeprecatedAlias, "old" | "new">): string =>
+  `${old} is a deprecated alias of ${replacement} and the two disagree; send ${replacement} only.`;
+
+/**
+ * The alias row an array item states under both names, when it does. Such an
+ * item is left as sent (see `resolveDeprecatedInputAliases`), so its tool
+ * answers it with `mcpAliasConflictMessage` instead of a bare extra-key error.
+ */
+export const mcpItemAliasConflict = (
+  toolName: string,
+  item: unknown,
+): McpDeprecatedAlias | undefined =>
+  isRecord(item)
+    ? mcpDeprecatedAliasesFor(toolName, "input").find(
+        (alias) =>
+          alias.within.includes(MCP_ALIAS_ARRAY_ITEMS) &&
+          alias.old in item &&
+          alias.new in item,
+      )
+    : undefined;
+
 /**
  * What a client sends under a name it is not setting. Every aliased input is
  * an id, a filter, a date or a cursor, for which the empty string is never a
@@ -245,7 +270,7 @@ export const resolveDeprecatedInputAliases = (
         }
         issues.push({
           path: path === "" ? alias.old : `${path}.${alias.old}`,
-          message: `${alias.old} is a deprecated alias of ${alias.new} and the two disagree; send ${alias.new} only.`,
+          message: mcpAliasConflictMessage(alias),
         });
         continue;
       }

@@ -20,6 +20,10 @@ import {
   PUBLIC_LEGISLATION_COUNTRIES,
   publicLegislationCountry,
 } from "@stll/api-contract/legislation-publication";
+import {
+  mcpAliasConflictMessage,
+  mcpItemAliasConflict,
+} from "@stll/api-contract/mcp-deprecated-aliases";
 import { publicCountryUnavailable } from "@stll/api-contract/public-country-capability";
 import { statuteActNumber } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
@@ -1184,6 +1188,21 @@ const parseProvisionEntries = (
         };
       }
       return { type: "entry", request: entry.output };
+    }
+    // An entry that states one input under its earlier name as well, with
+    // another value, is told which name to keep.
+    const conflict = mcpItemAliasConflict("read_statute_provisions", item);
+    if (conflict !== undefined) {
+      const message = mcpAliasConflictMessage(conflict);
+      return {
+        type: "invalid",
+        result: {
+          index,
+          issues: [{ message, path: `items[].${conflict.old}` }],
+          message,
+          status: PROVISION_STATUS.invalid,
+        },
+      };
     }
     const issues = mapValibotIssues(entry.issues);
     return {
