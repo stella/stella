@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
 
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { KanbanColumnBandHeader } from "./column-band-header";
 import type { KanbanSchema } from "./grouping";
 import { resolveKanbanGrouping } from "./grouping";
@@ -169,22 +170,18 @@ describe("KanbanSubgroupBoard", () => {
     expect(markup).toContain(`${KANBAN_STICKY_TOP_VAR}:36px`);
   });
 
-  test("gives the lane toggle a finger's target on the 36px chrome row", () => {
+  test("gives the lane toggle the shared touch reach on the 36px chrome row", () => {
     const markup = renderBoard(matrix, () => false);
     const toggle = /<button[^>]*aria-expanded="true"[^>]*>/u.exec(markup)?.[0];
 
-    // The row is fixed at 36px, under Stella's 44px minimum, so the toggle
-    // extends its touch surface the way the shared button does rather than
-    // growing the visible control and taking the row off the board's rhythm.
+    // The row keeps the board's rhythm; under a coarse pointer the toggle
+    // takes the shared reach past its box, which never covers the summaries
+    // row under it.
     expect(toggle).toContain(KANBAN_CHROME_ROW_HEIGHT);
     expect(toggle).toContain("relative");
-    expect(toggle).toContain("pointer-coarse:after:absolute");
-    expect(toggle).toContain("pointer-coarse:after:h-11");
-    // Centred on the toggle, at a height of its own: an inset off the
-    // control's edges reaches into the summaries row under it by however
-    // much the control is short of 44px.
-    expect(toggle).toContain("pointer-coarse:after:top-1/2");
-    expect(toggle).toContain("pointer-coarse:after:-translate-y-1/2");
+    for (const reach of TOUCH_TARGET_CLASS.split(" ")) {
+      expect(toggle).toContain(reach);
+    }
   });
 
   test("keeps the expanded lane’s per-column action without showing summaries", () => {

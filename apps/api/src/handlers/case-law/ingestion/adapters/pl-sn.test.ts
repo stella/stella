@@ -71,6 +71,12 @@ const recordedDecision = async (): Promise<IngestionResult> => {
 const envelope = (payload: unknown): string =>
   JSON.stringify({ success: true, data: [{ success: true, data: payload }] });
 
+const UPSTREAM_PROBLEM = {
+  type: "https://tools.ietf.org/html/rfc9110#section-15.6.1",
+  title: "An error occurred while processing your request.",
+  status: 500,
+};
+
 const jsonResponse = (body: string): Response =>
   new Response(body, {
     headers: { "Content-Type": "application/json; charset=utf-8" },
@@ -302,15 +308,7 @@ describe("listing one decision date", () => {
     // Past 10,000 matches the upstream answers an Elasticsearch window error
     // with `status: 500` inside a 200. Read as an empty page it would settle
     // the slice over records nobody listed.
-    answerWith(() =>
-      jsonResponse(
-        envelope({
-          type: "https://tools.ietf.org/html/rfc9110#section-15.6.1",
-          title: "An error occurred while processing your request.",
-          status: 500,
-        }),
-      ),
-    );
+    answerWith(() => jsonResponse(envelope(UPSTREAM_PROBLEM)));
 
     // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
     // type-aware lint; capture the rejection explicitly instead.
@@ -348,7 +346,11 @@ describe("walking decision-date months oldest first", () => {
   // Rows are `unknown`, not listing shapes: the publisher can serve an entry
   // the adapter's own shape filter drops, and how the walk sizes a page that
   // holds one is exactly what a test below asserts.
-  const sourceHolding = (month: string, rows: readonly unknown[]): string[] => {
+  const sourceHolding = (
+    month: string,
+    rows: readonly unknown[],
+    recordPayload: unknown = [],
+  ): string[] => {
     const asked: string[] = [];
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request) => {
@@ -359,7 +361,7 @@ describe("walking decision-date months oldest first", () => {
         if (task !== "searchOrzeczenia") {
           // Detail and document alike: nothing served, so the row is stored
           // from its listing and the walk keeps going.
-          return await Promise.resolve(jsonResponse(envelope([])));
+          return await Promise.resolve(jsonResponse(envelope(recordPayload)));
         }
         const from = url.searchParams.get("data_wydania_od") ?? "";
         asked.push(from);
@@ -558,6 +560,175 @@ describe("walking decision-date months oldest first", () => {
     },
   );
 
+  test.each([
+    [
+      "refusal without an upstream status",
+      envelope({ error: "Brak tokenu" }),
+      "publisher_refusal",
+      undefined,
+    ],
+    [
+      "outer refusal without an upstream status",
+      JSON.stringify({
+        success: true,
+        message: 401,
+        data: { error: "Brak tokenu" },
+      }),
+      "publisher_refusal",
+      undefined,
+    ],
+    [
+      "upstream unavailable",
+      envelope({ error: "Service unavailable", debug: { json_status: 503 } }),
+      "source_unreachable",
+      503,
+    ],
+    [
+      "unusable result",
+      envelope({ error: "Invalid request", debug: { json_status: 422 } }),
+      "adapter_error",
+      422,
+    ],
+    [
+      "undocumented statusless error",
+      envelope({ error: "Invalid request" }),
+      "adapter_error",
+      undefined,
+    ],
+    [
+      "statusless missing record during a listing request",
+      envelope({ error: "No such record" }),
+      "adapter_error",
+      undefined,
+    ],
+  ])(
+    "holds the crawl on a relayed %s",
+    async (_label, body, stopKind, status) => {
+      let requests = 0;
+      testFetchState.set(
+        asFetchMock(async () => {
+          requests += 1;
+          return await Promise.resolve(jsonResponse(body));
+        }),
+      );
+
+      const cursor = "1994-03:0";
+      const result = await plSnAdapter.fetchPage(cursor, {});
+
+      expect(Result.isError(result) && result.error).toMatchObject({
+        stopKind,
+        cursor,
+      });
+      expect(Result.isError(result) && result.error.httpStatus).toBe(status);
+      expect(requests).toBe(1);
+    },
+  );
+
+  test.each([null, ""])(
+    "recognises refusal headers with an empty body (%p)",
+    async (body) => {
+      let requests = 0;
+      testFetchState.set(
+        asFetchMock(async () => {
+          requests += 1;
+          return await Promise.resolve(
+            new Response(body, {
+              headers: { "cf-mitigated": "challenge", "Retry-After": "30" },
+            }),
+          );
+        }),
+      );
+
+      const cursor = "1994-03:0";
+      const result = await plSnAdapter.fetchPage(cursor, {});
+
+      expect(Result.isError(result) && result.error).toMatchObject({
+        stopKind: "publisher_refusal",
+        cursor,
+        retryAfter: "30",
+      });
+      expect(requests).toBe(1);
+    },
+  );
+
+  test.each([
+    ["Retry-After", "30"],
+    ["cf-mitigated", "challenge"],
+  ])("holds a zero-result listing carrying %s", async (header, value) => {
+    let requests = 0;
+    testFetchState.set(
+      asFetchMock(async () => {
+        requests += 1;
+        const response = jsonResponse(envelope([]));
+        response.headers.set(header, value);
+        return await Promise.resolve(response);
+      }),
+    );
+
+    const cursor = "1994-03:0";
+    const page = await plSnAdapter.fetchPage(cursor, {});
+    expect(Result.isError(page) && page.error).toMatchObject({
+      stopKind: "publisher_refusal",
+      cursor,
+    });
+    expect(requests).toBe(1);
+  });
+
+  test.each([
+    ["searchOrzeczenia", [null, {}]],
+    ["detailsOrzeczenie", []],
+    ["OrzeczeniePlikPdf", { raw: null }],
+    ["OrzeczeniePlikPdf", { raw: " " }],
+  ] as const)(
+    "holds %s when Retry-After accompanies a shell with no usable content",
+    async (blockedTask, shell) => {
+      const tasks: (string | null)[] = [];
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          const task = url.searchParams.get("task");
+          tasks.push(task);
+          if (task === blockedTask) {
+            const response = jsonResponse(envelope(shell));
+            response.headers.set("Retry-After", "30");
+            return response;
+          }
+          return jsonResponse(
+            envelope(
+              task === "searchOrzeczenia"
+                ? [
+                    {
+                      id: "x",
+                      sygnatura_sprawy: "I CSK 1/94",
+                      forma_orzeczenia: "wyrok SN",
+                    },
+                  ]
+                : [],
+            ),
+          );
+        }),
+      );
+
+      const cursor = "1994-03:0";
+      const page = await plSnAdapter.fetchPage(cursor, {});
+      expect(page.isErr() && page.error).toMatchObject({
+        stopKind: "publisher_refusal",
+        cursor,
+        retryAfter: "30",
+      });
+      const requestOrder = [
+        "searchOrzeczenia",
+        "detailsOrzeczenie",
+        "OrzeczeniePlikPdf",
+      ];
+      expect(tasks).toEqual(
+        requestOrder.slice(0, requestOrder.indexOf(blockedTask) + 1),
+      );
+    },
+  );
+
   // The publisher's bot management answers in the proxy's place, at 200 and
   // as HTML, for every task. That is sn.pl refusing automated clients, which
   // the source's health must say, not an envelope this adapter misread.
@@ -596,21 +767,98 @@ describe("walking decision-date months oldest first", () => {
 
       expect(Result.isError(result) && result.error).toMatchObject({
         stopKind: "publisher_refusal",
-        message: `sn.pl: ${challengedTask} answered a bot challenge (imperva)`,
+        message: expect.stringContaining("answered a bot challenge (imperva)"),
       });
     },
   );
 
-  test("a listed row whose document the proxy withholds is still stored", async () => {
-    sourceHolding("1994-03", [
-      { id: "x", sygnatura_sprawy: "I CSK 1/94", forma_orzeczenia: "wyrok SN" },
-    ]);
+  test.each([
+    ["an empty array", []],
+    ["an empty object", {}],
+    ["a null raw field", { raw: null }],
+    ["a status-only object", { status: 500 }],
+    ["a nonempty array", [{ id: "x" }]],
+    ["a primitive payload", false],
+  ])(
+    "keeps a listed row when its record reads return %s",
+    async (_, payload) => {
+      sourceHolding(
+        "1994-03",
+        [
+          {
+            id: "x",
+            sygnatura_sprawy: "I CSK 1/94",
+            forma_orzeczenia: "wyrok SN",
+          },
+        ],
+        payload,
+      );
 
-    const [decision] = (await walk("1994-03:0")).decisions;
+      const page = await walk("1994-03:0");
 
-    expect(decision?.isListingOnly).toBe(true);
-    expect(decision?.sourceDocumentId).toBe("x");
-  });
+      expect(page.decisions).toMatchObject([
+        { isListingOnly: true, sourceDocumentId: "x" },
+      ]);
+      expect(page.nextCursor).toBe("1994-04:0");
+    },
+  );
+
+  describe.each(["detailsOrzeczenie", "OrzeczeniePlikPdf"])(
+    "%s",
+    (failedTask) => {
+      test.each([
+        ["an RFC 9110 problem", UPSTREAM_PROBLEM, "source_unreachable", 500],
+        [
+          "a statusless error",
+          { error: "No such record" },
+          "adapter_error",
+          undefined,
+        ],
+      ])(
+        "fails the page on %s",
+        async (_label, payload, stopKind, httpStatus) => {
+          const tasks: (string | null)[] = [];
+          testFetchState.set(
+            asFetchMock(async (input: string | URL | Request) => {
+              const url = new URL(
+                input instanceof Request ? input.url : String(input),
+              );
+              const task = url.searchParams.get("task");
+              tasks.push(task);
+              if (task === failedTask) {
+                return await Promise.resolve(jsonResponse(envelope(payload)));
+              }
+              const rows = [
+                {
+                  id: "x",
+                  sygnatura_sprawy: "I CSK 1/94",
+                  forma_orzeczenia: "wyrok SN",
+                },
+              ];
+              return await Promise.resolve(
+                jsonResponse(envelope(task === "searchOrzeczenia" ? rows : [])),
+              );
+            }),
+          );
+
+          const cursor = "1994-03:0";
+          const page = await plSnAdapter.fetchPage(cursor, {});
+          expect(Result.isError(page) && page.error).toMatchObject({
+            stopKind,
+            cursor,
+          });
+          expect(Result.isError(page) && page.error.httpStatus).toBe(
+            httpStatus,
+          );
+          expect(tasks).toEqual(
+            failedTask === "detailsOrzeczenie"
+              ? ["searchOrzeczenia", "detailsOrzeczenie"]
+              : ["searchOrzeczenia", "detailsOrzeczenie", "OrzeczeniePlikPdf"],
+          );
+        },
+      );
+    },
+  );
 });
 
 // ── Replay ───────────────────────────────────────────────

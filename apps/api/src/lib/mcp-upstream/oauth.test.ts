@@ -21,6 +21,7 @@ import {
   getOAuthEndpointOrigins,
   MCP_OAUTH_INVALID_GRANT_CODE,
   MCP_OAUTH_REFRESH_REFUSED_CODE,
+  MCP_OAUTH_REGISTRATION_REFUSED_CODE,
   oauthDomainsMatch,
   refreshOAuthToken,
   registerOAuthClient,
@@ -573,7 +574,7 @@ describe("a third party's answer at its OAuth endpoints", () => {
   const register = async (
     status: number,
     body: string,
-  ): Promise<Result<unknown, HandlerError<502>>> => {
+  ): Promise<Result<unknown, HandlerError<409 | 502>>> => {
     const metadata = await dynamicClientMetadata();
     return await registerOAuthClient({
       metadata: {
@@ -606,21 +607,84 @@ describe("a third party's answer at its OAuth endpoints", () => {
       redirectUri: "https://app.example.com/callback",
     });
 
-  for (const [name, call] of [
-    ["registration", register],
-    ["code exchange", exchange],
+  test("a refused code exchange grades as the upstream, not a defect here", async () => {
+    const result = await exchange(400, '{"error":"invalid_request"}');
+    if (!Result.isError(result)) {
+      panic("Expected a refusal");
+    }
+    expect(result.error.code).toBe("upstream_unavailable");
+    expect(gradeFailure(readEvidence(result.error), OAUTH_SINK)).toMatchObject({
+      reason: "upstream_unavailable",
+      grade: "transient",
+    });
+  });
+
+  for (const [status, body] of [
+    [400, '{"error":"unapproved_software_statement"}'],
+    [400, '{"error":"invalid_software_statement"}'],
+    [400, '{"error":"temporarily_closed"}'],
+    [400, "not json"],
+    [401, '{"error":"invalid_token"}'],
+    [403, ""],
   ] as const) {
-    test(`a refused ${name} grades as the upstream, not a defect here`, async () => {
-      const result = await call(400, '{"error":"invalid_request"}');
+    test(`a registration refused with ${status} ${body} names the connector's configuration`, async () => {
+      const result = await register(status, body);
       if (!Result.isError(result)) {
         panic("Expected a refusal");
       }
-      expect(result.error.code).toBe("upstream_unavailable");
+      expect({
+        status: result.error.status,
+        code: result.error.code,
+      }).toEqual({ status: 409, code: MCP_OAUTH_REGISTRATION_REFUSED_CODE });
+    });
+  }
+
+  for (const invalidRequest of [
+    "invalid_redirect_uri",
+    "invalid_client_metadata",
+  ] as const) {
+    test(`a registration rejected as ${invalidRequest} is reported as a fault that names it`, async () => {
+      const result = await register(
+        400,
+        JSON.stringify({ error: invalidRequest, error_description: "x" }),
+      );
+      if (!Result.isError(result)) {
+        panic("Expected a failure");
+      }
+      expect({
+        status: result.error.status,
+        code: result.error.code,
+      }).toEqual({ status: 502, code: "internal_error" });
+      expect(result.error.cause).toMatchObject({
+        _tag: "McpDiscoveryError",
+        reason: invalidRequest,
+      });
+      expect(
+        gradeFailure(readEvidence(result.error), OAUTH_SINK),
+      ).toMatchObject({ reason: "provider_request_rejected", grade: "defect" });
+    });
+  }
+
+  for (const status of [429, 503]) {
+    test(`a registration answered with ${status} stays an upstream outage`, async () => {
+      const result = await register(status, "");
+      if (!Result.isError(result)) {
+        panic("Expected an outage");
+      }
+      expect({
+        status: result.error.status,
+        code: result.error.code,
+      }).toEqual({ status: 502, code: "upstream_unavailable" });
       expect(
         gradeFailure(readEvidence(result.error), OAUTH_SINK),
       ).toMatchObject({ reason: "upstream_unavailable", grade: "transient" });
     });
+  }
 
+  for (const [name, call] of [
+    ["registration", register],
+    ["code exchange", exchange],
+  ] as const) {
     test(`a ${name} answer that breaks the contract stays reported`, async () => {
       const result = await call(200, '{"unexpected":true}');
       if (!Result.isError(result)) {

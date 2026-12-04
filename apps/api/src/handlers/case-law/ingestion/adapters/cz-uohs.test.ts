@@ -1,14 +1,19 @@
 import { PDF } from "@libpdf/core";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  ADAPTER_KEYS,
+  ADAPTER_TIMEOUT,
+  PARSER_VERSIONS,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import {
   extractPdfBodyAndNotes,
   PDF_PARAGRAPH_START,
 } from "@stll/case-law-parsers/pdf-bands";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
@@ -18,15 +23,18 @@ import {
 import {
   buildCzUohsDecision as uncheckedBuildCzUohsDecision,
   CZ_UOHS_DOCUMENT_TIMEOUT_MS,
+  CZ_UOHS_LISTING_TIMEOUT_MS,
   CZ_UOHS_PAGE_SIZE,
+  CZ_UOHS_RTF_MAX_BYTES,
   czUohsAdapter,
   czUohsCollectionOf,
   czUohsDecisionIdentifiers,
+  czUohsDocumentFormatOf,
   czUohsFileNumber,
   czUohsLetterheadDate,
   czUohsPrintedDecisionType,
   encodeCzUohsCursor,
-  parseCzUohsDocumentPdf as uncheckedParseCzUohsDocumentPdf,
+  parseCzUohsDocument as uncheckedParseCzUohsDocumentPdf,
   parseCzUohsListing,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
@@ -35,8 +43,12 @@ import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
-const buildCzUohsDecision = guardParser(uncheckedBuildCzUohsDecision);
-const parseCzUohsDocumentPdf = guardParser(uncheckedParseCzUohsDocumentPdf);
+const buildCzUohsAssembly = guardParser(uncheckedBuildCzUohsDecision);
+/** A record whose every document read completed. */
+const buildCzUohsDecision = async (
+  ...args: Parameters<typeof uncheckedBuildCzUohsDecision>
+) => (await buildCzUohsAssembly(...args)).unwrap();
+const parseCzUohsDocument = guardParser(uncheckedParseCzUohsDocumentPdf);
 const testFetchState = createTestFetch();
 
 afterEach(() => {
@@ -44,6 +56,19 @@ afterEach(() => {
 });
 
 const records = async () => parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING);
+
+/** A one-section RTF decision; Windows-1250 escapes: Č \'c8, Ú \'da, Í \'cd. */
+const rtfOf = (body: string) =>
+  Uint8Array.from(
+    String.raw`{\rtf1\ansi\ansicpg1250\deff0{\fonttbl{\f0\froman Times;}}\pard\f0\fs24 ${body}}`,
+    (character) => character.codePointAt(0) ?? 0,
+  );
+const PRINTED_TITLE = String.raw`USNESEN\'cd`;
+const PRINTED_LETTERHEAD = String.raw`\'c8. j.: \'daOHS-S0001/2020/KS Brno 1. 2. 2020`;
+/** A short decision printing its title and letterhead in its body. */
+const PRINTED_IN_BODY = String.raw`${PRINTED_TITLE}\par ${PRINTED_LETTERHEAD}\par Text.\par `;
+/** The same lines, but only as its notes: they state nothing about it. */
+const PRINTED_IN_NOTES = String.raw`Text.{\footnote\chftn ${PRINTED_TITLE}}{\footnote\chftn ${PRINTED_LETTERHEAD}}\par `;
 
 const CAPTURED_FOOTNOTES = {
   "cz-uohs-2026-R0137.pdf": [
@@ -122,7 +147,7 @@ describe("ÚOHS JSON-LD", () => {
 
   test("keeps a decision from an unknown department with no collection", async () => {
     testFetchState.set(
-      asFetchMock(async () => new Response("unavailable", { status: 500 })),
+      asFetchMock(async () => new Response("not found", { status: 404 })),
     );
     const unknown = (await records())[3]!;
     const decision = await buildCzUohsDecision(unknown);
@@ -164,7 +189,7 @@ describe("ÚOHS JSON-LD", () => {
     },
   );
 
-  test("a document without a letterhead date marks the date as not published", async () => {
+  test("a document whose reader finds no letterhead date states the reader's miss, never the office's", async () => {
     testFetchState.set(
       asFetchMock(async () => new Response(czUohsSyntheticPdf())),
     );
@@ -172,7 +197,11 @@ describe("ÚOHS JSON-LD", () => {
     expect(decision.fulltext).toContain("Fiktivni rozhodnuti");
     expect(decision.decisionDate).toBeUndefined();
     expect(JSON.stringify(decision.metadata["decisionDateAvailability"])).toBe(
-      JSON.stringify({ status: "not-published-by-source" }),
+      JSON.stringify({
+        status: "not-found-by-reader",
+        parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.CZ_UOHS],
+        headersRead: true,
+      }),
     );
   });
 
@@ -187,7 +216,7 @@ describe("ÚOHS JSON-LD", () => {
           new URL(`__fixtures__/${fixture}`, import.meta.url),
         ).arrayBuffer(),
       );
-      const ast = await parseCzUohsDocumentPdf(bytes, {
+      const ast = await parseCzUohsDocument(bytes, {
         caseNumber: fixture,
         sourceUrl: fixture,
       });
@@ -238,7 +267,7 @@ describe("ÚOHS JSON-LD", () => {
 
   describe("a decision set with the docket as its running header", () => {
     const read = async (fixture: string) =>
-      await parseCzUohsDocumentPdf(
+      await parseCzUohsDocument(
         new Uint8Array(
           await Bun.file(
             new URL(`__fixtures__/${fixture}`, import.meta.url),
@@ -411,7 +440,7 @@ describe("ÚOHS JSON-LD", () => {
         .lines.at(0)
         ?.spans.map(({ text }) => text),
     ).toEqual(["first claim", "1", "; second claim"]);
-    const ast = await parseCzUohsDocumentPdf(saved.bytes, {
+    const ast = await parseCzUohsDocument(saved.bytes, {
       caseNumber: "synthetic-reference",
       sourceUrl: "synthetic-reference",
     });
@@ -488,7 +517,7 @@ describe("ÚOHS JSON-LD", () => {
         runs: [{ text: "Note begins on the first page" }],
       },
     ]);
-    const ast = await parseCzUohsDocumentPdf(saved.bytes, {
+    const ast = await parseCzUohsDocument(saved.bytes, {
       caseNumber: "synthetic-continuation",
       sourceUrl: "synthetic-continuation",
     });
@@ -517,7 +546,7 @@ describe("ÚOHS JSON-LD", () => {
         new URL("__fixtures__/cz-uohs-2026-R0137.pdf", import.meta.url),
       ).arrayBuffer(),
     );
-    const ast = await parseCzUohsDocumentPdf(bytes, {
+    const ast = await parseCzUohsDocument(bytes, {
       caseNumber: "ÚOHS-R0137/2026/VZ",
       sourceUrl: "cz-uohs-2026-R0137.pdf",
     });
@@ -529,7 +558,7 @@ describe("ÚOHS JSON-LD", () => {
   });
 
   test("a document without numbered paragraphs gets no paragraph numbers", async () => {
-    const ast = await parseCzUohsDocumentPdf(czUohsSyntheticPdf(), {
+    const ast = await parseCzUohsDocument(czUohsSyntheticPdf(), {
       caseNumber: "synthetic",
       sourceUrl: "synthetic",
     });
@@ -570,13 +599,13 @@ describe("ÚOHS JSON-LD", () => {
 
   test("the date of legal force is not the decision date", async () => {
     testFetchState.set(
-      asFetchMock(async () => new Response("unavailable", { status: 500 })),
+      asFetchMock(async () => new Response("not found", { status: 404 })),
     );
     const record = (await records())[0]!;
     const decision = await buildCzUohsDecision(record);
     expect(decision.decisionDate).toBeUndefined();
     expect(JSON.stringify(decision.metadata["legalForceDate"])).toBe(
-      JSON.stringify(record.datum_právní_moci),
+      JSON.stringify(record.datum_právní_moci?.datum),
     );
   });
 
@@ -713,6 +742,36 @@ describe("ÚOHS JSON-LD", () => {
     ).toBeUndefined();
   });
 
+  describe("a short decision's notes never state its own date or title", () => {
+    const factsOf = async (body: string) => {
+      const { metadata } = await parseCzUohsDocument(rtfOf(body), {
+        caseNumber: "S0001/2020",
+        sourceUrl: "https://uohs.example/decision.rtf",
+      });
+      if (metadata.type === "guidance") {
+        return panic("A ÚOHS decision read as guidance");
+      }
+      return {
+        decisionDate: metadata.decisionDate,
+        decisionType: metadata.decisionType,
+      };
+    };
+
+    test("printed in the body, both are read", async () => {
+      expect(await factsOf(PRINTED_IN_BODY)).toEqual({
+        decisionDate: "2020-02-01",
+        decisionType: "usnesení",
+      });
+    });
+
+    test("printed only in its notes, neither is", async () => {
+      expect(await factsOf(PRINTED_IN_NOTES)).toEqual({
+        decisionDate: null,
+        decisionType: null,
+      });
+    });
+  });
+
   test("emits authority identifiers as the office prints them", async () => {
     expect(czUohsDecisionIdentifiers((await records())[0]!)).toEqual([
       { type: "authority-decision-number", value: "ÚOHS-R0901/2026/VZ" },
@@ -771,24 +830,14 @@ describe("ÚOHS JSON-LD", () => {
     );
   });
 
-  test("keeps an unreadable PDF as typed text absence and continues", async () => {
+  test("keeps a document the office answers is not found as a typed absence, stored whole", async () => {
     testFetchState.set(
-      asFetchMock(async () => new Response("unavailable", { status: 500 })),
+      asFetchMock(async () => new Response("not found", { status: 404 })),
     );
     const decision = await buildCzUohsDecision((await records())[0]!);
-    expect(decision.textFields.summary).toEqual({
-      type: "absent",
-      reason: "parse_failed",
-    });
-    expect(decision.isListingOnly).toBe(true);
+    expect(decision.isListingOnly).toBeUndefined();
     expect(decision.metadata["readOutcome"]).toEqual(
-      expect.objectContaining({ type: "unavailable", scope: "document" }),
-    );
-    expect(decision.metadata["documentExtraction"]).toEqual(
-      expect.objectContaining({
-        type: "failed",
-        failures: [expect.objectContaining({ type: "fetch-failed" })],
-      }),
+      expect.objectContaining({ type: "absent" }),
     );
   });
 
@@ -864,7 +913,7 @@ describe("ÚOHS JSON-LD", () => {
       documentsPerRecord *
       czUohsAdapter.minRequestIntervalMs;
     expect(czUohsAdapter.pageTimeoutMs ?? ADAPTER_TIMEOUT.PAGE).toBeGreaterThan(
-      gatedReads + CZ_UOHS_DOCUMENT_TIMEOUT_MS,
+      CZ_UOHS_LISTING_TIMEOUT_MS + gatedReads + CZ_UOHS_DOCUMENT_TIMEOUT_MS,
     );
   });
 
@@ -883,7 +932,7 @@ describe("ÚOHS JSON-LD", () => {
       ),
     );
     const parked = encodeCzUohsCursor({
-      version: 1,
+      version: 2,
       afterId: make("02").iri,
       parkedOn: "2000-01-01",
     });
@@ -962,10 +1011,203 @@ describe("ÚOHS JSON-LD", () => {
       page.items.map(({ identity }) =>
         identity.type === "document" ? identity.sourceDocumentId : null,
       ),
-    ).toEqual(rozhodnutí.map(({ iri }) => iri).toSorted());
+    ).toEqual(rozhodnutí.map(({ iri }) => iri));
     expect(
       rozhodnutí.map(() => czUohsAdapter.reconciliation.sliceOf(new Date())),
     ).toEqual(["all", "all", "all", "all", "all"]);
+  });
+
+  describe("the export read", () => {
+    const listingBytes = () =>
+      new TextEncoder().encode(
+        JSON.stringify({ rozhodnutí: CZ_UOHS_SYNTHETIC_LISTING.rozhodnutí }),
+      );
+    const cutBody = (bytes: Uint8Array) =>
+      new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          controller.enqueue(bytes.subarray(0, Math.floor(bytes.length / 2)));
+        },
+        pull: (controller) => {
+          controller.error(new TypeError("Decompression error: ZlibError"));
+        },
+      });
+    const expectNoPageNorCount = async () => {
+      const page = await czUohsAdapter.fetchPage(null, {}, undefined);
+      if (page.isOk()) {
+        throw new Error(
+          `expected a read failure, got ${page.value.decisions.length} decisions`,
+        );
+      }
+      expect(page.error).toEqual(
+        expect.objectContaining({ _tag: "AdapterFetchError" }),
+      );
+      expect(
+        (await czUohsAdapter.getTotalCount(new AbortController().signal)).type,
+      ).toBe("probe-failed");
+    };
+
+    test("asks for the export uncompressed", async () => {
+      const encodings: (string | null)[] = [];
+      testFetchState.set(
+        asFetchMock(
+          async (input: string | URL | Request, init?: RequestInit) => {
+            encodings.push(
+              (input instanceof Request
+                ? input.headers
+                : new Headers(init?.headers)
+              ).get("accept-encoding"),
+            );
+            return new Response(listingBytes());
+          },
+        ),
+      );
+      await czUohsAdapter.getTotalCount(new AbortController().signal);
+      expect(encodings).toEqual(["identity"]);
+    });
+
+    test("a body that fails to decode is a typed read failure: no page, no count, no cursor", async () => {
+      testFetchState.set(
+        asFetchMock(async () => new Response(cutBody(listingBytes()))),
+      );
+      await expectNoPageNorCount();
+    });
+
+    test("a body shorter than the length its answer states is refused", async () => {
+      // The whole export, which parses: only the stated length refuses it.
+      testFetchState.set(
+        asFetchMock(async () => {
+          const bytes = listingBytes();
+          return new Response(bytes, {
+            headers: { "Content-Length": String(bytes.length + 10) },
+          });
+        }),
+      );
+      await expectNoPageNorCount();
+    });
+
+    test("an export that does not parse whole is refused", async () => {
+      testFetchState.set(
+        asFetchMock(async () => {
+          const bytes = listingBytes();
+          return new Response(bytes.subarray(0, -10));
+        }),
+      );
+      await expectNoPageNorCount();
+    });
+  });
+
+  describe("a document read that does not complete", () => {
+    const LISTING_URL = "https://uohs.gov.cz/opendata/rozhodnuti.jsonld";
+    const listed = () => parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING);
+    const withDocument = () =>
+      listed().find(({ dokument }) => dokument.length > 0) ??
+      panic("the synthetic listing names a document");
+    const pdf = czUohsSyntheticPdf();
+    const failures = {
+      "a body that fails to decode": () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start: (controller) => {
+              controller.enqueue(pdf.subarray(0, 8));
+            },
+            pull: (controller) => {
+              controller.error(new TypeError("Decompression error: ZlibError"));
+            },
+          }),
+        ),
+      "a body shorter than its stated length": () =>
+        new Response(pdf.subarray(0, -10), {
+          headers: { "Content-Length": String(pdf.length) },
+        }),
+      "a server error": () => new Response("unavailable", { status: 503 }),
+    } as const;
+    const documentsFailWith = (failure: () => Response) => {
+      const requested: string[] = [];
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = input instanceof Request ? input.url : String(input);
+          requested.push(url);
+          return url === LISTING_URL
+            ? Response.json(CZ_UOHS_SYNTHETIC_LISTING)
+            : failure();
+        }),
+      );
+      return requested;
+    };
+
+    for (const [name, failure] of Object.entries(failures)) {
+      test(`${name} leaves the record unread for the pipeline to hold and retry, never stored as its text or absence`, async () => {
+        documentsFailWith(failure);
+        const page = (
+          await czUohsAdapter.fetchPage(null, {}, undefined)
+        ).unwrap();
+        const record = withDocument();
+        expect(
+          page.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
+        ).not.toContain(record.iri);
+        expect(page.unreadItems).toHaveLength(1);
+        const [unread] = page.unreadItems ?? [];
+        expect(unread?.outcome.type).toBe("unavailable");
+        expect(unread?.listing.sourceDocumentId).toBe(record.iri);
+        expect(unread?.listing.isListingOnly).toBe(true);
+        expect(unread?.listing.fulltext).toBeUndefined();
+        expect(unread?.listing.textFields.summary).toEqual({
+          type: "absent",
+          reason: "missing_text",
+        });
+        expect(unread?.listing.metadata["documentExtraction"]).toBeUndefined();
+        expect(unread?.listing.metadata["documentAbsence"]).toBeUndefined();
+      });
+
+      test(`${name} parks the record in reconciliation as unavailable`, async () => {
+        documentsFailWith(failure);
+        expect(
+          await czUohsAdapter.reconciliation.buildDecision(withDocument()),
+        ).toEqual({ type: "detail-unavailable" });
+      });
+    }
+
+    test("the record's later documents are not asked for once one read fails", async () => {
+      const record = withDocument();
+      const requested = documentsFailWith(failures["a server error"]);
+      expect(
+        await czUohsAdapter.reconciliation.buildDecision({
+          ...record,
+          dokument: [
+            { typ: "Digitální objekt", url: "https://uohs.gov.cz/first.pdf" },
+            { typ: "Digitální objekt", url: "https://uohs.gov.cz/second.pdf" },
+          ],
+        }),
+      ).toEqual({ type: "detail-unavailable" });
+      expect(requested).toEqual(["https://uohs.gov.cz/first.pdf"]);
+    });
+
+    test("a held row without its documents is listed again until they are read", () => {
+      expect(czUohsAdapter.reconciliation.heldRequiresDetail).toBe(true);
+    });
+  });
+
+  test("the export's walks reserve one request per document on the office's origin, under 12,000 a day", () => {
+    const wholeSource = czUohsAdapter.reconciliation.wholeSource;
+    expect(wholeSource.dailyDocumentRequests).toBe(12_000);
+    const record =
+      parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
+      panic("a synthetic record");
+    expect(
+      wholeSource.documentRequestsOf({
+        ...record,
+        dokument: [
+          { typ: "Digitální objekt", url: "https://uohs.gov.cz/first.pdf" },
+          { typ: "Digitální objekt", url: "https://uohs.gov.cz/second.pdf" },
+          {
+            typ: "Digitální objekt",
+            url: "https://elsewhere.example/third.pdf",
+          },
+        ],
+      }),
+    ).toBe(2);
+    expect(wholeSource.documentRequestsOf({ ...record, dokument: [] })).toBe(0);
+    expect(wholeSource.documentRequestsOf("not a record")).toBe(0);
   });
 
   test("returns a tagged listing error instead of throwing", async () => {
@@ -985,6 +1227,296 @@ describe("ÚOHS JSON-LD", () => {
     expect(publishedCaseLawDecisionIndexPredicateSql()).toContain(
       "redacted_at IS NULL",
     );
+  });
+});
+
+/**
+ * Records of the office's export, in its own order. The Word, legacy Word and
+ * RTF documents they link are served from synthetic files of the same
+ * layout; any other document is served as the synthetic text PDF.
+ */
+describe("the export as the office serves it", () => {
+  const fixtureBytes = async (name: string) =>
+    new Uint8Array(
+      await Bun.file(
+        new URL(`__fixtures__/${name}`, import.meta.url),
+      ).arrayBuffer(),
+    );
+  const excerpt = async () =>
+    parseCzUohsListing(
+      await Bun.file(
+        new URL("__fixtures__/cz-uohs-listing-excerpt.json", import.meta.url),
+      ).json(),
+    );
+  const detailOf = (iri: string | undefined) =>
+    /detail-(\d+)\.html$/u.exec(iri ?? "")?.at(1);
+  const recordOf = async (detail: string) =>
+    (await excerpt()).find(({ iri }) => detailOf(iri) === detail) ??
+    panic(`excerpt record ${detail}`);
+  const SYNTHETIC_DOCUMENTS: Readonly<Record<string, string>> = {
+    "2025_S0555.docx": "cz-uohs-word-document.docx",
+    "2012_R129.doc": "cz-uohs-legacy-word.doc",
+  };
+  /** Every address the last `serve` was asked for, in order. */
+  const requested: string[] = [];
+  const serve = (listing: () => readonly unknown[], document?: Uint8Array) => {
+    requested.length = 0;
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : String(input);
+        requested.push(url);
+        if (url === "https://uohs.gov.cz/opendata/rozhodnuti.jsonld") {
+          return Response.json({ rozhodnutí: listing() });
+        }
+        if (document !== undefined) {
+          return new Response(document);
+        }
+        const synthetic = SYNTHETIC_DOCUMENTS[url.split("/").at(-1) ?? ""];
+        return new Response(
+          synthetic === undefined
+            ? czUohsSyntheticPdf()
+            : await fixtureBytes(synthetic),
+        );
+      }),
+    );
+  };
+  const walk = async (cursor: string | null) =>
+    (await czUohsAdapter.fetchPage(cursor, {}, undefined)).unwrap();
+  const detailsOf = (page: Awaited<ReturnType<typeof walk>>) =>
+    page.decisions.map(({ sourceDocumentId }) => detailOf(sourceDocumentId));
+
+  describe("an ingested decision's printed facts come from its body", () => {
+    const ingestedWith = async (document: Uint8Array) => {
+      const [record] = await excerpt();
+      serve(() => [record], document);
+      const decision = (await walk(null)).decisions.at(0);
+      return decision ?? panic("Expected the record to ingest");
+    };
+
+    test("printed in the body, both are read", async () => {
+      const decision = await ingestedWith(rtfOf(PRINTED_IN_BODY));
+      expect(String(decision.decisionDate)).toBe("2020-02-01");
+      expect(String(decision.decisionType)).toBe("usnesení");
+    });
+
+    test("printed only in its notes, neither is, and the notes stay searchable", async () => {
+      const decision = await ingestedWith(rtfOf(PRINTED_IN_NOTES));
+      expect(decision.decisionDate).toBeUndefined();
+      expect(decision.decisionType).toBeUndefined();
+      expect(decision.fulltext).toContain("USNESENÍ");
+    });
+  });
+
+  test("the next walk continues in detail-number order across collections", async () => {
+    const all = await excerpt();
+    const publishedLater = new Set(["24368", "24613"]);
+    let listing = all.filter(
+      ({ iri }) => !publishedLater.has(detailOf(iri) ?? ""),
+    );
+    serve(() => listing);
+    const first = await walk(null);
+    expect(detailsOf(first)).toEqual(["1", "10158", "18232", "23173"]);
+    const parked: { parkedOn?: string } = JSON.parse(
+      first.nextCursor ?? "null",
+    );
+    expect(parked.parkedOn).toBeDefined();
+    listing = all;
+    // The next day's walk reads the export again and continues after the
+    // highest detail number it took.
+    const nextDay = await walk(
+      JSON.stringify({ ...parked, parkedOn: "2000-01-01" }),
+    );
+    expect(detailsOf(nextDay)).toEqual(["24368", "24613"]);
+  });
+
+  test("a version 1 cursor fetches no document: the listing's highest detail number becomes the frontier", async () => {
+    const all = await excerpt();
+    const publishedLater = new Set(["24613"]);
+    let listing = all.filter(
+      ({ iri }) => !publishedLater.has(detailOf(iri) ?? ""),
+    );
+    serve(() => listing);
+    // The address it names is below records the source already holds in
+    // the new order; none of them is asked for again.
+    const first = await walk(
+      JSON.stringify({
+        version: 1,
+        afterId: (await recordOf("18232")).iri,
+        parkedOn: "2000-01-01",
+        snapshotId: "former",
+      }),
+    );
+    expect(first.decisions).toEqual([]);
+    expect(requested).toEqual([
+      "https://uohs.gov.cz/opendata/rozhodnuti.jsonld",
+    ]);
+    const parked: { version: number; afterId?: string; parkedOn?: string } =
+      JSON.parse(first.nextCursor ?? "null");
+    expect(parked.version).toBe(2);
+    expect(detailOf(parked.afterId)).toBe("24368");
+    expect(parked.parkedOn).toBeDefined();
+
+    // The next day's walk takes only what the office published above it.
+    listing = all;
+    const nextDay = await walk(
+      JSON.stringify({ ...parked, parkedOn: "2000-01-01" }),
+    );
+    expect(detailsOf(nextDay)).toEqual(["24613"]);
+  });
+
+  test("reads a decision the office published as a Word document", async () => {
+    serve(() => []);
+    const decision = await buildCzUohsDecision(await recordOf("23173"));
+    expect(decision.fulltext).toContain("Úřad pro ochranu hospodářské soutěže");
+    expect(decision.fulltext).not.toContain("DOCPROPERTY");
+    expect(decision.decisionDate).toBe("2025-08-26");
+    expect(decision.sourceRawObjects?.["document"]?.contentType).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    );
+    expect(decision.metadata["documentExtraction"]).toBeUndefined();
+    expect(decision.metadata["documentAbsence"]).toBeUndefined();
+    expect(decision.documentAst.blocks.length).toBeGreaterThan(10);
+  });
+
+  test("keeps a document in a format it has no reader for, typed as such", async () => {
+    serve(() => []);
+    const decision = await buildCzUohsDecision(await recordOf("10158"));
+    expect(decision.fulltext).toBeUndefined();
+    expect(decision.isListingOnly).toBeUndefined();
+    expect(decision.sourceRawObjects?.["document"]).toEqual({
+      bytes: await fixtureBytes("cz-uohs-legacy-word.doc"),
+      contentType: "application/msword",
+    });
+    expect(JSON.stringify(decision.metadata["documentAbsence"])).toBe(
+      JSON.stringify("unsupported-format"),
+    );
+    expect(JSON.stringify(decision.metadata["documentExtraction"])).toBe(
+      JSON.stringify({
+        type: "failed",
+        failures: [
+          {
+            index: 0,
+            type: "unsupported-format",
+            contentType: "application/msword",
+            url: "https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/2012_R129.doc",
+          },
+        ],
+      }),
+    );
+    // No reader looked for a date, so none is said to be unpublished.
+    expect(decision.metadata["decisionDateAvailability"]).toBeUndefined();
+  });
+
+  test("a ZIP is a Word document only when it holds a Word body", async () => {
+    const zipOf = async (name: string) => {
+      const archive = new ZipArchive();
+      archive.set(name, "<w:document/>");
+      return new Uint8Array(await archive.generate());
+    };
+    const word = await zipOf("word/document.xml");
+    // A directory the archive owner refuses: its first entry's signature cut.
+    const refused = word.slice();
+    const view = new DataView(refused.buffer);
+    let directory = refused.length - 4;
+    while (view.getUint32(directory, true) !== 0x02_01_4b_50) {
+      directory -= 1;
+    }
+    refused[directory] = 0;
+    expect(czUohsDocumentFormatOf(refused)).toBe("application/octet-stream");
+    expect(czUohsDocumentFormatOf(word)).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    );
+    expect(czUohsDocumentFormatOf(await zipOf("content.xml"))).toBe(
+      "application/octet-stream",
+    );
+    expect(
+      czUohsDocumentFormatOf(await fixtureBytes("cz-uohs-word-document.docx")),
+    ).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    );
+  });
+
+  test("bytes no signature names are stored and typed unsupported, never read as a PDF", async () => {
+    const unknown = new TextEncoder().encode("not a document format");
+    testFetchState.set(asFetchMock(async () => new Response(unknown)));
+    const decision = await buildCzUohsDecision(await recordOf("23173"));
+    expect(decision.fulltext).toBeUndefined();
+    expect(decision.sourceRawObjects?.["document"]).toEqual({
+      bytes: unknown,
+      contentType: "application/octet-stream",
+    });
+    expect(JSON.stringify(decision.metadata["documentAbsence"])).toBe(
+      JSON.stringify("unsupported-format"),
+    );
+  });
+
+  test("an RTF file over the reading ceiling is stored and its read is a typed failure", async () => {
+    const oversized = new Uint8Array(CZ_UOHS_RTF_MAX_BYTES + 1).fill(0x20);
+    oversized.set(new TextEncoder().encode("{\\rtf1\\ansi "));
+    testFetchState.set(asFetchMock(async () => new Response(oversized)));
+    const decision = await buildCzUohsDecision(await recordOf("23173"));
+    expect(decision.fulltext).toBeUndefined();
+    expect(decision.sourceRawObjects?.["document"]?.contentType).toBe(
+      "application/rtf",
+    );
+    expect(JSON.stringify(decision.metadata["documentExtraction"])).toContain(
+      `over the ${CZ_UOHS_RTF_MAX_BYTES}-byte reading ceiling`,
+    );
+  });
+
+  test("a record that lists no document says so", async () => {
+    serve(() => []);
+    const decision = await buildCzUohsDecision(await recordOf("18232"));
+    expect(JSON.stringify(decision.metadata["documentAbsence"])).toBe(
+      JSON.stringify("no-document-published"),
+    );
+    expect(decision.textFields.summary).toEqual({
+      type: "absent",
+      reason: "not_published",
+    });
+    expect(decision.metadata["decisionDateAvailability"]).toBeUndefined();
+  });
+
+  test("reads a decision the office published as an RTF document", async () => {
+    const ast = await parseCzUohsDocument(
+      await fixtureBytes("cz-uohs-footnoted.rtf"),
+      { caseNumber: "footnoted", sourceUrl: "cz-uohs-footnoted.rtf" },
+    );
+    const text = ast.blocks.map(({ plainText }) => plainText).join("\n");
+    expect(text).toContain("Úřad pro ochranu hospodářské soutěže");
+    expect(ast.blocks.length).toBeGreaterThan(10);
+    const notes = ast.blocks.filter(
+      (block) => block.type === "paragraph" && block.note !== undefined,
+    );
+    // Every footnote mark links to a note the document carries.
+    expect(
+      [...JSON.stringify(ast.blocks).matchAll(/"href":"#([^"]+)"/gu)]
+        .map((match) => match[1]!)
+        .every((anchor) => notes.some(({ anchorId }) => anchorId === anchor)),
+    ).toBe(true);
+  });
+
+  test("the date of legal force the export marks unknown is no date", async () => {
+    const [template] = await records();
+    serve(() => []);
+    const decision = await buildCzUohsDecision({
+      ...template!,
+      datum_právní_moci: { typ: "Časový okamžik", datum: "1970-01-01" },
+      dokument: [],
+    });
+    expect(decision.metadata["legalForceDate"]).toBeNull();
+    expect(
+      JSON.stringify(decision.metadata["legalForceDateAvailability"]),
+    ).toBe(JSON.stringify({ status: "placeholder-by-source" }));
+  });
+
+  test("stores the date of legal force the export states as a date", async () => {
+    serve(() => []);
+    const decision = await buildCzUohsDecision(await recordOf("23173"));
+    expect(JSON.stringify(decision.metadata["legalForceDate"])).toBe(
+      JSON.stringify("2025-09-12"),
+    );
+    expect(decision.metadata["legalForceDateAvailability"]).toBeUndefined();
   });
 });
 

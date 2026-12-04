@@ -21,12 +21,28 @@ import {
   SheetTitle,
 } from "@stll/ui/sheet";
 
+import type { TranslationKey } from "@/i18n/types";
+
+import { entityViewToolbarActivity } from "./defaults.logic";
+import type { EntityViewToolbarLayout } from "./defaults.logic";
+
+const ACTIVITY_LABELS = {
+  both: "workspaces.views.viewSettingsFiltersAndSortActive",
+  filters: "workspaces.views.viewSettingsFiltersActive",
+  sort: "workspaces.views.viewSettingsSortActive",
+} as const satisfies Record<
+  NonNullable<ReturnType<typeof entityViewToolbarActivity>>,
+  TranslationKey
+>;
+
 export const EntityViewToolbarOverflow = ({
+  layout,
   filters,
   sorts,
   settings,
 }: EntityViewToolbarOverflowProps) => {
   const t = useTranslations();
+  const activity = entityViewToolbarActivity(layout);
   const opener = useRef<HTMLButtonElement>(null);
   const [panel, setPanel] = useState<{
     id: "filters" | "sorts" | "settings";
@@ -58,10 +74,28 @@ export const EntityViewToolbarOverflow = ({
     <>
       <Menu>
         <MenuTrigger
-          aria-label={t("workspaces.views.viewSettings")}
-          render={<Button ref={opener} size="icon-xs" variant="ghost" />}
+          aria-label={t(
+            activity === null
+              ? "workspaces.views.viewSettings"
+              : ACTIVITY_LABELS[activity],
+          )}
+          render={
+            <Button
+              className="relative"
+              ref={opener}
+              size="icon-xs"
+              variant="ghost"
+            />
+          }
         >
           <EllipsisIcon />
+          {activity !== null && (
+            <span
+              aria-hidden
+              className="bg-primary absolute end-1 top-1 size-1.5 rounded-full"
+              data-slot="view-settings-active-indicator"
+            />
+          )}
         </MenuTrigger>
         <MenuPopup align="end">
           {sections.map(({ id, title, Icon, content }) =>
@@ -112,6 +146,7 @@ export const EntityViewToolbarOverflow = ({
 };
 
 type EntityViewToolbarOverflowProps = {
+  layout: EntityViewToolbarLayout;
   filters: ReactNode;
   sorts: ReactNode;
   settings: ReactNode;

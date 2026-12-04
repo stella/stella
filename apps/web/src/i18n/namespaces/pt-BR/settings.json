@@ -101,6 +101,23 @@
       "apiKeyPlaceholder": "Insira sua chave de API",
       "apiKeySaved": "Chave salva {key}",
       "apiKeyUpdatePlaceholder": "Digite a nova chave para atualizar",
+      "azure": {
+        "addDeployment": "Adicionar implantação",
+        "chooseDeployments": "Em Avançado, escolha uma implantação do Azure para cada modo obrigatório.",
+        "chooseFamily": "Escolha primeiro a família de modelos da implantação.",
+        "deploymentDuplicate": "{deployment} já está na lista.",
+        "deploymentInvalid": "O nome de uma implantação começa com uma letra ou um dígito e usa apenas letras, dígitos, pontos, hifens e sublinhados, com até 64 caracteres.",
+        "deploymentLimit": "A lista está cheia. Remova uma implantação para adicionar outra.",
+        "deployments": "Implantações",
+        "deploymentsHint": "Digite o nome de cada implantação exatamente como aparece no Azure.",
+        "endpointHint": "O endpoint do recurso ou de um projeto do Foundry, como aparece no portal do Azure. As implantações são sempre chamadas pelo próprio recurso, as do Claude pelo host do Foundry dele.",
+        "family": "Família de modelos",
+        "familyFor": "Família de modelos de {deployment}",
+        "needsValidation": "Informe novamente o endpoint e as implantações deste recurso e salve para validá-los. Até lá, as solicitações de IA pelo Azure falham.",
+        "noDeployments": "Nenhuma implantação listada ainda.",
+        "removeDeployment": "Remover {deployment}",
+        "scope": "Escolha para cada implantação se ela executa um modelo da OpenAI ou um modelo Claude. As implantações do Claude também atendem ao modo PDF. Outros modelos do Foundry, como Mistral, Llama ou DeepSeek, não são compatíveis."
+      },
       "azureModelNotEnabled": "Confira se a implantação do modelo existe no recurso e na região do Azure selecionados e se esta chave pode acessá-la.",
       "baseUrl": "URL base",
       "bedrockModelNotEnabled": "Confira a disponibilidade do modelo na região da AWS selecionada, o acesso ao modelo e suas permissões do IAM. Ative um modelo ou escolha um modelo acessível e tente novamente.",
@@ -401,6 +418,25 @@
         "deviceActions": "Mais ações: {device}",
         "devicesDescription": "Os locais são aproximados, com base no endereço IP. Passe o cursor sobre um local ou selecione-o para vê-lo no mapa.",
         "devicesTitle": "Dispositivos conectados",
+        "emails": {
+          "description": "E-mails de segurança recentes enviados pelo stella para a sua conta. Abra esta lista diretamente no stella para confirmar se um e-mail de segurança foi realmente enviado por nós.",
+          "empty": "Nenhum e-mail de segurança registrado nos últimos {days} dias.",
+          "kind": {
+            "newDeviceSignIn": "Aviso de login em novo dispositivo",
+            "organizationRoleElevated": "Função na organização atualizada",
+            "signInMethodUnlinked": "Método de login removido",
+            "twoFactorBackupCodesRegenerated": "Códigos de backup regenerados",
+            "twoFactorDisabled": "Autenticação em dois fatores desativada",
+            "twoFactorEnabled": "Autenticação em dois fatores ativada"
+          },
+          "outcome": {
+            "accepted": "Encaminhado",
+            "acceptedUntracked": "Enviado (sem rastreamento)",
+            "failed": "Falha ao enviar",
+            "skipped": "Não enviado"
+          },
+          "title": "E-mails de segurança"
+        },
         "mapLabel": "Mapa: {place}",
         "navReviewCount": "{count, plural, one {# acesso para revisar} many {# acessos para revisar} other {# acessos para revisar}}",
         "newBadge": "Novo · para revisar",

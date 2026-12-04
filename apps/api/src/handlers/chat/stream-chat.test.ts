@@ -251,7 +251,10 @@ describe("streaming tool-use capability gate", () => {
   test("allows a tool-carrying turn on a model that streams tools", () => {
     expect(
       chatTurnRejectsStreamingTools({
-        model: { modelId: "us.anthropic.claude-sonnet-4-5-20250929-v1:0" },
+        model: {
+          provider: "bedrock",
+          modelId: "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+        },
         toolCount: 12,
       }),
     ).toBe(false);
@@ -260,7 +263,7 @@ describe("streaming tool-use capability gate", () => {
   test("allows an uncatalogued model rather than stripping its tools", () => {
     expect(
       chatTurnRejectsStreamingTools({
-        model: { modelId: "some-env-override-model" },
+        model: { provider: "openai", modelId: "some-env-override-model" },
         toolCount: 12,
       }),
     ).toBe(false);

@@ -21,6 +21,13 @@
     "title": "Delete matter"
   },
   {
+    "access": "read",
+    "command": ["matter", "lookup-court-proceeding"],
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "name": "lookup_court_proceeding",
+    "title": "Look up a Czech court proceeding"
+  },
+  {
     "access": "destructive",
     "command": ["matter", "link-contact"],
     "description": "Link a contact to a matter in a party role (opposing party/counsel, co-counsel, witness, expert witness, third party, judge, mediator, or other), or remove such a link. Pass contact_id with role to link. To unlink, pass matter_contact_id (precise, from list_matters) or contact_id alone; contact_id alone is rejected when the contact holds several roles on the matter. At the contact limit, unlink an existing matter_contact_id (without role) before linking another contact.",
@@ -198,14 +205,14 @@
   {
     "access": "read",
     "command": ["contact", "lookup-registry"],
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Use gleif for a Legal Entity Identifier (LEI) or legal name and optional legal_jurisdiction. Use us-fdic for a bank certificate number or name and optional headquarters location. On exact lookup, full detail includes GLEIF accounting parents or FDIC history and regulator. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs identify register records. Use save_contact before read_contact.",
     "name": "lookup_business_registry",
     "title": "Look up business registry"
   },
   {
     "access": "read",
     "command": ["contact", "check-counterparty"],
-    "description": "Screen a company or person; `check` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
     "name": "check_counterparty",
     "title": "Check counterparty"
   },
@@ -954,7 +961,7 @@
   {
     "access": "read",
     "command": ["capability", "contacts", "business-registries-check"],
-    "description": "Screen a company or person against an official source, such as the Czech insolvency or VAT register, or against every sanctions list. A register check returns one outcome: clear (the source answered and holds nothing adverse), found (with the adverse records), not-registered (the source holds no record of the subject), unavailable (the source could not answer; never read this as clear), or not-covered (the source cannot answer for this subject type). The sanctions check returns one outcome per list (clear, possible-match, incomplete or unavailable) with the edition screened, and is clear only when every list was fully screened and clear. Incomplete means only a bounded subset of the list was screened and nothing matched; it is not a clearance.",
+    "description": "Screen a company or person against an official source, such as the Czech insolvency or VAT register, Slovak tax lists, Polish VAT register, or supported sanctions lists. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown. A register check returns one outcome: clear (the source answered and holds nothing adverse), found (with matching records, which can include an unassessed Slovak tax reliability grade), not-registered (the source holds no record of the subject), unavailable (the source could not answer; never read this as clear), or not-covered (the source cannot answer for this subject type). The sanctions check returns one outcome per list (clear, possible-match, incomplete or unavailable) with the edition screened, and is clear only when every applicable supported list was fully screened and clear. Incomplete means only a bounded subset of the list was screened and nothing matched; it is not a clearance.",
     "name": "capability:contacts.business-registries.check",
     "title": "contacts.business-registries.check"
   },

@@ -2270,7 +2270,11 @@ if (!databaseUrl || !enabled) {
           (
             await run({
               ...adapter([entry()]),
-              getTotalCount: async () => ({ type: "count", total: 2 }),
+              getTotalCount: async () => ({
+                type: "count",
+                total: 2,
+                basis: "publisher-stated",
+              }),
             })
           ).status,
         ).toBe("listing_incomplete");
@@ -2305,7 +2309,11 @@ if (!databaseUrl || !enabled) {
           const retained = [...initial.slice(0, 6), added];
           const result = await run({
             ...adapter(retained),
-            getTotalCount: async () => ({ type: "count", total: 7 }),
+            getTotalCount: async () => ({
+              type: "count",
+              total: 7,
+              basis: "publisher-stated",
+            }),
             discover: async ({ cursor }) => {
               if (cursor === null) {
                 starts.push(cursor);

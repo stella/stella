@@ -14,6 +14,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { runEntityCheckShared } from "@/api/lib/business-registries/entity-checks";
 import type { CounterpartyCheckResult } from "@/api/lib/business-registries/entity-checks";
 import type { runSanctionsCheck } from "@/api/lib/business-registries/sanctions-check";
+import { POLISH_SANCTIONS_COVERAGE_NOTE } from "@/api/lib/business-registries/sanctions-check-vocabulary";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -37,15 +38,13 @@ export const COUNTERPARTY_CHECK_TOOL_NAME =
 const MCP_TOOL_NAME = "check_counterparty";
 
 const TOOL_DESCRIPTION =
-  "Screen a company or person against registers or sanctions lists. " +
-  "Register results: clear, found, not-registered (not a clearance), " +
-  "unavailable (not cleared), not-covered. Verify person matches by " +
-  "identity. Sanctions: per-list clear, possible-match (human review, " +
-  "not a confirmed hit), incomplete (only a bounded subset screened, no " +
-  "match: not a clearance), unavailable (not cleared; name unchecked " +
-  "lists). Overall clear only when every list was fully screened clear. " +
-  "For screened lists cite the edition and binding/informational status; " +
-  "unavailable editions were not screened. Mention pending updates.";
+  "Verify person matches. Absent, incomplete or unavailable gives no clearance. " +
+  "Sanctions clears only if all lists are fully screened and clear. " +
+  "Treat possible matches as tentative and send for human review. " +
+  "Name unchecked lists, cite editions and binding status, and flag pending updates. " +
+  "SK tax checks use company IČO. A found reliability grade can be unassessed." +
+  " For Polish VAT use pl-vat-status with a NIP and optional as_of." +
+  ` ${POLISH_SANCTIONS_COVERAGE_NOTE}`;
 
 type CreateCounterpartyCheckToolsArgs = {
   scopedDb: ScopedDb;
@@ -101,7 +100,7 @@ export const createCounterpartyCheckTools = ({
           toRegistryChatToolError(validationErrorResult(parsed.issues).error),
         );
       }
-      const { check, subject } = parsed.output;
+      const { check, subject, as_of } = parsed.output;
       const observer = actionRequestObserver(
         organizationId,
         ACTION_COST_CALL_KIND.registryRequest,
@@ -114,6 +113,7 @@ export const createCounterpartyCheckTools = ({
             permit: grantThirdPartyOutboundPermit(),
             check,
             subject: checked,
+            asOf: as_of,
             runCheck,
             sanctions: {
               scopedDb,

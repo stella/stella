@@ -4680,7 +4680,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Use gleif for a Legal Entity Identifier (LEI) or legal name and optional legal_jurisdiction. Use us-fdic for a bank certificate number or name and optional headquarters location. On exact lookup, full detail includes GLEIF accounting parents or FDIC history and regulator. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs identify register records. Use save_contact before read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -4713,25 +4713,25 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query"
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full)."
         },
         "query": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)"
+          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or company name; KRS names are verified"
         },
         "legal_jurisdiction": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search only. ISO country or subdivision code, such as US or US-CA."
+          "description": "GLEIF name search only: ISO country or subdivision code."
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search only. Headquarters state code, city, or city and state, such as Sioux Falls, SD."
+          "description": "FDIC name search only: headquarters city, state code or both."
         },
         "detail": {
           "enum": [
@@ -4739,7 +4739,96 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO), GLEIF accounting parents, or FDIC institution history and regulator. Default: standard."
+          "description": "Full adds available history, filings, linked people, KRS representation, RPO NBS licences, ARES trade licences (RŽP), GLEIF accounting parents, FDIC history and regulator. Default: standard."
+        }
+      }
+    }
+  },
+  {
+    "name": "lookup_court_proceeding",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Look up a Czech court proceeding only retrieves or computes data.",
+      "destructiveHint": "Look up a Czech court proceeding does not change state.",
+      "openWorldHint": "Look up a Czech court proceeding can access public or external entities outside the private workspace."
+    },
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "annotations": {
+      "title": "Look up a Czech court proceeding",
+      "destructiveHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "Registry and exact court file number.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "cz-infosoud"
+                  ],
+                  "description": "Czech courts (InfoSoud)",
+                  "type": "string"
+                },
+                "court": {
+                  "type": "string",
+                  "maxLength": 160,
+                  "pattern": "\\\\S",
+                  "description": "Official court code, such as 'NS', or the full Czech court name, such as 'Nejvyšší soud'."
+                },
+                "file_number": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^(?<cisloSenatu>\\\\d{1,15})\\\\s*(?<druhVeci>[A-Za-z]+)\\\\s*(?<bcVec>\\\\d{1,15})\\\\s*(?:[/_]\\\\s*|\\\\s+)(?<rocnik>[1-9]\\\\d{3})$",
+                  "description": "Spisová značka as one string, for example '21 C 123/2024'. Omit any court suffix."
+                }
+              },
+              "required": [
+                "type",
+                "court",
+                "file_number"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "cz-isir"
+                  ],
+                  "description": "Czech insolvency register (ISIR)",
+                  "type": "string"
+                },
+                "court": {
+                  "type": "string",
+                  "maxLength": 16,
+                  "description": "Official insolvency court code, such as KSPH. Omit it if the file number already starts with the court code."
+                },
+                "file_number": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Czech insolvency file number, for example 'KSPH 38 INS 1234/2024'. Include the court prefix unless you pass the court code separately."
+                }
+              },
+              "required": [
+                "type",
+                "file_number"
+              ],
+              "additionalProperties": false
+            }
+          ]
         }
       }
     }
@@ -4753,7 +4842,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Check counterparty does not change state.",
       "openWorldHint": "Check counterparty can access public or external entities outside the private workspace."
     },
-    "description": "Screen a company or person; \`check\` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
     "annotations": {
       "title": "Check counterparty",
       "destructiveHint": false,
@@ -4772,10 +4861,14 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "enum": [
             "cz-insolvency",
             "cz-vat-reliability",
+            "pl-vat-status",
+            "sk-vat-status",
+            "sk-tax-reliability",
+            "sk-tax-arrears",
             "sanctions"
           ],
           "type": "string",
-          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
+          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: supported EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
           "x-stella-agent-input": {
             "kind": "enum"
           }
@@ -4802,7 +4895,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default) or SK; register checks cover CZ only. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default), SK or PL; Polish sanctions screening takes a 10-digit KRS number. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -5014,6 +5107,15 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
               "additionalProperties": false
             }
           ]
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date",
+          "maxLength": 10,
+          "description": "Date for pl-vat-status only. Defaults to today in Poland. Use ISO YYYY-MM-DD; unambiguous localized calendar dates are normalized.",
+          "x-stella-agent-input": {
+            "kind": "date"
+          }
         }
       }
     }
@@ -12646,7 +12748,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Use gleif for a Legal Entity Identifier (LEI) or legal name and optional legal_jurisdiction. Use us-fdic for a bank certificate number or name and optional headquarters location. On exact lookup, full detail includes GLEIF accounting parents or FDIC history and regulator. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs identify register records. Use save_contact before read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -12679,25 +12781,25 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query"
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full)."
         },
         "query": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)"
+          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or company name; KRS names are verified"
         },
         "legal_jurisdiction": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search only. ISO country or subdivision code, such as US or US-CA."
+          "description": "GLEIF name search only: ISO country or subdivision code."
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search only. Headquarters state code, city, or city and state, such as Sioux Falls, SD."
+          "description": "FDIC name search only: headquarters city, state code or both."
         },
         "detail": {
           "enum": [
@@ -12705,7 +12807,96 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO), GLEIF accounting parents, or FDIC institution history and regulator. Default: standard."
+          "description": "Full adds available history, filings, linked people, KRS representation, RPO NBS licences, ARES trade licences (RŽP), GLEIF accounting parents, FDIC history and regulator. Default: standard."
+        }
+      }
+    }
+  },
+  {
+    "name": "lookup_court_proceeding",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Look up a Czech court proceeding only retrieves or computes data.",
+      "destructiveHint": "Look up a Czech court proceeding does not change state.",
+      "openWorldHint": "Look up a Czech court proceeding can access public or external entities outside the private workspace."
+    },
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "annotations": {
+      "title": "Look up a Czech court proceeding",
+      "destructiveHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "Registry and exact court file number.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "cz-infosoud"
+                  ],
+                  "description": "Czech courts (InfoSoud)",
+                  "type": "string"
+                },
+                "court": {
+                  "type": "string",
+                  "maxLength": 160,
+                  "pattern": "\\\\S",
+                  "description": "Official court code, such as 'NS', or the full Czech court name, such as 'Nejvyšší soud'."
+                },
+                "file_number": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^(?<cisloSenatu>\\\\d{1,15})\\\\s*(?<druhVeci>[A-Za-z]+)\\\\s*(?<bcVec>\\\\d{1,15})\\\\s*(?:[/_]\\\\s*|\\\\s+)(?<rocnik>[1-9]\\\\d{3})$",
+                  "description": "Spisová značka as one string, for example '21 C 123/2024'. Omit any court suffix."
+                }
+              },
+              "required": [
+                "type",
+                "court",
+                "file_number"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "cz-isir"
+                  ],
+                  "description": "Czech insolvency register (ISIR)",
+                  "type": "string"
+                },
+                "court": {
+                  "type": "string",
+                  "maxLength": 16,
+                  "description": "Official insolvency court code, such as KSPH. Omit it if the file number already starts with the court code."
+                },
+                "file_number": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Czech insolvency file number, for example 'KSPH 38 INS 1234/2024'. Include the court prefix unless you pass the court code separately."
+                }
+              },
+              "required": [
+                "type",
+                "file_number"
+              ],
+              "additionalProperties": false
+            }
+          ]
         }
       }
     }
@@ -12719,7 +12910,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Check counterparty does not change state.",
       "openWorldHint": "Check counterparty can access public or external entities outside the private workspace."
     },
-    "description": "Screen a company or person; \`check\` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
     "annotations": {
       "title": "Check counterparty",
       "destructiveHint": false,
@@ -12738,10 +12929,14 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "enum": [
             "cz-insolvency",
             "cz-vat-reliability",
+            "pl-vat-status",
+            "sk-vat-status",
+            "sk-tax-reliability",
+            "sk-tax-arrears",
             "sanctions"
           ],
           "type": "string",
-          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
+          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: supported EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
           "x-stella-agent-input": {
             "kind": "enum"
           }
@@ -12768,7 +12963,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default) or SK; register checks cover CZ only. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default), SK or PL; Polish sanctions screening takes a 10-digit KRS number. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -12980,6 +13175,15 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
               "additionalProperties": false
             }
           ]
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date",
+          "maxLength": 10,
+          "description": "Date for pl-vat-status only. Defaults to today in Poland. Use ISO YYYY-MM-DD; unambiguous localized calendar dates are normalized.",
+          "x-stella-agent-input": {
+            "kind": "date"
+          }
         }
       }
     }
@@ -18512,7 +18716,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Use gleif for a Legal Entity Identifier (LEI) or legal name and optional legal_jurisdiction. Use us-fdic for a bank certificate number or name and optional headquarters location. On exact lookup, full detail includes GLEIF accounting parents or FDIC history and regulator. Result IDs belong to the external registry, not stella's contact directory.",
+    "description": "Look up a company in a public business register. Returned IDs identify register records.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -18545,25 +18749,25 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query"
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full)."
         },
         "query": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)"
+          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or company name; KRS names are verified"
         },
         "legal_jurisdiction": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search only. ISO country or subdivision code, such as US or US-CA."
+          "description": "GLEIF name search only: ISO country or subdivision code."
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search only. Headquarters state code, city, or city and state, such as Sioux Falls, SD."
+          "description": "FDIC name search only: headquarters city, state code or both."
         },
         "detail": {
           "enum": [
@@ -18571,7 +18775,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO), GLEIF accounting parents, or FDIC institution history and regulator. Default: standard."
+          "description": "Full adds available history, filings, linked people, KRS representation, RPO NBS licences, ARES trade licences (RŽP), GLEIF accounting parents, FDIC history and regulator. Default: standard."
         }
       }
     }

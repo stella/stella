@@ -18,10 +18,10 @@ test("multiple domestic registries require an explicit choice irrespective of or
   for (const registries of [
     [
       { id: "ares", name: "ARES" },
-      { id: "orsr", name: "ORSR" },
+      { id: "rpo", name: "RPO" },
     ],
     [
-      { id: "orsr", name: "ORSR" },
+      { id: "rpo", name: "RPO" },
       { id: "ares", name: "ARES" },
     ],
   ] as const) {
@@ -42,7 +42,7 @@ test("the saved primary practice jurisdiction takes precedence among domestic re
     getDefaultDesktopRegistry({
       registries: [
         { id: "ares", name: "ARES" },
-        { id: "orsr", name: "ORSR" },
+        { id: "rpo", name: "RPO" },
         { id: "vies", name: "VIES" },
       ],
       practiceJurisdictions: [
@@ -50,7 +50,7 @@ test("the saved primary practice jurisdiction takes precedence among domestic re
         { countryCode: "SK", isPrimary: true },
       ],
     }),
-  ).toBe("orsr");
+  ).toBe("rpo");
 });
 
 test("conflicting primary jurisdictions still require an explicit choice", () => {
@@ -58,7 +58,7 @@ test("conflicting primary jurisdictions still require an explicit choice", () =>
     getDefaultDesktopRegistry({
       registries: [
         { id: "ares", name: "ARES" },
-        { id: "orsr", name: "ORSR" },
+        { id: "rpo", name: "RPO" },
       ],
       practiceJurisdictions: [
         { countryCode: "CZ", isPrimary: true },
@@ -68,7 +68,7 @@ test("conflicting primary jurisdictions still require an explicit choice", () =>
   ).toBeNull();
 });
 
-test("a supplementary register defers to its jurisdiction's primary register", () => {
+test("Slovakia defaults to RPO while the commercial register requires explicit selection", () => {
   const practiceJurisdictions = [
     { countryCode: "SK", isPrimary: true },
   ] as const;
@@ -80,13 +80,13 @@ test("a supplementary register defers to its jurisdiction's primary register", (
       ],
       practiceJurisdictions,
     }),
-  ).toBe("orsr");
+  ).toBe("rpo");
   expect(
     getDefaultDesktopRegistry({
-      registries: [{ id: "rpo", name: "RPO" }],
+      registries: [{ id: "orsr", name: "ORSR" }],
       practiceJurisdictions,
     }),
-  ).toBe("rpo");
+  ).toBeNull();
 });
 
 test("absent or disabled domestic registry does not acquire a default", () => {

@@ -304,8 +304,8 @@ export const useQuestionColumns = ({
         }),
         ...(canRun
           ? {
-              actionProps: {
-                children: t("caseLaw.research.runConfirm"),
+              action: {
+                label: t("caseLaw.research.runConfirm"),
                 onClick: () => askToRun(column),
               },
             }

@@ -1,8 +1,10 @@
 import * as v from "valibot";
 
 import { toAppRedirectTo } from "@/lib/redirect";
-import { optionalFlagSearchSchema } from "@/lib/schema";
-import { routeSearchSchema } from "@/route-search-params";
+import {
+  optionalFlagSearchSchema,
+  routeSearchSchema,
+} from "@/route-search-params";
 
 export const onboardingSearchSchema = routeSearchSchema({
   preview: optionalFlagSearchSchema,

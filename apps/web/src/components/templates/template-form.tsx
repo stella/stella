@@ -1320,11 +1320,13 @@ const RegistryAutofillControl = ({
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
-          {LOOKUP_REGISTRY_OPTIONS.map((option) => (
-            <SelectItem key={option.slug} value={option.slug}>
-              {option.label}
-            </SelectItem>
-          ))}
+          {LOOKUP_REGISTRY_OPTIONS.filter(({ slug }) => slug !== "orsr").map(
+            (option) => (
+              <SelectItem key={option.slug} value={option.slug}>
+                {option.label}
+              </SelectItem>
+            ),
+          )}
         </SelectPopup>
       </Select>
       <Input
@@ -1904,7 +1906,10 @@ export const TemplateForm = ({
   );
 
   const { generationDisabledReason, chooseMatterDisabledReason } =
-    templateDisabledReasons({ loading, t });
+    templateDisabledReasons({
+      loading,
+      t,
+    });
   // Only count errors for currently visible fields;
   // hidden fields may retain stale errors in state.
   const hasErrors = Object.entries(errors).some(([path, msg]) => {
@@ -2417,7 +2422,8 @@ export const TemplateForm = ({
 
   return (
     <Form
-      className="min-h-0 flex-1 gap-0"
+      className="flex-1"
+      layout="sections"
       dirty={
         JSON.stringify({ values, clauseOverrides }) !==
         JSON.stringify({ values: initialFormValues, clauseOverrides: {} })

@@ -3,6 +3,7 @@ import { useSearch } from "@tanstack/react-router";
 import {
   ButtonFace,
   buttonFaceClassName,
+  FormFace,
   InputFace,
 } from "@stll/ui/control-face";
 import {
@@ -28,8 +29,10 @@ export const PublicLawSearchFace = ({
     select: (search) => (typeof search.q === "string" ? search.q : ""),
   });
   return (
-    <div
-      className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-center gap-2"
+    <FormFace
+      className="mx-auto max-w-2xl"
+      density="compact"
+      layout="inline"
       role="search"
     >
       <InputFace
@@ -59,6 +62,6 @@ export const PublicLawSearchFace = ({
           <PendingText barClassName="w-16" id="common.askInChat" />
         </span>
       )}
-    </div>
+    </FormFace>
   );
 };

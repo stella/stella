@@ -210,7 +210,7 @@
     "adm-zip": "0.6.1",
     "body-parser": "2.4.0",
     "brace-expansion": "5.0.12",
-    "dompurify": "3.4.18",
+    "dompurify": "3.5.0",
     "expo-constants": "58.0.16",
     "expo-modules-core": "58.1.0",
     "fast-uri": "3.1.9",
@@ -238,7 +238,18 @@
     "shell-quote": "1.12.0",
     "svgo": "4.1.0",
     "undici": "8.12.4",
-    "cross-spawn": "7.1.0"
+    "cross-spawn": "7.1.0",
+    "@expo/cli/ws": "8.23.0",
+    "@expo/ws-tunnel/ws": "8.23.0",
+    "@google/genai/ws": "8.23.0",
+    "@mistralai/mistralai/ws": "8.23.0",
+    "@tanstack/devtools-event-bus/ws": "8.23.0",
+    "happy-dom/ws": "8.23.0",
+    "openai/ws": "8.23.0",
+    "@react-native/dev-middleware/ws": "7.5.14",
+    "metro/ws": "7.5.14",
+    "react-devtools-core/ws": "7.5.14",
+    "react-native/ws": "7.5.14"
   },
   "packageManager": "bun@1.4.5",
   "catalog": {
@@ -376,7 +387,8 @@
     "@vscode/markdown-editor@0.0.2-184": "patches/@vscode%2Fmarkdown-editor@0.0.2-184.patch",
     "@better-auth/oauth-provider@1.7.25": "patches/@better-auth%2Foauth-provider@1.7.25.patch",
     "@better-auth/cimd@1.7.25": "patches/@better-auth%2Fcimd@1.7.25.patch",
-    "@neftaly/editcontext-polyfill@0.1.1": "patches/@neftaly%2Feditcontext-polyfill@0.1.1.patch"
+    "@neftaly/editcontext-polyfill@0.1.1": "patches/@neftaly%2Feditcontext-polyfill@0.1.1.patch",
+    "@tanstack/router-core@1.171.39": "patches/@tanstack%2Frouter-core@1.171.39.patch"
   },
   "trustedDependencies": [
     "lefthook"

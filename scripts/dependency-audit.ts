@@ -47,6 +47,7 @@ import { repoRelativePath } from "@stll/portable-path";
 
 import { BASELINE_PATHS } from "./baseline-paths";
 import { readLockedPackages } from "./check-standalone-lockfiles";
+import { extendTemporaryExclude } from "./check-stll-quarantine-excludes";
 import {
   expiringAcceptances,
   type LapsedAcceptance,
@@ -405,13 +406,33 @@ const gatedAdvisoriesFromAuditResult = ({
       }
       const id = ghsaId(advisory);
       const key = `${id}\0${pkg}`;
-      if (!byAdvisory.has(key)) {
+      const vulnerableVersions = asText(advisory["vulnerable_versions"]);
+      const existing = byAdvisory.get(key);
+      // One advisory covering several release lines arrives as one entry per
+      // line. Every line stays in the range, so no copy drops out of the gate.
+      if (existing === undefined) {
         byAdvisory.set(key, {
           id,
           severity,
           package: pkg,
           title: asText(advisory["title"]),
-          vulnerableVersions: asText(advisory["vulnerable_versions"]),
+          vulnerableVersions,
+        });
+      } else {
+        // An entry without a range keeps the merged range empty, so the
+        // assessment still fails closed on it.
+        const ranges = [
+          ...existing.vulnerableVersions.split(" || "),
+          vulnerableVersions,
+        ];
+        byAdvisory.set(key, {
+          ...existing,
+          severity: [existing.severity, severity].includes("critical")
+            ? "critical"
+            : "high",
+          vulnerableVersions: ranges.includes("")
+            ? ""
+            : [...new Set(ranges)].join(" || "),
         });
       }
     }
@@ -603,8 +624,9 @@ const applyRemediationProposal = async (
 };
 
 /**
- * `bunfig` with a quarantine exclusion for each package it does not list yet.
- * With `lockedPackages`, only the packages that lockfile resolves are added.
+ * `bunfig` with a quarantine exclusion for each package it does not list yet,
+ * and an existing temporary exclusion extended to a later expiry. With
+ * `lockedPackages`, only the packages that lockfile resolves are touched.
  */
 export const withQuarantineExclusions = ({
   bunfig,
@@ -615,18 +637,34 @@ export const withQuarantineExclusions = ({
   exclusions: readonly { package: string; quarantineExpires: string }[];
   lockedPackages?: ReadonlySet<string>;
 }): string => {
-  let current = bunfig;
-  for (const exclusion of exclusions) {
+  // One entry excludes the whole package, so it must last until the last of
+  // its selected releases (one per release line) leaves quarantine.
+  const latestExpiry = new Map<string, string>();
+  for (const { package: name, quarantineExpires } of exclusions) {
+    const known = latestExpiry.get(name);
     if (
-      (lockedPackages !== undefined &&
-        !lockedPackages.has(exclusion.package)) ||
-      current.includes(`"${exclusion.package}"`)
+      known === undefined ||
+      Date.parse(quarantineExpires) > Date.parse(known)
     ) {
+      latestExpiry.set(name, quarantineExpires);
+    }
+  }
+  let current = bunfig;
+  for (const [name, quarantineExpires] of latestExpiry) {
+    if (lockedPackages !== undefined && !lockedPackages.has(name)) {
+      continue;
+    }
+    if (current.includes(`"${name}"`)) {
+      current = extendTemporaryExclude({
+        bunfig: current,
+        name,
+        expiresAt: quarantineExpires,
+      });
       continue;
     }
     current = addQuarantineExclusion(
       current,
-      `  "${exclusion.package}", # quarantine-expires: ${exclusion.quarantineExpires}`,
+      `  "${name}", # quarantine-expires: ${quarantineExpires}`,
     );
   }
   return current;

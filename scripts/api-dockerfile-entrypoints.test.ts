@@ -246,6 +246,19 @@ const STANDALONE_BUNDLES = [
   "/app/bundles/server.js",
 ];
 
+test("the planning command ships through the existing split operator bundle", () => {
+  const output = "/app/plan-decision-body-restoration.js";
+  const bundle = buildForOutput(output);
+  expect(bundle).toContain(
+    "apps/api/src/scripts/plan-decision-body-restoration.ts",
+  );
+  expect(bundle).toContain("--splitting");
+  expect(bundle).toContain("--define __STELLA_RELEASE__=true");
+  expect(
+    runnerOutputs("/app/bundles/plan-decision-body-restoration.js"),
+  ).toEqual([output]);
+});
+
 test("operator scripts build once, sharing their code through chunks", () => {
   const scripts = bundleBuilds(stage("builder")).filter((bundle) =>
     /--outdir(?:=|\s+)\/app\/bundles(?:\s|$)/u.test(bundle),

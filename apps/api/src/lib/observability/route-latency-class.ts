@@ -351,6 +351,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/me/delete/pending-tasks": "crud",
   "GET /v1/me/oauth-connections": "crud",
   "GET /v1/me/professional-use": "crud",
+  "GET /v1/me/security-emails": "crud",
   "GET /v1/me/sso-sign-in": "crud",
   "GET /v1/me/role": "crud",
   "GET /v1/memories": "crud",

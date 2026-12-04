@@ -25,8 +25,25 @@ import {
 
 export { provisionDesignatorSchema } from "@stll/legal-ast/provision-reference";
 export {
+  checkEuSelection,
+  EU_PATH_LEVELS,
+  EU_PATH_ROOTS,
+  type EuPathLevel,
+  type EuPathProblem,
+  type EuPathRoot,
+  euPathAnchor,
+  type EuSelectionData,
+  euSelectionSchema,
+  parseEuPathAnchor,
+} from "./eu-provision-path";
+export {
+  decodeEuSelectionWire,
   decodeProvisionSelectionWire,
+  encodeEuSelectionWire,
   encodeProvisionSelectionWire,
+  EU_PATH_KIND,
+  type EuSelectionDecodeError,
+  type EuSelectionEncodeError,
   MAX_STORED_SELECTION_BYTES,
   PROVISION_SELECTION_VERSION,
   type ProvisionPathData,

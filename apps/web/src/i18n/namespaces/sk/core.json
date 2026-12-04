@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "Keď spis vidia iba priradení ľudia, musí k nemu zostať priradený aspoň jeden člen tímu. Najprv niekoho priraďte.",
       "matterVisibilityWideningUnconfirmed": "Táto zmena sprístupní spis viacerým ľuďom. Potvrďte ju a skúste to znova.",
       "mcpAuthorizationApprovalRequired": "Skôr než sa budete môcť pripojiť, musí správca tento konektor schváliť.",
+      "mcpOAuthRegistrationRefused": "Služba za týmto konektorom odmietla zaregistrovať aplikáciu stella. Požiadajte správcu, aby tento konektor skontroloval.",
       "notOrganizationMember": "Nie ste členom tejto organizácie.",
       "organizationDataBoxLimitReached": "Táto organizácia dosiahla limit dátových schránok. Skôr než pridáte ďalšiu, jednu odstráňte.",
       "organizationDataBoxesChanged": "Dátové schránky organizácie sa medzitým zmenili. Načítajte stránku znova a akciu zopakujte.",
@@ -747,7 +748,10 @@
     "registryCredentialUserAgent": "Kontaktné údaje pre SEC",
     "registryCredentialUserAgentHint": "Zadajte názov organizácie a kontaktný e-mail. Údaje sa bezpečne uložia pre všetkých kolegov v organizácii.",
     "registryDetails": {
-      "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné"
+      "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné",
+      "tradeLicence": "Živnosť",
+      "tradeLicencesAbsent": "ARES neuvádza žiadne živnosti.",
+      "tradeRegisterUnavailable": "Údaje zo živnostenského registra sú dočasne nedostupné."
     },
     "registryKrsHint": "KRS vyhľadáva podľa registračného čísla, nie podľa názvu spoločnosti. Zadajte desaťmiestne číslo KRS vrátane úvodných núl (napr. 0000006865).",
     "registryNameSearchNotFound": "Tomuto názvu nezodpovedá žiadna overená spoločnosť. Nasledujúci kandidáti boli zamietnutí:",

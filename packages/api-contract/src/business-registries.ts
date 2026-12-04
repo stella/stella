@@ -17,6 +17,11 @@ export const BUSINESS_REGISTRY_SLUGS = [
 
 export type BusinessRegistrySlug = (typeof BUSINESS_REGISTRY_SLUGS)[number];
 
+/** ORSR is an explicit Slovak commercial-register source for history and filings. */
+export const isBusinessRegistryExplicitOnly = (
+  slug: BusinessRegistrySlug,
+): slug is "orsr" => slug === "orsr";
+
 export type BusinessRegistrySearchCapabilities = {
   nameSearch: "native" | "verified-web" | "unsupported";
   identifierKinds: readonly string[];
@@ -38,7 +43,7 @@ export const BUSINESS_REGISTRY_SEARCH_CAPABILITIES = {
     nameSearch: "verified-web",
     identifierKinds: ["KRS number", "NIP", "REGON"],
   },
-  orsr: { nameSearch: "native", identifierKinds: ["IČO"] },
+  orsr: { nameSearch: "unsupported", identifierKinds: ["IČO"] },
   prh: { nameSearch: "native", identifierKinds: ["business ID"] },
   "recherche-entreprises": {
     nameSearch: "native",

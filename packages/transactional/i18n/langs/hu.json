@@ -57,7 +57,11 @@
     "preview": "Használja ezt a kódot személyazonossága igazolásához",
     "signIn": "Használja ezt a kódot a stella fiókjába való bejelentkezéshez.",
     "subject": "Az Ön stella ellenőrző kódja",
-    "twoFactorManage": "Használja ezt a kódot a kétfaktoros hitelesítés beállításainak módosítására vonatkozó megerősítéshez."
+    "twoFactorDisable": "Ezzel a kóddal kapcsolhatja ki a kétlépcsős hitelesítést a stella fiókjában.",
+    "twoFactorEnable": "Ezzel a kóddal kapcsolhatja be a kétlépcsős hitelesítést a stella fiókjában.",
+    "twoFactorGenerateBackupCodes": "Ezzel a kóddal hozhat létre új tartalék kódokat a stella fiókjához.",
+    "twoFactorGetTotpUri": "Ezzel a kóddal tekintheti meg a hitelesítő alkalmazás beállítási kulcsát.",
+    "unlinkAccount": "Ezzel a kóddal távolíthat el egy bejelentkezési módot a stella fiókjából."
   },
   "pushAlert": {
     "announcement": "A szervezete közleményt tett közzé",
@@ -79,5 +83,40 @@
     "failedPreview": "A jelentés exportálását nem sikerült befejezni",
     "failedSubject": "A jelentés exportálását nem sikerült befejezni",
     "privacy": "Ez az e-mail nem tartalmaz jelentéstartalmat vagy fájlneveket."
+  },
+  "securityAlert": {
+    "action": "Biztonsági beállítások ellenőrzése",
+    "actionNote": "A gomb megnyitja a Beállítások › Biztonság oldalt.",
+    "guidance": "Ha Ön végezte ezt a módosítást, nincs teendője. Ha nem, nyissa meg a stella alkalmazást, és azonnal ellenőrizze a biztonsági beállításait.",
+    "organizationRoleElevated": {
+      "body": "A szerepköre a(z) {organizationName} szervezetben erre módosult: {role, select, owner {tulajdonos} other {adminisztrátor}}.",
+      "heading": "Szervezeti szerepkör frissítve",
+      "preview": "A szerepköre a(z) {organizationName} szervezetben mostantól {role, select, owner {tulajdonos} other {adminisztrátor}}",
+      "subject": "A szerepköre frissült a(z) {organizationName} szervezetben"
+    },
+    "signInMethodUnlinked": {
+      "body": "Egy bejelentkezési mód eltávolításra került a stella fiókjából.",
+      "heading": "Bejelentkezési mód eltávolítva",
+      "preview": "Egy bejelentkezési mód eltávolításra került a stella fiókjából",
+      "subject": "Bejelentkezési mód eltávolítva a stella fiókjából"
+    },
+    "twoFactorBackupCodesRegenerated": {
+      "body": "Új tartalék kódok jöttek létre a stella fiókjához. A korábbi, fel nem használt tartalék kódok érvényüket vesztették.",
+      "heading": "Új tartalék kódok létrehozva",
+      "preview": "Új tartalék kódok jöttek létre a stella fiókjához",
+      "subject": "Új tartalék kódok létrehozva a stella fiókjához"
+    },
+    "twoFactorDisabled": {
+      "body": "A kétlépcsős hitelesítés ki lett kapcsolva a stella fiókjában.",
+      "heading": "Kétlépcsős hitelesítés kikapcsolva",
+      "preview": "A kétlépcsős hitelesítés ki lett kapcsolva a stella fiókjában",
+      "subject": "Kétlépcsős hitelesítés kikapcsolva a stella fiókjában"
+    },
+    "twoFactorEnabled": {
+      "body": "A kétlépcsős hitelesítés beállításra vagy frissítésre került a stella fiókjában.",
+      "heading": "Kétlépcsős hitelesítés bekapcsolva",
+      "preview": "A kétlépcsős hitelesítés be lett kapcsolva a stella fiókjában",
+      "subject": "Kétlépcsős hitelesítés bekapcsolva a stella fiókjában"
+    }
   }
 }

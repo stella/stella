@@ -264,17 +264,22 @@ describe("a jurisdiction with more than one register", () => {
 
     await execute({ jurisdiction: "SK", query: "31333532" }, context);
     await execute(
-      { jurisdiction: "SK", query: "31333532", registry: "rpo" },
+      {
+        jurisdiction: "SK",
+        query: "31333532",
+        registry: "orsr",
+        detail: "full",
+      },
       context,
     );
 
-    expect(calls).toEqual(["orsr", "rpo"]);
+    expect(calls).toEqual(["rpo", "orsr"]);
   });
 
-  test("uses the only enabled register when the default is off", async () => {
+  test("does not use ORSR as a fallback when RPO is off", async () => {
     const calls: string[] = [];
     const { execute } = executorFor([
-      recordingHandler(BUSINESS_REGISTRY_DISPATCH.rpo, calls),
+      recordingHandler(BUSINESS_REGISTRY_DISPATCH.orsr, calls),
     ]);
 
     await execute(
@@ -282,7 +287,28 @@ describe("a jurisdiction with more than one register", () => {
       { emitCustomEvent: () => undefined },
     );
 
-    expect(calls).toEqual(["rpo"]);
+    expect(calls).toEqual([]);
+  });
+
+  test("rejects ordinary ORSR requests without reaching the register", async () => {
+    const calls: string[] = [];
+    const { execute } = executorFor([
+      recordingHandler(BUSINESS_REGISTRY_DISPATCH.orsr, calls),
+      recordingHandler(BUSINESS_REGISTRY_DISPATCH.rpo, calls),
+    ]);
+
+    const error = await rejectionOf(
+      Promise.resolve(
+        execute(
+          { jurisdiction: "SK", registry: "orsr", query: "31333532" },
+          { emitCustomEvent: () => undefined },
+        ),
+      ),
+    );
+    expect(String(error)).toContain(
+      "ORSR requires a Slovak IČO and full detail",
+    );
+    expect(calls).toEqual([]);
   });
 
   test("refuses a register that does not cover the jurisdiction", async () => {
@@ -320,7 +346,6 @@ describe("a jurisdiction with more than one register", () => {
       input: Parameters<typeof execute>[0],
     ): Promise<unknown> => await execute(input, context);
 
-    // The default SK register is orsr; the chip names rpo, so rpo answers.
     await call({ jurisdiction: "SK", query: "31333532" });
     expect(calls).toEqual(["rpo"]);
 
@@ -349,6 +374,8 @@ describe("a jurisdiction with more than one register", () => {
         registry: { enum: ["orsr", "rpo"] },
       },
     });
-    expect(JSON.stringify(schema)).toContain("rpo (SK) covers every Slovak");
+    expect(JSON.stringify(schema)).toContain(
+      "Select orsr only for full commercial-register history or filing metadata",
+    );
   });
 });

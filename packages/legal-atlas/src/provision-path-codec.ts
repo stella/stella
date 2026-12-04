@@ -23,6 +23,11 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import {
+  checkEuSelection,
+  type EuPathProblem,
+  type EuSelectionData,
+} from "./eu-provision-path";
 import { SENTENCE_NUMBER_SOURCE } from "./provision-citation-grammars";
 import type { ReadableProfile } from "./provision-citation-profile";
 import {
@@ -335,19 +340,36 @@ const malformed = (
  * kind; a version or kind this reader does not know is `unknown-variant`,
  * its payload unread.
  */
+/** Why stored text holds no payload of the expected kind: the envelope's own outcomes. */
+type EnvelopeError =
+  | { reason: "unknown-variant"; version: number; kind: string }
+  | {
+      reason: "malformed";
+      problem:
+        | { reason: "too-large" }
+        | { reason: "not-text" }
+        | { reason: "not-json" }
+        | { reason: "envelope" };
+    };
+
+const envelopeMalformed = (
+  problem: Extract<EnvelopeError, { reason: "malformed" }>["problem"],
+): Result<never, EnvelopeError> => Result.err({ reason: "malformed", problem });
+
 const readEnvelope = (
   raw: unknown,
-): Result<unknown, ProvisionSelectionDecodeError> => {
+  expectedKind: string = SECTION_PATH_KIND,
+): Result<unknown, EnvelopeError> => {
   // Stored text is a string; anything else a caller hands over is damage.
   if (typeof raw !== "string") {
-    return malformed({ reason: "not-text" });
+    return envelopeMalformed({ reason: "not-text" });
   }
   if (tooLarge(raw)) {
-    return malformed({ reason: "too-large" });
+    return envelopeMalformed({ reason: "too-large" });
   }
   const json = Result.try((): unknown => JSON.parse(raw));
   if (json.isErr()) {
-    return malformed({ reason: "not-json" });
+    return envelopeMalformed({ reason: "not-json" });
   }
   // The invariant envelope first, whatever the version or kind: an object
   // whose top level is exactly its three keys, once each, in order.
@@ -358,10 +380,10 @@ const readEnvelope = (
     keys.length !== ENVELOPE_KEYS.length ||
     keys.some((key, index) => key !== ENVELOPE_KEYS[index])
   ) {
-    return malformed({ reason: "envelope" });
+    return envelopeMalformed({ reason: "envelope" });
   }
   const { version, kind, selection } = envelope.output;
-  if (version !== PROVISION_SELECTION_VERSION || kind !== SECTION_PATH_KIND) {
+  if (version !== PROVISION_SELECTION_VERSION || kind !== expectedKind) {
     // A newer writer's variant: its payload is not this reader's to judge.
     return Result.err({ reason: "unknown-variant", version, kind });
   }
@@ -417,3 +439,74 @@ export const decodeProvisionSelectionWire = (
   raw: unknown,
 ): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> =>
   readPayload(raw, checkStored, (selection) => selection);
+
+/** The kind an EU path is stored as, in the same envelope and version. */
+export const EU_PATH_KIND = "eu-path";
+
+/** Why an EU selection cannot be stored. */
+export type EuSelectionEncodeError = {
+  reason: "unencodable";
+  problem: EuPathProblem;
+};
+
+/** Why stored text is no EU selection: as for a national one, with the EU check. */
+export type EuSelectionDecodeError =
+  | EnvelopeError
+  | {
+      reason: "malformed";
+      problem: EuPathProblem | { reason: "not-canonical-bytes" };
+    };
+
+/** The stored form: the envelope, then each key in its one order. */
+const serializeEu = (selection: EuSelectionData): string =>
+  JSON.stringify({
+    version: PROVISION_SELECTION_VERSION,
+    kind: EU_PATH_KIND,
+    selection: {
+      root: selection.root,
+      label: selection.label,
+      children: selection.children.map(({ level, label }) => ({
+        level,
+        label,
+      })),
+      sentence: selection.sentence,
+      openEnded: selection.openEnded,
+    },
+  });
+
+/**
+ * The stored form of an EU selection, or why it cannot be stored. Refuses
+ * exactly what `decodeEuSelectionWire` refuses, an anonymous annex with
+ * its own reason.
+ */
+export const encodeEuSelectionWire = (
+  selection: unknown,
+): Result<string, EuSelectionEncodeError> =>
+  checkEuSelection(selection)
+    .map(serializeEu)
+    .mapError((problem) => ({ reason: "unencodable" as const, problem }));
+
+/**
+ * A stored EU selection: the envelope first, so a version or kind this
+ * reader does not know (a national path among them) is `unknown-variant`;
+ * anything else that is not the canonical encoding of a valid EU
+ * selection is `malformed`.
+ */
+export const decodeEuSelectionWire = (
+  raw: unknown,
+): Result<EuSelectionData, EuSelectionDecodeError> => {
+  const payload = readEnvelope(raw, EU_PATH_KIND);
+  if (payload.isErr()) {
+    return Result.err(payload.error);
+  }
+  const checked = checkEuSelection(payload.value);
+  if (checked.isErr()) {
+    return Result.err({ reason: "malformed", problem: checked.error });
+  }
+  return serializeEu(checked.value) === raw
+    ? Result.ok(checked.value)
+    : Result.err({
+        reason: "malformed",
+        problem: { reason: "not-canonical-bytes" },
+      });
+};

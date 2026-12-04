@@ -109,6 +109,7 @@ const updateThreadModel = createSafeRootHandler(
         (reasoningEffort !== null &&
           !isChatModelReasoningEffortAvailable({
             ...decoded,
+            orgAIConfig,
             reasoningEffort,
           }))
       ) {

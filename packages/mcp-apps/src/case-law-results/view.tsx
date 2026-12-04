@@ -600,7 +600,7 @@ const SearchControls = ({
         </Button>
       </div>
       <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_auto]">
-        <Field className="gap-1.5">
+        <Field>
           <FieldLabel className="text-muted-foreground text-xs">
             {t("country")}
           </FieldLabel>
@@ -625,7 +625,7 @@ const SearchControls = ({
             </SelectPopup>
           </Select>
         </Field>
-        <Field className="gap-1.5">
+        <Field>
           <FieldLabel className="text-muted-foreground text-xs">
             {t("court")}
           </FieldLabel>

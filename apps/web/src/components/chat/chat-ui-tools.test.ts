@@ -491,7 +491,7 @@ describe("isApprovalPart", () => {
     // Official public registries receive model-chosen arguments too.
     expect(isExternalInputChatToolName("boe_get_law")).toBe(true);
     expect(isExternalInputChatToolName("business_registry_lookup")).toBe(true);
-    expect(isExternalInputChatToolName("infosoud_lookup_case")).toBe(true);
+    expect(isExternalInputChatToolName("lookup_court_proceeding")).toBe(true);
     expect(isExternalInputChatToolName("save_clause")).toBe(false);
   });
 

@@ -564,6 +564,92 @@ test.each([
   expect(result.response.type).toBe("error");
 });
 
+const BODY_READ_FAILURES = [
+  [new TypeError("network error"), "network"],
+  [new DOMException("Cancelled", "AbortError"), "aborted"],
+  [new DOMException("Timed out", "TimeoutError"), "timeout"],
+] as const;
+
+test.each(
+  [
+    "application/json",
+    "text/plain",
+    "application/octet-stream",
+    "image/png",
+  ].flatMap((contentType) =>
+    BODY_READ_FAILURES.map(
+      ([failure, kind]) => [kind, contentType, failure] as const,
+    ),
+  ),
+)(
+  "returns a typed %s transport failure when reading a %s body fails",
+  async (kind, contentType, failure) => {
+    const scopedClient = createApiClient<TestRoutes>("https://api.example", {
+      fetcher: async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(failure);
+            },
+          }),
+          { headers: { "content-type": contentType } },
+        ),
+    });
+
+    const result = await scopedClient.v1.answers.json.get();
+    expect(result.data).toBeNull();
+    expect(result.error).toEqual({
+      kind,
+      cause: failure,
+      status: 0,
+      value: null,
+    });
+    expect(result.status).toBe(0);
+    expect(result.response.type).toBe("error");
+  },
+);
+
+test.each([401, 500])(
+  "returns the typed transport failure when reading a %i refusal's body fails",
+  async (status) => {
+    const failure = new TypeError("network error");
+    const scopedClient = createApiClient<TestRoutes>("https://api.example", {
+      fetcher: async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(failure);
+            },
+          }),
+          { status, headers: { "content-type": "application/json" } },
+        ),
+    });
+
+    const result = await scopedClient.v1.answers.json.get();
+    expect(result.data).toBeNull();
+    expect(result.error).toEqual({
+      kind: "network",
+      cause: failure,
+      status: 0,
+      value: null,
+    });
+    expect(result.status).toBe(0);
+  },
+);
+
+test("an observer that reads the body instead of a clone is a defect", async () => {
+  const scopedClient = createApiClient<TestRoutes>("https://api.example", {
+    fetcher: async () => jsonResponse(),
+    onResponse: async (response) => {
+      await response.text();
+    },
+  });
+
+  expect(
+    String(await rejectionOf(scopedClient.v1.answers.json.get())),
+  ).toContain("must read a clone()");
+});
+
 test("scoped and ordinary observers see the same unread response before decoding", async () => {
   const response = jsonResponse();
   const order: string[] = [];

@@ -1,5 +1,8 @@
 import { ARES_COURT_INSTRUMENTAL_TOKEN } from "./court-names.js";
 
+export const ARES_ACTIVE_TRADE_LICENCES_TOKEN =
+  "active trade licences" as const;
+
 export const ARES_FILE_REFERENCE_TOKEN = "file reference" as const;
 
 export const ARES_IDENTIFIER_SPACED_TOKEN = "registry number spaced" as const;

@@ -560,7 +560,8 @@ const CREDENTIAL_MAX_AGE_MS = 50 * 60 * 1000;
 let _client: S3Client | null = null;
 let _abortableClient: AwsS3Client | null = null;
 let _clientCreatedAt = 0;
-let _clientCredentialMode: "default" | "replay-strict" = "default";
+let _clientCredentialMode: "default" | S3CredentialRefreshOptions["mode"] =
+  "default";
 
 /**
  * Returns the S3 client, building one from static env credentials on
@@ -598,7 +599,8 @@ export const isS3Stale = (): boolean =>
 let _corpusClient: S3Client | null = null;
 let _abortableCorpusClient: AwsS3Client | null = null;
 let _corpusClientCreatedAt = 0;
-let _corpusCredentialMode: "default" | "replay-strict" = "default";
+let _corpusCredentialMode: "default" | S3CredentialRefreshOptions["mode"] =
+  "default";
 
 export const refreshCorpusS3 = async (
   s3Policy?: S3CredentialRefreshOptions,
@@ -629,7 +631,7 @@ export const isCorpusS3Stale = (): boolean =>
 const documentsCredentials = createS3CredentialGuard({
   isStale: (options) =>
     isS3Stale() ||
-    (options !== undefined && _clientCredentialMode !== "replay-strict"),
+    (options !== undefined && _clientCredentialMode !== options.mode),
   refresh: async (s3Policy) => {
     await refreshS3(s3Policy);
   },
@@ -638,7 +640,7 @@ const documentsCredentials = createS3CredentialGuard({
 const corpusCredentials = createS3CredentialGuard({
   isStale: (options) =>
     isCorpusS3Stale() ||
-    (options !== undefined && _corpusCredentialMode !== "replay-strict"),
+    (options !== undefined && _corpusCredentialMode !== options.mode),
   refresh: async (s3Policy) => {
     await refreshCorpusS3(s3Policy);
   },

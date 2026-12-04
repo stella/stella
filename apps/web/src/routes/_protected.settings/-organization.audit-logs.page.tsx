@@ -104,7 +104,7 @@ function AuditPersonFilter({
   });
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-2">
       <Label className="text-xs" htmlFor="audit-person-filter">
         {t("common.anonymizationLabels.person")}
       </Label>
@@ -160,7 +160,7 @@ function AuditPerformerSelect({
   ];
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-2">
       <Label className="text-xs" htmlFor="performer-select">
         {t("settings.organization.auditLogsPerformer")}
       </Label>
@@ -384,7 +384,7 @@ export function AuditLogsPage() {
             value={filterPerformer}
           />
 
-          <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-2">
             <Label className="text-xs" htmlFor="action-select">
               {t("common.action")}
             </Label>
@@ -427,7 +427,7 @@ export function AuditLogsPage() {
             </Select>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-2">
             <Label className="text-xs" htmlFor="resourceType-input">
               {t("settings.organization.auditLogsResourceType")}
             </Label>

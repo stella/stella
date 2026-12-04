@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { is, SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
+import * as v from "valibot";
 
 import { createSafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
@@ -108,6 +109,7 @@ export const aggregateFences = () => {
       aggregate: "caseLawSitemapMonth",
       id: { country: "CZE", year: "2020", month: "03" },
     },
+    legislationAddress: { aggregate: "legislationAddress", id: { country: "CZE", slug: "89-2012-sb-stated-title" } },
     legislationAmendmentWork: {
       aggregate: "legislationAmendmentWork",
       id: {
@@ -350,6 +352,14 @@ const hashFixture = (value: unknown) => {
 /** Stable physical keys distinguish namespaces and principals; this is not a PostgreSQL hash oracle. */
 export const aggregateExecutionRows = (statement: SQL, found = true) => {
   const query = new PgDialect().sqlToQuery(statement);
+  if (query.sql.includes("AS batch(ordinal integer, identity text)")) {
+    const namespace = query.params.at(0);
+    if (typeof namespace !== "number") { return panic("Batch namespace is missing"); }
+    const payload = query.params.at(1);
+    if (typeof payload !== "string") { return panic("Batch identities are missing"); }
+    const entries = v.parse(v.array(v.object({ordinal: v.number(), identity: v.string()})),JSON.parse(payload));
+    return entries.map(({ordinal,identity}) => ({ordinal,key1:namespace,key2:hashFixture(identity),acquired:null}));
+  }
   if (!query.sql.includes("AS key1")) {
     return found ? [{ id: "locked" }] : [];
   }
@@ -377,7 +387,8 @@ export const aggregateExecutionRows = (statement: SQL, found = true) => {
  */
 export const advisoryExecutionRows = (statement: unknown) =>
   is(statement, SQL) &&
-  new PgDialect().sqlToQuery(statement).sql.includes("AS key1")
+  (new PgDialect().sqlToQuery(statement).sql.includes("AS key1") ||
+    new PgDialect().sqlToQuery(statement).sql.includes("AS batch(ordinal integer, identity text)"))
     ? aggregateExecutionRows(statement)
     : undefined;
 

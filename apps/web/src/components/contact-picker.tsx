@@ -19,7 +19,8 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
-import { BuildingIcon, PlusIcon, SearchIcon, UserIcon } from "@stll/ui/icons";
+import { ContactMark } from "@stll/ui/contact-mark";
+import { PlusIcon, SearchIcon } from "@stll/ui/icons";
 
 import { contactPickerSearchOptions } from "@/components/contact-picker-queries";
 import { rankRecentClients } from "@/components/contact-picker.logic";
@@ -71,11 +72,11 @@ type ContactOptionLabelProps = {
 
 const ContactOptionLabel = ({ contact, children }: ContactOptionLabelProps) => (
   <div className="flex items-center gap-2">
-    {contact.type === "person" ? (
-      <UserIcon className="text-muted-foreground size-3.5" />
-    ) : (
-      <BuildingIcon className="text-muted-foreground size-3.5" />
-    )}
+    <ContactMark
+      className="size-5"
+      name={contact.displayName}
+      type={contact.type}
+    />
     <BidiText>{contact.displayName}</BidiText>
     {children}
   </div>

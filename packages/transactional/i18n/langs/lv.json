@@ -57,7 +57,11 @@
     "preview": "Izmantojiet šo kodu savas identitātes apstiprināšanai",
     "signIn": "Izmantojiet šo kodu, lai pieslēgtos savam stella kontam.",
     "subject": "Jūsu stella verifikācijas kods",
-    "twoFactorManage": "Izmantojiet šo kodu, lai apstiprinātu izmaiņas divfaktoru autentifikācijas iestatījumos."
+    "twoFactorDisable": "Izmantojiet šo kodu, lai izslēgtu divu faktoru autentifikāciju savā stella kontā.",
+    "twoFactorEnable": "Izmantojiet šo kodu, lai ieslēgtu divu faktoru autentifikāciju savā stella kontā.",
+    "twoFactorGenerateBackupCodes": "Izmantojiet šo kodu, lai izveidotu jaunus rezerves kodus savam stella kontam.",
+    "twoFactorGetTotpUri": "Izmantojiet šo kodu, lai skatītu autentifikācijas lietotnes iestatīšanas atslēgu.",
+    "unlinkAccount": "Izmantojiet šo kodu, lai noņemtu pierakstīšanās metodi no sava stella konta."
   },
   "pushAlert": {
     "announcement": "Jūsu organizācija publicēja paziņojumu",
@@ -79,5 +83,40 @@
     "failedPreview": "Jūsu pārskata eksportu neizdevās pabeigt",
     "failedSubject": "Jūsu pārskata eksportu neizdevās pabeigt",
     "privacy": "Šajā e-pastā nav pārskata satura vai failu nosaukumu."
+  },
+  "securityAlert": {
+    "action": "Pārskatīt drošības iestatījumus",
+    "actionNote": "Poga atver Iestatījumi › Drošība.",
+    "guidance": "Ja šīs izmaiņas veicāt jūs, nekas nav jādara. Ja nē, nekavējoties atveriet stella un pārskatiet drošības iestatījumus.",
+    "organizationRoleElevated": {
+      "body": "Jūsu loma organizācijā {organizationName} tika mainīta uz {role, select, owner {īpašnieks} other {administrators}}.",
+      "heading": "Organizācijas loma atjaunināta",
+      "preview": "Jūsu loma organizācijā {organizationName} tagad ir {role, select, owner {īpašnieks} other {administrators}}",
+      "subject": "Jūsu loma organizācijā {organizationName} tika atjaunināta"
+    },
+    "signInMethodUnlinked": {
+      "body": "No jūsu stella konta tika noņemta pierakstīšanās metode.",
+      "heading": "Pierakstīšanās metode noņemta",
+      "preview": "No jūsu stella konta tika noņemta pierakstīšanās metode",
+      "subject": "Pierakstīšanās metode noņemta no jūsu stella konta"
+    },
+    "twoFactorBackupCodesRegenerated": {
+      "body": "Jūsu stella kontam tika izveidoti jauni rezerves kodi. Iepriekšējie neizmantotie rezerves kodi vairs nav derīgi.",
+      "heading": "Izveidoti jauni rezerves kodi",
+      "preview": "Jūsu stella kontam tika izveidoti jauni rezerves kodi",
+      "subject": "Jauni rezerves kodi jūsu stella kontam"
+    },
+    "twoFactorDisabled": {
+      "body": "Jūsu stella kontā tika izslēgta divu faktoru autentifikācija.",
+      "heading": "Divu faktoru autentifikācija izslēgta",
+      "preview": "Jūsu stella kontā tika izslēgta divu faktoru autentifikācija",
+      "subject": "Divu faktoru autentifikācija izslēgta jūsu stella kontā"
+    },
+    "twoFactorEnabled": {
+      "body": "Jūsu stella kontā tika iestatīta vai atjaunināta divu faktoru autentifikācija.",
+      "heading": "Divu faktoru autentifikācija ieslēgta",
+      "preview": "Jūsu stella kontā tika ieslēgta divu faktoru autentifikācija",
+      "subject": "Divu faktoru autentifikācija ieslēgta jūsu stella kontā"
+    }
   }
 }

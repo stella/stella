@@ -164,7 +164,7 @@ export type KrsRawNaglowekA = {
 
 export type KrsRawOdpis = {
   // `Aktualny` (current) on this endpoint; `Pelny` (full) on the
-  // sibling endpoint we do not call.
+  // sibling endpoint, parsed separately for history.
   rodzaj?: string;
   naglowekA?: KrsRawNaglowekA;
   dane?: KrsRawDane;

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -39,12 +39,14 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import {
   BUSINESS_REGISTRY_DISPATCH,
   BUSINESS_REGISTRY_SLUGS,
+  type BusinessRegistryHit,
   type BusinessRegistrySlug,
   executeRegistryLookup,
   getRegistryHandlerByCountry,
   isBusinessRegistryNativeToolDeployAvailable,
   NO_REGISTRY_WEB_SEARCH,
   type RegistryHandler,
+  validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
@@ -56,20 +58,28 @@ const testFetchState = createTestFetch();
 
 const permit = grantThirdPartyOutboundPermit();
 
+const registryHit = (
+  hit: BusinessRegistryHit | HandlerError | null,
+): BusinessRegistryHit | null =>
+  HandlerError.is(hit) ? panic(`Registry lookup failed: ${hit.message}`) : hit;
+
 const ARES_COMPANY_FIXTURE: AresCompany = {
   ico: "27082440",
   name: "Alza.cz a.s.",
   legalForm: "Akciová společnost",
   address: null,
   dateEstablished: null,
+  dateDissolved: null,
   dateRegistered: null,
   czNace: [],
   registryUrl: "https://example.invalid/27082440",
+  source: "res",
   status: null,
   courtFile: null,
   shareCapital: null,
   statutoryBodies: [{ organName: "Představenstvo", members: [] }],
   actingClause: null,
+  rzp: { status: "complete", asOf: "2026-12-02", licences: [] },
   vrEnrichmentStatus: "complete",
 };
 
@@ -177,6 +187,70 @@ describe("executeRegistryLookup — details channel", () => {
   });
 });
 
+describe("ARES lookup detail", () => {
+  test.each([
+    { detail: undefined, rzpStatus: "not_requested" },
+    { detail: "standard", rzpStatus: "not_requested" },
+    { detail: "full", rzpStatus: "complete" },
+  ] as const)(
+    "reads RŽP only for full detail ($detail)",
+    async ({ detail, rzpStatus }) => {
+      const ico = "99000016";
+      const paths: string[] = [];
+      testFetchState.set(
+        Object.assign(
+          async (input: URL | Request | string) => {
+            const path = new URL(input instanceof Request ? input.url : input)
+              .pathname;
+            paths.push(path);
+            if (path.endsWith(`/ekonomicke-subjekty-vr/${ico}`)) {
+              return Response.json({
+                icoId: ico,
+                zaznamy: [{ primarniZaznam: true }],
+              });
+            }
+            return Response.json({
+              icoId: ico,
+              zaznamy: [
+                {
+                  ico,
+                  obchodniJmeno: "Lomnická servisní, a. s.",
+                  primarniZaznam: true,
+                },
+              ],
+            });
+          },
+          { preconnect: globalThis.fetch.preconnect },
+        ),
+      );
+      try {
+        const result = await executeRegistryLookup({
+          loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+          observer: "unobserved",
+          permit,
+          handler: BUSINESS_REGISTRY_DISPATCH.ares,
+          query: ico,
+          detail,
+        });
+        expect(result).toMatchObject({
+          type: "lookup",
+          hit: { details: { company: { rzp: { status: rzpStatus } } } },
+        });
+        expect(
+          paths.some((path) => path.endsWith(`/ekonomicke-subjekty-vr/${ico}`)),
+        ).toBe(true);
+        expect(
+          paths.some((path) =>
+            path.endsWith(`/ekonomicke-subjekty-rzp/${ico}`),
+          ),
+        ).toBe(detail === "full");
+      } finally {
+        testFetchState.restore();
+      }
+    },
+  );
+});
+
 describe("ORSR lookup detail", () => {
   // Minimal ORSR payloads: one search row naming the file, and an extract
   // for the same IČO (reused for the full extract).
@@ -208,6 +282,8 @@ describe("ORSR lookup detail", () => {
 
   const lookupWith = async (
     detail: "standard" | "full" | undefined,
+    refusedExtract?: Response,
+    query = "31333532",
   ): Promise<{ paths: string[]; result: unknown }> => {
     const paths: string[] = [];
     const original = globalThis.fetch;
@@ -220,7 +296,9 @@ describe("ORSR lookup detail", () => {
               : input.url,
           );
           paths.push(pathname);
-          return Response.json(BODY_BY_PATH[pathname]);
+          return pathname === "/api/legal-person/extract" && refusedExtract
+            ? refusedExtract
+            : Response.json(BODY_BY_PATH[pathname]);
         },
         { preconnect: original.preconnect },
       ),
@@ -231,7 +309,7 @@ describe("ORSR lookup detail", () => {
         observer: "unobserved",
         permit,
         handler: BUSINESS_REGISTRY_DISPATCH.orsr,
-        query: "31333532",
+        query,
         detail,
       });
       return { paths, result };
@@ -249,6 +327,35 @@ describe("ORSR lookup detail", () => {
       });
     }
   });
+
+  test("requires an IČO before sending an ORSR request", async () => {
+    const { paths, result } = await lookupWith("full", undefined, "ESET");
+    expect(paths).toEqual([]);
+    expect(result).toMatchObject({
+      code: "name_search_unsupported",
+      status: 400,
+    });
+  });
+
+  test.each([
+    { status: 403, body: "Forbidden" },
+    { status: 429, body: "Throttled" },
+    { status: 200, body: "<html>Verify access</html>" },
+  ])(
+    "returns an upstream error on ORSR refusal ($status) before requesting additional records",
+    async ({ status, body }) => {
+      const { paths, result } = await lookupWith(
+        "full",
+        new Response(body, { status }),
+      );
+      expect(paths).toEqual(["/api/legal-person", "/api/legal-person/extract"]);
+      expect(result).toMatchObject({
+        code: "upstream_unavailable",
+        status: 502,
+        retryable: false,
+      });
+    },
+  );
 
   test("the full lookup also reads history, documents, and related persons", async () => {
     const { paths, result } = await lookupWith("full");
@@ -282,11 +389,10 @@ describe("jurisdiction routing", () => {
       if (handler.jurisdictionRole.type === "explicit-only") {
         continue;
       }
-      const slugs = primaries.get(handler.country) ?? [];
-      if (handler.jurisdictionRole.type === "primary") {
-        slugs.push(handler.slug);
-      }
-      primaries.set(handler.country, slugs);
+      primaries.set(handler.country, [
+        ...(primaries.get(handler.country) ?? []),
+        handler.slug,
+      ]);
     }
     for (const [country, slugs] of primaries) {
       expect({ country, primaries: slugs.length }).toEqual({
@@ -303,12 +409,40 @@ describe("jurisdiction routing", () => {
     );
   });
 
-  test("Slovakia resolves to ORSR; RPO is reached by its slug", () => {
-    expect(getRegistryHandlerByCountry("SK")?.slug).toBe("orsr");
-    expect(BUSINESS_REGISTRY_DISPATCH.rpo).toMatchObject({
+  test("Slovakia resolves to RPO and ORSR is explicit-only", () => {
+    expect(getRegistryHandlerByCountry("SK")?.slug).toBe("rpo");
+    expect(BUSINESS_REGISTRY_DISPATCH.orsr).toMatchObject({
       country: "SK",
-      jurisdictionRole: { type: "supplementary" },
+      jurisdictionRole: { type: "explicit-only" },
     });
+  });
+
+  test("ORSR requires full detail or an explicit current-extract request", () => {
+    expect(
+      validateRegistryLookupSelection("orsr", undefined, "31333532"),
+    ).toMatchObject({ status: 400, code: "validation_error" });
+    expect(
+      validateRegistryLookupSelection("orsr", "standard", "31333532"),
+    ).toMatchObject({ status: 400, code: "validation_error" });
+    expect(
+      validateRegistryLookupSelection("orsr", "full", "31333532"),
+    ).toBeUndefined();
+    expect(
+      validateRegistryLookupSelection(
+        "orsr",
+        "standard",
+        "31333532",
+        "commercial-register-extract",
+      ),
+    ).toBeUndefined();
+    expect(
+      validateRegistryLookupSelection(
+        "orsr",
+        "standard",
+        "ESET",
+        "commercial-register-extract",
+      ),
+    ).toMatchObject({ status: 400, code: "validation_error" });
   });
 
   test("RPO treats any eight digits as an IČO, checksum or not", () => {
@@ -431,10 +565,12 @@ describe("Companies House hit address", () => {
     });
     try {
       const handler = BUSINESS_REGISTRY_DISPATCH["companies-house"];
-      const hit = await handler.lookup("12345678", {
-        observer: "unobserved",
-        permit,
-      });
+      const hit = registryHit(
+        await handler.lookup("12345678", {
+          observer: "unobserved",
+          permit,
+        }),
+      );
       expect(hit?.address?.line1).toBe(
         "c/o Acme Secretaries Limited PO Box 5000 1 Imaginary Street",
       );
@@ -491,10 +627,12 @@ describe("DENUE deployment gating", () => {
       }),
     );
     try {
-      const hit = await BUSINESS_REGISTRY_DISPATCH.denue.lookup("6281106", {
-        observer: "unobserved",
-        permit,
-      });
+      const hit = registryHit(
+        await BUSINESS_REGISTRY_DISPATCH.denue.lookup("6281106", {
+          observer: "unobserved",
+          permit,
+        }),
+      );
       expect(hit?.registry).toBe("denue");
       expect(hit?.legalForm).toBeNull();
       expect(hit?.address?.city).toBe("MUNICIPIO");

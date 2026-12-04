@@ -86,7 +86,11 @@ export const toNormalizedEntity = (
     ),
     creationDate: availableField(company.dateEstablished),
     registrationDate: availableField(company.dateRegistered),
-    removalDate: unsupportedField(),
+    // RES records carry no dissolution date; the basic subject record does.
+    removalDate:
+      company.source === "res"
+        ? unsupportedField()
+        : availableField(company.dateDissolved),
     registryRecord: vrLoaded
       ? availableField(
           company.courtFile

@@ -4,7 +4,7 @@
  * Extracted from the chat actor so both the actor and the
  * REST chat endpoint can share the same prompt logic.
  */
-import { panic, Result, UnhandledException } from "better-result";
+import { panic, Result } from "better-result";
 import { and, asc, count, eq, isNull, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -149,10 +149,7 @@ import {
 } from "@/api/lib/chat/ref-registry";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
-import {
-  CorpusPayloadUnavailableError,
-  HandlerError,
-} from "@/api/lib/errors/tagged-errors";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
 import {
   loadOfficeEvidence,
@@ -165,7 +162,10 @@ import {
   readCorpusTombstones,
 } from "@/api/lib/legal-search/corpus-reads";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
-import { readCorpusPayloadOrFallback } from "@/api/lib/legal-search/corpus-storage";
+import {
+  classifyCorpusReadFailure,
+  readCorpusPayloadOrFallback,
+} from "@/api/lib/legal-search/corpus-storage";
 import { canonicalLegislationTextSource } from "@/api/lib/legal-search/legislation-canonical-source";
 import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
 import {
@@ -2554,18 +2554,20 @@ const readActiveDecisionAst = async (row: ActiveDecisionAstPointers) => {
     return read.value;
   }
 
-  // `Result.tryPromise` reports a rejection as an `UnhandledException`
-  // carrying the original as its cause.
-  const raised =
-    read.error instanceof UnhandledException ? read.error.cause : read.error;
-  if (!CorpusPayloadUnavailableError.is(raised)) {
+  const failure = classifyCorpusReadFailure(read.error);
+  if (failure.kind === "other") {
     return panic(
       "Reading the open decision's AST failed for a reason this read cannot contain",
-      raised,
+      failure.raised,
     );
   }
+  // A member the store does not serve and an invalid stored payload were
+  // both reported, if at all, where the read met them.
+  if (failure.kind !== "unavailable") {
+    return null;
+  }
   captureError(
-    raised,
+    failure.raised,
     handlerErrorContext("chat.readActiveDecisionAst.raised", {
       decisionId: row.id,
       step: ACTIVE_DECISION_AST_READ_STEP,

@@ -1680,6 +1680,39 @@ describe("a failed publisher read is never built", () => {
       )
       .map((record) => record.attributes?.["documentId"]);
 
+  test("holds a linked decision whose empty document carries Retry-After", async () => {
+    const item = await itemByDocket(LISTING, DISTRICT_DOCKET);
+    let documentRequests = 0;
+    testFetchState.set(
+      asFetchMock(async (input: string) => {
+        if (input === item.odkaz) {
+          documentRequests++;
+          return Response.json(
+            { verdictText: null },
+            { headers: { "Retry-After": "30" } },
+          );
+        }
+        return Response.json({ items: [item], totalPages: 1, pageNumber: 0 });
+      }),
+    );
+
+    const page = (
+      await czRegionalAdapter.fetchPage("2025-06-11:0", {})
+    ).unwrap();
+
+    expect(page.itemBuildFailures).toEqual({
+      type: "item_build_failed",
+      count: 1,
+    });
+    expect(page.decisions).toHaveLength(1);
+    const decision = page.decisions.at(0);
+    expect(decision).toMatchObject({ isListingOnly: true });
+    expect(
+      Object.keys(decodeSourceRawEnvelope(decision?.sourceRaw ?? "") ?? {}),
+    ).toEqual(["listing"]);
+    expect(documentRequests).toBe(1);
+  });
+
   /**
    * What a failed document read does to its row. An error status fails the
    * page so the cursor holds; a request that did not answer or an empty 204

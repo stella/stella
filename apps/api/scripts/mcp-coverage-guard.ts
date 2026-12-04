@@ -105,6 +105,8 @@ const TOOLS_WITHOUT_ENUMERABLE_ENDPOINT: Record<string, string> = {
     "no dedicated endpoint: reads matter knowledge through the search provider (apps/api/src/mcp/compat-tools.ts, getSearchReader); search.results.list is a separate capability",
   search_across_matters:
     "no dedicated endpoint: reads matter knowledge through the search provider (apps/api/src/mcp/stella-tools.ts, getSearchReader)",
+  lookup_court_proceeding:
+    "no dedicated endpoint: the MCP handler uses the InfoSoud and ISIR registry clients; the internal matter endpoint reads only InfoSoud",
   search_case_law:
     "inline endpoint: apps/api/src/handlers/case-law/public-routes.ts POST /case/decisions/search",
   case_law_coverage:
