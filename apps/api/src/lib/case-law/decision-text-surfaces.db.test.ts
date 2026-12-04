@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import * as v from "valibot";
 
 import { parseCaseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 import { DEFAULT_SEARCH_EXCERPT } from "@stll/api-contract/search";
@@ -42,6 +43,12 @@ import {
   searchCorpusIndexDecisions,
 } from "@/api/handlers/case-law/decisions/search";
 import { readDecisionSummary } from "@/api/handlers/case-law/decisions/summary/get";
+import {
+  citingDecisionConditions,
+  citingDecisionsPageQuery,
+  citingJurisdictionScope,
+  listCitingDecisionsQuerySchema,
+} from "@/api/handlers/case-law/provisions/citing-decisions";
 import { listDecisionProvisionsHandler } from "@/api/handlers/case-law/provisions/list-for-decision";
 import { readResearchAnswers } from "@/api/handlers/case-law/research/answers-lookup";
 import {
@@ -69,6 +76,7 @@ import {
 } from "@/api/lib/case-law/research-answer-runner";
 import { buildAnswerJustification } from "@/api/lib/case-law/research-answers";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
@@ -93,6 +101,11 @@ import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombst
 import { loadDocumentContext } from "@/api/lib/legal-search/document-context";
 import { createFtsConfigCache } from "@/api/lib/legal-search/fts-config";
 import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
+import {
+  providerSearchPlan,
+  readProviderSearchHits,
+} from "@/api/lib/legal-search/pg-fts-legal-provider";
+import { HIGHLIGHT_START, HIGHLIGHT_STOP } from "@/api/lib/search/highlight";
 import {
   buildCaseLawDecisionPreviewQuery,
   buildSearchPreviewQuery,
@@ -124,6 +137,11 @@ import type {
  */
 
 const PASSAGE = "Synthetic holding about a countersigned delivery note.";
+/**
+ * The passage's words, which a served passage holds however it is cut (a
+ * search headline drops the final stop) and no query or answer echoes.
+ */
+const PASSAGE_WORDS = "holding about a countersigned delivery note";
 const HEADNOTE = "Synthetic headnote about delivery notes.";
 const TERM = "countersigned";
 const COURT = "Synthetic regional court";
@@ -250,6 +268,63 @@ const noSafeDb = asTestRaw<SafeDb>(async () =>
 );
 
 /** The Postgres full-text search for the passage's term. */
+/**
+ * The full-text provider's page of hits for the term, each headline without
+ * the markers around the matched term, so the passage reads whole.
+ */
+const ftsProviderSearch = async () => {
+  const configs = await createFtsConfigCache(async () => [
+    { language: "cs", regconfig: "simple", useUnaccent: false },
+  ]).loadFtsSearchConfigs();
+  const hits = await readPublic(
+    async (tx) =>
+      await readProviderSearchHits(
+        tx,
+        providerSearchPlan({
+          configs,
+          courtWeights: courtWeightMapFromSeed(),
+          parsedCursor: null,
+          query: { jurisdiction: "CZE", limit: 10, query: TERM },
+        }),
+      ),
+  );
+  return executedRows(hits).map((hit) =>
+    isRecord(hit) && typeof hit["headline"] === "string"
+      ? {
+          ...hit,
+          headline: hit["headline"]
+            .replaceAll(HIGHLIGHT_START, "")
+            .replaceAll(HIGHLIGHT_STOP, ""),
+        }
+      : hit,
+  );
+};
+
+/** The provision's citing decisions, as the listing's page query reads them. */
+const citingDecisionsPage = async () => {
+  const scope =
+    citingJurisdictionScope("CZE") ?? panic("Czech case law is not listed");
+  const conditions =
+    citingDecisionConditions(
+      v.parse(listCitingDecisionsQuerySchema, {
+        jurisdiction: "CZE",
+        work: WORK,
+        anchor: ANCHOR,
+      }),
+      scope,
+    ) ?? panic("The provision names no work");
+  return await readPublic(
+    async (tx) =>
+      await citingDecisionsPageQuery({
+        tx,
+        conditions,
+        cursor: null,
+        sort: "newest",
+        limit: 10,
+      }),
+  );
+};
+
 const ftsSearch = async () => {
   const configs = await createFtsConfigCache(async () => [
     { language: "cs", regconfig: "simple", useUnaccent: false },
@@ -495,27 +570,32 @@ const PROBES = {
       async (subject) =>
         await listDecisionProvisionsHandler({ subject, query: {} }),
     ),
-  "provision-citing-decisions": async (id) => [
-    ...(
-      await readPublic(
-        async (tx) =>
-          await readProvisionCitingSentences(
-            tx,
-            {
-              jurisdiction: "CZE",
-              provision: {
-                work: WORK,
-                anchor: ANCHOR,
-                subsection: undefined,
-                letter: undefined,
-                point: undefined,
+  "provision-citing-decisions": async (id) => ({
+    // The page a reader lists, through the registered page query itself.
+    page: await citingDecisionsPage(),
+    // The sentences the page then reads for its decisions.
+    sentences: [
+      ...(
+        await readPublic(
+          async (tx) =>
+            await readProvisionCitingSentences(
+              tx,
+              {
+                jurisdiction: "CZE",
+                provision: {
+                  work: WORK,
+                  anchor: ANCHOR,
+                  subsection: undefined,
+                  letter: undefined,
+                  point: undefined,
+                },
               },
-            },
-            [id],
-          ),
-      )
-    ).entries(),
-  ],
+              [id],
+            ),
+        )
+      ).entries(),
+    ],
+  }),
   "lookup-by-identity": async (id) =>
     await lookupDecisionsByIdentity({
       caseLawDb,
@@ -524,6 +604,7 @@ const PROBES = {
     }),
   "search-results": async (id) => ({
     fts: await ftsSearch(),
+    "fts-provider": await ftsProviderSearch(),
     engine: await engineSearch(id),
     provider: await providerSearch(id),
   }),
@@ -596,13 +677,17 @@ const PROBES = {
  * own: a part that read nothing would otherwise pass beside one that did.
  */
 const PROBE_PARTS = {
-  "search-results": ["fts", "engine", "provider"],
+  "provision-citing-decisions": ["page", "sentences"],
+  "search-results": ["fts", "fts-provider", "engine", "provider"],
   "search-preview": ["primary", "fallback"],
   "research-answers": ["runner", "lookup"],
 } as const satisfies Record<
   Extract<
     ProbedDecisionTextSurfaceKey,
-    "search-results" | "search-preview" | "research-answers"
+    | "provision-citing-decisions"
+    | "search-results"
+    | "search-preview"
+    | "research-answers"
   >,
   readonly string[]
 >;
@@ -630,7 +715,7 @@ const probeOutputs = async (id: SafeId<"caseLawDecision">) => {
 };
 
 /** What a probe returns while the text is shown, as JSON. */
-const shownOutput = (output: unknown) => JSON.stringify(output) ?? "";
+const shownOutput = (output: unknown) => JSON.stringify(output ?? null);
 
 const scopedTestDb = asTestRaw<ScopedDb>(
   async <T>(run: (tx: unknown) => Promise<T>) =>
@@ -725,7 +810,7 @@ const servingProbes = async (id: SafeId<"caseLawDecision">) => {
   for (const [key, raw] of await probeOutputs(id)) {
     const output = shownOutput(raw);
     const parts = [
-      ...(output.includes(PASSAGE) ? ["text"] : []),
+      ...(output.includes(PASSAGE_WORDS) ? ["text"] : []),
       ...(output.includes(HEADNOTE) ? ["headnote"] : []),
     ];
     if (parts.length > 0) {
@@ -752,8 +837,9 @@ const PUBLISHER_METADATA_PROBES = [
 /** The probes that serve sentences cut from the document (provision citations). */
 const EXTRACTED_SENTENCE_PROBES = [
   "provisions-of-decision",
-  "provision-citing-decisions",
-] as const satisfies readonly ProbedDecisionTextSurfaceKey[];
+  "provision-citing-decisions/page",
+  "provision-citing-decisions/sentences",
+] as const;
 
 /** A document written onto the row again, as a replay that finds one writes it. */
 const restoreDocument = async (id: SafeId<"caseLawDecision">) => {
@@ -939,7 +1025,7 @@ describe("bounded delays", () => {
       const read = BOUNDED_READS[key](() => at.ms);
       const serves = async () => {
         const entry = shownOutput(entryFor(await read(id), id));
-        return entry.includes(PASSAGE) || entry.includes(HEADNOTE);
+        return entry.includes(PASSAGE_WORDS) || entry.includes(HEADNOTE);
       };
       expect(await serves()).toBe(true);
 

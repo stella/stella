@@ -178,7 +178,9 @@ type BoundedDelay = {
  * conformance probes read through the real cache on a test clock.
  *
  * The web app's analysis query cache is not one of them: it holds what the
- * reader's browser already received, and refetches through the fenced read.
+ * reader's browser already received for at most the longest of these bounds,
+ * then asks again through the fenced read (`DONE_ANALYSIS_FRESH_MS` in the
+ * web app's `decision-analysis.ts`).
  */
 export const DECISION_TEXT_BOUNDED_DELAYS = [
   {
