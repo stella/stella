@@ -574,7 +574,16 @@ type PlanDecisionWriteOptions = {
   polarityRules: RuleCache | undefined;
 };
 
-const readPreservedPayload = async ({
+/** The scope envelope a refresh with no document keeps from the row. */
+export const reusedCitationScopeEnvelopeOf = ({
+  existing,
+  incomingCarriesDocument,
+}: Pick<PlanDecisionWriteOptions, "existing" | "incomingCarriesDocument">) =>
+  !incomingCarriesDocument && existing?.metadata
+    ? existing.metadata[CITATION_SCOPE_METADATA_KEY]
+    : undefined;
+
+export const readPreservedPayload = async ({
   existing,
   incomingCarriesDocument,
   scopedDb,
@@ -677,6 +686,96 @@ export const prepareDecisionResult = ({
   });
 };
 
+/**
+ * What a write stores for a decision's own row, decided from the observation
+ * alone: the prepared result, its identifiers and the citations it makes,
+ * its docket and publisher columns, and its language group. The one owner
+ * of this projection: the write plans with it, and replay compares what it
+ * would store through it.
+ */
+export const planDecisionProjection = ({
+  metadataUrlSchema,
+  result,
+  sourceId,
+  onCitations,
+}: Pick<
+  PlanDecisionWriteOptions,
+  "metadataUrlSchema" | "result" | "sourceId"
+> & {
+  /** Told the citations the document makes, as soon as they are read. */
+  onCitations?: (citations: DecisionCitationExtraction["citations"]) => void;
+}): Result<
+  {
+    caseNumberType: ReturnType<typeof parsePrimaryReferenceType>;
+    citations: DecisionCitationExtraction["citations"];
+    docketColumns: ReturnType<typeof decisionDocketColumns> &
+      ReturnType<typeof nssPublisherColumns>;
+    identifierRows: ReturnType<typeof plannedIdentifiers>["identifierRows"];
+    languageGroupKey: ReturnType<typeof decisionLanguageGroupKey>;
+    preparedMetadata: ReturnType<typeof preparedCitationMetadata>;
+    preparedResult: IngestionResult;
+  },
+  DecisionCitationRejection | PlainTextError | UnpersistableDecisionFieldError
+> => {
+  const prepared = prepareDecisionResult({ metadataUrlSchema, result });
+  if (Result.isError(prepared)) {
+    return Result.err(prepared.error);
+  }
+  const {
+    citations: extractedCitations,
+    metadata: preparedMetadata,
+    result: preparedResult,
+  } = prepared.value;
+  const caseNumberType = parsePrimaryReferenceType(result.caseNumberType);
+  const { decisionIdentifiers, identifierRows } = plannedIdentifiers(
+    result,
+    caseNumberType,
+  );
+  const citations = extractedCitations.filter(
+    (c) => !isSelfCitation(c.citationText, decisionIdentifiers),
+  );
+  onCitations?.(citations);
+
+  const languageGroupKey = decisionLanguageGroupKey({
+    caseNumber: result.caseNumber,
+    country: result.country,
+    ecli: result.ecli,
+    sourceDocumentId: result.sourceDocumentId,
+    sourceId,
+  });
+  if (
+    !fitsSearchCandidateRow({
+      court: result.court,
+      decisionType: result.decisionType,
+      languageGroupKey,
+    })
+  ) {
+    return Result.err(
+      new UnpersistableDecisionFieldError({
+        message: "Decision search candidate exceeds storage byte limits",
+        field: UNPERSISTABLE_DECISION_FIELDS.SEARCH_CANDIDATE_BYTES,
+      }),
+    );
+  }
+  return Result.ok({
+    caseNumberType,
+    citations,
+    docketColumns: {
+      ...decisionDocketColumns({
+        caseNumber: result.caseNumber,
+        caseNumberType,
+        country: result.country,
+      }),
+      // Written wherever the docket columns are: the insert and the refresh.
+      ...nssPublisherColumns(preparedMetadata),
+    },
+    identifierRows,
+    languageGroupKey,
+    preparedMetadata,
+    preparedResult,
+  });
+};
+
 /** The decision's identifiers, and the rows that store them. */
 /**
  * The identifier rows a decision is written with, each keyed by the function
@@ -747,10 +846,10 @@ export const planDecisionWrite = async ({
   }
   const { preserveStoredDocument, pendingMirrorPayload } = preserved.value;
 
-  const reusedCitationScopeEnvelope =
-    !incomingCarriesDocument && existing?.metadata
-      ? existing.metadata[CITATION_SCOPE_METADATA_KEY]
-      : undefined;
+  const reusedCitationScopeEnvelope = reusedCitationScopeEnvelopeOf({
+    existing,
+    incomingCarriesDocument,
+  });
   const verified = await verifyStoredCitationScopes({
     ...(signal === undefined ? {} : { signal }),
     ...(s3Policy === undefined ? {} : { s3Policy }),
@@ -767,15 +866,31 @@ export const planDecisionWrite = async ({
     return Result.ok(RECONCILE_CONTENTION);
   }
 
-  const prepared = prepareDecisionResult({ metadataUrlSchema, result });
-  if (Result.isError(prepared)) {
-    return Result.err(prepared.error);
+  const projected = planDecisionProjection({
+    metadataUrlSchema,
+    result,
+    sourceId,
+    onCitations: (citations) => {
+      reportCitationRecall({
+        result,
+        citations,
+        incomingCarriesDocument,
+        preserveStoredDocument,
+      });
+    },
+  });
+  if (Result.isError(projected)) {
+    return Result.err(projected.error);
   }
   const {
-    citations: extractedCitations,
-    metadata: preparedMetadata,
-    result: preparedResult,
-  } = prepared.value;
+    caseNumberType,
+    citations,
+    docketColumns,
+    identifierRows,
+    languageGroupKey,
+    preparedMetadata,
+    preparedResult,
+  } = projected.value;
 
   // The publisher's own statement of the case's procedural history, where
   // it supplies one; classification consults it before any heuristic.
@@ -783,44 +898,6 @@ export const planDecisionWrite = async ({
     result.metadata,
     (caseNumber) => bareCitationKey(caseNumber),
   );
-
-  const caseNumberType = parsePrimaryReferenceType(result.caseNumberType);
-  const { decisionIdentifiers, identifierRows } = plannedIdentifiers(
-    result,
-    caseNumberType,
-  );
-  const citations = extractedCitations.filter(
-    (c) => !isSelfCitation(c.citationText, decisionIdentifiers),
-  );
-
-  reportCitationRecall({
-    result,
-    citations,
-    incomingCarriesDocument,
-    preserveStoredDocument,
-  });
-
-  const languageGroupKey = decisionLanguageGroupKey({
-    caseNumber: result.caseNumber,
-    country: result.country,
-    ecli: result.ecli,
-    sourceDocumentId: result.sourceDocumentId,
-    sourceId,
-  });
-  if (
-    !fitsSearchCandidateRow({
-      court: result.court,
-      decisionType: result.decisionType,
-      languageGroupKey,
-    })
-  ) {
-    return Result.err(
-      new UnpersistableDecisionFieldError({
-        message: "Decision search candidate exceeds storage byte limits",
-        field: UNPERSISTABLE_DECISION_FIELDS.SEARCH_CANDIDATE_BYTES,
-      }),
-    );
-  }
 
   const payloadPlan = planCorpusPayload({
     result: preparedResult,
@@ -849,15 +926,6 @@ export const planDecisionWrite = async ({
     pendingMirrorPayload,
   });
 
-  const docketColumns = {
-    ...decisionDocketColumns({
-      caseNumber: result.caseNumber,
-      caseNumberType,
-      country: result.country,
-    }),
-    // Written wherever the docket columns are: the insert and the refresh.
-    ...nssPublisherColumns(preparedMetadata),
-  };
   const incomingCitationKey = docketColumns.citationKey;
   // Built here, outside the write transaction: classifying a citation
   // reads the polarity rules, and the write path must not hold a row

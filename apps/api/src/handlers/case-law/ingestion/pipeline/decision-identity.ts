@@ -108,15 +108,28 @@ type ObserveDecisionError =
  * may already own it. Logs a docket it could not keep as stated and a stated
  * date the row cannot carry.
  */
-export const observeDecision = (
-  options: ObserveDecisionOptions,
-): Result<ObservedDecision, ObserveDecisionError> => {
-  const observation = readObservedDecision(options);
-  if (Result.isError(observation)) {
-    return observation;
-  }
-  const { input, sourceId } = options;
-  const { observed } = observation.value;
+export const observeDecision = ({
+  sourceId,
+  ...options
+}: ObserveDecisionOptions): Result<ObservedDecision, ObserveDecisionError> =>
+  readObservedDecision({
+    ...options,
+    // Logged as soon as the observation is read, so a decision whose
+    // identity then fails still says what it was given.
+    report: (observed) =>
+      reportObservation({ input: options.input, observed, sourceId }),
+  });
+
+/** The docket and date an observation could not keep as stated. */
+const reportObservation = ({
+  input,
+  observed,
+  sourceId,
+}: {
+  input: IngestionResult;
+  observed: IngestionResult;
+  sourceId: SafeId<"caseLawSource">;
+}) => {
   const docket = observedDocketOf(input);
   if (docket.type !== "kept") {
     // The row is written either way; the event is the flag an operator
@@ -143,21 +156,22 @@ export const observeDecision = (
       ),
     });
   }
-  return observation;
 };
 
 /**
- * The observation exactly as {@link observeDecision} makes it, without its
- * logs: what a dry run reads to say what the write would store.
+ * The observation exactly as {@link observeDecision} makes it; logged only
+ * through `report`: a dry run reads it quietly to say what the write would
+ * store.
  */
 export const readObservedDecision = ({
   metadataUrlSchema,
   input,
   heldDecisionAttachment,
-}: Omit<ObserveDecisionOptions, "sourceId">): Result<
-  ObservedDecision,
-  ObserveDecisionError
-> => {
+  report,
+}: Omit<ObserveDecisionOptions, "sourceId"> & {
+  /** Told the observation as soon as it is read, before its identity is. */
+  report?: (observed: IngestionResult) => void;
+}): Result<ObservedDecision, ObserveDecisionError> => {
   const sanitized = sanitizeResult(input, metadataUrlSchema);
   if (sanitized.isErr()) {
     return sanitized;
@@ -209,6 +223,7 @@ export const readObservedDecision = ({
       ? {}
       : { metadata: { ...sanitized.value.metadata, court: printed } }),
   };
+  report?.(observed);
   const docket = observedDocketOf(input);
   const legacyCaseNumbers = [
     ...new Set([
@@ -398,7 +413,7 @@ const findEcliIdentityCandidatesTx = async (
     : { type: "one", decisionId: row.id };
 };
 
-const findIdentityRowTx = async (
+export const findIdentityRowTx = async (
   tx: Transaction,
   decisionId: SafeId<"caseLawDecision">,
 ) =>
@@ -1016,19 +1031,12 @@ export const resolveDecisionIdentityTx = async (
   }
   const decisionId = claimedDecisionId ?? existing?.id ?? proposedDecisionId;
   const existingIdentity = existing?.sourceDocumentId ?? undefined;
-  const incomingSupersedesExisting =
-    observed.sourceDocumentId !== undefined &&
-    (ecliIdentity.type === "adopted" ||
-      existing?.sourceDocumentId === null ||
-      existing?.sourceDocumentId === observed.sourceDocumentId ||
-      (existingIdentity !== undefined &&
-        (observed.sourceDocumentIdAliases?.includes(existingIdentity) ===
-          true ||
-          observed.sourceDocumentIdRepairAliases?.includes(existingIdentity) ===
-            true)));
-  const persistedSourceDocumentId = incomingSupersedesExisting
-    ? observed.sourceDocumentId
-    : (existingIdentity ?? observed.sourceDocumentId);
+  const { incomingSupersedesExisting, persistedSourceDocumentId } =
+    persistedSourceDocumentIdOf({
+      observed,
+      existing,
+      adoptedByEcli: ecliIdentity.type === "adopted",
+    });
 
   if (
     existing &&
@@ -1123,6 +1131,43 @@ export const resolveDecisionIdentityTx = async (
 };
 
 /** What identity resolution decided for an observation. */
+/**
+ * The publisher document id a write stores for a decision: the observed one
+ * when it supersedes the row's own, otherwise the row's own.
+ */
+export const persistedSourceDocumentIdOf = ({
+  observed,
+  existing,
+  adoptedByEcli,
+}: {
+  observed: Pick<
+    IngestionResult,
+    | "sourceDocumentId"
+    | "sourceDocumentIdAliases"
+    | "sourceDocumentIdRepairAliases"
+  >;
+  existing: { sourceDocumentId: string | null } | undefined;
+  adoptedByEcli: boolean;
+}) => {
+  const existingIdentity = existing?.sourceDocumentId ?? undefined;
+  const incomingSupersedesExisting =
+    observed.sourceDocumentId !== undefined &&
+    (adoptedByEcli ||
+      existing?.sourceDocumentId === null ||
+      existing?.sourceDocumentId === observed.sourceDocumentId ||
+      (existingIdentity !== undefined &&
+        (observed.sourceDocumentIdAliases?.includes(existingIdentity) ===
+          true ||
+          observed.sourceDocumentIdRepairAliases?.includes(existingIdentity) ===
+            true)));
+  return {
+    incomingSupersedesExisting,
+    persistedSourceDocumentId: incomingSupersedesExisting
+      ? observed.sourceDocumentId
+      : (existingIdentity ?? observed.sourceDocumentId),
+  };
+};
+
 type DecisionIdentityResolution = Awaited<
   ReturnType<typeof resolveDecisionIdentityTx>
 >;
