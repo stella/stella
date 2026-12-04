@@ -37,9 +37,10 @@
  *                 document), configured (every configuration ENTRY landed,
  *                 and the brief's configuration present), filled (the fill
  *                 round trip rendered cleanly)
- *   outcome       pass / partial / invalid-docx / no-call / error
+ *   verdict       pass / partial / invalid-docx / no-call / error; a run
+ *                 passes on `pass` only
  *   missing/extra discovered field paths against the set the brief names
- *   traps         named grammar mistakes, one column per code in
+ *   traps         named grammar mistakes, one code per mistake in
  *                 GRAMMAR_TRAP_CODES, which is where they are documented; a
  *                 second list here would only drift from it
  *   overlay       entry-level production validation issues: the entries a
@@ -58,7 +59,11 @@
  *   error         exact provider or stream error for the run, including the
  *                 turn deadline: a turn the timer aborts says so instead of
  *                 looking like a model that stopped calling tools
- *   tokens, ms
+ *   ms
+ *
+ * The report gives the verdict, the steps, the call count and the dropped
+ * properties a column each; every other defect list above is an entry in the
+ * run's issues, named by its heading here.
  *
  * Every call the advertised schema rejected before the handler ran is kept in
  * the run trace. A pass rate without the payload the model actually sent
@@ -69,8 +74,8 @@
  * because configuration and the fill round trip never completed.
  *
  * The `syntax-quiz` task has no DOCX: the grammar questions answered as one
- * JSON object, scored exactly. Its wrong answers are reported in the
- * `missing` column, and it reaches none of the four workflow steps.
+ * JSON object, scored exactly. Its wrong answers are reported as `missing`,
+ * and it reaches none of the four workflow steps.
  *
  * Registry lookups and contact bindings are neutralized before the fill: the
  * eval has no matter and must not call a business registry, so those fields
@@ -80,20 +85,19 @@
  * Usage (from apps/api):
  *   bun run eval:template-authoring
  *   bun run eval:template-authoring -- --models anthropic::claude-haiku-4-5-20251001
- *   bun run eval:template-authoring -- --task cs-nda --runs 3 --json out.json
+ *   bun run eval:template-authoring -- --scenario cs-nda --runs 3 --json out.json
  *   bun run eval:template-authoring -- --rescore out.json --json rescored.json
  *
  * `--rescore` replays a previous run's recorded tool calls — the authored
  * document, the create call, every configure call, in order — through the
  * save, configure and fill path a live run takes, with no model turn, and
  * prints the same tables. It is how a harness or engine change is measured
- * against runs already paid for; `--task` narrows it the same way it narrows
- * a live run.
+ * against runs already paid for; `--scenario` narrows it the same way it
+ * narrows a live run.
  */
 import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AnyServerTool, TokenUsage } from "@tanstack/ai";
 import { panic } from "better-result";
-import { readFile, writeFile } from "node:fs/promises";
 import * as slimdom from "slimdom";
 import * as v from "valibot";
 
@@ -122,7 +126,8 @@ import { discoverTemplate } from "@/api/lib/docx/discover-template";
 import { writeFieldFilters } from "@/api/lib/docx/write-field-filters";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { toJsonValue } from "@/api/lib/json-value";
+import type { JsonValue } from "@/api/lib/json-value";
 import {
   mergeGenerationOptions,
   systemPromptsPatch,
@@ -149,6 +154,9 @@ import type { McpToolInputSchema } from "@/api/mcp/tool-types";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 
+import { resolveChatModelTargets } from "./lib/chat-model-targets";
+import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
+import type { EvalRunResult, RecordedEvalRun } from "./lib/harness";
 import { runEvalModelTurn } from "./lib/model-turn";
 import type {
   AuthoredBlock,
@@ -168,6 +176,7 @@ import {
   isEntryOverlayIssue,
   scoreAuthoringRun,
   scoreSyntaxQuiz,
+  summarizeSyntaxQuizzes,
 } from "./lib/template-authoring-score";
 
 // A bare id resolves through whichever configured provider rates it (GPT
@@ -178,9 +187,6 @@ const DEFAULT_MODELS = [
   "anthropic::claude-sonnet-5",
   "gpt-5.6-luna",
 ];
-const DEFAULT_RUNS = 1;
-// Every run is a paid request; keep a typo from turning into a bill.
-const MAX_RUNS = 20;
 // A whole document plus its field overlay and the following save call, with
 // room for a reasoning model's thinking tokens, which share this budget.
 const MAX_OUTPUT_TOKENS = 48_000;
@@ -1634,62 +1640,6 @@ const createQuizTool = ({
   };
 };
 
-// ── CLI ───────────────────────────────────────────────────
-
-type CliOptions = {
-  models: string[];
-  runs: number;
-  taskFilter: string | null;
-  jsonPath: string | null;
-  /** A previous run's JSON to replay instead of calling any model. */
-  rescorePath: string | null;
-};
-
-const parseArgs = (argv: readonly string[]): CliOptions => {
-  const options: CliOptions = {
-    models: DEFAULT_MODELS,
-    runs: DEFAULT_RUNS,
-    taskFilter: null,
-    jsonPath: null,
-    rescorePath: null,
-  };
-  for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv.at(index);
-    const value = argv.at(index + 1);
-    if (flag === undefined || value === undefined) {
-      continue;
-    }
-    switch (flag) {
-      case "--models":
-        options.models = value.split(",").map((id) => id.trim());
-        index += 1;
-        break;
-      case "--runs":
-        options.runs = Math.min(
-          MAX_RUNS,
-          Math.max(1, Number.parseInt(value, 10) || DEFAULT_RUNS),
-        );
-        index += 1;
-        break;
-      case "--task":
-        options.taskFilter = value;
-        index += 1;
-        break;
-      case "--json":
-        options.jsonPath = value;
-        index += 1;
-        break;
-      case "--rescore":
-        options.rescorePath = value;
-        index += 1;
-        break;
-      default:
-        break;
-    }
-  }
-  return options;
-};
-
 // ── Model turn ────────────────────────────────────────────
 
 type ModelTurn = {
@@ -1767,21 +1717,107 @@ const runModelTurn = async ({
 
 // ── Running one task ──────────────────────────────────────
 
-type EvalRun = {
-  modelId: string;
-  taskId: string;
-  repeat: number;
-  score: AuthoringRunScore;
+type RunDetail = {
+  score: RecordedScore;
   /** Exact provider or stream error for this run, retained in JSON output. */
   error: string | null;
   calls: number;
   quiz: { correct: number; total: number } | null;
-  latencyMs: number;
-  usage: TokenUsage | null;
   finalText: string;
-  trace: ToolTrace[];
+  trace: { name: string; input: JsonValue }[];
   renderedText: string | null;
 };
+
+/** The score with lists a JSON record can hold. */
+type RecordedScore = Omit<AuthoringRunScore, ScoreListName> &
+  Record<ScoreListName, string[]>;
+
+type ScoreListName =
+  "overlayIssues" | "propertyDrops" | "configDefects" | "fidelity";
+
+const VERDICT_OUTCOME = {
+  pass: EVAL_OUTCOME.pass,
+  partial: EVAL_OUTCOME.fail,
+  "invalid-docx": EVAL_OUTCOME.fail,
+  "no-call": EVAL_OUTCOME.fail,
+  error: EVAL_OUTCOME.error,
+} as const satisfies Record<AuthoringRunScore["outcome"], unknown>;
+
+const trapsText = (traps: GrammarTrapCounts): string[] =>
+  GRAMMAR_TRAP_CODES.filter((code) => traps[code] > 0).map(
+    (code) => `${code}×${String(traps[code])}`,
+  );
+
+const roundTripText = (roundTrip: RoundTripDefects): string[] => [
+  ...(roundTrip.leftoverMarkers > 0
+    ? [`leftover×${String(roundTrip.leftoverMarkers)}`]
+    : []),
+  ...(roundTrip.blankRepeatedRows > 0
+    ? [`blank-rows×${String(roundTrip.blankRepeatedRows)}`]
+    : []),
+  ...(roundTrip.conditionalRowKept ? ["row-not-dropped"] : []),
+  ...(roundTrip.dateLocaleMismatch ? ["date-locale"] : []),
+  ...(roundTrip.fillError === null ? [] : [`fill: ${roundTrip.fillError}`]),
+];
+
+/** Why the run did not pass: the turn's error or the score's note, then one
+ *  entry per defect list that holds anything. A dropped property fails no
+ *  step, so it is not one of them. */
+const scoreIssues = (score: AuthoringRunScore): string[] => [
+  ...(score.note === null ? [] : [score.note]),
+  ...[
+    { name: "missing", values: score.paths.missing },
+    { name: "extra", values: score.paths.extra },
+    { name: "traps", values: trapsText(score.traps) },
+    { name: "overlay", values: score.overlayIssues },
+    { name: "config", values: score.configDefects },
+    { name: "fidelity", values: score.fidelity },
+    { name: "round trip", values: roundTripText(score.roundTrip) },
+  ].flatMap(({ name, values }) =>
+    values.length === 0 ? [] : [`${name}: ${values.join("; ")}`],
+  ),
+];
+
+type ScoredTurn = {
+  score: AuthoringRunScore;
+  turn: ModelTurn;
+  calls: number;
+  quiz: RunDetail["quiz"];
+  trace: readonly ToolTrace[];
+  renderedText: string | null;
+};
+
+const runResult = ({
+  score,
+  turn,
+  calls,
+  quiz,
+  trace,
+  renderedText,
+}: ScoredTurn): EvalRunResult<RunDetail> => ({
+  outcome: VERDICT_OUTCOME[score.outcome],
+  issues: scoreIssues(score),
+  latencyMs: turn.latencyMs,
+  usage: turn.usage,
+  detail: {
+    score: {
+      ...score,
+      overlayIssues: [...score.overlayIssues],
+      propertyDrops: [...score.propertyDrops],
+      configDefects: [...score.configDefects],
+      fidelity: [...score.fidelity],
+    },
+    error: turn.error,
+    calls,
+    quiz,
+    finalText: turn.finalText,
+    trace: trace.map(({ name, input }) => ({
+      name,
+      input: toJsonValue(input),
+    })),
+    renderedText,
+  },
+});
 
 const buildAttempt = async ({
   call,
@@ -1888,22 +1924,18 @@ const buildUnsavedAttempt = async ({
  * rescored run cannot be scored by a second implementation.
  */
 const scoreAuthoringTurn = async ({
-  modelId,
-  repeat,
   saveCalls,
   task,
   trace,
   turn,
   writeCalls,
 }: {
-  modelId: string;
-  repeat: number;
   saveCalls: readonly SaveCall[];
   task: EvalTask;
   trace: ToolTrace[];
   turn: ModelTurn;
   writeCalls: readonly WrittenDocx[];
-}): Promise<EvalRun> => {
+}): Promise<EvalRunResult<RunDetail>> => {
   const organizationId = mintAuthProviderId<"organization">();
   // Every call the advertised schema rejected before the handler ran, kept in
   // the trace: a pass rate without the payload the model actually sent cannot
@@ -1991,20 +2023,14 @@ const scoreAuthoringTurn = async ({
         overlayIssues,
       });
     }
-    return {
-      modelId,
-      taskId: task.id,
-      repeat,
+    return runResult({
       score: scoreAuthoringRun({ turnError: turn.error, attempt, created }),
-      error: turn.error,
+      turn,
       calls: rawCalls.length,
       quiz: null,
-      latencyMs: turn.latencyMs,
-      usage: turn.usage,
-      finalText: turn.finalText,
       trace,
       renderedText: null,
-    };
+    });
   }
 
   // A configure refused after the template was created leaves the created
@@ -2020,33 +2046,23 @@ const scoreAuthoringTurn = async ({
     task,
     organizationId,
   });
-  return {
-    modelId,
-    taskId: task.id,
-    repeat,
+  return runResult({
     score: scoreAuthoringRun({ turnError: turn.error, attempt, created }),
-    error: turn.error,
+    turn,
     calls: rawCalls.length,
     quiz: null,
-    latencyMs: turn.latencyMs,
-    usage: turn.usage,
-    finalText: turn.finalText,
     trace,
     renderedText,
-  };
+  });
 };
 
 const runAuthoringTask = async ({
   model,
-  modelId,
   task,
-  repeat,
 }: {
   model: ResolvedTanStackTextModel;
-  modelId: string;
   task: EvalTask;
-  repeat: number;
-}): Promise<EvalRun> => {
+}): Promise<EvalRunResult<RunDetail>> => {
   const trace: ToolTrace[] = [];
   const saveCalls: SaveCall[] = [];
   const writeCalls: WrittenDocx[] = [];
@@ -2065,15 +2081,7 @@ const runAuthoringTask = async ({
     systemPrompt: AUTHORING_SYSTEM_PROMPT,
     tools,
   });
-  return await scoreAuthoringTurn({
-    modelId,
-    repeat,
-    saveCalls,
-    task,
-    trace,
-    turn,
-    writeCalls,
-  });
+  return await scoreAuthoringTurn({ saveCalls, task, trace, turn, writeCalls });
 };
 
 const SYNTAX_QUIZ_TASK_ID = "syntax-quiz";
@@ -2081,17 +2089,13 @@ const SYNTAX_QUIZ_TASK_ID = "syntax-quiz";
 /** Score one quiz turn, model-driven or replayed, from the answer it left. */
 const scoreQuizTurn = ({
   answers,
-  modelId,
-  repeat,
   trace,
   turn,
 }: {
   answers: readonly Record<string, unknown>[];
-  modelId: string;
-  repeat: number;
   trace: ToolTrace[];
   turn: ModelTurn;
-}): EvalRun => {
+}): EvalRunResult<RunDetail> => {
   const quiz = scoreSyntaxQuiz(answers.at(-1) ?? null, SYNTAX_QUIZ_EXPECTED);
   const quizOutcome = (): AuthoringRunScore["outcome"] => {
     if (turn.error !== null) {
@@ -2111,7 +2115,7 @@ const scoreQuizTurn = ({
       configured: false,
       filled: false,
     },
-    // Wrong answers ride in `missing`, the column that already means "the
+    // Wrong answers ride in `missing`, the list that already means "the
     // contract asked for this and did not get it".
     paths: { missing: quiz.wrong, extra: [] },
     traps: detectGrammarTraps({
@@ -2126,31 +2130,19 @@ const scoreQuizTurn = ({
     roundTrip: cleanRoundTrip(),
     note: turn.error,
   };
-  return {
-    modelId,
-    taskId: SYNTAX_QUIZ_TASK_ID,
-    repeat,
+  return runResult({
     score,
-    error: turn.error,
+    turn,
     calls: answers.length,
     quiz: { correct: quiz.correct, total: quiz.total },
-    latencyMs: turn.latencyMs,
-    usage: turn.usage,
-    finalText: turn.finalText,
     trace,
     renderedText: null,
-  };
+  });
 };
 
-const runSyntaxQuiz = async ({
-  model,
-  modelId,
-  repeat,
-}: {
-  model: ResolvedTanStackTextModel;
-  modelId: string;
-  repeat: number;
-}): Promise<EvalRun> => {
+const runSyntaxQuiz = async (
+  model: ResolvedTanStackTextModel,
+): Promise<EvalRunResult<RunDetail>> => {
   const trace: ToolTrace[] = [];
   const answers: Record<string, unknown>[] = [];
   const { tools } = createQuizTool({ trace, answers });
@@ -2160,41 +2152,25 @@ const runSyntaxQuiz = async ({
     systemPrompt: QUIZ_SYSTEM_PROMPT,
     tools,
   });
-  return scoreQuizTurn({ answers, modelId, repeat, trace, turn });
+  return scoreQuizTurn({ answers, trace, turn });
 };
 
 // ── Rescoring a recorded run ──────────────────────────────
 
 /**
- * The fields `--rescore` reads back out of a previous run's JSON. Only the
- * turn's own record and its tool calls: everything else in the file is a
- * score, which is exactly what this mode recomputes. Unknown properties are
- * ignored, so a file written by a later version still replays.
+ * What `--rescore` reads back out of a recorded run's detail: the turn's own
+ * record and its tool calls. Everything else in the detail is a score, which
+ * is exactly what this mode recomputes. Unknown properties are ignored, so a
+ * file written by a later version still replays.
  */
-const RECORDED_RUN_SCHEMA = v.object({
-  modelId: v.string(),
-  taskId: v.string(),
-  repeat: v.number(),
+const RECORDED_DETAIL_SCHEMA = v.object({
   error: v.nullable(v.string()),
   finalText: v.string(),
-  latencyMs: v.number(),
-  // The per-category token breakdowns a provider may add are not read by
-  // anything the report prints, so they are not carried back.
-  usage: v.nullable(
-    v.object({
-      promptTokens: v.number(),
-      completionTokens: v.number(),
-      totalTokens: v.number(),
-    }),
-  ),
   trace: v.array(v.object({ name: v.string(), input: v.unknown() })),
 });
 
-const RECORDED_EVAL_SCHEMA = v.object({
-  runs: v.array(RECORDED_RUN_SCHEMA),
-});
-
-type RecordedRun = v.InferOutput<typeof RECORDED_RUN_SCHEMA>;
+type RecordedTurn = v.InferOutput<typeof RECORDED_DETAIL_SCHEMA> &
+  Pick<RecordedEvalRun, "latencyMs" | "usage">;
 
 /** The suffix the live loop appends to a call that never reached a handler. */
 const RAW_CALL_SUFFIX = "(raw)";
@@ -2205,7 +2181,7 @@ const RAW_CALL_SUFFIX = "(raw)";
  * handler ran and the `(raw)` ones it did not — so a replayed turn reaches the
  * same branch of scoring the live one did.
  */
-const recordedTurn = (run: RecordedRun): ModelTurn => ({
+const recordedTurn = (run: RecordedTurn): ModelTurn => ({
   error: run.error,
   finalText: run.finalText,
   latencyMs: run.latencyMs,
@@ -2222,9 +2198,9 @@ const recordedTurn = (run: RecordedRun): ModelTurn => ({
 });
 
 const rescoreAuthoringRun = async (
-  run: RecordedRun,
+  run: RecordedTurn,
   task: EvalTask,
-): Promise<EvalRun> => {
+): Promise<EvalRunResult<RunDetail>> => {
   const trace: ToolTrace[] = [];
   const saveCalls: SaveCall[] = [];
   const writeCalls: WrittenDocx[] = [];
@@ -2233,8 +2209,6 @@ const rescoreAuthoringRun = async (
     await replay(call);
   }
   return await scoreAuthoringTurn({
-    modelId: run.modelId,
-    repeat: run.repeat,
     saveCalls,
     task,
     trace,
@@ -2243,88 +2217,19 @@ const rescoreAuthoringRun = async (
   });
 };
 
-const rescoreQuizRun = async (run: RecordedRun): Promise<EvalRun> => {
+const rescoreQuizRun = async (
+  run: RecordedTurn,
+): Promise<EvalRunResult<RunDetail>> => {
   const trace: ToolTrace[] = [];
   const answers: Record<string, unknown>[] = [];
   const { replay } = createQuizTool({ trace, answers });
   for (const call of run.trace) {
     await replay(call);
   }
-  return scoreQuizTurn({
-    answers,
-    modelId: run.modelId,
-    repeat: run.repeat,
-    trace,
-    turn: recordedTurn(run),
-  });
-};
-
-/**
- * Replay a recorded eval's tool calls through the save, configure and fill
- * path a live run takes, with no model turn. What a harness or engine change
- * does to the same authored bytes is then measurable without paying for the
- * turns again.
- */
-const rescoreRuns = async ({
-  path,
-  taskFilter,
-}: {
-  path: string;
-  taskFilter: string | null;
-}): Promise<EvalRun[]> => {
-  const recorded = v.parse(
-    RECORDED_EVAL_SCHEMA,
-    JSON.parse(await readFile(path, "utf-8")),
-  );
-  const runs: EvalRun[] = [];
-  for (const run of recorded.runs) {
-    if (taskFilter !== null && run.taskId !== taskFilter) {
-      continue;
-    }
-    process.stderr.write(
-      `rescore · ${run.modelId} · ${run.taskId} · run ${String(run.repeat)}\n`,
-    );
-    if (run.taskId === SYNTAX_QUIZ_TASK_ID) {
-      runs.push(await rescoreQuizRun(run));
-      continue;
-    }
-    const task =
-      TASKS.find((candidate) => candidate.id === run.taskId) ??
-      panic(`Recorded run names unknown task ${run.taskId}`);
-    runs.push(await rescoreAuthoringRun(run, task));
-  }
-  return runs;
+  return scoreQuizTurn({ answers, trace, turn: recordedTurn(run) });
 };
 
 // ── Report ────────────────────────────────────────────────
-
-const cell = (values: readonly string[]): string =>
-  values.length === 0
-    ? "-"
-    : values
-        .join("; ")
-        .replaceAll(/\r\n|\r|\n/gu, "<br>")
-        .replaceAll("|", "\\|");
-
-const trapsCell = (traps: GrammarTrapCounts): string =>
-  cell(
-    GRAMMAR_TRAP_CODES.filter((code) => traps[code] > 0).map(
-      (code) => `${code}×${String(traps[code])}`,
-    ),
-  );
-
-const roundTripCell = (roundTrip: RoundTripDefects): string =>
-  cell([
-    ...(roundTrip.leftoverMarkers > 0
-      ? [`leftover×${String(roundTrip.leftoverMarkers)}`]
-      : []),
-    ...(roundTrip.blankRepeatedRows > 0
-      ? [`blank-rows×${String(roundTrip.blankRepeatedRows)}`]
-      : []),
-    ...(roundTrip.conditionalRowKept ? ["row-not-dropped"] : []),
-    ...(roundTrip.dateLocaleMismatch ? ["date-locale"] : []),
-    ...(roundTrip.fillError === null ? [] : [`fill: ${roundTrip.fillError}`]),
-  ]);
 
 /** The four steps as the initials of the ones that were reached, so the
  *  column stays one glance wide: `ACcf` reached authoring and creation. */
@@ -2334,150 +2239,77 @@ const stepsCell = (steps: AuthoringSteps): string =>
     return steps[name] ? initial.toUpperCase() : initial;
   }).join("");
 
-const tokensCell = (usage: TokenUsage | null): string =>
-  usage === null ? "-" : String(usage.totalTokens);
+const TASKS_BY_ID = new Map(TASKS.map((task) => [task.id, task]));
 
-const renderReport = (runs: readonly EvalRun[]): string => {
-  const lines: string[] = [];
-  for (const modelId of new Set(runs.map((run) => run.modelId))) {
-    const modelRuns = runs.filter((run) => run.modelId === modelId);
-    lines.push(`\n### ${modelId}\n`);
-    lines.push(
-      "| task | run | outcome | steps | error | calls | missing | extra | traps | overlay | dropped | config | fidelity | round trip | tokens | ms |",
-      "| --- | ---: | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- | --- | --- | ---: | ---: |",
-    );
-    for (const run of modelRuns) {
-      const { score } = run;
-      lines.push(
-        [
-          `| ${run.taskId}`,
-          String(run.repeat),
-          score.outcome,
-          stepsCell(score.steps),
-          run.error === null ? "-" : cell([run.error]),
-          String(run.calls),
-          cell(score.paths.missing),
-          cell(score.paths.extra),
-          trapsCell(score.traps),
-          cell(score.overlayIssues),
-          cell(score.propertyDrops),
-          cell(score.configDefects),
-          cell(score.fidelity),
-          roundTripCell(score.roundTrip),
-          tokensCell(run.usage),
-          `${String(run.latencyMs)} |`,
-        ].join(" | "),
-      );
-    }
-    const passed = modelRuns.filter(
-      (run) => run.score.outcome === "pass",
-    ).length;
-    const traps = modelRuns.reduce(
-      (total, run) =>
-        total +
-        GRAMMAR_TRAP_CODES.reduce(
-          (sum, code) => sum + run.score.traps[code],
-          0,
-        ),
-      0,
-    );
-    const authoringRuns = modelRuns.filter((run) => run.quiz === null);
+const taskOf = (scenarioId: string): EvalTask =>
+  TASKS_BY_ID.get(scenarioId) ?? panic(`No task behind scenario ${scenarioId}`);
+
+await runEvalCli({
+  id: "template-authoring",
+  defaultModels: DEFAULT_MODELS,
+  scenarios: [...TASKS.map(({ id }) => ({ id })), { id: SYNTAX_QUIZ_TASK_ID }],
+  resolveModels: async (specs) =>
+    await resolveChatModelTargets({ specs, task: "short-text" }),
+  run: async ({ model, scenario: { id } }) =>
+    id === SYNTAX_QUIZ_TASK_ID
+      ? await runSyntaxQuiz(model)
+      : await runAuthoringTask({ model, task: taskOf(id) }),
+  /**
+   * Replays the recorded tool calls through the save, configure and fill path
+   * a live run takes, with no model turn. What a harness or engine change does
+   * to the same authored bytes is then measurable without paying for the turns
+   * again.
+   */
+  rescore: async ({ scenario: { id }, recorded }) => {
+    const { latencyMs, usage } = recorded;
+    const run = {
+      ...v.parse(RECORDED_DETAIL_SCHEMA, recorded.detail),
+      latencyMs,
+      usage,
+    };
+    return id === SYNTAX_QUIZ_TASK_ID
+      ? await rescoreQuizRun(run)
+      : await rescoreAuthoringRun(run, taskOf(id));
+  },
+  columns: [
+    { header: "verdict", align: "left", cell: ({ score }) => score.outcome },
+    {
+      header: "steps",
+      align: "left",
+      cell: ({ score }) => stepsCell(score.steps),
+    },
+    { header: "calls", align: "right", cell: ({ calls }) => String(calls) },
+    {
+      header: "dropped",
+      align: "left",
+      cell: ({ score }) =>
+        score.propertyDrops.length === 0 ? "-" : score.propertyDrops.join("; "),
+    },
+  ],
+  summarize: (details) => {
+    const authoring = details.filter((detail) => detail.quiz === null);
     const stepTotals = AUTHORING_STEP_NAMES.map(
       (name) =>
         `${name} ${String(
-          authoringRuns.filter((run) => run.score.steps[name]).length,
-        )}/${String(authoringRuns.length)}`,
-    ).join(", ");
-    const propertyDrops = modelRuns.reduce(
-      (total, run) => total + run.score.propertyDrops.length,
+          authoring.filter((detail) => detail.score.steps[name]).length,
+        )}/${String(authoring.length)}`,
+    );
+    const traps = details.reduce(
+      (total, { score }) =>
+        total +
+        GRAMMAR_TRAP_CODES.reduce((sum, code) => sum + score.traps[code], 0),
       0,
     );
-    const quiz = modelRuns.find((run) => run.quiz !== null)?.quiz ?? null;
-    const quizSummary =
-      quiz === null
-        ? ""
-        : `, syntax quiz ${String(quiz.correct)}/${String(quiz.total)}`;
-    lines.push(
-      "",
-      `passed ${String(passed)}/${String(modelRuns.length)}, ${stepTotals}, grammar traps ${String(traps)}, property drops ${String(propertyDrops)}${quizSummary}`,
+    const propertyDrops = details.reduce(
+      (total, { score }) => total + score.propertyDrops.length,
+      0,
     );
-  }
-  return lines.join("\n");
-};
-
-const resolveModels = async (
-  modelIds: readonly string[],
-): Promise<{ id: string; model: ResolvedTanStackTextModel }[]> => {
-  const { resolveTanStackTextModel } =
-    await import("@/api/lib/tanstack-ai-generate");
-  const { hasTanStackInstanceProvider } =
-    await import("@/api/lib/tanstack-ai-models");
-  if (!hasTanStackInstanceProvider()) {
-    return panic(
-      "No instance AI provider is configured; set a provider key in .env",
-    );
-  }
-  return await Promise.all(
-    modelIds.map(async (id) => ({
-      id,
-      model: await resolveTanStackTextModel({
-        userId: null,
-        modelId: id,
-        orgAIConfig: null,
-        dataClass: "customer",
-        managedAIResidency: "eu",
-        task: "short-text",
-        organizationId: null,
-        admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      }),
-    })),
-  );
-};
-
-const runEval = async (options: CliOptions): Promise<EvalRun[]> => {
-  const tasks = TASKS.filter(
-    (task) => options.taskFilter === null || task.id === options.taskFilter,
-  );
-  const includeQuiz =
-    options.taskFilter === null || options.taskFilter === SYNTAX_QUIZ_TASK_ID;
-  if (tasks.length === 0 && !includeQuiz) {
-    panic(`Unknown task ${String(options.taskFilter)}`);
-  }
-  const models = await resolveModels(options.models);
-  const runs: EvalRun[] = [];
-  for (const { id, model } of models) {
-    for (const task of tasks) {
-      for (let repeat = 1; repeat <= options.runs; repeat += 1) {
-        process.stderr.write(`${id} · ${task.id} · run ${String(repeat)}\n`);
-        runs.push(await runAuthoringTask({ model, modelId: id, task, repeat }));
-      }
-    }
-    if (includeQuiz) {
-      for (let repeat = 1; repeat <= options.runs; repeat += 1) {
-        process.stderr.write(
-          `${id} · ${SYNTAX_QUIZ_TASK_ID} · run ${String(repeat)}\n`,
-        );
-        runs.push(await runSyntaxQuiz({ model, modelId: id, repeat }));
-      }
-    }
-  }
-  return runs;
-};
-
-const main = async () => {
-  const options = parseArgs(process.argv.slice(2));
-  const runs =
-    options.rescorePath === null
-      ? await runEval(options)
-      : await rescoreRuns({
-          path: options.rescorePath,
-          taskFilter: options.taskFilter,
-        });
-
-  process.stdout.write(`${renderReport(runs)}\n`);
-  if (options.jsonPath !== null) {
-    await writeFile(options.jsonPath, JSON.stringify({ runs }, null, 2));
-  }
-};
-
-await main();
+    const quiz = summarizeSyntaxQuizzes(details.map((detail) => detail.quiz));
+    return [
+      ...stepTotals,
+      `grammar traps ${String(traps)}`,
+      `property drops ${String(propertyDrops)}`,
+      ...(quiz === null ? [] : [quiz]),
+    ].join(", ");
+  },
+});

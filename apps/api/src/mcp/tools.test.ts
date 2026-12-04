@@ -99,6 +99,7 @@ import {
   CITATION_READ_DIRECTIONS,
   CITATION_TREATMENTS,
 } from "@/api/lib/case-law/citation-vocabulary";
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import type { readDecisionReviews } from "@/api/lib/case-law/decision-reviews";
 import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
 import { functionWordsWarning } from "@/api/lib/case-law/search-warnings";
@@ -2172,6 +2173,56 @@ describe("OpenAI-compatible MCP tools", () => {
         detail: "full",
       });
     });
+
+    test.each([
+      {
+        args: {
+          registry: "gleif",
+          query: "Apple Inc.",
+          legal_jurisdiction: "US-CA",
+        },
+        filters: { legalJurisdiction: "US-CA" },
+      },
+      {
+        args: {
+          registry: "us-fdic",
+          query: "Wells Fargo",
+          location: "Sioux Falls, SD",
+        },
+        filters: { location: "Sioux Falls, SD" },
+      },
+    ])(
+      "accepts the source's name-search filter for $args.registry",
+      async ({ args, filters }) => {
+        const baseContext = createContext();
+        const executeRegistryLookupMock = mock(
+          async ({ handler }: Parameters<typeof executeRegistryLookup>[0]) => ({
+            type: "search" as const,
+            registry: handler.slug,
+            hits: [],
+          }),
+        );
+        const result = await handleMcpToolCall({
+          args,
+          context: {
+            ...baseContext,
+            testDependencies: {
+              ...baseContext.testDependencies,
+              executeRegistryLookup: executeRegistryLookupMock,
+            },
+          },
+          toolName: "lookup_business_registry",
+        });
+        expect(result.isError).toBeUndefined();
+        expect(executeRegistryLookupMock.mock.calls.at(0)?.at(0)).toMatchObject(
+          {
+            handler: { slug: args.registry },
+            query: args.query,
+            searchFilters: filters,
+          },
+        );
+      },
+    );
   });
 
   test("looks up an InfoSoud proceeding through the registered tool", async () => {
@@ -9462,6 +9513,28 @@ describe("OpenAI-compatible MCP tools", () => {
     ]) {
       expect(serialized).not.toContain(plumbing);
     }
+  });
+
+  test("read_case_law_decision omits the reserved date observation while keeping publisher metadata", async () => {
+    readDecisionHandlerMock.mockResolvedValue({
+      ...createReadDecisionResult(),
+      ...readDecisionTextMetadata({
+        panel: "29 Cdo",
+        [DECISION_DATE_OBSERVATION_METADATA_KEY]: {
+          type: "stored-date-disagrees",
+          candidateDate: "2024-02-02",
+        },
+        _stellaPartialObservation: { listingOnly: false },
+      }),
+    });
+    const entry = await readOne({ include: ["metadata"] });
+    expect(entry.decision?.["metadata"]).toEqual({
+      panel: "29 Cdo",
+      _stellaPartialObservation: { listingOnly: false },
+    });
+    expect(JSON.stringify(entry)).not.toContain(
+      DECISION_DATE_OBSERVATION_METADATA_KEY,
+    );
   });
 
   test("read_case_law_decision drops metadata the answer already states", async () => {

@@ -14,6 +14,7 @@ mod activity_matter_rules;
 mod activity_pause;
 mod activity_sampler_health;
 mod activity_schedule;
+mod activity_scoped_exclusions;
 mod activity_scrub;
 mod activity_settings;
 mod activity_setup;
@@ -595,6 +596,18 @@ pub fn run() {
       // A menu bar app on macOS; app windows put it in the Dock while open.
       #[cfg(target_os = "macos")]
       app_window::start_in_menu_bar(app);
+
+      // Windows people type into regain activation on the person's next click
+      // or keystroke in them; setup runs on the main thread, where the monitor must be.
+      #[cfg(target_os = "macos")]
+      match stella_desktop_macos::install_input_activation() {
+        stella_desktop_macos::InputActivationMonitor::Installed => {}
+        monitor @ (stella_desktop_macos::InputActivationMonitor::AlreadyInstalled
+        | stella_desktop_macos::InputActivationMonitor::Refused
+        | stella_desktop_macos::InputActivationMonitor::NotOnMainThread) => {
+          tracing::warn!(?monitor, "input activation for editing windows was not installed");
+        }
+      }
 
       onboarding::show_if_pending(
         &handle,

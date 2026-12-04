@@ -133,6 +133,7 @@
         "@stll/recording-wasm": "workspace:*",
         "@stll/redis-config": "workspace:*",
         "@stll/regex-set": "catalog:",
+        "@stll/registry-protocols": "workspace:*",
         "@stll/runtime-mode": "workspace:*",
         "@stll/sanctions": "workspace:*",
         "@stll/scripts": "workspace:*",
@@ -1678,6 +1679,19 @@
         "@stll/time": "0.4.3",
         "better-result": "catalog:",
         "valibot": "catalog:",
+      },
+      "devDependencies": {
+        "@stll/typescript-config": "workspace:*",
+        "bun-types": "catalog:",
+      },
+    },
+    "packages/registry-protocols": {
+      "name": "@stll/registry-protocols",
+      "version": "0.0.0",
+      "dependencies": {
+        "@stll/agent-input": "workspace:*",
+        "@stll/stdnum": "^2.3.2",
+        "better-result": "catalog:",
       },
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
@@ -3854,6 +3868,8 @@
     "@stll/regex-set-wasm32-wasi": ["@stll/regex-set-wasm32-wasi@1.1.0", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.2", "@emnapi/runtime": "2.0.0-beta.2", "@napi-rs/wasm-runtime": "1.2.6" }, "cpu": "none" }, "sha512-dLXj2i6jeGPc8x4g0VVEGqDnWXycOSqCp0Zjz/KiX/kyOySlUmrd+3VKhsd8BdK6L1vO3E/kPDkTrDoc3H9yLw=="],
 
     "@stll/regex-set-win32-x64-msvc": ["@stll/regex-set-win32-x64-msvc@1.1.0", "", { "os": "win32", "cpu": "x64" }, "sha512-LFszKSjJOVLSUIzNmjexD+qol4F1vHdGSK8DdzXiqC+klxiXyFKrW/bdijw4Yfy3wtIcxJJ5V3t7C+8vJqkJRA=="],
+
+    "@stll/registry-protocols": ["@stll/registry-protocols@workspace:packages/registry-protocols"],
 
     "@stll/render-probe": ["@stll/render-probe@workspace:packages/render-probe"],
 

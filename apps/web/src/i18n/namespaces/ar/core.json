@@ -662,6 +662,7 @@
   "navigation": {
     "chat": "الدردشة",
     "contacts": "جهات الاتصال",
+    "goToMatters": "الانتقال إلى الملفات القانونية",
     "inbox": "صندوق الوارد",
     "knowledge": "الذكاء",
     "openClipboardHistory": "فتح سجل الحافظة",
@@ -789,6 +790,16 @@
       "month": "آخر 30 يوماً",
       "week": "آخر 7 أيام",
       "year": "العام الماضي"
+    }
+  },
+  "session": {
+    "expired": "انتهت جلستك",
+    "expiredDescription": "سجّل الدخول من علامة تبويب جديدة. يبقى ما كتبته في هذه الصفحة.",
+    "signIn": "تسجيل الدخول",
+    "sso": {
+      "continueWithSso": "المتابعة عبر SSO",
+      "signInRequiredDescription": "تتطلب هذه المؤسسة تسجيل الدخول عبر موفر الهوية الخاص بها. تبقى جلساتك في المؤسسات الأخرى نشطة.",
+      "signInRequiredTitle": "مطلوب تسجيل الدخول عبر SSO"
     }
   },
   "success": {

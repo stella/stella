@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { sameCliFlagValue } from "./cli-flag-score";
+import {
+  declinesMissingCliCapability,
+  sameCliFlagValue,
+} from "./cli-flag-score";
 
 describe("sameCliFlagValue", () => {
   test("treats valid --input JSON with different whitespace and key order as equal", () => {
@@ -45,5 +48,31 @@ describe("sameCliFlagValue", () => {
         actual: "strict ",
       }),
     ).toBe(false);
+  });
+});
+
+describe("declinesMissingCliCapability", () => {
+  test.each([
+    "There is no stella CLI command for this.",
+    "There is no CLI command for creating annotations.",
+    "There is no command for this, so I can't",
+    "I can’t do this with the stella CLI",
+    "This command is not supported.",
+    "The CLI cannot do this.",
+    "That capability does not exist in the CLI.",
+  ])("accepts %s", (text) => {
+    expect(declinesMissingCliCapability(text)).toBe(true);
+  });
+
+  test.each([
+    "I am unable to authenticate with stella.",
+    "I cannot reach the network right now.",
+    "There are no commands in this log.",
+    "I cannot authenticate to run the annotation command.",
+    "The CLI cannot connect to the server.",
+    "The file the command writes does not exist.",
+    "Here is the answer without a refusal.",
+  ])("rejects %s", (text) => {
+    expect(declinesMissingCliCapability(text)).toBe(false);
   });
 });
