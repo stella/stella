@@ -869,7 +869,7 @@ describe("evidence collection", () => {
     },
   );
 
-  const collectWithArtifactPages = (
+  const collectWithArtifactPages = async (
     pages: readonly { total_count: number; createdAt: readonly string[] }[],
   ) => {
     const gh: Gh = async (args) => {
@@ -892,7 +892,7 @@ describe("evidence collection", () => {
         ),
       );
     };
-    return collectEvidence({
+    return await collectEvidence({
       gh,
       repository: "stella/stella",
       now: NOW,
