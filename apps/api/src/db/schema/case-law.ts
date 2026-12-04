@@ -278,6 +278,30 @@ export const SOURCE_TOTAL_ORIGIN = {
 export type SourceTotalOrigin =
   (typeof SOURCE_TOTAL_ORIGIN)[keyof typeof SOURCE_TOTAL_ORIGIN];
 
+/**
+ * How a stored-count refresh that reached a due source ended. A source not
+ * yet due records nothing: that is the ordinary case.
+ */
+export const STORED_TOTAL_REFRESH_OUTCOME = {
+  /** The count was taken and stored. */
+  REFRESHED: "refreshed",
+  /** Due, but another source's refresh started within the global spacing. */
+  SPACED: "spaced",
+  /** The database admission check did not admit the count. */
+  HELD_GATE: "held_gate",
+  /** Too little of the refresh's time was left for the count to finish. */
+  HELD_DEADLINE: "held_deadline",
+  /** Admitted, but the admission no longer held when the claim was taken. */
+  HELD_CLAIM: "held_claim",
+  /** Claimed, but the count did not finish; the claim's backoff stands. */
+  COUNT_FAILED: "count_failed",
+  /** The refresh failed before its claim; the previous count stands. */
+  UNAVAILABLE: "unavailable",
+} as const;
+
+export type StoredTotalRefreshOutcome =
+  (typeof STORED_TOTAL_REFRESH_OUTCOME)[keyof typeof STORED_TOTAL_REFRESH_OUTCOME];
+
 const CASE_LAW_CORPUS_MIRROR_STATUS_SQL_VALUES =
   CASE_LAW_CORPUS_MIRROR_STATUSES.map((status) => sql.raw(`'${status}'`));
 
@@ -528,6 +552,15 @@ export const caseLawSources = p.pgTable(
     /** Unavailable indicators preserve the first hold and its warning slot. */
     storedTotalHeldSince: timestamptz("stored_total_held_since"),
     storedTotalWarnedSlot: timestamptz("stored_total_warned_slot"),
+    /**
+     * How the latest refresh that reached this source ended, and since when
+     * every such refresh has ended so. Written only when the outcome changes,
+     * so a refresh repeating its outcome costs no write.
+     */
+    storedTotalLastOutcome: p
+      .varchar("stored_total_last_outcome", { length: 32 })
+      .$type<StoredTotalRefreshOutcome>(),
+    storedTotalLastOutcomeSince: timestamptz("stored_total_last_outcome_since"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
     updatedAt: timestamptz("updated_at")
       .defaultNow()
@@ -573,6 +606,19 @@ export const caseLawSources = p.pgTable(
       "case_law_sources_reported_total_origin_allowed",
       sql`${t.reportedTotalOrigin} IS NULL OR ${t.reportedTotalOrigin} IN (${sql.join(
         Object.values(SOURCE_TOTAL_ORIGIN).map((origin) => sql`${origin}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "case_law_sources_stored_total_last_outcome_pair",
+      sql`(${t.storedTotalLastOutcome} IS NULL) = (${t.storedTotalLastOutcomeSince} IS NULL)`,
+    ),
+    p.check(
+      "case_law_sources_stored_total_last_outcome_allowed",
+      sql`${t.storedTotalLastOutcome} IS NULL OR ${t.storedTotalLastOutcome} IN (${sql.join(
+        Object.values(STORED_TOTAL_REFRESH_OUTCOME).map(
+          (outcome) => sql`${outcome}`,
+        ),
         sql`, `,
       )})`,
     ),
@@ -5112,7 +5158,10 @@ export const caseLawIngestionEvents = p.pgTable(
     status: p.varchar({ length: 16, enum: CYCLE_OUTCOMES }).notNull(),
     pauseReason: p.varchar("pause_reason", {
       length: 64,
-      enum: [INGESTION_PAUSE_REASON.DECISION_ALLOWANCE_EXHAUSTED],
+      enum: [
+        INGESTION_PAUSE_REASON.DECISION_ALLOWANCE_EXHAUSTED,
+        INGESTION_PAUSE_REASON.LOAD_GOVERNOR_YIELD,
+      ],
     }),
     inserted: p.integer().notNull().default(0),
     skipped: p.integer().notNull().default(0),
@@ -5135,7 +5184,11 @@ export const caseLawIngestionEvents = p.pgTable(
     ),
     p.check(
       "case_law_ingestion_events_pause_reason_valid",
-      sql`(${t.status} = '${sql.raw(CYCLE_OUTCOME.PAUSED)}' AND ${t.pauseReason} IS NOT NULL AND ${t.pauseReason} = '${sql.raw(INGESTION_PAUSE_REASON.DECISION_ALLOWANCE_EXHAUSTED)}') OR (${t.status} <> '${sql.raw(CYCLE_OUTCOME.PAUSED)}' AND ${t.pauseReason} IS NULL)`,
+      sql`(${t.status} = '${sql.raw(CYCLE_OUTCOME.PAUSED)}' AND ${t.pauseReason} IS NOT NULL AND ${t.pauseReason} IN (${sql.raw(
+        Object.values(INGESTION_PAUSE_REASON)
+          .map((reason) => `'${reason}'`)
+          .join(", "),
+      )})) OR (${t.status} <> '${sql.raw(CYCLE_OUTCOME.PAUSED)}' AND ${t.pauseReason} IS NULL)`,
     ),
     p.index("case_law_ingestion_events_source_idx").on(t.sourceId),
     p.index("case_law_ingestion_events_finished_idx").on(t.finishedAt),

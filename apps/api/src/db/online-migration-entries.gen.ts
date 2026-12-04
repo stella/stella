@@ -5,6 +5,7 @@ export { default as constraints_billing_drafts_constraints } from "./online-migr
 export { default as constraints_case_law_decision_source_redistribution } from "./online-migration-entries/constraints-case-law-decision-source-redistribution";
 export { default as constraints_case_law_identifier_retry_constraints } from "./online-migration-entries/constraints-case-law-identifier-retry-constraints";
 export { default as constraints_case_law_parsed_source_constraint } from "./online-migration-entries/constraints-case-law-parsed-source-constraint";
+export { default as constraints_case_law_sources_stored_total_last_outcome } from "./online-migration-entries/constraints-case-law-sources-stored-total-last-outcome";
 export { default as constraints_certified_email_constraint } from "./online-migration-entries/constraints-certified-email-constraint";
 export { default as constraints_chat_content_v3_constraints } from "./online-migration-entries/constraints-chat-content-v3-constraints";
 export { default as constraints_chat_limit_reminder_on_reset_constraints } from "./online-migration-entries/constraints-chat-limit-reminder-on-reset-constraints";
@@ -202,6 +203,7 @@ export { default as repairs_case_law_population_repair } from "./online-migratio
 export { default as repairs_case_law_sitemap_packing_enrollment } from "./online-migration-entries/repairs-case-law-sitemap-packing-enrollment";
 export { default as repairs_case_law_sitemap_range_enrollment } from "./online-migration-entries/repairs-case-law-sitemap-range-enrollment";
 export { default as repairs_case_law_source_config_object_repair } from "./online-migration-entries/repairs-case-law-source-config-object-repair";
+export { default as repairs_case_law_sources_stored_total_last_outcome_validation } from "./online-migration-entries/repairs-case-law-sources-stored-total-last-outcome-validation";
 export { default as repairs_certified_email_constraint_validation } from "./online-migration-entries/repairs-certified-email-constraint-validation";
 export { default as repairs_chat_content_v3_repair } from "./online-migration-entries/repairs-chat-content-v3-repair";
 export { default as repairs_chat_limit_reminder_on_reset_constraint_validations } from "./online-migration-entries/repairs-chat-limit-reminder-on-reset-constraint-validations";

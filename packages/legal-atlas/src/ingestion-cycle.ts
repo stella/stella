@@ -29,6 +29,11 @@ export const CYCLE_OUTCOME = {
 
 export const INGESTION_PAUSE_REASON = {
   DECISION_ALLOWANCE_EXHAUSTED: "decision_allowance_exhausted",
+  /**
+   * The shared load governor stopped the cycle at a page boundary: our own
+   * brake, not the publisher, so it neither extends nor ends a failing run.
+   */
+  LOAD_GOVERNOR_YIELD: "load_governor_yield",
 } as const;
 
 type IngestionPauseReason =

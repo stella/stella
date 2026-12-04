@@ -1008,6 +1008,16 @@ const SEEDS = {
     "case_law_identifier_retry_shape",
     "INSERT INTO case_law_decision_identifier_backfills (version, verification_retry_count, verification_retry_after) VALUES ('fixture', 3, now())",
   ),
+  case_law_sources_stored_total_last_outcome_pair: noRowSeed(
+    "case_law_sources",
+    "case_law_sources_stored_total_last_outcome_pair",
+    `INSERT INTO case_law_sources (id, adapter_key, name, stored_total_last_outcome, stored_total_last_outcome_since) VALUES ('${ID}', 'cz-regional', 'Source', 'held_gate', now())`,
+  ),
+  case_law_sources_stored_total_last_outcome_allowed: noRowSeed(
+    "case_law_sources",
+    "case_law_sources_stored_total_last_outcome_allowed",
+    `INSERT INTO case_law_sources (id, adapter_key, name, stored_total_last_outcome, stored_total_last_outcome_since) VALUES ('${ID}', 'cz-regional', 'Source', 'refreshed', now())`,
+  ),
   organization_settings_ai_billing_drafts_mode_check: noRowSeed(
     "organization_settings",
     "organization_settings_ai_billing_drafts_mode_check",
