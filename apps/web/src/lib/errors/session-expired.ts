@@ -51,11 +51,11 @@ export const notifySessionExpired = (error: unknown): boolean => {
   const t = getTranslator();
   stellaToast.add({
     id: SESSION_EXPIRED_TOAST_ID,
-    title: t("auth.sessionExpired"),
-    description: t("auth.sessionExpiredDescription"),
+    title: t("session.expired"),
+    description: t("session.expiredDescription"),
     type: "warning",
     timeout: 0,
-    action: { label: t("auth.signIn"), onClick: openSignIn },
+    action: { label: t("session.signIn"), onClick: openSignIn },
   });
   return true;
 };

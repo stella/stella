@@ -366,7 +366,7 @@ describe("runRegistryReadTool", () => {
     // for payload slots that happen to be null or non-UUID today; the call
     // succeeds without it and the defect is reported.
     const result = await runRegistryReadTool({
-      args: { entity_id: entityRef },
+      args: { document_id: entityRef },
       context: buildContext({
         scopedDb: readDocumentScopedDb([
           {
@@ -408,7 +408,7 @@ describe("runRegistryReadTool", () => {
     // `content.pdfFileId` UUIDs. The projection schema declares them as
     // stripped, so the call succeeds and the plumbing never reaches the model.
     const result = await runRegistryReadTool({
-      args: { entity_id: entityRef },
+      args: { document_id: entityRef },
       context: buildContext({
         scopedDb: readDocumentScopedDb([
           {

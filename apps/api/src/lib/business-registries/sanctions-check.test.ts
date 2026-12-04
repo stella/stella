@@ -174,12 +174,12 @@ describe("sanctions check", () => {
         registry: handler.slug,
         hit: {
           registry: "companies-house",
-          id: "00445790",
-          name: "TESCO PLC",
-          legalForm: "plc",
+          id: "SL099001",
+          name: "HALLOWBY TRADING LP",
+          legalForm: "scottish-partnership",
           address: null,
           registryUrl:
-            "https://find-and-update.company-information.service.gov.uk/company/00445790",
+            "https://find-and-update.company-information.service.gov.uk/company/SL099001",
         },
       }),
     );
@@ -187,26 +187,26 @@ describe("sanctions check", () => {
       Result.ok(CLEAR_SCREENING),
     );
     const result = await runSanctionsCheck({
-      subject: { type: "company-id", value: "445790", country: "GB" },
+      subject: { type: "company-id", value: "SL99001", country: "GB" },
       dependencies: { ...dependencies({ executeLookup, screen }), scopedDb },
     });
     expect(executeLookup.mock.calls.at(0)?.at(0)).toMatchObject({
       handler: { slug: "companies-house" },
-      query: "445790",
+      query: "SL99001",
     });
     expect(screen.mock.calls.at(0)?.at(0)).toMatchObject({
       nameSource: "register",
       subject: {
         type: "organization",
-        name: "TESCO PLC",
-        identifiers: ["00445790"],
+        name: "HALLOWBY TRADING LP",
+        identifiers: ["SL099001"],
       },
     });
     expect(result.unwrap().subject).toMatchObject({
       resolvedFrom: {
         country: "GB",
         registry: "companies-house",
-        value: "445790",
+        value: "SL99001",
       },
     });
   });
@@ -221,7 +221,7 @@ describe("sanctions check", () => {
     );
     const result = (
       await runSanctionsCheck({
-        subject: { type: "company-id", value: "00445790", country: "GB" },
+        subject: { type: "company-id", value: "SL099001", country: "GB" },
         dependencies: { ...dependencies({ screen }), scopedDb },
       })
     ).unwrap();

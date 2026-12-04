@@ -668,6 +668,7 @@
   "navigation": {
     "chat": "Chat",
     "contacts": "Kontakty",
+    "goToMatters": "Prejsť na spisy",
     "inbox": "Doručené",
     "knowledge": "Analytika",
     "openClipboardHistory": "Otvoriť históriu schránky",
@@ -795,6 +796,16 @@
       "month": "Posledných 30 dní",
       "week": "Posledných 7 dní",
       "year": "Posledný rok"
+    }
+  },
+  "session": {
+    "expired": "Vaše prihlásenie vypršalo",
+    "expiredDescription": "Prihláste sa na novej karte. To, čo ste napísali, na tejto stránke zostane.",
+    "signIn": "Prihlásiť sa",
+    "sso": {
+      "continueWithSso": "Pokračovať cez SSO",
+      "signInRequiredDescription": "Táto organizácia vyžaduje prihlásenie cez svojho poskytovateľa identity. Vaše relácie v iných organizáciách zostávajú aktívne.",
+      "signInRequiredTitle": "Vyžaduje sa prihlásenie cez SSO"
     }
   },
   "success": {

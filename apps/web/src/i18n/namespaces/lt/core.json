@@ -668,6 +668,7 @@
   "navigation": {
     "chat": "Pokalbis",
     "contacts": "Kontaktai",
+    "goToMatters": "Eiti į bylas",
     "inbox": "Gautieji",
     "knowledge": "Analitika",
     "openClipboardHistory": "Atidaryti iškarpinės istoriją",
@@ -795,6 +796,16 @@
       "month": "Per paskutines 30 dienų",
       "week": "Paskutinės 7 dienos",
       "year": "Per paskutinius metus"
+    }
+  },
+  "session": {
+    "expired": "Jūsų sesija baigėsi",
+    "expiredDescription": "Prisijunkite naujame skirtuke. Tai, ką įvedėte, liks šiame puslapyje.",
+    "signIn": "Prisijungti",
+    "sso": {
+      "continueWithSso": "Tęsti per SSO",
+      "signInRequiredDescription": "Ši organizacija reikalauja prisijungti per savo tapatybės teikėją. Jūsų sesijos kitose organizacijose išlieka aktyvios.",
+      "signInRequiredTitle": "Reikalingas prisijungimas per SSO"
     }
   },
   "success": {

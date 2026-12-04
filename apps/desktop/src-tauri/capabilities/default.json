@@ -112,6 +112,8 @@
     "allow-activity-set-detect-calls",
     "allow-activity-set-browser-title-capture",
     "allow-activity-set-app-detail-capture",
+    "allow-activity-preview-scoped-exclusion",
+    "allow-activity-set-scoped-exclusion",
     "allow-activity-open-accessibility-settings",
     "allow-activity-set-recording-status",
     "allow-activity-set-retention",

@@ -668,6 +668,7 @@
   "navigation": {
     "chat": "Csevegés",
     "contacts": "Kapcsolatok",
+    "goToMatters": "Ügyekhez",
     "inbox": "Beérkezett",
     "knowledge": "Analitika",
     "openClipboardHistory": "Vágólapelőzmények megnyitása",
@@ -795,6 +796,16 @@
       "month": "Elmúlt 30 nap",
       "week": "Elmúlt 7 nap",
       "year": "Elmúlt év"
+    }
+  },
+  "session": {
+    "expired": "A munkamenete lejárt",
+    "expiredDescription": "Jelentkezzen be egy új lapon. A beírt tartalom ezen az oldalon marad.",
+    "signIn": "Bejelentkezés",
+    "sso": {
+      "continueWithSso": "Folytatás SSO-val",
+      "signInRequiredDescription": "Ez a szervezet megköveteli a saját identitásszolgáltatóján keresztüli bejelentkezést. Más szervezetekben lévő munkamenetei aktívak maradnak.",
+      "signInRequiredTitle": "SSO bejelentkezés szükséges"
     }
   },
   "success": {

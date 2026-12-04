@@ -577,7 +577,7 @@ describe("projectForChat", () => {
       dehydration: {
         ...emptyDehydration(),
         dehydratedEntityRefs: new Map([[ENTITY_UUID, documentRef]]),
-        resolvedEntityParams: { entity_id: toSafeId<"workspace">(WS_UUID) },
+        resolvedEntityParams: { document_id: toSafeId<"workspace">(WS_UUID) },
       },
       payload: {
         entityId: ENTITY_UUID,
@@ -699,7 +699,7 @@ describe("projectForChat", () => {
       dehydration: {
         ...emptyDehydration(),
         dehydratedEntityRefs: new Map([[ENTITY_UUID, documentRef]]),
-        resolvedEntityParams: { entity_id: toSafeId<"workspace">(WS_UUID) },
+        resolvedEntityParams: { document_id: toSafeId<"workspace">(WS_UUID) },
       },
       payload: {
         entityId: ENTITY_UUID,
@@ -1304,7 +1304,7 @@ describe("renderProjectionShape", () => {
     expect(shape).toContain("entityId");
     expect(shape).toContain("fields: { id, propertyId, content: … }[]");
     expect(shape).toContain("versions?");
-    expect(shape).toContain("versionsNextCursor?");
+    expect(shape).toContain("nextVersionsCursor?");
     expect(shape).toContain("diff");
     // Stripped file plumbing must not be advertised to the model.
     expect(shape).not.toContain("sha256Hex");

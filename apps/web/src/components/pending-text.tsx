@@ -81,7 +81,7 @@ type PendingTextMessageKey =
   | "auth.professionalUseStatement"
   | "auth.reauthenticationRequired"
   | "auth.selectOrganization"
-  | "auth.signIn"
+  | "session.signIn"
   | "auth.signInBeforeInvitation"
   | "auth.subtitle"
   | "auth.twoFactor.enterAuthenticatorCode"

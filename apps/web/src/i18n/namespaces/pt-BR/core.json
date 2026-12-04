@@ -668,6 +668,7 @@
   "navigation": {
     "chat": "Chat",
     "contacts": "Contatos",
+    "goToMatters": "Ir para casos",
     "inbox": "Caixa de entrada",
     "knowledge": "Inteligência",
     "openClipboardHistory": "Abrir o histórico da área de transferência",
@@ -795,6 +796,16 @@
       "month": "Últimos 30 dias",
       "week": "Últimos 7 dias",
       "year": "Ano passado"
+    }
+  },
+  "session": {
+    "expired": "Sua sessão expirou",
+    "expiredDescription": "Entre em uma nova aba. O que você digitou continua nesta página.",
+    "signIn": "Faça login",
+    "sso": {
+      "continueWithSso": "Continuar com SSO",
+      "signInRequiredDescription": "Esta organização exige login pelo provedor de identidade. Suas sessões em outras organizações permanecem ativas.",
+      "signInRequiredTitle": "Login com SSO obrigatório"
     }
   },
   "success": {

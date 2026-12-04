@@ -346,7 +346,8 @@ describe("chat refs across the requests of a thread", () => {
         .collectRefBindings({
           values: [
             {
-              typescriptCode: 'external_read_document({ entity_id: "ent_1" })',
+              typescriptCode:
+                'external_read_document({ document_id: "ent_1" })',
             },
             "Use ent_7 please, not ent_8",
             "See [the NDA](#stella-entity-ref=ent_2)",

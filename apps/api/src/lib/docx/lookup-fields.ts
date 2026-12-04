@@ -102,6 +102,8 @@ import type {
   RichPatchValue,
   RichRun,
 } from "@stll/docx-engine/types";
+import { validateGleifLei } from "@stll/registry-protocols/gleif";
+import { normalizeFdicCertificate } from "@stll/registry-protocols/us-fdic";
 import { assertNever, resolvePath } from "@stll/template-conditions";
 import { parseIsoDateLocal } from "@stll/time";
 
@@ -114,7 +116,9 @@ import type {
 import {
   BUSINESS_REGISTRY_DISPATCH,
   executeRegistryLookup,
+  isRegistryConfigurationRequired,
   NO_REGISTRY_WEB_SEARCH,
+  registryConfigurationRequired,
 } from "@/api/lib/business-registries/dispatch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -140,11 +144,13 @@ const LOOKUP_VALUE_VALIDATORS: Record<
   denue: validateEstablishmentId,
   edgar: validateCik,
   gcis: validateTaxId,
+  gleif: validateGleifLei,
   krs: validateKrsNumber,
   orsr: validateOrsrIco,
   prh: validateBusinessId,
   "recherche-entreprises": hasRechercheEntreprisesShape,
   rpo: isRpoIcoShape,
+  "us-fdic": (input) => normalizeFdicCertificate(input) !== null,
   vies: validateVatFormat,
 };
 
@@ -166,7 +172,13 @@ export const isPlausibleLookupValue = (
 export type LookupOutcome =
   | { type: "hit"; hit: BusinessRegistryHit }
   | { type: "not-found" }
-  | { type: "error"; message: string; upstreamFailure?: HandlerError };
+  | {
+      type: "error";
+      message: string;
+      upstreamFailure?: HandlerError;
+      /** The register is not configured: every surface refuses it alike. */
+      configurationRequired?: HandlerError<428>;
+    };
 
 export type LookupResolver = (input: {
   registry: LookupRegistry;
@@ -177,6 +189,15 @@ type CreateDispatchLookupResolverOptions = {
   observer: RegistryRequestObservation;
   permit: ThirdPartyOutboundPermit;
   dispatch?: Record<LookupRegistry, RegistryHandler>;
+};
+
+const configurationRefusal = (registry: LookupRegistry): LookupOutcome => {
+  const refusal = registryConfigurationRequired(registry);
+  return {
+    type: "error",
+    message: refusal.message,
+    configurationRequired: refusal,
+  };
 };
 
 /**
@@ -193,16 +214,12 @@ export const createDispatchLookupResolver =
   }: CreateDispatchLookupResolverOptions): LookupResolver =>
   async ({ registry, query }) => {
     const handler = dispatch[registry];
-    // Mirror the contacts lookup route: never call a registry whose deployment
-    // credentials are not configured (e.g. Companies House / EDGAR in a
-    // self-hosted or test env). A template may offer every registry, but at
-    // fill time an unavailable one fails clearly instead of surfacing an
-    // upstream configuration error.
+    // Never call a registry whose credentials are not configured (e.g.
+    // Companies House / EDGAR in a self-hosted or test env). A template may
+    // offer every registry, but at fill time an unavailable one fails with the
+    // same answer every other surface gives.
     if (!handler.isDeployAvailable()) {
-      return {
-        type: "error",
-        message: `The ${registry} registry is not available in this deployment.`,
-      };
+      return configurationRefusal(registry);
     }
     const response = await executeRegistryLookup({
       loadWebSearch: NO_REGISTRY_WEB_SEARCH,
@@ -213,6 +230,13 @@ export const createDispatchLookupResolver =
       permit,
     });
     if (HandlerError.is(response)) {
+      if (isRegistryConfigurationRequired(response)) {
+        return {
+          type: "error",
+          message: response.message,
+          configurationRequired: response,
+        };
+      }
       return {
         type: "error",
         message: response.message,
@@ -373,6 +397,13 @@ export const renderLookupHit = (hit: BusinessRegistryHit): string => {
       return renderEdgarLookupHit(hit);
     case "gcis":
       return renderGcisLookupHit(hit);
+    case "gleif":
+      return renderLabelledParts(hit.name, [`LEI ${hit.id}`, addressText(hit)]);
+    case "us-fdic":
+      return renderLabelledParts(hit.name, [
+        `FDIC certificate ${hit.id}`,
+        addressText(hit),
+      ]);
     case "rpo":
       return renderRpoLookupHit(hit);
     case "vies":
@@ -420,6 +451,11 @@ const orsrDetailTokens = (
     "acting clause": company.actingClause,
   };
 };
+
+const lookupTokenDetails = (details: BusinessRegistryHit["details"]) =>
+  details?.registry === "gleif" || details?.registry === "us-fdic"
+    ? undefined
+    : details;
 
 const addAresCompanyTokens = (
   tokens: Map<string, string | null | undefined>,
@@ -524,7 +560,7 @@ const lookupTemplateTokens = (
   if (hit.registry === "companies-house") {
     tokens.set("legal form", companiesHouseLegalFormName(hit.legalForm));
   }
-  const details = hit.details;
+  const details = lookupTokenDetails(hit.details);
   if (details === undefined) {
     return Object.fromEntries(tokens);
   }
@@ -728,6 +764,17 @@ type LookupFieldError = {
   /** Manifest path of the lookup field. */
   path: string;
   message: string;
+  configurationRequired?: HandlerError<428>;
+};
+
+/**
+ * Why a fill step refused the values: the message naming each field, and the
+ * typed refusal of a register nobody configured, which callers answer with
+ * its own status, code and hint.
+ */
+export type FillStepRefusal = {
+  message: string;
+  configurationRequired?: HandlerError<428>;
 };
 
 export type LookupResolution =
@@ -888,6 +935,9 @@ const resolveLookupValue = async ({
     errors.push({
       path,
       message: `Field "${path}": ${registryName} lookup failed: ${outcome.message}`,
+      ...(outcome.configurationRequired === undefined
+        ? {}
+        : { configurationRequired: outcome.configurationRequired }),
     });
     return;
   }
@@ -922,8 +972,8 @@ const resolveLookupValue = async ({
 
 /**
  * Boundary convenience for the fill handlers: resolve lookup values in place
- * and return the combined validation message, or null when every lookup
- * resolved (or there is no manifest).
+ * and return the combined validation message with any configuration refusal,
+ * or null when every lookup resolved (or there is no manifest).
  */
 export const applyLookupFields = async (
   values: Record<string, unknown>,
@@ -931,7 +981,7 @@ export const applyLookupFields = async (
   options: {
     resolve: LookupResolver;
   },
-): Promise<string | null> => {
+): Promise<FillStepRefusal | null> => {
   if (!manifest) {
     return null;
   }
@@ -941,7 +991,13 @@ export const applyLookupFields = async (
     resolve: options.resolve,
   });
   if (!resolution.ok) {
-    return resolution.errors.map((e) => e.message).join(" ");
+    const configurationRequired = resolution.errors.find(
+      (error) => error.configurationRequired !== undefined,
+    )?.configurationRequired;
+    return {
+      message: resolution.errors.map((e) => e.message).join(" "),
+      ...(configurationRequired === undefined ? {} : { configurationRequired }),
+    };
   }
   for (const [key, value] of Object.entries(resolution.values)) {
     Object.defineProperty(values, key, {

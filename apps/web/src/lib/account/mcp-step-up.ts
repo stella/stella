@@ -30,7 +30,7 @@ export const notifyStepUp = (error: unknown): boolean => {
     type: "info",
     title: t("auth.reauthenticationRequired"),
     action: {
-      label: t("auth.signIn"),
+      label: t("session.signIn"),
       onClick: () => {
         const path = normalizeRedirectTo(
           window.location.pathname + window.location.search,

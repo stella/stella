@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { publisherCitationGap } from "@/api/handlers/case-law/ingestion/citation-recall";
+import {
+  publisherCitationGap,
+  publisherListRecall,
+} from "@/api/handlers/case-law/ingestion/citation-recall";
 
 describe("publisherCitationGap", () => {
   test("prefix and dash spellings of the same number are not gaps", () => {
@@ -67,5 +70,26 @@ describe("publisherCitationGap", () => {
         ],
       }),
     ).toEqual({ publisherCitedCount: 0, missed: [] });
+  });
+});
+
+describe("publisherListRecall", () => {
+  test("is the share of the comparable list extraction found", () => {
+    expect(
+      publisherListRecall(
+        publisherCitationGap({
+          extracted: ["sp. zn. 21 Cdo 1234/2020"],
+          publisherCited: ["II CSK 999/20", "21 Cdo 1234/2020", "U 1/86"],
+        }),
+      ),
+    ).toBeCloseTo(1 / 3);
+  });
+
+  test("is null, not perfect, when nothing on the list is comparable", () => {
+    expect(
+      publisherListRecall(
+        publisherCitationGap({ extracted: [], publisherCited: ["32017R1001"] }),
+      ),
+    ).toBeNull();
   });
 });
