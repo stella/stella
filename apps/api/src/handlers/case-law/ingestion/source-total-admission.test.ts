@@ -232,3 +232,52 @@ for (const ending of ["elapsed", "aborted"] as const) {
     }
   });
 }
+
+for (const kind of ["stop", "unknown"] as const) {
+  test(`a ${kind} verdict read after the cycle's time ran short is out of time`, async () => {
+    const clock = spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const deadline = {
+        expiresAt: 135_000,
+        signal: new AbortController().signal,
+      };
+      // The read itself spends six seconds: 129 are left, under the 130 a
+      // count needs.
+      const admit = createSourceStoredTotalAdmission({
+        readVerdict: async () => {
+          clock.mockReturnValue(6000);
+          return { kind, signals: [] };
+        },
+      });
+      expect(await admit({ deadline })).toBe("out_of_time");
+      expect(remainingCycleMs(deadline)).toBe(129_000);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test(`a ${kind} verdict read past the end of a granted cycle is out of time at its start`, async () => {
+    const clock = spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const deadline = {
+        expiresAt: 135_000,
+        signal: new AbortController().signal,
+      };
+      let starting = false;
+      const admit = createSourceStoredTotalAdmission({
+        readVerdict: async () => {
+          if (!starting) {
+            return { kind: "normal", signals: [] };
+          }
+          clock.mockReturnValue(5001);
+          return { kind, signals: [] };
+        },
+      });
+      expect(await admit({ deadline })).toBe("granted");
+      starting = true;
+      expect(await admit({ deadline, phase: "start" })).toBe("out_of_time");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+}

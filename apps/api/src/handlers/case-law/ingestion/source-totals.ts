@@ -37,7 +37,10 @@ import {
   replayWrite,
   replayWriteOutcome,
 } from "@/api/lib/case-law/replay-write";
-import { lockCaseLawReplaySource } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawReplaySource,
+  withAggregateSavepoint,
+} from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import {
@@ -395,6 +398,11 @@ type RefreshSourceStoredTotalOptions = {
   ) => Promise<SourceStoredTotalAdmission>;
   /** The time the refresh has; its signal ends the refresh early. */
   deadline: CycleDeadline;
+  /**
+   * The selection that read this source as due: when it was read and its
+   * slot. A refresh that ends before its own read records its outcome by it.
+   */
+  selected?: { at: Date; slot: Date };
   countSource?: (
     sourceId: SafeId<"caseLawSource">,
     options?: SourceCountConnectionOptions,
@@ -758,6 +766,7 @@ export const refreshSourceStoredTotal = async ({
   deadline,
   readDatabaseNow = readSourceRefreshDatabaseNow,
   countSource = countSourceOnDedicatedConnection,
+  selected,
 }: RefreshSourceStoredTotalOptions): Promise<StoredTotalRefresh> => {
   const { signal } = deadline;
   const startWaitMs = () => Math.max(0, Math.ceil(remainingCycleMs(deadline)));
@@ -770,7 +779,7 @@ export const refreshSourceStoredTotal = async ({
   const progress: {
     due?: { at: Date; slot: Date };
     claimed?: Date;
-  } = {};
+  } = selected === undefined ? {} : { due: selected };
   const recordOutcome = async (outcome: StoredTotalRefreshOutcome) => {
     if (progress.due !== undefined) {
       await recordSourceStoredTotalOutcome({
@@ -950,7 +959,7 @@ export const refreshSourceStoredTotal = async ({
 
 type RefreshNextSourceStoredTotalOptions = Omit<
   RefreshSourceStoredTotalOptions,
-  "sourceId"
+  "sourceId" | "selected"
 >;
 
 /**
@@ -997,8 +1006,9 @@ const scheduleUnscheduledSourcesTx = async ({
  * while the global spacing is closed: locked for this transaction, skipping
  * rows another transaction holds, with whether the spacing lets a refresh
  * start. When `heldAs` names why the source waits, that outcome is recorded
- * on the locked row in this transaction, and nothing is written while the
- * row already says so.
+ * on the locked row in a savepoint of this transaction, and nothing is
+ * written while the row already says so; a failed write is observed, and the
+ * scheduling and the selection stand.
  */
 const selectMostOverdueSourceTx = async ({
   tx,
@@ -1017,6 +1027,7 @@ const selectMostOverdueSourceTx = async ({
     await tx
       .select({
         id: caseLawSources.id,
+        slot: caseLawSources.storedTotalNextRefreshAt,
         spacingOpen: sql<boolean>`${sourceStoredTotalSpacingAvailable(now)}`,
       })
       .from(caseLawSources)
@@ -1038,22 +1049,35 @@ const selectMostOverdueSourceTx = async ({
     return due;
   }
   const nowSql = sql`${now.toISOString()}::timestamptz`;
-  await writeSourceTotals({
-    tx,
-    values: {
-      storedTotalLastOutcome: outcome,
-      storedTotalLastOutcomeSince: nowSql,
-    },
-    where: and(
-      eq(caseLawSources.id, due.id),
-      sql`${caseLawSources.storedTotalLastOutcome} IS DISTINCT FROM ${outcome}`,
-      or(
-        isNull(caseLawSources.storedTotalLastOutcomeSince),
-        sql`${caseLawSources.storedTotalLastOutcomeSince} <= ${nowSql}`,
+  const recorded = await Result.tryPromise(
+    async () =>
+      await withAggregateSavepoint(
+        tx,
+        async (savepoint) =>
+          await writeSourceTotals({
+            tx: savepoint,
+            values: {
+              storedTotalLastOutcome: outcome,
+              storedTotalLastOutcomeSince: nowSql,
+            },
+            where: and(
+              eq(caseLawSources.id, due.id),
+              sql`${caseLawSources.storedTotalLastOutcome} IS DISTINCT FROM ${outcome}`,
+              or(
+                isNull(caseLawSources.storedTotalLastOutcomeSince),
+                sql`${caseLawSources.storedTotalLastOutcomeSince} <= ${nowSql}`,
+              ),
+            ),
+            rows: "many",
+          }),
       ),
-    ),
-    rows: "many",
-  });
+  );
+  if (Result.isError(recorded)) {
+    observeFailure(recorded.error, {
+      sink: sourceStoredTotalOutcomeFailure,
+      ctx: { step: "selectMostOverdueSourceTx", outcome },
+    });
+  }
   return due;
 };
 
@@ -1086,12 +1110,13 @@ export const refreshNextSourceStoredTotal = async (
             .limit(SOURCE_READ_LIMIT),
         });
         // Waiting on the spacing is recorded on the selected row.
-        return await selectMostOverdueSourceTx({
+        const due = await selectMostOverdueSourceTx({
           tx,
           now,
           heldAs: ({ spacingOpen }) =>
             spacingOpen ? undefined : STORED_TOTAL_REFRESH_OUTCOME.SPACED,
         });
+        return due === undefined ? undefined : { ...due, now };
       }),
   );
   if (Result.isError(selected)) {
@@ -1114,6 +1139,11 @@ export const refreshNextSourceStoredTotal = async (
   return await refreshSourceStoredTotal({
     ...options,
     sourceId: selected.value.id,
+    // A slot read as due is never empty; the fence reads an empty one as 0.
+    selected: {
+      at: selected.value.now,
+      slot: selected.value.slot ?? new Date(0),
+    },
   });
 };
 

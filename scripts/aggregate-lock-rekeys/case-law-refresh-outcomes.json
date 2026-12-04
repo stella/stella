@@ -2,7 +2,7 @@
   {
     "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
     "from": "2861239d02a0655f616e1462a6aae28acf62a6136e41a587455775459ca7f3f3",
-    "to": "bda3ea67dbee2c5591cd3b7460827e0162150c9fae44b95b73c52349298a96e2",
-    "reason": "The stored-count selection locks one most overdue due source row, or the given source when it is due, skipping locked rows; it no longer filters on the global spacing and reads whether the spacing is open, so the selection records on that row that the source waits on it."
+    "to": "bf6bd9be7833baeaa365fd6670f8bb29d60f4497ae7154d01cd7fcbe2d06827e",
+    "reason": "The stored-count selection locks one most overdue due source row, or the given source when it is due, skipping locked rows; it no longer filters on the global spacing and reads whether the spacing is open and the row's slot, so the selection records on that row that the source waits on it and hands the refresh its due read."
   }
 ]

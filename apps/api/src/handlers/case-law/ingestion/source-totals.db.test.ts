@@ -2355,6 +2355,126 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
+  test("a late outcome that lands over a repeated one gives way to the next refresh that ends otherwise", async () => {
+    const sourceId = await seedCountedSource(2);
+    const stalled = new Date(NOW.getTime() + 1000);
+    const repeated = new Date(NOW.getTime() + 2000);
+    const next = new Date(NOW.getTime() + 3000);
+    const heldAt = async (now: Date) =>
+      await refreshForTest({
+        scopedDb,
+        sourceId,
+        now,
+        deadline: roomyDeadline(),
+        acquireAdmission: async () => "held",
+      });
+    expect(await heldAt(NOW)).toBe("held");
+    expect(
+      await refreshForTest({
+        scopedDb,
+        sourceId,
+        now: stalled,
+        deadline: roomyDeadline(),
+        acquireAdmission: async () => {
+          // A repeated outcome keeps the time it began: the row says NOW.
+          expect(await heldAt(repeated)).toBe("held");
+          return "out_of_time";
+        },
+      }),
+    ).toBe("held");
+    // The stalled refresh read the source after that outcome began, on the
+    // same slot, so its outcome lands; the count and the slot are untouched.
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
+      since: stalled,
+    });
+    expect(await readScheduledDue(sourceId)).toEqual(NOW);
+    expect(await readStoredPair(sourceId)).toEqual({
+      storedTotal: null,
+      storedTotalAsOf: null,
+    });
+    expect(await heldAt(next)).toBe("held");
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE,
+      since: next,
+    });
+  });
+
+  test("a cycle that ends after the selection records its source as held by the deadline", async () => {
+    const sourceId = await seedCountedSource(1);
+    const ending = new AbortController();
+    const deadline = startCycleDeadline({
+      budgetMs: 10 * 60_000,
+      abortEarlyOn: [ending.signal],
+    });
+    let transactions = 0;
+    // The first transaction is the selection; the cycle ends as it commits.
+    const endsAfterSelection: ScopedDb = async (callback) => {
+      transactions += 1;
+      const value = await scopedDb(callback);
+      if (transactions === 1) {
+        ending.abort();
+      }
+      return value;
+    };
+    expect(
+      await refreshNextSourceStoredTotal({
+        scopedDb: endsAfterSelection,
+        deadline,
+        readDatabaseNow: async () => NOW,
+        acquireAdmission: async () =>
+          panic("A cycle past its end must not request admission"),
+        countSource: async () => panic("A cycle past its end must not count"),
+      }),
+    ).toBe("held");
+    expect(transactions).toBe(2);
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
+      since: NOW,
+    });
+  });
+
+  test("a spaced outcome that fails to write leaves the scheduling and the selection standing", async () => {
+    const overdue = await seedCountedSource(1, new Date(NOW.getTime() - 1000));
+    const unscheduled = await seedCountedSource(0);
+    await db
+      .update(caseLawSources)
+      .set({ storedTotalNextRefreshAt: null })
+      .where(eq(caseLawSources.id, unscheduled));
+    // Another source's refresh started within the global spacing.
+    const recent = await seedCountedSource(
+      0,
+      new Date(NOW.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS),
+    );
+    await db
+      .update(caseLawSources)
+      .set({ storedTotalAttemptedAt: new Date(NOW.getTime() - 1000) })
+      .where(eq(caseLawSources.id, recent));
+    // The database refuses the spaced outcome itself.
+    await db.execute(
+      sql`ALTER TABLE case_law_sources ADD CONSTRAINT test_spaced_outcome_refused CHECK (stored_total_last_outcome IS DISTINCT FROM 'spaced') NOT VALID`,
+    );
+    try {
+      expect(
+        await refreshNextSourceStoredTotal({
+          scopedDb,
+          deadline: roomyDeadline(),
+          readDatabaseNow: async () => NOW,
+          acquireAdmission: async () =>
+            panic("A spaced source must not request admission"),
+          countSource: async () => panic("A spaced source must not count"),
+        }),
+      ).toBe("fresh");
+    } finally {
+      await db.execute(
+        sql`ALTER TABLE case_law_sources DROP CONSTRAINT test_spaced_outcome_refused`,
+      );
+    }
+    expect(await readOutcome(overdue)).toEqual({ outcome: null, since: null });
+    // The first slot set in the same transaction stays.
+    expect((await readScheduledDue(unscheduled)).getTime()).toBeGreaterThan(0);
+  });
+
   test("the selection records spaced for the most overdue source while the spacing is closed", async () => {
     const future = new Date(
       NOW.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS,

@@ -34,38 +34,38 @@ export const createSourceStoredTotalAdmission = ({
   config = loadGateHealthConfig(),
 }: SourceStoredTotalAdmissionOptions) => {
   const admittedCycles = new WeakSet<CycleDeadline>();
+  // One count per cycle: a cycle that already admitted one has spent the
+  // budget it keeps for counts, and a start needs the reservation it made.
+  const hasTime = (
+    deadline: CycleDeadline,
+    phase: "reserve" | "start",
+  ): boolean =>
+    phase === "start"
+      ? admittedCycles.has(deadline) && canStartCyclePage(deadline, 0)
+      : !admittedCycles.has(deadline) &&
+        canStartCyclePage(deadline, SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS);
   return async ({
     deadline,
     phase = "reserve",
   }: SourceStoredTotalAdmissionRequest): Promise<SourceStoredTotalAdmission> => {
-    if (deadline.signal.aborted) {
-      return "out_of_time";
-    }
-    // One count per cycle: a cycle that already admitted one has spent the
-    // budget it keeps for counts.
-    if (phase === "start") {
-      if (!admittedCycles.has(deadline) || !canStartCyclePage(deadline, 0)) {
-        return "out_of_time";
-      }
-    } else if (
-      admittedCycles.has(deadline) ||
-      !canStartCyclePage(deadline, SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS)
-    ) {
+    if (!hasTime(deadline, phase)) {
       return "out_of_time";
     }
     const verdict = await readVerdict({ deadline, phase });
+    // The read spends cycle time: a verdict that comes back after the time
+    // ran short is out of time, whatever it says.
+    if (!hasTime(deadline, phase)) {
+      return "out_of_time";
+    }
     if (verdict.kind === "unknown") {
       return "unknown";
     }
     if (decideStart(verdict, "backfill_batch", config).decision === "wait") {
       return "held";
     }
-    // An abort during the read leaves no page to start.
     if (
-      phase === "start"
-        ? !canStartCyclePage(deadline, 0)
-        : admittedCycles.has(deadline) ||
-          !reserveCycleBudget(deadline, SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS)
+      phase === "reserve" &&
+      !reserveCycleBudget(deadline, SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS)
     ) {
       return "out_of_time";
     }
