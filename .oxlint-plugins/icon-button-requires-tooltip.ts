@@ -9,9 +9,16 @@
 // into one: on a `Button` with a static icon size, or on a trigger rendered as
 // one (the trigger hands its props to that Button). A text-size Button and an
 // overlay trigger derive none, so their icon-only uses need `tooltip`.
+//
+// `tooltip-is-not-a-name`: tooltip content is not an accessible name. An
+// icon-only control rendered by a `Tooltip` (the web wrapper, which takes
+// `content` and `render`) or a `TooltipTrigger`, or sitting directly inside
+// one, still needs its own `aria-label` or `aria-labelledby`. On an icon-size
+// `Button` that label is also the tooltip, so the wrapper goes.
 
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import type { AstNode } from "./utils.ts";
 import { filenameForContext, isAstNode } from "./utils.ts";
 
@@ -35,6 +42,12 @@ const AUTO_TOOLTIP_ATTRS = new Set(["aria-label", "title"]);
 // icon size with this prefix and only those.
 const ICON_SIZE_PREFIX = "icon";
 const NATIVE_TOOLTIP_ATTRS = new Set(["title"]);
+const NAME_ATTRS = new Set(["aria-label", "aria-labelledby"]);
+// The web wrapper (`@/components/tooltip`) and the `@stll/ui/tooltip` trigger.
+// Both merge their props into the `render` element and render their children
+// inside it, so the trigger, its render element and that element's own render
+// are one DOM control.
+const TOOLTIP_TRIGGER_ELEMENTS = new Set(["Tooltip", "TooltipTrigger"]);
 
 const getJsxName = (node: unknown): string | null => {
   if (!isAstNode(node)) {
@@ -372,6 +385,88 @@ const isIconOnlyInteractive = (node: unknown): boolean => {
   return hasIconChild(node);
 };
 
+const getChildren = (node: unknown): unknown[] =>
+  isAstNode(node) && Array.isArray(node.children) ? node.children : [];
+
+// `{...props}` may carry a name the rule cannot see.
+const hasSpread = (openingElement: unknown): boolean =>
+  getAttributes(openingElement).some(
+    (attribute) =>
+      isAstNode(attribute) && attribute.type === "JSXSpreadAttribute",
+  );
+
+// Visually hidden text names the control as well as visible text does.
+const hasScreenReaderText = (node: unknown): boolean =>
+  getChildren(node).some((child) => {
+    if (!isAstNode(child) || child.type !== "JSXElement") {
+      return false;
+    }
+    if (isScreenReaderOnly(child)) {
+      return getChildren(child).some(
+        (text) => isOpaqueComponent(text) || hasVisibleText(text),
+      );
+    }
+    return hasScreenReaderText(child);
+  });
+
+const isNamed = (element: unknown): boolean => {
+  const openingElement = getOpeningElement(element);
+  return (
+    hasAttribute(openingElement, NAME_ATTRS) ||
+    hasSpread(openingElement) ||
+    hasVisibleText(element) ||
+    hasScreenReaderText(element)
+  );
+};
+
+const isInteractiveElement = (element: unknown): boolean => {
+  const name = getElementName(element);
+  return name !== null && INTERACTIVE_ELEMENTS.has(name);
+};
+
+const isTooltipTrigger = (node: unknown): boolean => {
+  const name = getElementName(node);
+  return name !== null && TOOLTIP_TRIGGER_ELEMENTS.has(name);
+};
+
+// The elements an element renders as: its `render` element and that
+// element's own `render`.
+const renderedElements = (node: unknown): AstNode[] => {
+  const render = getRenderElement(getOpeningElement(node));
+  const renderOfRender = getRenderElement(getOpeningElement(render));
+  return [render, renderOfRender].filter(
+    (element): element is AstNode =>
+      isAstNode(element) && element.type === "JSXElement",
+  );
+};
+
+// A `TooltipTrigger` without `render` is a native button.
+const isUnnamedIconTrigger = (node: unknown): boolean => {
+  if (hasVisibleText(node)) {
+    return false;
+  }
+  const rendered = renderedElements(node);
+  const interactive =
+    rendered.some(isInteractiveElement) ||
+    (getElementName(node) === "TooltipTrigger" && rendered.length === 0);
+  if (!interactive) {
+    return false;
+  }
+  const iconOnly =
+    hasIconChild(node) ||
+    rendered.some(
+      (element) => isIconSizeButton(element) || hasIconChild(element),
+    );
+  return iconOnly && ![node, ...rendered].some(isNamed);
+};
+
+// A control written as the trigger's child rather than as its `render`.
+const isUnnamedIconChild = (node: unknown): boolean =>
+  isAstNode(node) &&
+  isTooltipTrigger(node.parent) &&
+  isIconOnlyInteractive(node) &&
+  ![node, ...renderedElements(node)].some(isNamed);
+
 export default eslintCompatPlugin({
   meta: { name: "icon-button-requires-tooltip" },
   rules: {
@@ -398,6 +493,39 @@ export default eslintCompatPlugin({
               messageId: "missingTooltip",
               data: { tag: getElementName(node) ?? "control" },
             });
+          },
+        };
+      },
+    },
+    "tooltip-is-not-a-name": {
+      meta: {
+        type: "problem",
+        messages: {
+          tooltipOnlyName:
+            "Tooltip content is not an accessible name: put aria-label on this icon-only control. On an icon-size Button the label is also its tooltip, so drop the Tooltip (extra content such as a shortcut goes in the Button's tooltip prop); otherwise keep the Tooltip and add aria-label.",
+        },
+      },
+      createOnce(context) {
+        return {
+          before() {
+            return filenameForContext(context).endsWith(".tsx");
+          },
+          JSXElement(node) {
+            const unnamed = isTooltipTrigger(node)
+              ? isUnnamedIconTrigger(node)
+              : isUnnamedIconChild(node);
+            // Scoped to touched lines while the rollout lasts
+            // (scripts/guard-rollouts/tooltip-is-not-a-name.json).
+            if (
+              unnamed &&
+              guardEnforcesLine({
+                guard: "tooltip-is-not-a-name",
+                file: filenameForContext(context),
+                line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+              })
+            ) {
+              context.report({ node, messageId: "tooltipOnlyName" });
+            }
           },
         };
       },

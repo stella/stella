@@ -215,15 +215,16 @@ test("a turn that failed for another reason offers no Open stella desktop", asyn
  * held until the test lets the computer connect.
  */
 const renderHeldRefusal = async () => {
-  const error = failedTurn("local_runner_no_computer");
   const readiness = Promise.withResolvers<Response>();
   globalThis.fetch = Object.assign(async () => await readiness.promise, {
     preconnect: () => undefined,
   });
   spyOn(desktopBridge, "openDesktopUrl").mockImplementation(() => undefined);
   const resends: number[] = [];
-  const view = render(
-    <QueryClientProvider client={new QueryClient()}>
+  const queryClient = new QueryClient();
+  /** The card for `error`, as the page renders it. */
+  const card = (error: Error) => (
+    <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <AuthenticatedUserProvider user={user}>
           <ChatErrorMessage
@@ -235,8 +236,9 @@ const renderHeldRefusal = async () => {
           />
         </AuthenticatedUserProvider>
       </IntlProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(card(failedTurn("local_runner_no_computer")));
   await act(async () => {
     fireEvent.click(
       view.getByRole("button", {
@@ -260,7 +262,11 @@ const renderHeldRefusal = async () => {
       }
     });
   };
-  return { view, resends, connect };
+  /** The page shows `error` in the card's place. */
+  const show = (error: Error) => {
+    view.rerender(card(error));
+  };
+  return { view, resends, connect, show };
 };
 
 test("Resend before the computer connects sends the turn once; the held resend is dropped", async () => {
@@ -276,6 +282,25 @@ test("Resend before the computer connects sends the turn once; the held resend i
   await page.connect();
 
   expect(page.resends).toEqual([0]);
+});
+
+test("the same refusal read again while the computer connects still sends the turn once", async () => {
+  const page = await renderHeldRefusal();
+
+  // A read of the thread derives the stored refusal as a new error object.
+  page.show(failedTurn("local_runner_no_computer"));
+  await page.connect();
+
+  expect(page.resends).toEqual([0]);
+});
+
+test("another refusal in its place before the computer connects drops the held resend", async () => {
+  const page = await renderHeldRefusal();
+
+  page.show(failedTurn("local_runner_model_unavailable"));
+  await page.connect();
+
+  expect(page.resends).toEqual([]);
 });
 
 test("a refusal that left the page before the computer connects sends nothing", async () => {

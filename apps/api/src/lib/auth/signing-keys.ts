@@ -14,6 +14,7 @@ import { createSignedSessionCookieValue } from "@/api/lib/auth/signed-session-co
 export const SIGNING_KEY_PURPOSE = {
   continuationCorrelation: "stella/mcp/public-read-continuation-correlation/v1",
   feedbackApproval: "stella/mcp-feedback-approval/v1",
+  fileDeliveryGrant: "stella/file-delivery-grant/v1",
   fileContentGrant: "stella/file-content-grant/v1",
   idJagServiceAssertion: "stella/agent-auth/id-jag-service-assertion/v1",
   signupAbuseIdentity: "stella/signup-abuse-identity/v1",

@@ -13,22 +13,26 @@ const DOWNLOAD_TIMEOUT_MS = 120_000;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/**
- * The download URL a capability result carries: top-level `downloadUrl`, or
- * `download.downloadUrl` for results that group the link with its expiry.
- */
-export const readDownloadUrl = (payload: unknown): string | undefined => {
+const readDownloadUrls = (payload: unknown): string[] => {
   if (!isRecord(payload)) {
-    return undefined;
+    return [];
   }
   const direct = payload["downloadUrl"];
   if (typeof direct === "string") {
-    return direct;
+    return [direct];
   }
-  const grouped = payload["download"];
-  return isRecord(grouped) && typeof grouped["downloadUrl"] === "string"
-    ? grouped["downloadUrl"]
-    : undefined;
+  if (Array.isArray(payload["results"])) {
+    return payload["results"].flatMap(readDownloadUrls);
+  }
+  const file = payload["file"];
+  return readDownloadUrls(
+    isRecord(file) ? file["download"] : payload["download"],
+  );
+};
+
+export const readDownloadUrl = (payload: unknown): string | undefined => {
+  const links = readDownloadUrls(payload);
+  return links.length === 1 ? links.at(0) : undefined;
 };
 
 /** Why a download was not saved: a command with no link, the fetch, or the write. */
@@ -44,6 +48,28 @@ export type SaveDownloadOptions = {
   write?: (path: string, bytes: Uint8Array) => Promise<void>;
 };
 
+/**
+ * The fetcher for a download a stella server issued. Its own account export
+ * route answers only to the caller's token, so that token goes to that route
+ * on that origin and nowhere else; every other link is fetched as given.
+ */
+export const serverDownloadFetcher =
+  (serverUrl: string, token: string) =>
+  async (url: URL): Promise<Response> => {
+    const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+    if (
+      url.origin === new URL(serverUrl).origin &&
+      /^\/v1\/me\/data-exports\/[^/]+\/download$/u.test(url.pathname)
+    ) {
+      return await fetch(url, {
+        signal,
+        redirect: "manual",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    }
+    return await fetch(url, { signal });
+  };
+
 /** Fetch the result's download and write it to `path`; the byte count saved. */
 export const saveDownload = async ({
   fetcher = async (url) =>
@@ -52,7 +78,15 @@ export const saveDownload = async ({
   payload,
   write = writeFile,
 }: SaveDownloadOptions): Promise<Result<number, SaveDownloadFailure>> => {
-  const url = readDownloadUrl(payload);
+  const urls = readDownloadUrls(payload);
+  if (urls.length > 1) {
+    return Result.err({
+      kind: "usage",
+      message:
+        "--save takes one file. Select one result or use the URLs in the command output.",
+    });
+  }
+  const url = urls.at(0);
   if (url === undefined) {
     return Result.err({
       kind: "usage",

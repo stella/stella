@@ -673,6 +673,7 @@ const runExport = async ({
     writeState = S3_OBJECT_WRITE_CERTAINTY.UNCERTAIN;
     writeState = await writeS3ObjectWithRetry(
       {
+        checksumAlgorithm: "SHA256",
         contentType: delivery.mimeType,
         data: delivery.buffer,
         key,

@@ -4,7 +4,9 @@ import * as v from "valibot";
 import { contactBirthDateSchema } from "@stll/api-contract/contact-date";
 import {
   ENTITY_CHECK_KINDS,
+  lookupCzInsolvencyProceeding,
   observeRegistryRequest,
+  parseCzInsolvencyFileNumber,
   runEntityCheck,
 } from "@stll/business-registries/entity-checks";
 import type {
@@ -32,6 +34,8 @@ import {
   type SkTaxCheckResult,
 } from "@/api/lib/business-registries/sk-tax-check";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+
+export { CZ_INSOLVENCY_PHASES } from "@stll/business-registries/entity-checks";
 
 // Shared by the HTTP route, the check_counterparty MCP tool and the
 // counterparty_check chat tool.
@@ -404,4 +408,92 @@ export const runEntityCheckShared = async ({
     subject,
     dependencies: { ...dependencies, observer, permit },
   });
+};
+
+const ISIR_PROCEEDING_LOOKUP_TIMEOUT_MS = 30_000;
+
+const isirProceedingUnavailable = () =>
+  Result.err({
+    code: "upstream_unavailable",
+    message: "The insolvency register could not complete the lookup",
+    hint: "Retry the same lookup later.",
+    retryable: true,
+  } as const);
+
+type IsirLookupInput = {
+  fileNumber: string;
+  courtCode?: string | undefined;
+  observer: RegistryRequestObservation;
+  signal?: AbortSignal | undefined;
+};
+
+export const lookupIsirProceeding = async ({
+  fileNumber,
+  courtCode,
+  observer,
+  signal,
+}: IsirLookupInput) => {
+  const subject = parseCzInsolvencyFileNumber({ fileNumber, courtCode });
+  if (subject.isErr()) {
+    return Result.err({
+      code: "validation_error",
+      message: subject.error.message,
+      hint: "Use KSPH 38 INS 1234/2024, or provide 38 INS 1234/2024 with court code KSPH.",
+    } as const);
+  }
+
+  const timeout = AbortSignal.timeout(ISIR_PROCEEDING_LOOKUP_TIMEOUT_MS);
+  const lookupSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const reservation = await reserveIsirLookup(lookupSignal);
+  if (reservation.isErr()) {
+    return isirProceedingUnavailable();
+  }
+  const answer = await lookupCzInsolvencyProceeding({
+    fileNumber,
+    courtCode,
+    signal: lookupSignal,
+    observer,
+  });
+  if (answer.isErr()) {
+    return isirProceedingUnavailable();
+  }
+
+  const result = answer.value;
+  switch (result.type) {
+    case "clear":
+      return Result.err({
+        code: "not_found",
+        message:
+          "The insolvency register found no proceeding for this file number",
+        hint: "Verify the court prefix and file number on the court document, then repeat the lookup.",
+      } as const);
+    case "found": {
+      const [finding, ...otherFindings] = result.findings;
+      if (
+        otherFindings.some(
+          (other) =>
+            other.phase !== finding.phase ||
+            other.stateCode !== finding.stateCode ||
+            other.insolvencyDeclaredOn !== finding.insolvencyDeclaredOn ||
+            other.insolvencyEndedOn !== finding.insolvencyEndedOn,
+        )
+      ) {
+        return isirProceedingUnavailable();
+      }
+      return Result.ok({
+        fileNumber: finding.fileNumber,
+        court: finding.court ?? result.docket.courtCode,
+        courtCode: result.docket.courtCode,
+        phase: finding.phase,
+        stateCode: finding.stateCode,
+        insolvencyDeclaredOn: finding.insolvencyDeclaredOn,
+        insolvencyEndedOn: finding.insolvencyEndedOn,
+        sourceDataAsOf: result.sourceDataAsOf,
+        sourceUrl: finding.url,
+      });
+    }
+    default:
+      result satisfies never;
+      return panic("Unknown insolvency proceeding result");
+  }
 };

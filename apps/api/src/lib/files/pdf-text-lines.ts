@@ -11,10 +11,16 @@ import { spawnBinaryWorker } from "@/api/lib/subprocess";
 
 const PDF_TEXT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 
+type PdfTextWorkerOptions = Pick<
+  Parameters<typeof spawnBinaryWorker>[0],
+  "maxRssBytes" | "signal"
+>;
+
 /** Every PDF text line, parsed outside the caller's event loop. */
 export const readPdfTextLines = async (
   bytes: Uint8Array,
   timeoutMs: number,
+  workerOptions: PdfTextWorkerOptions = {},
 ) => {
   const result = await spawnBinaryWorker({
     workerPath: pdfWorkerPath(),
@@ -22,6 +28,7 @@ export const readPdfTextLines = async (
     stdin: new Blob([new Uint8Array(bytes)]),
     timeoutMs,
     maxOutputBytes: PDF_TEXT_MAX_OUTPUT_BYTES,
+    ...workerOptions,
   });
   if (Result.isError(result)) {
     return result;

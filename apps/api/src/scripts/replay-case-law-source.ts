@@ -58,6 +58,7 @@ import {
   REPLAY_ROW_OUTCOME,
   replayCapability,
   replayCaseLawSource,
+  replayResultLine,
   type ReplayRowReport,
   type ReplayRunReport,
   type ReplayVisitBound,
@@ -179,16 +180,7 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     resultsFile === null
       ? undefined
       : async (row: ReplayRowReport): Promise<void> => {
-          await resultsFile.appendFile(
-            `${JSON.stringify({
-              id: row.id,
-              caseNumber: row.caseNumber,
-              language: row.language,
-              outcome: row.outcome,
-              rejection: row.rejection ?? null,
-              detail: row.detail ?? null,
-            })}\n`,
-          );
+          await resultsFile.appendFile(replayResultLine(row));
         };
 
   await refreshS3();
@@ -256,6 +248,9 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
           sourceId: source.id,
           readStoredRaw,
           sourceLease,
+          // An operator's dry run says what each write would change, in
+          // the results file; with none, there is nowhere to say it.
+          fieldPreview: sourceLease === null && recordRow !== undefined,
           bound,
           pageSize,
           after,

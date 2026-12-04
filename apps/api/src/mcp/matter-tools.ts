@@ -77,9 +77,12 @@ import { updateWorkspaceHandler } from "@/api/handlers/workspaces/update";
 import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/business-registries/court-proceedings";
 import {
   BUSINESS_REGISTRY_SLUGS,
+  describeRegistrySelection,
   LOOKUP_DETAIL_DESCRIPTION,
+  validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
   COUNTERPARTY_CHECK_KINDS,
@@ -149,6 +152,10 @@ import { CONTACT_NESTED_INPUT_SCHEMAS } from "@/api/mcp/contact-input";
 import { providerFromMcpWebSearchAvailability } from "@/api/mcp/context";
 import type { McpRequestResources } from "@/api/mcp/context";
 import {
+  COURT_PROCEEDING_DEFINITION,
+  handleCourtProceedingTool,
+} from "@/api/mcp/court-proceeding-tool";
+import {
   hasEffectiveAuthority,
   mcpMemberAuthority,
 } from "@/api/mcp/effective-authority";
@@ -186,6 +193,7 @@ import {
 } from "@/api/mcp/tool-utils";
 import {
   defineChatProjectionMcpToolOutput,
+  defineMcpToolOutput,
   defineValibotMcpTool,
 } from "@/api/mcp/valibot-tool-definition";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
@@ -1141,12 +1149,24 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
   v.strictObject({
     registry: v.pipe(
       v.picklist(BUSINESS_REGISTRY_SLUGS),
-      v.description("Business register to query"),
+      v.description(describeRegistrySelection(BUSINESS_REGISTRY_SLUGS)),
     ),
     query: v.pipe(
       businessRegistryQuerySchema,
       v.description(
-        "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)",
+        "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified",
+      ),
+    ),
+    legal_jurisdiction: v.optional(
+      v.pipe(
+        businessRegistryQuerySchema,
+        v.description("GLEIF name search: ISO country or subdivision code."),
+      ),
+    ),
+    location: v.optional(
+      v.pipe(
+        businessRegistryQuerySchema,
+        v.description("FDIC name search: HQ city, state code or both."),
       ),
     ),
     detail: v.optional(
@@ -1170,6 +1190,17 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     return validationErrorResult(parsed.issues);
   }
 
+  const invalidRegistrySelection = validateRegistryLookupSelection(
+    parsed.output.registry,
+    parsed.output.detail,
+    parsed.output.query,
+  );
+  if (invalidRegistrySelection) {
+    return internalFailureResult(
+      invalidRegistrySelection,
+      "mcp.handleLookupBusinessRegistryTool.result_error",
+    );
+  }
   const observer = actionRequestObserver(
     context.organizationId,
     ACTION_COST_CALL_KIND.registryRequest,
@@ -1182,6 +1213,13 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     registry: parsed.output.registry,
     q: parsed.output.query,
     detail: parsed.output.detail,
+    ...((parsed.output.legal_jurisdiction !== undefined ||
+      parsed.output.location !== undefined) && {
+      searchFilters: {
+        legalJurisdiction: parsed.output.legal_jurisdiction,
+        location: parsed.output.location,
+      },
+    }),
     executeLookup: context.testDependencies?.executeRegistryLookup,
     loadWebSearch: async () => {
       const webSearch = await context.loadWebSearchProvider?.();
@@ -1231,7 +1269,7 @@ const checkCounterpartySubjectSchema = v.variant("type", [
     ),
     country: v.optional(
       countryInputSchema(
-        "ID country: CZ (default), SK or PL. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening.",
+        "ID country: CZ (default), SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number.",
       ),
     ),
   }),
@@ -1308,7 +1346,7 @@ const checkCounterpartyInputSchema = v.strictObject({
     v.pipe(
       boundedApiDateSchema,
       v.description(
-        "Date (YYYY-MM-DD) for pl-vat-status only. Defaults to today in Poland.",
+        "Date for pl-vat-status only. Defaults to today in Poland.",
       ),
     ),
   ),
@@ -1343,7 +1381,7 @@ export const toCounterpartyCheckSubject = (
           })
         : invalidCounterpartySubject(
             `Company IDs from ${country} are not read`,
-            "Send a CZ, SK or PL company ID, or the company's name as an organization subject.",
+            "Send a CZ, SK, PL or GB company ID, or the company's name as an organization subject.",
           );
     }
     case "tax-id": {
@@ -2812,13 +2850,8 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: true,
     },
     description:
-      "Look up a company in a public business register. Pass a canonical " +
-      "identifier (company/registration number, VAT number) for an exact " +
-      "match, or a company name to search where supported; KRS matches are verified. " +
-      "For KRS, full detail includes representation, filing mentions and recent history. " +
-      "Result IDs belong to the external registry, not stella's contact " +
-      "directory. Create a contact with save_contact before using " +
-      "read_contact.",
+      "Look up a company in a public business register. Returned IDs are register IDs. " +
+      "Use save_contact before read_contact.",
     inputSchema: lookupBusinessRegistryArgsSchema,
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },
@@ -2827,6 +2860,7 @@ const MATTER_TOOL_DEFINITIONS = [
     name: "lookup_business_registry",
     scope: "stella:read",
   }),
+  COURT_PROCEEDING_DEFINITION,
   defineValibotMcpTool({
     consumesServices: true,
     annotations: {
@@ -2839,7 +2873,7 @@ const MATTER_TOOL_DEFINITIONS = [
       "Unavailable and absent results give no clearance. Sanctions clears only when " +
       "every list is fully screened and clear. Verify name and birth date. Slovak tax checks " +
       "include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat." +
-      " For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date." +
+      " The Ministry request ID documents the checked date." +
       ` ${POLISH_SANCTIONS_COVERAGE_NOTE}`,
     inputSchema: CHECK_COUNTERPARTY_ARGS_SCHEMA,
     inputNormalization: {
@@ -3004,6 +3038,7 @@ export const MATTER_TOOL_HANDLERS = {
   save_contact: handleSaveContactTool,
   delete_contact: handleDeleteContactTool,
   lookup_business_registry: handleLookupBusinessRegistryTool,
+  lookup_court_proceeding: handleCourtProceedingTool,
   check_counterparty: handleCheckCounterpartyTool,
   list_tasks: handleListTasksTool,
   save_task: handleSaveTaskTool,
@@ -3029,6 +3064,7 @@ export const MATTER_TOOL_SET = defineMcpToolSet(
     lookup_business_registry: defineChatProjectionMcpToolOutput(
       LOOKUP_BUSINESS_REGISTRY_PROJECTION,
     ),
+    lookup_court_proceeding: defineMcpToolOutput(COURT_PROCEEDING_OUTPUT),
     check_counterparty: defineChatProjectionMcpToolOutput(
       CHECK_COUNTERPARTY_PROJECTION,
     ),

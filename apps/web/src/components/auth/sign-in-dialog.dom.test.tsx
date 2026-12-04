@@ -76,7 +76,7 @@ test("the sign-in dialog offers single sign-on, whose step replaces the options 
   const ui = await mount();
 
   const entry = await ui.findByRole("button", {
-    name: messages.auth.sso.continueWithSso,
+    name: messages.session.sso.continueWithSso,
   });
   expect(ui.getByRole("textbox", { name: messages.common.email })).toBeTruthy();
 
@@ -88,7 +88,7 @@ test("the sign-in dialog offers single sign-on, whose step replaces the options 
   expect(document.activeElement).toBe(workEmail);
   expect(ui.getAllByRole("textbox")).toHaveLength(1);
   expect(
-    ui.queryByRole("button", { name: messages.auth.sso.continueWithSso }),
+    ui.queryByRole("button", { name: messages.session.sso.continueWithSso }),
   ).toBeNull();
   expect(
     ui.queryByText(messages.auth.orSignInWithEmail, { exact: false }),
@@ -99,7 +99,7 @@ test("the sign-in dialog offers single sign-on, whose step replaces the options 
   );
 
   const restored = await ui.findByRole("button", {
-    name: messages.auth.sso.continueWithSso,
+    name: messages.session.sso.continueWithSso,
   });
   expect(document.activeElement).toBe(restored);
   expect(ui.getByRole("textbox", { name: messages.common.email })).toBeTruthy();

@@ -1,9 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import type { ActivityScopedExclusion } from "../src/activity/activity-types";
+
 GlobalRegistrator.register({ url: "http://localhost/" });
 
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { emit } = await import("@tauri-apps/api/event");
 const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
@@ -35,6 +37,7 @@ const SETTINGS = {
   stoppedReason: null,
   retention: "month",
   excludedApps: [],
+  scopedExclusions: [],
   otherAccountHistoryDays: 0,
   captureDetails: false,
   detectCalls: true,
@@ -60,6 +63,12 @@ const renderPane = async (native: {
   rulePreviewDates?: string[];
   reviewRuleIds?: string[];
   apps?: { identifier: string; name: string }[];
+  scoped?: {
+    rule: ActivityScopedExclusion;
+    rules: ActivityScopedExclusion[];
+    writes: unknown[];
+    preview: (args: unknown) => number;
+  };
 }) => {
   mockIPC(
     (command, args) => {
@@ -119,6 +128,7 @@ const renderPane = async (native: {
           captureDetails: native.captureDetails ?? SETTINGS.captureDetails,
           detailsAccess: native.detailsAccess ?? SETTINGS.detailsAccess,
           apps: native.apps ?? SETTINGS.apps,
+          scopedExclusions: native.scoped?.rules ?? SETTINGS.scopedExclusions,
           ...(native.browserTitlesManaged === undefined
             ? {}
             : {
@@ -127,6 +137,17 @@ const renderPane = async (native: {
                 browserTitlesManaged: native.browserTitlesManaged,
               }),
         };
+      }
+      if (command === "activity_preview_scoped_exclusion") {
+        return native.scoped?.preview(args);
+      }
+      if (command === "activity_set_scoped_exclusion" && native.scoped) {
+        native.scoped.writes.push(args);
+        native.scoped.rules =
+          args !== undefined && "enabled" in args && args["enabled"] === true
+            ? [native.scoped.rule]
+            : [];
+        void emit(ACTIVITY_CHANGED_EVENT);
       }
       if (
         command === "billing_draft_get_settings" &&
@@ -342,4 +363,67 @@ test("where policy turns drafts off, the drafts row says so and asks for no cons
   });
   await findByText(messages.billingDraftsManaged);
   expect(queryByRole("button", { name: messages.aiDraftAllow })).toBeNull();
+});
+
+test("a title rule previews a count before adding or removing it", async () => {
+  const app = {
+    identifier: "com.microsoft.outlook",
+    name: "Microsoft Outlook",
+  };
+  const previewed = Promise.withResolvers<null>();
+  const previews: unknown[] = [];
+  const savedRules: ActivityScopedExclusion[] = [];
+  const writes: unknown[] = [];
+  const rule = { app, keyword: "Osobní" };
+  const scoped = {
+    rule,
+    rules: savedRules,
+    writes,
+    preview: (args: unknown) => {
+      previews.push(args);
+      previewed.resolve(null);
+      return 2;
+    },
+  };
+  const { getByRole } = await renderPane({
+    apps: [app],
+    captureDetails: true,
+    detailsAccess: "ready",
+    readable: true,
+    scoped,
+  });
+  const rules = within(
+    getByRole("region", { name: messages.scopedExclusionsTitle }),
+  );
+  const input = rules.getByRole("textbox", {
+    name: messages.scopedExclusionKeyword,
+  });
+  expect(previews).toEqual([]);
+  fireEvent.change(input, { target: { value: "  Osobní  " } });
+  await act(async () => {
+    await previewed.promise;
+  });
+  expect(previews).toEqual([{ ...rule, date: SETTINGS.date }]);
+  expect(rules.getByRole("status").textContent).toBe(
+    "Matching activity segments on March 10, 2026 (2)",
+  );
+  expect(scoped.rules).toEqual([]);
+  const add = rules.getByRole("button", { name: messages.scopedExclusionAdd });
+  await act(async () => {
+    fireEvent.submit(add.closest("form") ?? add);
+  });
+  expect(rules.queryByText("Osobní")).not.toBeNull();
+  expect(scoped.rules).toEqual([rule]);
+
+  await act(async () => {
+    fireEvent.click(
+      rules.getByRole("button", { name: messages.scopedExclusionRemove }),
+    );
+  });
+  expect(rules.queryByText("Osobní")).toBeNull();
+  expect(scoped.rules).toEqual([]);
+  expect(writes).toEqual([
+    { ...rule, enabled: true },
+    { ...rule, enabled: false },
+  ]);
 });

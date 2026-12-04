@@ -207,7 +207,7 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
       "for a value you supplied). Read it: the rendered paragraphs cannot " +
       "tell an excluded block from one the template never carried. " +
       '`output_mode: "docx"` returns the ' +
-      "same fill with `text` and the base64 archive in `docxBase64` instead; " +
+      "same fill with an expiring `download` descriptor instead; " +
       "ask for it only when you keep the bytes. Unknown value keys fail " +
       "unless `allow_unused_values` is true. Write a date field's value as " +
       "ISO YYYY-MM-DD; the unambiguous alternatives are read too (1. 10. " +
@@ -218,7 +218,9 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
   {
     title: "Persist into a matter",
     detail:
-      `${SAVE_FILLED_TEMPLATE} with \`action\` (\`create_document\`, ` +
+      `Call ${FILL_TEMPLATE} with \`output_mode: "docx"\`, then save_document ` +
+      "with `download_url` set to the returned `download.downloadUrl`. " +
+      `The deprecated ${SAVE_FILLED_TEMPLATE} accepts \`action\` (\`create_document\`, ` +
       "optionally under `parent_id`, or `create_version` with `entity_id`), " +
       "`template_id`, `matter_id`, `values`, and an `idempotency_key` unique " +
       "to this save — reuse it only to recover the same timed-out request. " +

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { user as authUser } from "@/api/db/auth-schema";
 import {
@@ -305,12 +306,24 @@ describe("invoice export", () => {
     const events: AuditEvent[] = [];
     const { handler, writes } = capturingExport();
     const response = await handler.handler(
-      context("own", { format: "ledes_1998b", invoiceIds: [issuedId] }, events),
+      context(
+        "own",
+        { format: "ledes_1998b", invoiceIds: [issuedId], include_text: true },
+        events,
+      ),
     );
+    const written = writes.at(0)?.data;
+    if (!(written instanceof Uint8Array)) {
+      throw new TypeError("the export stored no bytes");
+    }
     expect(response).toMatchObject({
       fileName: "invoice-20260016-ledes-1998b.txt",
+      contentType: "text/plain; charset=utf-8",
+      sizeBytes: written.byteLength,
+      sha256: sha256Hex(written),
+      text: { status: "unsupported_format" },
     });
-    const ledes = writtenText(writes.at(0)?.data).split("\r\n");
+    const ledes = writtenText(written).split("\r\n");
     expect(ledes[0]).toBe("LEDES1998B[]");
     expect(ledes[2]).toContain("|20260016|87654321|");
     expect(events.at(0)).toMatchObject({

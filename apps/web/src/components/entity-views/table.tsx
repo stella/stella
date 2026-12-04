@@ -21,6 +21,7 @@ import {
 } from "@stll/ui/icons";
 import { MattersNavIcon } from "@stll/ui/matter-icon";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
+import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -323,7 +324,12 @@ export const EntityViewTable = ({
             )}
           </div>
         ) : (
-          <div className="min-h-0 flex-1 overflow-auto" ref={scrollRef}>
+          <div
+            className="min-h-0 flex-1 overflow-auto"
+            ref={scrollRef}
+            // Rows and columns scroll together.
+            {...SIDEWAYS_SCROLLER_PROPS}
+          >
             {loading && groups.length === 0 && (
               <TableSection
                 {...sectionProps}

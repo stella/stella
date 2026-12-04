@@ -5,6 +5,7 @@ import path from "node:path";
 import { repoRelativePath } from "@stll/portable-path";
 import {
   containsJsxTag,
+  SOURCE_TREE_SCAN_TIMEOUT_MS,
   sourceFileIndex,
 } from "@stll/scripts/src/source-file-index";
 import {
@@ -36,6 +37,10 @@ type Component = {
   dialogChildren: Set<string>;
   imports: Map<string, { file: string; name: string }>;
   hasDirtySignal: boolean;
+  /** Tags of the elements that pass a `dirty` attribute, in source order. */
+  dirtyTargets: string[];
+  /** Elements with children, in source order: a dialog shell's call sites. */
+  parentElements: { tag: string; children: Node[] }[];
 };
 
 const jsxTags = (node: Node, source: ParsedSource): Set<string> => {
@@ -62,6 +67,16 @@ const isEditableControl = (component: Component, tag: string) => {
 const inventory = () => {
   const components = new Map<string, Component>();
   const dialogHosts: Node[] = [];
+  // Many files import the same modules; ask the filesystem once per path.
+  const existence = new Map<string, boolean>();
+  const exists = (candidate: string) => {
+    let known = existence.get(candidate);
+    if (known === undefined) {
+      known = existsSync(candidate);
+      existence.set(candidate, known);
+    }
+    return known;
+  };
   for (const entry of [
     ...sourceFileIndex(SOURCE_ROOT),
     ...sourceFileIndex(DESKTOP_SOURCE_ROOT),
@@ -90,9 +105,7 @@ const inventory = () => {
         const stem = specifier.startsWith("@/")
           ? path.join(sourceRoot, specifier.slice(2))
           : path.resolve(path.dirname(file), specifier);
-        const filename = [stem, `${stem}.tsx`, `${stem}.ts`].find((candidate) =>
-          existsSync(candidate),
-        );
+        const filename = [stem, `${stem}.tsx`, `${stem}.ts`].find(exists);
         if (!filename) {
           continue;
         }
@@ -116,55 +129,63 @@ const inventory = () => {
         }
       }
     }
+    // One walk per component records every fact the passes below read, so
+    // the fixed point and the dialog-shell pass never walk the tree again.
     const add = (name: string, node: Node) => {
+      const tags = new Set<string>();
       const dialogChildren = new Set<string>();
+      const dirtyTargets: string[] = [];
+      const parentElements: Component["parentElements"] = [];
       let hasDirtySignal = false;
       const visit = (current: Node): undefined => {
         if (current.type === "JSXOpeningElement") {
-          const primitive = imports.get(
-            source.sourceText.slice(current.name.start, current.name.end),
+          const tag = source.sourceText.slice(
+            current.name.start,
+            current.name.end,
           );
+          tags.add(tag);
+          const primitive = imports.get(tag);
           if (
             primitive?.file === "@stll/ui/dialog" &&
             primitive.name === "DialogFormState"
           ) {
             hasDirtySignal = true;
           }
-          if (
-            ((primitive?.file === "@stll/ui/form" &&
-              primitive.name === "Form") ||
+          const passesDirty = current.attributes.some(
+            (attribute) =>
+              attribute.type === "JSXAttribute" &&
+              source.sourceText.slice(
+                attribute.name.start,
+                attribute.name.end,
+              ) === "dirty",
+          );
+          if (passesDirty) {
+            dirtyTargets.push(tag);
+            if (
+              (primitive?.file === "@stll/ui/form" &&
+                primitive.name === "Form") ||
               (primitive?.file === "@stll/ui/dialog" &&
-                primitive.name === "Dialog")) &&
-            current.attributes.some(
-              (attribute) =>
-                attribute.type === "JSXAttribute" &&
-                source.sourceText.slice(
-                  attribute.name.start,
-                  attribute.name.end,
-                ) === "dirty",
-            )
-          ) {
-            hasDirtySignal = true;
+                primitive.name === "Dialog")
+            ) {
+              hasDirtySignal = true;
+            }
           }
         }
-        const root =
-          current.type === "JSXElement"
-            ? imports.get(
-                source.sourceText.slice(
-                  current.openingElement.name.start,
-                  current.openingElement.name.end,
-                ),
-              )
-            : undefined;
         if (
           current.type === "JSXElement" &&
-          !current.openingElement.selfClosing &&
-          root?.file === "@stll/ui/dialog" &&
-          root.name === "Dialog"
+          !current.openingElement.selfClosing
         ) {
-          dialogHosts.push(current);
-          for (const tag of jsxTags(current, source)) {
-            dialogChildren.add(tag);
+          const tag = source.sourceText.slice(
+            current.openingElement.name.start,
+            current.openingElement.name.end,
+          );
+          parentElements.push({ tag, children: current.children });
+          const root = imports.get(tag);
+          if (root?.file === "@stll/ui/dialog" && root.name === "Dialog") {
+            dialogHosts.push(current);
+            for (const child of jsxTags(current, source)) {
+              dialogChildren.add(child);
+            }
           }
         }
       };
@@ -176,9 +197,11 @@ const inventory = () => {
         node,
         source,
         imports,
-        tags: jsxTags(node, source),
+        tags,
         dialogChildren,
         hasDirtySignal,
+        dirtyTargets,
+        parentElements,
       });
     };
     for (const exported of source.program.body) {
@@ -232,29 +255,14 @@ const inventory = () => {
       if (component.hasDirtySignal) {
         continue;
       }
-      const visit = (node: Node): undefined => {
-        if (
-          node.type === "JSXOpeningElement" &&
-          node.attributes.some(
-            (attribute) =>
-              attribute.type === "JSXAttribute" &&
-              component.source.sourceText.slice(
-                attribute.name.start,
-                attribute.name.end,
-              ) === "dirty",
-          )
-        ) {
-          const target = resolve(
-            component,
-            component.source.sourceText.slice(node.name.start, node.name.end),
-          );
-          if (target?.hasDirtySignal) {
-            component.hasDirtySignal = true;
-            propagation.changed = true;
-          }
-        }
-      };
-      walkSyntax(component.node, visit);
+      if (
+        component.dirtyTargets.some(
+          (tag) => resolve(component, tag)?.hasDirtySignal === true,
+        )
+      ) {
+        component.hasDirtySignal = true;
+        propagation.changed = true;
+      }
     }
   }
   const owners = new Map<string, Component>();
@@ -289,29 +297,20 @@ const inventory = () => {
   }
   // A reusable dialog shell receives its form as JSX children at its caller.
   for (const component of components.values()) {
-    const visit = (node: Node): undefined => {
-      if (node.type === "JSXElement" && !node.openingElement.selfClosing) {
-        const target = resolve(
-          component,
-          component.source.sourceText.slice(
-            node.openingElement.name.start,
-            node.openingElement.name.end,
-          ),
-        );
-        if (target && target.dialogChildren.size > 0) {
-          const children = new Set<string>();
-          for (const child of node.children) {
-            for (const tag of jsxTags(child, component.source)) {
-              children.add(tag);
-            }
-          }
-          if (children.size > 0) {
-            walk(component, children);
+    for (const element of component.parentElements) {
+      const target = resolve(component, element.tag);
+      if (target && target.dialogChildren.size > 0) {
+        const children = new Set<string>();
+        for (const child of element.children) {
+          for (const tag of jsxTags(child, component.source)) {
+            children.add(tag);
           }
         }
+        if (children.size > 0) {
+          walk(component, children);
+        }
       }
-    };
-    walkSyntax(component.node, visit);
+    }
   }
   return {
     owners,
@@ -451,27 +450,32 @@ const NON_DRAFT_OWNERS = new Map<
   ],
 ]);
 
-test("every form reachable from a shared dialog provides semantic dirtiness and discard", () => {
-  const { owners, hostCount, componentKeys } = inventory();
-  expect(hostCount).toBeGreaterThan(0);
-  expect(owners.size).toBeGreaterThan(0);
-  expect(
-    componentKeys.has(
-      "__fixtures__/inventory-prefilter/identifier-starts.tsx#UnicodeAliases",
-    ),
-  ).toBe(true);
-  const uncovered: string[] = [];
-  for (const [key, component] of owners) {
-    if (NON_DRAFT_OWNERS.has(key)) {
-      continue;
+// timeout: parses every web and desktop component; SOURCE_TREE_SCAN_TIMEOUT_MS owns the budget.
+test(
+  "every form reachable from a shared dialog provides semantic dirtiness and discard",
+  () => {
+    const { owners, hostCount, componentKeys } = inventory();
+    expect(hostCount).toBeGreaterThan(0);
+    expect(owners.size).toBeGreaterThan(0);
+    expect(
+      componentKeys.has(
+        "__fixtures__/inventory-prefilter/identifier-starts.tsx#UnicodeAliases",
+      ),
+    ).toBe(true);
+    const uncovered: string[] = [];
+    for (const [key, component] of owners) {
+      if (NON_DRAFT_OWNERS.has(key)) {
+        continue;
+      }
+      if (!component.hasDirtySignal) {
+        uncovered.push(key);
+      }
     }
-    if (!component.hasDirtySignal) {
-      uncovered.push(key);
+    expect(uncovered).toEqual([]);
+    for (const [key, disposition] of NON_DRAFT_OWNERS) {
+      expect(owners.has(key)).toBe(true);
+      expect(disposition.reason.length).toBeGreaterThan(0);
     }
-  }
-  expect(uncovered).toEqual([]);
-  for (const [key, disposition] of NON_DRAFT_OWNERS) {
-    expect(owners.has(key)).toBe(true);
-    expect(disposition.reason.length).toBeGreaterThan(0);
-  }
-});
+  },
+  SOURCE_TREE_SCAN_TIMEOUT_MS,
+);

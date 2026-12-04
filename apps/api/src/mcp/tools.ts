@@ -18,7 +18,10 @@ import {
 import { runAsCorpusSearchCaller } from "@/api/lib/legal-search/corpus-index-admission";
 import { publicReadTimeoutError } from "@/api/lib/legal-search/public-read-timeout";
 import { runWithPublicReadScope } from "@/api/lib/legal-search/public-read-timeout-context";
-import { isSearchIndexUnavailable } from "@/api/lib/legal-search/search-index-unavailable";
+import {
+  isSearchIndexUnavailable,
+  isSearchIndexUnavailableBody,
+} from "@/api/lib/legal-search/search-index-unavailable";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/library-usage/record";
 import {
   isExternalMcpToolName,
@@ -86,6 +89,7 @@ import {
   MCP_INTERNAL_ERROR_HINT,
   McpOutputContractError,
   notFoundResult,
+  searchIndexUnavailableEnvelope,
   searchIndexUnavailableResult,
   serializeToolResult,
   structuredErrorResult,
@@ -759,11 +763,12 @@ const internalErrorResult = ({
     );
   }
   if (isSearchIndexUnavailable(error)) {
+    // A 503 body was observed where it was built; a thrown refusal was not.
+    const refusal = isSearchIndexUnavailableBody(error)
+      ? searchIndexUnavailableEnvelope()
+      : searchIndexUnavailableResult(error);
     return serializeToolResult(
-      scopeToolResultToSurface(searchIndexUnavailableResult(error), {
-        mode,
-        context,
-      }),
+      scopeToolResultToSurface(refusal, { mode, context }),
     );
   }
   const timeout =

@@ -7,6 +7,7 @@ import {
   type BusinessRegistrySlug,
 } from "@stll/api-contract";
 
+import { toRegistryChatToolError } from "@/api/handlers/chat/tools/registry-adapter/registry-tool-error";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -16,8 +17,13 @@ import {
   LOOKUP_DETAIL_DESCRIPTION,
   type RegistryHandler,
   type RegistryJurisdictionCode,
+  SLOVAK_REGISTRY_GUIDANCE,
+  validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
-import type { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import {
+  type ChatToolError,
+  HandlerError,
+} from "@/api/lib/errors/tagged-errors";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -64,8 +70,7 @@ type CreateBusinessRegistryToolsArgs = {
    * Organization-bound registry handlers permitted on this chat turn.
    * Discovery and execution consume these exact handlers.
    *
-   * Accepts the special "EU" pseudo-jurisdiction for EU-wide adapters
-   * such as VIES; see `RegistryJurisdictionCode`.
+   * Accepts EU for VIES and 001 for GLEIF.
    *
    * Empty array → the tool is not registered (do not surface a
    * jurisdiction picker the model cannot use).
@@ -146,8 +151,7 @@ export const createBusinessRegistryTools = ({
       v.picklist(picklistOptions),
       v.description(
         "ISO 3166-1 alpha-2 country code for the registry to query, or " +
-          "the special 'EU' code for the EU-wide VIES VAT-validation " +
-          "service.",
+          "'EU' for VIES VAT validation or '001' for the worldwide GLEIF register.",
       ),
     ),
     query: v.pipe(
@@ -183,7 +187,12 @@ export const createBusinessRegistryTools = ({
     [BUSINESS_REGISTRY_LOOKUP_TOOL_NAME]: toolDefinition({
       name: BUSINESS_REGISTRY_LOOKUP_TOOL_NAME,
       description:
-        TOOL_DESCRIPTION_BASE + nameSearchGuidance + canonicalOnlySuffix,
+        TOOL_DESCRIPTION_BASE +
+        nameSearchGuidance +
+        canonicalOnlySuffix +
+        (enabledHandlers.some(({ slug }) => slug === "rpo")
+          ? " Slovakia defaults to RPO."
+          : ""),
       inputSchema: toTanStackToolSchema(inputSchema),
     }).server(async ({ detail, jurisdiction, limit, query, registry }) => {
       const observer = actionRequestObserver(
@@ -203,12 +212,38 @@ export const createBusinessRegistryTools = ({
         registry: scoped.value,
       });
       if (!handler) {
+        const explicit = enabledHandlers.find(
+          (entry) =>
+            entry.country === jurisdiction &&
+            entry.jurisdictionRole.type === "explicit-only",
+        );
+        if (registry === undefined && explicit) {
+          return {
+            error: `Select a registry for jurisdiction ${jurisdiction}.`,
+            hint: `Pass registry: "${explicit.slug}".`,
+          };
+        }
         return {
           error:
             registry === undefined
               ? `No business registry adapter is shipped for jurisdiction ${jurisdiction}`
               : `Registry '${registry}' does not cover jurisdiction ${jurisdiction}`,
         };
+      }
+      const invalidSelection = validateRegistryLookupSelection(
+        handler.slug,
+        detail,
+        query,
+      );
+      if (invalidSelection) {
+        return raiseChatToolError(
+          toRegistryChatToolError({
+            type: "structured",
+            code: "validation_error",
+            message: invalidSelection.message,
+            hint: SLOVAK_REGISTRY_GUIDANCE,
+          }),
+        );
       }
       const result = await executeRegistryLookup({
         observer,
@@ -235,8 +270,31 @@ export const createBusinessRegistryTools = ({
       // as structured strings rather than throwing — the model can
       // explain the failure to the user instead of the call
       // crashing the chat turn.
-      if (result instanceof Error) {
-        return { error: result.message };
+      if (
+        HandlerError.is(result) &&
+        handler.slug === "orsr" &&
+        result.code === "upstream_unavailable"
+      ) {
+        return raiseChatToolError(
+          toRegistryChatToolError({
+            type: "structured",
+            code: "upstream_unavailable",
+            message: result.message,
+            hint: "Use rpo for ordinary Slovak company information.",
+            retryable: result.retryable ?? false,
+          }),
+        );
+      }
+      if (HandlerError.is(result)) {
+        return {
+          error: result.message,
+          ...(result.retryable === undefined
+            ? {}
+            : { retryable: result.retryable }),
+          ...(result.retryAfterMs === undefined
+            ? {}
+            : { retryAfterMs: result.retryAfterMs }),
+        };
       }
       return result;
     }),
@@ -250,8 +308,8 @@ type ResolveHandlerOptions = {
 };
 
 /**
- * A named register must cover the jurisdiction; otherwise the jurisdiction's
- * primary register answers, or its only enabled one when the primary is off.
+ * A named register must cover the jurisdiction. An omitted registry selects the
+ * jurisdiction's enabled primary register.
  */
 const resolveHandler = ({
   enabledHandlers,
@@ -264,33 +322,27 @@ const resolveHandler = ({
   if (registry !== undefined) {
     return candidates.find(({ slug }) => slug === registry);
   }
-  const [sole, ...others] = candidates;
-  return (
-    candidates.find(
-      ({ jurisdictionRole }) => jurisdictionRole.type === "primary",
-    ) ?? (others.length === 0 ? sole : undefined)
+  return candidates.find(
+    ({ jurisdictionRole }) => jurisdictionRole.type === "primary",
   );
 };
 
 /**
  * Describe the optional `registry` input: omitted, the jurisdiction's default
- * register answers; each enabled supplementary register says what it adds.
+ * register answers. Explain when to select an explicit-only register.
  */
 const registryDescription = (
   enabledHandlers: readonly RegistryHandler[],
 ): string => {
-  const supplementary = enabledHandlers.flatMap(
-    ({ country, jurisdictionRole, slug }) =>
-      jurisdictionRole.type === "supplementary"
-        ? [`${slug} (${country}) covers ${jurisdictionRole.coverage}`]
-        : [],
+  const explicit = enabledHandlers.flatMap(({ jurisdictionRole }) =>
+    jurisdictionRole.type === "explicit-only"
+      ? [jurisdictionRole.guidance]
+      : [],
   );
   const base =
     "Register to query within the jurisdiction. Omit to use the " +
     "jurisdiction's default register.";
-  return supplementary.length > 0
-    ? `${base} ${supplementary.join("; ")}.`
-    : base;
+  return [base, ...explicit].join(" ");
 };
 
 const canonicalOnlyQueryGuidanceFor = (

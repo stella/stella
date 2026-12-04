@@ -1,21 +1,39 @@
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 
-import { invitation, member, organization, user } from "@/api/db/auth-schema";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import {
+  account,
+  invitation,
+  member,
+  organization,
+  session,
+  user,
+  verification,
+} from "@/api/db/auth-schema";
 import {
   agentSkills,
   auditLogs,
   documentTypes,
   organizationAccessStates,
 } from "@/api/db/schema";
-import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { RootDatabase } from "@/api/db/types";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { AUTH_DATABASE_ADAPTER_OPTIONS } from "@/api/lib/auth-adapter-options";
+import { withPublishedAdapterTransactions } from "@/api/lib/auth/auth-adapter-transaction";
 import { createReviewAccountOrganizationStore } from "@/api/lib/db/review-account-organization-store";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import {
   bindReviewAccountOrganizationStore,
+  createReviewAccountAuthStore,
   provisionReviewAccount,
+  setReviewAccountPassword,
 } from "@/api/scripts/review-account.logic";
 import type { ReviewAccountStore } from "@/api/scripts/review-account.logic";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
@@ -33,16 +51,20 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
-/** The command's store over the test database: accounts as plain rows. */
-const createStore = (): ReviewAccountStore => ({
-  ...bindReviewAccountOrganizationStore(
+/** The organization half over the test database. */
+const bindOrganizations = () =>
+  bindReviewAccountOrganizationStore(
     // The PGlite database stands in for the owner connection db/root.ts binds.
     createReviewAccountOrganizationStore(
       asTestRaw<Parameters<typeof createReviewAccountOrganizationStore>[0]>(
         testDb,
       ),
     ),
-  ),
+  );
+
+/** The command's store over the test database: accounts as plain rows. */
+const createStore = (): ReviewAccountStore => ({
+  ...bindOrganizations(),
   acceptProfessionalUse: async () => undefined,
   findUserIdByEmail: async (email) =>
     (
@@ -68,10 +90,48 @@ const createStore = (): ReviewAccountStore => ({
     });
     return id;
   },
-  setPassword: async () => undefined,
-  revokeSessions: async () => 0,
+  setPassword: async () => ({ sessionsRevoked: 0, verificationsRevoked: 0 }),
   revokeVerifications: async () => 0,
 });
+
+/**
+ * The command's store with its account half written through a Better Auth
+ * instance whose Drizzle adapter runs on the test database, published the
+ * way the API's own adapter is, so the audit event joins its transaction.
+ */
+const createAuthStore = async ({
+  failAuditWrite,
+}: {
+  /** The audit row is written, then the write fails. */
+  failAuditWrite: boolean;
+}) => {
+  const auth = betterAuth({
+    baseURL: "http://localhost:3001",
+    secret: "review-account-store-test-secret-long-enough",
+    database: drizzleAdapter(
+      withPublishedAdapterTransactions(asTestRaw<RootDatabase>(testDb)),
+      AUTH_DATABASE_ADAPTER_OPTIONS,
+    ),
+    emailAndPassword: { enabled: true },
+  });
+  const context = await auth.$context;
+  const { recordPasswordSet, ...organizations } = bindOrganizations();
+  const plain = createStore();
+  const store: ReviewAccountStore = {
+    ...organizations,
+    ...createReviewAccountAuthStore(context, {
+      createUser: plain.createUser,
+      recordPasswordSet: async (event) => {
+        await recordPasswordSet(event);
+        if (failAuditWrite) {
+          throw new Error("audit write failed");
+        }
+      },
+    }),
+    acceptProfessionalUse: plain.acceptProfessionalUse,
+  };
+  return { context, store };
+};
 
 describe("review account provisioning store", () => {
   test("creates the account's organization and owner once, with audit events", async () => {
@@ -266,6 +326,277 @@ describe("review account provisioning store", () => {
         )
     ).map((row) => String(row.metadata?.["cause"]));
     expect(causes).toContain("review_account_invitations_canceled");
+  });
+
+  /** A provisioned review account with open sessions and outstanding codes. */
+  const provisionWithCredentials = async (
+    store: ReviewAccountStore,
+    context: Awaited<ReturnType<typeof createAuthStore>>["context"],
+  ) => {
+    // A deployment holds at most one password account; an earlier test's
+    // review account gives way to this one.
+    await testDb.delete(account).where(eq(account.providerId, "credential"));
+    const organizationId = mintAuthProviderIdValue();
+    const config = {
+      email: `review-${organizationId.toLowerCase()}@example.test`,
+      organizationId,
+    };
+    expect(
+      Result.isOk(
+        await provisionReviewAccount({ config, demoEmail: undefined, store }),
+      ),
+    ).toBe(true);
+    const userId =
+      (await store.findUserIdByEmail(normalizeEmail(config.email))) ?? "";
+    const issueCredentials = async () => {
+      await context.internalAdapter.createSession(userId);
+      await context.internalAdapter.createSession(userId);
+      // Unexpired whenever the test runs; only their deletion matters.
+      const expiresAt = new Date("2100-01-01T00:00:00.000Z");
+      await context.internalAdapter.createVerificationValue({
+        identifier: `reset-password:${mintAuthProviderIdValue()}`,
+        value: userId,
+        expiresAt,
+      });
+      await context.internalAdapter.createVerificationValue({
+        identifier: `forget-password-otp-${config.email}`,
+        value: "123456:0",
+        expiresAt,
+      });
+    };
+    const passwordEvents = async () =>
+      await testDb
+        .select({
+          userId: auditLogs.userId,
+          action: auditLogs.action,
+          resourceType: auditLogs.resourceType,
+          resourceId: auditLogs.resourceId,
+          metadata: auditLogs.metadata,
+          performerType: auditLogs.performerType,
+          performerId: auditLogs.performerId,
+          triggerType: auditLogs.triggerType,
+          triggerSource: auditLogs.triggerSource,
+        })
+        .from(auditLogs)
+        .where(
+          eq(
+            auditLogs.organizationId,
+            brandPersistedOrganizationId(organizationId),
+          ),
+        )
+        .then((rows) =>
+          rows.filter((row) => row.metadata?.["operation"] === "set-password"),
+        );
+    const credentialState = async () => ({
+      hash: (
+        await testDb
+          .select({ password: account.password })
+          .from(account)
+          .where(
+            and(
+              eq(account.userId, userId),
+              eq(account.providerId, "credential"),
+            ),
+          )
+      ).map((row) => row.password),
+      sessions: (
+        await testDb
+          .select({ id: session.id })
+          .from(session)
+          .where(eq(session.userId, userId))
+      )
+        .map((row) => row.id)
+        .toSorted(),
+      verifications: (
+        await testDb
+          .select({ id: verification.id })
+          .from(verification)
+          .where(
+            or(
+              eq(verification.value, userId),
+              eq(
+                verification.identifier,
+                `forget-password-otp-${config.email}`,
+              ),
+            ),
+          )
+      ).length,
+    });
+    return {
+      config,
+      organizationId,
+      userId,
+      issueCredentials,
+      passwordEvents,
+      credentialState,
+    };
+  };
+
+  test("sets the password, ends sessions, deletes codes and records one audit event", async () => {
+    const { context, store } = await createAuthStore({
+      failAuditWrite: false,
+    });
+    const {
+      config,
+      organizationId,
+      issueCredentials,
+      passwordEvents,
+      credentialState,
+    } = await provisionWithCredentials(store, context);
+    await issueCredentials();
+    expect(await passwordEvents()).toEqual([]);
+    const password = "review store fixture password";
+
+    expect(
+      await setReviewAccountPassword({
+        config,
+        demoEmail: undefined,
+        password,
+        store,
+      }),
+    ).toEqual(
+      Result.ok({
+        outcome: "password-set",
+        sessionsRevoked: 2,
+        verificationsRevoked: 2,
+      }),
+    );
+    const state = await credentialState();
+    expect(state.sessions).toEqual([]);
+    expect(state.verifications).toBe(0);
+    expect(state.hash).toHaveLength(1);
+    const [hash] = state.hash;
+    expect(
+      hash !== null &&
+        hash !== undefined &&
+        (await context.password.verify({ hash, password })),
+    ).toBe(true);
+    const events = await passwordEvents();
+    expect(events).toEqual([
+      {
+        userId: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+        resourceId: organizationId,
+        metadata: {
+          operation: "set-password",
+          sessionsRevoked: 2,
+          verificationsRevoked: 2,
+        },
+        performerType: "service",
+        performerId: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
+        triggerType: "system",
+        triggerSource: "review-account-operator",
+      },
+    ]);
+    expect(JSON.stringify(events)).not.toContain(password);
+    expect(JSON.stringify(events)).not.toContain(hash ?? "");
+
+    // A refused entry records nothing and changes nothing.
+    expect(
+      Result.isError(
+        await setReviewAccountPassword({
+          config,
+          demoEmail: undefined,
+          password: `${password}\u200b`,
+          store,
+        }),
+      ),
+    ).toBe(true);
+    expect(await passwordEvents()).toEqual(events);
+    expect(await credentialState()).toEqual(state);
+  });
+
+  test("a failed audit write leaves the password, sessions and codes unchanged", async () => {
+    const working = await createAuthStore({ failAuditWrite: false });
+    const { config, issueCredentials, passwordEvents, credentialState } =
+      await provisionWithCredentials(working.store, working.context);
+    const password = "review store fixture password";
+    expect(
+      Result.isOk(
+        await setReviewAccountPassword({
+          config,
+          demoEmail: undefined,
+          password,
+          store: working.store,
+        }),
+      ),
+    ).toBe(true);
+    await issueCredentials();
+    const before = await credentialState();
+    const events = await passwordEvents();
+    expect(before.sessions).toHaveLength(2);
+    expect(before.verifications).toBe(2);
+    expect(events).toHaveLength(1);
+
+    const failing = await createAuthStore({ failAuditWrite: true });
+    const failed = setReviewAccountPassword({
+      config,
+      demoEmail: undefined,
+      password: "another review store fixture password",
+      store: failing.store,
+    });
+    expect(await rejectionOf(failed)).toHaveProperty(
+      "message",
+      "audit write failed",
+    );
+    expect(await credentialState()).toEqual(before);
+    expect(await passwordEvents()).toEqual(events);
+    const [hash] = before.hash;
+    expect(
+      hash !== null &&
+        hash !== undefined &&
+        (await working.context.password.verify({ hash, password })),
+    ).toBe(true);
+  });
+
+  test("a failed audit write on a first password leaves no credential account", async () => {
+    const failing = await createAuthStore({ failAuditWrite: true });
+    const { config, issueCredentials, passwordEvents, credentialState } =
+      await provisionWithCredentials(failing.store, failing.context);
+    await issueCredentials();
+    const before = await credentialState();
+    // No credential account yet, so the password is linked, not updated.
+    expect(before.hash).toEqual([]);
+    expect(before.sessions).toHaveLength(2);
+    expect(before.verifications).toBe(2);
+
+    const failed = setReviewAccountPassword({
+      config,
+      demoEmail: undefined,
+      password: "review store fixture password",
+      store: failing.store,
+    });
+    expect(await rejectionOf(failed)).toHaveProperty(
+      "message",
+      "audit write failed",
+    );
+    expect(await credentialState()).toEqual(before);
+    expect(await passwordEvents()).toEqual([]);
+  });
+
+  test("refuses to record a password set outside the adapter transaction", async () => {
+    const { context, store } = await createAuthStore({
+      failAuditWrite: false,
+    });
+    const { organizationId, passwordEvents } = await provisionWithCredentials(
+      store,
+      context,
+    );
+    const { recordPasswordSet } = bindOrganizations();
+    expect(
+      await rejectionOf(
+        recordPasswordSet({
+          organizationId,
+          sessionsRevoked: 0,
+          verificationsRevoked: 0,
+        }),
+      ),
+    ).toHaveProperty(
+      "message",
+      "Expected to run inside a Better Auth adapter transaction",
+    );
+    expect(await passwordEvents()).toEqual([]);
   });
 
   test("refuses an enrolled account and one that belongs elsewhere, writing nothing", async () => {

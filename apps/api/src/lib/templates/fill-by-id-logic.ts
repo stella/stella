@@ -18,9 +18,11 @@ import {
   freshLibraryUseOperationKey,
   recordLibraryUses,
 } from "@/api/lib/library-usage/record";
-import { DOCX_EXT_RE, sanitizeFilename } from "@/api/lib/sanitize-filename";
-import type { SecureDocumentResponseOptions } from "@/api/lib/secure-document-response";
-import { fillDiagnosticHeaders } from "@/api/lib/templates/fill-diagnostic-headers";
+import {
+  DOCX_EXT_RE,
+  sanitizeFilenamePreservingExtension,
+} from "@/api/lib/sanitize-filename";
+import type { RenderedTemplateFill } from "@/api/lib/templates/fill-delivery";
 import {
   recordTemplateFill,
   recordTemplateUse,
@@ -33,7 +35,7 @@ import {
 } from "@/api/lib/templates/template-fill-service";
 import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 import { scanTemplateOutput } from "@/api/lib/templates/validate-template-output";
-import { OCTET_STREAM_MIME_TYPE } from "@/api/mime-types";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 export type FillByIdLogicProps = {
   safeDb: SafeDb;
@@ -50,7 +52,7 @@ export type FillByIdLogicProps = {
 };
 
 /** `templates.fills.download`'s fill logic: the shared fill pipeline plus this
- *  route's download shaping (PDF conversion, diagnostic headers) and its
+ *  route's download shaping (PDF conversion, diagnostics) and its
  *  use/fill/audit bookkeeping, written in one transaction.
  *
  * @yields safeDb/scopedDb errors and stored-template load failures (404, a
@@ -133,7 +135,7 @@ export const fillByIdLogic = async function* ({
   // The use, the fill row and the download audit are written once the file
   // is ready to send: a PDF conversion that fails delivered nothing.
   const recordDelivery = async function* <
-    Response extends SecureDocumentResponseOptions,
+    Response extends RenderedTemplateFill,
   >(response: Response) {
     yield* Result.await(
       Result.tryPromise({
@@ -178,8 +180,6 @@ export const fillByIdLogic = async function* ({
 
   const baseName = result.fileName;
 
-  const additionalHeaders = fillDiagnosticHeaders({ diagnostics, format });
-
   // PDF conversion via Gotenberg
   if (format === "pdf") {
     const scannedOutput = await scanTemplateOutput({
@@ -213,28 +213,18 @@ export const fillByIdLogic = async function* ({
     const pdfName = DOCX_EXT_RE.test(baseName)
       ? baseName.replace(DOCX_EXT_RE, ".pdf")
       : `${baseName}.pdf`;
-    // The literal file-response construction stays in the endpoint module
-    // (fill-by-id.ts calls secureDocumentResponse on this payload): the
-    // capability-catalog exporter statically scans each handler module's own
-    // source for that call, so returning the ready-made Response from here
-    // instead would make its declared file-response transport look stale.
     return yield* recordDelivery({
-      additionalHeaders,
       body: new Uint8Array(pdfResult.value.buffer),
-      // Octet-stream, not application/pdf: see OCTET_STREAM_MIME_TYPE.
-      contentType: OCTET_STREAM_MIME_TYPE,
-      disposition: "attachment",
-      fileName: sanitizeFilename(pdfName),
-    });
+      contentType: PDF_MIME_TYPE,
+      diagnostics,
+      fileName: sanitizeFilenamePreservingExtension(`filled-${pdfName}`),
+    } satisfies RenderedTemplateFill);
   }
 
   return yield* recordDelivery({
-    additionalHeaders,
     body: new Uint8Array(result.file.bytes),
-    // Octet-stream, not the DOCX mime type: the API client decodes
-    // octet-stream as an `ArrayBuffer`; the DOCX type travels in the filename.
-    contentType: OCTET_STREAM_MIME_TYPE,
-    disposition: "attachment",
-    fileName: sanitizeFilename(baseName),
-  });
+    contentType: DOCX_MIME_TYPE,
+    diagnostics,
+    fileName: sanitizeFilenamePreservingExtension(`filled-${baseName}`),
+  } satisfies RenderedTemplateFill);
 };

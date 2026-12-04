@@ -110,6 +110,13 @@ const replacedDecisionState = async (
   return { ...row, identifiers };
 };
 
+const datePolicyBasisMoved = (
+  basis: DecisionRowWrite["datePolicyBasis"],
+  state: Awaited<ReturnType<typeof replacedDecisionState>>,
+) =>
+  basis !== undefined &&
+  (state === null || state.decisionDate !== basis.storedDate);
+
 /**
  * The stored identifier rows an observation answers for: the observed ones,
  * and a declared alias only where this observation derives it too. A declared
@@ -150,7 +157,10 @@ type LockedCitationScopeStateOptions = {
   incomingCarriesDocument: boolean;
   pendingMirrorPayload: DecisionWritePlan["pendingMirrorPayload"];
   preparedMetadata: DecisionWritePlan["preparedMetadata"];
-  replacedState: ReplacedDecisionState | null;
+  replacedState: Pick<
+    ReplacedDecisionState,
+    "holdsDocument" | "metadata"
+  > | null;
   reusedCitationScopeEnvelope: DecisionWritePlan["reusedCitationScopeEnvelope"];
 };
 
@@ -227,8 +237,8 @@ const resolutionIdentityChanged = (
  * Whether the identifier rows this write replaces differ from the ones it
  * writes, stated values included: the search document is built from them.
  */
-const identifiersRewritten = (
-  { plan: { identifierRows } }: DecisionRowWrite,
+export const identifiersRewritten = (
+  { identifierRows }: Pick<DecisionWritePlan, "identifierRows">,
   previous: {
     identifiers: {
       type: string;
@@ -327,6 +337,140 @@ const plannedPayloadFence = ({
     : undefined;
 };
 
+/** What {@link describeDecisionRow} reads of a planned write. */
+type DescribedDecisionWrite = Pick<
+  DecisionRowWrite,
+  | "persistedDecisionDate"
+  | "persistedSourceDocumentId"
+  | "result"
+  | "storageIdentity"
+> & {
+  shape: Pick<
+    DecisionRowWrite["shape"],
+    | "incomingCarriesDocument"
+    | "preservesExistingDetail"
+    | "storesUnpublishedWithoutDocument"
+  >;
+  plan: Pick<
+    DecisionWritePlan,
+    | "docketColumns"
+    | "languageGroupKey"
+    | "pendingMirrorPayload"
+    | "preparedMetadata"
+    | "reusedCitationScopeEnvelope"
+  >;
+};
+
+/**
+ * The row a write describes: the columns it states and the metadata it
+ * stores, compared against the stored row to decide whether the decision
+ * changed, and the provenance it stamps beside them. The one owner of this projection: the write stores it, and replay
+ * compares it with the stored row to say whether a write would change it.
+ */
+export const describeDecisionRow = ({
+  write: {
+    result,
+    persistedSourceDocumentId,
+    persistedDecisionDate,
+    storageIdentity,
+    shape: {
+      incomingCarriesDocument,
+      preservesExistingDetail,
+      storesUnpublishedWithoutDocument,
+    },
+    plan: {
+      docketColumns,
+      languageGroupKey,
+      pendingMirrorPayload,
+      preparedMetadata,
+      reusedCitationScopeEnvelope,
+    },
+  },
+  existing,
+  replacedState,
+}: {
+  write: DescribedDecisionWrite;
+  existing: ExistingDecision;
+  /** The row as it stands, or null when the write leaves its detail. */
+  replacedState: Pick<
+    ReplacedDecisionState,
+    "holdsDocument" | "metadata"
+  > | null;
+}) => {
+  const scopeState = lockedCitationScopeState({
+    incomingCarriesDocument,
+    pendingMirrorPayload,
+    preparedMetadata,
+    replacedState,
+    reusedCitationScopeEnvelope,
+  });
+
+  // The row's stated identity and description, as this observation
+  // reads them. Compared against the stored row, with the parser stamp, so
+  // that `updated_at` moves only when one of them, the parser stamp or the
+  // payload does.
+  // The file key is derived, never stated: filling it on a row keyed before
+  // it existed is not a change to what the decision says.
+  const { docketFamilyKey, ...statedDocketColumns } = docketColumns;
+  const columns = preservesExistingDetail
+    ? {}
+    : {
+        ...statedDocketColumns,
+        sourceDocumentId: persistedSourceDocumentId,
+        ...decisionFallbackState({
+          storage: storageIdentity,
+          previous: existing,
+          persistedSourceDocumentId,
+        }).columns,
+        ecli: result.ecli,
+        court: result.court,
+        courtId: result.courtId ?? null,
+        country: result.country,
+        language: result.language,
+        sheetNumber: result.sheetNumber,
+        languageGroupKey,
+        decisionDate: persistedDecisionDate,
+        decisionType: result.decisionType,
+        sourceUrl: result.sourceUrl,
+        documentUrl: result.documentUrl,
+      };
+  // Which parser read the observation: provenance, not what the decision
+  // says. Replay's input proof, not its comparison, answers for it.
+  const provenance = preservesExistingDetail
+    ? {}
+    : { parserVersion: result.parserVersion ?? 0 };
+  const metadata = preservesExistingDetail
+    ? undefined
+    : preserveStoredTextAfterParseFailure({
+        incomingMetadata: scopeState.metadata,
+        storedMetadata: replacedState?.metadata ?? null,
+        textFields: result.textFields,
+      });
+  const metadataSql: SQL =
+    metadata === undefined
+      ? sql`${caseLawDecisions.metadata}`
+      : sql`${JSON.stringify(metadata)}::text::jsonb`;
+  // An inline observation with no document marks a row that holds none
+  // as listing-only. Decided in the statement, against the row's own
+  // payload, which this statement leaves as it is whenever the marker
+  // can apply: the document-less payload goes through its own guarded
+  // statement.
+  const markedMetadata: SQL | undefined =
+    storesUnpublishedWithoutDocument && pendingMirrorPayload === null
+      ? sql`CASE WHEN ${rowHoldsDocumentFor(caseLawDecisions)} THEN ${metadataSql} ELSE ${metadataMarkedListingOnly(metadataSql)} END`
+      : undefined;
+  return {
+    columns,
+    provenance,
+    docketFamilyKey,
+    metadata,
+    /** The metadata the stored row is compared with, as SQL over that row. */
+    comparedMetadata: markedMetadata ?? metadataSql,
+    scopeState,
+    writtenMetadata: markedMetadata ?? metadata,
+  };
+};
+
 export const describeRowUpdateTx = async (
   tx: CitationGraphTransaction<Transaction>,
   write: DecisionRowWrite,
@@ -336,22 +480,12 @@ export const describeRowUpdateTx = async (
     result,
     observedAt,
     observationOrder,
-    persistedSourceDocumentId,
-    persistedDecisionDate,
-    shape: {
-      incomingCarriesDocument,
-      preservesExistingDetail,
-      storesUnpublishedWithoutDocument,
-    },
+    shape: { incomingCarriesDocument, preservesExistingDetail },
     plan: {
       corpusPlan,
-      docketColumns,
-      languageGroupKey,
       payloadColumns,
       pendingMirrorPayload,
-      preparedMetadata,
       replacedBlockAnchors,
-      reusedCitationScopeEnvelope,
       storedPayloadUnchanged,
     },
     rawArtifact: { s3UploadFailed, sourceRawS3Key, sourceRawContentType },
@@ -373,70 +507,21 @@ export const describeRowUpdateTx = async (
   const replacedState = preservesExistingDetail
     ? null
     : await replacedDecisionState(tx, existing.id);
-  const scopeState = lockedCitationScopeState({
-    incomingCarriesDocument,
-    pendingMirrorPayload,
-    preparedMetadata,
-    replacedState,
-    reusedCitationScopeEnvelope,
-  });
-
-  // The row's stated identity and description, as this observation
-  // reads them. Compared against the stored row below so that
-  // `updated_at` moves only when one of them, or the payload, does.
-  // The file key is derived, never stated: filling it on a row keyed before
-  // it existed is not a change to what the decision says.
-  const { docketFamilyKey, ...statedDocketColumns } = docketColumns;
-  const describedColumns = preservesExistingDetail
-    ? {}
-    : {
-        ...statedDocketColumns,
-        sourceDocumentId: persistedSourceDocumentId,
-        ...decisionFallbackState({
-          storage: write.storageIdentity,
-          previous: existing,
-          persistedSourceDocumentId,
-        }).columns,
-        ecli: result.ecli,
-        court: result.court,
-        courtId: result.courtId ?? null,
-        country: result.country,
-        language: result.language,
-        sheetNumber: result.sheetNumber,
-        languageGroupKey,
-        decisionDate: persistedDecisionDate,
-        decisionType: result.decisionType,
-        sourceUrl: result.sourceUrl,
-        documentUrl: result.documentUrl,
-        parserVersion: result.parserVersion ?? 0,
-      };
-  const describedMetadata = preservesExistingDetail
-    ? undefined
-    : preserveStoredTextAfterParseFailure({
-        incomingMetadata: scopeState.metadata,
-        storedMetadata: replacedState?.metadata ?? null,
-        textFields: result.textFields,
-      });
-  const describedMetadataSql: SQL =
-    describedMetadata === undefined
-      ? sql`${caseLawDecisions.metadata}`
-      : sql`${JSON.stringify(describedMetadata)}::text::jsonb`;
-  // An inline observation with no document marks a row that holds none
-  // as listing-only. Decided in the statement, against the row's own
-  // payload, which this statement leaves as it is whenever the marker
-  // can apply: the document-less payload goes through its own guarded
-  // statement below.
-  const markedMetadata: SQL | undefined =
-    storesUnpublishedWithoutDocument && pendingMirrorPayload === null
-      ? sql`CASE WHEN ${rowHoldsDocumentFor(caseLawDecisions)} THEN ${describedMetadataSql} ELSE ${metadataMarkedListingOnly(describedMetadataSql)} END`
-      : undefined;
-  const metadataWrite = markedMetadata ?? describedMetadata;
+  const {
+    columns: statedColumns,
+    provenance,
+    docketFamilyKey,
+    comparedMetadata,
+    scopeState,
+    writtenMetadata: metadataWrite,
+  } = describeDecisionRow({ write, existing, replacedState });
+  const describedColumns = { ...statedColumns, ...provenance };
   const writtenPayload = payloadNeedsGuard ? {} : payloadColumns;
   const contentChanged = sql`(
-    ${identifiersRewritten(write, replacedState)}::boolean
+    ${identifiersRewritten(write.plan, replacedState)}::boolean
     OR ${payloadChangedSql(corpusPlan, writtenPayload)}
     OR ${storedRowDiffers(describedColumns)}
-    OR ${caseLawDecisions.metadata} IS DISTINCT FROM ${markedMetadata ?? describedMetadataSql}
+    OR ${caseLawDecisions.metadata} IS DISTINCT FROM ${comparedMetadata}
   )`;
 
   const set = {
@@ -545,6 +630,10 @@ export const describeRowUpdateTx = async (
     replacedState,
     payloadNeedsGuard,
     set,
+    staleDatePolicyBasis: datePolicyBasisMoved(
+      write.datePolicyBasis,
+      replacedState,
+    ),
     staleCitationScopePayload: scopeState.stale,
     where,
   };

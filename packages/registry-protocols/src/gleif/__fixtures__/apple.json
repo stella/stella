@@ -1,0 +1,224 @@
+{
+  "apple": {
+    "meta": {
+      "goldenCopy": {
+        "publishDate": "2026-12-02T00:00:00Z"
+      }
+    },
+    "data": {
+      "type": "lei-records",
+      "id": "HWUPKR0MPOU8FGXBT394",
+      "attributes": {
+        "lei": "HWUPKR0MPOU8FGXBT394",
+        "entity": {
+          "legalName": {
+            "name": "Apple Inc.",
+            "language": "en"
+          },
+          "legalAddress": {
+            "language": "en",
+            "addressLines": [
+              "C/O C T Corporation System",
+              "330 N. Brand Blvd",
+              "Suite 700"
+            ],
+            "addressNumber": null,
+            "addressNumberWithinBuilding": null,
+            "mailRouting": null,
+            "city": "Glendale",
+            "region": "US-CA",
+            "country": "US",
+            "postalCode": "91203"
+          },
+          "registeredAt": {
+            "id": "RA000598",
+            "other": null
+          },
+          "registeredAs": "806592",
+          "jurisdiction": "US-CA",
+          "category": "GENERAL",
+          "legalForm": {
+            "id": "H1UM",
+            "other": null
+          },
+          "status": "ACTIVE"
+        },
+        "registration": {
+          "status": "ISSUED"
+        }
+      },
+      "relationships": {
+        "direct-parent": {
+          "links": {
+            "reporting-exception": "https://api.gleif.org/api/v1/lei-records/HWUPKR0MPOU8FGXBT394/direct-parent-reporting-exception"
+          }
+        },
+        "ultimate-parent": {
+          "links": {
+            "reporting-exception": "https://api.gleif.org/api/v1/lei-records/HWUPKR0MPOU8FGXBT394/ultimate-parent-reporting-exception"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.gleif.org/api/v1/lei-records/HWUPKR0MPOU8FGXBT394"
+      }
+    }
+  },
+  "appleSubsidiary": {
+    "meta": {
+      "goldenCopy": {
+        "publishDate": "2026-12-02T00:00:00Z"
+      }
+    },
+    "data": {
+      "type": "lei-records",
+      "id": "549300G81RQKP7XW2N18",
+      "attributes": {
+        "lei": "549300G81RQKP7XW2N18",
+        "entity": {
+          "legalName": {
+            "name": "APPLE OPERATIONS INTERNATIONAL LIMITED",
+            "language": "en"
+          },
+          "legalAddress": {
+            "language": "en",
+            "addressLines": [
+              "HOLLYHILL INDUSTRIAL ESTATE",
+              "HOLLYHILL"
+            ],
+            "addressNumber": null,
+            "addressNumberWithinBuilding": null,
+            "mailRouting": null,
+            "city": "CORK",
+            "region": "IE-CO",
+            "country": "IE",
+            "postalCode": "T23 YK84"
+          },
+          "registeredAt": {
+            "id": "RA000402",
+            "other": null
+          },
+          "registeredAs": "76941",
+          "jurisdiction": "IE",
+          "category": "GENERAL",
+          "legalForm": {
+            "id": "MNQ7",
+            "other": null
+          },
+          "status": "ACTIVE"
+        },
+        "registration": {
+          "status": "ISSUED"
+        }
+      },
+      "relationships": {
+        "direct-parent": {
+          "links": {
+            "relationship-record": "https://api.gleif.org/api/v1/lei-records/549300G81RQKP7XW2N18/direct-parent-relationship",
+            "lei-record": "https://api.gleif.org/api/v1/lei-records/549300G81RQKP7XW2N18/direct-parent"
+          }
+        },
+        "ultimate-parent": {
+          "links": {
+            "relationship-record": "https://api.gleif.org/api/v1/lei-records/549300G81RQKP7XW2N18/ultimate-parent-relationship",
+            "lei-record": "https://api.gleif.org/api/v1/lei-records/549300G81RQKP7XW2N18/ultimate-parent"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.gleif.org/api/v1/lei-records/549300G81RQKP7XW2N18"
+      }
+    }
+  },
+  "appleUltimateParent": {
+    "meta": {
+      "goldenCopy": {
+        "publishDate": "2026-12-02T00:00:00Z"
+      }
+    },
+    "data": {
+      "type": "lei-records",
+      "id": "HWUPKR0MPOU8FGXBT394",
+      "attributes": {
+        "lei": "HWUPKR0MPOU8FGXBT394",
+        "entity": {
+          "legalName": {
+            "name": "Apple Inc.",
+            "language": "en"
+          },
+          "legalAddress": {
+            "language": "en",
+            "addressLines": [
+              "C/O C T Corporation System",
+              "330 N. Brand Blvd",
+              "Suite 700"
+            ],
+            "addressNumber": null,
+            "addressNumberWithinBuilding": null,
+            "mailRouting": null,
+            "city": "Glendale",
+            "region": "US-CA",
+            "country": "US",
+            "postalCode": "91203"
+          },
+          "registeredAt": {
+            "id": "RA000598",
+            "other": null
+          },
+          "registeredAs": "806592",
+          "jurisdiction": "US-CA",
+          "category": "GENERAL",
+          "legalForm": {
+            "id": "H1UM",
+            "other": null
+          },
+          "status": "ACTIVE"
+        },
+        "registration": {
+          "status": "ISSUED"
+        }
+      },
+      "relationships": {
+        "direct-parent": {
+          "links": {
+            "reporting-exception": "https://api.gleif.org/api/v1/lei-records/HWUPKR0MPOU8FGXBT394/direct-parent-reporting-exception"
+          }
+        },
+        "ultimate-parent": {
+          "links": {
+            "reporting-exception": "https://api.gleif.org/api/v1/lei-records/HWUPKR0MPOU8FGXBT394/ultimate-parent-reporting-exception"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.gleif.org/api/v1/lei-records/HWUPKR0MPOU8FGXBT394"
+      }
+    }
+  },
+  "appleDirectParentException": {
+    "meta": {
+      "goldenCopy": {
+        "publishDate": "2026-12-02T00:00:00Z"
+      }
+    },
+    "data": {
+      "type": "reporting-exceptions",
+      "id": "HWUPKR0MPOU8FGXBT394|19|d311d5108accd6e4ca211239f55e11a0cdfa9070f57a680f3ed3f3aa722ea9e8|DIRECT_ACCOUNTING_CONSOLIDATION_PARENT|",
+      "attributes": {
+        "validFrom": null,
+        "validTo": null,
+        "lei": "HWUPKR0MPOU8FGXBT394",
+        "category": "DIRECT_ACCOUNTING_CONSOLIDATION_PARENT",
+        "reason": "NATURAL_PERSONS",
+        "reference": null
+      },
+      "relationships": {
+        "lei-record": {
+          "links": {
+            "related": "https://api.gleif.org/api/v1/lei-records/HWUPKR0MPOU8FGXBT394"
+          }
+        }
+      }
+    }
+  }
+}

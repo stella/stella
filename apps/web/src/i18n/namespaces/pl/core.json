@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "Gdy sprawę widzą tylko osoby przypisane, musi pozostać do niej przypisany co najmniej jeden członek zespołu. Najpierw przypisz kogoś.",
       "matterVisibilityWideningUnconfirmed": "Ta zmiana udostępnia sprawę większej liczbie osób. Potwierdź ją i spróbuj ponownie.",
       "mcpAuthorizationApprovalRequired": "Administrator musi zatwierdzić ten konektor, zanim będzie można się połączyć.",
+      "mcpOAuthRegistrationRefused": "Usługa obsługująca ten konektor odmówiła zarejestrowania aplikacji stella. Poproś administratora o sprawdzenie tego konektora.",
       "notOrganizationMember": "Nie jesteś członkiem tej organizacji.",
       "organizationDataBoxLimitReached": "Ta organizacja osiągnęła limit skrzynek danych. Usuń jedną, zanim dodasz kolejną.",
       "organizationDataBoxesChanged": "Skrzynki danych organizacji zmieniły się w międzyczasie. Odśwież stronę i spróbuj ponownie.",
@@ -661,6 +662,7 @@
   "navigation": {
     "chat": "Czat",
     "contacts": "Kontakty",
+    "goToMatters": "Przejdź do spraw",
     "inbox": "Skrzynka",
     "knowledge": "Analityka",
     "openClipboardHistory": "Otwórz historię schowka",
@@ -747,7 +749,10 @@
     "registryCredentialUserAgent": "Dane kontaktowe dla SEC",
     "registryCredentialUserAgentHint": "Podaj nazwę organizacji i kontaktowy adres e-mail. Dane zostaną bezpiecznie zapisane dla wszystkich osób w organizacji.",
     "registryDetails": {
-      "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne"
+      "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne",
+      "tradeLicence": "Uprawnienie do prowadzenia działalności",
+      "tradeLicencesAbsent": "ARES nie wykazuje żadnych uprawnień do prowadzenia działalności.",
+      "tradeRegisterUnavailable": "Dane z rejestru uprawnień do prowadzenia działalności są tymczasowo niedostępne."
     },
     "registryKrsHint": "KRS wyszukuje według numeru rejestrowego, a nie nazwy firmy. Wpisz 10-cyfrowy numer KRS, włącznie z zerami na początku (np. 0000006865).",
     "registryNameSearchNotFound": "Żadna zweryfikowana firma nie odpowiada tej nazwie. Odrzucono następujących kandydatów:",
@@ -785,6 +790,16 @@
       "month": "Ostatnie 30 dni",
       "week": "Ostatnie 7 dni",
       "year": "Ostatni rok"
+    }
+  },
+  "session": {
+    "expired": "Twoja sesja wygasła",
+    "expiredDescription": "Zaloguj się w nowej karcie. Wpisana treść pozostanie na tej stronie.",
+    "signIn": "Zaloguj się",
+    "sso": {
+      "continueWithSso": "Kontynuuj przez SSO",
+      "signInRequiredDescription": "Ta organizacja wymaga logowania przez własnego dostawcę tożsamości. Sesje w innych organizacjach pozostają aktywne.",
+      "signInRequiredTitle": "Wymagane logowanie SSO"
     }
   },
   "success": {

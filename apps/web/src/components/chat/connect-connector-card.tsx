@@ -22,6 +22,7 @@ import type { TranslationKey } from "@/i18n/types";
 import { mcpConnectorConnection } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { knowledgeKeys, mcpConnectorsOptions } from "@/lib/knowledge/queries";
 import { useMcpOAuthWindow } from "@/lib/mcp-oauth-channel";
 import { queryView } from "@/lib/query-view.logic";
@@ -48,14 +49,15 @@ type ConnectPhase =
   | { type: "waiting" }
   | { type: "token-required" }
   | { type: "confirming" }
-  | { type: "failed"; reason: "start" | "not-connected" | "submit" };
+  | { type: "failed"; reason: "not-connected" | "submit" }
+  // A start failure carries the message the refusal names, when it names one.
+  | { type: "failed"; reason: "start"; message: string };
 
 const FAILURE_MESSAGE_KEYS = {
-  start: "chat.connectConnector.error",
   "not-connected": "chat.connectConnector.notConnected",
   submit: "common.somethingWentWrong",
 } as const satisfies Record<
-  Extract<ConnectPhase, { type: "failed" }>["reason"],
+  Exclude<Extract<ConnectPhase, { type: "failed" }>["reason"], "start">,
   TranslationKey
 >;
 
@@ -180,7 +182,9 @@ const PhaseStatus = ({ connectorName, phase }: PhaseStatusProps) => {
     case "failed":
       return (
         <p className="text-destructive text-sm" role="alert">
-          {t(FAILURE_MESSAGE_KEYS[phase.reason])}
+          {phase.reason === "start"
+            ? phase.message
+            : t(FAILURE_MESSAGE_KEYS[phase.reason])}
         </p>
       );
     case "idle":
@@ -392,7 +396,14 @@ export const ConnectConnectorCard = ({
       mcpConnectorConnection.start(connectorSlug),
     );
     if (Result.isError(started)) {
-      setPhase({ type: "failed", reason: "start" });
+      setPhase({
+        type: "failed",
+        reason: "start",
+        message: userErrorFromThrown(
+          started.error,
+          t("chat.connectConnector.error"),
+        ),
+      });
       return;
     }
     switch (started.value.type) {
@@ -408,7 +419,11 @@ export const ConnectConnectorCard = ({
         const opened = openOAuthWindow(started.value.authorizeUrl);
         setPhase(
           opened === "invalid"
-            ? { type: "failed", reason: "start" }
+            ? {
+                type: "failed",
+                reason: "start",
+                message: t("chat.connectConnector.error"),
+              }
             : { type: "waiting" },
         );
         return;

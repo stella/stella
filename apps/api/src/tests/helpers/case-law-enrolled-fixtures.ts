@@ -148,7 +148,10 @@ import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 const buildCzNssDecision = guardParser(uncheckedBuildCzNssDecision);
-const buildCzUohsDecision = guardParser(uncheckedBuildCzUohsDecision);
+const buildCzUohsAssembly = guardParser(uncheckedBuildCzUohsDecision);
+const buildCzUohsDecision = async (
+  ...args: Parameters<typeof uncheckedBuildCzUohsDecision>
+) => (await buildCzUohsAssembly(...args)).unwrap();
 
 /** What a guard has to drive one adapter with. */
 export type EnrolledAdapterFixture = {

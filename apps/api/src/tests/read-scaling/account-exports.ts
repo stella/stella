@@ -4,10 +4,12 @@ import { inArray } from "drizzle-orm";
 
 import { user } from "@/api/db/auth-schema";
 import { accountExports } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
 import personalDataExportDownloadLink from "@/api/handlers/account-exports/download/get";
 import { HttpStatusResponse } from "@/api/http/status";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 type AccountExportScalingMeasurementOptions = {
@@ -44,7 +46,9 @@ export const accountExportDownloadScalingScenario = {
         route: "/v1/me/data-exports/:exportId/download-link",
         set: { headers: {} },
       });
+    const store = startFakeS3();
     try {
+      store.put(envBase.S3_BUCKET, privateObjectKey, "archive");
       await rootDb.insert(user).values(
         userIds.map((id) => ({
           id,
@@ -93,11 +97,13 @@ export const accountExportDownloadScalingScenario = {
         expect(url.pathname).toBe(`/v1/me/data-exports/${exportId}/download`);
         expect(url.search).toBe("");
         expect(url.hash).toBe("");
-        expect(response).toEqual({
+        expect(response).toMatchObject({
           id: exportId,
           download: {
             downloadUrl: url.href,
             expiresAt: expiresAt.toISOString(),
+            fileName: `personal-data-${exportId}.zip`,
+            sizeBytes: 7,
           },
         });
         const serialized = JSON.stringify(response);
@@ -110,6 +116,7 @@ export const accountExportDownloadScalingScenario = {
         };
       });
     } finally {
+      store.stop();
       await rootDb
         .delete(accountExports)
         .where(inArray(accountExports.userId, userIds));

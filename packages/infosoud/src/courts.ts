@@ -46,6 +46,11 @@ export const isCourtCode = (value: string): boolean =>
 export const resolveCourtCodeAlias = (code: string): string =>
   COURT_CODE_ALIASES[code.trim().toUpperCase()] ?? code.trim().toUpperCase();
 
+export const isPragueDistrictCourtsGroup = (code: string): boolean => {
+  const normalized = resolveCourtCodeAlias(code);
+  return normalized === "OSPHA" || normalized === "OSPHA0";
+};
+
 export const buildCourtMapFromEntries = (
   courts: readonly CourtEntry[],
 ): CourtMap => {
@@ -144,6 +149,7 @@ const isTokenSubset = (
 export const resolveCourtCode = (
   query: string,
   courtMap: CourtMap,
+  { match = "fuzzy" }: { match?: "exact" | "fuzzy" } = {},
 ): string | null => {
   const normalizedQuery = normalizeCourtQuery(query);
   if (!normalizedQuery) {
@@ -153,9 +159,10 @@ export const resolveCourtCode = (
   const queryCompact = compactCourtValue(normalizedQuery);
   const queryCourtType = detectCourtTypeHint(query);
   const queryTokens = tokenizeCourtValue(query);
-  const canFuzzyMatch = queryTokens.length > 0;
+  const canFuzzyMatch = match === "fuzzy" && queryTokens.length > 0;
   let bestCode: string | null = null;
   let bestScore = Number.NEGATIVE_INFINITY;
+  let tied = false;
 
   for (const [code, fullName] of Object.entries(courtMap)) {
     const normalizedCode = resolveCourtCodeAlias(code);
@@ -189,14 +196,20 @@ export const resolveCourtCode = (
     }
 
     if (score > Number.NEGATIVE_INFINITY && queryCourtType) {
+      if (match === "exact" && candidateCourtType !== queryCourtType) {
+        continue;
+      }
       score += candidateCourtType === queryCourtType ? 200 : -200;
     }
 
     if (score > bestScore) {
       bestScore = score;
       bestCode = normalizedCode;
+      tied = false;
+    } else if (score === bestScore && normalizedCode !== bestCode) {
+      tied = true;
     }
   }
 
-  return bestScore > Number.NEGATIVE_INFINITY ? bestCode : null;
+  return match === "exact" && tied ? null : bestCode;
 };

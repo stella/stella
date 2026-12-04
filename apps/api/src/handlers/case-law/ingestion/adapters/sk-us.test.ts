@@ -1169,7 +1169,11 @@ describe("sk-us getTotalCount", () => {
 
     const count = await skUsAdapter.getTotalCount(AbortSignal.timeout(5000));
 
-    expect(count).toEqual({ type: "count", total: 53_605 });
+    expect(count).toEqual({
+      type: "count",
+      total: 53_605,
+      basis: "publisher-stated",
+    });
     expect(bodies).toHaveLength(1);
     const [body] = bodies;
     expect(body?.pageSize).toBe(1);

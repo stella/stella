@@ -487,6 +487,7 @@ const CODE_ERROR_KEYS = {
   mcp_oauth_binding_invalid: "errors.apiCodes.mcpAuthorizationApprovalRequired",
   mcp_authorization_approval_required:
     "errors.apiCodes.mcpAuthorizationApprovalRequired",
+  mcp_oauth_registration_refused: "errors.apiCodes.mcpOAuthRegistrationRefused",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:
@@ -500,7 +501,7 @@ const CODE_ERROR_KEYS = {
   [SKILL_FROM_CHAT_REFUSAL_CODE.withdrawn]:
     "errors.apiCodes.skillFromChatWithdrawn",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
-  [SSO_SIGN_IN_REQUIRED_CODE]: "auth.sso.signInRequiredDescription",
+  [SSO_SIGN_IN_REQUIRED_CODE]: "session.sso.signInRequiredDescription",
   third_party_boundary_refusal: "errors.apiCodes.thirdPartyBoundaryRefusal",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,

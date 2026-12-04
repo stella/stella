@@ -32,7 +32,7 @@ import { rememberProviderProof } from "@/api/lib/auth/address-proof";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
 import { isSessionCreatingAuthPath } from "@/api/lib/auth/session-path-classification";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lacksStoredOidcEndpoints } from "@/api/lib/db/sso-provider-config";
+import { parseSsoOidcConfig } from "@/api/lib/db/sso-provider-config";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
 import { isRecord } from "@/api/lib/type-guards";
@@ -716,6 +716,28 @@ const SSO_SIGN_IN_SEARCH_FIELDS = ["domain", "organizationSlug"] as const;
 const SSO_PROVIDER_RECONNECT_REQUIRED = "sso_provider_reconnect_required";
 
 /**
+ * Whether a stored OIDC configuration can sign anyone in. One stored before
+ * endpoints were required cannot: the plugin would rediscover them from an
+ * origin it does not trust.
+ */
+const canSignInWith = (oidcConfig: string): boolean => {
+  const parsed = parseSsoOidcConfig(oidcConfig);
+  if (parsed.isErr()) {
+    return false;
+  }
+  const stored = parsed.value;
+  switch (stored.type) {
+    case "usable":
+      return true;
+    case "endpoints_missing":
+      return false;
+    default:
+      stored satisfies never;
+      return panic("unknown stored OIDC configuration state");
+  }
+};
+
+/**
  * Holds sign-in to a provider id: looking a provider up by email domain
  * scans every provider. The email may still travel as the identity
  * provider's login hint. Refuses an OIDC provider stored without its
@@ -765,7 +787,7 @@ const ssoProviderIdGate = createAuthMiddleware(async (ctx) => {
     select: ["oidcConfig"],
   });
   const oidcConfig = provider?.oidcConfig ?? null;
-  if (oidcConfig !== null && lacksStoredOidcEndpoints(oidcConfig)) {
+  if (oidcConfig !== null && !canSignInWith(oidcConfig)) {
     throw new APIError("BAD_REQUEST", {
       code: SSO_PROVIDER_RECONNECT_REQUIRED,
       message:

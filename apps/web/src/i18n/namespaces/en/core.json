@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "When only assigned people can see a matter, at least one team member must stay assigned to it. Assign someone first.",
       "matterVisibilityWideningUnconfirmed": "This change shows the matter to more people. Confirm it and try again.",
       "mcpAuthorizationApprovalRequired": "An administrator must approve this connector before you can connect.",
+      "mcpOAuthRegistrationRefused": "The service behind this connector refused to register stella. Ask an administrator to check this connector.",
       "notOrganizationMember": "You are not a member of this organization.",
       "organizationDataBoxLimitReached": "This organization has reached its data box limit. Remove a data box before adding another.",
       "organizationDataBoxesChanged": "The organization's data boxes changed in the meantime. Reload the page and try again.",
@@ -661,6 +662,7 @@
   "navigation": {
     "chat": "Chat",
     "contacts": "Contacts",
+    "goToMatters": "Go to matters",
     "inbox": "Inbox",
     "knowledge": "Intelligence",
     "openClipboardHistory": "Open clipboard history",
@@ -747,7 +749,10 @@
     "registryCredentialUserAgent": "SEC contact identification",
     "registryCredentialUserAgentHint": "Enter an organization name and contact email. Saved securely for everyone in your organization.",
     "registryDetails": {
-      "enrichmentUnavailable": "Commercial-register details are temporarily unavailable"
+      "enrichmentUnavailable": "Commercial-register details are temporarily unavailable",
+      "tradeLicence": "Trade licence",
+      "tradeLicencesAbsent": "No trade licences are listed in ARES.",
+      "tradeRegisterUnavailable": "Trade register details are temporarily unavailable."
     },
     "registryKrsHint": "KRS searches by registration number, not company name. Enter a 10-digit KRS number, including leading zeros (e.g. 0000006865).",
     "registryNameSearchNotFound": "No verified company matched that name. The following candidates were rejected:",
@@ -785,6 +790,16 @@
       "month": "Last 30 days",
       "week": "Last 7 days",
       "year": "Last year"
+    }
+  },
+  "session": {
+    "expired": "Session expired",
+    "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
+    "signIn": "Sign in",
+    "sso": {
+      "continueWithSso": "Continue with SSO",
+      "signInRequiredDescription": "This organization requires signing in through its identity provider. Your sessions in other organizations stay active.",
+      "signInRequiredTitle": "SSO sign-in required"
     }
   },
   "success": {

@@ -88,7 +88,9 @@ export type AppOnlyWriteId =
   | "sharepoint.imports.create"
   | "skills.from-chat.read"
   | "skills.save-draft.create"
-  | "uploads.entity-create.preflight";
+  | "uploads.entity-create.preflight"
+  | "workspaces.infosoud.agenda.import"
+  | "workspaces.infosoud.lookup";
 
 /** Declares an app-only write that deliberately has no automation capability. */
 export const invokeAppOnlyWrite = async <TResult>(

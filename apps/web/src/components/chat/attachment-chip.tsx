@@ -45,9 +45,8 @@ type AttachmentChipProps = {
   notice?: ReactNode;
 };
 
-// A Button's className is read where it is written, so the chip scale's
-// touch target is spelled out here; chip-scale.dom.test.tsx holds every
-// control in a chip to CHIP_TOUCH_TARGET_CLASS, so the two cannot drift.
+// Every Button draws the shared coarse-pointer touch reach itself; a link
+// title takes it from CHIP_TOUCH_TARGET_CLASS.
 const TITLE_LABEL_CLASS = "block max-w-40 min-w-0";
 
 const OPEN_NONE: AttachmentChipOpen = { type: "none" };
@@ -66,7 +65,7 @@ const titleElement = (open: AttachmentChipOpen, title: string) => {
     case "none":
       return (
         <Button
-          className="relative min-w-4 cursor-default pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-6 pointer-coarse:after:min-w-6 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2"
+          className="relative min-w-4 cursor-default"
           dir="auto"
           variant="plain"
         >
@@ -91,7 +90,7 @@ const titleElement = (open: AttachmentChipOpen, title: string) => {
     case "action":
       return (
         <Button
-          className="relative min-w-4 pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-6 pointer-coarse:after:min-w-6 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2"
+          className="relative min-w-4"
           dir="auto"
           onClick={open.onClick}
           variant="plain"
@@ -147,7 +146,7 @@ export const AttachmentChip = ({
               aria-controls={action.disclosure?.controls}
               aria-expanded={action.disclosure?.expanded}
               aria-label={action.label}
-              className="relative inline-flex size-4 shrink-0 items-center justify-center pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-6 pointer-coarse:after:min-w-6 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2"
+              className="relative inline-flex size-4 shrink-0 items-center justify-center"
               onClick={action.onClick}
               title={action.label}
               variant="plain"

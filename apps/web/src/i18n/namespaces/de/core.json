@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "Wenn nur zugewiesene Personen eine Akte sehen, muss ihr mindestens ein Teammitglied zugewiesen bleiben. Weisen Sie zuerst jemanden zu.",
       "matterVisibilityWideningUnconfirmed": "Diese Änderung macht die Akte für mehr Personen sichtbar. Bestätigen Sie sie und versuchen Sie es erneut.",
       "mcpAuthorizationApprovalRequired": "Ein Administrator muss diesen Connector genehmigen, bevor Sie eine Verbindung herstellen können.",
+      "mcpOAuthRegistrationRefused": "Der Dienst hinter diesem Connector hat die Registrierung von stella abgelehnt. Bitten Sie einen Administrator, diesen Connector zu prüfen.",
       "notOrganizationMember": "Sie sind kein Mitglied dieser Organisation.",
       "organizationDataBoxLimitReached": "Diese Organisation hat die Höchstzahl an Databoxen erreicht. Entfernen Sie eine Databox, bevor Sie eine weitere hinzufügen.",
       "organizationDataBoxesChanged": "Die Databoxen der Organisation wurden zwischenzeitlich geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
@@ -661,6 +662,7 @@
   "navigation": {
     "chat": "Chat",
     "contacts": "Kontakte",
+    "goToMatters": "Zu Akten",
     "inbox": "Posteingang",
     "knowledge": "Analytik",
     "openClipboardHistory": "Zwischenablageverlauf öffnen",
@@ -747,7 +749,10 @@
     "registryCredentialUserAgent": "Kontaktangaben für die SEC",
     "registryCredentialUserAgentHint": "Geben Sie den Organisationsnamen und eine Kontakt-E-Mail-Adresse ein. Die Angaben werden für alle in Ihrer Organisation sicher gespeichert.",
     "registryDetails": {
-      "enrichmentUnavailable": "Details aus dem Unternehmensregister sind vorübergehend nicht verfügbar"
+      "enrichmentUnavailable": "Details aus dem Unternehmensregister sind vorübergehend nicht verfügbar",
+      "tradeLicence": "Gewerbeberechtigung",
+      "tradeLicencesAbsent": "In ARES sind keine Gewerbeberechtigungen eingetragen.",
+      "tradeRegisterUnavailable": "Die Angaben aus dem Gewerberegister sind vorübergehend nicht verfügbar."
     },
     "registryKrsHint": "KRS sucht nach der Registernummer, nicht nach dem Firmennamen. Geben Sie eine zehnstellige KRS-Nummer einschließlich führender Nullen ein (z. B. 0000006865).",
     "registryNameSearchNotFound": "Kein verifiziertes Unternehmen stimmt mit diesem Namen überein. Folgende Kandidaten wurden verworfen:",
@@ -785,6 +790,16 @@
       "month": "Letzte 30 Tage",
       "week": "Letzte 7 Tage",
       "year": "Letztes Jahr"
+    }
+  },
+  "session": {
+    "expired": "Ihre Sitzung ist abgelaufen",
+    "expiredDescription": "Melden Sie sich in einem neuen Tab an. Ihre Eingaben bleiben auf dieser Seite erhalten.",
+    "signIn": "Anmelden",
+    "sso": {
+      "continueWithSso": "Mit SSO fortfahren",
+      "signInRequiredDescription": "Diese Organisation erfordert die Anmeldung über ihren Identitätsanbieter. Ihre Sitzungen in anderen Organisationen bleiben aktiv.",
+      "signInRequiredTitle": "SSO-Anmeldung erforderlich"
     }
   },
   "success": {

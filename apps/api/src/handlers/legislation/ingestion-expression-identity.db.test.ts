@@ -825,7 +825,11 @@ describe("legislation writer identity", () => {
             nextCursor: "durable-next",
             coverage: { slice: "durable", reported: 2, collected: 2 },
           }),
-        getTotalCount: async () => ({ type: "count", total: 2 }),
+        getTotalCount: async () => ({
+          type: "count",
+          total: 2,
+          basis: "publisher-stated",
+        }),
         reconciliation: { type: "unsupported", reason: "synthetic fixture" },
       },
     });

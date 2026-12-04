@@ -418,6 +418,25 @@
         "deviceActions": "További műveletek: {device}",
         "devicesDescription": "A helyek hozzávetőlegesek, az IP-cím alapján. Vigye az egeret egy helyre, vagy válassza ki, hogy térképen lássa.",
         "devicesTitle": "Bejelentkezett eszközök",
+        "emails": {
+          "description": "A stella által a fiókjához nemrég küldött biztonsági e-mailek. Nyissa meg ezt a listát közvetlenül a stella alkalmazásban annak ellenőrzéséhez, hogy egy biztonsági e-mail valóban tőlünk érkezett-e.",
+          "empty": "Az elmúlt {days} napban nem került rögzítésre biztonsági e-mail.",
+          "kind": {
+            "newDeviceSignIn": "Értesítés új eszközről történő bejelentkezésről",
+            "organizationRoleElevated": "Szervezeti szerepkör frissítve",
+            "signInMethodUnlinked": "Bejelentkezési mód eltávolítva",
+            "twoFactorBackupCodesRegenerated": "Tartalék kódok újragenerálva",
+            "twoFactorDisabled": "Kétlépcsős hitelesítés kikapcsolva",
+            "twoFactorEnabled": "Kétlépcsős hitelesítés bekapcsolva"
+          },
+          "outcome": {
+            "accepted": "Továbbítva",
+            "acceptedUntracked": "Elküldve (nem követett)",
+            "failed": "Küldés sikertelen",
+            "skipped": "Nem küldve"
+          },
+          "title": "Biztonsági e-mailek"
+        },
         "mapLabel": "Térkép: {place}",
         "navReviewCount": "{count, plural, one {# ellenőrizendő bejelentkezés} other {# ellenőrizendő bejelentkezés}}",
         "newBadge": "Új · ellenőrizendő",

@@ -86,6 +86,7 @@ import {
   searchHistoryEntries,
   searchHistoryOwners,
   searchHistoryTombstones,
+  securityEmailLog,
   sharepointConnections,
   sharepointOAuthState,
   taskAssignees,
@@ -274,6 +275,7 @@ const REVOKE_AUTH_CREDENTIALS_TABLES = [
   scimProjectionGrant,
   scimSubject,
   scimUser,
+  securityEmailLog,
   ssoProvider,
 ] as const satisfies readonly PgTable[];
 
@@ -302,6 +304,9 @@ export const revokeAuthCredentialsAndInvitations = async ({
   await tx.delete(account).where(eq(account.userId, currentUserId));
   await revokeAllUserSessions(tx, currentUserId);
   await tx.delete(twoFactor).where(eq(twoFactor.userId, currentUserId));
+  await tx
+    .delete(securityEmailLog)
+    .where(eq(securityEmailLog.userId, currentUserId));
   await tx.delete(apikey).where(eq(apikey.referenceId, currentUserId));
   // Delete invitations sent by the user, and also invitations sent to the user's email
   await tx.delete(invitation).where(eq(invitation.inviterId, currentUserId));

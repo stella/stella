@@ -65,6 +65,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "registrations",
     "clients",
     "budgets",
+    "securityEmails",
   ],
   "system:usage-webhook-retention": ["redactedEvents"],
   "system:library-usage-recount": ["recountedItems", "purgedUses"],
@@ -144,6 +145,7 @@ export type SystemAuditCounts<A extends SystemRunActor> = Readonly<
 /** Actors stamped on organization audit rows no member performed. */
 export const TENANT_SYSTEM_ACTOR = {
   serviceClientOperator: "system:service-client-operator",
+  reviewAccountOperator: "system:review-account-operator",
   serviceClient: "system:service-client",
   folioCollaborationRecovery: "system:folio-collaboration-recovery",
   sanctionsMonitoringDrain: "system:sanctions-monitoring-drain",

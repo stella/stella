@@ -84,10 +84,11 @@ type RecordCensusOptions = {
   observedAt: Date;
 };
 
-/** The source lock fences stale workers; counts and observation commit together. */
+/** Read identities without blocking renewal, then fence the observation write. */
 export const recordCompletenessCensus = async (
   scopedDb: ScopedDb,
   options: RecordCensusOptions,
+  writeDb: ScopedDb = scopedDb,
 ) => {
   const capability = censusCapabilityFor(options.adapterKey);
   if (capability === undefined) {
@@ -104,16 +105,7 @@ export const recordCompletenessCensus = async (
   if (Result.isError(year)) {
     panic(`Census slice has an invalid year: ${options.slice}`);
   }
-  await scopedDb(async (tx) => {
-    if (
-      !(await lockCaseLawSourceIngestionLease({
-        tx,
-        sourceId: options.sourceId,
-        leaseToken: options.leaseToken,
-      }))
-    ) {
-      return;
-    }
+  const observation = await scopedDb(async (tx) => {
     const identitiesByKey = new Map<string, CensusListingIdentity>();
     let unidentifiable = 0;
     for (const identity of options.identities) {
@@ -157,7 +149,7 @@ export const recordCompletenessCensus = async (
     const publisherCount =
       outcome === "none-exposed" ? null : measured.publisherCount;
     const { storedCount, textCount } = countCensusMatches(matches);
-    const observation = {
+    return {
       sourceId: options.sourceId,
       slice: options.slice,
       year: year.value === 0 ? null : year.value,
@@ -177,6 +169,17 @@ export const recordCompletenessCensus = async (
       expectedSlices: options.scope.expectedSlices,
       evidenceRef: capability.evidenceRef,
     } as const satisfies typeof census.$inferInsert;
+  });
+  await writeDb(async (tx) => {
+    if (
+      !(await lockCaseLawSourceIngestionLease({
+        tx,
+        sourceId: options.sourceId,
+        leaseToken: options.leaseToken,
+      }))
+    ) {
+      return;
+    }
     // audit: skip - Public corpus observation under the ingestion lease; no tenant actor.
     await tx
       .insert(census)
