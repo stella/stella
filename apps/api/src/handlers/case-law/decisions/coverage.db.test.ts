@@ -825,6 +825,49 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
+test("the reader sees each source's publisher-total read times through the attempts function", async () => {
+  const readAt = new Date(NOW.getTime() - 3 * HOUR_IN_MS);
+  const unreadableSince = new Date(NOW.getTime() - 2 * HOUR_IN_MS);
+  const db = drizzle({ client });
+  await db
+    .update(caseLawSources)
+    .set({
+      reportedTotalReadAt: readAt,
+      reportedTotalUnreadableSince: unreadableSince,
+      reportedTotalErrorTag: "SourceTotalReadError",
+    })
+    .where(eq(caseLawSources.id, czSourceId));
+  try {
+    const sources = await readAsReader(
+      async (tx) => await readCaseLawCoverageSourcesQuery(tx, []),
+    );
+    const read = (adapterKey: string) => {
+      const source = sources.find((row) => row.adapterKey === adapterKey);
+      return {
+        readAt: source?.reportedTotalReadAt ?? null,
+        unreadableSince: source?.reportedTotalUnreadableSince ?? null,
+      };
+    };
+    expect(read(ADAPTER_KEYS.CZ_NS)).toEqual({ readAt, unreadableSince });
+    // A source never read states neither instant.
+    expect(read(ADAPTER_KEYS.AT_COURTS)).toEqual({
+      readAt: null,
+      unreadableSince: null,
+    });
+    // The error tag stays operator-only: no row the reader gets carries it.
+    expect(JSON.stringify(sources)).not.toContain("SourceTotalReadError");
+  } finally {
+    await db
+      .update(caseLawSources)
+      .set({
+        reportedTotalReadAt: null,
+        reportedTotalUnreadableSince: null,
+        reportedTotalErrorTag: null,
+      })
+      .where(eq(caseLawSources.id, czSourceId));
+  }
+});
+
 test(
   "the week's arrivals exclude a listing-only row",
   async () => {

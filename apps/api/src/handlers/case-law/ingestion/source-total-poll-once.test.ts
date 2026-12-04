@@ -19,6 +19,7 @@ import {
   POLL_OUTCOME,
   pollSourceTotalOnce,
 } from "@/api/handlers/case-law/ingestion/source-total-poll-once";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const AS_OF = new Date("2026-08-11T12:00:00.000Z");
 
@@ -62,7 +63,7 @@ const pollWith = async (getTotalCount: SourceAdapter["getTotalCount"]) => {
   const result = await pollSourceTotalOnce({
     adapter: adapter(getTotalCount),
     now: () => AS_OF,
-    timeoutMs: 1000,
+    timeoutMs: HAPPY_PATH_TIMEOUT_MS,
     recordTotal: async (options) => {
       totals.push(options);
       return true;
@@ -127,7 +128,7 @@ describe("operator total poll", () => {
         return sourceTotalRead(1234);
       }),
       now: () => (answered ? answeredAt : AS_OF),
-      timeoutMs: 1000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       recordTotal: async (options) => {
         totals.push(options);
         return true;

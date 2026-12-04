@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   ADAPTER_SCHEDULE,
+  COVERAGE_COUNT_FRESH_WITHIN_MS,
   type PublisherTotalDeclaration,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { DAY_IN_MS } from "@stll/time";
@@ -24,7 +25,6 @@ import {
   type CaseLawSourceHealth,
   caseLawSourceHealth,
   COVERAGE_CLOCK_SKEW_MS,
-  COVERAGE_COUNT_FRESH_WITHIN_MS,
   COVERAGE_CURRENT_WITHIN_MS,
   COVERAGE_DELAYED_WITHIN_MS,
   COVERAGE_INGESTION_SILENT_AFTER_MS,

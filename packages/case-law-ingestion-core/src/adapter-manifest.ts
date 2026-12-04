@@ -17,6 +17,7 @@ import {
   type DecisionDocketGrammar,
 } from "@stll/api-contract/decision-docket-grammar";
 import type { DocumentStage } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { DAY_IN_MS } from "@stll/time";
 
 import {
   CZ_ECLI_COURTS,
@@ -76,6 +77,16 @@ const LIVE_EDITION = { type: "live" } as const satisfies AdapterEdition;
  * between requests, so its health is read from what those cycles recorded and
  * never from their absence.
  */
+/**
+ * How recently both counts, ours and the publisher's, must have been taken
+ * for a completeness to be stated from them. Past this the ratio is still
+ * shown, with the date of the older count: an old count is a fact worth
+ * stating, not a number to present as today's. Our count is refreshed inside
+ * every ingestion cycle and the publisher's by the total poll, whose ask
+ * bound is derived from this one.
+ */
+export const COVERAGE_COUNT_FRESH_WITHIN_MS = 3 * DAY_IN_MS;
+
 export const ADAPTER_SCHEDULE = {
   STANDING: "standing",
   ON_REQUEST: "on-request",

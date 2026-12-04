@@ -17,12 +17,6 @@ GRANT UPDATE (reported_total_read_at, reported_total_unreadable_since, reported_
   ON TABLE "case_law_sources"
   TO stella_ingestion;--> statement-breakpoint
 
--- The coverage page and the agent tool state since when a publisher's total
--- cannot be read. The error tag stays operator-only.
-GRANT SELECT (reported_total_read_at, reported_total_unreadable_since)
-  ON TABLE "case_law_sources"
-  TO stella_public_law_reader;
---> statement-breakpoint
 
 -- The run of attempts that did not complete which each listed source's latest
 -- attempt ends, for every listed source whose latest attempt failed or timed
@@ -130,7 +124,7 @@ $function$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.case_law_source_failure_runs(uuid[]) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.case_law_source_failure_runs(uuid[]) TO stella;--> statement-breakpoint
 
--- stella-migration-safety: reviewed security-definer - bounded read-only attempt timing for redistributable sources; no event text, counts of pages or source configuration exposed
+-- stella-migration-safety: reviewed security-definer - bounded read-only attempt timing for redistributable sources, and each source's publisher-total read times the public reader is declared to read; no event text, error tags, counts of pages or source configuration exposed
 CREATE FUNCTION public.read_case_law_coverage_source_attempts()
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
@@ -166,6 +160,18 @@ AS $function$
         'lastAt', run.last_at
       ))
       FROM public.case_law_source_failure_runs(ARRAY(SELECT id FROM shown)) AS run
+    ), '{}'::jsonb),
+    -- Staged: the two reported-total read columns of every source row, as
+    -- the public reader will read them once a later release grants them;
+    -- the page then reads them directly and they leave this function.
+    'publisherReads', coalesce((
+      SELECT jsonb_object_agg(s.id::text, jsonb_build_object(
+        'readAt', s.reported_total_read_at,
+        'unreadableSince', s.reported_total_unreadable_since
+      ))
+      FROM public.case_law_sources AS s
+      WHERE s.reported_total_read_at IS NOT NULL
+        OR s.reported_total_unreadable_since IS NOT NULL
     ), '{}'::jsonb)
   )
 $function$;--> statement-breakpoint

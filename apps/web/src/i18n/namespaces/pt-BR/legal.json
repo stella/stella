@@ -122,7 +122,7 @@
       "courtsHeading": "Por tribunal",
       "decisionYears": "Anos das decisões",
       "decisionsAcross": "decisões de {count, plural, one {# jurisdição} other {# jurisdições} many {# jurisdições}}",
-      "decisionsMissing": "{count, plural, one {# decisão faltando} other {# decisões faltando}}",
+      "decisionsMissing": "{count, plural, one {# decisão faltando} many {# decisões faltando} other {# decisões faltando}}",
       "description": "Quanta jurisprudência o acervo contém, por país e por tribunal, e quão atualizada está cada fonte.",
       "generatedAt": "Números de {date}",
       "healthCurrent": "Em dia",

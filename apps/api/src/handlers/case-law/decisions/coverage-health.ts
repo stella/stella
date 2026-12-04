@@ -4,6 +4,7 @@ import {
   ADAPTER_SCHEDULE,
   type AdapterEdition,
   type AdapterSchedule,
+  COVERAGE_COUNT_FRESH_WITHIN_MS,
   type PublisherTotalDeclaration,
   type PublisherTotalStatement,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
@@ -538,16 +539,6 @@ const caseLawTotalReporterOf = (
       return panic("Unhandled source total origin");
   }
 };
-
-/**
- * How recently both counts, ours and the publisher's, must have been taken
- * for a completeness to be stated from them. Past this the ratio is still
- * shown, with the date of the older count: an old count is a fact worth
- * stating, not a number to present as today's. Our count is refreshed inside
- * every ingestion cycle and the publisher's by the total poll, whose ask
- * bound is derived from this one.
- */
-export const COVERAGE_COUNT_FRESH_WITHIN_MS = 3 * DAY_IN_MS;
 
 /**
  * A count we take from a listing or a search answer that is a whole multiple

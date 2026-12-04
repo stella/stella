@@ -122,7 +122,7 @@
       "courtsHeading": "Por tribunal",
       "decisionYears": "Años de las resoluciones",
       "decisionsAcross": "resoluciones de {count, plural, one {# jurisdicción} other {# jurisdicciones} many {# jurisdicciones}}",
-      "decisionsMissing": "{count, plural, one {Falta # resolución} other {Faltan # resoluciones}}",
+      "decisionsMissing": "{count, plural, one {Falta # resolución} many {Faltan # resoluciones} other {Faltan # resoluciones}}",
       "description": "Cuánta jurisprudencia contiene el corpus, por país y por tribunal, y cuán actualizada está cada fuente.",
       "generatedAt": "Datos a {date}",
       "healthCurrent": "Al día",

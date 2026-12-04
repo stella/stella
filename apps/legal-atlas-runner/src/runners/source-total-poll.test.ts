@@ -11,7 +11,10 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { UNDECLARED_TOTAL_BASIS } from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  COVERAGE_COUNT_FRESH_WITHIN_MS,
+  UNDECLARED_TOTAL_BASIS,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   defineSourceAdapter,
@@ -19,7 +22,6 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
-import { COVERAGE_COUNT_FRESH_WITHIN_MS } from "@/api/handlers/case-law/decisions/coverage-health";
 import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
 
 import {

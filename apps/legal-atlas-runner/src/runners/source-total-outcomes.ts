@@ -8,10 +8,10 @@
 
 import { panic } from "better-result";
 
+import { COVERAGE_COUNT_FRESH_WITHIN_MS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DAY_IN_MS } from "@stll/time";
 
-import { COVERAGE_COUNT_FRESH_WITHIN_MS } from "@/api/handlers/case-law/decisions/coverage-health";
 import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
 
 /**

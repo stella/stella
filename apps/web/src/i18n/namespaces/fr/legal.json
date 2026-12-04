@@ -122,7 +122,7 @@
       "courtsHeading": "Par juridiction",
       "decisionYears": "Années des décisions",
       "decisionsAcross": "décisions dans {count, plural, one {# juridiction} other {# juridictions} many {# juridictions}}",
-      "decisionsMissing": "{count, plural, one {# décision manquante} other {# décisions manquantes}}",
+      "decisionsMissing": "{count, plural, one {# décision manquante} many {# décisions manquantes} other {# décisions manquantes}}",
       "description": "Le volume de jurisprudence contenu dans le corpus, par pays et par juridiction, et la fraîcheur de chaque source.",
       "generatedAt": "Chiffres au {date}",
       "healthCurrent": "À jour",

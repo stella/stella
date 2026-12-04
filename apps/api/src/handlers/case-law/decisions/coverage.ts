@@ -336,6 +336,14 @@ export type CoverageSourceAttempts = {
       }
     >
   >;
+  /**
+   * Each source's publisher-total read times, by source id; absent when it
+   * has none. Staged here until a later release grants the two columns to
+   * the public reader and this read selects them directly.
+   */
+  publisherReads: Partial<
+    Record<string, { readAt: string | null; unreadableSince: string | null }>
+  >;
 };
 
 /** Uncorrelated, so it runs once for the statement it is selected in. */
@@ -351,6 +359,24 @@ export const coverageAttemptTimesOf = (
     lastAttemptAt: lastAttempt === undefined ? null : new Date(lastAttempt),
     lastEventAt:
       attempts.lastEventAt === null ? null : new Date(attempts.lastEventAt),
+  };
+};
+
+/** A source's publisher-total read times, as the row columns would state them. */
+export const coveragePublisherReadOf = (
+  attempts: CoverageSourceAttempts,
+  sourceId: SafeId<"caseLawSource">,
+): {
+  reportedTotalReadAt: Date | null;
+  reportedTotalUnreadableSince: Date | null;
+} => {
+  const read = attempts.publisherReads[sourceId];
+  const readAt = read?.readAt ?? null;
+  const unreadableSince = read?.unreadableSince ?? null;
+  return {
+    reportedTotalReadAt: readAt === null ? null : new Date(readAt),
+    reportedTotalUnreadableSince:
+      unreadableSince === null ? null : new Date(unreadableSince),
   };
 };
 
@@ -505,9 +531,6 @@ export const readCaseLawCoverageSourcesQuery = definePublicLawSharedQuery(
         reportedTotal: caseLawSources.reportedTotal,
         reportedTotalAsOf: caseLawSources.reportedTotalAsOf,
         reportedTotalOrigin: caseLawSources.reportedTotalOrigin,
-        reportedTotalReadAt: caseLawSources.reportedTotalReadAt,
-        reportedTotalUnreadableSince:
-          caseLawSources.reportedTotalUnreadableSince,
         attempts: coverageSourceAttempts,
         storedTotal: caseLawSources.storedTotal,
         storedTotalAsOf: caseLawSources.storedTotalAsOf,
@@ -567,6 +590,7 @@ export const readCaseLawCoverageSourcesQuery = definePublicLawSharedQuery(
           ),
           failureRun: coverageFailureRunOf(attempts, source.id),
           ...coverageAttemptTimesOf(attempts, source.id),
+          ...coveragePublisherReadOf(attempts, source.id),
         }) satisfies CaseLawCoverageSourceRow,
     );
   },

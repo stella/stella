@@ -505,10 +505,7 @@ const sourceCompleteness = v.variant("state", [
     // At most one of each reason, so bounded by the reason list.
     reasons: v.pipe(
       v.tupleWithRest([completenessReason], completenessReason),
-      v.check(
-        (reasons) =>
-          reasons.length <= Object.keys(CASE_LAW_COMPLETENESS_REASON).length,
-      ),
+      v.maxLength(Object.keys(CASE_LAW_COMPLETENESS_REASON).length),
     ),
     ...measurement,
   }),
