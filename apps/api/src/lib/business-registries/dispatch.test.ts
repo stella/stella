@@ -45,6 +45,7 @@ import {
   getRegistryHandlerByCountry,
   isBusinessRegistryNativeToolDeployAvailable,
   NO_REGISTRY_WEB_SEARCH,
+  registryConfigurationRequired,
   type RegistryHandler,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
@@ -566,8 +567,10 @@ describe("Companies House hit address", () => {
 });
 
 describe("Companies House full lookup", () => {
-  test("without a key, standard and full lookups answer not configured before any request", async () => {
+  test("without a credential, each credentialed register answers configuration required before any request", async () => {
     testState.deleteEnv("COMPANIES_HOUSE_API_KEY");
+    testState.deleteEnv("INEGI_DENUE_API_TOKEN");
+    testState.deleteEnv("EDGAR_USER_AGENT");
     let requests = 0;
     const original = globalThis.fetch;
     testFetchState.set(
@@ -580,19 +583,28 @@ describe("Companies House full lookup", () => {
       ),
     );
     try {
-      for (const detail of ["standard", "full"] as const) {
-        expect(
-          await executeRegistryLookup({
-            loadWebSearch: NO_REGISTRY_WEB_SEARCH,
-            observer: "unobserved",
-            permit,
-            handler: BUSINESS_REGISTRY_DISPATCH["companies-house"],
-            query: "99000001",
-            detail,
-          }),
-        ).toMatchObject({
+      const cases = [
+        ["companies-house", "99000001", "standard"],
+        ["companies-house", "99000001", "full"],
+        ["companies-house", "Example Trading", undefined],
+        ["denue", "9999999", undefined],
+        ["denue", "restaurante", undefined],
+        ["edgar", "9999999999", undefined],
+      ] as const;
+      for (const [registry, query, detail] of cases) {
+        const answer = await executeRegistryLookup({
+          loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+          observer: "unobserved",
+          permit,
+          handler: BUSINESS_REGISTRY_DISPATCH[registry],
+          query,
+          detail,
+        });
+        expect(answer).toEqual(registryConfigurationRequired(registry));
+        expect(answer).toMatchObject({
           status: 428,
           code: "registry_configuration_required",
+          hint: expect.stringContaining("organization settings"),
         });
       }
       expect(requests).toBe(0);

@@ -792,9 +792,6 @@ const companiesHouseSearchResultToHit = (
 });
 
 const mapCompaniesHouseError = (error: unknown): HandlerError | null => {
-  if (HandlerError.is(error)) {
-    return error;
-  }
   if (error instanceof CompaniesHouseValidationError) {
     return new HandlerError({ status: 400, message: error.message });
   }
@@ -843,6 +840,7 @@ export const registryConfigurationRequired = (registry: BusinessRegistrySlug) =>
     status: 428,
     code: "registry_configuration_required",
     message: `Configure credentials for the '${registry}' registry before using it`,
+    hint: "An organization admin can add the registry's credential in organization settings, or the deployment operator can configure it for every organization.",
   });
 
 const isCompaniesHouseDeployAvailable = (credential?: string): boolean =>
@@ -1239,7 +1237,7 @@ const mapDenueError = (error: unknown): HandlerError | null => {
     return new HandlerError({
       status: 502,
       code: "internal_error",
-      message: `INEGI DENUE API token not configured or rejected: ${error.message}`,
+      message: `INEGI DENUE rejected the configured API token: ${error.message}`,
     });
   }
   if (error instanceof DenueAPIError) {
@@ -1273,9 +1271,7 @@ const requireDenueApiToken = (credential?: string): string => {
   const token =
     credential?.trim() || process.env[INEGI_DENUE_API_TOKEN_ENV_VAR]?.trim();
   if (!token) {
-    throw new DenueAuthError(
-      "INEGI_DENUE_API_TOKEN is not configured. Get a token at https://www.inegi.org.mx/app/api/denue/v1/tokenVerify.aspx and set the env var.",
-    );
+    throw registryConfigurationRequired("denue");
   }
   return token;
 };
@@ -1390,9 +1386,7 @@ const requireEdgarUserAgent = (credential?: string): string => {
   const userAgent =
     credential?.trim() || process.env[EDGAR_USER_AGENT_ENV_VAR]?.trim();
   if (!userAgent) {
-    throw new EdgarValidationError(
-      "EDGAR_USER_AGENT is not configured. Set it to '<App name> <contact@email>'; the SEC returns 403 without one.",
-    );
+    throw registryConfigurationRequired("edgar");
   }
   return userAgent;
 };
@@ -1581,9 +1575,6 @@ const lookupOrsrHit = async (
 const mapOrsrError = (error: unknown): HandlerError | null => {
   if (error instanceof OrsrValidationError) {
     return new HandlerError({ status: 400, message: error.message });
-  }
-  if (HandlerError.is(error)) {
-    return error;
   }
   if (error instanceof OrsrAPIError || error instanceof OrsrRequestError) {
     return new HandlerError({
@@ -2337,6 +2328,10 @@ export const executeRegistryLookup = async ({
     });
     return { type: "search", registry: handler.slug, hits };
   } catch (error) {
+    // Dispatch's own typed answers (configuration, pacing) pass through as is.
+    if (HandlerError.is(error)) {
+      return error;
+    }
     const mapped = handler.mapError(error);
     if (mapped) {
       return mapped;

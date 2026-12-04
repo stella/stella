@@ -115,6 +115,7 @@ import {
   BUSINESS_REGISTRY_DISPATCH,
   executeRegistryLookup,
   NO_REGISTRY_WEB_SEARCH,
+  registryConfigurationRequired,
 } from "@/api/lib/business-registries/dispatch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -193,15 +194,14 @@ export const createDispatchLookupResolver =
   }: CreateDispatchLookupResolverOptions): LookupResolver =>
   async ({ registry, query }) => {
     const handler = dispatch[registry];
-    // Mirror the contacts lookup route: never call a registry whose deployment
-    // credentials are not configured (e.g. Companies House / EDGAR in a
-    // self-hosted or test env). A template may offer every registry, but at
-    // fill time an unavailable one fails clearly instead of surfacing an
-    // upstream configuration error.
+    // Never call a registry whose credentials are not configured (e.g.
+    // Companies House / EDGAR in a self-hosted or test env). A template may
+    // offer every registry, but at fill time an unavailable one fails with the
+    // same answer every other surface gives.
     if (!handler.isDeployAvailable()) {
       return {
         type: "error",
-        message: `The ${registry} registry is not available in this deployment.`,
+        message: registryConfigurationRequired(registry).message,
       };
     }
     const response = await executeRegistryLookup({

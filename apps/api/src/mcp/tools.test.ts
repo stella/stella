@@ -2170,6 +2170,64 @@ describe("OpenAI-compatible MCP tools", () => {
         detail: "full",
       });
     });
+
+    test("answers an unconfigured register with an actionable typed error", async () => {
+      testState.deleteEnv("COMPANIES_HOUSE_API_KEY");
+      const executeRegistryLookupMock = mock(
+        async (_options: Parameters<typeof executeRegistryLookup>[0]) =>
+          await Promise.resolve(
+            panic("An unconfigured register must not be looked up"),
+          ),
+      );
+      const baseContext = createContext();
+      const result = await handleMcpToolCall({
+        args: { registry: "companies-house", query: "99000001" },
+        context: {
+          ...baseContext,
+          // No organization credential either.
+          scopedDb: asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
+            async (
+              callback: (tx: {
+                query: {
+                  businessRegistryCredentials: {
+                    findMany: () => Promise<never[]>;
+                  };
+                };
+              }) => unknown,
+            ) =>
+              await callback({
+                query: {
+                  businessRegistryCredentials: { findMany: async () => [] },
+                },
+              }),
+          ),
+          testDependencies: {
+            ...baseContext.testDependencies,
+            executeRegistryLookup: executeRegistryLookupMock,
+          },
+        },
+        toolName: "lookup_business_registry",
+      });
+
+      expect(result.isError).toBe(true);
+      expect(parseToolPayload(result)).toEqual({
+        error: {
+          code: "feature_disabled",
+          message:
+            "Configure credentials for the 'companies-house' registry before using it",
+          issues: [
+            {
+              path: "",
+              code: "registry_configuration_required",
+              message:
+                "Configure credentials for the 'companies-house' registry before using it",
+            },
+          ],
+          hint: expect.stringContaining("organization settings"),
+        },
+      });
+      expect(executeRegistryLookupMock).not.toHaveBeenCalled();
+    });
   });
 
   test("looks up an InfoSoud proceeding through the registered tool", async () => {
