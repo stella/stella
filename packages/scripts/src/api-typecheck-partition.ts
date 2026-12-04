@@ -28,6 +28,8 @@ import {
   writeTurboTypecheckInputs,
 } from "./turbo-typecheck-inputs";
 
+const REGENERATE = `regenerate with \`${API_TYPECHECK_REGENERATE_COMMAND.join(" ")}\``;
+
 const isTest = (filename: string) => /\.test\.tsx?$/u.test(filename);
 
 const readApiSourceConfig = async (root: string) =>
@@ -235,8 +237,7 @@ export const apiTestPartitionIssues = async (root: string) => {
     if (!actual.has(file) || !excluded.has(file)) {
       issues.push({
         path: file,
-        message:
-          "Declaration-safe API test must be owned only by the tests project; regenerate API test partition",
+        message: `Declaration-safe API test must be owned only by the tests project; ${REGENERATE}`,
       });
     }
   }
@@ -244,8 +245,7 @@ export const apiTestPartitionIssues = async (root: string) => {
     if (actual.has(file) || excluded.has(file)) {
       issues.push({
         path: file,
-        message:
-          "Coupled API test must be owned only by source checking; regenerate API test partition",
+        message: `Coupled API test must be owned only by source checking; ${REGENERATE}`,
       });
     }
   }
@@ -253,8 +253,7 @@ export const apiTestPartitionIssues = async (root: string) => {
     if (!independent.includes(file)) {
       issues.push({
         path: file,
-        message:
-          "Tests project has a stale or unsafe root; regenerate API test partition",
+        message: `Tests project has a stale or unsafe root; ${REGENERATE}`,
       });
     }
   }
@@ -286,11 +285,20 @@ export const apiTypecheckInputIssues = async (
         file.startsWith(`${directory}${path.sep}`) &&
         !/(?:^|[/\\])(?:node_modules|\.cache|\.turbo)(?:[/\\]|$)/u.test(file),
     );
-    // Stable covering roots are also discovery inputs for not-yet-existing files.
-    const missing = required.some((input) => !inputs.includes(input));
-    const excludesSource = inputs.some(
-      (input) => input.startsWith("!") && !expected.includes(input),
+    // The inputs are exactly what the program loads, negations included: a
+    // missing one leaves a file unwatched, and one the program no longer
+    // loads still invalidates its cache, which a covering check alone would
+    // never notice. The lockfile follows the cross-workspace rule of the
+    // cache contract instead.
+    const compared = (values: readonly string[]) =>
+      values.filter((input) => input !== "$TURBO_ROOT$/bun.lock");
+    const missing = compared(expected).filter(
+      (input) => !inputs.includes(input),
     );
+    const extra = compared(inputs).filter((input) => !expected.includes(input));
+    const repeated = [
+      ...new Set(inputs.filter((input, at) => inputs.indexOf(input) !== at)),
+    ];
     const witnesses = required
       .filter((input) => !input.includes("{"))
       .map((input) =>
@@ -305,8 +313,6 @@ export const apiTypecheckInputIssues = async (
         ),
       );
     if (
-      missing ||
-      excludesSource ||
       uncoveredApiTypecheckFiles({
         files: [...sources, ...witnesses],
         inputs,
@@ -315,22 +321,25 @@ export const apiTypecheckInputIssues = async (
     ) {
       issues.push({
         path: "turbo.json",
-        message: `${task} cache inputs must cover the native resolved program and workspace discovery; regenerate API test partition`,
+        message: `${task} cache inputs must cover the native resolved program and workspace discovery; ${REGENERATE}`,
       });
     }
-    // An input the program no longer loads still invalidates its cache, and
-    // a covering check alone would never notice it. The lockfile follows the
-    // cross-workspace rule of the cache contract instead.
-    const extra = inputs.filter(
-      (input) =>
-        !input.startsWith("!") &&
-        input !== "$TURBO_ROOT$/bun.lock" &&
-        !expected.includes(input),
-    );
+    if (missing.length > 0) {
+      issues.push({
+        path: "turbo.json",
+        message: `${task} cache inputs leave out what its program loads (${missing.join(", ")}); ${REGENERATE}`,
+      });
+    }
     if (extra.length > 0) {
       issues.push({
         path: "turbo.json",
-        message: `${task} cache inputs name what its program does not load (${extra.join(", ")}); regenerate with \`${API_TYPECHECK_REGENERATE_COMMAND.join(" ")}\``,
+        message: `${task} cache inputs name what its program does not load (${extra.join(", ")}); ${REGENERATE}`,
+      });
+    }
+    if (repeated.length > 0) {
+      issues.push({
+        path: "turbo.json",
+        message: `${task} cache inputs repeat ${repeated.join(", ")}; ${REGENERATE}`,
       });
     }
   }
