@@ -95,8 +95,8 @@ export const AddFactForm = ({
 
   return (
     <Form
-      className="sm:flex-row sm:items-center"
       density="compact"
+      layout="inline"
       onSubmit={(event) => {
         event.preventDefault();
         detached(add(), "avt.add-fact");
@@ -105,7 +105,7 @@ export const AddFactForm = ({
       <Input
         aria-label={t("avt.anchorFacts.addFact")}
         autoFocus
-        className="min-w-0 flex-1"
+        className="min-w-0 grow basis-48"
         disabled={saving}
         maxLength={FACT_NAME_MAX_LENGTH}
         onChange={(event) => setName(event.target.value)}

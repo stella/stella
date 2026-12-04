@@ -31,6 +31,7 @@ const templateSlotPreviewParamsSchema = v.object({
 });
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   contentDelivery: {
     type: "none",

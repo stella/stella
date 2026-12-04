@@ -168,6 +168,7 @@ const resolveCitedDecisions = async (
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Check one sentence against the court decision it cites. Resolves the " +

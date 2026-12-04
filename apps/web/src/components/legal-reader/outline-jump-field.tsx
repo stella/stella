@@ -48,7 +48,7 @@ export const OutlineJumpField = ({
 
   return (
     <Form
-      className="gap-0"
+      density="compact"
       onSubmit={(event) => {
         event.preventDefault();
         onJump();
@@ -76,7 +76,7 @@ export const OutlineJumpField = ({
         value={value}
       />
       {value.trim().length > 0 && matchCount === 0 && (
-        <p className="text-muted-foreground px-1 pt-1.5 text-xs">
+        <p className="text-muted-foreground px-1 text-xs">
           {t("common.noResults")}
         </p>
       )}

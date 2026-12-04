@@ -239,6 +239,57 @@ test("the waiting toast cancels the session from the browser and offers to conne
   client.clear();
 });
 
+test("a cancel request that fails while the session waits offers Cancel again", async () => {
+  let cancelled = false;
+  let cancelAttempts = 0;
+  const { calls, expiresAt } = stubApi({
+    readSession: () => ({
+      closeReason: cancelled ? "user_cancelled" : null,
+      expiresAt,
+      finalizedVersionNumber: null,
+      status: cancelled ? "cancelled" : "open",
+    }),
+    cancelSession: () => {
+      cancelAttempts += 1;
+      if (cancelAttempts === 1) {
+        throw new TypeError("Failed to fetch");
+      }
+      cancelled = true;
+      return {
+        closeReason: "user_cancelled",
+        expiresAt,
+        finalizedVersionNumber: null,
+        status: "cancelled",
+      };
+    },
+  });
+  const { client, ui } = mountSign();
+
+  let signing: Promise<void> | undefined;
+  await act(async () => {
+    signing = ui.result.current.sign({ target });
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: en.common.cancel }),
+  );
+  // The failure shows as its own notice beside the waiting toast.
+  await waitFor(() =>
+    expect(document.querySelectorAll('[data-slot="toast-title"]').length).toBe(
+      2,
+    ),
+  );
+  expect(calls.cancel).toBe(1);
+  expect(document.body.textContent).toContain(copy.waitingTitle);
+
+  fireEvent.click(screen.getByRole("button", { name: en.common.cancel }));
+  await waitFor(() => expect(calls.cancel).toBe(2));
+  await act(async () => {
+    await signing;
+  });
+  expect(document.body.textContent).toContain(copy.cancelledTitle);
+  client.clear();
+});
+
 test("a failing status read ends in a visible error and frees the action", async () => {
   stubApi({
     readSession: () => {

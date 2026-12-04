@@ -253,6 +253,7 @@ export const updateRateEntryInTx = async ({
 
 const updateRateEntry = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Change one rate line's hourly rate or effective dates in a rate " +

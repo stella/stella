@@ -12,6 +12,7 @@ import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import { entityViewReorderBody, viewOwner } from "./shared";
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

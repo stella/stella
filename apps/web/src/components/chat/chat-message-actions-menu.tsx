@@ -28,7 +28,6 @@ import {
   SidePanelChatNote,
 } from "@/components/chat/side-panel-chat-status";
 import { useSidePanelChat } from "@/components/chat/use-request-chat-about";
-import { invalidateChatThreadLists } from "@/features/chat/queries";
 import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -44,6 +43,8 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { formatContextualTimestamp } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { invalidateWorkspaceActivity } from "@/lib/workspaces/queries";
 
 type ChatMessageActionsProps = {
   canExport: boolean;
@@ -81,6 +82,42 @@ const FORK_DESTINATION_ICONS = {
   main: () => <GitBranchIcon aria-hidden="true" />,
 } as const satisfies Record<ForkDestination, () => ReactNode>;
 
+/**
+ * Copies a chat into a new private chat of the caller's own: up to one answer,
+ * or the whole chat when no answer bounds it. The one place the web forks a
+ * chat, for a message's "Continue from here" and a shared chat's reader.
+ */
+export const forkChatThread = async ({
+  newThreadId,
+  threadRef,
+  upToMessageId,
+}: {
+  newThreadId: ChatThreadId;
+  threadRef: ChatThreadRef;
+  upToMessageId?: string | undefined;
+}) => {
+  const response = await api.chat
+    .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
+    .fork.post(
+      {
+        newThreadId,
+        ...(upToMessageId === undefined
+          ? {}
+          : { upToMessageId: toSafeId<"chatMessage">(upToMessageId) }),
+      },
+      {
+        query:
+          threadRef.scope === "workspace"
+            ? { workspaceId: toSafeId<"workspace">(threadRef.workspaceId) }
+            : {},
+      },
+    );
+  return unwrapApiResponse(response);
+};
+
+/** Where a fork opens, and the id its new chat takes. */
+type ForkRequest = { destination: ForkDestination; newThreadId: ChatThreadId };
+
 /** No matters beyond the thread's own: the fork keeps just that scope. */
 const NO_EXTRA_CONTEXT_MATTERS: readonly string[] = [];
 
@@ -116,34 +153,31 @@ const ChatMessageActions = ({
   const workspaceId =
     threadRef.scope === "workspace" ? threadRef.workspaceId : undefined;
 
+  const forkUpToMessage = resourceMutation({
+    mutation: "forkChatThread",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({ newThreadId }: ForkRequest) =>
+      await forkChatThread({
+        newThreadId,
+        threadRef,
+        upToMessageId: message.id,
+      }),
+  });
   const fork = useIdempotentMutation({
     idempotencyScope: `chat.${threadRef.threadId}.${message.id}.fork`,
-    mutationFn: async (_destination: ForkDestination) => {
-      if (pendingForkThreadId.current === null) {
-        pendingForkThreadId.current = createChatThreadId();
-      }
-      const response = await api.chat
-        .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
-        .fork.post(
-          {
-            newThreadId: pendingForkThreadId.current,
-            upToMessageId: toSafeId<"chatMessage">(message.id),
-          },
-          {
-            query: workspaceId
-              ? { workspaceId: toSafeId<"workspace">(workspaceId) }
-              : {},
-          },
-        );
-      return unwrapApiResponse(response);
-    },
-    onMutate: (destination) => {
+    mutationFn: forkUpToMessage,
+    onMutate: ({ destination }) => {
       if (destination === "inspector") {
         sidePanelChat.begin();
       }
     },
-    onSuccess: async ({ threadId }, destination) => {
-      await invalidateChatThreadLists({ queryClient, workspaceId });
+    onSuccess: async ({ threadId }, { destination }) => {
+      // The chat lists refresh as a chat-thread write; a copy in a matter
+      // also joins that matter's activity.
+      if (workspaceId !== undefined) {
+        await invalidateWorkspaceActivity(queryClient, workspaceId);
+      }
       if (destination === "inspector") {
         sidePanelChat.open({
           contextMatterIds: resolveChatContextMatterIds(
@@ -178,7 +212,8 @@ const ChatMessageActions = ({
   // One list for the message's "…" button and its right-click menu.
   const forkActions: EntityAction[] = canFork
     ? FORK_DESTINATIONS.map((destination) => {
-        const forking = fork.isPending && fork.variables === destination;
+        const forking =
+          fork.isPending && fork.variables.destination === destination;
         const Icon = FORK_DESTINATION_ICONS[destination];
         return {
           disabled: fork.isPending,
@@ -191,7 +226,15 @@ const ChatMessageActions = ({
             ? t("chat.forkingThread")
             : t(FORK_DESTINATION_LABELS[destination]),
           onClick: () => {
-            fork.mutate(destination);
+            // A retry after a lost answer reuses the new chat's id, so it
+            // never makes two copies.
+            if (pendingForkThreadId.current === null) {
+              pendingForkThreadId.current = createChatThreadId();
+            }
+            fork.mutate({
+              destination,
+              newThreadId: pendingForkThreadId.current,
+            });
           },
         };
       })

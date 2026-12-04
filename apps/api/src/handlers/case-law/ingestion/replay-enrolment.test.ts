@@ -25,6 +25,7 @@ test("the committed registry previews paragraph-label sources and the common cou
     [ADAPTER_KEYS.SK_COURTS, "dry-run"],
     [ADAPTER_KEYS.SK_US, "dry-run"],
     [ADAPTER_KEYS.PL_NCOURT, "dry-run"],
+    [ADAPTER_KEYS.CZ_UOHS, "dry-run"],
   ]);
   for (const policy of Object.values(REPLAY_ENROLMENT)) {
     validateReplayEnrolment(policy);

@@ -36,6 +36,7 @@ export const bulkDeleteContactsBodySchema = v.strictObject({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete up to 500 contacts from the organization address book in one transaction. Contacts used as matter clients are skipped.",

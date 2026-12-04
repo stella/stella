@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, asc, eq } from "drizzle-orm";
 
 import { ZipArchive } from "@stll/docx-core/zip";
+import { sha256Hex } from "@stll/sha256/bun";
 import {
   buildSkillPackage,
   SKILL_PACKAGE_MANIFEST_PATH,
@@ -285,7 +286,17 @@ describe("skill export", () => {
       const original = await definitionOf(id);
       const copy = await definitionOf(toSafeId<"agentSkill">(imported.id));
 
-      expect(response.fileName).toBe(`${slug}.${format}`);
+      expect(response).toMatchObject({
+        format,
+        downloadUrl: response.download.downloadUrl,
+        expiresAt: response.download.expiresAt,
+        fileName: response.download.fileName,
+        download: {
+          fileName: `${slug}.${format}`,
+          sizeBytes: write.data.byteLength,
+          sha256: sha256Hex(write.data),
+        },
+      });
       expect(write.key.startsWith(`exports/${ids.orgA}/skills/${id}/`)).toBe(
         true,
       );
@@ -394,7 +405,7 @@ describe("skill export", () => {
       skillId: id,
     });
     expect(reached.response).toMatchObject({ format: "zip" });
-    expect("downloadUrl" in reached.response).toBe(true);
+    expect("download" in reached.response).toBe(true);
     const [write] = reached.writes;
     if (write === undefined) {
       throw new TypeError("expected one stored archive");

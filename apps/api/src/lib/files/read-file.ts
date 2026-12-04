@@ -134,6 +134,7 @@ type FileDelivery = {
   originalMimeType: string;
   s3Key: string;
   sizeBytes?: number;
+  sha256?: string;
   stampable: boolean;
 };
 
@@ -181,6 +182,9 @@ const resolveFileDelivery = ({
         originalMimeType: content.mimeType,
         s3Key: originalKey,
         sizeBytes: content.sizeBytes,
+        ...(typeof content.sha256Hex === "string"
+          ? { sha256: content.sha256Hex }
+          : {}),
         stampable:
           !!row.versionStamp &&
           !!row.verificationCode &&
@@ -345,6 +349,11 @@ export const readFileHandler = async ({
       // Kept for client compatibility; this is now a Stella grant URL whose
       // redemption rechecks version liveness, rather than a direct S3 URL.
       presignedUrl: fileContentGrantUrl(grant),
+      expiresAt: new Date(now + expiresIn * 1000).toISOString(),
+      ...(delivery.sizeBytes === undefined
+        ? {}
+        : { sizeBytes: delivery.sizeBytes }),
+      ...(delivery.sha256 === undefined ? {} : { sha256: delivery.sha256 }),
       stampable: delivery.stampable,
     };
   });

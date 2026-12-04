@@ -20,6 +20,7 @@ const updateSkillCommentParamsSchema = v.object({
 const updateSkillCommentBodySchema = v.object({ resolved: v.boolean() });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Resolve or reopen a comment on an agent skill. Anyone who can see the " +

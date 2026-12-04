@@ -2410,12 +2410,7 @@
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
   "scripts/ci-check-pool.test.ts": {
-    "count": 3,
-    "owner": "scripts",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
-  "scripts/ci-store-save.test.ts": {
-    "count": 3,
+    "count": 2,
     "owner": "scripts",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },

@@ -47,6 +47,7 @@ const updateExpenseBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Change a draft or approved expense in a matter: its date, amount, " +

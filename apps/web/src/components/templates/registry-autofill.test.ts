@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { parseEntity } from "@stll/business-registries/rpo";
+
 import {
   buildAutofillUpdates,
   extractRegistryFields,
@@ -69,6 +71,30 @@ describe("extractRegistryFields", () => {
       statId: "49270733300000",
       shareCapital: "99910510,00 PLN",
     });
+  });
+
+  test("fills Slovak share capital from RPO", () => {
+    const entity = parseEntity({
+      id: 937_053,
+      identifiers: [{ value: "31333532" }],
+      fullNames: [{ value: "ESET, spol. s r.o." }],
+      equities: [{ value: 140_000, currency: { code: "EUR" } }],
+    });
+    if (entity === null) {
+      throw new Error("Expected the RPO company fixture to parse");
+    }
+    const hit = {
+      registry: "rpo",
+      id: entity.ico,
+      name: entity.name,
+      legalForm: null,
+      address: null,
+      registryUrl: entity.registryUrl,
+      details: { registry: "rpo", entity },
+    } satisfies RegistryHit;
+    expect(buildAutofillUpdates([{ path: "company.capital" }], hit)).toEqual([
+      { path: "company.capital", value: "140000 EUR" },
+    ]);
   });
 
   test("omits share capital when the register filed none", () => {

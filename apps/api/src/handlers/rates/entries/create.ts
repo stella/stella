@@ -280,6 +280,7 @@ export const createRateEntryInTx = async ({
 
 const createRateEntry = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     idempotency: { type: "replay" },
     description:

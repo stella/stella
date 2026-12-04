@@ -8,6 +8,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { cents } from "@/api/lib/money";
 
 const config = {
+  effect: "read",
   contract: "patch",
   access: "read",
   description: "Money schema type fixture.",

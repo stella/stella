@@ -10,6 +10,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import { mapOidcDiscoveryError } from "./sso-error-map";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

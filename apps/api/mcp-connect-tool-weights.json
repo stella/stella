@@ -24,18 +24,26 @@
     {
       "name": "check_counterparty",
       "nameChars": 18,
-      "descriptionChars": 440,
-      "inputSchemaChars": 3727,
-      "totalChars": 4185,
-      "estimatedTokens": 1706
+      "descriptionChars": 443,
+      "inputSchemaChars": 4291,
+      "totalChars": 4752,
+      "estimatedTokens": 1942
     },
     {
       "name": "compare_documents",
       "nameChars": 17,
-      "descriptionChars": 506,
-      "inputSchemaChars": 3326,
-      "totalChars": 3849,
-      "estimatedTokens": 1561
+      "descriptionChars": 179,
+      "inputSchemaChars": 3489,
+      "totalChars": 3685,
+      "estimatedTokens": 1520
+    },
+    {
+      "name": "compare_documents_download",
+      "nameChars": 26,
+      "descriptionChars": 519,
+      "inputSchemaChars": 3205,
+      "totalChars": 3750,
+      "estimatedTokens": 1518
     },
     {
       "name": "configure_template_fields",
@@ -144,10 +152,10 @@
     {
       "name": "fill_template",
       "nameChars": 13,
-      "descriptionChars": 485,
-      "inputSchemaChars": 970,
-      "totalChars": 1468,
-      "estimatedTokens": 571
+      "descriptionChars": 586,
+      "inputSchemaChars": 1142,
+      "totalChars": 1741,
+      "estimatedTokens": 676
     },
     {
       "name": "get_usage",
@@ -280,10 +288,18 @@
     {
       "name": "lookup_business_registry",
       "nameChars": 24,
-      "descriptionChars": 347,
-      "inputSchemaChars": 633,
-      "totalChars": 1004,
-      "estimatedTokens": 388
+      "descriptionChars": 203,
+      "inputSchemaChars": 863,
+      "totalChars": 1090,
+      "estimatedTokens": 436
+    },
+    {
+      "name": "lookup_court_proceeding",
+      "nameChars": 23,
+      "descriptionChars": 446,
+      "inputSchemaChars": 1358,
+      "totalChars": 1827,
+      "estimatedTokens": 723
     },
     {
       "name": "mint_web_handoff",
@@ -414,6 +430,14 @@
       "estimatedTokens": 508
     },
     {
+      "name": "read_file_delivery_text",
+      "nameChars": 23,
+      "descriptionChars": 269,
+      "inputSchemaChars": 422,
+      "totalChars": 714,
+      "estimatedTokens": 274
+    },
+    {
       "name": "read_guidance",
       "nameChars": 13,
       "descriptionChars": 555,
@@ -456,10 +480,18 @@
     {
       "name": "reformat_into_template",
       "nameChars": 22,
-      "descriptionChars": 665,
+      "descriptionChars": 733,
       "inputSchemaChars": 1859,
-      "totalChars": 2546,
-      "estimatedTokens": 1004
+      "totalChars": 2614,
+      "estimatedTokens": 1027
+    },
+    {
+      "name": "reformat_into_template_download",
+      "nameChars": 31,
+      "descriptionChars": 736,
+      "inputSchemaChars": 2042,
+      "totalChars": 2809,
+      "estimatedTokens": 1107
     },
     {
       "name": "remove_matter_member",
@@ -520,18 +552,18 @@
     {
       "name": "save_document",
       "nameChars": 13,
-      "descriptionChars": 516,
-      "inputSchemaChars": 1455,
-      "totalChars": 1984,
-      "estimatedTokens": 783
+      "descriptionChars": 597,
+      "inputSchemaChars": 1609,
+      "totalChars": 2219,
+      "estimatedTokens": 874
     },
     {
       "name": "save_filled_template",
       "nameChars": 20,
-      "descriptionChars": 391,
+      "descriptionChars": 508,
       "inputSchemaChars": 1437,
-      "totalChars": 1848,
-      "estimatedTokens": 736
+      "totalChars": 1965,
+      "estimatedTokens": 775
     },
     {
       "name": "save_matter",
@@ -687,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 147192,
-    "estimatedTokens": 58446
+    "characters": 157474,
+    "estimatedTokens": 62569
   }
 }

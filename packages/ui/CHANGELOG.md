@@ -1,5 +1,53 @@
 # @stll/ui
 
+## 0.104.0
+
+### Minor Changes
+
+- [#10105](https://github.com/stella/stella/pull/10105) [`b631e5a`](https://github.com/stella/stella/commit/b631e5a49b23bfab65d5342eec5578f7814d3f89) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ContactMark` from `@stll/ui/contact-mark` draws a contact beside its name: initials on a neutral tile, a circle for a person and a rounded square for an organization, with a React Native renderer. A person is marked by first and last name with titles dropped, an organization by its first two words with the legal form dropped; a name without letters or digits shows the type's glyph.
+
+- [#10063](https://github.com/stella/stella/pull/10063) [`0c55d1f`](https://github.com/stella/stella/commit/0c55d1fbc913e6092e77625510b661b3566044c2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Give every control one coarse-pointer touch reach, at most 2px past its box on every side, from the new `@stll/ui/touch-target` export (`TOUCH_TARGET_CLASS`, `TOUCH_TARGET_REACH_PX`), so a control's touch area never covers a neighbouring control. `BUTTON_BASE_CLASS`, `FIELD_TRIGGER_CLASS_NAME` and `KANBAN_CHROME_TOGGLE_COARSE_TARGET_CLASS` now compose it, and plain buttons draw it too. An `icon-2xs` button is drawn at 24px under a coarse pointer. `@stll/ui/tap-targets` gives browser tests `findTapCollisions` and `expectDisjointTapTargets`.
+
+- [#10104](https://github.com/stella/stella/pull/10104) [`3f52b3b`](https://github.com/stella/stella/commit/3f52b3beda035d86398ee389195913577f206133) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `Sparkline` (`@stll/ui/sparkline`), a small line of activity over time with a light fill under it, in the muted text colour. An all-zero series draws a fainter flat line, and the time axis mirrors in right-to-left layouts.
+
+- [#9996](https://github.com/stella/stella/pull/9996) [`6820bd6`](https://github.com/stella/stella/commit/6820bd62adbb4a2366467df443d15c75d5e0312b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `TOOLBAR_ROW_TEXT` to `@stll/ui/layout-tokens`, the one type size of the breadcrumb and the view tabs, so view tabs read at the breadcrumb's size on phones too. On phones, only the view tab that carries an action menu keeps room for it; from `sm` up every tab still does. `WorkspaceViewTabFace` takes `actionSpace` and `WorkspaceViewSwitcherFace` takes `actionMenus` in place of `reserveActionSpace`.
+
+- [#10130](https://github.com/stella/stella/pull/10130) [`35b7dd7`](https://github.com/stella/stella/commit/35b7dd78a8980f438f2c4d89dc84a03566939e15) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `COMPOSER_TEXT_CLASS` sets the composer's text in 16px below the `sm` breakpoint, like every other field, so iOS no longer zooms the page when the composer takes focus. The composer placeholder stops at the text's end inset instead of running to the box's edge. In an iPhone browser tab, `--safe-area-bottom` is `0px`: the browser's toolbar already covers the home indicator.
+
+### Patch Changes
+
+- [#10102](https://github.com/stella/stella/pull/10102) [`175277c`](https://github.com/stella/stella/commit/175277c116d03eb0286ad85c8c005bd1b6f307c1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Ship the third-party notices for the Arabic fold tables, the hex color picker and the ref composition helpers.
+
+## 0.103.0
+
+### Minor Changes
+
+- [#10091](https://github.com/stella/stella/pull/10091) [`a6083d7`](https://github.com/stella/stella/commit/a6083d7eae73d29131c943d587c467d11eedc8cf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Tabs take `size="sm"` for compact rows, and the compact search field now matches the height of the row it sits in. List lines align with their neighbours in right-to-left layouts.
+
+## 0.102.0
+
+### Minor Changes
+
+- [#10028](https://github.com/stella/stella/pull/10028) [`4c073a3`](https://github.com/stella/stella/commit/4c073a38c885544d116c3cfa1ed8d048117001db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A toast's action now runs once and closes its toast, with focus moving on as it does when the toast is dismissed. A toast that reports a running job can keep itself open with `action.resultReportedInToast`, and the caller writes the action's result into the same toast. Toast options no longer take `actionProps`: pass `action: { label, onClick }`, or `action: undefined` to clear one.
+
+## 0.101.0
+
+### Minor Changes
+
+- [#10019](https://github.com/stella/stella/pull/10019) [`09bac4c`](https://github.com/stella/stella/commit/09bac4ca89d724d2c741d34321b3b5ac5e1a2902) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Form` takes `layout="sections"` for a form around a dialog's or sheet's header, panel and footer (no space between them, and the body shrinks so it scrolls), and `layout="inline"` wraps onto the next line when the width runs out. `Field` takes the `layout` (`stack`, `inline`) and `density` (`default`, `snug`) that `FieldFace` already had, from the same classes, and `FormFace` in `@stll/ui/control-face` draws a pending form's box from the form's own classes. `className` on `Form` and `Field` is a string that only places them. `formVariants` is no longer exported from `@stll/ui`, `@stll/ui/form` or `@stll/ui/components/form`.
+
+## 0.100.1
+
+### Patch Changes
+
+- [#10016](https://github.com/stella/stella/pull/10016) [`e1d646f`](https://github.com/stella/stella/commit/e1d646fa539801bca533b752dcdc12516e8bb8b6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the landing shell's stacked column within its container when a card holds text that does not wrap.
+
+## 0.100.0
+
+### Minor Changes
+
+- [#10005](https://github.com/stella/stella/pull/10005) [`759879c`](https://github.com/stella/stella/commit/759879c7f3eb2ec3e6f69ca00ccc629947914069) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `SsoIcon`, `SharedWithOrganizationIcon`, `BusinessRegistryIcon`, `SecurityIcon`, `AnonymizationIcon` and `HideIcon` to `@stll/ui/icons`. `@stll/ui/icons` no longer exports `Building2Icon`, `ShieldIcon` or `EyeOffIcon`: import the entry that names the meaning instead. The secret input's hide toggle draws `HideIcon`. A copy button's labels now sit at the inline start of their shared cell, so the copied label stays beside its check. The contacts feature preview draws the company building glyph.
+
 ## 0.99.0
 
 ### Minor Changes

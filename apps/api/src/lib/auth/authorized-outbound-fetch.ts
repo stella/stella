@@ -59,3 +59,20 @@ export const safeOutboundFetchStream = async ({
   assertThirdPartyOutboundPermit(permit);
   return await outboundRequests.stream(options);
 };
+
+type SafeOutboundStreamWithHeadersTimeoutOptions = Omit<
+  SafeOutboundFetchStreamOptions,
+  "timeoutMs"
+> & {
+  timeout: { type: "headers"; ms: number };
+};
+
+/** Callers consume the response using a body read policy of their own. */
+export const safeOutboundFetchStreamWithHeadersTimeout = async ({
+  permit,
+  timeout,
+  ...options
+}: SafeOutboundStreamWithHeadersTimeoutOptions) => {
+  assertThirdPartyOutboundPermit(permit);
+  return await outboundRequests.stream({ ...options, timeoutMs: timeout.ms });
+};

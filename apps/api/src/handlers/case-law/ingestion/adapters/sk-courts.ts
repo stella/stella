@@ -1,3 +1,4 @@
+// parser-output-unchanged: The shared listing validator passes the accepted envelope to the existing detail preparation.
 // parser-output-unchanged: [sk-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -20,9 +21,7 @@ import { skCourtSuccessionReferences } from "@stll/api-contract/sk-court-success
 import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day-slice-walk";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import { createPagePaginatedFetch } from "@stll/case-law-adapters/pagination";
-import { validatePublisherPage } from "@stll/case-law-adapters/publisher-page";
 import {
-  PUBLISHER_BODY_MAX_BYTES,
   readPublisher,
   readPublisherText,
 } from "@stll/case-law-adapters/publisher-read";
@@ -90,7 +89,6 @@ import {
   skDocumentErrorDiagnostics,
   skDocumentResponseDiagnostics,
 } from "@stll/legal-atlas/sk-document-fetch-diagnostics";
-import { readCappedBytes } from "@stll/skills/streaming";
 import { parsePlainDate, Temporal } from "@stll/time";
 
 import { createSkCollectionConnector } from "@/api/handlers/case-law/ingestion/adapters/sk-collections";
@@ -2500,38 +2498,8 @@ const createBackfillPage = (
       },
     ],
 
-    parseResponse: async (response) => {
-      const bytes =
-        response.body === null
-          ? new Uint8Array()
-          : await readCappedBytes(response.body, PUBLISHER_BODY_MAX_BYTES);
-      if (bytes === null) {
-        return Result.err(
-          new AdapterFetchError({
-            message: `SK courts listing exceeded ${PUBLISHER_BODY_MAX_BYTES} bytes`,
-            adapterKey: ADAPTER_KEYS.SK_COURTS,
-            cursor: null,
-          }),
-        );
-      }
-      const validatedPage = validatePublisherPage({
-        adapterKey: ADAPTER_KEYS.SK_COURTS,
-        cursor: null,
-        headers: response.headers,
-        body: new TextDecoder().decode(bytes),
-        expectation: {
-          kind: "json",
-          minBytes: 2,
-          shape: isSkApiResponse,
-        },
-      });
-      if (validatedPage.isErr()) {
-        throw validatedPage.error;
-      }
-      const json = validatedPage.value;
-      if (!isSkApiResponse(json)) {
-        return panic("Validated Slovak court listing has an invalid envelope");
-      }
+    isResponse: isSkApiResponse,
+    preparePage: async (json) => {
       const courtIds = new Set(
         arrayOrEmpty(json.rozhodnutieList).flatMap((item) => {
           if (!isSkApiItem(item) || skCourtsIdentityFields(item) === null) {
@@ -2555,7 +2523,7 @@ const createBackfillPage = (
         items: arrayOrEmpty(json.rozhodnutieList),
         readDetail,
       });
-      return Result.ok(json);
+      return Result.ok(undefined);
     },
 
     extractItems: (data) => ({

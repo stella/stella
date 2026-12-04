@@ -11,6 +11,7 @@ import {
   generatedFileHash,
   generatedInputIdentity,
   hasPreparedGeneratedSources,
+  producerEnvironment,
   requireUnchangedGeneratedInputs,
   restorePreparedGeneratedSources,
 } from "../packages/scripts/src/prepared-generated-sources";
@@ -19,9 +20,16 @@ import { CI_GENERATION_COMMANDS } from "./generated-files";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-const runSync = (command: readonly string[]) => {
+/**
+ * Every generator runs in an environment its caller names: the producer's
+ * never names a prepared manifest, which only a consumer has.
+ */
+type GeneratorEnvironment = Readonly<Record<string, string | undefined>>;
+
+const runSync = (command: readonly string[], env: GeneratorEnvironment) => {
   const result = Bun.spawnSync([...command], {
     cwd: root,
+    env,
     stdout: "inherit",
     stderr: "inherit",
   });
@@ -30,9 +38,13 @@ const runSync = (command: readonly string[]) => {
   }
 };
 
-const runAsync = async (command: readonly string[]): Promise<number> => {
+const runAsync = async (
+  command: readonly string[],
+  env: GeneratorEnvironment,
+): Promise<number> => {
   const proc = Bun.spawn([...command], {
     cwd: root,
+    env,
     stdout: "inherit",
     stderr: "inherit",
   });
@@ -43,23 +55,23 @@ const isParallelCompilerStage = (command: readonly string[]): boolean =>
   command.includes("generate:api-types") ||
   command.includes("generate:typecheck-declarations");
 
-const generate = async () => {
+const generate = async (env: GeneratorEnvironment) => {
   const parallelStages: (readonly string[])[] = [];
   for (const command of CI_GENERATION_COMMANDS) {
     if (isParallelCompilerStage(command)) {
       parallelStages.push(command);
     } else {
-      runSync(command);
+      runSync(command, env);
     }
   }
   if (parallelStages.length <= 1) {
     for (const command of parallelStages) {
-      runSync(command);
+      runSync(command, env);
     }
     return;
   }
   const codes = await Promise.all(
-    parallelStages.map(async (command) => await runAsync(command)),
+    parallelStages.map(async (command) => await runAsync(command, env)),
   );
   const failed = codes.find((code) => code !== 0);
   if (failed !== undefined) {
@@ -69,10 +81,10 @@ const generate = async () => {
 
 // Only the producer fills generated directories: a consumer restores them, and
 // a local `prepare` leaves them to the checks that need them.
-const generateDirectories = async () => {
+const generateDirectories = async (env: GeneratorEnvironment) => {
   const running: Promise<number>[] = [];
   for (const { command } of CI_GENERATED_DIRECTORIES) {
-    running.push(runAsync(command));
+    running.push(runAsync(command, env));
   }
   const codes = await Promise.all(running);
   const failed = codes.find((code) => code !== 0);
@@ -90,7 +102,8 @@ if (mode === "produce") {
     process.argv.at(3) ?? panic("Expected generated artifact directory");
   const started = performance.now();
   const identity = generatedInputIdentity(root);
-  await Promise.all([generate(), generateDirectories()]);
+  const env = producerEnvironment(process.env);
+  await Promise.all([generate(env), generateDirectories(env)]);
   requireUnchangedGeneratedInputs(root, identity);
   const files = Object.fromEntries(
     [...ciGeneratedFiles(root), ...generatedDirectoryFiles(root)].map(
@@ -124,7 +137,7 @@ if (mode === "produce") {
   );
 } else if (mode === "prepare") {
   if (!hasPreparedGeneratedSources(root)) {
-    await generate();
+    await generate(process.env);
   }
 } else {
   panic("Usage: ci-generated-sources.ts produce|restore <directory> | prepare");

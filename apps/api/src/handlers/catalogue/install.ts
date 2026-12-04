@@ -31,6 +31,7 @@ const installSkillBody = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

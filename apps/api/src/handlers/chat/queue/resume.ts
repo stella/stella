@@ -13,6 +13,7 @@ import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
 import { releaseChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,

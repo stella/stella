@@ -49,6 +49,8 @@ export const CHAT_READ_SCRIPT_POLICY = {
   list_time_entries: "script",
   list_invoices: "script",
   list_templates: "script",
+  read_file_delivery_text: "script",
+  reformat_into_template_download: "script",
   get_usage: "script",
   search_case_law: "script",
   resolve_case_law_decision: "script",

@@ -30,6 +30,7 @@ const WEB_SEARCH_KEY_ERROR_CODE = {
 } as const;
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

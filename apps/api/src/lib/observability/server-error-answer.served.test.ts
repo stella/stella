@@ -60,6 +60,7 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 
 const config = {
+  effect: "read",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "health_infra" },
@@ -157,7 +158,7 @@ const UNOWNED_FAILURES = [
 // A member route is a tenant action, so the admission boundary decides it.
 const memberRoute: RouteDefinition = {
   access: "member",
-  config: {},
+  config: { effect: "read" },
   run: async () => await Promise.resolve({ value: "served" }),
 };
 
@@ -183,7 +184,7 @@ const handlerServer = serve(LIFECYCLE, {
     }),
   },
   "/v1/signals/count": {
-    GET: defineEndpoint.public({}, () =>
+    GET: defineEndpoint.public({ effect: "read" }, () =>
       status(502, { message: "Bad gateway" }),
     ),
   },

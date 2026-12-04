@@ -15,6 +15,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { toSavedTimeNarrativeItem } from "./schema";
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   description:

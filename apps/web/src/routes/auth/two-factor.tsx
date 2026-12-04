@@ -3,8 +3,10 @@ import * as v from "valibot";
 
 import { socialProviderSchema } from "@/components/auth/access-reset.logic";
 import { redirectToSchema } from "@/lib/redirect";
-import { optionalFlagSearchSchema } from "@/lib/schema";
-import { routeSearchSchema } from "@/route-search-params";
+import {
+  optionalFlagSearchSchema,
+  routeSearchSchema,
+} from "@/route-search-params";
 
 import { TwoFactorPage } from "./-two-factor.page";
 import { TwoFactorPending } from "./-two-factor.pending";

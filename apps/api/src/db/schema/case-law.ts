@@ -109,6 +109,7 @@ import {
   DECISION_IDENTIFIER_CLAIMS,
   type DecisionIdentifierClaim,
 } from "@/api/lib/case-law/decision-identifier-claims";
+import { CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX } from "@/api/lib/case-law/decision-type-index";
 import { DOCTRINAL_TREATMENTS } from "@/api/lib/case-law/doctrine";
 import { fallbackDecisionIdentityIndexes } from "@/api/lib/case-law/fallback-decision-identity-index";
 import { INGESTION_FAILURE_IDENTITY_KINDS } from "@/api/lib/case-law/ingestion-failure-identity";
@@ -811,6 +812,7 @@ const sourceWithheldIndex = (t: {
 
 const listedDateIndexes = (
   t: PublishedCourtDateColumns & {
+    decisionType: PgColumn;
     language: PgColumn;
     sourceRedistribution: PgColumn;
   },
@@ -838,6 +840,23 @@ const listedDateIndexes = (
     )
     .where(listedCaseLawDecisionFor(t)),
 ];
+
+/** The listing's walk for a decision type: one ordered range per folded type. */
+const listedDecisionTypeDateIndex = (
+  t: PublishedCourtDateColumns & {
+    decisionType: PgColumn;
+    sourceRedistribution: PgColumn;
+  },
+) =>
+  p
+    .index(CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX)
+    .on(
+      t.country,
+      sql`lower(${t.decisionType})`,
+      sql`coalesce(${t.decisionDate}, '-infinity'::date)`,
+      t.id,
+    )
+    .where(listedCaseLawDecisionFor(t));
 
 /**
  * The resolver's candidate lookup, answered entirely from the index. The key
@@ -1490,6 +1509,7 @@ export const caseLawDecisions = p.pgTable(
     ...caseLawAnalysisWriterPolicies(),
     ...caseLawAnalysisReaderDecisionPolicies(),
     ...corpusSampleReaderDecisionPolicies(),
+    listedDecisionTypeDateIndex(t),
   ],
 );
 
@@ -2503,6 +2523,18 @@ export const caseLawCoverageSlices = p.pgTable(
      * and the retry arm owns it instead.
      */
     walkError: p.text("walk_error"),
+    /**
+     * The UTC day `documentRequests` counts, for a source's whole-source
+     * slice; null on every other slice. Written with it, by the walk's
+     * reservation alone.
+     */
+    documentRequestDay: p.date("document_request_day"),
+    /**
+     * Document requests the slice's walks reserved on `documentRequestDay`,
+     * against the source's declared daily ceiling. Charged before each
+     * request, so a walk cut short never under-counts.
+     */
+    documentRequests: p.integer("document_requests"),
   },
   (t) => [
     p

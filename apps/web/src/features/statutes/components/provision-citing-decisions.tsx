@@ -97,7 +97,8 @@ export const ProvisionCitingDecisions = ({
   return (
     <div className="flex flex-col gap-2">
       <Form
-        className="flex flex-row flex-wrap items-center gap-2"
+        density="compact"
+        layout="inline"
         key={JSON.stringify(filters)}
         onSubmit={(event) => {
           event.preventDefault();

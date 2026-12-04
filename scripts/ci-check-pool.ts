@@ -684,6 +684,34 @@ export const madeProgress = (previous: Progress, now: Progress) =>
     ([pid, cpu]) => cpu > (previous.cpuByPid.get(pid) ?? 0),
   );
 
+type DeadlineClock = {
+  now: () => number;
+  schedule: (callback: () => void, delayMs: number) => () => void;
+};
+
+type WatchdogClock = DeadlineClock & {
+  repeat: (callback: () => void, intervalMs: number) => () => void;
+};
+
+const scheduleTimeout: DeadlineClock["schedule"] = (callback, delayMs) => {
+  const timer = setTimeout(callback, delayMs);
+  return () => clearTimeout(timer);
+};
+
+const watchdogClock: WatchdogClock = {
+  now: () => performance.now(),
+  schedule: scheduleTimeout,
+  repeat: (callback, intervalMs) => {
+    const timer = setInterval(callback, intervalMs);
+    return () => clearInterval(timer);
+  },
+};
+
+const processCpu = (rootPid: number) =>
+  new Map(
+    processTree(processTable(), rootPid).map(({ pid, cpu }) => [pid, cpu]),
+  );
+
 type ProcessLauncherOptions = {
   root: string;
   directory: string;
@@ -692,6 +720,8 @@ type ProcessLauncherOptions = {
   /** No output and no CPU time for this long is a stuck check. */
   stuckAfterMs?: number;
   sampleMs?: number;
+  clock?: WatchdogClock;
+  readCpu?: (pid: number) => ReadonlyMap<number, number>;
 };
 /**
  * Run a check's script the way a `shell: bash` step does, in its own group.
@@ -706,6 +736,8 @@ export const processLauncher =
     budgetMinutes,
     stuckAfterMs = 10 * 60_000,
     sampleMs = 30_000,
+    clock = watchdogClock,
+    readCpu = processCpu,
   }: ProcessLauncherOptions) =>
   async (
     index: number,
@@ -747,35 +779,31 @@ export const processLauncher =
     };
     const sample = (): Progress => ({
       outputBytes: fstatSync(log).size,
-      cpuByPid: new Map(
-        processTree(processTable(), child.pid).map(({ pid, cpu }) => [
-          pid,
-          cpu,
-        ]),
-      ),
+      cpuByPid: readCpu(child.pid),
     });
     let last = sample();
-    let progressedAt = performance.now();
-    const watch = setInterval(() => {
-      const now = sample();
-      if (madeProgress(last, now)) {
-        progressedAt = performance.now();
+    let progressedAt = clock.now();
+    const cancelWatch = clock.repeat(() => {
+      const progress = sample();
+      const now = clock.now();
+      if (madeProgress(last, progress)) {
+        progressedAt = now;
       }
-      last = now;
-      if (performance.now() - progressedAt >= stuckAfterMs) {
+      last = progress;
+      if (now - progressedAt >= stuckAfterMs) {
         stop({
           reason: "stuck",
           idleMinutes: Math.round((stuckAfterMs / 60_000) * 10) / 10,
         });
       }
     }, sampleMs);
-    const cap = setTimeout(
+    const cancelCap = clock.schedule(
       () => stop({ reason: "over-budget", budgetMinutes: budget }),
       budget * 60_000,
     );
     const exitCode = await child.exited;
-    clearInterval(watch);
-    clearTimeout(cap);
+    cancelWatch();
+    cancelCap();
     // Nothing a check starts may outlive it and contend with the next one.
     killGroup(child.pid);
     active.delete(child.pid);
@@ -1425,25 +1453,27 @@ type ArmDeadlineOptions = {
   root: string;
   job: CheckPoolJob;
   stop: (cause: StopCause) => void;
+  clock: DeadlineClock;
 };
 /**
  * Stop the pool at its deadline when it runs in a workflow job. The job's
  * start comes from CI_CHECK_POOL_JOB_STARTED_AT (epoch ms) when a caller
  * knows it, else from the runner's worker process.
  */
-const armDeadline = ({ root, job, stop }: ArmDeadlineOptions) => {
+const armDeadline = ({ root, job, stop, clock }: ArmDeadlineOptions) => {
   const timeout = jobTimeout({ root, poolJob: job, env: process.env });
   if (timeout === undefined) {
     return undefined;
   }
   const declared = process.env["CI_CHECK_POOL_JOB_STARTED_AT"];
+  const poolStartedAt = clock.now();
   const deadline = poolDeadline(
     jobStartedAt({
       observedStart:
         declared === undefined || declared === ""
-          ? runnerWorkerStartedAt(ancestorRows(), process.pid, Date.now())
+          ? runnerWorkerStartedAt(ancestorRows(), process.pid, poolStartedAt)
           : Number(declared),
-      poolStartedAt: Date.now(),
+      poolStartedAt,
       timeoutMinutes: timeout.minutes,
     }),
     timeout.minutes,
@@ -1451,13 +1481,18 @@ const armDeadline = ({ root, job, stop }: ArmDeadlineOptions) => {
   print(
     `Check pool deadline: ${new Date(deadline).toISOString()} (job timeout-minutes ${timeout.minutes} less ${POOL_DEADLINE_MARGIN_MINUTES})`,
   );
-  return setTimeout(
+  return clock.schedule(
     () => stop({ kind: "deadline", timeout }),
-    Math.max(0, deadline - Date.now()),
+    Math.max(0, deadline - clock.now()),
   );
 };
 
-const main = async () => {
+const jobDeadlineClock: DeadlineClock = {
+  now: Date.now,
+  schedule: scheduleTimeout,
+};
+
+export const runCheckPool = async (deadlineClock = jobDeadlineClock) => {
   const [mode, job = "", option, value, ...extra] = process.argv.slice(2);
   if (
     mode !== "run" ||
@@ -1527,7 +1562,7 @@ const main = async () => {
   const stop = poolStopper(directory, unreported);
   process.on("SIGINT", () => stop({ kind: "signal", signal: "SIGINT" }));
   process.on("SIGTERM", () => stop({ kind: "signal", signal: "SIGTERM" }));
-  const deadlineTimer = armDeadline({ root, job, stop });
+  const cancelDeadline = armDeadline({ root, job, stop, clock: deadlineClock });
   const started = performance.now();
   const launch = processLauncher({
     root,
@@ -1591,7 +1626,7 @@ const main = async () => {
       }
     },
   });
-  clearTimeout(deadlineTimer);
+  cancelDeadline?.();
   const table = summaryTable(results);
   print(
     `\n${table}\n\nWall time: ${seconds((performance.now() - started) / 1000)}`,
@@ -1630,5 +1665,5 @@ const main = async () => {
 };
 
 if (import.meta.main) {
-  await main();
+  await runCheckPool();
 }

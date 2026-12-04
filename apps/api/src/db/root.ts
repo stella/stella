@@ -109,6 +109,10 @@ import {
   rejectOrganizationSsoPendingMember,
 } from "@/api/lib/db/sso-provisioning";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import {
+  createSecurityEmailLogStore,
+  type RecordSecurityEmailDispatchOptions,
+} from "@/api/lib/email/security-email-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { fingerprintRequest } from "@/api/lib/idempotency/request-receipts";
 import { createSanctionsPublicReadDb } from "@/api/lib/lists/sanctions/read-db";
@@ -936,6 +940,17 @@ export const provisionOrgSsoMemberByProviderRecord = async (params: {
   email: string;
   name?: string | null;
 }) => await provisionSsoMemberByProviderRecord(rootDb, params);
+
+/**
+ * Metadata-only security email dispatch log. Stored outside row security
+ * alongside auth session history; callers receive only the operation result.
+ */
+export const recordSecurityEmailDispatch = async (
+  options: RecordSecurityEmailDispatchOptions,
+) => await createSecurityEmailLogStore(rootDb).record(options);
+
+export const listRecentSecurityEmailsForUser = async (userId: SafeId<"user">) =>
+  await createSecurityEmailLogStore(rootDb).listRecent(userId);
 
 type OrganizationSlugUpdateAuth = {
   readonly $context: Promise<Record<string, unknown>>;

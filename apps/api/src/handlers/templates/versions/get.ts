@@ -15,6 +15,7 @@ const getTemplateVersionParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: { type: "audited" },
   description:
@@ -35,11 +36,19 @@ const config = {
 
 const getTemplateVersion = createSafeRootHandler(
   config,
-  async function* ({ scopedDb, session, params, user, recordAuditEvent }) {
+  async function* ({
+    scopedDb,
+    session,
+    params,
+    user,
+    recordAuditEvent,
+    request,
+  }) {
     const result = yield* Result.await(
       Result.tryPromise({
         try: async () =>
           await getTemplateVersionHandler({
+            signal: request.signal,
             scopedDb,
             userId: user.id,
             source: callerDownloadSource(session),
@@ -56,7 +65,8 @@ const getTemplateVersion = createSafeRootHandler(
           }),
       }),
     );
-    return Result.ok(result);
+    // A storage failure is the retryable 503 every download answers with.
+    return HandlerError.is(result) ? Result.err(result) : Result.ok(result);
   },
 );
 

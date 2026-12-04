@@ -33,6 +33,7 @@ import type { DocumentReviewFindingFlag } from "@/api/lib/document-review/run-co
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Record a reviewer's decision on one review finding, with an optional reason kept in its decision history, the flags they put beside it, and, when requested, the durable application of its proposed edit. Answers with the finding's decision history after it.",

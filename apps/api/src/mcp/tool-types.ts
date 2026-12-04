@@ -339,6 +339,8 @@ export type McpCliToolAnnotation = {
   featureId?: FeatureId;
   command: readonly string[];
   additionalScopes?: readonly McpCliToolScope[];
+  /** The tool can return a FileDelivery that the CLI can save locally. */
+  downloadable?: true;
   /** API-owned finite transport deadline projected into generated CLI leaves. */
   requestTimeoutMs?: number;
   excluded?: true;

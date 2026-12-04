@@ -26,6 +26,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { mockAnswersForOrganization } from "@/api/lib/tanstack-ai-models";
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "documents.bounding-boxes" },
   contentDelivery: {

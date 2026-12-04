@@ -62,6 +62,7 @@ const readExpensesQuerySchema = v.object({
 });
 
 const config = {
+  effect: "unverified",
   moneyResponse: expenseMoneyResponse,
   contract: "patch",
   description:

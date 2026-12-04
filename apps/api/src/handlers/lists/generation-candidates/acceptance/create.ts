@@ -41,6 +41,7 @@ const bodySchema = v.object({
   sectionId: v.optional(resourceIdSchema("legalListSection")),
 });
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   featureAccess: { type: "required", featureId: LEGAL_LISTS_FEATURE_ID },

@@ -150,6 +150,35 @@ const errorResponse = (code: string, status: number, key: string): Response =>
     },
   );
 
+type PutRefusalOptions = {
+  bytes: Uint8Array;
+  exists: boolean;
+  headers: Headers;
+  ifNoneMatch: string | null;
+  key: string;
+};
+
+/**
+ * Why the store refuses a plain PUT, or null: a create-only write onto an
+ * existing key, or, like the real store, a stated digest the body does not
+ * match.
+ */
+const putRefusal = ({
+  bytes,
+  exists,
+  headers,
+  ifNoneMatch,
+  key,
+}: PutRefusalOptions): Response | null => {
+  if (ifNoneMatch === "*" && exists) {
+    return errorResponse("PreconditionFailed", 412, key);
+  }
+  const stated = headers.get("x-amz-checksum-sha256");
+  return stated !== null && stated !== hashSha256Base64(bytes)
+    ? errorResponse("BadDigest", 400, key)
+    : null;
+};
+
 const objectId = (bucket: string, key: string): string => `${bucket}/${key}`;
 
 const readObjectMethod = (method: string): FakeS3Method => {
@@ -473,8 +502,15 @@ export const startFakeS3 = ({
         // and the write below happen with no await between them: two
         // concurrent conditional PUTs cannot both see the key empty.
         const bytes = new Uint8Array(await request.arrayBuffer());
-        if (ifNoneMatch === "*" && objects.has(id)) {
-          return errorResponse("PreconditionFailed", 412, key);
+        const refusal = putRefusal({
+          bytes,
+          exists: objects.has(id),
+          headers: request.headers,
+          ifNoneMatch,
+          key,
+        });
+        if (refusal !== null) {
+          return refusal;
         }
         objects.set(id, { bytes, contentType });
         addVersion(id);

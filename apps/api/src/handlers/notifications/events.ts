@@ -20,22 +20,25 @@ import {
  * re-point. The organization is never read off the request: the session or
  * token is the only source that may name it.
  */
-const userEvents = defineEndpoint.member({}, ({ request, session, user }) => {
-  if (new URL(request.url).searchParams.has("token")) {
-    return new Response("Token query parameter is not supported", {
-      status: 400,
-    });
-  }
-  const binding = memberSessionStreamBinding({ session, user });
-  return sseResponse(
-    subscribeUser({
-      organizationId: session.activeOrganizationId,
-      holder: { id: session.id, kind: binding.kind },
-      signal: request.signal,
-      userId: user.id,
-    }),
-    binding,
-  );
-});
+const userEvents = defineEndpoint.member(
+  { effect: "read" },
+  ({ request, session, user }) => {
+    if (new URL(request.url).searchParams.has("token")) {
+      return new Response("Token query parameter is not supported", {
+        status: 400,
+      });
+    }
+    const binding = memberSessionStreamBinding({ session, user });
+    return sseResponse(
+      subscribeUser({
+        organizationId: session.activeOrganizationId,
+        holder: { id: session.id, kind: binding.kind },
+        signal: request.signal,
+        userId: user.id,
+      }),
+      binding,
+    );
+  },
+);
 
 export default userEvents;

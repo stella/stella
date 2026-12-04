@@ -7,6 +7,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 /** `POST /v1/search`: results across the matters the caller can open. */
 const searchResults = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     description:
       "Search the active organization across the matters you can open, by " +

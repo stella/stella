@@ -32,6 +32,7 @@ import type { Identity as FieldIdentity } from "./field";
 import type { Identity as FileComparisonCapacityIdentity } from "./fileComparisonCapacity";
 import type { Identity as FolioCollabRoomIdentity } from "./folioCollabRoom";
 import type { Identity as InvoiceSendCapacityIdentity } from "./invoiceSendCapacity";
+import type { Identity as LegislationAddressIdentity } from "./legislationAddress";
 import type { Identity as LegislationAmendmentWorkIdentity } from "./legislationAmendmentWork";
 import type { Identity as McpOAuthStateIdentity } from "./mcpOAuthState";
 import type { Identity as MemberCleanupIdentity } from "./memberCleanup";
@@ -99,6 +100,7 @@ export type AggregateIdentities = {
   "fileComparisonCapacity": FileComparisonCapacityIdentity;
   "folioCollabRoom": FolioCollabRoomIdentity;
   "invoiceSendCapacity": InvoiceSendCapacityIdentity;
+  "legislationAddress": LegislationAddressIdentity;
   "legislationAmendmentWork": LegislationAmendmentWorkIdentity;
   "mcpOAuthState": McpOAuthStateIdentity;
   "memberCleanup": MemberCleanupIdentity;

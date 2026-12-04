@@ -216,7 +216,7 @@ describe("clause body preconditions", () => {
         middleware: [errorBoundary],
         routes: routes({
           "/clause": {
-            GET: defineEndpoint.public({}, async () => {
+            GET: defineEndpoint.public({ effect: "read" }, async () => {
               const result = await Result.gen(() =>
                 getClauseHandler({
                   safeDb,
@@ -227,7 +227,7 @@ describe("clause body preconditions", () => {
               return result.unwrap();
             }),
             POST: defineEndpoint.public(
-              { body: updateClause.config.body },
+              { effect: "write", body: updateClause.config.body },
               async ({ body, set }) => {
                 const result = await Result.gen(() =>
                   updateClauseHandler({

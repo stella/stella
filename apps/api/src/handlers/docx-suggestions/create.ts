@@ -35,6 +35,7 @@ const CREATE_OUTCOME = {
  */
 const createDocxSuggestions = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     idempotency: { type: "replay" },
     permissions: { entity: ["update"] },

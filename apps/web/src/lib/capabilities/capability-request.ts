@@ -63,6 +63,11 @@ export type AppOnlyWriteId =
   | "chat.threads.limit-reminder.cancel"
   | "chat.threads.limit-reminder.set"
   | "chat.threads.model.update"
+  | "chat.threads.shares.create"
+  | "chat.threads.shares.leave"
+  | "chat.threads.shares.matter.delete"
+  | "chat.threads.shares.matter.set"
+  | "chat.threads.shares.members.delete"
   | "chat.turns.request.answer"
   | "chat.turns.steer"
   | "contacts.import.inspect"
@@ -83,7 +88,9 @@ export type AppOnlyWriteId =
   | "sharepoint.imports.create"
   | "skills.from-chat.read"
   | "skills.save-draft.create"
-  | "uploads.entity-create.preflight";
+  | "uploads.entity-create.preflight"
+  | "workspaces.infosoud.agenda.import"
+  | "workspaces.infosoud.lookup";
 
 /** Declares an app-only write that deliberately has no automation capability. */
 export const invokeAppOnlyWrite = async <TResult>(

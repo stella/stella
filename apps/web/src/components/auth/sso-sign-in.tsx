@@ -249,7 +249,7 @@ export const SsoWorkEmailStep = ({
   return (
     <div className="flex flex-col gap-3">
       <Form
-        className="flex flex-col gap-3"
+        density="snug"
         dirty={email !== ""}
         onDiscard={() => {
           setEmail("");

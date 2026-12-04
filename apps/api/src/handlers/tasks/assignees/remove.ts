@@ -81,6 +81,7 @@ export const removeAssigneeHandler = async function* ({
 
 const removeAssignee = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Unassign one user from a task. Idempotent: removing a user who is not " +

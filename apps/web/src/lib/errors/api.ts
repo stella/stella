@@ -33,6 +33,10 @@ import {
   CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunRefusal,
 } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatThreadShareRefusalCode,
+} from "@stll/api-contract/chat-thread-shares";
 import { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "@stll/api-contract/correspondence";
 import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
@@ -323,6 +327,30 @@ const CHAT_INPUT_REFUSAL_ERROR_KEYS = {
   [CHAT_INPUT_REFUSAL_CODE.toolsUnsupported]: "chat.sendErrorToolsUnsupported",
 } as const satisfies Record<ChatInputRefusalCode, TranslationKey>;
 
+/** Why sharing a chat, ending a share or leaving one was refused. */
+const CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS = {
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeNotMember]:
+    "errors.apiCodes.chatShareInviteeNotMember",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess]:
+    "errors.apiCodes.chatShareInviteeLacksMatterAccess",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeIsOwner]:
+    "errors.apiCodes.chatShareInviteeIsOwner",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.alreadyParticipant]:
+    "errors.apiCodes.chatShareAlreadyParticipant",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.limitReached]:
+    "errors.apiCodes.chatShareLimitReached",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.notParticipant]:
+    "errors.apiCodes.chatShareNotParticipant",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.threadHasNoMatter]:
+    "errors.apiCodes.chatShareThreadHasNoMatter",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter]:
+    "errors.apiCodes.chatShareNotSharedWithMatter",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.matterShareCannotBeLeft]:
+    "errors.apiCodes.chatShareMatterShareCannotBeLeft",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly]:
+    "errors.apiCodes.chatShareOwnerOnly",
+} as const satisfies Record<ChatThreadShareRefusalCode, TranslationKey>;
+
 /** Why a SharePoint or OneDrive read or import was refused. */
 const SHAREPOINT_REFUSAL_ERROR_KEYS = {
   [SHAREPOINT_REFUSAL_CODE.notConnected]:
@@ -395,6 +423,7 @@ const CODE_ERROR_KEYS = {
   ...INVOICE_ISSUE_ERROR_KEYS,
   ...SHAREPOINT_REFUSAL_ERROR_KEYS,
   ...SSO_SETTINGS_REFUSAL_ERROR_KEYS,
+  ...CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS,
   [FILE_PROPERTY_TYPE_IMMUTABLE_CODE]:
     "errors.apiCodes.filePropertyTypeImmutable",
   [MATTER_CONTACT_CAPACITY_CODE.reached]:
@@ -458,6 +487,7 @@ const CODE_ERROR_KEYS = {
   mcp_oauth_binding_invalid: "errors.apiCodes.mcpAuthorizationApprovalRequired",
   mcp_authorization_approval_required:
     "errors.apiCodes.mcpAuthorizationApprovalRequired",
+  mcp_oauth_registration_refused: "errors.apiCodes.mcpOAuthRegistrationRefused",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:

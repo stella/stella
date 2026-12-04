@@ -61,6 +61,7 @@ const buildBatchDeleteEvents = (params: {
 
 const batchDelete = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Delete or write off many time entries in one matter at once: draft " +

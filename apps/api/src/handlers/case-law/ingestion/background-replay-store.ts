@@ -72,6 +72,7 @@ import type {
 import {
   BACKGROUND_REPLAY_PREVIEW_SUFFIX,
   buildBackgroundReplayProbe,
+  buildReplayPageQuery,
   canReadmitReplayBatch,
   CASE_LAW_REPLAY_SCOPE,
   parsedReplayInputPredicate,
@@ -83,7 +84,6 @@ import {
   type ReplayRowReport,
   type ReplayRowResult,
   replayRowResult,
-  selectReplayPage,
   selectScopeEnd,
 } from "./replay";
 import {
@@ -536,19 +536,20 @@ const selectNext = async (
   if (until === null) {
     return null;
   }
-  return (
-    (
-      await selectReplayPage({
-        scopedDb,
-        sourceId: source.id,
-        scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
-        selection,
-        after,
-        until,
-        limit: 1,
-      })
-    ).at(0) ?? null
-  );
+  // The reservation needs the row's place in the walk, not what it holds:
+  // the page's identifier read is the reading's, which runs after it.
+  const [row] = await buildReplayPageQuery(tx, {
+    sourceId: source.id,
+    scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+    selection,
+    after,
+    until,
+    limit: 1,
+  });
+  const sourceRawS3Key = row?.sourceRawS3Key ?? null;
+  return row === undefined || sourceRawS3Key === null
+    ? null
+    : { ...row, sourceRawS3Key };
 };
 type PreviewBatchOptions = {
   source: BackgroundReplaySource;

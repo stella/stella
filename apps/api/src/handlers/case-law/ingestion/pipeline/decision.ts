@@ -368,6 +368,14 @@ const finishAppliedDecision = async ({
   observation,
   writeStatus,
 }: FinishAppliedDecisionOptions) => {
+  if (
+    writeStatus === DECISION_ROW_WRITE_STATUS.APPLIED &&
+    !write.shape.preservesExistingDetail &&
+    !write.rawArtifact.s3UploadFailed &&
+    write.rawArtifact.sourceRawS3Key !== null
+  ) {
+    write.rawWrites.window.admission?.onAttached?.();
+  }
   const settled = await settleRowWriteStatus({
     scopedDb,
     sourceId: write.sourceId,
@@ -596,6 +604,7 @@ const runDecisionAttempt = async (
     graphTurn = takeGraphTurnAlone,
     signal,
     s3Policy,
+    rawUploadAdmission,
   }: ProcessDecisionAttemptOptions,
   incomingObservation: ObservedDecision,
 ): Promise<Result<AttemptStep, unknown>> => {
@@ -603,7 +612,7 @@ const runDecisionAttempt = async (
   // every raw write this attempt makes starts within the window of that
   // read, and an erasure's settled sweep comes after all of them.
   const rawWrites: RawWriteState = {
-    window: openRawSourceWriteWindow(),
+    window: openRawSourceWriteWindow(rawUploadAdmission),
     attempted: false,
   };
 
@@ -996,7 +1005,7 @@ export const processStoredDecision = async (
     resolveSourceContract,
   );
 
-/** Fresh publisher bytes, admitted only by the selected observation's atomic row fence. */
+/** A recovery observation admitted only by the selected row's atomic fence. */
 export const processRecoveredDecision = async (
   {
     fence,

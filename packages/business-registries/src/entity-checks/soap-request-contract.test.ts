@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import { checkCzInsolvency } from "./cz-insolvency.js";
+import {
+  checkCzInsolvency,
+  lookupCzInsolvencyProceeding,
+} from "./cz-insolvency.js";
 import { checkCzVatReliability } from "./cz-vat-reliability.js";
 import type { CheckedEntityCheckSubject } from "./result.js";
 import {
@@ -98,6 +101,16 @@ describe("SOAP request schema contracts", () => {
     expect(personBodies.at(1)).toContain(
       "<filtrAktualniRizeni>T</filtrAktualniRizeni>",
     );
+
+    restoreFetch();
+    const fileFound = await fixture("isir-file-found.xml");
+    const fileBodies = captureRequests([fileFound, fileFound]);
+    await lookupCzInsolvencyProceeding({
+      fileNumber: "KSOS 25 INS 10525/2016",
+      observer: "unobserved",
+    });
+    expect(fileBodies).toHaveLength(2);
+    await expectSchemaConformant(fileBodies, CONTRACTS["cz-insolvency.ts"]);
     expect(personBodies.at(1)).toContain(
       "<vyhledatBezDiakritiky>T</vyhledatBezDiakritiky>",
     );

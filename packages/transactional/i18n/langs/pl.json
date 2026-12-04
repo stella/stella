@@ -57,7 +57,11 @@
     "preview": "Użyj tego kodu, aby potwierdzić swoją tożsamość",
     "signIn": "Użyj tego kodu, aby zalogować się na swoje konto stella.",
     "subject": "Twój kod weryfikacyjny stella",
-    "twoFactorManage": "Użyj tego kodu, aby potwierdzić zmiany w ustawieniach uwierzytelniania dwuskładnikowego."
+    "twoFactorDisable": "Użyj tego kodu, aby wyłączyć uwierzytelnianie dwuskładnikowe na koncie stella.",
+    "twoFactorEnable": "Użyj tego kodu, aby włączyć uwierzytelnianie dwuskładnikowe na koncie stella.",
+    "twoFactorGenerateBackupCodes": "Użyj tego kodu, aby wygenerować nowe kody zapasowe dla konta stella.",
+    "twoFactorGetTotpUri": "Użyj tego kodu, aby wyświetlić klucz konfiguracji aplikacji uwierzytelniającej.",
+    "unlinkAccount": "Użyj tego kodu, aby usunąć metodę logowania z konta stella."
   },
   "pushAlert": {
     "announcement": "Twoja organizacja opublikowała ogłoszenie",
@@ -79,5 +83,40 @@
     "failedPreview": "Nie udało się ukończyć eksportu raportu",
     "failedSubject": "Nie udało się ukończyć eksportu raportu",
     "privacy": "Ta wiadomość nie zawiera treści raportu ani nazw plików."
+  },
+  "securityAlert": {
+    "action": "Sprawdź ustawienia bezpieczeństwa",
+    "actionNote": "Przycisk otwiera Ustawienia › Bezpieczeństwo.",
+    "guidance": "Jeśli to Ty wprowadziłeś tę zmianę, nie musisz nic robić. Jeśli nie, otwórz aplikację stella i natychmiast sprawdź ustawienia bezpieczeństwa.",
+    "organizationRoleElevated": {
+      "body": "Twoja rola w organizacji {organizationName} została zmieniona na: {role, select, owner {właściciel} other {administrator}}.",
+      "heading": "Zaktualizowano rolę w organizacji",
+      "preview": "Twoja rola w organizacji {organizationName} to teraz {role, select, owner {właściciel} other {administrator}}",
+      "subject": "Twoja rola w organizacji {organizationName} została zaktualizowana"
+    },
+    "signInMethodUnlinked": {
+      "body": "Z konta stella usunięto metodę logowania.",
+      "heading": "Usunięto metodę logowania",
+      "preview": "Z konta stella usunięto metodę logowania",
+      "subject": "Usunięto metodę logowania z konta stella"
+    },
+    "twoFactorBackupCodesRegenerated": {
+      "body": "Wygenerowano nowe kody zapasowe dla konta stella. Poprzednie niewykorzystane kody zapasowe są już nieważne.",
+      "heading": "Wygenerowano nowe kody zapasowe",
+      "preview": "Wygenerowano nowe kody zapasowe dla konta stella",
+      "subject": "Nowe kody zapasowe dla konta stella"
+    },
+    "twoFactorDisabled": {
+      "body": "Na koncie stella wyłączono uwierzytelnianie dwuskładnikowe.",
+      "heading": "Wyłączono uwierzytelnianie dwuskładnikowe",
+      "preview": "Na koncie stella wyłączono uwierzytelnianie dwuskładnikowe",
+      "subject": "Wyłączono uwierzytelnianie dwuskładnikowe na koncie stella"
+    },
+    "twoFactorEnabled": {
+      "body": "Na koncie stella skonfigurowano lub zaktualizowano uwierzytelnianie dwuskładnikowe.",
+      "heading": "Włączono uwierzytelnianie dwuskładnikowe",
+      "preview": "Na koncie stella włączono uwierzytelnianie dwuskładnikowe",
+      "subject": "Włączono uwierzytelnianie dwuskładnikowe na koncie stella"
+    }
   }
 }

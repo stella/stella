@@ -1,0 +1,5 @@
+{
+  "create-table-references": "New table security_email_log created empty in this migration; brief SHARE ROW EXCLUSIVE on referenced user table is bounded by lock_timeout = 1s.",
+  "row-level-security": "Enabling RLS on newly created empty table security_email_log acquires no lock on any pre-existing relation.",
+  "create-policy": "Creating deny-all RLS policy on newly created empty table security_email_log acquires no lock on any pre-existing relation."
+}

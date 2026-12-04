@@ -2,8 +2,10 @@ import { useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
 import { DESKTOP_REGISTRY_DEFAULT_FORMAT_SOURCE } from "@stll/api-contract/desktop-registry";
 import type {
   DesktopRegistryConfig,
@@ -43,6 +45,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
@@ -71,6 +74,41 @@ type Connection =
   | { status: "reconnectRequired" }
   | { status: "unavailable" }
   | ({ status: "connected"; expiresAt: string } & DesktopRegistryConfig);
+
+const selectRegistryAfterRefresh = (
+  current: string,
+  connection: Connection,
+): string => {
+  if (connection.status !== "connected") {
+    return "";
+  }
+  if (connection.registries.some(({ id }) => id === current)) {
+    return current;
+  }
+  const sole =
+    connection.registries.length === 1
+      ? connection.registries.at(0)?.id
+      : undefined;
+  const candidate = connection.defaultRegistryId ?? sole;
+  return candidate !== undefined && !isBusinessRegistryExplicitOnly(candidate)
+    ? candidate
+    : "";
+};
+
+type SearchButtonState = {
+  connected: boolean;
+  query: string;
+  composing: boolean;
+  status: SearchState["status"];
+};
+
+const canConfirmRegistrySearch = ({
+  connected,
+  query,
+  composing,
+  status,
+}: SearchButtonState): boolean =>
+  connected && query.length > 0 && !composing && status === "idle";
 
 const registrySearchHint = (
   t: ReturnType<typeof useTranslations<"clipboard">>,
@@ -170,6 +208,7 @@ export const RegistrySearch = ({
   const [confirmedSearch, setConfirmedSearch] = useState<{
     scope: string;
   } | null>(null);
+  const lastExplicitSearch = useRef<typeof confirmedSearch>(null);
   const connectionGeneration = useRef(0);
   const rail = useRef<HTMLDivElement>(null);
   const formatRequests = useRef(new Map<string, number>());
@@ -189,6 +228,7 @@ export const RegistrySearch = ({
       ? connection.registries.find(({ id }) => id === registryId)?.formatType
       : undefined;
   const trimmedQuery = query.trim();
+  const requiresExplicitSearch = registryId === "orsr";
   const scope = JSON.stringify([
     source,
     registryId,
@@ -212,20 +252,9 @@ export const RegistrySearch = ({
             return;
           }
           setConnection(resolved);
-          setRegistryId((current) => {
-            if (resolved.status !== "connected") {
-              return "";
-            }
-            if (resolved.registries.some(({ id }) => id === current)) {
-              return current;
-            }
-            return (
-              resolved.defaultRegistryId ??
-              (resolved.registries.length === 1
-                ? (resolved.registries.at(0)?.id ?? "")
-                : "")
-            );
-          });
+          setRegistryId((current) =>
+            selectRegistryAfterRefresh(current, resolved),
+          );
           setConnectionFailure(null);
           setAttempt((current) => current + 1);
           return;
@@ -245,10 +274,11 @@ export const RegistrySearch = ({
       handler: refresh,
       // Focus still refreshes the panel, so a lost subscription only delays
       // the update; record it rather than surface it.
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.registryConnectionSubscribe,
+          ...rejectionReason(rejection),
           window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
         });
       },
@@ -293,13 +323,19 @@ export const RegistrySearch = ({
       !connected ||
       !registryId ||
       !trimmedQuery ||
-      composing
+      composing ||
+      (requiresExplicitSearch &&
+        (confirmedSearch?.scope !== scope ||
+          confirmedSearch === lastExplicitSearch.current))
     ) {
       return () => {
         generation.current += 1;
       };
     }
     const search = () => {
+      if (requiresExplicitSearch) {
+        lastExplicitSearch.current = confirmedSearch;
+      }
       setSearchState({
         status: "loading",
         scope,
@@ -358,6 +394,7 @@ export const RegistrySearch = ({
     composing,
     scope,
     confirmedSearch,
+    requiresExplicitSearch,
     searchError,
     roleError,
   ]);
@@ -664,6 +701,24 @@ export const RegistrySearch = ({
             ) : null}
           </MenuPopup>
         </Menu>
+        {requiresExplicitSearch ? (
+          <Button
+            variant="ghost"
+            className="h-11 text-xs"
+            disabled={
+              !canConfirmRegistrySearch({
+                connected,
+                query: trimmedQuery,
+                composing,
+                status: currentSearch.status,
+              })
+            }
+            disabledReason={emptyText}
+            onClick={() => setConfirmedSearch({ scope })}
+          >
+            {t("registrySearch")}
+          </Button>
+        ) : null}
       </div>
     ) : null;
   const results = (
@@ -769,6 +824,9 @@ export const RegistrySearch = ({
                       },
                     )}
                   </p>
+                  {card.tradeRegister ? (
+                    <TradeRegisterPreview preview={card.tradeRegister} />
+                  ) : null}
                 </div>
               </Button>
               <footer className="clipboard-card-footer flex h-12 shrink-0 items-center px-2">
@@ -940,4 +998,46 @@ const DefaultFormatItem = ({
       {t("registryUseAsDefaultFormat")}
     </MenuItem>
   );
+};
+
+const TradeRegisterPreview = ({
+  preview,
+}: {
+  preview: NonNullable<ResultCard["tradeRegister"]>;
+}) => {
+  const t = useTranslations("clipboard");
+  switch (preview.status) {
+    case "complete":
+      return (
+        <div className="text-foreground-muted mt-2 text-xs">
+          <p>{t("registryActiveTradeLicences")}</p>
+          {preview.activeLicences.length > 0 ? (
+            <ul className="list-disc ps-4">
+              {preview.activeLicences.map((subject) => (
+                <li key={subject ?? ""}>
+                  <bdi>{subject ?? t("registryTradeLicence")}</bdi>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{t("registryNoActiveTradeLicences")}</p>
+          )}
+        </div>
+      );
+    case "not_found":
+      return (
+        <p className="text-foreground-muted mt-2 text-xs">
+          {t("registryNoActiveTradeLicences")}
+        </p>
+      );
+    case "unavailable":
+      return (
+        <p className="text-foreground-muted mt-2 text-xs">
+          {t("registryTradeRegisterUnavailable")}
+        </p>
+      );
+    default:
+      preview satisfies never;
+      return panic("Unexpected trade register status");
+  }
 };

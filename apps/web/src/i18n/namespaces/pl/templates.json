@@ -70,6 +70,7 @@
     "noLinkedClauses": "Brak powiązanych klauzul",
     "noResults": "Brak klauzul",
     "noVariants": "Brak wariantów",
+    "notFound": "Ta klauzula już nie istnieje.",
     "outdatedVersion": "Dostępna aktualizacja",
     "overrideNotRenderedWarning": "Zastąpienie klauzuli {clauseName} nie zostało użyte: jej miejsce nie występuje w tym dokumencie.",
     "renameSlot": "Zmień nazwę slotu",

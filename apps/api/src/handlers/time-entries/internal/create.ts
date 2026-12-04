@@ -20,6 +20,7 @@ import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-
 
 const createInternalTimeEntry = createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     idempotency: { type: "replay" },
     description:

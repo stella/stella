@@ -69,6 +69,7 @@ const sessionNotFound = () =>
   });
 
 const statusConfig = {
+  effect: "unverified",
   contract: "patch",
   params: paramsSchema,
   permissions: { entity: ["update"] },
@@ -98,6 +99,7 @@ export const readPdfSigningSessionStatus = createSafeHandler<
 );
 
 const cancelConfig = {
+  effect: "write",
   contract: "patch",
   params: paramsSchema,
   permissions: { entity: ["update"] },

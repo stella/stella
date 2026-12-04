@@ -13,6 +13,7 @@ import {
 } from "@/api/lib/memory/persist-explicit-memory";
 
 const config = {
+  effect: "write",
   featureAccess: { type: "required", featureId: AI_MEMORY_FEATURE_ID },
   contract: "patch",
   // Firm-wide memory is governance-gated: only roles granted

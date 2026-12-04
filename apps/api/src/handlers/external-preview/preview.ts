@@ -48,6 +48,7 @@ type ExternalPreviewResponse = {
 };
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   contentDelivery: {
     type: "public",

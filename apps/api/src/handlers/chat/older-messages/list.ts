@@ -24,6 +24,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Page backwards through a chat thread you own or that is shared with " +

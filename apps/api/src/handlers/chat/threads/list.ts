@@ -131,6 +131,7 @@ const readThreadDecisions = async (
 };
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "List your own chat threads and the threads shared with you, most " +

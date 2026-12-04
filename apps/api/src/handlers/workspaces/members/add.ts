@@ -19,6 +19,7 @@ import { PG_ERROR } from "@/api/lib/pg-error";
 const addWorkspaceMemberBodySchema = v.object({ userId: userIdSchema });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Add one member of the organization to a matter, granting them access to " +

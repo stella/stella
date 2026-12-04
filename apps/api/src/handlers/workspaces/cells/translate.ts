@@ -50,6 +50,7 @@ const cursorPartsSchema = v.tuple([
 ]);
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "cells.translate" },
   contentDelivery: {

@@ -373,6 +373,15 @@ type PreviewOutcome = Result<
   FileScanRejectedError | FileScanFailedError
 >;
 
+/** What every catalogue read shares: a public, cached, indexing-only read. */
+const PUBLIC_CATALOGUE_READ = {
+  effect: "read",
+  contract: "patch",
+  cache: { kind: "public", maxAge: 300 },
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  mcp: { type: "internal", reason: "public_indexing" },
+} as const;
+
 export type PublicKnowledgeDependencies = {
   renderPreview?: typeof renderTemplatePreview;
   scan?: typeof scanUpload;
@@ -415,10 +424,7 @@ export const createPublicKnowledgeEndpoints = (
 
   const listPacks = createSafePublicHandler(
     {
-      contract: "patch",
-      cache: { kind: "public", maxAge: 300 },
-      accountAccess: ACCOUNT_ACCESS.sandbox,
-      mcp: { type: "internal", reason: "public_indexing" },
+      ...PUBLIC_CATALOGUE_READ,
       response: safePublicHandlerResponseSchemasWithStatusText(
         listPacksResponseSchema,
       ),
@@ -433,10 +439,8 @@ export const createPublicKnowledgeEndpoints = (
 
   const readPack = createSafePublicHandler(
     {
-      contract: "patch",
-      cache: { kind: "public", maxAge: 300 },
-      accountAccess: ACCOUNT_ACCESS.sandbox,
-      mcp: { type: "internal", reason: "public_indexing" },
+      ...PUBLIC_CATALOGUE_READ,
+      effect: "unverified",
       params: packParams,
       response: safePublicHandlerResponseSchemasWithStatusText(
         readPackResponseSchema,
@@ -453,10 +457,8 @@ export const createPublicKnowledgeEndpoints = (
 
   const readTemplate = createSafePublicHandler(
     {
-      contract: "patch",
-      cache: { kind: "public", maxAge: 300 },
-      accountAccess: ACCOUNT_ACCESS.sandbox,
-      mcp: { type: "internal", reason: "public_indexing" },
+      ...PUBLIC_CATALOGUE_READ,
+      effect: "unverified",
       params: templateParams,
       response: safePublicHandlerResponseSchemasWithStatusText(
         templateMetadataResponseSchema,
@@ -470,10 +472,8 @@ export const createPublicKnowledgeEndpoints = (
 
   const readTemplatePreview = createSafePublicHandler(
     {
-      contract: "patch",
-      cache: { kind: "public", maxAge: 300 },
-      accountAccess: ACCOUNT_ACCESS.sandbox,
-      mcp: { type: "internal", reason: "public_indexing" },
+      ...PUBLIC_CATALOGUE_READ,
+      effect: "unverified",
       params: templateParams,
       response: safePublicHandlerResponseSchemasWithStatusText(
         readTemplatePreviewResponseSchema,
@@ -552,10 +552,7 @@ export const createPublicKnowledgeEndpoints = (
 
   const listStarters = createSafePublicHandler(
     {
-      contract: "patch",
-      cache: { kind: "public", maxAge: 300 },
-      accountAccess: ACCOUNT_ACCESS.sandbox,
-      mcp: { type: "internal", reason: "public_indexing" },
+      ...PUBLIC_CATALOGUE_READ,
       response: safePublicHandlerResponseSchemasWithStatusText(
         listStartersResponseSchema,
       ),
@@ -568,10 +565,8 @@ export const createPublicKnowledgeEndpoints = (
 
   const readStarter = createSafePublicHandler(
     {
-      contract: "patch",
-      cache: { kind: "public", maxAge: 300 },
-      accountAccess: ACCOUNT_ACCESS.sandbox,
-      mcp: { type: "internal", reason: "public_indexing" },
+      ...PUBLIC_CATALOGUE_READ,
+      effect: "unverified",
       params: starterParams,
       response: safePublicHandlerResponseSchemasWithStatusText(
         readStarterResponseSchema,

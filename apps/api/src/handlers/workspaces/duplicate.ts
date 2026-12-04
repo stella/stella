@@ -109,6 +109,7 @@ import { effectiveMatterVisibility } from "@/api/lib/workspaces/matter-visibilit
 import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
   realtime: organizationWorkspaceRealtimeUpdates,

@@ -64,6 +64,7 @@ import {
   bindOwnerSyntheticSessionAuthorizer,
   isPartnerOAuthClient,
   provisionOrgSsoMemberByProviderRecord,
+  recordSecurityEmailDispatch,
   rlsDb,
   rootDb,
 } from "@/api/db/root";
@@ -113,6 +114,11 @@ import {
   admitsWorkspaceStatus,
   type WorkspaceStatusAccess,
 } from "@/api/lib/auth/accessible-workspace";
+import {
+  dispatchAccountSecurityAlert,
+  organizationRoleElevationAlertEvent,
+  twoFactorCompletionAlertEvent,
+} from "@/api/lib/auth/account-security-alert";
 import { addressProof } from "@/api/lib/auth/address-proof";
 import type { AddressProof } from "@/api/lib/auth/address-proof";
 import { createAgentUserPlugin } from "@/api/lib/auth/agent-auth-user";
@@ -330,7 +336,11 @@ import type {
   CreateDesktopLinkGrantOptions,
 } from "@/api/lib/business-registries/desktop/link-grant-store";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
-import { verifyConfirmationOtp } from "@/api/lib/confirmation-otp";
+import {
+  TWO_FACTOR_MANAGE_PATH_OTP_PURPOSE,
+  type TwoFactorManagePath,
+  verifyConfirmationOtp,
+} from "@/api/lib/confirmation-otp";
 import { instrumentQueryOrigins } from "@/api/lib/db-query-counter";
 import {
   findAccountIdByEmail,
@@ -362,10 +372,15 @@ import { stashDevOtp } from "@/api/lib/dev-otp-store";
 import { ensureDefaultDocumentTypes } from "@/api/lib/document-types/defaults";
 import {
   isTransactionalEmailConfigured,
+  sendAccountSecurityAlertEmail,
   sendNewDeviceLoginEmail,
   sendOrganizationInvitation,
   sendOTPEmail,
 } from "@/api/lib/email/email";
+import {
+  securityEmailKindForAlert,
+  securityEmailOutcomeFromSend,
+} from "@/api/lib/email/security-email-log";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -773,6 +788,59 @@ const signInReviewUrl = (sessionId: string): string => {
   return url.toString();
 };
 
+const accountSecuritySettingsUrl = (): string =>
+  new URL(ACTIVE_SESSIONS_FRONTEND_PATH, env.FRONTEND_URL).toString();
+
+const ACCOUNT_SECURITY_ALERT_FAILED = failureSink({
+  event: "email.account_security_alert.failed",
+  expected: [],
+});
+
+const sendAccountSecurityAlertNow = async ({
+  userId,
+  email,
+  event,
+  request,
+}: {
+  userId: SafeId<"user">;
+  email: string;
+  event: NonNullable<ReturnType<typeof twoFactorCompletionAlertEvent>>;
+  request?: Request | undefined;
+}): Promise<void> => {
+  const lang = extractLangFromRequest(request);
+  const time = getNewDeviceLoginDateTimeFormat(lang).format(new Date());
+  const delivered = await Result.tryPromise({
+    try: async () =>
+      await sendAccountSecurityAlertEmail({
+        email,
+        event,
+        time,
+        securityUrl: accountSecuritySettingsUrl(),
+        lang,
+      }),
+    catch: (error) => error,
+  });
+  const kind = securityEmailKindForAlert(event);
+  if (Result.isError(delivered)) {
+    observeFailure(delivered.error, { sink: ACCOUNT_SECURITY_ALERT_FAILED });
+    await recordSecurityEmailDispatch({
+      userId,
+      kind,
+      outcome: "failed",
+    });
+    return;
+  }
+  const { outcome, providerMessageId } = securityEmailOutcomeFromSend(
+    delivered.value,
+  );
+  await recordSecurityEmailDispatch({
+    userId,
+    kind,
+    outcome,
+    providerMessageId,
+  });
+};
+
 /**
  * True when a sign-in endpoint's response body is the two-factor plugin's
  * "challenge pending" marker (`{ twoFactorRedirect: true }`). Narrowed
@@ -893,9 +961,13 @@ export const isSixDigitOtpBody = (body: unknown): body is { otp: string } =>
 type TwoFactorManageSession = Awaited<ReturnType<typeof getSessionFromCtx>>;
 
 type RequireTwoFactorManageOtpArgs = {
+  path: TwoFactorManagePath;
   body: unknown;
   session: TwoFactorManageSession;
 };
+
+const isTwoFactorManagePath = (path: string): path is TwoFactorManagePath =>
+  Object.hasOwn(TWO_FACTOR_MANAGE_PATH_OTP_PURPOSE, path);
 
 type SensitiveAuthPathContext = {
   body?: unknown;
@@ -1009,10 +1081,14 @@ export const resolveAuthoritativeSessionForSensitiveAuthPath = async <
   const storageSession: StorageSessionHookResult = {
     context: { query: { ...ctx.query, disableCookieCache: true } },
   };
-  if (TWO_FACTOR_SESSION_PATHS[path] === "challenge") {
+  if (!isTwoFactorManagePath(path)) {
     return Result.ok(storageSession);
   }
-  const gate = await requireTwoFactorManageOtp({ body: ctx.body, session });
+  const gate = await requireTwoFactorManageOtp({
+    path,
+    body: ctx.body,
+    session,
+  });
   return gate.map(() => storageSession);
 };
 
@@ -1036,6 +1112,7 @@ export const resolveAuthoritativeSessionForSensitiveAuthPath = async <
  * factor still needs the code for every transition, on every deployment.
  */
 const requireTwoFactorManageOtp = async ({
+  path,
   body,
   session,
 }: RequireTwoFactorManageOtpArgs): Promise<Result<void, APIError>> => {
@@ -1073,7 +1150,7 @@ const requireTwoFactorManageOtp = async ({
   }
 
   const verifyResult = await verifyConfirmationOtp({
-    purpose: "two-factor-manage",
+    purpose: TWO_FACTOR_MANAGE_PATH_OTP_PURPOSE[path],
     email: session.user.email,
     code: body.otp,
   });
@@ -2226,6 +2303,37 @@ export const createAuth = (
           );
         }
       },
+      async afterUpdateMemberRole({
+        member: updatedMember,
+        previousRole,
+        user: updatedUser,
+        organization: org,
+      }) {
+        const event = organizationRoleElevationAlertEvent({
+          organizationName: org.name,
+          previousRole,
+          newRole: updatedMember.role,
+        });
+        const endpoint = tryGetCurrentAuthEndpointContext();
+        const pendingDelivery = dispatchAccountSecurityAlert({
+          email: updatedUser.email,
+          event,
+          dependencies: {
+            isLocalDev: isLocalDevOpen,
+            isTransactionalEmailConfigured,
+            sendAlert: async (recipient, alertEvent) =>
+              await sendAccountSecurityAlertNow({
+                userId: brandPersistedUserId(updatedUser.id),
+                email: recipient,
+                event: alertEvent,
+                request: endpoint?.request,
+              }),
+          },
+        });
+        if (pendingDelivery !== undefined) {
+          await pendingDelivery;
+        }
+      },
       async afterRemoveMember({ member: removedMember, organization: org }) {
         const organizationId = brandPersistedOrganizationId(org.id);
         const userId = brandPersistedUserId(removedMember.userId);
@@ -3155,13 +3263,34 @@ export const createAuth = (
         }
         await assertSelfhostEmailOtpAllowed(ctx.path);
         if (ctx.path === "/unlink-account") {
+          const session = await getAuthoritativeSessionFromCtx(ctx);
           const result = await unlinkAccountWithConfirmation({
-            session: await getAuthoritativeSessionFromCtx(ctx),
+            session,
             body: ctx.body,
             request: ctx.request,
           });
           if (Result.isError(result)) {
             throw result.error;
+          }
+          if (session) {
+            dispatchAccountSecurityAlert({
+              email: session.user.email,
+              event: { type: "sign-in-method-unlinked" },
+              dependencies: {
+                isLocalDev: isLocalDevOpen,
+                isTransactionalEmailConfigured,
+                sendAlert: (recipient, alertEvent) => {
+                  ctx.context.runInBackground(
+                    sendAccountSecurityAlertNow({
+                      userId: brandPersistedUserId(session.user.id),
+                      email: recipient,
+                      event: alertEvent,
+                      request: ctx.request,
+                    }),
+                  );
+                },
+              },
+            });
           }
           return ctx.json({ status: true });
         }
@@ -3194,6 +3323,32 @@ export const createAuth = (
         return undefined;
       }),
       after: createAuthMiddleware(async (ctx) => {
+        const twoFactorAlert = twoFactorCompletionAlertEvent(ctx.path);
+        const activeSession = ctx.context.session;
+        if (
+          twoFactorAlert !== null &&
+          activeSession !== null &&
+          !(ctx.context.returned instanceof Error)
+        ) {
+          dispatchAccountSecurityAlert({
+            email: activeSession.user.email,
+            event: twoFactorAlert,
+            dependencies: {
+              isLocalDev: isLocalDevOpen,
+              isTransactionalEmailConfigured,
+              sendAlert: (recipient, alertEvent) => {
+                ctx.context.runInBackground(
+                  sendAccountSecurityAlertNow({
+                    userId: brandPersistedUserId(activeSession.user.id),
+                    email: recipient,
+                    event: alertEvent,
+                    request: ctx.request,
+                  }),
+                );
+              },
+            },
+          });
+        }
         const newSession = ctx.context.newSession;
         await sendNewDeviceNotice({
           path: ctx.path,
@@ -3216,37 +3371,67 @@ export const createAuth = (
             requestReview: async (signIn) =>
               await sessionSignInStore().requestReview(signIn),
             sendNotice: ({
+              userId,
               email,
               sessionId,
               device,
               ipAddress,
               createdAt,
+            }: {
+              userId: SafeId<"user">;
+              email: string;
+              sessionId: string;
+              device: Parameters<typeof sendNewDeviceLoginEmail>[0]["device"];
+              ipAddress: Parameters<
+                typeof sendNewDeviceLoginEmail
+              >[0]["ipAddress"];
+              createdAt: Date;
             }) => {
               const lang = extractLangFromRequest(ctx.request);
               const formattedTime =
                 getNewDeviceLoginDateTimeFormat(lang).format(createdAt);
 
               ctx.context.runInBackground(
-                sendNewDeviceLoginEmail({
-                  email,
-                  device,
-                  ipAddress,
-                  location: readViewerLocation({
-                    headers: ctx.request?.headers,
-                    clientAddress: sealedRequestClientAddress(),
-                  }),
-                  time: formattedTime,
-                  sessionsUrl: signInReviewUrl(sessionId),
-                  lang,
-                }).catch((error: unknown) => {
-                  captureError(
-                    error,
-                    handlerErrorContext("lib.notified", {
-                      source: "new-device-login-email",
-                    }),
-                  );
-                  throw error;
-                }),
+                (async () => {
+                  const delivered = await Result.tryPromise({
+                    try: async () =>
+                      await sendNewDeviceLoginEmail({
+                        email,
+                        device,
+                        ipAddress,
+                        location: readViewerLocation({
+                          headers: ctx.request?.headers,
+                          clientAddress: sealedRequestClientAddress(),
+                        }),
+                        time: formattedTime,
+                        sessionsUrl: signInReviewUrl(sessionId),
+                        lang,
+                      }),
+                    catch: (error) => error,
+                  });
+                  if (Result.isError(delivered)) {
+                    await recordSecurityEmailDispatch({
+                      userId,
+                      kind: "new_device_sign_in",
+                      outcome: "failed",
+                    });
+                    captureError(
+                      delivered.error,
+                      handlerErrorContext("lib.notified", {
+                        source: "new-device-login-email",
+                      }),
+                    );
+                    return;
+                  }
+                  const { outcome, providerMessageId } =
+                    securityEmailOutcomeFromSend(delivered.value);
+                  await recordSecurityEmailDispatch({
+                    userId,
+                    kind: "new_device_sign_in",
+                    outcome,
+                    providerMessageId,
+                  });
+                })(),
               );
             },
             isTransactionalEmailConfigured,

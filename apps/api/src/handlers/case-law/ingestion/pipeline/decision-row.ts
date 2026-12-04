@@ -521,13 +521,9 @@ const writeDecisionRow = async (
       });
     }
 
-    await tx.insert(caseLawDecisionIdentifiers).values(
-      write.plan.identifierRows.map((identifier) => ({
-        decisionId: insertedId,
-        ...identifier,
-        independentClaims: [DECISION_IDENTIFIER_CLAIM.HOST],
-      })),
-    );
+    await tx
+      .insert(caseLawDecisionIdentifiers)
+      .values(insertedIdentifierRows(insertedId, write.plan.identifierRows));
     await persistOwnCollectionPartTx(tx, write, scopedDb);
     return await finishInsertedRowTx(tx, write, insertedId, projectionLock);
   });
@@ -604,3 +600,17 @@ export const isConcurrentIdentityInsert = (error: unknown): boolean =>
   ].some((constraint) =>
     isPgConstraintError(error, PG_ERROR.UNIQUE_VIOLATION, constraint),
   );
+
+/**
+ * The identifier rows a decision's first write stores, each the host's own
+ * claim. A fixture that stands for an ingested row stores them through this.
+ */
+export const insertedIdentifierRows = (
+  decisionId: SafeId<"caseLawDecision">,
+  identifierRows: DecisionRowWrite["plan"]["identifierRows"],
+) =>
+  identifierRows.map((identifier) => ({
+    decisionId,
+    ...identifier,
+    independentClaims: [DECISION_IDENTIFIER_CLAIM.HOST],
+  }));

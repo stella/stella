@@ -7,6 +7,8 @@
  * and offline measurement; the ownership lint keeps shipped modules off
  * that entry and off the core.
  */
+import type { Result } from "better-result";
+
 import type { SectionUnit } from "./provision-citation-profile";
 import {
   type AdmittedProfile,
@@ -15,6 +17,8 @@ import {
 import {
   checkProvisionPathWithProfile,
   nominativeTitle as nominativeTitleWithProfile,
+  type NotCheckedByProfile,
+  type ProfileChecked,
   type ProvisionPath,
   readSectionSubdivisions as readSectionSubdivisionsWithProfile,
   renderProvisionAnchor as renderProvisionAnchorWithProfile,
@@ -26,6 +30,8 @@ import {
 
 export {
   anchorProvisionCitation,
+  type NotCheckedByProfile,
+  type ProfileChecked,
   type ProvisionPath,
   type ProvisionPathPart,
   type ProvisionPathRefusal,
@@ -68,20 +74,25 @@ export const readSectionSubdivisions = (
   text: string,
   profile: AdmittedProfile,
   unit: SectionUnit | null = null,
-): SubdivisionPath | null =>
+): ProfileChecked<SubdivisionPath> | null =>
   readSectionSubdivisionsWithProfile(text, admitted(profile), unit);
 
-/** A provision path as its publisher's anchor, by an admitted profile. */
+/**
+ * A provision path as its publisher's anchor, by an admitted profile: a
+ * path the profile's check, resolver or subdivision reader produced.
+ */
 export const renderProvisionAnchor = (
   profile: AdmittedProfile,
-  path: ProvisionPath,
-): string => renderProvisionAnchorWithProfile(admitted(profile), path);
+  path: ProfileChecked<ProvisionPath>,
+): Result<string, NotCheckedByProfile> =>
+  renderProvisionAnchorWithProfile(admitted(profile), path);
 
-/** A subdivision path as printed, by an admitted profile. */
+/** A subdivision path the profile produced, as printed, by an admitted profile. */
 export const renderSubdivisionCitation = (
   profile: AdmittedProfile,
-  path: SubdivisionPath,
-): string => renderSubdivisionCitationWithProfile(admitted(profile), path);
+  path: ProfileChecked<SubdivisionPath>,
+): Result<string, NotCheckedByProfile> =>
+  renderSubdivisionCitationWithProfile(admitted(profile), path);
 
 /** A declined title back in the nominative, by an admitted profile. */
 export const nominativeTitle = (

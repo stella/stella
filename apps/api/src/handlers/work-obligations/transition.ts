@@ -28,6 +28,7 @@ const transitionBody = v.object({
 
 const transitionWorkObligation = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Complete, cancel, or reopen governed work while preserving its lifecycle history. Completing or cancelling the task a workflow review gate raised approves or rejects that gate.",

@@ -35,6 +35,7 @@ const fromRunBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Save the position list a completed document review ran against as a new " +

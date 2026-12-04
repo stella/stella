@@ -2,11 +2,14 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
+import readBudgetLedger from "@/api/lib/db/read-budgets-unmeasured.json";
 import { isRecord } from "@/api/lib/type-guards";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
+import { PUBLIC_CORPUS_ROUTE_POLICY } from "@/api/public-corpus-policy";
 import { apiApp } from "@/api/server";
 import { MEASURED_REQUEST_SURFACES } from "@/api/tests/query-perf/request-surface-definition";
 
@@ -69,6 +72,7 @@ import {
 import { eInvoicePreviewScalingScenario } from "./e-invoice";
 import { emailReadingScalingScenario } from "./email-reading";
 import { fileContentScalingScenario } from "./file-content";
+import { fileDeliveryScalingScenario } from "./file-delivery";
 import { filePartListScalingScenario } from "./file-part-list";
 import { graphToolsScalingScenarios } from "./graph-tools";
 import { invoicePaymentScalingScenarios } from "./invoice-payments";
@@ -116,6 +120,8 @@ import {
   apiScalingSurface,
   mcpScalingSurface,
   parseScalingLedger,
+  parseTypedScalingLedger,
+  rehomedBaseEntries,
   scalingCoverageViolations,
   withNewWriteRoutes,
 } from "./surface";
@@ -145,6 +151,7 @@ const measuredApiScenarios = [
   exactIconScalingScenario,
   decisionSummaryScalingScenario,
   fileContentScalingScenario,
+  fileDeliveryScalingScenario,
   decisionAnchorRedirectsScalingScenario,
   decisionFilterValidationScalingScenario,
   browseCalendarScalingScenario,
@@ -367,6 +374,106 @@ test("removing any mounted read scenario makes its coverage fail", () => {
   }
 });
 
+const PUBLIC_READ_BASELINE =
+  "apps/api/src/tests/read-scaling/public-read-unmeasured.json";
+
+const parseIdList = (text: string, label: string): string[] => {
+  const parsed = v.safeParse(v.array(v.string()), JSON.parse(text));
+  return parsed.success
+    ? parsed.output
+    : panic(`${label} must be a list of surface ids`);
+};
+
+/**
+ * The surfaces of the public-read transport: every route the public corpus
+ * policy classes, and every MCP tool such a route exposes.
+ */
+const publicReadSurface = () => {
+  const policy = new Set(
+    // A policy key is `METHOD /path` below `/v1`.
+    Object.keys(PUBLIC_CORPUS_ROUTE_POLICY).map((key) => {
+      const space = key.indexOf(" ");
+      return `${key.slice(0, space)} /v1${key.slice(space + 1)}`;
+    }),
+  );
+  const mounted = apiApp.routes.filter(({ method, path: routePath }) =>
+    policy.has(`${method} ${routePath}`),
+  );
+  return {
+    routes: mounted,
+    tools: mounted.flatMap(({ definition: { config } }) =>
+      isRecord(config["mcp"]) &&
+      config["mcp"]["type"] === "tool" &&
+      typeof config["mcp"]["name"] === "string"
+        ? [config["mcp"]["name"]]
+        : [],
+    ),
+  };
+};
+
+test("every public-read route declares a read, or unverified while it waits on its baseline", () => {
+  const { routes } = publicReadSurface();
+  expect(routes.length).toBe(Object.keys(PUBLIC_CORPUS_ROUTE_POLICY).length);
+  // `route-effect.test.ts` holds a public unverified route to its baseline.
+  expect(
+    routes
+      .filter(({ definition }) => definition.config.effect === "write")
+      .map(({ method, path: routePath }) => `${method} ${routePath}`),
+  ).toEqual([]);
+});
+
+test("no public-read surface waits in an unmeasured ledger beyond its baseline", () => {
+  const { routes, tools } = publicReadSurface();
+  const apiExempt = new Set(
+    [...apiLedger.unmeasuredReads, ...apiLedger.pendingWriteHarness].map(
+      ({ id }) => id,
+    ),
+  );
+  const mcpExempt = new Set(
+    [...mcpLedger.unmeasuredReads, ...mcpLedger.pendingWriteHarness].map(
+      ({ id }) => id,
+    ),
+  );
+  const budgetExempt = new Set(readBudgetLedger.map(({ id }) => id));
+  const waiting = [
+    ...routes
+      .map(({ method, path: routePath }) => `${method} ${routePath}`)
+      .filter((id) => apiExempt.has(id)),
+    ...[...new Set(tools)]
+      .filter((name) => mcpExempt.has(name) || budgetExempt.has(`mcp:${name}`))
+      .map((name) => `mcp:${name}`),
+  ].toSorted();
+  // The baseline only shrinks: a public read missing from it may not wait,
+  // and a listed one that no longer waits must leave it. Nothing here is
+  // dated, so no later change fails on a deadline it did not touch.
+  const baseline = parseIdList(
+    readFileSync(path.join(repoRoot, PUBLIC_READ_BASELINE), "utf-8"),
+    PUBLIC_READ_BASELINE,
+  );
+  expect(
+    waiting
+      .filter((id) => !baseline.includes(id))
+      .map(
+        (id) => `${id}: a public read waits unmeasured outside the baseline`,
+      ),
+  ).toEqual([]);
+  expect(
+    baseline
+      .filter((id) => !waiting.includes(id))
+      .map((id) => `${id}: measured or gone; remove it from the baseline`),
+  ).toEqual([]);
+  expect(
+    runLedgerMembershipGuard({
+      ledgerRel: PUBLIC_READ_BASELINE,
+      repoRoot,
+      parseLedger: parseIdList,
+      label: "public-read-unmeasured",
+      remediation: "measure the public-read surface instead",
+      args: ["--base", treeBaseRevision({ repoRoot })],
+    }),
+  ).toBe(0);
+});
+
 test("every MCP scenario names a registered tool", () => {
   for (const scenario of mcpScalingScenarios) {
     expect(
@@ -393,6 +500,13 @@ for (const { kind, surface, ledger, measured } of [
   },
 ]) {
   describe(`${kind} scaling census`, () => {
+    test("every exemption carries the typed reason of its section", () => {
+      expect(
+        parseTypedScalingLedger(ledger, `${kind}-scaling`).unmeasuredReads
+          .length,
+      ).toBeGreaterThan(0);
+    });
+
     test("every read has an exercised case or reasoned exemption", () => {
       expect(surface.reads.length).toBeGreaterThan(0);
       expect(
@@ -421,10 +535,16 @@ for (const { kind, surface, ledger, measured } of [
           ledgerRel: `apps/api/src/tests/read-scaling/${kind}-scaling-ledger.json`,
           repoRoot,
           parseLedger: parseScalingLedger,
-          // A write route this change mounts may enter with its reason.
+          // A base entry moves to the section its surface's declared effect
+          // selects; a write route this change mounts may enter with its
+          // reason.
           normalizeBaseEntries: ({ entries }) =>
             withNewWriteRoutes({
-              base: entries,
+              base: rehomedBaseEntries({
+                base: entries,
+                reads: surface.reads,
+                writes: surface.writes,
+              }),
               current: parseScalingLedger(
                 JSON.stringify(ledger),
                 `${kind}-scaling`,

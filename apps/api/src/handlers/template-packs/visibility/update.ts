@@ -17,6 +17,7 @@ const updateTemplatePackVisibilityBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Hide or show the bundled template-pack catalogue for the organization. " +

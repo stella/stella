@@ -1,3 +1,5 @@
+// parser-output-unchanged: expected payloads survive publisher interstitial markers.
+// parser-output-unchanged: the common publisher page classifier preserves accepted payloads.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -10,6 +12,10 @@ import { panic, Result } from "better-result";
 import { parseXmlDocument } from "slimdom";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
+  readOutcomeOfStatus,
+  type ReadRefusalScope,
+} from "@stll/case-law-ingestion-core/read-outcome";
 import {
   isExcludedHtmlTag,
   visibleHtmlText,
@@ -26,16 +32,63 @@ type PublisherPageReason =
   | "too-small"
   | "content-type"
   | "interstitial"
+  | "relayed-refusal"
+  | "unexpected-format"
   | "invalid-syntax"
   | "invalid-shape";
 
+const PUBLISHER_PAGE_CLASSIFICATION = {
+  "too-small": "unavailable",
+  "content-type": "unavailable",
+  "unexpected-format": "unavailable",
+  interstitial: "refusal",
+  "relayed-refusal": "refusal",
+  "invalid-syntax": "unusable",
+  "invalid-shape": "unusable",
+} as const satisfies Record<PublisherPageReason, string>;
+
 const PUBLISHER_PAGE_STOP_KIND = {
-  "too-small": INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-  "content-type": INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-  interstitial: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-  "invalid-syntax": INGESTION_STOP_KIND.ADAPTER_ERROR,
-  "invalid-shape": INGESTION_STOP_KIND.ADAPTER_ERROR,
-} as const satisfies Record<PublisherPageReason, IngestionStopKind>;
+  unavailable: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+  refusal: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+  unusable: INGESTION_STOP_KIND.ADAPTER_ERROR,
+} as const satisfies Record<
+  (typeof PUBLISHER_PAGE_CLASSIFICATION)[PublisherPageReason],
+  IngestionStopKind
+>;
+
+const PAGE_CLASSIFIER = Symbol("publisher page classifier");
+
+type PublisherPageContext = {
+  adapterKey: string;
+  cursor: string | null;
+  headers?: Headers | undefined;
+  refusalScope?: ReadRefusalScope | undefined;
+  httpStatus?: number | undefined;
+  emptyBody?: "inspect" | undefined;
+};
+
+type PageEvidenceDetails = {
+  message?: string | undefined;
+  httpStatus?: number | undefined;
+};
+
+type PageDiagnostic = "missing-result-count";
+
+export type PublisherPageEvidence = PageEvidenceDetails &
+  (
+    | { type: "expected-content-missing" | "body-did-not-parse" }
+    | { type: "expected-content-invalid"; diagnostic?: PageDiagnostic }
+    | { type: "relay-envelope"; refusalEvidence?: "documented" | undefined }
+  );
+
+type ValidatorFailure =
+  | "too-small"
+  | "content-type"
+  | "interstitial"
+  | "invalid-syntax"
+  | "invalid-shape";
+type PageInspectionFailure =
+  PublisherPageEvidence | (PageEvidenceDetails & { type: ValidatorFailure });
 
 export class PublisherPageError extends AdapterFetchError {
   static {
@@ -44,21 +97,56 @@ export class PublisherPageError extends AdapterFetchError {
 
   override readonly name = "PublisherPageError";
   readonly reason: PublisherPageReason;
+  readonly #classification: (typeof PUBLISHER_PAGE_CLASSIFICATION)[PublisherPageReason];
+  readonly refusalScope: ReadRefusalScope;
+  readonly diagnostic: PageDiagnostic | undefined;
 
-  constructor({
-    reason,
-    ...context
-  }: {
-    reason: PublisherPageReason;
-    adapterKey: string;
-    cursor: string | null;
-  }) {
+  constructor(
+    owner: typeof PAGE_CLASSIFIER,
+    {
+      adapterKey,
+      cursor,
+      headers,
+      refusalScope = "source",
+      reason,
+      message,
+      httpStatus,
+      diagnostic,
+    }: PublisherPageContext & {
+      reason: PublisherPageReason;
+      message?: string | undefined;
+      httpStatus?: number | undefined;
+      diagnostic?: PageDiagnostic | undefined;
+    },
+  ) {
+    if (owner !== PAGE_CLASSIFIER) {
+      panic("Publisher page failures require the shared classifier");
+    }
+    const classification = PUBLISHER_PAGE_CLASSIFICATION[reason];
+    const retryAfter = headers?.get("Retry-After") ?? undefined;
+    const failedStatus =
+      httpStatus !== undefined && (httpStatus < 200 || httpStatus >= 300)
+        ? httpStatus
+        : undefined;
     super({
-      ...context,
-      message: `Publisher page rejected: ${reason}`,
-      stopKind: PUBLISHER_PAGE_STOP_KIND[reason],
+      adapterKey,
+      cursor,
+      message: message ?? `Publisher page rejected: ${reason}`,
+      ...(failedStatus === undefined ? {} : { httpStatus: failedStatus }),
+      ...(retryAfter === undefined ? {} : { retryAfter }),
+      stopKind:
+        classification === "refusal" && refusalScope !== "source"
+          ? INGESTION_STOP_KIND.ADAPTER_ERROR
+          : PUBLISHER_PAGE_STOP_KIND[classification],
     });
     this.reason = reason;
+    this.#classification = classification;
+    this.refusalScope = refusalScope;
+    this.diagnostic = diagnostic;
+  }
+
+  get classification() {
+    return this.#classification;
   }
 }
 
@@ -68,11 +156,9 @@ export class PublisherPageError extends AdapterFetchError {
  * Their challenge pages answer an automated client in place of the page it
  * asked for, often with a 200, so a parser reads them as a malformed or empty
  * answer and the source fails as if our code were broken. Each is recognised
- * by a header or a marker that its challenge always carries and that a
- * published decision or listing does not.
+ * by a challenge header, or by a body marker when expected content is absent.
  */
-export type BotChallengeVendor =
-  "imperva" | "cloudflare" | "aws-waf" | "datadome";
+type BotChallengeVendor = "imperva" | "cloudflare" | "aws-waf" | "datadome";
 
 const BOT_CHALLENGE_BODY_MARKERS = [
   { vendor: "imperva", marker: "_Incapsula_Resource" },
@@ -87,14 +173,16 @@ const BOT_CHALLENGE_BODY_MARKERS = [
  * this is a page someone published, whatever words it quotes.
  */
 const BOT_CHALLENGE_MAX_CHARS = 64 * 1024;
+const HTML_PAGE_PREFIX =
+  /^\s*(?:<!doctype\s+html\b|<html\b|<head\b|<body\b|<form\b|<script\b|<iframe\b|<meta\b)/iu;
+const EXPLICIT_INTERSTITIAL_HINT = /\b(?:password|http-equiv)\b/iu;
 
 /**
  * The vendor whose bot challenge answered in place of the publisher, or null
  * when the response is the publisher's own. A challenge is the publisher
  * refusing automated clients, never a defect of the reader that met it.
  */
-export const readBotChallenge = (
-  text: string,
+const readBotChallengeHeader = (
   headers?: Headers,
 ): BotChallengeVendor | null => {
   if (headers?.get("cf-mitigated")?.toLowerCase() === "challenge") {
@@ -104,30 +192,195 @@ export const readBotChallenge = (
   if (wafAction === "challenge" || wafAction === "captcha") {
     return "aws-waf";
   }
-  if (text.length > BOT_CHALLENGE_MAX_CHARS) {
+  return null;
+};
+
+const readBotChallenge = (text: string): BotChallengeVendor | null => {
+  if (
+    text.length > BOT_CHALLENGE_MAX_CHARS ||
+    !text.trimStart().startsWith("<") ||
+    !BOT_CHALLENGE_BODY_MARKERS.some(({ marker }) => text.includes(marker))
+  ) {
     return null;
   }
+  // A decision can quote a vendor marker as text. Check the markup that
+  // loads the challenge and stay out of the decision's visible text.
+  const $ = load(text);
+  const challengeMarkup = $("*")
+    .toArray()
+    .filter(
+      (node) =>
+        isTag(node) &&
+        (isExcludedHtmlTag(node.name.toLowerCase()) || node.name === "iframe"),
+    )
+    .map((node) => $(node).toString())
+    .join("\n");
   return (
-    BOT_CHALLENGE_BODY_MARKERS.find(({ marker }) => text.includes(marker))
-      ?.vendor ?? null
+    BOT_CHALLENGE_BODY_MARKERS.find(({ marker }) =>
+      challengeMarkup.includes(marker),
+    )?.vendor ?? null
   );
 };
 
 type PublisherPageKind = "json" | "html" | "xml" | "pdf" | "zip";
 
+type PublisherPageReaderOptions<
+  TBody,
+  TValue,
+  TEvidence = PublisherPageEvidence,
+> = PublisherPageContext & {
+  body: TBody;
+  inspect: (body: TBody) => Result<TValue, TEvidence>;
+  /** Whether validated content would settle the page without any records. */
+  isEmpty: (value: TValue) => boolean;
+};
+
+const relayedErrorReason = ({
+  httpStatus: status,
+  refusalEvidence,
+}: Extract<
+  PublisherPageEvidence,
+  { type: "relay-envelope" }
+>): PublisherPageReason => {
+  if (
+    refusalEvidence === "documented" ||
+    status === 429 ||
+    (status !== undefined &&
+      readOutcomeOfStatus(status, "source", null).type === "refused")
+  ) {
+    return "relayed-refusal";
+  }
+  return status !== undefined &&
+    (status < 300 || status === 408 || status >= 500)
+    ? "unexpected-format"
+    : "invalid-shape";
+};
+
+const startsJsonContainer = (text: string): boolean => {
+  const first = text.trimStart().at(0);
+  return first === "{" || first === "[";
+};
+
+const inspectedFailureReason = (
+  failure: PageInspectionFailure,
+  body: string | Uint8Array,
+): PublisherPageReason => {
+  if (failure.type === "relay-envelope") {
+    return relayedErrorReason(failure);
+  }
+  if (failure.type === "expected-content-invalid") {
+    return "invalid-shape";
+  }
+  if (failure.type === "body-did-not-parse") {
+    const text = typeof body === "string" ? body : decodePublisherBytes(body);
+    return startsJsonContainer(text) ? "invalid-syntax" : "unexpected-format";
+  }
+  return failure.type === "expected-content-missing"
+    ? "unexpected-format"
+    : failure.type;
+};
+
+const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
+  {
+    body,
+    inspect,
+    isEmpty,
+    ...context
+  }: PublisherPageReaderOptions<TBody, TValue, PageInspectionFailure>,
+  challengeText: string,
+): Result<TValue, PublisherPageError> => {
+  const refusal = (challenge: BotChallengeVendor | null) =>
+    Result.err(
+      new PublisherPageError(PAGE_CLASSIFIER, {
+        ...context,
+        reason: "interstitial",
+        message:
+          challenge === null
+            ? undefined
+            : `${context.adapterKey}: publisher answered a bot challenge (${challenge})`,
+      }),
+    );
+  const headerChallenge = readBotChallengeHeader(context.headers);
+  if (headerChallenge !== null) {
+    return refusal(headerChallenge);
+  }
+  const hasRetryAfter = context.headers?.has("Retry-After") === true;
+  const inspected: Result<TValue, PageInspectionFailure> =
+    body.length === 0 && context.emptyBody !== "inspect"
+      ? Result.err({ type: "too-small" })
+      : inspect(body);
+  if (inspected.isOk()) {
+    return hasRetryAfter && isEmpty(inspected.value)
+      ? refusal(null)
+      : Result.ok(inspected.value);
+  }
+  if (hasRetryAfter) {
+    return refusal(null);
+  }
+  if (inspected.error.type !== "expected-content-invalid") {
+    const challenge = readBotChallenge(challengeText);
+    if (
+      challenge !== null ||
+      (challengeText.length <= BOT_CHALLENGE_MAX_CHARS &&
+        challengeText.trimStart().startsWith("<") &&
+        EXPLICIT_INTERSTITIAL_HINT.test(challengeText) &&
+        isExplicitHtmlInterstitial(load(challengeText)))
+    ) {
+      return refusal(challenge);
+    }
+  }
+  const { message, httpStatus } = inspected.error;
+  return Result.err(
+    new PublisherPageError(PAGE_CLASSIFIER, {
+      ...context,
+      reason: inspectedFailureReason(inspected.error, body),
+      message,
+      diagnostic:
+        inspected.error.type === "expected-content-invalid"
+          ? inspected.error.diagnostic
+          : undefined,
+      httpStatus:
+        inspected.error.type === "relay-envelope"
+          ? httpStatus
+          : (httpStatus ?? context.httpStatus),
+    }),
+  );
+};
+
+export const readPublisherTextPage = <TValue>(
+  options: PublisherPageReaderOptions<string, TValue>,
+): Result<TValue, PublisherPageError> =>
+  readCheckedPublisherPage(options, options.body);
+
+export const readPublisherBytesPage = <TValue>(
+  options: PublisherPageReaderOptions<Uint8Array, TValue>,
+): Result<TValue, PublisherPageError> =>
+  readCheckedPublisherPage(options, challengeTextOf(options.body));
+
+const decodePublisherBytes = (body: Uint8Array): string =>
+  new TextDecoder().decode(body);
+
+const challengeTextOf = (body: string | Uint8Array): string => {
+  if (typeof body === "string") {
+    return body;
+  }
+  return body.byteLength <= BOT_CHALLENGE_MAX_CHARS
+    ? decodePublisherBytes(body)
+    : "";
+};
+
 type PublisherPageExpectation = {
   kind: PublisherPageKind;
   minBytes?: number;
+  contentType?: "advisory" | undefined;
   /** Shape of the parsed JSON, or the text/bytes for other content kinds. */
   shape?: (value: unknown) => boolean;
 };
 
-type ValidatePublisherPageOptions = {
+type ValidatePublisherPageOptions = PublisherPageContext & {
   body: string | Uint8Array;
   expectation: PublisherPageExpectation;
-  adapterKey: string;
-  cursor: string | null;
-  headers?: Headers;
+  isEmpty: (value: unknown) => boolean;
 };
 
 const MIME_TYPES = {
@@ -162,18 +415,17 @@ const matchesContentType = (
   );
 };
 
+const isExplicitHtmlInterstitial = ($: ReturnType<typeof load>): boolean =>
+  $("form input[type=password]").length > 0 ||
+  $("meta[http-equiv]")
+    .toArray()
+    .some(
+      (element) => $(element).attr("http-equiv")?.toLowerCase() === "refresh",
+    );
+
 const isHtmlInterstitial = (text: string): boolean => {
   const $ = load(text);
-  if ($("form input[type=password]").length > 0) {
-    return true;
-  }
-  if (
-    $("meta[http-equiv]")
-      .toArray()
-      .some(
-        (element) => $(element).attr("http-equiv")?.toLowerCase() === "refresh",
-      )
-  ) {
+  if (isExplicitHtmlInterstitial($)) {
     return true;
   }
   const content = $("body").clone();
@@ -231,7 +483,7 @@ type ReadPublisherPageContentOptions = {
   body: string | Uint8Array;
   bytes: Uint8Array;
   text: string;
-  reject: (reason: PublisherPageReason) => Result<never, PublisherPageError>;
+  reject: (reason: ValidatorFailure) => Result<never, PageInspectionFailure>;
 };
 
 const readPublisherPageContent = ({
@@ -240,7 +492,7 @@ const readPublisherPageContent = ({
   bytes,
   text,
   reject,
-}: ReadPublisherPageContentOptions): Result<unknown, PublisherPageError> => {
+}: ReadPublisherPageContentOptions): Result<unknown, PageInspectionFailure> => {
   switch (kind) {
     case "json": {
       const parsed = Result.try({
@@ -248,7 +500,7 @@ const readPublisherPageContent = ({
         catch: () => null,
       });
       if (parsed.isErr()) {
-        return reject("invalid-syntax");
+        return Result.err({ type: "body-did-not-parse" });
       }
       return Result.ok(parsed.value);
     }
@@ -273,9 +525,6 @@ const readPublisherPageContent = ({
       }
       return Result.ok(body);
     case "html":
-      if (isHtmlInterstitial(text)) {
-        return reject("interstitial");
-      }
       return Result.ok(body);
     default:
       kind satisfies never;
@@ -287,15 +536,26 @@ const readPublisherPageContent = ({
 export const validatePublisherPage = ({
   body,
   expectation,
-  adapterKey,
-  cursor,
-  headers,
-}: ValidatePublisherPageOptions): Result<unknown, PublisherPageError> => {
-  const reject = (reason: PublisherPageReason) =>
-    Result.err(new PublisherPageError({ adapterKey, cursor, reason }));
-  if (headers?.has("retry-after")) {
-    return reject("interstitial");
-  }
+  ...context
+}: ValidatePublisherPageOptions): Result<unknown, PublisherPageError> =>
+  readCheckedPublisherPage(
+    {
+      ...context,
+      body,
+      inspect: (payload) =>
+        inspectPublisherPage(payload, expectation, context.headers),
+    },
+    challengeTextOf(body),
+  );
+
+const inspectPublisherPage = (
+  body: string | Uint8Array,
+  expectation: PublisherPageExpectation,
+  headers: Headers | undefined,
+): Result<unknown, PageInspectionFailure> => {
+  const reject = (
+    type: ValidatorFailure,
+  ): Result<never, PageInspectionFailure> => Result.err({ type });
   const bytes =
     typeof body === "string" ? new TextEncoder().encode(body) : body;
   if (bytes.byteLength < (expectation.minBytes ?? 1)) {
@@ -304,15 +564,16 @@ export const validatePublisherPage = ({
   const text =
     typeof body === "string"
       ? body
-      : new TextDecoder().decode(
+      : decodePublisherBytes(
           expectation.kind === "zip" ? bytes.subarray(0, 256) : bytes,
         );
-  // Before the content type: a challenge served as HTML where JSON was asked
-  // for is the publisher refusing us, not a page in the wrong format.
-  if (readBotChallenge(text, headers) !== null) {
-    return reject("interstitial");
-  }
-  if (!matchesContentType(headers, expectation.kind)) {
+  const wrongContentType =
+    expectation.contentType !== "advisory" &&
+    !matchesContentType(headers, expectation.kind);
+  if (
+    wrongContentType &&
+    (expectation.kind !== "json" || !startsJsonContainer(text))
+  ) {
     return reject("content-type");
   }
   if (
@@ -323,11 +584,7 @@ export const validatePublisherPage = ({
   ) {
     return reject("too-small");
   }
-  const looksHtml =
-    /^\s*(?:<!doctype\s+html\b|<html\b|<head\b|<body\b|<form\b|<script\b)/iu.test(
-      text,
-    );
-  if (looksHtml && expectation.kind !== "html") {
+  if (HTML_PAGE_PREFIX.test(text) && expectation.kind !== "html") {
     return reject("content-type");
   }
   const content = readPublisherPageContent({
@@ -342,6 +599,17 @@ export const validatePublisherPage = ({
   }
   if (expectation.shape !== undefined && !expectation.shape(content.value)) {
     return reject("invalid-shape");
+  }
+  if (wrongContentType) {
+    return reject("content-type");
+  }
+  if (
+    expectation.kind === "html" &&
+    expectation.shape === undefined &&
+    text.length <= BOT_CHALLENGE_MAX_CHARS &&
+    (readBotChallenge(text) !== null || isHtmlInterstitial(text))
+  ) {
+    return reject("interstitial");
   }
   return content;
 };

@@ -7,6 +7,7 @@ import {
   type BusinessRegistrySlug,
 } from "@stll/api-contract";
 
+import { toRegistryChatToolError } from "@/api/handlers/chat/tools/registry-adapter/registry-tool-error";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -16,8 +17,13 @@ import {
   LOOKUP_DETAIL_DESCRIPTION,
   type RegistryHandler,
   type RegistryJurisdictionCode,
+  SLOVAK_REGISTRY_GUIDANCE,
+  validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
-import type { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import {
+  type ChatToolError,
+  HandlerError,
+} from "@/api/lib/errors/tagged-errors";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -183,7 +189,12 @@ export const createBusinessRegistryTools = ({
     [BUSINESS_REGISTRY_LOOKUP_TOOL_NAME]: toolDefinition({
       name: BUSINESS_REGISTRY_LOOKUP_TOOL_NAME,
       description:
-        TOOL_DESCRIPTION_BASE + nameSearchGuidance + canonicalOnlySuffix,
+        TOOL_DESCRIPTION_BASE +
+        nameSearchGuidance +
+        canonicalOnlySuffix +
+        (enabledHandlers.some(({ slug }) => slug === "rpo")
+          ? " Slovakia defaults to RPO."
+          : ""),
       inputSchema: toTanStackToolSchema(inputSchema),
     }).server(async ({ detail, jurisdiction, limit, query, registry }) => {
       const observer = actionRequestObserver(
@@ -210,6 +221,21 @@ export const createBusinessRegistryTools = ({
               : `Registry '${registry}' does not cover jurisdiction ${jurisdiction}`,
         };
       }
+      const invalidSelection = validateRegistryLookupSelection(
+        handler.slug,
+        detail,
+        query,
+      );
+      if (invalidSelection) {
+        return raiseChatToolError(
+          toRegistryChatToolError({
+            type: "structured",
+            code: "validation_error",
+            message: invalidSelection.message,
+            hint: SLOVAK_REGISTRY_GUIDANCE,
+          }),
+        );
+      }
       const result = await executeRegistryLookup({
         observer,
         permit: grantThirdPartyOutboundPermit(),
@@ -235,6 +261,21 @@ export const createBusinessRegistryTools = ({
       // as structured strings rather than throwing — the model can
       // explain the failure to the user instead of the call
       // crashing the chat turn.
+      if (
+        HandlerError.is(result) &&
+        handler.slug === "orsr" &&
+        result.code === "upstream_unavailable"
+      ) {
+        return raiseChatToolError(
+          toRegistryChatToolError({
+            type: "structured",
+            code: "upstream_unavailable",
+            message: result.message,
+            hint: "Use rpo for ordinary Slovak company information.",
+            retryable: result.retryable ?? false,
+          }),
+        );
+      }
       if (result instanceof Error) {
         return { error: result.message };
       }
@@ -250,8 +291,8 @@ type ResolveHandlerOptions = {
 };
 
 /**
- * A named register must cover the jurisdiction; otherwise the jurisdiction's
- * primary register answers, or its only enabled one when the primary is off.
+ * A named register must cover the jurisdiction. An omitted registry selects the
+ * jurisdiction's enabled primary register.
  */
 const resolveHandler = ({
   enabledHandlers,
@@ -264,33 +305,27 @@ const resolveHandler = ({
   if (registry !== undefined) {
     return candidates.find(({ slug }) => slug === registry);
   }
-  const [sole, ...others] = candidates;
-  return (
-    candidates.find(
-      ({ jurisdictionRole }) => jurisdictionRole.type === "primary",
-    ) ?? (others.length === 0 ? sole : undefined)
+  return candidates.find(
+    ({ jurisdictionRole }) => jurisdictionRole.type === "primary",
   );
 };
 
 /**
  * Describe the optional `registry` input: omitted, the jurisdiction's default
- * register answers; each enabled supplementary register says what it adds.
+ * register answers. Explain when to select an explicit-only register.
  */
 const registryDescription = (
   enabledHandlers: readonly RegistryHandler[],
 ): string => {
-  const supplementary = enabledHandlers.flatMap(
-    ({ country, jurisdictionRole, slug }) =>
-      jurisdictionRole.type === "supplementary"
-        ? [`${slug} (${country}) covers ${jurisdictionRole.coverage}`]
-        : [],
+  const explicit = enabledHandlers.flatMap(({ jurisdictionRole }) =>
+    jurisdictionRole.type === "explicit-only"
+      ? [jurisdictionRole.guidance]
+      : [],
   );
   const base =
     "Register to query within the jurisdiction. Omit to use the " +
     "jurisdiction's default register.";
-  return supplementary.length > 0
-    ? `${base} ${supplementary.join("; ")}.`
-    : base;
+  return [base, ...explicit].join(" ");
 };
 
 const canonicalOnlyQueryGuidanceFor = (

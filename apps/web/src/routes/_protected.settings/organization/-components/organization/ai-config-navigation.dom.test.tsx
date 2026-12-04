@@ -808,7 +808,7 @@ test("Advanced shows catalog defaults, saves only explicit overrides and resets 
     screen.getByText(messages.organization.aiConfig.defaultRationale.chat),
   ).toBeDefined();
   const overrideId = getModelOptionsForRole({
-    provider: "google",
+    source: { provider: "google" },
     role: "chat",
   }).find((modelId) => modelId !== BYOK_DEFAULT_MODELS.google.chat.modelId);
   if (overrideId === undefined) {
@@ -879,7 +879,7 @@ test("provider title and trailing add action share the section header", async ()
 
 test("Advanced displays defaults returned by the server even when catalog recommendations differ", async () => {
   const modelId = getModelOptionsForRole({
-    provider: "google",
+    source: { provider: "google" },
     role: "chat",
   }).find((candidate) => candidate !== GOOGLE_DEFAULTS.chat.modelId);
   if (modelId === undefined) {
@@ -1179,7 +1179,7 @@ test("replacing the first saved key preserves provider order and every default r
 
 test("resetting and reselecting the saved override clears dirty state and the leave prompt", async () => {
   const modelId = getModelOptionsForRole({
-    provider: "google",
+    source: { provider: "google" },
     role: "chat",
   }).find((candidate) => candidate !== BYOK_DEFAULT_MODELS.google.chat.modelId);
   if (modelId === undefined) {
@@ -1435,7 +1435,7 @@ test("one page header save writes credential, model and decision changes togethe
     }),
   );
   const modelId = getModelOptionsForRole({
-    provider: "google",
+    source: { provider: "google" },
     role: "chat",
   }).find((candidate) => candidate !== BYOK_DEFAULT_MODELS.google.chat.modelId);
   if (modelId === undefined) {
@@ -2078,4 +2078,116 @@ test("recovering readable AI settings cancels pending removal and preserves auxi
   expect(JSON.parse(writes().at(0)?.body ?? "null")).toEqual({
     apiKey: "fixture-deepl-key",
   });
+});
+
+test("an Azure resource saved before validation lists its deployments, picks one per mode and saves them", async () => {
+  const labels = messages.organization.aiConfig;
+  const endpoint = "https://fixture.openai.azure.com/openai";
+  const azureConfig = {
+    configured: true,
+    defaultModels: EMPTY_DEFAULTS,
+    providerDefaultModels: [
+      { provider: "azure_foundry", defaultModels: EMPTY_DEFAULTS },
+    ],
+    instanceProvisioned: false,
+    decisionInstanceProvisioned: false,
+    verificationDecisionModel: { enabled: false, available: false },
+    providers: [
+      {
+        provider: "azure_foundry",
+        apiKeyMasked: "abcd****wxyz",
+        endpoint,
+        deployments: { status: "needs-validation" },
+        region: "global",
+      },
+    ],
+    overrideModels: null,
+    decision: null,
+  } satisfies OrganizationAIConfig;
+  await mount(azureConfig);
+  expect(
+    providerQueries().getByText(labels.azure.needsValidation),
+  ).toBeDefined();
+  // No catalog default exists, so the mode pickers open and say why saving waits.
+  expect(
+    screen
+      .getByRole("button", { name: messages.common.advanced })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  expect(screen.getByText(labels.azure.chooseDeployments)).toBeDefined();
+
+  fireEvent.change(
+    providerQueries().getByLabelText(labels.deploymentNamePlaceholder),
+    {
+      target: { value: "contracts-gpt" },
+    },
+  );
+  fireEvent.click(
+    providerQueries().getByRole("combobox", { name: labels.azure.family }),
+  );
+  const family = await screen.findByRole("option", { name: "OpenAI" });
+  act(() => {
+    fireEvent.pointerDown(family, { pointerType: "mouse", button: 0 });
+    fireEvent.click(family);
+  });
+  fireEvent.click(
+    providerQueries().getByRole("button", { name: labels.azure.addDeployment }),
+  );
+  const pickDeployment = async (role: keyof typeof labels.roles) => {
+    const roleLabel = labels.roles[role];
+    const row = screen.getByRole("group", { name: roleLabel });
+    fireEvent.click(
+      within(row).getByLabelText(
+        labels.providerForRole.replace("{role}", () => roleLabel),
+      ),
+    );
+    const provider = await screen.findByRole("option", {
+      name: "Azure AI Foundry",
+    });
+    act(() => {
+      fireEvent.pointerDown(provider, { pointerType: "mouse", button: 0 });
+      fireEvent.click(provider);
+    });
+    await waitFor(() => {
+      const model = within(row).getByLabelText(
+        labels.modelForRole.replace("{role}", () => roleLabel),
+      );
+      expect(model instanceof HTMLInputElement ? model.value : null).toBe(
+        "contracts-gpt",
+      );
+    });
+  };
+  // Browse follows fast and PDF is not Azure's, so these three are required.
+  await pickDeployment("chat");
+  await pickDeployment("fast");
+  await pickDeployment("reasoning");
+  expect(screen.queryByText(labels.azure.chooseDeployments)).toBeNull();
+  // PDF has no Azure option: no listed deployment is a Claude one.
+  expect(
+    within(screen.getByRole("group", { name: labels.roles.pdf })).getByText(
+      labels.roleUnavailable.replace("{provider}", () => "Azure AI Foundry"),
+    ),
+  ).toBeDefined();
+
+  savePage();
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  const deployment = { provider: "azure_foundry", modelId: "contracts-gpt" };
+  const written: unknown = JSON.parse(writes().at(0)?.body ?? "null");
+  expect(written).toMatchObject({
+    providers: [
+      {
+        provider: "azure_foundry",
+        endpoint,
+        deployments: [{ name: "contracts-gpt", family: "openai" }],
+        region: "global",
+      },
+    ],
+    overrideModels: {
+      chat: deployment,
+      fast: deployment,
+      reasoning: deployment,
+    },
+  });
+  // The saved key stays on the server; none is sent.
+  expect(JSON.stringify(written)).not.toContain("apiKey");
 });

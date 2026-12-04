@@ -10,7 +10,6 @@ import {
 import {
   DEFAULT_REGISTRY_TIMEOUT_MS,
   performRegistryRequest,
-  readRegistryJson,
   type RegistryClientOptions,
 } from "../shared/http.js";
 import { clampSearchLimit } from "../shared/search.js";
@@ -18,6 +17,7 @@ import {
   OrsrAPIError,
   OrsrError,
   OrsrRequestError,
+  OrsrSourceRefusedError,
   OrsrValidationError,
 } from "./errors.js";
 import {
@@ -288,7 +288,12 @@ const parseErrorBody = (value: unknown): OrsrRawErrorResponse => {
 };
 
 /** The timeout and caller cancellation of one request. */
-type RequestContext = RegistryClientOptions & {
+export type OrsrClientOptions = RegistryClientOptions & {
+  /** Called immediately before every physical request. An error prevents egress. */
+  beforeRequest?: () => Promise<Result<void, Error>>;
+};
+
+type RequestContext = OrsrClientOptions & {
   timeoutMs: number;
 };
 
@@ -298,55 +303,96 @@ type OrsrGetOptions<T> = {
   context: RequestContext;
 };
 
-const orsrGet = async <T>({
+const requestOrsr = async <T>({
   url,
   isExpectedShape,
-  context: { timeoutMs, signal, observer },
-}: OrsrGetOptions<T>): Promise<T> => {
+  context: { timeoutMs, signal, observer, beforeRequest },
+}: OrsrGetOptions<T>): Promise<Result<T, Error>> => {
+  signal?.throwIfAborted();
+  const admission = await beforeRequest?.();
+  if (admission?.isErr()) {
+    return Result.err(admission.error);
+  }
   const response = await performRegistryRequest({
     url,
     observer,
-    init: { headers: { Accept: "application/json" } },
+    init: { headers: { Accept: "application/json" }, redirect: "manual" },
     signal,
     timeoutMs,
     wrapRequestError: (cause) =>
       new OrsrRequestError(url, "ORSR request failed", { cause }),
   });
 
-  if (!response.ok) {
-    let body: OrsrRawErrorResponse = {};
-    try {
-      body = parseErrorBody(await response.json());
-    } catch {
-      // non-JSON body
-    }
-    throw new OrsrAPIError({
-      message: `ORSR ${response.status}: ${body.title ?? response.statusText}`,
-      httpStatus: response.status,
-      upstreamMessage: body.title ?? null,
-    });
+  if (
+    response.status === 403 ||
+    response.status === 429 ||
+    (response.status >= 300 && response.status < 400) ||
+    response.headers.get("cf-mitigated") === "challenge" ||
+    response.headers.get("content-type")?.startsWith("text/html")
+  ) {
+    const cancellation = await Result.tryPromise(
+      async () => await response.body?.cancel(),
+    );
+    cancellation.unwrapOr(undefined);
+    return Result.err(new OrsrSourceRefusedError(response.status));
   }
 
-  // An outage page served with HTTP 200 is HTML, so it fails here as an
-  // invalid JSON payload rather than parsing as an empty record.
-  return readRegistryJson({
-    response,
-    signal,
-    isExpectedShape,
-    wrapParseError: (cause) =>
+  const body = await Result.tryPromise({
+    try: async () => await response.text(),
+    catch: (cause) =>
+      new OrsrRequestError(url, "ORSR request failed", { cause }),
+  });
+  signal?.throwIfAborted();
+  if (body.isErr()) {
+    return Result.err(body.error);
+  }
+  const text = body.value;
+  if (text.trimStart().startsWith("<")) {
+    return Result.err(new OrsrSourceRefusedError(response.status));
+  }
+
+  if (!response.ok) {
+    const upstream: OrsrRawErrorResponse = Result.try(() =>
+      parseErrorBody(JSON.parse(text)),
+    ).unwrapOr({});
+    return Result.err(
+      new OrsrAPIError({
+        message: `ORSR ${response.status}: ${upstream.title ?? response.statusText}`,
+        httpStatus: response.status,
+        upstreamMessage: upstream.title ?? null,
+      }),
+    );
+  }
+  const parsed = Result.try({
+    try: (): unknown => JSON.parse(text),
+    catch: () =>
       new OrsrAPIError({
         message: `ORSR ${response.status}: invalid JSON payload`,
         httpStatus: response.status,
         upstreamMessage: null,
-        cause,
       }),
-    wrapShapeError: () =>
+  });
+  if (parsed.isErr()) {
+    return Result.err(parsed.error);
+  }
+  if (!isExpectedShape(parsed.value)) {
+    return Result.err(
       new OrsrAPIError({
         message: `ORSR ${response.status}: unexpected JSON payload shape`,
         httpStatus: response.status,
         upstreamMessage: null,
       }),
-  });
+    );
+  }
+  return Result.ok(parsed.value);
+};
+
+const orsrGet = async <T>(options: OrsrGetOptions<T>): Promise<T> => {
+  const result = await requestOrsr(options);
+  if (result.isErr()) {
+    throw result.error;
+  }
+  return result.value;
 };
 
 const buildSearchUrl = (filterValue: string, take?: number): string => {
@@ -530,7 +576,10 @@ const settlePart = async <Value>(
   if (settled.isOk()) {
     return { status: "loaded", value: settled.value };
   }
-  if (settled.error instanceof OrsrError) {
+  if (
+    settled.error instanceof OrsrError &&
+    !(settled.error instanceof OrsrSourceRefusedError)
+  ) {
     return { status: "unavailable", reason: settled.error.message };
   }
   throw settled.error;
@@ -556,7 +605,7 @@ const settlePart = async <Value>(
  */
 export const lookupByIco = async (
   ico: string,
-  options: RegistryClientOptions,
+  options: OrsrClientOptions,
 ): Promise<OrsrCompany | null> => {
   const normalized = validatedIco(ico);
   const context = { ...options, timeoutMs: DEFAULT_REGISTRY_TIMEOUT_MS };
@@ -570,12 +619,13 @@ export const lookupByIco = async (
 /**
  * Look up a Slovak entity by IČO with everything the register files about
  * it: the current extract, the superseded entries of the full extract, the
- * collection of deeds, and the related legal persons. After the IČO search
- * the four requests run in parallel. It costs three requests more than
+ * collection of deeds, and the related legal persons. The optional requests
+ * run in parallel after the current extract is confirmed. This costs up to three requests more than
  * {@link lookupByIco}, so callers ask for it explicitly.
  *
  * The current extract is required; a history, document, or related-person
  * request that fails is reported as an unavailable part of the record.
+ * Upstream refusals fail the lookup so clients can distinguish them from partial data.
  *
  * @returns The record, or `null` if the IČO is not on file.
  * @throws {OrsrValidationError} when the IČO fails MOD-11
@@ -584,35 +634,28 @@ export const lookupByIco = async (
  */
 export const lookupFullRecordByIco = async (
   ico: string,
-  options: RegistryClientOptions,
+  options: OrsrClientOptions,
 ): Promise<OrsrFullRecord | null> => {
   const normalized = validatedIco(ico);
-  const signal = options.signal;
-  const core = {
-    observer: options.observer,
-    timeoutMs: DEFAULT_REGISTRY_TIMEOUT_MS,
-    signal,
-  };
+  const core = { ...options, timeoutMs: DEFAULT_REGISTRY_TIMEOUT_MS };
   const file = await findFileByIco(normalized, core);
   if (!file) {
     return null;
   }
-  const parts = {
-    observer: options.observer,
-    timeoutMs: PART_TIMEOUT_MS,
-    signal,
-  };
-  const [extract, history, documents, related] = await Promise.all([
-    fetchExtract(file, core),
+  const company = companyForIco(await fetchExtract(file, core), normalized);
+  if (!company) {
+    return null;
+  }
+  const parts = { ...options, timeoutMs: PART_TIMEOUT_MS };
+  const [history, documents, related] = await Promise.all([
     settlePart(fetchHistory(file, parts)),
     settlePart(fetchDocuments(file, parts)),
     settlePart(fetchRelated(file, parts)),
   ]);
-  const company = companyForIco(extract, normalized);
-  return company ? { company, history, documents, related } : null;
+  return { company, history, documents, related };
 };
 
-export type SearchOptions = RegistryClientOptions & {
+export type SearchOptions = OrsrClientOptions & {
   /** Maximum number of results. Clamped to the adapter ceiling (100). @default 50 */
   limit?: number;
 };

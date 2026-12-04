@@ -54,6 +54,7 @@ import {
   PUBLISHER_REQUEST,
   readStoredRawListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  sourceTotalRead,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -1798,12 +1799,12 @@ export const plNsaAdapter = defineSourceAdapter({
     listSourceFields: listPlNsaSourceFields,
   },
 
+  // parser-output-unchanged: [pl-nsa] the source total now states its basis; no decision it builds changes.
   /** Every shard's footer states its rows; the pinned revision is their sum. */
   async getTotalCount(_signal) {
-    return await Promise.resolve({
-      type: "count",
-      total: plNsaSnapshotRows(PL_NSA_SNAPSHOT),
-    });
+    return await Promise.resolve(
+      sourceTotalRead(plNsaSnapshotRows(PL_NSA_SNAPSHOT)),
+    );
   },
 
   reconciliation: {

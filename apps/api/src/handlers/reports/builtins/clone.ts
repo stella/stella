@@ -32,6 +32,7 @@ import { createStoredTemplate } from "@/api/lib/templates/create-template";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

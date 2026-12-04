@@ -160,6 +160,7 @@ export const searchCaseLawSectionHandler = async ({
 /** `POST /v1/search/case-law`: the palette's case-law section. */
 const searchCaseLawSection = createSafeRootHandler(
   {
+    effect: "unverified",
     contract: "patch",
     access: "read",
     permissions: { workspace: ["read"] },

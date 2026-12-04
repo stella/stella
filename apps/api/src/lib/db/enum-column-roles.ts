@@ -708,6 +708,10 @@ export const ENUM_COLUMN_ROLES = {
   search_projection_repair_queue: {
     kind: ATTRIBUTE,
   },
+  security_email_log: {
+    kind: ATTRIBUTE,
+    outcome: ATTRIBUTE,
+  },
   session: {
     refresh_mode: ATTRIBUTE,
   },

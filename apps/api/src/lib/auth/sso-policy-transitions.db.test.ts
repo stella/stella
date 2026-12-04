@@ -147,7 +147,9 @@ describe("an organization's SSO requirement across every surface", () => {
         routes: [
           ...routes({
             "/product": {
-              GET: defineEndpoint.member({}, () => ({ served: true })),
+              GET: defineEndpoint.member({ effect: "read" }, () => ({
+                served: true,
+              })),
             },
           }),
         ],

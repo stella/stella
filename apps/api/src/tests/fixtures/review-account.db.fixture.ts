@@ -24,9 +24,11 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
   const { rootDb } = await import("@/api/db/root");
   const { user, verification, oauthResource } =
     await import("@/api/db/auth-schema");
-  const { accountAuditLogs, userProfessionalUseAcceptances } =
+  const { accountAuditLogs, auditLogs, userProfessionalUseAcceptances } =
     await import("@/api/db/schema");
-  const { brandPersistedUserId } = await import("@/api/lib/safe-id-boundaries");
+  const { TENANT_SYSTEM_ACTOR } = await import("@/api/lib/system-audit/actors");
+  const { brandPersistedOrganizationId, brandPersistedUserId } =
+    await import("@/api/lib/safe-id-boundaries");
   const { getBetterAuthOAuthResources } =
     await import("@/api/lib/oauth-resource-policy");
   const { getAuthEndpointUrl } = await import("@/api/lib/auth/auth-paths");
@@ -85,7 +87,8 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
         command,
       ],
       env: process.env,
-      stdin: new TextEncoder().encode(`${secret}\n`),
+      // `set-password` reads the password and its repetition.
+      stdin: new TextEncoder().encode(`${secret}\n${secret}\n`),
       stdout: "pipe",
       stderr: "pipe",
       timeout: 15_000,
@@ -316,6 +319,34 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
       }),
     );
     expect(await context.internalAdapter.listSessions(created.id)).toEqual([]);
+    // Each password set leaves one audit event in the review organization,
+    // stamped with the operator actor and carrying counts only.
+    const passwordSetEvents = (
+      await rootDb
+        .select({
+          userId: auditLogs.userId,
+          performerId: auditLogs.performerId,
+          metadata: auditLogs.metadata,
+        })
+        .from(auditLogs)
+        .where(
+          eq(
+            auditLogs.organizationId,
+            brandPersistedOrganizationId(organizationId),
+          ),
+        )
+        .orderBy(auditLogs.createdAt, auditLogs.id)
+    ).filter((row) => row.metadata?.["operation"] === "set-password");
+    expect(passwordSetEvents).toEqual(
+      [
+        { sessionsRevoked: 0, verificationsRevoked: 0 },
+        { sessionsRevoked: 2, verificationsRevoked: 0 },
+      ].map((counts) => ({
+        userId: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
+        performerId: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
+        metadata: { operation: "set-password", ...counts },
+      })),
+    );
     for (const sessionHeaders of headers) {
       expect(
         await auth.api.getSession({

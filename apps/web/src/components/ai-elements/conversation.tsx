@@ -74,12 +74,20 @@ export const ConversationContent = ({
       scrollbarClassName="z-[60]"
       viewportRef={scrollRef}
     >
-      <div
-        className={cn(CONVERSATION_CONTENT_CLASS, className)}
-        {...props}
-        ref={contentRef}
-      >
-        {children}
+      {/* The viewport's `overflow-x: hidden` still scrolls sideways when a
+          touch selection drags past anything wider than the pane. Clipping
+          at the pane's width (and anchoring positioned descendants here, so
+          they are clipped too) leaves it no sideways range, while wide
+          answer blocks still reach past the narrower reading column. */}
+      <div className="relative overflow-x-clip">
+        <div
+          className={cn(CONVERSATION_CONTENT_CLASS, className)}
+          data-slot="conversation-content"
+          {...props}
+          ref={contentRef}
+        >
+          {children}
+        </div>
       </div>
     </ScrollArea>
   );

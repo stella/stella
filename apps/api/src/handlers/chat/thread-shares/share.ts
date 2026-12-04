@@ -30,6 +30,7 @@ import { broadcastToUser } from "@/api/lib/sse";
 import { memberReachableMatterIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { chat: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

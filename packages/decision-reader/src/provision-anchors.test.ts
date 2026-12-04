@@ -5,12 +5,300 @@ import {
   EU_PROVISION_ARTICLE_LABELS,
   EU_PROVISION_PARAGRAPH_LABELS,
   EU_PROVISION_POINT_LABELS,
+  locateInstrumentProvisionCitations,
 } from "@stll/legal-atlas/eu-provision-citations";
 
 import {
+  locateInstrumentProvisionAnchors,
   locateProvisionAnchors,
   provisionOccurrenceContexts,
 } from "./provision-anchors";
+
+const instrumentSources = (pieceId: string, pieceText: string) =>
+  locateInstrumentProvisionCitations(pieceText).map((citation, index) => ({
+    id: `${pieceId}-${String(index)}`,
+    citation,
+    occurrence: {
+      pieceId,
+      pieceText,
+      ...citation.provisionSpan,
+      text: pieceText.slice(
+        citation.provisionSpan.start,
+        citation.provisionSpan.end,
+      ),
+    },
+  }));
+
+describe("rich instrument provision placement", () => {
+  const text =
+    "čl. 6 ods. 1 a 3 Dohovoru o ochrane ľudských práv a základných slobôd";
+  const sources = instrumentSources("international-piece", text);
+
+  test("keeps all atomic targets on one complete printed list", () => {
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("international-piece", text)],
+      provisions: sources,
+    });
+    expect(placed.failures).toEqual([]);
+    const span = placed.anchorsByPieceId["international-piece"]?.at(0);
+    expect(span?.targets).toHaveLength(2);
+    expect(span?.targets.map(({ label }) => label)).toEqual([
+      "Article 6, paragraph 1",
+      "Article 6, paragraph 3",
+    ]);
+    expect(span?.targets.every(({ precision }) => precision === "work")).toBe(
+      true,
+    );
+    expect(text.slice(span?.start, span?.end)).toBe("čl. 6 ods. 1 a 3");
+  });
+
+  test("a complete marked list expands the baseline only at placement", () => {
+    const listText = "art. 6 ust. 1 i art. 7 ust. 1 dyrektywy Rady 93/13/EWG";
+    const listSources = instrumentSources("eu-list", listText);
+    expect(listSources).toHaveLength(3);
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("eu-list", listText)],
+      provisions: listSources,
+    });
+    expect(placed.failures).toEqual([]);
+    expect(
+      placed.anchorsByPieceId["eu-list"]
+        ?.at(0)
+        ?.targets.map(({ label }) => label),
+    ).toEqual(["Article 6, paragraph 1", "Article 7, paragraph 1"]);
+    for (const incomplete of [
+      listSources.slice(0, 2),
+      listSources.toReversed(),
+    ]) {
+      const refused = locateInstrumentProvisionAnchors({
+        blocks: [paragraph("eu-list", listText)],
+        provisions: incomplete,
+      });
+      expect(refused.anchorsByPieceId).toEqual({});
+      expect(refused.failures.length).toBeGreaterThan(0);
+    }
+  });
+
+  const markedListFixture = () => {
+    const listText = "art. 6 ust. 1 i art. 7 ust. 1 dyrektywy Rady 93/13/EWG";
+    const listSources = instrumentSources("marked-list", listText);
+    expect(listSources).toHaveLength(3);
+    return { listText, listSources };
+  };
+
+  test("an expansion suppresses only the indexed occurrence of a repeated target ID", () => {
+    const { listText, listSources } = markedListFixture();
+    const standalone = "Article 6 GDPR";
+    const repeated = instrumentSources("standalone", standalone).map(
+      (source) => ({ ...source, id: "marked-list-0" }),
+    );
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [
+        paragraph("marked-list", listText),
+        paragraph("standalone", standalone),
+      ],
+      provisions: [...listSources, ...repeated],
+    });
+    expect(placed.failures).toEqual([]);
+    expect(placed.anchorsByPieceId["marked-list"]?.at(0)?.targets).toHaveLength(
+      2,
+    );
+    expect(
+      placed.anchorsByPieceId["standalone"]?.at(0)?.targets.at(0)?.id,
+    ).toBe("marked-list-0");
+  });
+
+  test("a marked expansion requires the intact indexed baseline prefix", () => {
+    const { listText, listSources } = markedListFixture();
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("marked-list", listText)],
+      provisions: listSources.slice(1),
+    });
+    expect(placed.anchorsByPieceId).toEqual({});
+    expect(placed.failures).toHaveLength(2);
+  });
+
+  test.each([
+    { indices: [] },
+    { indices: [0, 0] },
+    { indices: [-1] },
+    { indices: [3] },
+  ])(
+    "each member retains the same indexed baseline proof: %j",
+    ({ indices }) => {
+      const { listText, listSources } = markedListFixture();
+      const changed = listSources.map((source, index) =>
+        index === 1 && "provenance" in source.citation
+          ? {
+              ...source,
+              citation: {
+                ...source.citation,
+                provenance: {
+                  type: "expanded-list" as const,
+                  legacyIndices: [...indices],
+                },
+              },
+            }
+          : source,
+      );
+      const placed = locateInstrumentProvisionAnchors({
+        blocks: [paragraph("marked-list", listText)],
+        provisions: changed,
+      });
+      expect(placed.anchorsByPieceId).toEqual({});
+      expect(placed.failures.length).toBeGreaterThan(0);
+    },
+  );
+
+  test("distinct Unicode piece identities never interleave the overlap sweep", () => {
+    const full = "Article 6 and Article 7";
+    const convention =
+      "Convention for the Protection of Human Rights and Fundamental Freedoms";
+    const firstPiece = `${full} of the ${convention}`;
+    const secondPiece = `See page: Article 8 of the ${convention}`;
+    const complete = instrumentSources("é", firstPiece);
+    const conflicting = complete.flatMap((source) => {
+      if (
+        !("identity" in source.citation) ||
+        source.citation.reference.designator !== "7"
+      ) {
+        return [];
+      }
+      const start = full.indexOf("Article 7");
+      const end = full.length;
+      return [
+        {
+          id: "conflicting",
+          citation: {
+            ...source.citation,
+            start,
+            provisionSpan: { start, end },
+          },
+          occurrence: { ...source.occurrence, start, end, text: "Article 7" },
+        },
+      ];
+    });
+    const separate = instrumentSources("e\u0301", secondPiece);
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("é", firstPiece), paragraph("e\u0301", secondPiece)],
+      provisions: [...complete, ...conflicting, ...separate],
+    });
+    expect(placed.anchorsByPieceId["é"]).toBeUndefined();
+    expect(
+      placed.anchorsByPieceId["e\u0301"]?.at(0)?.targets.at(0)?.label,
+    ).toBe("Article 8");
+    expect(placed.failures).toHaveLength(3);
+  });
+
+  test("equivalent instrument identities can have different property orders", () => {
+    const reordered = sources.map((source, index) => {
+      const { citation } = source;
+      if (
+        index !== 1 ||
+        !("identity" in citation) ||
+        citation.identity.namespace !== "international"
+      ) {
+        return source;
+      }
+      const { work, authority, namespace } = citation.identity;
+      return {
+        ...source,
+        citation: { ...citation, identity: { work, authority, namespace } },
+      };
+    });
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("international-piece", text)],
+      provisions: reordered,
+    });
+    expect(placed.failures).toEqual([]);
+    expect(
+      placed.anchorsByPieceId["international-piece"]?.at(0)?.targets,
+    ).toHaveLength(2);
+  });
+
+  test("a missing list member cannot turn the list into its first target", () => {
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("international-piece", text)],
+      provisions: sources.slice(0, 1),
+    });
+    expect(placed.anchorsByPieceId).toEqual({});
+    expect(placed.failures).toEqual([
+      { id: "international-piece-0", reason: "ambiguous-placement" },
+    ]);
+  });
+
+  test("a changed instrument cannot reuse a path from the previous piece", () => {
+    const original = "Article 6 GDPR";
+    const provisions = instrumentSources("same-piece", original);
+    const originalPlacement = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("same-piece", original)],
+      provisions,
+    });
+    expect(
+      originalPlacement.anchorsByPieceId["same-piece"]?.at(0)?.targets.at(0)
+        ?.href,
+    ).toContain("32016R0679");
+    const changed = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("same-piece", "Article 6 TFEU")],
+      provisions,
+    });
+    expect(changed.anchorsByPieceId).toEqual({});
+    expect(changed.failures).toEqual([
+      { id: "same-piece-0", reason: "reference-unlocatable" },
+    ]);
+  });
+
+  test("identical article text cannot move an extracted citation to another instrument", () => {
+    const printed = "Article 6 GDPR; Article 6 TFEU";
+    const blocks = [paragraph("repeated-path", printed)];
+    const provisions = instrumentSources("repeated-path", printed);
+    const second = { start: 16, end: 25 };
+    expect(provisions.map(({ citation }) => citation.provisionSpan)).toEqual([
+      { start: 0, end: 9 },
+      second,
+    ]);
+    const moved = provisions.slice(0, 1).map((source) => ({
+      ...source,
+      occurrence: { ...source.occurrence, ...second },
+    }));
+    const rejected = locateInstrumentProvisionAnchors({
+      blocks,
+      provisions: moved,
+    });
+    expect(rejected.anchorsByPieceId).toEqual({});
+    expect(rejected.failures).toEqual([
+      { id: "repeated-path-0", reason: "reference-unlocatable" },
+    ]);
+
+    const current = locateInstrumentProvisionAnchors({
+      blocks,
+      provisions: provisions.slice(1),
+    });
+    expect(current.failures).toEqual([]);
+    expect(current.anchorsByPieceId["repeated-path"]).toMatchObject([
+      {
+        ...second,
+        targets: [
+          { id: "repeated-path-1", citation: { act: { kind: "tfeu" } } },
+        ],
+      },
+    ]);
+  });
+
+  test("changed printed text and split projection pieces cannot use stale evidence", () => {
+    for (const blocks of [
+      [paragraph("international-piece", text.replace("ods. 1", "ods. 2"))],
+      [paragraph("different-piece", text)],
+    ]) {
+      const placed = locateInstrumentProvisionAnchors({
+        blocks,
+        provisions: sources,
+      });
+      expect(placed.anchorsByPieceId).toEqual({});
+      expect(placed.failures).toHaveLength(2);
+    }
+  });
+});
 
 const paragraph = (id: string, text: string): Block => ({
   id,

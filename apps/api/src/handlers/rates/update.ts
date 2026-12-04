@@ -237,6 +237,7 @@ export const updateRateTableInTx = async ({
 
 const updateRateTable = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Rename a rate table, change its currency, or make it the matter's " +

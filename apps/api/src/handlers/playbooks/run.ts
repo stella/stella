@@ -42,6 +42,7 @@ const runPlaybookBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Run a review playbook over a matter's documents. Every DOCX document is " +

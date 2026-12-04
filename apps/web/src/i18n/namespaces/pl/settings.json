@@ -101,6 +101,23 @@
       "apiKeyPlaceholder": "Wprowadź klucz API",
       "apiKeySaved": "Zapisany klucz {key}",
       "apiKeyUpdatePlaceholder": "Wprowadź nowy klucz, aby go zaktualizować",
+      "azure": {
+        "addDeployment": "Dodaj wdrożenie",
+        "chooseDeployments": "W sekcji Zaawansowane wybierz wdrożenie Azure dla każdego wymaganego trybu.",
+        "chooseFamily": "Najpierw wybierz rodzinę modeli wdrożenia.",
+        "deploymentDuplicate": "{deployment} jest już na liście.",
+        "deploymentInvalid": "Nazwa wdrożenia zaczyna się od litery lub cyfry i zawiera tylko litery, cyfry, kropki, łączniki i podkreślenia, maksymalnie 64 znaki.",
+        "deploymentLimit": "Lista jest pełna. Usuń wdrożenie, aby dodać kolejne.",
+        "deployments": "Wdrożenia",
+        "deploymentsHint": "Wpisz nazwę każdego wdrożenia dokładnie tak, jak w Azure.",
+        "endpointHint": "Punkt końcowy zasobu lub projektu Foundry, taki jak w portalu Azure. Wdrożenia są zawsze wywoływane przez sam zasób, wdrożenia Claude przez jego host Foundry.",
+        "family": "Rodzina modeli",
+        "familyFor": "Rodzina modeli wdrożenia {deployment}",
+        "needsValidation": "Podaj ponownie punkt końcowy i wdrożenia tego zasobu i zapisz, aby je zweryfikować. Do tego czasu żądania AI przez Azure kończą się błędem.",
+        "noDeployments": "Nie dodano jeszcze żadnych wdrożeń.",
+        "removeDeployment": "Usuń {deployment}",
+        "scope": "Dla każdego wdrożenia wybierz, czy korzysta z modelu OpenAI, czy z modelu Claude. Wdrożenia Claude obsługują też tryb PDF. Inne modele Foundry, np. Mistral, Llama czy DeepSeek, nie są obsługiwane."
+      },
       "azureModelNotEnabled": "Sprawdź, czy wdrożenie modelu istnieje w wybranym zasobie i regionie Azure oraz czy ten klucz ma do niego dostęp.",
       "baseUrl": "Bazowy URL",
       "bedrockModelNotEnabled": "Sprawdź dostępność modelu w wybranym regionie AWS, dostęp do modelu i swoje uprawnienia IAM. Włącz model lub wybierz dostępny model i spróbuj ponownie.",
@@ -401,6 +418,25 @@
         "deviceActions": "Więcej działań: {device}",
         "devicesDescription": "Lokalizacje są przybliżone, na podstawie adresu IP. Najedź na miejsce lub je wybierz, aby zobaczyć je na mapie.",
         "devicesTitle": "Zalogowane urządzenia",
+        "emails": {
+          "description": "Ostatnie wiadomości e-mail dotyczące bezpieczeństwa wysłane przez stella dla Twojego konta. Otwórz tę listę bezpośrednio w aplikacji stella, aby sprawdzić, czy wiadomość naprawdę pochodzi od nas.",
+          "empty": "Brak zarejestrowanych wiadomości bezpieczeństwa z ostatnich {days} dni.",
+          "kind": {
+            "newDeviceSignIn": "Powiadomienie o logowaniu z nowego urządzenia",
+            "organizationRoleElevated": "Zaktualizowano rolę w organizacji",
+            "signInMethodUnlinked": "Usunięto metodę logowania",
+            "twoFactorBackupCodesRegenerated": "Wygenerowano nowe kody zapasowe",
+            "twoFactorDisabled": "Wyłączono uwierzytelnianie dwuskładnikowe",
+            "twoFactorEnabled": "Włączono uwierzytelnianie dwuskładnikowe"
+          },
+          "outcome": {
+            "accepted": "Przekazano",
+            "acceptedUntracked": "Wysłano (bez śledzenia)",
+            "failed": "Nie udało się wysłać",
+            "skipped": "Nie wysłano"
+          },
+          "title": "Wiadomości bezpieczeństwa"
+        },
         "mapLabel": "Mapa: {place}",
         "navReviewCount": "{count, plural, one {# logowanie do sprawdzenia} few {# logowania do sprawdzenia} many {# logowań do sprawdzenia} other {# logowania do sprawdzenia}}",
         "newBadge": "Nowe · do sprawdzenia",

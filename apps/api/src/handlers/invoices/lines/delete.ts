@@ -36,6 +36,7 @@ type DeletedLine = { id: SafeId<"invoiceLine">; totals: InvoiceTotals };
 
 const deleteInvoiceLine = createSafeHandler(
   {
+    effect: "write",
     moneyResponse: invoiceLineMoneyResponse,
     contract: "patch",
     description:

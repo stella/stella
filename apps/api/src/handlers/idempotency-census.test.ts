@@ -1805,7 +1805,7 @@ test("the create census rejects missing, unrelated and disabled replay declarati
   }
   expect(
     hasReplayConfig(`
-    const config = { idempotency: { type: "replay" } } satisfies HandlerConfig;
+    const config = { effect: "read", idempotency: { type: "replay" } } satisfies HandlerConfig;
     createSafeRootHandler(config, handler);
   `),
   ).toBe(true);
@@ -1819,7 +1819,7 @@ test("the create census rejects direct response and stream replay", () => {
   ]) {
     expect(
       hasReplayConfig(`
-      createSafeRootHandler({ idempotency: { type: "replay" } }, () => ${result});
+      createSafeRootHandler({ effect: "read", idempotency: { type: "replay" } }, () => ${result});
     `),
     ).toBe(false);
   }
@@ -1830,7 +1830,7 @@ test("the create census rejects replay of generated credentials", () => {
     expect(() =>
       hasReplayConfig(`
       const access = { type: "internal", reason: "provider_secret" };
-      const config = {
+      const config = { effect: "read",
         idempotency: { type: "replay" },
         mcp: access,
       } satisfies HandlerConfig;

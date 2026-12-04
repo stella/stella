@@ -468,6 +468,7 @@ export const importHandler = async function* ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Bulk-create clauses from an uploaded file. The content chooses the " +

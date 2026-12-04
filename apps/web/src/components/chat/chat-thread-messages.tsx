@@ -25,6 +25,10 @@ import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps"
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { readChatStepRefTargets } from "@stll/api-contract/chat-step-ledger";
+import type {
+  ChatThreadAuthorship,
+  ChatThreadPerson,
+} from "@stll/api-contract/chat-thread-shares";
 import {
   groupProcessParts,
   isProcessPart,
@@ -238,6 +242,11 @@ import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
 import type { ChatComputerWait } from "@/features/chat/desktop-launch.logic";
+import {
+  ChatAnswerAttribution,
+  ChatMessageSender,
+} from "@/features/chat/thread-shares/chat-message-author";
+import { messageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useMaybeStickToBottomContext } from "@/hooks/use-stick-to-bottom";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -514,6 +523,9 @@ const placeLiveTurnStatus = ({
   };
 };
 
+/** A page that names no one: the thread is shared with nobody. */
+const PRIVATE_AUTHORSHIP: ChatThreadAuthorship = { type: "private" };
+
 export const ChatThreadMessages = ({
   activitySession,
   activeFileName,
@@ -540,6 +552,8 @@ export const ChatThreadMessages = ({
   onOpenCreateDocumentDraft,
   onOpenCreatedDocument,
   onOpenPlaybook,
+  readOnly = false,
+  authorship = PRIVATE_AUTHORSHIP,
   showToolCallDetails,
   showToolCalls,
   stickyUserMessages = false,
@@ -557,10 +571,13 @@ export const ChatThreadMessages = ({
   // carry the same id, so React would render it twice. Collapse by id before
   // any downstream read.
   const messages = useMemo(() => dedupeById(rawMessages), [rawMessages]);
+  // A reader of a shared chat answers and approves nothing: no card waits on
+  // them, so each shows its settled face.
   const awaitedAssistantMessageId = useMemo(
-    () => getAwaitedAssistantMessageId(messages),
-    [messages],
+    () => (readOnly ? null : getAwaitedAssistantMessageId(messages)),
+    [messages, readOnly],
   );
+  const authorOf = messageAuthors(authorship);
   const generationActive = error === undefined && isGenerating;
   const retryableAssistantMessageId = useMemo(
     () => getRetryableAssistantMessageId(messages),
@@ -592,6 +609,7 @@ export const ChatThreadMessages = ({
       return null;
     }
     const canFork = answerCanFork({ generationActive, message, messages });
+    const author = authorOf(message.id);
     const turnRunning = activeTurnMessageIds.has(message.id);
     return (
       <ChatRenderErrorBoundary
@@ -652,6 +670,7 @@ export const ChatThreadMessages = ({
                             }
                             onOpenCreatedDocument={onOpenCreatedDocument}
                             onOpenPlaybook={onOpenPlaybook}
+                            readOnly={readOnly}
                             turnStatus={turnRunning ? "running" : "finished"}
                             shouldShowToolCalls={shouldShowToolCalls}
                             streamdownComponents={streamdownComponents}
@@ -684,10 +703,13 @@ export const ChatThreadMessages = ({
                               />
                             )}
                             <ChatRanOnModel metadata={message.metadata} />
+                            <ChatAnswerAttribution person={author} />
                             <AssistantAnswerMetadata
                               message={message}
                               workspaceId={workspaceId}
-                              threadId={threadRef?.threadId}
+                              threadId={
+                                readOnly ? undefined : threadRef?.threadId
+                              }
                               disabled={
                                 generationActive || !!awaitedAssistantMessageId
                               }
@@ -701,17 +723,14 @@ export const ChatThreadMessages = ({
                       );
                     case "text":
                       return (
-                        <EditableUserMessage
+                        <UserMessageBody
                           actions={userMessageEdit}
+                          author={author}
+                          index={index}
                           isGenerating={generationActive}
                           message={message}
-                        >
-                          <TextMessageParts
-                            message={message}
-                            messages={messages}
-                            index={index}
-                          />
-                        </EditableUserMessage>
+                          messages={messages}
+                        />
                       );
                     default:
                       policy satisfies never;
@@ -790,6 +809,7 @@ export const ChatThreadMessages = ({
               key={turn.header.id}
               messages={messages}
               scrollRef={scrollRef}
+              sender={authorOf(turn.header.id)}
               userMessageEdit={userMessageEdit}
             >
               {body}
@@ -824,13 +844,13 @@ type StickyUserTurnProps = {
   messages: readonly PersistedChatMessage[];
   scrollRef: RefObject<HTMLDivElement | null> | null;
   userMessageEdit: UserMessageEditActions | undefined;
+  /** Who sent the message in a shared thread; null in a private one. */
+  sender: ChatThreadPerson | null;
   children: ReactNode;
 };
 
 const STICKY_USER_HEADER_NATURAL_HEIGHT_VAR =
   "--sticky-user-header-natural-height";
-const STICKY_USER_HEADER_PINNED_HEIGHT_VAR =
-  "--sticky-user-header-pinned-height";
 const STICKY_USER_HEADER_STICK_AT_VAR = "--sticky-user-header-stick-at";
 
 /** Publishes a header's measured height and where it pins (see
@@ -839,14 +859,10 @@ const publishStickyUserHeaderLayout = (
   turn: HTMLElement,
   naturalHeight: number,
 ) => {
-  const { pinnedHeight, stickAt } = stickyUserHeaderLayout(naturalHeight);
+  const { stickAt } = stickyUserHeaderLayout(naturalHeight);
   turn.style.setProperty(
     STICKY_USER_HEADER_NATURAL_HEIGHT_VAR,
     `${String(naturalHeight)}px`,
-  );
-  turn.style.setProperty(
-    STICKY_USER_HEADER_PINNED_HEIGHT_VAR,
-    `${String(pinnedHeight)}px`,
   );
   turn.style.setProperty(
     STICKY_USER_HEADER_STICK_AT_VAR,
@@ -866,6 +882,7 @@ const StickyUserTurn = ({
   isGenerating,
   messages,
   scrollRef,
+  sender,
   userMessageEdit,
   children,
 }: StickyUserTurnProps) => {
@@ -880,6 +897,9 @@ const StickyUserTurn = ({
   const stickSentinelRef = useRef<HTMLDivElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
   const [isStuck, setIsStuck] = useState(false);
+  // An open edit stays in flow at full size: pinned, the editor would cover
+  // the answer it is being edited above.
+  const isPinned = isStuck && !messageEdit.editing;
   const restorationPairs = getFollowingAssistantRestorations(
     messages,
     headerIndex,
@@ -908,16 +928,27 @@ const StickyUserTurn = ({
   // immediately expands the header again and creates a render/scroll loop.
   // Capture the natural height before paint, then keep that outer layout box
   // stable while the inner pinned chrome becomes compact. The box pins only
-  // once all of it but the shelf's slice has scrolled away, so the shelf
+  // once all of it but the pinned slice has scrolled away, so the bubble
   // sits flush on the answer instead of over an empty band.
+  // Also re-measured when an edit opens or closes: an edit can end while the
+  // turn is scrolled past its header, which pins in the same commit, and the
+  // pinned box only reports the height it was given. Its in-flow height is
+  // read with the pinned styling lifted for that synchronous read, before
+  // paint, so nothing flickers.
   useLayoutSyncEffect(() => {
     const turn = turnRef.current;
     const header = stickyHeaderRef.current;
     if (!turn || !header) {
       return;
     }
-    publishStickyUserHeaderLayout(turn, header.offsetHeight);
-  }, [headerMessage.id]);
+    const stuck = header.dataset["stuck"];
+    header.dataset["stuck"] = "false";
+    const naturalHeight = header.offsetHeight;
+    if (stuck !== undefined) {
+      header.dataset["stuck"] = stuck;
+    }
+    publishStickyUserHeaderLayout(turn, naturalHeight);
+  }, [headerMessage.id, messageEdit.editing]);
 
   useExternalSyncEffect(() => {
     const turn = turnRef.current;
@@ -1000,37 +1031,45 @@ const StickyUserTurn = ({
           // it (z-auto). The page-level stacking order (see chat-thread-page)
           // keeps the floating composer above the whole transcript, so this
           // must NOT climb high enough to overlay it. `z-10` is the ceiling.
-          "group/sticky sticky z-10",
-          // Scrolls in flow until only the shelf's slice is left in view.
-          "top-[calc(var(--sticky-user-header-stick-at,0px)*-1)]",
+          "group/sticky z-10",
+          // Scrolls in flow until only the pinned slice is left in view. An
+          // open edit scrolls away whole instead of leaving its last slice
+          // stuck over the answer.
+          !messageEdit.editing &&
+            "sticky top-[calc(var(--sticky-user-header-stick-at,0px)*-1)]",
           // Preserve the natural in-flow height while pinned. The compact
           // chrome below owns its own paint, so the transparent remainder
           // neither hides nor intercepts the answer scrolling underneath.
           "data-[stuck=true]:pointer-events-none data-[stuck=true]:h-(--sticky-user-header-natural-height)",
         )}
-        data-stuck={isStuck ? "true" : "false"}
+        data-stuck={isPinned ? "true" : "false"}
         ref={stickyHeaderRef}
       >
         <div
           className={cn(
             "pointer-events-auto relative",
-            // Stuck: the shelf fills exactly the slice left in view, at the
-            // box's bottom edge, right above the answer.
-            "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:bottom-0",
-            "group-data-[stuck=true]/sticky:h-(--sticky-user-header-pinned-height) group-data-[stuck=true]/sticky:overflow-y-clip",
+            // Stuck: the pinned bubble starts at the top of the slice left in
+            // view. Its height is the compact bubble's own, never a clip, so
+            // the bubble keeps its rounded shape whatever the type metrics.
+            "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:top-(--sticky-user-header-stick-at)",
+            "group-data-[stuck=true]/sticky:pt-2",
             // Unstuck: opaque band flush with the page (no chrome/box).
             "group-data-[stuck=false]/sticky:bg-background",
-            // Stuck: near-opaque compact glass shelf. Keeping these styles
-            // on the inner chrome leaves the height-preserving outer box
-            // transparent below the visible pinned message.
-            "group-data-[stuck=true]/sticky:bg-background/95 supports-[backdrop-filter]:group-data-[stuck=true]/sticky:bg-background/80 group-data-[stuck=true]/sticky:backdrop-blur-md",
-            "group-data-[stuck=true]/sticky:border-border/50 group-data-[stuck=true]/sticky:rounded-b-xl group-data-[stuck=true]/sticky:border-b group-data-[stuck=true]/sticky:pt-1",
           )}
         >
+          {/* Stuck: the answer fades out under the pinned bubble instead of
+              running beside it, and the band ends in a gradient rather than
+              an edge, so the bubble is the only shape in the slice. */}
+          {isPinned && (
+            <div
+              aria-hidden="true"
+              className="from-background via-background/90 pointer-events-none absolute inset-x-0 top-0 -bottom-4 bg-linear-to-b from-60% to-transparent"
+            />
+          )}
           {/* Behind the bubble: while stuck the bubble goes
               pointer-events-none so plain text falls through to this jump
               target, and only its interactive children re-enable clicks. */}
-          {isStuck && (
+          {isPinned && (
             // An invisible hit area: a plain button paints nothing, so no
             // fill shows over the pinned header.
             <Button
@@ -1040,6 +1079,10 @@ const StickyUserTurn = ({
               variant="plain"
             />
           )}
+          <ChatMessageSender
+            className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
+            person={sender}
+          />
           <Message
             className={cn(
               "relative z-10",
@@ -1050,7 +1093,14 @@ const StickyUserTurn = ({
             from="user"
             data-chat-message-id={headerMessage.id}
           >
-            <MessageContent className={cn(messageEdit.editing && "hidden")}>
+            <MessageContent
+              className={cn(
+                messageEdit.editing && "hidden",
+                // Pinned, the bubble floats over the transcript: a soft shadow
+                // lifts it off the answer scrolling beneath.
+                "group-data-[stuck=true]/sticky:shadow-floating",
+              )}
+            >
               {/* Only a turn with files draws the row: an empty one would
                   still take the bubble's gap above the text. */}
               {fileParts.length > 0 && (
@@ -1978,6 +2028,21 @@ type ChatThreadMessagesProps = {
   /** The thread being rendered. Enables the per-message export action; omitted
    *  on embedded surfaces that don't offer export. */
   threadRef?: ChatThreadRef | undefined;
+  /**
+   * The reader can only read this chat (it was shared with them): no card
+   * waits on them, no answer offers restoring a revision, and a draft shows
+   * without its filing choices. Continuing from an answer stays: it copies
+   * the chat into one of the reader's own. The caller also leaves out
+   * every callback that would change the thread (resend, edit, follow-ups,
+   * queue, continue).
+   */
+  readOnly?: boolean | undefined;
+  /**
+   * Who wrote each message of a shared thread, from the page's read: a
+   * member's message names its sender and an answer whom it answered. A
+   * private thread names no one and renders as it always has.
+   */
+  authorship?: ChatThreadAuthorship | undefined;
   /** Editing the user's sent messages; omitted, no message offers it. */
   userMessageEdit?: UserMessageEditActions | undefined;
   workspaceId?: string | undefined;
@@ -2173,6 +2238,8 @@ type AssistantMessagePartsProps = Pick<
   | "workspaceId"
 > & {
   activeOrganizationId: string;
+  /** See `ChatThreadMessagesProps.readOnly`. */
+  readOnly: boolean;
   assistantTextDensity: "compact" | "default";
   /** Whether the conversation still waits on this message's cards; see
    *  `getAwaitedAssistantMessageId`. */
@@ -2208,6 +2275,32 @@ type TextMessagePartsProps = {
   messages: ChatUIMessage[];
   index: number;
 };
+
+/**
+ * A member's message: its sender above it in a shared thread (nothing in a
+ * private one), then the message, editable where the page allows it.
+ */
+const UserMessageBody = ({
+  actions,
+  author,
+  isGenerating,
+  ...parts
+}: TextMessagePartsProps & {
+  actions: UserMessageEditActions | undefined;
+  author: ChatThreadPerson | null;
+  isGenerating: boolean;
+}) => (
+  <>
+    <ChatMessageSender className="mb-1 self-end" person={author} />
+    <EditableUserMessage
+      actions={actions}
+      isGenerating={isGenerating}
+      message={parts.message}
+    >
+      <TextMessageParts {...parts} />
+    </EditableUserMessage>
+  </>
+);
 
 const TextMessageParts = ({
   message,
@@ -2676,6 +2769,7 @@ const renderToolCallPart = (
     isGenerating,
     isTurnActive,
     message,
+    readOnly,
     shouldShowToolCalls,
     stepRefTargets,
     threadRef,
@@ -2712,7 +2806,11 @@ const renderToolCallPart = (
       threadId={threadRef?.threadId}
     />
   );
-  const request = localRunRequestOfCall(message.metadata, part.id);
+  // A reader of a shared chat answers no step a run on someone else's
+  // computer asks about.
+  const request = readOnly
+    ? null
+    : localRunRequestOfCall(message.metadata, part.id);
   const awaited = awaitedLocalRunApproval(part, request, isGenerating);
   if (awaited !== null) {
     return approvalCard(awaited, true);
@@ -2752,6 +2850,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
     onOpenCreateDocumentDraft,
     onOpenCreatedDocument,
     onOpenPlaybook,
+    readOnly,
     shouldShowToolCalls,
     streamdownComponents,
     turnStatus,
@@ -2934,8 +3033,8 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
         <NeedsMatterCard
           key={part.id}
           onOpenCreated={onOpenCreatedDocument}
-          onOpenDraft={onOpenCreateDocumentDraft}
-          onResolve={onCreateDocumentResolve}
+          onOpenDraft={readOnly ? undefined : onOpenCreateDocumentDraft}
+          onResolve={readOnly ? undefined : onCreateDocumentResolve}
           part={part}
         />
       );

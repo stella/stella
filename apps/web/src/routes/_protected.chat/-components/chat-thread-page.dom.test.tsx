@@ -130,6 +130,8 @@ afterEach(() => {
   globalThis.fetch = previousFetch;
   requests.length = 0;
   sends.length = 0;
+  forks.length = 0;
+  openedRouter = null;
   unexpected.length = 0;
 });
 afterAll(async () => {
@@ -180,13 +182,21 @@ type ServeOptions = {
   aiAvailable?: boolean;
   thread?: ThreadResponse;
   installed?: SkillsResponse["installed"];
+  /** Whether the reader has lost the thread: its read then answers 404. */
+  threadGone?: () => boolean;
 };
+
+/** Each fork the page asked for, by its body. */
+const forks: unknown[] = [];
+/** The memory router of the page last opened, to read where it went. */
+let openedRouter: { state: { location: { pathname: string } } } | null = null;
 
 /** The server: the saved builder thread, which never records a turn. */
 const serveSavedBuilder = ({
   aiAvailable = true,
   thread = savedThread,
   installed = [],
+  threadGone = () => false,
 }: ServeOptions = {}) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -194,10 +204,34 @@ const serveSavedBuilder = ({
       const { pathname } = new URL(request.url);
       if (pathname.endsWith(`/chat/threads/${threadRef.threadId}/messages`)) {
         requests.push(request);
-        return Response.json(thread);
+        return threadGone()
+          ? Response.json(
+              { code: "not_found", message: "Chat thread not found" },
+              { status: 404 },
+            )
+          : Response.json(thread);
+      }
+      if (
+        pathname.endsWith(`/chat/threads/${threadRef.threadId}/fork`) &&
+        request.method === "POST"
+      ) {
+        const body: unknown = await request.json();
+        forks.push(body);
+        const newThreadId =
+          typeof body === "object" &&
+          body !== null &&
+          "newThreadId" in body &&
+          typeof body.newThreadId === "string"
+            ? body.newThreadId
+            : "missing";
+        return Response.json({ threadId: newThreadId });
       }
       if (pathname.endsWith("/chat/tool-grants")) {
         return Response.json({ grants: [] });
+      }
+      // An owner's chat with answers asks for its recap; it has none.
+      if (pathname.endsWith(`/chat/threads/${threadRef.threadId}/recap`)) {
+        return Response.json({ recap: null });
       }
       if (pathname.endsWith("/chat") && request.method === "POST") {
         const body: unknown = await request.json();
@@ -351,8 +385,15 @@ const draftPrompt = (text: string) => {
     .insertInlineContent(getChatThreadKey(threadRef), [{ type: "text", text }]);
 };
 
-/** The mounted thread page after its availability read settles. */
-const openThreadPage = async (client: InstanceType<typeof QueryClient>) => {
+/**
+ * The mounted thread page after its availability read settles. The owner's
+ * page is ready once its composer shows; a reader's, once the line that
+ * stands in for the composer does.
+ */
+const openThreadPage = async (
+  client: InstanceType<typeof QueryClient>,
+  { ready = "composer" }: { ready?: "composer" | "reader" } = {},
+) => {
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({
     getParentRoute: () => root,
@@ -381,6 +422,7 @@ const openThreadPage = async (client: InstanceType<typeof QueryClient>) => {
     isServer: false,
   });
   await appRouter.load();
+  openedRouter = appRouter;
   const ui = testing.render(
     <AnalyticsContext value={noopAnalytics}>
       <QueryClientProvider client={client}>
@@ -396,7 +438,15 @@ const openThreadPage = async (client: InstanceType<typeof QueryClient>) => {
       </QueryClientProvider>
     </AnalyticsContext>,
   );
-  await ui.findByRole("textbox");
+  if (ready === "composer") {
+    await ui.findByRole("textbox");
+  } else {
+    await testing.waitFor(() =>
+      expect(
+        ui.container.querySelector("[data-chat-reader-footer]") !== null,
+      ).toBe(true),
+    );
+  }
   await testing.waitFor(() =>
     expect(
       client.getQueryState(
@@ -638,5 +688,206 @@ test("the chat header has no history button of its own: the title's switcher rea
       name: messages.common.history,
     }).length,
   ).toBe(0);
+  expect(unexpected).toEqual([]);
+});
+
+const QUESTION_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000c1",
+);
+const ANSWER_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000c2",
+);
+
+const OWNER_PERSON = {
+  type: "member" as const,
+  id: "00000000-0000-7000-8000-0000000000b1",
+  name: "Klára Dvořáková",
+  image: null,
+};
+
+/** The chat as someone it was shared with reads it: a question and its answer. */
+const sharedThread = (via: "member" | "matter") =>
+  ({
+    ...savedThread,
+    access: {
+      type: "participant" as const,
+      role: "view" as const,
+      owner: OWNER_PERSON,
+      via,
+    },
+    activeSkill: null,
+    // A shared thread names its owner and who asked each question.
+    authorship: {
+      type: "shared" as const,
+      owner: OWNER_PERSON,
+      authors: [
+        {
+          messageId: QUESTION_ID,
+          author: OWNER_PERSON,
+        },
+        {
+          messageId: ANSWER_ID,
+          author: OWNER_PERSON,
+        },
+      ],
+    },
+    lastActivityAt: "2026-10-10T12:00:01.000Z",
+    messages: [
+      {
+        createdAt: "2026-10-10T12:00:00.000Z",
+        edited: false,
+        id: QUESTION_ID,
+        revision: 0,
+        parts: [
+          { content: "Which clauses does the lease cover?", type: "text" },
+        ],
+        role: "user",
+      },
+      {
+        createdAt: "2026-10-10T12:00:01.000Z",
+        edited: false,
+        id: ANSWER_ID,
+        revision: 0,
+        parts: [{ content: ANSWER, type: "text" }],
+        role: "assistant",
+      },
+    ],
+  }) satisfies ThreadResponse;
+
+/** Every control on the page that would change the chat, by its name. */
+const OWNER_ONLY_CONTROLS = [
+  messages.chat.sendPrompt,
+  messages.chat.stopResponse,
+  messages.chat.editMessage,
+  messages.common.retry,
+  messages.chat.share.action,
+  messages.chat.share.shared,
+];
+
+test("a reader of a shared chat reads it with no control that would change it", async () => {
+  serveSavedBuilder({ thread: sharedThread("member") });
+  const ui = await openThreadPage(createClient(), { ready: "reader" });
+  await ui.findByText(ANSWER);
+
+  expect(ui.queryAllByRole("textbox").length).toBe(0);
+  const offered = OWNER_ONLY_CONTROLS.filter(
+    (name) => ui.queryAllByRole("button", { name }).length > 0,
+  );
+  expect(offered).toEqual([]);
+  expect(ui.container.textContent).toContain(
+    messages.chat.share.readerFooter.replace("{name}", () => OWNER_PERSON.name),
+  );
+  const header = ui.container.querySelector("header");
+  if (header === null) {
+    throw new Error("Expected the shell header to render");
+  }
+  expect(header.textContent).toContain(messages.folio.viewOnly);
+  expect(
+    testing.within(header).queryAllByRole("button", {
+      name: messages.chat.share.leave,
+    }).length,
+  ).toBe(1);
+  expect(sends).toEqual([]);
+  expect(unexpected).toEqual([]);
+});
+
+test("a reader through the chat's matter cannot leave it", async () => {
+  serveSavedBuilder({ thread: sharedThread("matter") });
+  const ui = await openThreadPage(createClient(), { ready: "reader" });
+  await ui.findByText(ANSWER);
+
+  expect(
+    ui.queryAllByRole("button", { name: messages.chat.share.leave }).length,
+  ).toBe(0);
+  expect(ui.queryAllByRole("textbox").length).toBe(0);
+  expect(unexpected).toEqual([]);
+});
+
+const answerAttributions = (ui: ReturnType<typeof testing.render>) =>
+  [...ui.container.querySelectorAll("[data-chat-answer-attribution]")].map(
+    (node) => node.textContent,
+  );
+
+test("a shared chat names who wrote each message, a private one names no one", async () => {
+  serveSavedBuilder({ thread: sharedThread("member") });
+  const shared = await openThreadPage(createClient(), { ready: "reader" });
+  await shared.findByText(ANSWER);
+  expect(answerAttributions(shared)).toEqual([
+    messages.chat.share.answering.replace("{name}", () => OWNER_PERSON.name),
+  ]);
+  expect(
+    [...shared.container.querySelectorAll("[data-chat-message-sender]")].map(
+      (node) => node.textContent,
+    ),
+  ).toEqual([expect.stringContaining(OWNER_PERSON.name)]);
+  testing.cleanup();
+
+  // The same transcript, unshared: no names, no avatars, one read.
+  requests.length = 0;
+  serveSavedBuilder({
+    thread: {
+      ...sharedThread("member"),
+      access: { type: "owner" as const, sharing: "private" as const },
+      authorship: { type: "private" as const },
+    },
+  });
+  const own = await openThreadPage(createClient());
+  await own.findByText(ANSWER);
+  expect(answerAttributions(own)).toEqual([]);
+  expect(
+    own.container.querySelectorAll("[data-chat-message-sender]").length,
+  ).toBe(0);
+  expect(requests).toHaveLength(1);
+  expect(unexpected).toEqual([]);
+});
+
+test("a reader continues a shared chat in a private copy of their own", async () => {
+  serveSavedBuilder({ thread: sharedThread("matter") });
+  const ui = await openThreadPage(createClient(), { ready: "reader" });
+  await ui.findByText(ANSWER);
+
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.chat.share.continueInOwnChat }),
+    );
+  });
+
+  await testing.waitFor(() => expect(forks).toHaveLength(1));
+  const [fork] = forks;
+  // The whole chat is copied: no message bounds the fork.
+  expect(fork).not.toHaveProperty("upToMessageId");
+  expect(fork).toHaveProperty("newThreadId");
+  const newThreadId =
+    typeof fork === "object" && fork !== null && "newThreadId" in fork
+      ? fork.newThreadId
+      : null;
+  await testing.waitFor(() =>
+    expect(openedRouter?.state.location.pathname).toBe(
+      `/chat/${String(newThreadId)}`,
+    ),
+  );
+  expect(unexpected).toEqual([]);
+});
+
+test("a reader whose share ends is told so in place of the chat", async () => {
+  let gone = false;
+  serveSavedBuilder({
+    thread: sharedThread("member"),
+    threadGone: () => gone,
+  });
+  const client = createClient();
+  const ui = await openThreadPage(client, { ready: "reader" });
+  await ui.findByText(ANSWER);
+
+  gone = true;
+  await testing.act(async () => {
+    await client.refetchQueries({
+      predicate: (query) => query.queryKey.includes(threadRef.threadId),
+    });
+  });
+
+  await ui.findByText(messages.chat.share.noLongerShared);
+  expect(ui.queryAllByRole("textbox").length).toBe(0);
+  expect(ui.queryByText(ANSWER)).toBeNull();
   expect(unexpected).toEqual([]);
 });

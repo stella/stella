@@ -37,6 +37,7 @@ const bodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },

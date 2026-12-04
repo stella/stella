@@ -14,6 +14,7 @@ import { getApiCredentials } from "@/api/lib/hosted-usage-provider/config";
 /** Create a hosted usage-management session for the caller's organisation. */
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

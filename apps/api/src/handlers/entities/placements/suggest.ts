@@ -1138,6 +1138,7 @@ const persistGeneratedSummaries = async ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: {
     type: "handler",

@@ -145,6 +145,7 @@ const requestContext = ({
 });
 
 const baseConfig = {
+  effect: "write",
   contract: "patch",
   permissions: { workspace: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

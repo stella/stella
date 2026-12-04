@@ -29,6 +29,7 @@ const { promise: completed, resolve: finish } =
  */
 const desktopRegistryRequest: RouteDefinition = {
   config: {
+    effect: "write",
     headers: desktopRegistryNativeRequestHeaders,
     body: desktopRegistryRequestBody,
   },

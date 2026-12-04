@@ -718,8 +718,10 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "s3://bucket/prefix/ of extra report specs in the REPORT_SPECS_DIR layout, read once at boot. Exclusive with REPORT_SPECS_DIR.",
   TEMPLATE_PACKS_CONTENT_DIR:
     "Directory holding the template-pack content. Set by the container image; unset in a source tree.",
+  SECURITY_EMAIL_FROM:
+    "Optional verified sender address on a dedicated security-mail subdomain for OTPs, new-device notices, and account security alerts. Falls back to TRANSACTIONAL_EMAIL_FROM.",
   TRANSACTIONAL_EMAIL_FROM:
-    "Verified sender address used for every transactional email.",
+    "Verified sender address used for transactional email (and security mail when SECURITY_EMAIL_FROM is unset).",
   TYPESAFE_API_KEY:
     "Instance decision model key (TypeSafe System One). An organization may set its own in AI settings; unset and without one, typed decisions fall back to the generative model.",
   TYPESAFE_MODEL:
@@ -1127,6 +1129,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   STELLA_YARA_RULES_DIR: ENV_CREDENTIAL_KIND.notCredential,
   TAVILY_API_KEY: ENV_CREDENTIAL_KIND.credential,
   TEMPLATE_PACKS_CONTENT_DIR: ENV_CREDENTIAL_KIND.notCredential,
+  SECURITY_EMAIL_FROM: ENV_CREDENTIAL_KIND.notCredential,
   TRANSACTIONAL_EMAIL_FROM: ENV_CREDENTIAL_KIND.notCredential,
   TYPESAFE_API_KEY: ENV_CREDENTIAL_KIND.credential,
   TYPESAFE_MODEL: ENV_CREDENTIAL_KIND.notCredential,
@@ -1678,7 +1681,14 @@ export const TOOLING_ENV_KEYS = new Set([
   "CI_MIRROR_MAX_NEW_BYTES",
   "CI_PLAYWRIGHT_IMAGE",
   "POSTGRES_IMAGE",
+  "POSTGRES_CLEAN_IMAGE",
+  "DEV_SEED_POSTGRES_IMAGE",
+  "DEV_SEED_RUSTFS_IMAGE",
+  "GOTENBERG_IMAGE",
   "REDIS_IMAGE",
+  "REDIS_PORT",
+  "REDIS_HEALTH_INTERVAL",
+  "VALKEY_IMAGE",
   // The merge group's base revision.
   "BRIDGE_BASE_SHA",
   "MERGE_GROUP_BASE_SHA",
@@ -1994,6 +2004,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "REPOSITORY",
   // Main PR-depth status publisher inputs.
   "RESULTS",
+  // Route tests append the declared reads they proved read only to this file.
+  "ROUTE_EFFECT_PROOF_FILE",
   "RETRY_ATTEMPTS",
   "RETRY_DELAYS_SECONDS",
   // scripts/retry.sh: `warning` for callers that tolerate the failure.

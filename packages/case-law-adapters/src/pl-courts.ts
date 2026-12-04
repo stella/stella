@@ -1,3 +1,4 @@
+// parser-output-unchanged: Typed dump validation keeps the same items and item parser.
 // parser-output-unchanged: [pl-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -2788,25 +2789,8 @@ export const plCourtsAdapter = defineSourceAdapter({
     buildRequest: (page) => dumpRequest(page, {}),
     walkKinds: PL_COURTS_WALK_KINDS,
 
-    // Refused rather than read as an empty page: throwing here fails the
-    // page, so the cursor holds and the shard is asked again next cycle
-    // instead of being abandoned half-read.
-    parseResponse: async (response) => {
-      const json = await readBodyJsonWithIdleDeadline(response, {
-        maxBytes: PUBLISHER_BODY_MAX_BYTES,
-        idleMs: SLICE_LIST_TIMEOUT_MS,
-      });
-      return isSaosDumpPage(json)
-        ? Result.ok(json)
-        : Result.err(
-            new AdapterFetchError({
-              message: "SAOS dump API returned a payload with no items array",
-              adapterKey: ADAPTER_KEYS.PL_COURTS,
-              // Reading a page is not told which cursor asked for it.
-              cursor: null,
-            }),
-          );
-    },
+    isResponse: isSaosDumpPage,
+    unparseablePage: "retry-once",
 
     extractItems: (data) => ({ items: data.items }),
 

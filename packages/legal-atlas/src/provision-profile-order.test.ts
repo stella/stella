@@ -11,12 +11,14 @@ import {
   blankSpellingProblems,
   type JurisdictionProfile,
   provisionProfileProblems,
+  type ReadableProfile,
   readableProfile,
   SUBDIVISION_LEVELS,
   type SubdivisionLevel,
 } from "./provision-citation-profile";
 import { PROFILED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import {
+  checkProvisionPathWithProfile,
   renderProvisionAnchor,
   renderSubdivisionCitation,
   resolveProvisionCitationWithProfile,
@@ -104,11 +106,19 @@ describe("subdivision order", () => {
       letter: "b",
       point: "2",
     } as const;
-    expect(renderProvisionAnchor(readableProfile(CZ_PROFILE), path)).toBe(
+    // A renderer takes a path the same profile's check passed.
+    const anchorFor = (profile: ReadableProfile) =>
+      renderProvisionAnchor(
+        profile,
+        checkProvisionPathWithProfile(profile, path).unwrap(
+          "the profile spells this path",
+        ),
+      ).unwrap("the profile checked this path");
+    expect(anchorFor(readableProfile(CZ_PROFILE))).toBe(
       "par_5a-odst_1-pism_b-bod_2",
     );
     expect(
-      renderProvisionAnchor(
+      anchorFor(
         readableProfile({
           ...CZ_PROFILE,
           subdivisionOrder: [
@@ -119,7 +129,6 @@ describe("subdivision order", () => {
             "sentence",
           ],
         }),
-        path,
       ),
     ).toBe("par_5a-odst_1-bod_2-pism_b");
   });
@@ -297,14 +306,14 @@ describe("the registered profiles", () => {
   );
 
   test("a renderer takes only a checked profile", () => {
-    const path = {
+    const path = checkProvisionPathWithProfile(readableProfile(CZ_PROFILE), {
       unit: "section",
       section: 5,
       sectionSuffix: null,
       subsection: "1",
       letter: null,
       point: null,
-    } as const;
+    }).unwrap("the Czech profile spells this path");
     // @ts-expect-error an unchecked profile is not a readable one
     expect(() => renderProvisionAnchor(CZ_PROFILE, path)).toThrow(
       "must pass readableProfile",
@@ -410,6 +419,11 @@ const NOT_MATCHED = [
   /^subdivisionOrder\.\d+$/u,
   /^sectionNumberShapes\.\d+$/u,
   /^levelValues\.[^.]+\.shape$/u,
+  // A term's position is a value, never matched against text.
+  /^(?:section|subdivision)Terms\.\d+\.position$/u,
+  // An opening mark may be empty: a closer the value must carry. Its blank
+  // form is legal; spaces alone are a load problem of their own.
+  /^levelValues\.[^.]+\.wrappers\.\d+\.0$/u,
 ];
 
 /**
@@ -419,6 +433,8 @@ const NOT_MATCHED = [
  */
 const FIELD_NAMES = new Set([
   "shape",
+  "position",
+  "wrappers",
   "sectionNumberShapes",
   "paragraph",
   "levelValues",
@@ -479,13 +495,25 @@ const FIELD_NAMES = new Set([
 const EVERY_FIELD: JurisdictionProfile = {
   ...POLISH_STYLE,
   citationTerms: { ...POLISH_STYLE.citationTerms, paragraph: "§" },
+  sectionTerms: [
+    ...POLISH_STYLE.sectionTerms,
+    { text: "§-a", unit: "section", position: "after-value" },
+  ],
   subdivisionTerms: [
     { text: "§", level: "paragraph", after: ["article"] },
+    { text: "bekezdés", level: "subsection", position: "after-value" },
     ...POLISH_STYLE.subdivisionTerms,
   ],
   levelValues: {
     subsection: { shape: "digits-suffix" },
     letter: { shape: "letters", closers: [")"] },
+    point: {
+      shape: "digits",
+      wrappers: [
+        ["(", ")"],
+        ["", "."],
+      ],
+    },
   },
   sectionNumberShapes: ["superscript"],
 };

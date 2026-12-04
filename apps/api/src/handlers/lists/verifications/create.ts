@@ -67,6 +67,7 @@ const bodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   // The run is queued here; its worker takes a background slot.
   actionAdmission: { type: "handler", actionKind: "list-verification.start" },

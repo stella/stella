@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 
+import { SECURITY_EMAIL_LOG_RETENTION_DAYS } from "@stll/api-contract/security-email-log";
 import { DAY_IN_MS } from "@stll/time";
 
 import { AGENT_AUTH_ID_JAG_CLOCK_SKEW_SECONDS } from "@/api/agent-auth/id-jag-policy";
@@ -180,6 +181,16 @@ const sweepRegistrationsInTransaction = async ({
         FOR UPDATE SKIP LOCKED
       ) RETURNING day
     `);
+  const securityEmailCutoff = new Date(
+    now.getTime() - SECURITY_EMAIL_LOG_RETENTION_DAYS * DAY_IN_MS,
+  ).toISOString();
+  const securityEmails = await db.execute(sql`
+      DELETE FROM security_email_log WHERE id IN (
+        SELECT id FROM security_email_log
+        WHERE created_at < ${securityEmailCutoff}::timestamptz
+        ORDER BY created_at, id LIMIT ${REGISTRATION_RETENTION_BATCH_SIZE}
+      ) RETURNING id
+    `);
   return {
     verificationsDeleted: verifications.length,
     assertionsDeleted: assertions.length,
@@ -188,6 +199,7 @@ const sweepRegistrationsInTransaction = async ({
     registrationsDeleted: registrations.length,
     clientsDeleted: deletedClients.length,
     budgetsDeleted: budgets.length,
+    securityEmailsDeleted: securityEmails.length,
     hasMore:
       selectedRegistrations.length === REGISTRATION_RETENTION_BATCH_SIZE ||
       replays.length === REGISTRATION_RETENTION_BATCH_SIZE ||
@@ -196,7 +208,8 @@ const sweepRegistrationsInTransaction = async ({
       handoffs.length === REGISTRATION_RETENTION_BATCH_SIZE ||
       clients.length === REGISTRATION_RETENTION_BATCH_SIZE ||
       registrations.length === REGISTRATION_RETENTION_BATCH_SIZE ||
-      budgets.length === REGISTRATION_RETENTION_BATCH_SIZE,
+      budgets.length === REGISTRATION_RETENTION_BATCH_SIZE ||
+      securityEmails.length === REGISTRATION_RETENTION_BATCH_SIZE,
   };
 };
 
@@ -236,6 +249,7 @@ export const sweepRegistrationRecords: SchedulerTask = async ({
         registrations: swept.registrationsDeleted,
         clients: swept.clientsDeleted,
         budgets: swept.budgetsDeleted,
+        securityEmails: swept.securityEmailsDeleted,
       },
     });
     return swept;

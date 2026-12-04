@@ -19,8 +19,11 @@ import type {
 export const DESKTOP_PLATFORM = detectDesktopPlatform(navigator.userAgent);
 
 /** The live clipboard shortcut; `null` until the first read lands. Pass a
- *  module-level `onError` so the subscription is not rebuilt per render. */
-export const useClipboardShortcut = (onError: () => void) => {
+ *  module-level `onError` so the subscription is not rebuilt per render; it
+ *  gets the rejection when there is one. */
+export const useClipboardShortcut = (
+  onError: (rejection?: unknown) => void,
+) => {
   const [snapshot, setSnapshot] = useState<ClipboardShortcutSnapshot | null>(
     null,
   );
@@ -34,10 +37,11 @@ export const useClipboardShortcut = (onError: () => void) => {
       if (disposed) {
         return;
       }
-      if (
-        Result.isError(result) ||
-        !isClipboardShortcutSnapshot(result.value)
-      ) {
+      if (Result.isError(result)) {
+        onError(result.error);
+        return;
+      }
+      if (!isClipboardShortcutSnapshot(result.value)) {
         onError();
         return;
       }

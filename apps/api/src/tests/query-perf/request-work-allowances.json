@@ -17,18 +17,18 @@
   },
   {
     "id": "GET /v1/case/decisions decisionType elsewhere",
-    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's listable decisions newest first through every row of every other type.",
+    "reason": "A decision type the band's next rows rarely hold, or not at all, is read by the capped walk plus per-key ranges: the listing walk up to its cap of four pages' worth of rows, then one ordered range of the type index per key the type admits. It grows by index depth and by rows per page within the cap: the ranges make the same index descents at N and 2N, each one index level deeper, and the capped walk reads a fixed number of rows. The ceiling holds it at its measured pages.",
     "ceiling": {
-      "pagesAtN": 657,
-      "pagesAt2N": 1284
+      "pagesAtN": 106,
+      "pagesAt2N": 144
     }
   },
   {
     "id": "GET /v1/case/decisions decisionType absent",
-    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's listable decisions newest first through every row of every other type.",
+    "reason": "A decision type the band's next rows rarely hold, or not at all, is read by the capped walk plus per-key ranges: the listing walk up to its cap of four pages' worth of rows, then one ordered range of the type index per key the type admits. It grows by index depth and by rows per page within the cap: the ranges make the same index descents at N and 2N, each one index level deeper, and the capped walk reads a fixed number of rows. The ceiling holds it at its measured pages.",
     "ceiling": {
-      "pagesAtN": 657,
-      "pagesAt2N": 1284
+      "pagesAtN": 78,
+      "pagesAt2N": 102
     }
   },
   {
@@ -121,10 +121,10 @@
   },
   {
     "id": "GET /v1/case/decisions decisionType rare",
-    "reason": "The listing walks the country's listable decisions newest first and tests the decision type row by row, so a type held only by a decision older than every listable decision of other types is reached after reading all of them: the walk grows with the listable decisions. Bounding it needs an index the walk can range over by type.",
+    "reason": "A decision type the band's next rows rarely hold, or not at all, is read by the capped walk plus per-key ranges: the listing walk up to its cap of four pages' worth of rows, then one ordered range of the type index per key the type admits. It grows by index depth and by rows per page within the cap: the ranges make the same index descents at N and 2N, each one index level deeper, and the capped walk reads a fixed number of rows. The ceiling holds it at its measured pages.",
     "ceiling": {
-      "pagesAtN": 658,
-      "pagesAt2N": 1285
+      "pagesAtN": 80,
+      "pagesAt2N": 103
     }
   }
 ]

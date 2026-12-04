@@ -26,6 +26,7 @@ import { lockWorkspacePropertyWrites } from "@/api/lib/properties/property-lock"
 import { CREATE_PROPERTIES_BATCH_TABLE_ANALYSIS_ACCESS } from "@/api/lib/properties/table-analysis-access";
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   description:

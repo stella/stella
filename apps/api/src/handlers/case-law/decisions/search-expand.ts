@@ -257,6 +257,7 @@ export const proposeLegalAlternatives = async ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "case-law.search-expand" },
   description:
