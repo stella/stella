@@ -4678,7 +4678,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Returned IDs identify register records. Full KRS records include representation, filing mentions and recent history. Use save_contact before read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs identify register records. Full KRS records include representation, filing mentions and recent history. ARES includes statutory bodies (VR) when available; full detail adds trade licences (RŽP). Use save_contact before read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -4723,7 +4723,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "full"
           ],
           "type": "string",
-          "description": "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard."
+          "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, or trade licences (RŽP) for ARES. Default: standard."
         }
       }
     }
@@ -12730,7 +12730,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Returned IDs identify register records. Full KRS records include representation, filing mentions and recent history. Use save_contact before read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs identify register records. Full KRS records include representation, filing mentions and recent history. ARES includes statutory bodies (VR) when available; full detail adds trade licences (RŽP). Use save_contact before read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -12775,7 +12775,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "full"
           ],
           "type": "string",
-          "description": "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard."
+          "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, or trade licences (RŽP) for ARES. Default: standard."
         }
       }
     }
@@ -18684,7 +18684,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Returned IDs identify register records. Full KRS records include representation, filing mentions and recent history.",
+    "description": "Look up a company in a public business register. Returned IDs identify register records. Full KRS records include representation, filing mentions and recent history. ARES includes statutory bodies (VR) when available; full detail adds trade licences (RŽP).",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -18729,7 +18729,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "full"
           ],
           "type": "string",
-          "description": "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard."
+          "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, or trade licences (RŽP) for ARES. Default: standard."
         }
       }
     }
