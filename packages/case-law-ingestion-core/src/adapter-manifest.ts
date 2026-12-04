@@ -66,6 +66,7 @@ export type AdapterEdition =
 
 const LIVE_EDITION = { type: "live" } as const satisfies AdapterEdition;
 
+// parser-output-unchanged: schedules and publisher-total declarations say how a source is run and counted; parsed output is unchanged.
 /**
  * How the adapter's cycles are started.
  *

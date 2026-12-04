@@ -1155,6 +1155,7 @@ const countEntries = async (
   return Result.ok(total);
 };
 
+// parser-output-unchanged: [cz-ns-sbirka] the total is stated as counted from the listing; parsed output is unchanged.
 const totalCount = async (signal: AbortSignal): Promise<SourceTotalCount> => {
   const counted = await Result.tryPromise({
     try: async () => await countEntries(signal),

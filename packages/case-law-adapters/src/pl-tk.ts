@@ -2046,6 +2046,7 @@ export const plTkAdapter = defineSourceAdapter({
     listSourceFields: listPlTkSourceFields,
   },
 
+  // parser-output-unchanged: [pl-tk] the total is stated as counted from the listing; parsed output is unchanged.
   /** The three stages' listings together, counted from their pages. */
   async getTotalCount(signal) {
     let total = 0;

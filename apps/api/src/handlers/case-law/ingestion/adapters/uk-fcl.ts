@@ -580,6 +580,7 @@ export const ukFclAdapter = defineSourceAdapter({
     },
   },
   reparseStoredRaw: reparseUkFclStoredRaw,
+  // parser-output-unchanged: [uk-fcl] the total asks for every court the crawl ingests; parsed output is unchanged.
   async getTotalCount(signal) {
     const counted = await Result.gen(async function* () {
       const raw = yield* Result.await(
