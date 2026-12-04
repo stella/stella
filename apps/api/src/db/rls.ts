@@ -311,8 +311,11 @@ const chatThreadWriterCheck = sql`(
 // its matter when it is shared with the matter. Each reader is held to the
 // same organization, matter and embedded-data scope under their own access,
 // and a reader through a share also to every pinned matter, so a participant
-// who cannot open a matter the thread names does not see the thread. Every
-// write stays owner-only (`chatThreadScopeCheck`).
+// who cannot open a matter the thread names does not see the thread. Writing
+// is the owner's or a co-worker's (`chatThreadWriterCheck`,
+// `chatThreadUpdateCheck`); creating and deleting the thread
+// (`chatThreadScopeCheck`), renaming it, its settings, run target and shares
+// stay the owner's.
 const chatThreadReadCheck = sql`(
   (${userCheck} OR (${chatThreadShareCheck(sql`chat_threads.id`, sql`chat_threads.workspace_id`)} AND ${chatThreadPinnedScopeCheck})) AND
   ${organizationCheck} AND
