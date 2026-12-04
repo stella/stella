@@ -42,6 +42,11 @@ const UK_FIXTURE = path.join(FIXTURES, "uk.xml");
 const SECO_FIXTURE = path.join(FIXTURES, "seco.xml");
 const permit = grantThirdPartyOutboundPermit();
 
+const streamTimeoutMs = (
+  request: Parameters<typeof safeOutboundFetchStream>[0],
+): number =>
+  request.timeout === undefined ? request.timeoutMs : request.timeout.ms;
+
 /** Serves a fixture file as a successful stream and records requested URLs. */
 const fixtureStream = (
   fixture: string,
@@ -229,6 +234,7 @@ describe("streaming list downloads", () => {
           transportUrl.port = String(server.port);
           return await fetchStreamWithResolvedAddress({
             ...options,
+            timeoutMs: streamTimeoutMs(options),
             url: transportUrl,
             addresses: [{ address: "127.0.0.1", family: 4 }],
           });
@@ -288,6 +294,7 @@ describe("streaming list downloads", () => {
             transportUrl.port = String(server.port);
             return await fetchStreamWithResolvedAddress({
               ...options,
+              timeoutMs: streamTimeoutMs(options),
               url: transportUrl,
               addresses: [{ address: "127.0.0.1", family: 4 }],
             });
@@ -341,7 +348,7 @@ describe("streaming list downloads", () => {
           fetchStreamRequest: async (options) => {
             const target = await validateOutboundFetchTarget(options.url, {
               signal: options.signal,
-              timeoutMs: options.timeoutMs, // timeout: forwarded from the caller
+              timeoutMs: streamTimeoutMs(options), // timeout: forwarded from the caller
               resolveAddresses: async (hostname) => {
                 const address =
                   hostname === declaredHost ? blockedAddress : "93.184.216.34";
@@ -361,6 +368,7 @@ describe("streaming list downloads", () => {
             transportUrl.port = String(server.port);
             return await fetchStreamWithResolvedAddress({
               ...options,
+              timeoutMs: streamTimeoutMs(options),
               url: transportUrl,
               addresses: [{ address: "127.0.0.1", family: 4 }],
             });
@@ -551,6 +559,7 @@ describe("EU list refresh", () => {
       fetchStreamRequest: (async (request) =>
         await fetchStreamWithResolvedAddress({
           ...request,
+          timeoutMs: streamTimeoutMs(request),
           url: toServer(request.url),
           addresses,
         })) satisfies typeof safeOutboundFetchStream,
