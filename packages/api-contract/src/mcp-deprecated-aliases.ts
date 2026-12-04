@@ -115,6 +115,9 @@ export const MCP_DEPRECATED_ALIASES: readonly McpDeprecatedAlias[] = [
     "[]",
   ]),
   outputAlias("read_guidance", "publisherUrl", "source_url", ["guidance"]),
+  outputAlias("lookup_court_proceeding", "sourceUrl", "source_url", [
+    "proceeding",
+  ]),
   inputAlias("read_statute_provisions", "document_id", "consolidation_id", [
     "items",
     "[]",
