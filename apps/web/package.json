@@ -203,7 +203,7 @@
     "@tailwindcss/vite": "catalog:",
     "@tanstack/devtools-vite": "^0.8.7",
     "@tanstack/hotkeys": "^0.33.1",
-    "@tanstack/router-generator": "1.168.0",
+    "@tanstack/router-generator": "1.169.0",
     "@tanstack/table-core": "9.3.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
