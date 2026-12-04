@@ -9,6 +9,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import { getOrganizationRegistryHandler } from "@/api/lib/business-registries/credentials";
 import {
   BUSINESS_REGISTRY_DISPATCH,
+  registryConfigurationRequired,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
@@ -108,13 +109,7 @@ const lookupPreview = createSafeRootHandler(
       }),
     );
     if (!handler.isDeployAvailable()) {
-      return Result.err(
-        new HandlerError({
-          status: 428,
-          code: "registry_configuration_required",
-          message: `Configure credentials for ${registryName} to preview the specification`,
-        }),
-      );
+      return Result.err(registryConfigurationRequired(registry));
     }
     const resolveLookup = createDispatchLookupResolver({
       observer,

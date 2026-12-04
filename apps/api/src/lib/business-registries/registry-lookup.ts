@@ -7,7 +7,10 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { getOrganizationRegistryHandler } from "@/api/lib/business-registries/credentials";
-import { executeRegistryLookup } from "@/api/lib/business-registries/dispatch";
+import {
+  executeRegistryLookup,
+  registryConfigurationRequired,
+} from "@/api/lib/business-registries/dispatch";
 import type {
   BusinessRegistrySlug,
   LoadRegistryWebSearch,
@@ -60,13 +63,7 @@ export const lookupBusinessRegistryShared = async ({
   }
   const handler = configured.value;
   if (!handler.isDeployAvailable()) {
-    return Result.err(
-      new HandlerError({
-        status: 428,
-        code: "registry_configuration_required",
-        message: `Configure credentials for the '${registry}' registry before searching`,
-      }),
-    );
+    return Result.err(registryConfigurationRequired(registry));
   }
 
   const result = await executeLookup({

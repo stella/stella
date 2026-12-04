@@ -792,17 +792,19 @@ const companiesHouseSearchResultToHit = (
 });
 
 const mapCompaniesHouseError = (error: unknown): HandlerError | null => {
+  if (HandlerError.is(error)) {
+    return error;
+  }
   if (error instanceof CompaniesHouseValidationError) {
     return new HandlerError({ status: 400, message: error.message });
   }
   if (error instanceof CompaniesHouseAuthError) {
-    // Auth failure is an operator-configuration bug, not something
-    // the end user can fix. Map to 502 with the upstream-derived
-    // message rather than a 401 the caller cannot act on.
+    // The deployment's key was refused: an operator-configuration fault,
+    // not something the end user can fix, so not a 401 they cannot act on.
     return new HandlerError({
       status: 502,
       code: "internal_error",
-      message: `UK Companies House API key not configured: ${error.message}`,
+      message: `UK Companies House refused the configured API key: ${error.message}`,
     });
   }
   if (error instanceof CompaniesHouseAPIError) {
@@ -832,6 +834,17 @@ const mapCompaniesHouseError = (error: unknown): HandlerError | null => {
 // validates it like the rest of config.
 const COMPANIES_HOUSE_API_KEY_ENV_VAR = "COMPANIES_HOUSE_API_KEY";
 
+/**
+ * A register that needs a credential nobody configured for this caller. The
+ * one typed answer for it, whichever surface asked.
+ */
+export const registryConfigurationRequired = (registry: BusinessRegistrySlug) =>
+  new HandlerError({
+    status: 428,
+    code: "registry_configuration_required",
+    message: `Configure credentials for the '${registry}' registry before using it`,
+  });
+
 const isCompaniesHouseDeployAvailable = (credential?: string): boolean =>
   Boolean(
     credential?.trim() || process.env[COMPANIES_HOUSE_API_KEY_ENV_VAR]?.trim(),
@@ -841,9 +854,7 @@ const requireCompaniesHouseApiKey = (credential?: string): string => {
   const apiKey =
     credential?.trim() || process.env[COMPANIES_HOUSE_API_KEY_ENV_VAR]?.trim();
   if (!apiKey) {
-    throw new CompaniesHouseAuthError(
-      "COMPANIES_HOUSE_API_KEY is not configured. Get a free API key at https://developer.company-information.service.gov.uk and set the env var.",
-    );
+    throw registryConfigurationRequired("companies-house");
   }
   return apiKey;
 };

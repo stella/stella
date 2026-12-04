@@ -566,9 +566,44 @@ describe("Companies House hit address", () => {
 });
 
 describe("Companies House full lookup", () => {
+  test("without a key, standard and full lookups answer not configured before any request", async () => {
+    testState.deleteEnv("COMPANIES_HOUSE_API_KEY");
+    let requests = 0;
+    const original = globalThis.fetch;
+    testFetchState.set(
+      Object.assign(
+        async () => {
+          requests += 1;
+          return new Response(null, { status: 500 });
+        },
+        { preconnect: original.preconnect },
+      ),
+    );
+    try {
+      for (const detail of ["standard", "full"] as const) {
+        expect(
+          await executeRegistryLookup({
+            loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+            observer: "unobserved",
+            permit,
+            handler: BUSINESS_REGISTRY_DISPATCH["companies-house"],
+            query: "99000001",
+            detail,
+          }),
+        ).toMatchObject({
+          status: 428,
+          code: "registry_configuration_required",
+        });
+      }
+      expect(requests).toBe(0);
+    } finally {
+      testFetchState.restore();
+    }
+  });
+
   test("keeps the profile when individual sections are empty, unavailable or outside coverage", async () => {
     testState.setEnv("COMPANIES_HOUSE_API_KEY", "instance-key");
-    const companyNumber = "00445790";
+    const companyNumber = "SL099001";
     const original = globalThis.fetch;
     const profileRequests: (string | null)[] = [];
     const profileFetch = async (
@@ -577,10 +612,10 @@ describe("Companies House full lookup", () => {
     ) => {
       profileRequests.push(new Headers(init?.headers).get("Authorization"));
       return Response.json({
-        company_name: "TESCO PLC",
+        company_name: "EXAMPLE TRADING LP",
         company_number: companyNumber,
         company_status: "active",
-        type: "plc",
+        type: "scottish-partnership",
       });
     };
     testFetchState.set(
@@ -637,7 +672,7 @@ describe("Companies House full lookup", () => {
         ...options,
         detail: "full",
       });
-      expect(full?.name).toBe("TESCO PLC");
+      expect(full?.name).toBe("EXAMPLE TRADING LP");
       expect(full?.details).toMatchObject({
         full: {
           officers: { status: "not-registered" },
