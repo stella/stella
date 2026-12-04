@@ -1,5 +1,3 @@
-/* oxlint-disable import/no-duplicates -- fixture: each import form stands on its own line */
-
 // Passive regression fixture for
 // `no-eager-message-catalog/no-eager-message-catalog`: every load of a web
 // message catalog other than the English shell is reported once.
