@@ -32,6 +32,7 @@ import {
   executeRegistryLookup,
   type LoadRegistryWebSearch,
   NO_REGISTRY_WEB_SEARCH,
+  registryConfigurationRequired,
 } from "@/api/lib/business-registries/dispatch";
 import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 import {
@@ -192,13 +193,7 @@ export const searchDesktopRegistry = async (
     return Result.err(configured.error);
   }
   if (!configured.value.isDeployAvailable()) {
-    return Result.err(
-      new HandlerError({
-        status: 428,
-        code: "registry_configuration_required",
-        message: "Business registry configuration is required",
-      }),
-    );
+    return Result.err(registryConfigurationRequired(registry));
   }
   const loadWebSearch: LoadRegistryWebSearch =
     context.testDependencies?.loadWebSearch ??
@@ -462,13 +457,7 @@ export const formatDesktopRegistry = async (
     return Result.err(configured.error);
   }
   if (!configured.value.isDeployAvailable()) {
-    return Result.err(
-      new HandlerError({
-        status: 428,
-        code: "registry_configuration_required",
-        message: "Business registry configuration is required",
-      }),
-    );
+    return Result.err(registryConfigurationRequired(registry));
   }
   const lookup = await executeRegistryLookup({
     loadWebSearch: NO_REGISTRY_WEB_SEARCH,
