@@ -76,9 +76,9 @@ import type { SearchResult } from "@/api/lib/search/types";
 import { folioTemplatePlanEngine } from "@/api/lib/templates/house-style/folio-engine";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { isRecord } from "@/api/lib/type-guards";
-import { LEGISLATION_TOOL_HANDLERS } from "@/api/mcp/legislation-tools";
+import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
 import type { READ_CONTACT_COLUMNS } from "@/api/mcp/read-contact-columns";
-import { STELLA_TOOL_HANDLERS } from "@/api/mcp/stella-tools";
+import { STELLA_TOOL_SET } from "@/api/mcp/stella-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
@@ -88,6 +88,7 @@ import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
+import { uncheckedMcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import {
@@ -2957,8 +2958,16 @@ describe("registry projection contract", () => {
         const args = call.buildArgs(refRegistry);
         const handler =
           toolName === "search_case_law"
-            ? STELLA_TOOL_HANDLERS.search_case_law
-            : LEGISLATION_TOOL_HANDLERS.search_legislation;
+            ? uncheckedMcpToolHandler(
+                STELLA_TOOL_SET,
+                "search_case_law",
+                "sends the citation fixture's args, built at run time",
+              )
+            : uncheckedMcpToolHandler(
+                LEGISLATION_TOOL_SET,
+                "search_legislation",
+                "sends the citation fixture's args, built at run time",
+              );
         // The advertised registry hides disabled tools. Exercise the handler's
         // shared output projection directly to reach its deployment fallback.
         const response = await handler({

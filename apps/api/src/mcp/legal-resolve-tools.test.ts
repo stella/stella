@@ -12,14 +12,15 @@ import { resolveDecision } from "@/api/handlers/legal-resolve/decision";
 import { resolveLawCitation } from "@/api/handlers/legal-resolve/law";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import {
+  mcpToolHandler,
+  uncheckedMcpToolHandler,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { hasGrantedScope } from "./gateway/static-tool-visibility";
 import { normalizeObjectInputAtBoundary } from "./input-normalization";
-import {
-  LEGAL_RESOLVE_TOOL_HANDLERS,
-  LEGAL_RESOLVE_TOOL_SET,
-} from "./legal-resolve-tools";
+import { LEGAL_RESOLVE_TOOL_SET } from "./legal-resolve-tools";
 import type { InternalToolResult, TypedMcpToolResponse } from "./tool-types";
 import { isMcpEgressPlan } from "./tool-types";
 import { serializeToolResult } from "./tool-utils";
@@ -189,11 +190,17 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
               ? { country: "CZE", identifier: identity.identifier }
               : {
                   country: "CZE",
-                  source: { type: "citation", citation: "89/2012 Sb." },
+                  source: {
+                    type: "citation" as const,
+                    citation: "89/2012 Sb.",
+                  },
                   section: "1729",
                 };
           const result = unwrapInternalResult(
-            await LEGAL_RESOLVE_TOOL_HANDLERS[definition.name]({
+            await mcpToolHandler(
+              LEGAL_RESOLVE_TOOL_SET,
+              definition.name,
+            )({
               args,
               context,
             }),
@@ -243,7 +250,11 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
       return;
     }
     const calls: unknown[] = [];
-    await LEGAL_RESOLVE_TOOL_HANDLERS.resolve_case_law_decision({
+    await uncheckedMcpToolHandler(
+      LEGAL_RESOLVE_TOOL_SET,
+      "resolve_case_law_decision",
+      "sends the boundary-normalized input, typed at run time",
+    )({
       args: normalized.value,
       context: contextWith({
         resolveDecision: async (...serviceArgs) => {
@@ -284,7 +295,11 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
         return;
       }
       const result = unwrapInternalResult(
-        await LEGAL_RESOLVE_TOOL_HANDLERS[definition.name]({
+        await uncheckedMcpToolHandler(
+          LEGAL_RESOLVE_TOOL_SET,
+          definition.name,
+          "sends an unparseable country",
+        )({
           args: normalized.value,
           context: contextWith({
             admitLawRead: () => admitted,
@@ -311,8 +326,11 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
     for (const source of [
       { type: "citation", citation: "zákon č. 89/2012 Sb." },
       { type: "structured", collection: "sb", year: "2012", number: "89" },
-    ]) {
-      await LEGAL_RESOLVE_TOOL_HANDLERS.resolve_law_citation({
+    ] as const) {
+      await mcpToolHandler(
+        LEGAL_RESOLVE_TOOL_SET,
+        "resolve_law_citation",
+      )({
         args: { country: "CZE", source, section: "1729", as_of: "2020-01-01" },
         context,
       });
@@ -359,7 +377,11 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
       },
     });
     const law = unwrapInternalResult(
-      await LEGAL_RESOLVE_TOOL_HANDLERS.resolve_law_citation({
+      await uncheckedMcpToolHandler(
+        LEGAL_RESOLVE_TOOL_SET,
+        "resolve_law_citation",
+        "sends contradictory statute sources",
+      )({
         args: {
           country: "CZE",
           source: {
@@ -375,7 +397,11 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
       }),
     );
     const decision = unwrapInternalResult(
-      await LEGAL_RESOLVE_TOOL_HANDLERS.resolve_case_law_decision({
+      await uncheckedMcpToolHandler(
+        LEGAL_RESOLVE_TOOL_SET,
+        "resolve_case_law_decision",
+        "sends a batch of decision identities",
+      )({
         args: { country: "CZE", identifiers: [identity.identifier] },
         context,
       }),
@@ -409,7 +435,10 @@ describe("legal resolve organization admission", () => {
       async ({ type, code, retryable }) => {
         const calls: unknown[] = [];
         const result = unwrapInternalResult(
-          await LEGAL_RESOLVE_TOOL_HANDLERS[definition.name]({
+          await mcpToolHandler(
+            LEGAL_RESOLVE_TOOL_SET,
+            definition.name,
+          )({
             args:
               definition.name === "resolve_case_law_decision"
                 ? { country: "CZE", identifier: "1 Cdo 1/2026" }
@@ -488,7 +517,11 @@ describe("resolve_case_law_decision keeps its court promise", () => {
       return panic("The fixture call was rejected at the boundary");
     }
     return unwrapInternalResult(
-      await LEGAL_RESOLVE_TOOL_HANDLERS.resolve_case_law_decision({
+      await uncheckedMcpToolHandler(
+        LEGAL_RESOLVE_TOOL_SET,
+        "resolve_case_law_decision",
+        "sends the boundary-normalized input, typed at run time",
+      )({
         args: normalized.value,
         context: contextWith({
           resolveDecision: async (options) =>
