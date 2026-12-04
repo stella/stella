@@ -2083,7 +2083,7 @@ export type FillTemplateWithDocxResult =
     }
   | TemplateServiceError;
 
-type FilledTemplateWithText = Exclude<
+export type FilledTemplateWithText = Exclude<
   FillTemplateWithDocxResult,
   { error: string }
 >;

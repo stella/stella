@@ -37,6 +37,9 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // Polish registry checks describe KRS full details, VAT registration and date
 // selection, and the national sanctions coverage boundary (712 characters).
 // lookup_court_proceeding describes two Czech registry inputs (1,827 characters).
+// The one-release FileDelivery transition lists separate read-only comparison
+// and reformat tools while retaining the authorized legacy write contracts;
+// with its new inputs and migration descriptions it adds 7,802 characters.
 // The ceilings are `connectBudgetCeilings` in surface-vocabulary.json: each
 // equals the measurement, and the surface file's base comparison lets it
 // only fall, so a shrinking tool lowers it in the same change.

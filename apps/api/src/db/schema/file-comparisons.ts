@@ -16,7 +16,11 @@ import {
  * they are one kind column rather than two tables that would duplicate the
  * lifecycle, the sweep, and the teardown census.
  */
-export const FILE_COMPARISON_UPLOAD_KINDS = ["input", "redline"] as const;
+export const FILE_COMPARISON_UPLOAD_KINDS = [
+  "input",
+  "redline",
+  "delivery",
+] as const;
 
 export type FileComparisonUploadKind =
   (typeof FILE_COMPARISON_UPLOAD_KINDS)[number];
@@ -55,8 +59,8 @@ const STATUS_SQL_VALUES = FILE_COMPARISON_UPLOAD_STATUSES.map((status) =>
  * Every row expires, and the row is the only name the object has: the sweep in
  * `lib/file-comparison/sweep.ts` deletes the object before the row, and the
  * organization storage census reads this table so a deleted organization still
- * names what it staged. The declared MIME is always DOCX and is therefore a
- * constant rather than a column.
+ * names what it staged. Inputs are DOCX. For delivered outputs the MIME type
+ * travels with the object and its delivery descriptor.
  */
 export const fileComparisonUploads = p.pgTable(
   "file_comparison_uploads",
@@ -67,7 +71,7 @@ export const fileComparisonUploads = p.pgTable(
     kind: p.text({ enum: FILE_COMPARISON_UPLOAD_KINDS }).notNull(),
     declaredName: p.varchar("declared_name", { length: 255 }).notNull(),
     declaredSize: p.bigint("declared_size", { mode: "number" }).notNull(),
-    /** hex, and only for an input: the server writes the redline's bytes. */
+    /** Hex, and only for an input: the server writes the output bytes. */
     declaredSha256: p.varchar("declared_sha256", { length: 64 }),
     status: p
       .text({ enum: FILE_COMPARISON_UPLOAD_STATUSES })

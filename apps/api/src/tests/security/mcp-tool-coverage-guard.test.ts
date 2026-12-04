@@ -73,6 +73,10 @@ const MCP_TOOL_COVERAGE_EXEMPTIONS: Record<string, McpToolExemptionReason> = {
   // Covered by `billing-visibility.test.ts` and `billing-visibility.postgres.test.ts`
   resolve_rate: MCP_TOOL_EXEMPTION_REASON.coveredInDedicatedSuite,
 
+  // Covered by reformat-into-template-tool.test.ts.
+  reformat_into_template_download:
+    MCP_TOOL_EXEMPTION_REASON.coveredInDedicatedSuite,
+
   // Pre-existing tenant-scoped gaps awaiting cases in `mcp-adversarial-isolation.db.test.ts`
   search: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
   fetch: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
@@ -89,6 +93,7 @@ const MCP_TOOL_COVERAGE_EXEMPTIONS: Record<string, McpToolExemptionReason> = {
   upload_document_version: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
   open_document_version_upload: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
   compare_documents: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
+  compare_documents_download: MCP_TOOL_EXEMPTION_REASON.coveredInDedicatedSuite,
   prepare_file_comparison: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
   prepare_file_comparison_from_links:
     MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,

@@ -10,6 +10,7 @@ import { useFormattingLocale } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { toBrowserApiUrl } from "@/lib/api-origins";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -57,7 +58,7 @@ export const InvoicePdfDownloadButton = ({
   const download = useMutation({
     mutationFn: async () => {
       const { downloadUrl, fileName } = await requestPdf();
-      const file = await fetchWithTimeout(downloadUrl, {
+      const file = await fetchWithTimeout(toBrowserApiUrl(downloadUrl), {
         timeout: { type: "headers", ms: PDF_DOWNLOAD_TIMEOUT_MS },
       });
       if (!file.ok) {

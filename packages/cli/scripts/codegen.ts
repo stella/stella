@@ -88,6 +88,7 @@ const cliAnnotationSchema = v.object({
   ),
   paginationless: v.optional(v.literal(true)),
   perEntryCursor: v.optional(v.literal(true)),
+  downloadable: v.optional(v.literal(true)),
   inputOnly: v.optional(stringArraySchema),
   discriminator: v.optional(
     v.object({
@@ -166,6 +167,9 @@ const projectToolAnnotation = (cli: ParsedCliAnnotation): ToolAnnotation => {
   }
   if (cli.perEntryCursor !== undefined) {
     annotation.perEntryCursor = cli.perEntryCursor;
+  }
+  if (cli.downloadable !== undefined) {
+    annotation.downloadable = cli.downloadable;
   }
   if (cli.inputOnly !== undefined) {
     annotation.inputOnly = cli.inputOnly;

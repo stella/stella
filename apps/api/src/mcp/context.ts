@@ -100,7 +100,9 @@ import type {
 } from "@/api/lib/chat/browser-site-notes/store";
 import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
+import type { createEntityFromBufferOnce } from "@/api/lib/entities/create-from-buffer";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
+import type { storeFileDelivery } from "@/api/lib/file-delivery/store";
 import type { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import type { lookupInfoSoudCase } from "@/api/lib/infosoud/client";
 import type { CorpusIndexQueryVariant } from "@/api/lib/legal-search/corpus-query-variant-policy";
@@ -155,6 +157,7 @@ import type { CompatCorpusContinuation } from "@/api/mcp/compat-corpus";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import type { McpFeatureAccessBindings } from "@/api/mcp/feature-access";
 import type { LegislationContinuation } from "@/api/mcp/legislation-tools";
+import type { ReformatIntoTemplateDependencies } from "@/api/mcp/reformat-into-template-tool";
 import type { CaseLawContinuation } from "@/api/mcp/stella-tools";
 import type {
   claimTemplatePersistenceRequest,
@@ -312,6 +315,9 @@ export type McpRequestContext = {
     writeStoredTemplate?: typeof writeStoredTemplate;
     safeOutboundFetchBytes?: typeof safeOutboundFetchBytes;
     recordTemplateFill?: typeof recordTemplateFill;
+    reformatIntoTemplateDownload?: ReformatIntoTemplateDependencies;
+    storeFileDelivery?: typeof storeFileDelivery;
+    createEntityFromBufferOnce?: typeof createEntityFromBufferOnce;
     recordTemplateUse?: typeof recordTemplateUse;
     claimTemplatePersistenceRequest?: typeof claimTemplatePersistenceRequest;
     fingerprintTemplatePersistenceRequest?: typeof fingerprintTemplatePersistenceRequest;

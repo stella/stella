@@ -10,6 +10,7 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { fetchWithTimeout } from "@stll/fetch";
 
 import { api } from "@/lib/api";
+import { toBrowserApiUrl } from "@/lib/api-origins";
 import { STALE_TIME } from "@/lib/consts";
 import {
   APIError,
@@ -434,20 +435,20 @@ export const templatePreviewOptions = (
     staleTime: STALE_TIME.FIVE.MINUTES,
   });
 
-// Fetches the template's source .docx bytes via the presigned download URL
+// Fetches the template's source .docx bytes via the expiring delivery URL
 // from templateDetailOptions, for a full-fidelity Folio preview. Keyed on the
-// template (not the rotating presigned URL) so it caches with the template and
+// template so the cache survives delivery URL rotation and
 // is cleared by templates-subtree invalidation on update.
 export const templateDocxBufferOptions = (
   organizationId: string,
   templateId: string,
-  presignedUrl: string,
+  downloadUrl: string,
 ) =>
-  // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- presignedUrl rotates; intentionally keyed on the stable template id so the cache survives URL refresh (see comment above).
+  // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- the delivery URL rotates; keep the cache keyed on the stable template id.
   queryOptions({
     queryKey: knowledgeKeys.templates.docxBuffer(organizationId, templateId),
     queryFn: async ({ signal }) => {
-      const response = await fetchWithTimeout(presignedUrl, {
+      const response = await fetchWithTimeout(toBrowserApiUrl(downloadUrl), {
         signal,
         timeoutMs: 15_000,
       });
