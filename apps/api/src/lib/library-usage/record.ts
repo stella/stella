@@ -118,11 +118,9 @@ const uuidArray = (ids: readonly string[]): SQL =>
     sql`, `,
   )}]::uuid[]`;
 
-const idsOf = <
-  Kind extends Exclude<LibraryUsageItem["kind"], "built_in_style">,
->(
+const idsOf = (
   uses: readonly LibraryUse[],
-  kind: Kind,
+  kind: Exclude<LibraryUsageItem["kind"], "built_in_style">,
 ): string[] => [
   ...new Set(
     uses.flatMap(({ item }) =>

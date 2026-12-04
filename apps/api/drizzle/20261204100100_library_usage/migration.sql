@@ -53,9 +53,7 @@ CREATE POLICY "library_usage_items_no_stella_delete" ON "library_usage_items" AS
 -- The request role reads the counts and may only mark an item for recounting:
 -- it inserts an item's identity and moves its due time, never a count.
 REVOKE ALL PRIVILEGES ON TABLE "library_usage_items" FROM stella;--> statement-breakpoint
-GRANT SELECT ON TABLE "library_usage_items" TO stella;--> statement-breakpoint
-GRANT INSERT ("organization_id", "item_kind", "item_id", "skill_id", "template_id", "playbook_id", "style_set_id", "refresh_due_at") ON TABLE "library_usage_items" TO stella;--> statement-breakpoint
-GRANT UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella;--> statement-breakpoint
+GRANT SELECT, INSERT ("organization_id", "item_kind", "item_id", "skill_id", "template_id", "playbook_id", "style_set_id", "refresh_due_at"), UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella;--> statement-breakpoint
 
 CREATE TABLE "library_usage_events" (
   "organization_id" varchar(128) NOT NULL,

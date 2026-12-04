@@ -1,4 +1,4 @@
-import { asc, inArray, sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { DAY_IN_MS, Temporal, todayFor } from "@stll/time";
@@ -221,8 +221,6 @@ export const recountDueLibraryUsage = async (
         .where(
           sql`${libraryUsageItems.refreshDueAt} <= ${now.toISOString()}::timestamptz`,
         )
-        .orderBy(asc(libraryUsageItems.refreshDueAt))
-        .limit(LIBRARY_USAGE_RECOUNT_BATCH_SIZE)
         .$dynamic(),
     run: async (tx, keys) => {
       const recounted = await recountLibraryUsageItems(tx, { keys, now });
@@ -235,7 +233,8 @@ export const recountDueLibraryUsage = async (
   });
 
 /**
- * Deletes one batch of uses older than every window, oldest first. Counts
+ * Deletes one batch of uses older than every window, whichever rows a
+ * concurrent run has not locked. Counts
  * never read them (the recount filters by the window), so the purge changes
  * no count; it keeps the table to about ninety days of uses. The batch is
  * deleted by the row addresses its claim locked, so the delete reads only
@@ -254,8 +253,6 @@ export const purgeExpiredLibraryUses = async (
         .select({ rowAddress: sql<string>`${libraryUsageEvents}.ctid::text` })
         .from(libraryUsageEvents)
         .where(expired)
-        .orderBy(asc(libraryUsageEvents.occurredAt))
-        .limit(LIBRARY_USAGE_PURGE_BATCH_SIZE)
         .$dynamic(),
     run: async (tx, rows) => {
       if (rows.length === 0) {

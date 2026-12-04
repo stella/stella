@@ -187,7 +187,12 @@ const POST_BOOTSTRAP_APPEND_ONLY_TABLES = new Set([
 
 // Audit trails the request role may only append to: INSERT, nothing else.
 // The table owner reads them and purges rows past retention.
-const POST_BOOTSTRAP_INSERT_ONLY_TABLES = new Set(["system_audit_runs"]);
+const POST_BOOTSTRAP_INSERT_ONLY_TABLES = new Set([
+  "system_audit_runs",
+  // Library uses: the request role records its own, never reads or changes
+  // one; counts come from the projection and the owner purges expired rows.
+  "library_usage_events",
+]);
 
 // Invoker-maintained projections may track state changes; deletion is owned
 // by the source row's cascading foreign key, never the request role.
@@ -219,6 +224,29 @@ const POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES = new Map([
   ],
 ]);
 const COLUMN_MUTABLE_TABLE_PRIVILEGES = new Set(["select", "insert"]);
+
+// Tables whose request-role writes are limited to named columns on both
+// INSERT and UPDATE. The counter row of a library item: the request role
+// creates it on a first use and may only mark it due for a recount; the
+// counts themselves are written by the scheduler's owner role.
+const POST_BOOTSTRAP_COLUMN_SCOPED_WRITE_TABLES = new Map([
+  [
+    "library_usage_items",
+    {
+      insert: new Set([
+        "organization_id",
+        "item_kind",
+        "item_id",
+        "skill_id",
+        "template_id",
+        "playbook_id",
+        "style_set_id",
+        "refresh_due_at",
+      ]),
+      update: new Set(["refresh_due_at"]),
+    },
+  ],
+]);
 
 // Internal handoff tables whose scoped role needs INSERT but not table-wide
 // SELECT. Privileged workers own reads; a table may additionally grant a
@@ -475,6 +503,7 @@ type GrantsRequiredPrivilegesOptions = {
   privileges: Set<string>;
   grantsTableDml: boolean;
   columnUpdates?: Set<string>;
+  columnInserts?: Set<string>;
 };
 
 const TABLE_MUTATION_PRIVILEGES = new Set([
@@ -503,7 +532,21 @@ const grantsRequiredPrivileges = ({
   privileges,
   grantsTableDml,
   columnUpdates,
+  columnInserts,
 }: GrantsRequiredPrivilegesOptions): boolean => {
+  const scopedWrites = POST_BOOTSTRAP_COLUMN_SCOPED_WRITE_TABLES.get(table);
+  if (scopedWrites !== undefined) {
+    return (
+      privileges.size === 1 &&
+      privileges.has("select") &&
+      columnInserts !== undefined &&
+      columnInserts.isSupersetOf(scopedWrites.insert) &&
+      columnInserts.isSubsetOf(scopedWrites.insert) &&
+      columnUpdates !== undefined &&
+      columnUpdates.isSupersetOf(scopedWrites.update) &&
+      columnUpdates.isSubsetOf(scopedWrites.update)
+    );
+  }
   const mutableColumns = POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES.get(table);
   if (mutableColumns !== undefined) {
     return (
@@ -589,6 +632,7 @@ type StellaTableGrant =
       privileges: Set<string>;
       tables: string[];
       columnUpdates?: Set<string>;
+      columnInserts?: Set<string>;
     }
   | {
       type: "all_tables_in_schema";
@@ -707,15 +751,20 @@ const stellaTableGrant = (statement: string): StellaTableGrant | null => {
   }
 
   const columnUpdates = new Set<string>();
-  const tablePrivilegesSql = privilegesSql.replace(
-    /\bUPDATE\s*\(([^)]*)\)/giu,
-    (_match, columns: string) => {
+  const columnInserts = new Set<string>();
+  const tablePrivilegesSql = privilegesSql
+    .replace(/\bUPDATE\s*\(([^)]*)\)/giu, (_match, columns: string) => {
       for (const column of identifierNamesFromSql(columns)) {
         columnUpdates.add(column);
       }
       return "";
-    },
-  );
+    })
+    .replace(/\bINSERT\s*\(([^)]*)\)/giu, (_match, columns: string) => {
+      for (const column of identifierNamesFromSql(columns)) {
+        columnInserts.add(column);
+      }
+      return "";
+    });
   const privileges = new Set(identifierNamesFromSql(tablePrivilegesSql));
   const allTablesPrefix = "ALL TABLES IN SCHEMA ";
   if (startsWithSqlKeyword(tablesSql, allTablesPrefix, 0)) {
@@ -734,6 +783,7 @@ const stellaTableGrant = (statement: string): StellaTableGrant | null => {
     privileges,
     tables,
     ...(columnUpdates.size === 0 ? {} : { columnUpdates }),
+    ...(columnInserts.size === 0 ? {} : { columnInserts }),
   };
 };
 
@@ -758,13 +808,20 @@ const explicitStellaGrantTables = (statement: string): string[] => {
       ...(grant.columnUpdates === undefined
         ? {}
         : { columnUpdates: grant.columnUpdates }),
+      ...(grant.columnInserts === undefined
+        ? {}
+        : { columnInserts: grant.columnInserts }),
     }),
   );
 };
 
 const mutationPrivileges = (grant: StellaTableGrant) =>
-  grant.type === "tables" && grant.columnUpdates !== undefined
-    ? new Set([...grant.privileges, "update"])
+  grant.type === "tables"
+    ? new Set([
+        ...grant.privileges,
+        ...(grant.columnUpdates === undefined ? [] : ["update"]),
+        ...(grant.columnInserts === undefined ? [] : ["insert"]),
+      ])
     : grant.privileges;
 
 const columnMutableExcessGrantTargets = (grant: StellaTableGrant): string[] => {
@@ -1030,6 +1087,23 @@ describe("RLS table grants", () => {
       expect(mutableProjectionExcessGrantTargets(excessive)).toEqual([
         "time_entry_timer_states",
       ]);
+    }
+  });
+
+  test("column-scoped writers grant exactly their named insert and update columns", () => {
+    const insertColumns = `"organization_id", "item_kind", "item_id", "skill_id", "template_id", "playbook_id", "style_set_id", "refresh_due_at"`;
+    expect(
+      explicitStellaGrantTables(
+        `GRANT SELECT, INSERT (${insertColumns}), UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,
+      ),
+    ).toEqual(["library_usage_items"]);
+    for (const widened of [
+      `GRANT SELECT, INSERT, UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,
+      `GRANT SELECT, INSERT (${insertColumns}), UPDATE ("refresh_due_at", "uses_90d") ON TABLE "library_usage_items" TO stella`,
+      `GRANT SELECT, INSERT (${insertColumns}, "uses_90d"), UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,
+      `GRANT SELECT, INSERT (${insertColumns}), UPDATE ("refresh_due_at"), DELETE ON TABLE "library_usage_items" TO stella`,
+    ]) {
+      expect(explicitStellaGrantTables(widened)).toEqual([]);
     }
   });
 
