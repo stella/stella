@@ -1635,7 +1635,12 @@ const handleListInvoicesTool: TypedMcpToolHandler<
       .from(invoices)
       .where(
         and(
-          invoiceTouchesMatter(invoices, listedWorkspaceId),
+          // A full read already resolved its invoice's matter, including an
+          // empty client invoice or credit note reached through its client
+          // or original, so only a listing is narrowed to the matter's rows.
+          selection.full === undefined
+            ? invoiceTouchesMatter(invoices, listedWorkspaceId)
+            : undefined,
           invoiceWithinMatterAllowlist(
             invoices,
             context.accessibleWorkspaceIds,
