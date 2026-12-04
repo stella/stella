@@ -700,6 +700,19 @@ describe("merge-base comparison", () => {
     );
   });
 
+  test("the largest measured noise between unchanged builds passes", () => {
+    const main = LIMIT + 600;
+    const MEASURED_NOISE_BYTES = 33;
+
+    expect(MEASURED_NOISE_BYTES).toBeLessThan(BASE_NOISE_BYTES);
+    expect(judge(main + MEASURED_NOISE_BYTES, measuredBase(main)).verdict).toBe(
+      "pass",
+    );
+    expect(judge(main + BASE_NOISE_BYTES, measuredBase(main)).verdict).toBe(
+      "pass",
+    );
+  });
+
   test("a build that grows past an over-budget merge base fails", () => {
     const main = LIMIT + 600;
     const result = judge(main + BASE_NOISE_BYTES + 1, measuredBase(main));

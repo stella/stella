@@ -50,11 +50,11 @@ export const PENDING_SLACK_BYTES = 1024;
  * How far a change may sit above its merge base and still count as adding
  * nothing. The commit SHA and the content hashes of lazy chunks are baked
  * into the initial chunks, so two builds of the same startup code differ by
- * some gzip bytes: up to 33 between consecutive main commits that left the
- * startup code alone. A false failure here would fail an unrelated change,
- * so the margin is wide; it is still 3% of the growth limit.
+ * some gzip bytes: at most 33 B across seven consecutive main builds, measured
+ * 2026-12-04. About twice that keeps an unrelated change from failing on
+ * noise while bounding what each change may add once main is over budget.
  */
-export const BASE_NOISE_BYTES = 256;
+export const BASE_NOISE_BYTES = 64;
 
 /** A module's minified size in one chunk, keyed by its app-relative id. */
 export type BuiltChunk = {
