@@ -1073,7 +1073,11 @@ describe("the year census", () => {
     servePortal(model);
     expect(
       await plUodoAdapter.getTotalCount(new AbortController().signal),
-    ).toEqual({ type: "count", total: inScopeUrns(model.records).length });
+    ).toEqual({
+      type: "count",
+      total: inScopeUrns(model.records).length,
+      basis: "own-listing",
+    });
   });
 });
 

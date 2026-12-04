@@ -521,11 +521,12 @@ export function UiPlayground() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Tooltip>
                     <TooltipTrigger
-                      render={<Button size="icon" variant="outline" />}
+                      render={<Button size="sm" variant="outline" />}
                     >
                       <BellIcon />
+                      Notifications
                     </TooltipTrigger>
-                    <TooltipPopup>Notifications</TooltipPopup>
+                    <TooltipPopup>Three unread</TooltipPopup>
                   </Tooltip>
 
                   <PreviewCard>

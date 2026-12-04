@@ -130,6 +130,7 @@ export {
   BUSINESS_REGISTRY_LOOKUP_DETAILS,
   BUSINESS_REGISTRY_SEARCH_CAPABILITIES,
   isBusinessRegistryCredentialSlug,
+  isBusinessRegistryExplicitOnly,
   isBusinessRegistrySlug,
 } from "./business-registries";
 export type {

@@ -46,6 +46,7 @@ export const FAILURE_TAGS = [
   "BilingualFormattingError",
   "BillingDraftValidationError",
   "BodyByteLimitError",
+  "BodyLengthMismatchError",
   "BrTstParseError",
   "BrTstResponseError",
   "BufferIntentOwnershipError",

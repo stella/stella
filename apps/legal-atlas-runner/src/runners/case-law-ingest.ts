@@ -35,7 +35,7 @@ import { observeDocumentStageSafely } from "@stll/legal-atlas/document-stage-obs
 import { CYCLE_OUTCOME } from "@stll/legal-atlas/ingestion-cycle";
 import { Temporal } from "@stll/time";
 
-import { caseLawIngestionEvents, SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
+import { caseLawIngestionEvents } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import {
   hasResolvedCitations,
@@ -64,6 +64,7 @@ import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
   setSourceReportedTotal,
+  sourceTotalOriginOf,
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { backfillLegislationSearchIndex } from "@/api/handlers/legislation/search-index";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -1656,13 +1657,13 @@ export const runCaseLawIngest = async (
       isDraining,
       now: () => Temporal.Now.instant().epochMilliseconds,
       readTotals: async () => await readSourceReportedTotals(ingestionDb),
-      recordTotal: async ({ adapterKey, asOf, total }) =>
+      recordTotal: async ({ adapterKey, asOf, basis, total }) =>
         await setSourceReportedTotal({
           scopedDb: ingestionDb,
           adapterKey,
           total,
           asOf,
-          origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+          origin: sourceTotalOriginOf(basis),
         }),
       report: (summary) => {
         // An adapter the sources table does not carry is registry drift: a

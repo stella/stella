@@ -1,0 +1,7 @@
+{
+  "capture": "recorded",
+  "sha256": "3fb9db09973c193bea3f4836ab5dbb07e01b63e38eca413d97913bdab096625b",
+  "sourceUrl": "https://uohs.gov.cz/opendata/rozhodnuti.jsonld",
+  "capturedAt": "2026-12-03T18:55:59Z",
+  "note": "Six records excerpted from the recorded open-data export, each record's values unchanged and in the export's own order, re-serialized into one listing: records from four collections whose participants are public bodies or none, one that lists no document, and ones whose documents are Word and legacy Word files"
+}

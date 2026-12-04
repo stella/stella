@@ -45,6 +45,7 @@ import {
   isBusinessRegistryNativeToolDeployAvailable,
   NO_REGISTRY_WEB_SEARCH,
   type RegistryHandler,
+  validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
@@ -208,6 +209,8 @@ describe("ORSR lookup detail", () => {
 
   const lookupWith = async (
     detail: "standard" | "full" | undefined,
+    refusedExtract?: Response,
+    query = "31333532",
   ): Promise<{ paths: string[]; result: unknown }> => {
     const paths: string[] = [];
     const original = globalThis.fetch;
@@ -220,7 +223,9 @@ describe("ORSR lookup detail", () => {
               : input.url,
           );
           paths.push(pathname);
-          return Response.json(BODY_BY_PATH[pathname]);
+          return pathname === "/api/legal-person/extract" && refusedExtract
+            ? refusedExtract
+            : Response.json(BODY_BY_PATH[pathname]);
         },
         { preconnect: original.preconnect },
       ),
@@ -231,7 +236,7 @@ describe("ORSR lookup detail", () => {
         observer: "unobserved",
         permit,
         handler: BUSINESS_REGISTRY_DISPATCH.orsr,
-        query: "31333532",
+        query,
         detail,
       });
       return { paths, result };
@@ -249,6 +254,35 @@ describe("ORSR lookup detail", () => {
       });
     }
   });
+
+  test("requires an IČO before sending an ORSR request", async () => {
+    const { paths, result } = await lookupWith("full", undefined, "ESET");
+    expect(paths).toEqual([]);
+    expect(result).toMatchObject({
+      code: "name_search_unsupported",
+      status: 400,
+    });
+  });
+
+  test.each([
+    { status: 403, body: "Forbidden" },
+    { status: 429, body: "Throttled" },
+    { status: 200, body: "<html>Verify access</html>" },
+  ])(
+    "returns an upstream error on ORSR refusal ($status) before requesting additional records",
+    async ({ status, body }) => {
+      const { paths, result } = await lookupWith(
+        "full",
+        new Response(body, { status }),
+      );
+      expect(paths).toEqual(["/api/legal-person", "/api/legal-person/extract"]);
+      expect(result).toMatchObject({
+        code: "upstream_unavailable",
+        status: 502,
+        retryable: false,
+      });
+    },
+  );
 
   test("the full lookup also reads history, documents, and related persons", async () => {
     const { paths, result } = await lookupWith("full");
@@ -293,12 +327,40 @@ describe("jurisdiction routing", () => {
     }
   });
 
-  test("Slovakia resolves to ORSR; RPO is reached by its slug", () => {
-    expect(getRegistryHandlerByCountry("SK")?.slug).toBe("orsr");
-    expect(BUSINESS_REGISTRY_DISPATCH.rpo).toMatchObject({
+  test("Slovakia resolves to RPO and ORSR is explicit-only", () => {
+    expect(getRegistryHandlerByCountry("SK")?.slug).toBe("rpo");
+    expect(BUSINESS_REGISTRY_DISPATCH.orsr).toMatchObject({
       country: "SK",
-      jurisdictionRole: { type: "supplementary" },
+      jurisdictionRole: { type: "explicit-only" },
     });
+  });
+
+  test("ORSR requires full detail or an explicit current-extract request", () => {
+    expect(
+      validateRegistryLookupSelection("orsr", undefined, "31333532"),
+    ).toMatchObject({ status: 400, code: "validation_error" });
+    expect(
+      validateRegistryLookupSelection("orsr", "standard", "31333532"),
+    ).toMatchObject({ status: 400, code: "validation_error" });
+    expect(
+      validateRegistryLookupSelection("orsr", "full", "31333532"),
+    ).toBeUndefined();
+    expect(
+      validateRegistryLookupSelection(
+        "orsr",
+        "standard",
+        "31333532",
+        "commercial-register-extract",
+      ),
+    ).toBeUndefined();
+    expect(
+      validateRegistryLookupSelection(
+        "orsr",
+        "standard",
+        "ESET",
+        "commercial-register-extract",
+      ),
+    ).toMatchObject({ status: 400, code: "validation_error" });
   });
 
   test("RPO treats any eight digits as an IČO, checksum or not", () => {

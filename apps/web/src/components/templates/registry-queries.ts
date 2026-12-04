@@ -10,23 +10,29 @@ type BusinessRegistryQueryOptions = {
   organizationId: string;
   registry: LookupRegistryOption["slug"];
   query: string;
+  purpose?: "commercial-register-extract";
 };
 
 export const businessRegistryQueryOptions = ({
   organizationId,
   registry,
   query,
+  purpose,
 }: BusinessRegistryQueryOptions) =>
   queryOptions({
     queryKey: [
       ...contactsKeys.scoped(organizationId),
       "business-registry",
-      { registry, q: query },
+      { registry, q: query, ...(purpose === undefined ? {} : { purpose }) },
     ],
     queryFn: async ({ signal }) =>
       unwrapApiResponse(
         await api.contacts["business-registries"].get({
-          query: { registry, q: query },
+          query: {
+            registry,
+            q: query,
+            ...(purpose === undefined ? {} : { purpose }),
+          },
           fetch: { signal },
         }),
       ),

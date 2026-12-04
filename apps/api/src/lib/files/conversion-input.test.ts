@@ -81,6 +81,8 @@ const DELIBERATE_FIXTURE_REFUSALS: Readonly<Record<string, string>> = {
     "contains unfinished template fields",
   "apps/api/src/lib/docx/fixtures/test-template.docx":
     "contains an external document resource",
+  "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/cz-uohs-legacy-word.doc":
+    "a legacy Word header with no body, which the adapter stores and types as a format no reader reads",
 };
 
 type Fixture = {
