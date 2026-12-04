@@ -1,6 +1,5 @@
 import { panic, Result } from "better-result";
 
-import { readingOfSourceTotal } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { printError } from "@stll/errors";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
@@ -14,17 +13,21 @@ import {
   runListingCensus,
 } from "@/api/handlers/case-law/ingestion/listing-census";
 import {
+  POLL_OUTCOME,
+  type PollOutcome,
+  type PollResult,
+  pollSourceTotalOnce,
+} from "@/api/handlers/case-law/ingestion/source-total-poll-once";
+import {
   readSourceReportedTotals,
   recordSourceReportedTotalUnreadable,
   setSourceReportedTotal,
-  sourceTotalOriginOf,
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
 import { isoCalendarDay } from "@/api/lib/dates";
-import { errorTag } from "@/api/lib/errors/error-tag";
 
 /**
  * Read and set the total each case-law publisher reports holding.
@@ -311,32 +314,7 @@ if (totalFlag !== undefined) {
   process.exit(0);
 }
 
-const POLL_OUTCOME = {
-  RECORDED: "recorded",
-  /**
-   * The adapter's implementation answers null because its publisher exposes
-   * no readable count — `SourceAdapter.getTotalCount` defines null as exactly
-   * that. Not a failure: a sweep over every adapter would otherwise always end
-   * in one, whatever the count-capable sources did.
-   */
-  NO_COUNT: "no-count",
-  FAILED: "failed",
-} as const;
-
-type PollOutcome = (typeof POLL_OUTCOME)[keyof typeof POLL_OUTCOME];
-
-type PollResult = {
-  adapterKey: string;
-  outcome: PollOutcome;
-  line: string;
-};
-
-/**
- * One probe against one publisher, read by the same rule as the standing
- * sweep. A poll that yields no usable number leaves the stored total as it
- * is, since a failed probe is not a statement that it changed, and records
- * since when the publisher's total cannot be read.
- */
+/** One probe through the shared operator poll, against the real writers. */
 const pollOne = async (adapterKey: string): Promise<PollResult> => {
   const adapter = getAdapter(adapterKey);
   if (!adapter) {
@@ -346,91 +324,19 @@ const pollOne = async (adapterKey: string): Promise<PollResult> => {
       line: `${adapterKey}: no adapter registered, nothing recorded`,
     };
   }
-
-  // The adapter classifies its own answer, so this reads a disposition rather
-  // than inferring one: a broken probe moves the exit code and a permanently
-  // countless source never does. A throw is this probe's own failure.
-  const count = await adapter
-    .getTotalCount(AbortSignal.timeout(POLL_TIMEOUT_MS))
-    .catch((error: unknown) => {
-      printError(`${adapterKey}: poll failed`, error);
-      return { type: "probe-failed", errorTag: errorTag(error) } as const;
-    });
-  const reading = readingOfSourceTotal({ adapterKey: adapter.key, count });
-  switch (reading.type) {
-    case "no-count":
-      return {
-        adapterKey,
-        outcome: POLL_OUTCOME.NO_COUNT,
-        line: `${adapterKey}: exposes no count, nothing recorded`,
-      };
-    case "unreadable": {
-      const recorded = await Result.tryPromise({
-        try: async () =>
-          await recordSourceReportedTotalUnreadable({
-            scopedDb: ingestionDb,
-            adapterKey,
-            at: asOf,
-            errorTag: reading.errorTag,
-          }),
-        catch: (error: unknown) => error,
-      });
-      if (Result.isError(recorded)) {
-        printError(
-          `${adapterKey}: recording the failed read failed:`,
-          recorded.error,
-        );
-      }
-      return {
-        adapterKey,
-        outcome: POLL_OUTCOME.FAILED,
-        line: Result.isError(recorded)
-          ? `${adapterKey}: total unreadable (${reading.errorTag}), nothing recorded`
-          : `${adapterKey}: total unreadable (${reading.errorTag}), recorded as unreadable`,
-      };
-    }
-    case "total":
-      break;
-    default: {
-      reading satisfies never;
-      return panic(
-        `Unhandled source total reading: ${JSON.stringify(reading)}`,
-      );
-    }
-  }
-  // The writer owns what counts as a usable number, so its rules are not
-  // restated here — but its rejection must not escape. The probes run
-  // together, so a throw would reject the whole batch and lose the result of
-  // every other adapter, including the ones that succeeded.
-  const { basis, total } = reading;
-  const write = await setSourceReportedTotal({
-    scopedDb: ingestionDb,
-    adapterKey,
-    total,
+  return await pollSourceTotalOnce({
+    adapter,
     asOf,
-    origin: sourceTotalOriginOf(basis),
-  })
-    .then((applied) => ({ ok: true, applied }) as const)
-    .catch((error: unknown) => ({ ok: false, error }) as const);
-  if (!write.ok) {
-    printError(`${adapterKey}: poll write failed:`, write.error);
-    return {
-      adapterKey,
-      outcome: POLL_OUTCOME.FAILED,
-      line: `${adapterKey}: poll write failed, nothing recorded`,
-    };
-  }
-  return write.applied
-    ? {
-        adapterKey,
-        outcome: POLL_OUTCOME.RECORDED,
-        line: `${adapterKey}: recorded ${total.toLocaleString()} (${sourceTotalOriginOf(basis)})`,
-      }
-    : {
-        adapterKey,
-        outcome: POLL_OUTCOME.FAILED,
-        line: `${adapterKey}: no case-law source configured, not recorded`,
-      };
+    timeoutMs: POLL_TIMEOUT_MS,
+    recordTotal: async (options) =>
+      await setSourceReportedTotal({ scopedDb: ingestionDb, ...options }),
+    recordUnreadable: async (options) =>
+      await recordSourceReportedTotalUnreadable({
+        scopedDb: ingestionDb,
+        ...options,
+      }),
+    reportError: printError,
+  });
 };
 
 // One request per publisher, and each publisher is a different host, so the

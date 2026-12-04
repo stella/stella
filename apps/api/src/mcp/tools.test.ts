@@ -8666,6 +8666,63 @@ describe("OpenAI-compatible MCP tools", () => {
       });
     });
 
+    test("states a failed publisher read for a source with nothing to compare yet", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const unreadable = [
+        {
+          type: "published-count-unreadable",
+          since: "2026-09-29T06:00:00.000Z",
+        },
+      ] as const;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                completeness: {
+                  state: "not-measured-yet",
+                  reasons: unreadable,
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-counted",
+                completeness: { state: "not-counted-yet", reasons: unreadable },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      const sentence = "The publisher's total cannot be read since 2026-09-29";
+      expect(result.structuredContent).toMatchObject({
+        countries: [
+          {
+            sources: [
+              {
+                completeness: {
+                  state: "not-measured-yet",
+                  reasons: [{ type: "published-count-unreadable" }],
+                },
+                completenessSentences: ["Not measured yet", sentence],
+              },
+              {
+                completeness: {
+                  state: "not-counted-yet",
+                  reasons: [{ type: "published-count-unreadable" }],
+                },
+                completenessSentences: ["Not counted yet", sentence],
+              },
+            ],
+          },
+        ],
+      });
+    });
+
     test("reads a localized country through the shared convention and filters to it", async () => {
       const result = await call({ country: "Česká republika" });
       expect(result.structuredContent).toMatchObject({
