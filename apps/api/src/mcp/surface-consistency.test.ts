@@ -15,6 +15,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  MCP_ALIAS_ARRAY_ITEMS,
   MCP_DEPRECATED_ALIASES,
   type McpDeprecatedAlias,
   resolveDeprecatedInputAliases,
@@ -537,6 +538,50 @@ describe("MCP deprecated aliases", () => {
         ],
       },
     });
+  });
+
+  test("an item that keeps both names is refused by its own schema", () => {
+    // That rule leans on the item's schema refusing a key it does not
+    // declare: an item whose schema took extra keys would be read under the
+    // current name with the earlier one silently ignored.
+    const definitions = (["advanced", "law"] as const).flatMap((mode) =>
+      listStaticMcpToolDefinitions(mode),
+    );
+    const itemSchemasAt = (
+      schema: unknown,
+      path: readonly string[],
+    ): Record<string, unknown>[] => {
+      if (!isRecord(schema)) {
+        return [];
+      }
+      const [segment, ...rest] = path;
+      if (segment === undefined) {
+        return [schema];
+      }
+      if (segment === MCP_ALIAS_ARRAY_ITEMS) {
+        return itemSchemasAt(schema["items"], rest);
+      }
+      const properties = schema["properties"];
+      return isRecord(properties)
+        ? itemSchemasAt(properties[segment], rest)
+        : [];
+    };
+    const itemAliases = MCP_DEPRECATED_ALIASES.filter(
+      (alias) =>
+        alias.side === "input" && alias.within.includes(MCP_ALIAS_ARRAY_ITEMS),
+    );
+    expect(itemAliases.length).toBeGreaterThan(0);
+    for (const alias of itemAliases) {
+      const definition = definitions.find(({ name }) => name === alias.tool);
+      const items = itemSchemasAt(definition?.inputSchema, alias.within);
+      expect(items.length, `${alias.tool} ${alias.within.join(".")}`).toBe(1);
+      for (const item of items) {
+        expect(item["additionalProperties"]).toBe(false);
+        expect(
+          Object.keys(isRecord(item["properties"]) ? item["properties"] : {}),
+        ).not.toContain(alias.old);
+      }
+    }
   });
 
   test("a renamed output key is served under both names", () => {
