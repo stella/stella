@@ -10068,7 +10068,7 @@
             "sourceDataAsOf": {
               "type": ["string", "null"]
             },
-            "sourceUrl": {
+            "source_url": {
               "type": ["string", "null"]
             }
           },
