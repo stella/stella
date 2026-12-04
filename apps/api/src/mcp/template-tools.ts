@@ -119,6 +119,7 @@ import { runAdmittedAiFill } from "@/api/lib/templates/template-fill-usage";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
 import { withTimeout } from "@/api/lib/with-timeout";
 import { MCP_MAX_REQUEST_BODY_BYTES } from "@/api/mcp/constants";
+import { withEarlierInputNames } from "@/api/mcp/deprecated-aliases";
 import { OPENAI_FILE_REFERENCE_SCHEMA } from "@/api/mcp/document-file-upload";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import { projectMcpRefusal } from "@/api/mcp/error-codes";
@@ -1509,13 +1510,23 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   // arguments (a different completion_mode included) reports a conflict
   // instead of replaying a receipt that answered a different question.
   const { idempotency_key: _idempotencyKey, ...fingerprintedInput } = input;
-  const requestFingerprint = (
+  const fingerprint =
     context.testDependencies?.fingerprintTemplatePersistenceRequest ??
-    fingerprintTemplatePersistenceRequest
-  )({
+    fingerprintTemplatePersistenceRequest;
+  const requestFingerprint = fingerprint({
     ...fingerprintedInput,
     workspaceId,
   });
+  // A receipt stored before an input was renamed was fingerprinted under the
+  // earlier name, so a retry of that request is recognised under both.
+  const earlierInput = withEarlierInputNames(
+    SAVE_FILLED_TEMPLATE_TOOL_DEFINITION.name,
+    fingerprintedInput,
+  );
+  const earlierRequestFingerprints =
+    earlierInput === null
+      ? []
+      : [fingerprint({ ...earlierInput, workspaceId })];
   const claim = await (
     context.testDependencies?.claimTemplatePersistenceRequest ??
     claimTemplatePersistenceRequest
@@ -1526,6 +1537,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     userId: context.userId,
     idempotencyKey: input.idempotency_key,
     requestFingerprint,
+    earlierRequestFingerprints,
   });
   if (Result.isError(claim)) {
     return internalFailureResult(

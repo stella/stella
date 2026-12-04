@@ -36,6 +36,33 @@ const recordsAt = (
   return isRecord(value) ? recordsAt(value[segment], rest) : [];
 };
 
+/**
+ * The arguments as a client of the previous release spelled them: each input
+ * under the name it had before the rename. A request identified by its
+ * arguments, such as an idempotent write, compares a receipt stored under
+ * that spelling with a retry sent under the current one. `null` when no
+ * renamed input is present.
+ */
+export const withEarlierInputNames = (
+  toolName: string,
+  args: Record<string, unknown>,
+): Record<string, unknown> | null => {
+  const aliases = mcpDeprecatedAliasesFor(toolName, "input");
+  const earlier: Record<string, unknown> = structuredClone(args);
+  let renamed = false;
+  for (const alias of aliases) {
+    for (const record of recordsAt(earlier, alias.within)) {
+      if (alias.new in record && !(alias.old in record)) {
+        record[alias.old] = record[alias.new];
+        // The record is this call's own clone of the arguments.
+        Reflect.deleteProperty(record, alias.new);
+        renamed = true;
+      }
+    }
+  }
+  return renamed ? earlier : null;
+};
+
 const SCHEMA_BRANCH_KEYWORDS = ["allOf", "anyOf", "oneOf"] as const;
 
 /** The object schemas a path reaches, through union branches and array items. */

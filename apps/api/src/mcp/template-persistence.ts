@@ -40,6 +40,7 @@ export const claimTemplatePersistenceRequest = async ({
   userId,
   idempotencyKey,
   requestFingerprint,
+  earlierRequestFingerprints,
 }: {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
@@ -47,6 +48,11 @@ export const claimTemplatePersistenceRequest = async ({
   userId: SafeId<"user">;
   idempotencyKey: string;
   requestFingerprint: string;
+  /**
+   * The same request as a client of the previous release spelled it. A
+   * receipt stored under one of these answers the retry as its own.
+   */
+  earlierRequestFingerprints: readonly string[];
 }) =>
   await safeDb(async (tx): Promise<TemplatePersistenceClaim> => {
     const claimToken = Bun.randomUUIDv7();
@@ -98,7 +104,8 @@ export const claimTemplatePersistenceRequest = async ({
     if (
       existing === undefined ||
       existing.workspaceId !== workspaceId ||
-      existing.requestFingerprint !== requestFingerprint
+      (existing.requestFingerprint !== requestFingerprint &&
+        !earlierRequestFingerprints.includes(existing.requestFingerprint))
     ) {
       return { status: "conflict" };
     }
