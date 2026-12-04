@@ -7,7 +7,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
@@ -375,6 +375,7 @@ const NAMED: readonly ReplayComparedColumn[] = [
   "court",
   "decisionDate",
   "documentUrl",
+  "language",
 ];
 
 /** The preview the difference between two stored rows makes true. */
@@ -383,7 +384,7 @@ const previewOfDifference = (
   after: StoredRow,
 ): Omit<
   Extract<ReplayFieldPreview, { type: "previewed" }>,
-  "keepsExistingDetail" | "mirrorPending" | "sourceChanged" | "payloadChanged"
+  "keepsExistingDetail" | "mirrorPending" | "sourceChanged"
 > => {
   const textFieldKeys = [
     ...DECISION_TEXT_FIELD_KEYS,
@@ -404,6 +405,11 @@ const previewOfDifference = (
     documentUrlChanged: changed("documentUrl"),
     languageChanged: before.row.language !== after.row.language,
     identifiersChanged: !Bun.deepEquals(before.identifiers, after.identifiers),
+    // The document as read back, whichever storage holds it.
+    payloadChanged: !Bun.deepEquals(
+      { text: before.text ?? "", sections: before.sections, ast: before.ast },
+      { text: after.text ?? "", sections: after.sections, ast: after.ast },
+    ),
     textFieldsChanged: textFieldKeys.some(
       (key) => !Bun.deepEquals(metadata(before)[key], metadata(after)[key]),
     ),
@@ -455,6 +461,8 @@ const STATES: readonly {
   reparse: Reparse;
   settle?: Reparse | null;
   row?: Partial<typeof caseLawDecisions.$inferInsert>;
+  /** What happens to the settled row before the dry run reads it. */
+  afterSettle?: (seeded: Seeded) => Promise<void>;
   /** The effect the state is named for, so the oracle never passes vacuously. */
   shows: Record<string, unknown>;
 }[] = [
@@ -513,6 +521,46 @@ const STATES: readonly {
     },
   },
   {
+    name: "a newly stated sheet number alone",
+    reparse: { sheetNumber: "12" },
+    shows: {
+      otherColumnsChanged: ["sheetNumber"],
+      identifiersChanged: false,
+      sourceChanged: false,
+      textFieldsChanged: false,
+      payloadChanged: false,
+    },
+  },
+  {
+    name: "an identifier the write states and the row lacks, alone",
+    afterSettle: async ({ id }) => {
+      const [first] = (await storedRow(id)).identifiers;
+      if (first === undefined) {
+        throw new TypeError("Expected the settled row to hold identifiers");
+      }
+      await db
+        .delete(caseLawDecisionIdentifiers)
+        .where(
+          and(
+            eq(caseLawDecisionIdentifiers.decisionId, id),
+            eq(caseLawDecisionIdentifiers.type, first.type),
+            eq(
+              caseLawDecisionIdentifiers.normalizedValue,
+              first.normalizedValue,
+            ),
+          ),
+        );
+    },
+    reparse: {},
+    shows: {
+      identifiersChanged: true,
+      otherColumnsChanged: [],
+      sourceChanged: false,
+      textFieldsChanged: false,
+      payloadChanged: false,
+    },
+  },
+  {
     name: "a new headnote and summary",
     reparse: {
       textFields: {
@@ -562,6 +610,7 @@ describe("a dry run's preview equals what the write then changes", () => {
         ...(state.settle === undefined ? {} : { settle: state.settle }),
         ...(state.row === undefined ? {} : { row: state.row }),
       });
+      await state.afterSettle?.(seeded);
       const {
         previewed: report,
         written,
@@ -583,6 +632,8 @@ describe("a dry run's preview equals what the write then changes", () => {
           preview.courtChanged ||
           preview.decisionDateChanged ||
           preview.documentUrlChanged ||
+          preview.languageChanged ||
+          preview.identifiersChanged ||
           preview.otherColumnsChanged.length > 0,
       ).toBe(true);
     });
@@ -612,6 +663,37 @@ describe("a dry run's preview equals what the write then changes", () => {
       document: { textChanged: false, treeLost: false },
     });
     expect(sideOf(after)).toEqual(sideOf(before));
+  });
+
+  test("a cited US decision the write annotated is unchanged on its own re-parse", async () => {
+    const cited = "See 347 U.S. 483. Id. at 495.";
+    const parsedTree = astWithBlocks([paragraph("b1", cited)]);
+    const us: Reparse = {
+      country: "USA",
+      court: "Supreme Court of the United States",
+      courtId: "scotus",
+      sourceDocumentId: "opinion-11",
+      fulltext: cited,
+      sections: [{ index: 0, type: "unknown", title: null, text: cited }],
+      documentAst: parsedTree,
+      citationScopes: [
+        { opinionId: "majority", blockIds: ["b1"], boundaries: "proven" },
+      ],
+    };
+    const seeded = await seedRow({
+      settle: us,
+      row: {
+        country: "USA",
+        court: "Supreme Court of the United States",
+        courtId: "scotus",
+        sourceDocumentId: "opinion-11",
+      },
+    });
+    // The write stores the tree with its citations annotated, so the stored
+    // tree is not the one the parser returns.
+    expect((await storedRow(seeded.id)).ast).not.toEqual(parsedTree);
+    const report = await replay({ seeded, reparse: us, write: false });
+    expect(report.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
   });
 
   test("a held tree with no text is a tree, never unread", async () => {

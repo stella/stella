@@ -51,6 +51,7 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawCitations,
   caseLawCorpusUploadIntents,
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawIndexJobs,
   caseLawSources,
@@ -70,6 +71,8 @@ import {
   skCourtsAdapter,
 } from "@/api/handlers/case-law/ingestion/adapters/sk-courts";
 import { caseLawCanonicalPayload } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
+import { plannedIdentifiers } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { insertedIdentifierRows } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   CASE_LAW_REPLAY_SCOPE,
@@ -99,6 +102,7 @@ import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-la
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-storage";
+import { parsePrimaryReferenceType } from "@/api/lib/legal-search/decision-primary-reference";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import {
   openRawSourceWriteWindow,
@@ -1018,6 +1022,23 @@ test("a corpus object that outlives its delete leaves the row alone", async () =
   await sourceLease.release();
 });
 
+/**
+ * The identifier rows an ingest of `result` stores, through the writer's own
+ * owners: a fixture that stands for an ingested row holds them too.
+ */
+const storeIngestedIdentifiers = async (
+  decisionId: SafeId<"caseLawDecision">,
+  result: IngestionResult,
+) => {
+  const { identifierRows } = plannedIdentifiers(
+    result,
+    parsePrimaryReferenceType(result.caseNumberType),
+  );
+  await db
+    .insert(caseLawDecisionIdentifiers)
+    .values(insertedIdentifierRows(decisionId, identifierRows));
+};
+
 const replayConvergenceFixture = async (text: string) => {
   const sourceId = createSafeId<"caseLawSource">();
   const id = createSafeId<"caseLawDecision">();
@@ -1060,6 +1081,7 @@ const replayConvergenceFixture = async (text: string) => {
     }),
     sourceRawContentType: "application/xhtml+xml",
   });
+  await storeIngestedIdentifiers(id, sanitized);
   const adapter = stubAdapter(() => ({ type: "parsed", result }));
   const replay = async (sourceLease: CaseLawSourceIngestionLease | null) =>
     await replayCaseLawSource({
@@ -1944,6 +1966,7 @@ test("replay updates exactly changed rows and produces content-free terminal res
               data: STORED_PAYLOAD,
             }),
           });
+          await storeIngestedIdentifiers(id, result);
           expected.push(
             outcome === "rejected"
               ? {

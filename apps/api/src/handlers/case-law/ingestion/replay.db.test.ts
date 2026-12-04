@@ -23,10 +23,13 @@ import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { plannedIdentifiers } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { insertedIdentifierRows } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
 import {
   CASE_LAW_REPLAY_SCOPE,
   countReplayability,
@@ -53,6 +56,7 @@ import {
   storeDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { parsePrimaryReferenceType } from "@/api/lib/legal-search/decision-primary-reference";
 import {
   RAW_SOURCE_FAMILY,
   sourceBinaryRef,
@@ -138,6 +142,24 @@ const insertDecision = async ({
       ${JSON.stringify(metadata)}::text::jsonb,
       ${microsecondTimestamp(sub)}::timestamptz
     )`);
+  // And the identifier rows the write stores for what these stubs state.
+  const { identifierRows } = plannedIdentifiers(
+    plainTextIngestionResult({
+      caseNumber,
+      court,
+      country: "EU",
+      language: "en",
+      metadata: {},
+      textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+      rawHash: sourceHash ?? "",
+      documentAst: EMPTY_AST,
+      fulltext: "",
+    }),
+    parsePrimaryReferenceType(undefined),
+  );
+  await db
+    .insert(caseLawDecisionIdentifiers)
+    .values(insertedIdentifierRows(id, identifierRows));
 };
 
 const createSource = async (): Promise<SafeId<"caseLawSource">> => {

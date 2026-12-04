@@ -5,6 +5,7 @@ import {
   desc,
   eq,
   gt,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -65,7 +66,10 @@ import {
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import { readObservedDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
-import { plannedIdentifiers } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import {
+  plannedIdentifiers,
+  prepareDecisionResult,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { identifiersRewritten } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
 import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
@@ -199,7 +203,16 @@ export type ReplayDecisionRow = {
   sourceRawS3Key: string;
   sourceRawContentType: string | null;
   corpusMirrorStatus: (typeof CASE_LAW_CORPUS_MIRROR_STATUS)[keyof typeof CASE_LAW_CORPUS_MIRROR_STATUS];
+  sheetNumber: string | null;
+  courtId: string | null;
+  /** The identifier rows it holds, read once for its whole page. */
+  identifiers: HeldIdentifier[];
 };
+
+/** One stored identifier row, as the writer compares it with its own. */
+type HeldIdentifier = NonNullable<
+  Parameters<typeof identifiersRewritten>[1]
+>["identifiers"][number];
 
 /**
  * What a run does with a row whose re-parse yields no document.
@@ -665,6 +678,8 @@ export const buildReplayPageQuery = (
       sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
       sourceRawContentType: caseLawDecisions.sourceRawContentType,
       corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
+      sheetNumber: caseLawDecisions.sheetNumber,
+      courtId: caseLawDecisions.courtId,
     })
     .from(caseLawDecisions)
     .where(
@@ -694,12 +709,42 @@ export const buildReplayPageQuery = (
 export const selectReplayPage = async ({
   scopedDb,
   ...options
-}: SelectReplayPageOptions): Promise<ReplayDecisionRow[]> => {
-  const rows = await scopedDb((tx) => buildReplayPageQuery(tx, options));
-  return rows.filter(
-    (row): row is ReplayDecisionRow => row.sourceRawS3Key !== null,
-  );
-};
+}: SelectReplayPageOptions): Promise<ReplayDecisionRow[]> =>
+  await scopedDb(async (tx) => {
+    const rows = (await buildReplayPageQuery(tx, options)).flatMap((row) =>
+      row.sourceRawS3Key === null
+        ? []
+        : [{ ...row, sourceRawS3Key: row.sourceRawS3Key }],
+    );
+    if (rows.length === 0) {
+      return [];
+    }
+    // One read for the page: whether a write would rewrite a row's
+    // identifiers is part of whether it would change the row at all.
+    const identifiers = await tx
+      .select({
+        decisionId: caseLawDecisionIdentifiers.decisionId,
+        type: caseLawDecisionIdentifiers.type,
+        normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
+        value: caseLawDecisionIdentifiers.value,
+        declaredAt: caseLawDecisionIdentifiers.declaredAt,
+        independentClaims: caseLawDecisionIdentifiers.independentClaims,
+      })
+      .from(caseLawDecisionIdentifiers)
+      .where(
+        inArray(
+          caseLawDecisionIdentifiers.decisionId,
+          rows.map(({ id }) => id),
+        ),
+      );
+    const held = Map.groupBy(identifiers, ({ decisionId }) => decisionId);
+    return rows.map((row) => ({
+      ...row,
+      identifiers: (held.get(row.id) ?? []).map(
+        ({ decisionId: _decisionId, ...identifier }) => identifier,
+      ),
+    }));
+  });
 
 /**
  * Existence only: no aggregate, full-row projection, or corpus walk. One
@@ -847,6 +892,10 @@ export const REPLAY_COMPARED_COLUMNS = [
   "decisionType",
   "sourceUrl",
   "documentUrl",
+  "sheetNumber",
+  "courtId",
+  "country",
+  "language",
 ] as const;
 
 export type ReplayComparedColumn = (typeof REPLAY_COMPARED_COLUMNS)[number];
@@ -1331,6 +1380,8 @@ type ReplayRowChange = {
   keepsExistingDetail: boolean;
   keepsStoredDocument: boolean;
   columns: ReplayComparedColumn[];
+  /** Whether the write would rewrite the identifier rows it holds. */
+  identifiersChanged: boolean;
   sourceChanged: boolean;
   textFieldsChanged: boolean;
   payloadChanged: boolean;
@@ -1345,6 +1396,7 @@ type ReplayRowReading = {
 
 const rowChangeApplies = ({
   columns,
+  identifiersChanged,
   mirrorPending,
   payloadChanged,
   sourceChanged,
@@ -1352,6 +1404,7 @@ const rowChangeApplies = ({
 }: ReplayRowChange): boolean =>
   mirrorPending ||
   columns.length > 0 ||
+  identifiersChanged ||
   sourceChanged ||
   textFieldsChanged ||
   payloadChanged;
@@ -1460,13 +1513,23 @@ const readReplayRowChange = async ({
   }
   // The row holds the document its supplements were composed into, which
   // is what the write would store again.
-  const result = await composeWithStoredSupplements({
+  const composed = await composeWithStoredSupplements({
     metadataUrlSchema,
     scopedDb,
     sourceId,
     decisionId: row.id,
     observation: observation.value.observed,
   });
+  // What the write stores is the prepared result: its document annotated
+  // with the citations read out of it, its metadata carrying their scopes.
+  const prepared = prepareDecisionResult({
+    metadataUrlSchema,
+    result: composed,
+  });
+  if (Result.isError(prepared)) {
+    return prepared;
+  }
+  const { result } = prepared.value;
   const canonical = caseLawCanonicalPayload(result);
   if (canonical.isErr()) {
     return canonical;
@@ -1487,6 +1550,11 @@ const readReplayRowChange = async ({
     ["decisionType", row.decisionType, result.decisionType],
     ["sourceUrl", row.sourceUrl, result.sourceUrl],
     ["documentUrl", row.documentUrl, result.documentUrl],
+    ["sheetNumber", row.sheetNumber, result.sheetNumber],
+    // The writer stores these on every write, absent or not.
+    ["courtId", row.courtId, result.courtId ?? null],
+    ["country", row.country, result.country],
+    ["language", row.language, result.language],
   ] as const satisfies readonly (readonly [
     ReplayComparedColumn,
     unknown,
@@ -1504,6 +1572,16 @@ const readReplayRowChange = async ({
             ([, held, incoming]) => incoming !== undefined && incoming !== held,
           )
           .map(([column]) => column),
+    // A less detailed observation leaves the identity as it is.
+    identifiersChanged:
+      !keepsExistingDetail &&
+      identifiersRewritten(
+        plannedIdentifiers(
+          result,
+          parsePrimaryReferenceType(result.caseNumberType),
+        ),
+        { identifiers: row.identifiers },
+      ),
     sourceChanged:
       !keepsExistingDetail &&
       !shouldSkipRefresh({
@@ -1544,18 +1622,15 @@ type HeldPart<T> = { type: "read"; value: T } | { type: "unreadable" };
 
 type HeldRow = {
   metadata: Record<string, unknown> | null;
-  identifiers: NonNullable<
-    Parameters<typeof identifiersRewritten>[1]
-  >["identifiers"];
   text: HeldPart<string | null>;
   sections: HeldPart<DecisionSection[] | null>;
   tree: HeldPart<DocumentAst | EmptyAst | null>;
 };
 
 /**
- * The row as the walk read it, or null when it has moved since: its
- * identifiers, then the row under the walk's update token, so a write that
- * lands between the two fails the token and the parts never mix versions.
+ * The row as the walk read it, or null when it has moved since: read under
+ * the walk's update token, so a write that lands after the walk's page read
+ * fails the token and the preview never mixes versions.
  * Each payload part is read where the row keeps it: from object storage
  * when its pointer is set, from the row's own column otherwise.
  */
@@ -1572,18 +1647,8 @@ const readHeldRow = async ({
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
 }): Promise<HeldRow | null> => {
-  const held = await scopedDb(async (tx) => {
-    const identifiers = await tx
-      .select({
-        type: caseLawDecisionIdentifiers.type,
-        normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
-        value: caseLawDecisionIdentifiers.value,
-        declaredAt: caseLawDecisionIdentifiers.declaredAt,
-        independentClaims: caseLawDecisionIdentifiers.independentClaims,
-      })
-      .from(caseLawDecisionIdentifiers)
-      .where(eq(caseLawDecisionIdentifiers.decisionId, row.id));
-    const [stored] = await tx
+  const stored = await scopedDb(async (tx) => {
+    const [held] = await tx
       .select({
         metadata: caseLawDecisions.metadata,
         fulltext: caseLawDecisions.fulltext,
@@ -1601,12 +1666,11 @@ const readHeldRow = async ({
         ),
       )
       .limit(1);
-    return stored === undefined ? null : { stored, identifiers };
+    return held ?? null;
   });
-  if (held === null) {
+  if (stored === null) {
     return null;
   }
-  const { stored, identifiers } = held;
   const seams = {
     ...corpus.readBytes,
     ...(signal === undefined ? {} : { signal }),
@@ -1634,7 +1698,6 @@ const readHeldRow = async ({
   };
   return {
     metadata: stored.metadata,
-    identifiers,
     text: await part(
       stored.textS3Key,
       stored.fulltext,
@@ -1691,6 +1754,7 @@ const NAMED_COLUMNS: ReadonlySet<ReplayComparedColumn> = new Set([
   "court",
   "decisionDate",
   "documentUrl",
+  "language",
 ]);
 
 /**
@@ -1736,15 +1800,6 @@ const previewReplayFields = async ({
     ? heldText
     : (payload.text ?? "");
   const textCompared = heldText !== null && writtenText !== null;
-  const identifiersChanged =
-    !change.keepsExistingDetail &&
-    identifiersRewritten(
-      plannedIdentifiers(
-        result,
-        parsePrimaryReferenceType(result.caseNumberType),
-      ),
-      { identifiers: held.identifiers },
-    );
   return {
     type: "previewed",
     keepsExistingDetail: change.keepsExistingDetail,
@@ -1756,9 +1811,8 @@ const previewReplayFields = async ({
     courtChanged: change.columns.includes("court"),
     decisionDateChanged: change.columns.includes("decisionDate"),
     documentUrlChanged: change.columns.includes("documentUrl"),
-    languageChanged:
-      !change.keepsExistingDetail && result.language !== row.language,
-    identifiersChanged,
+    languageChanged: change.columns.includes("language"),
+    identifiersChanged: change.identifiersChanged,
     otherColumnsChanged: change.columns.filter(
       (column) => !NAMED_COLUMNS.has(column),
     ),

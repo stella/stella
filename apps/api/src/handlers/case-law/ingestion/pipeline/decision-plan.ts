@@ -42,7 +42,10 @@ import {
   isSelfCitation,
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
-import type { DecisionCitationExtraction } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import type {
+  DecisionCitationExtraction,
+  DecisionCitationRejection,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { publisherCitationGap } from "@/api/handlers/case-law/ingestion/citation-recall";
 import {
   annotationOnlyCitationPlan,
@@ -68,6 +71,7 @@ import { RECONCILE_CONTENTION } from "@/api/handlers/case-law/ingestion/pipeline
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toPlainTextMetadataObject } from "@/api/lib/case-law/plain-text";
+import type { PlainTextError } from "@/api/lib/case-law/plain-text";
 import { fitsSearchCandidateRow } from "@/api/lib/case-law/search-candidate-row-bound-sql";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import {
@@ -618,6 +622,61 @@ const preparedCitationMetadata = (
     : ordinaryMetadata;
 };
 
+/**
+ * The result as a write stores it: its citations read out of its document,
+ * that document annotated with them, and its metadata in plain text with
+ * the scope envelope of that document. The one owner of this step: replay
+ * compares what a write would store through it too.
+ */
+export const prepareDecisionResult = ({
+  metadataUrlSchema,
+  result,
+}: Pick<PlanDecisionWriteOptions, "metadataUrlSchema" | "result">): Result<
+  {
+    citations: DecisionCitationExtraction["citations"];
+    /** The metadata before it is made plain text, as the write keys it. */
+    metadata: ReturnType<typeof preparedCitationMetadata>;
+    result: IngestionResult;
+  },
+  DecisionCitationRejection | PlainTextError
+> => {
+  if (result.citationScopes && !hasPreparedUsableAst(result.documentAst)) {
+    return Result.err(
+      new CitationScopesRejectedError({
+        message: "Citation scopes require a document AST",
+        defect: "invalid-envelope",
+        opinionId: "",
+      }),
+    );
+  }
+  const extraction = extractDecisionCitations({
+    country: result.country,
+    language: result.language,
+    sections: decisionSections(result).map(({ index, text }) => ({
+      index,
+      text,
+    })),
+    documentAst: hasPreparedUsableAst(result.documentAst)
+      ? result.documentAst
+      : undefined,
+    citationScopes: result.citationScopes,
+  });
+  if (Result.isError(extraction)) {
+    return Result.err(extraction.error);
+  }
+  const finalAst = extraction.value.documentAst ?? result.documentAst;
+  const metadata = preparedCitationMetadata(result, finalAst);
+  const plainMetadata = toPlainTextMetadataObject(metadata, metadataUrlSchema);
+  if (plainMetadata.isErr()) {
+    return Result.err(plainMetadata.error);
+  }
+  return Result.ok({
+    citations: extraction.value.citations,
+    metadata,
+    result: { ...result, documentAst: finalAst, metadata: plainMetadata.value },
+  });
+};
+
 /** The decision's identifiers, and the rows that store them. */
 /**
  * The identifier rows a decision is written with, each keyed by the function
@@ -708,41 +767,15 @@ export const planDecisionWrite = async ({
     return Result.ok(RECONCILE_CONTENTION);
   }
 
-  if (result.citationScopes && !hasPreparedUsableAst(result.documentAst)) {
-    return Result.err(
-      new CitationScopesRejectedError({
-        message: "Citation scopes require a document AST",
-        defect: "invalid-envelope",
-        opinionId: "",
-      }),
-    );
+  const prepared = prepareDecisionResult({ metadataUrlSchema, result });
+  if (Result.isError(prepared)) {
+    return Result.err(prepared.error);
   }
-  const extraction = extractDecisionCitations({
-    country: result.country,
-    language: result.language,
-    sections: sections.map(({ index, text }) => ({ index, text })),
-    documentAst: hasPreparedUsableAst(result.documentAst)
-      ? result.documentAst
-      : undefined,
-    citationScopes: result.citationScopes,
-  });
-  if (Result.isError(extraction)) {
-    return Result.err(extraction.error);
-  }
-  const finalAst = extraction.value.documentAst ?? result.documentAst;
-  const preparedMetadata = preparedCitationMetadata(result, finalAst);
-  const plainMetadata = toPlainTextMetadataObject(
-    preparedMetadata,
-    metadataUrlSchema,
-  );
-  if (plainMetadata.isErr()) {
-    return Result.err(plainMetadata.error);
-  }
-  const preparedResult = {
-    ...result,
-    documentAst: finalAst,
-    metadata: plainMetadata.value,
-  };
+  const {
+    citations: extractedCitations,
+    metadata: preparedMetadata,
+    result: preparedResult,
+  } = prepared.value;
 
   // The publisher's own statement of the case's procedural history, where
   // it supplies one; classification consults it before any heuristic.
@@ -756,7 +789,7 @@ export const planDecisionWrite = async ({
     result,
     caseNumberType,
   );
-  const citations = extraction.value.citations.filter(
+  const citations = extractedCitations.filter(
     (c) => !isSelfCitation(c.citationText, decisionIdentifiers),
   );
 
