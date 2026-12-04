@@ -237,6 +237,13 @@ export const CASE_LAW_REMOVAL_STORES = {
     type: "tombstone",
     owner: "removal-reconciliation-store",
   },
+  // A hold names who holds a decision's text back and carries no text. An
+  // erasure's holds name the erased decision as their owner and outlive its
+  // redaction until each judgment it withheld is rebuilt.
+  case_law_withdrawal_holds: {
+    type: "tombstone",
+    owner: "withdrawal-hold-store",
+  },
   case_law_reconciliation_items: {
     type: "removed-by-owner",
     owner: "eraseDecisionReconciliationPayloadsTx",
