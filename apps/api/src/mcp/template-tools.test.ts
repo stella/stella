@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   mock,
+  onTestFinished,
   test,
 } from "bun:test";
 
@@ -20,16 +21,23 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { DOCX_MAX_ENTRIES } from "@/api/lib/docx-archive";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
+import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
+import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import type { templateDecideConditionsLogic } from "@/api/lib/templates/template-decide-conditions";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { MCP_MAX_REQUEST_BODY_BYTES } from "@/api/mcp/constants";
+import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
 import { TEMPLATE_FIELD_REFERENCE_URI } from "@/api/mcp/template-field-reference";
 import { TEMPLATE_MARKER_REFERENCE_URI } from "@/api/mcp/template-marker-reference";
 import { TEMPLATE_TOOL_SET } from "@/api/mcp/template-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
@@ -57,6 +65,7 @@ const renameStoredTemplateMock = mock();
 const writeStoredTemplateMock = mock();
 const safeOutboundFetchBytesMock = mock();
 const recordTemplateFillMock = mock();
+const storeFileDeliveryMock = mock();
 const recordTemplateUseMock = mock();
 const claimTemplatePersistenceRequestMock = mock();
 const recordTemplatePersistenceReceiptMock = mock();
@@ -295,6 +304,7 @@ const createContext = ({
       writeStoredTemplate: writeStoredTemplateMock,
       safeOutboundFetchBytes: safeOutboundFetchBytesMock,
       recordTemplateFill: recordTemplateFillMock,
+      storeFileDelivery: storeFileDeliveryMock,
       recordTemplateUse: recordTemplateUseMock,
       claimTemplatePersistenceRequest: claimTemplatePersistenceRequestMock,
       fingerprintTemplatePersistenceRequest:
@@ -476,6 +486,22 @@ describe("MCP template tools", () => {
     writeStoredTemplateMock.mockReset();
     safeOutboundFetchBytesMock.mockReset();
     recordTemplateFillMock.mockReset();
+    storeFileDeliveryMock.mockReset();
+    storeFileDeliveryMock.mockImplementation(
+      async ({ bytes, fileName, contentType }: StoreFileDeliveryOptions) =>
+        await Promise.resolve(
+          Result.ok({
+            delivery: {
+              fileName,
+              contentType,
+              sizeBytes: bytes.byteLength,
+              sha256: "a".repeat(64),
+              expiresAt: "2026-09-20T12:00:00.000Z",
+              downloadUrl: "https://files.example/delivery/template",
+            },
+          }),
+        ),
+    );
     recordTemplateUseMock.mockReset();
     claimTemplatePersistenceRequestMock.mockReset();
     claimTemplatePersistenceRequestMock.mockResolvedValue(
@@ -612,7 +638,7 @@ describe("MCP template tools", () => {
       `up to ${enforcedMegabytes} MB`,
     );
     expect(createTemplate?.description).toContain(
-      `max ${inlineDocxBytes} bytes decoded within the ${MCP_MAX_REQUEST_BODY_BYTES}-byte MCP request frame`,
+      `max ${inlineDocxBytes} decoded bytes`,
     );
     expect(createTemplate?.description).toContain(
       "never retype the file or strip parts out to fit",
@@ -1237,7 +1263,101 @@ describe("MCP template tools", () => {
     });
   });
 
-  test("fill_template returns the rendered document plus the DOCX as base64 under output=docx", async () => {
+  // timeout: the original delivery and continuation each use the isolated parser.
+  test("pages the original filled DOCX when a second render would differ", async () => {
+    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+    onTestFinished(() => resetWorkAdmissionForTesting());
+    const first = "a".repeat(20_000);
+    const rest = "Original clause";
+    const bytes = await minimalDocx(
+      `<w:p><w:r><w:t>${first}${rest}</w:t></w:r></w:p>`,
+    );
+    const file = testDocxFile(bytes);
+    const fileName = "agreement.docx";
+    const rendered = {
+      templateName: "Agreement",
+      fileName,
+      file,
+      text: first + rest,
+      conditionDecisions: [],
+      unmatchedPlaceholders: [],
+      unusedValues: [],
+      clauseWarnings: [],
+      aiFieldErrors: [],
+      structureErrors: [],
+    };
+    fillStoredTemplateWithTextStrictMock
+      .mockResolvedValueOnce(rendered)
+      .mockResolvedValue({ ...rendered, text: "A different rendering" });
+    const text = await extractFileDeliveryText({
+      bytes,
+      contentType: DOCX_MIME_TYPE,
+      includeText: true,
+    });
+    const downloadUrl = "https://files.example.test/delivery/agreement";
+    storeFileDeliveryMock.mockResolvedValue(
+      Result.ok({
+        delivery: {
+          fileName,
+          contentType: DOCX_MIME_TYPE,
+          sizeBytes: bytes.byteLength,
+          sha256: "a".repeat(64),
+          downloadUrl,
+          expiresAt: "2099-12-02T09:10:00.000Z",
+          text,
+        },
+      }),
+    );
+    const context = createContext();
+    const response = await handleMcpToolCall({
+      args: {
+        template_id: TEMPLATE_ID,
+        values: {},
+        output_mode: "docx",
+        include_text: true,
+      },
+      context,
+      toolName: "fill_template",
+    });
+    expect(parseToolPayload(response)).toMatchObject({
+      download: {
+        downloadUrl,
+        text: { content: first, nextCursor: first.length },
+      },
+    });
+    if (text.status !== "available" || text.nextCursor === null) {
+      throw new TypeError("Expected the first template text cursor");
+    }
+
+    const readFile = mock(
+      async () =>
+        await Promise.resolve(
+          Result.ok({
+            bytes: Uint8Array.from(bytes).buffer,
+            contentType: DOCX_MIME_TYPE,
+            fileName: sanitizeFilenamePreservingExtension(fileName),
+          }),
+        ),
+    );
+    const page = await handleReadFileDeliveryText(
+      {
+        args: { download_url: downloadUrl, text_cursor: text.nextCursor },
+        context,
+      },
+      readFile,
+    );
+    expect(page).toMatchObject({
+      status: "success",
+      data: { text: { status: "available", content: rest, nextCursor: null } },
+    });
+    expect(readFile).toHaveBeenCalledWith(
+      expect.objectContaining({ url: downloadUrl }),
+    );
+    expect(fillStoredTemplateWithTextStrictMock).toHaveBeenCalledTimes(1);
+    expect(recordTemplateFillMock).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
+  test("fill_template returns an expiring DOCX delivery under output_mode=docx", async () => {
     const docxBytes = Buffer.from("PK filled docx bytes");
     fillStoredTemplateWithTextStrictMock.mockResolvedValue({
       conditionDecisions: [],
@@ -1258,6 +1378,15 @@ describe("MCP template tools", () => {
       ],
     });
 
+    const download = {
+      fileName: "lease.docx",
+      contentType: DOCX_MIME_TYPE,
+      sizeBytes: docxBytes.byteLength,
+      sha256: "a".repeat(64),
+      downloadUrl: "https://files.example/delivery/lease",
+      expiresAt: "2026-09-20T12:00:00.000Z",
+    };
+    storeFileDeliveryMock.mockResolvedValue(Result.ok({ delivery: download }));
     const result = await handleMcpToolCall({
       args: {
         template_id: TEMPLATE_ID,
@@ -1280,8 +1409,9 @@ describe("MCP template tools", () => {
     // under the explicit partial policy, and reported as partial.
     expect(parseToolPayload(result)).toEqual({
       templateName: "Lease",
-      fileName: "lease.docx",
       completionStatus: "partial",
+      download,
+      fileName: download.fileName,
       text: "Lease between ACME and Tenant.",
       truncated: false,
       docxBase64: docxBytes.toBase64(),
@@ -1298,6 +1428,13 @@ describe("MCP template tools", () => {
       aiFieldErrors: [],
       decisions: [],
     });
+    expect(storeFileDeliveryMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bytes: new Uint8Array(docxBytes),
+        fileName: "lease.docx",
+        kind: "delivery",
+      }),
+    );
     // The execution is recorded (fill row + audit) so agent fills are audited,
     // with the whole diagnostics record its status is decided on.
     expect(recordTemplateFillMock).toHaveBeenCalledWith(

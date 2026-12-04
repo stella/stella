@@ -144,6 +144,19 @@ describe("lookupByCompanyNumber mocked", () => {
     );
   });
 
+  test("rejects a profile that belongs to a different company number", async () => {
+    const ctx = captureRequest(200, JSON.stringify(tescoFixture));
+    restore = ctx.restore;
+
+    const error = await captureThrown(
+      lookupByCompanyNumber("00243011", {
+        observer: "unobserved",
+        apiKey: TEST_API_KEY,
+      }),
+    );
+    expect(error).toBeInstanceOf(CompaniesHouseAPIError);
+  });
+
   test("returns null on 404 with the documented error envelope body", async () => {
     const ctx = captureRequest(404, JSON.stringify(missingFixture));
     restore = ctx.restore;

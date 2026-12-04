@@ -693,6 +693,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-raw-file-input.fixture.tsx", [
     "no-raw-file-input/no-raw-file-input",
   ]),
+  fixtureRuleOverride("no-ad-hoc-file-delivery.fixture.ts", [
+    "no-ad-hoc-file-delivery/no-ad-hoc-file-delivery",
+  ]),
   fixtureRuleOverride("no-native-ui.fixture.tsx", NO_NATIVE_UI_RULE_IDS),
   fixtureRuleOverride("plain-button-placement-only.fixture.tsx", [
     "plain-button-placement-only/plain-button-placement-only",
@@ -2298,6 +2301,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-hand-built-step-marker.ts",
     "./.oxlint-plugins/no-custom-account-modal.ts",
     "./.oxlint-plugins/no-raw-file-input.ts",
+    "./.oxlint-plugins/no-ad-hoc-file-delivery.ts",
     "./.oxlint-plugins/no-person-select.ts",
     "./.oxlint-plugins/searchable-long-select.ts",
     "./.oxlint-plugins/no-ad-hoc-text-mark.ts",

@@ -8,7 +8,7 @@ import { createRedisClient } from "@/api/lib/redis-client";
 import {
   deleteS3ObjectWithSignal,
   listS3ObjectPage,
-  putTemporaryS3ObjectWithSignal,
+  putTemporaryS3Object,
   readS3ObjectBounded,
 } from "@/api/lib/s3";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -117,12 +117,12 @@ const objectStorageReadinessProbe = {
     });
   },
   write: async (signal: AbortSignal) => {
-    await putTemporaryS3ObjectWithSignal(
-      S3_READINESS_KEY,
-      S3_READINESS_BYTES,
-      S3_READINESS_CONTENT_TYPE,
+    await putTemporaryS3Object({
+      key: S3_READINESS_KEY,
+      bytes: S3_READINESS_BYTES,
+      mimeType: S3_READINESS_CONTENT_TYPE,
       signal,
-    );
+    });
   },
 } satisfies ObjectStorageReadinessProbe;
 

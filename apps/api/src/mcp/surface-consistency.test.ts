@@ -370,9 +370,13 @@ const isInsideEchoedInput = (path: string): boolean =>
  * tools it can call, at the weight the shared estimator gives them. The
  * ceilings are today's measurements and only move down; the targets are where
  * the surface is headed, so the distance stays visible in one place.
+ * The FileDelivery change took the tool count from 77 to 80 and the
+ * estimate from 56,550 to 59,670 tokens: its three new tools
+ * (compare_documents_download, reformat_into_template_download,
+ * read_file_delivery_text) and its new inputs on existing tools.
  */
-const MODEL_VISIBLE_TOOL_CEILING = 77;
-const MODEL_VISIBLE_TOKEN_CEILING = 56_555;
+const MODEL_VISIBLE_TOOL_CEILING = 80;
+const MODEL_VISIBLE_TOKEN_CEILING = 59_668;
 const MODEL_VISIBLE_TOOL_TARGET = 45;
 const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
 

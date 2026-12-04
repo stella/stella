@@ -13,6 +13,10 @@ import { SOFT_LAW_READ_SURFACE } from "@/api/lib/legal-search/soft-law-serving";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { SOFT_LAW_TOOL_SET } from "@/api/mcp/soft-law-tools";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import {
+  mcpToolArgs,
+  mcpToolDefinition,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
 
@@ -174,7 +178,10 @@ export const measureSearchGuidanceTool = async ({ db, size }: ReadFixture) => {
     return await runWithMeasuredQueryCounter(async (counter) => {
       const response: unknown =
         await SOFT_LAW_TOOL_SET.handlers.search_guidance({
-          args: { query: SCALING_TERM, limit: SCALING_PAGE },
+          args: mcpToolArgs(
+            mcpToolDefinition(SOFT_LAW_TOOL_SET, "search_guidance"),
+            { query: SCALING_TERM, limit: SCALING_PAGE },
+          ),
           context: asTestRaw<
             Parameters<
               typeof SOFT_LAW_TOOL_SET.handlers.search_guidance
@@ -212,7 +219,12 @@ export const measureReadGuidanceTool = async ({ db, size }: ReadFixture) => {
   try {
     return await runWithMeasuredQueryCounter(async (counter) => {
       const response: unknown = await SOFT_LAW_TOOL_SET.handlers.read_guidance({
-        args: { guidance_id: seeded.documentId },
+        args: mcpToolArgs(
+          mcpToolDefinition(SOFT_LAW_TOOL_SET, "read_guidance"),
+          {
+            guidance_id: seeded.documentId,
+          },
+        ),
         context: asTestRaw<
           Parameters<
             typeof SOFT_LAW_TOOL_SET.handlers.read_guidance

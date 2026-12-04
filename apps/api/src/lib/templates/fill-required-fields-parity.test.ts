@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -193,6 +193,9 @@ describe("required-fields rejection is identical at every enforcing fill boundar
       },
     });
 
+    if (!(response instanceof Response)) {
+      panic("Expected a fill rejection");
+    }
     expect(response.status).toBe(400);
     expect(
       await readTestJson<{
