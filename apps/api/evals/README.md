@@ -53,7 +53,13 @@ selects a group (`--scenario '*@chat'`); quote it so the shell leaves it
 alone. An eval that needs a flag of its own declares it
 (`flags: ["sources-dir"]`) and reads the value in `run`; `checkFlags` rejects
 a bad value once, before any run starts. An eval with no
-default models runs only with an explicit `--models` list. The JSON holds one
+default models runs only with an explicit `--models` list. An eval that
+defines `rescore` also takes `--rescore path`: the harness reads a file
+`--json` wrote and has the eval score each recorded run again, with no model
+call, so a change to the scoring or to the code under test can be measured
+against runs already paid for. Only files the shared harness wrote are read:
+a `--json` file a template-authoring run wrote before it moved onto the
+harness is not accepted and the eval must be run again. The JSON holds one
 record per run in the same shape for every eval (`evalId`, `modelId`,
 `scenarioId`, `repeat`, `outcome`, `issues`, `latencyMs`, `usage`, `detail`)
 plus a per-model summary. Stdout carries only the report; progress and
@@ -63,20 +69,21 @@ non-zero.
 A scenario is data, and scoring is code in the eval: a scenario holds only
 values JSON can hold (a pattern is its source and flags, not a `RegExp`), and
 the eval's `run` function decides what they mean. The compiler holds `detail`
-to the same rule. One exception: the `playbook-builder.ts` scenarios carry
-their scripted answers and checks as functions
-(`lib/playbook-builder-scenarios.ts`).
+to the same rule. Three evals keep code beside their scenarios. The
+`playbook-builder.ts` scenarios carry their scripted answers and checks as
+functions (`lib/playbook-builder-scenarios.ts`). The `agent-orientation.ts`
+and `template-authoring.ts` scenarios hold only an id; the task behind it, with
+its request and its argument checks, is code in the eval file.
 
 Resolve models with `resolveModelTargets` (`lib/org-model-targets.ts`) when
 the code under test picks its model by role, or `resolveChatModelTargets`
 (`lib/chat-model-targets.ts`) when the eval calls `chat()` itself. Both read
 the provider keys in `.env` and accept the same model ids.
 
-On the harness so far: `extraction.ts`, `suggest-changes-precision.ts`,
+On the harness: `extraction.ts`, `suggest-changes-precision.ts`,
 `graph-tools.ts`, `template-fill.ts`, `create-document-drafting.ts`,
-`playbook-clause-extraction.ts`, `playbook-authoring.ts` and
-`playbook-builder.ts`. `template-authoring.ts` and `agent-orientation.ts`
-still carry their own command line (`--task` instead of `--scenario`).
+`playbook-clause-extraction.ts`, `playbook-authoring.ts`,
+`playbook-builder.ts`, `template-authoring.ts` and `agent-orientation.ts`.
 
 Outside the harness for good: the `-local` evals, which call no provider (a
 person runs the prompts through a local agent and the script scores the
@@ -121,7 +128,12 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   `configure_template_fields`: the right `{{markers}}` in the right
   paragraphs, one configuration entry per field, and no grammar trap
   (unprefixed item paths, `this.`, bracket indexing, per-language path
-  variants, inline block markers)? Scores the four steps separately.
+  variants, inline block markers)? Scores the four steps separately; a run
+  passes when all four hold and nothing else is wrong, and its issues name
+  each defect list that is not empty. One more scenario, `syntax-quiz`, asks
+  the grammar questions with no document. `--rescore` replays the recorded
+  tool calls of an earlier run through the same save, configure and fill
+  path.
 - `playbook-authoring.ts`: can a model drive `save_playbook` from its schema
   and description alone: the tier ladder, `extract` versus `graded`, severity
   values, `source_id` to change a position and its absence to add one, sending
@@ -207,7 +219,11 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   built from real material, and every result, outside the repository.
 - `agent-orientation.ts`: given stella's MCP tool list or CLI skill, does a
   model pick the right tool or command and arguments for a natural-language
-  task, scored without executing anything?
+  task, scored without executing anything? Each task runs on two surfaces, as
+  `<task>@mcp` and `<task>@cli` (`--scenario '*@mcp'` for one surface); a task
+  that only exists on the MCP connection has no `@cli` scenario. A run
+  passes when the call is right, or when the model correctly says the surface
+  cannot do the task; the verdict column says which.
 - `site-notes-local.ts`: can an agent keep its research-website notes through
   `read_site_notes` and `save_site_notes`: read before the first step on a
   website with notes, confirm a note that worked, replace or remove one the

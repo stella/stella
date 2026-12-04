@@ -650,7 +650,7 @@ describe("write tools whose input selects the operation", () => {
     });
     const document = await handleMcpToolCall({
       args: {
-        entity_id: "00000000-0000-4000-8000-000000000001",
+        document_id: "00000000-0000-4000-8000-000000000001",
         confirm: true,
       },
       context: updateOnly,
@@ -662,7 +662,7 @@ describe("write tools whose input selects the operation", () => {
 
     const version = await handleMcpToolCall({
       args: {
-        entity_id: "00000000-0000-4000-8000-000000000001",
+        document_id: "00000000-0000-4000-8000-000000000001",
         version_id: "00000000-0000-4000-8000-000000000002",
         confirm: true,
       },

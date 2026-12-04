@@ -430,7 +430,7 @@ describe("external-source output contracts", () => {
           insolvencyDeclaredOn: "2016-05-09",
           insolvencyEndedOn: null,
           sourceDataAsOf: "2026-12-02T09:26:35.000Z",
-          sourceUrl:
+          source_url:
             "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=F2B4471781CF4A688CF3104C85385B85",
         },
       },

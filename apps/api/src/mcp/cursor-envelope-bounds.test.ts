@@ -192,7 +192,7 @@ const cursorFixtures: Readonly<Record<string, string | number>> = {
   ]),
   "advanced.list_templates.nextCursor": idCursor,
   "advanced.list_documents.nextCursor": timestampCursor,
-  "advanced.read_document.versionsNextCursor": encodeVersionCursor({
+  "advanced.read_document.nextVersionsCursor": encodeVersionCursor({
     versionNumber: 2_147_483_647,
     id: brandPersistedEntityVersionId(UUID),
   }),
@@ -321,7 +321,7 @@ describe("every registered pagination envelope fits its own next-call input", ()
             definition.name === "read_statute_provisions"
               ? "items[].text_cursor"
               : "text_cursor";
-        } else if (path === "versionsNextCursor") {
+        } else if (path === "nextVersionsCursor") {
           property = "versions_cursor";
         }
         if (

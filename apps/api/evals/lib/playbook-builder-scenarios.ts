@@ -368,7 +368,9 @@ const MATTER_FIXTURES: MatterFixtures = {
     });
   },
   read_content_across_matters: (args) => {
-    const doc = DOCUMENTS.find(({ id }) => id === stringArg(args, "entity_id"));
+    const doc = DOCUMENTS.find(
+      ({ id }) => id === stringArg(args, "document_id"),
+    );
     if (doc === undefined) {
       return structuredErrorResult({
         code: "not_found",
@@ -612,7 +614,7 @@ const readDocumentIds = (events: readonly BuilderEvent[]) =>
         ({ name, error }) =>
           name === "read_content_across_matters" && error === null,
       )
-      .map(({ input }) => stringArg(input, "entity_id")),
+      .map(({ input }) => stringArg(input, "document_id")),
   );
 
 const tierTexts = (position: Position): string[] => {

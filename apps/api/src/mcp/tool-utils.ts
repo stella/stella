@@ -65,8 +65,8 @@ import { getAccessibleWorkspaceId } from "@/api/mcp/context";
 import type { McpRequestContext } from "@/api/mcp/context";
 import type { McpErrorCode, McpValidationIssue } from "@/api/mcp/error-codes";
 import {
+  classifyHandlerRefusal,
   projectMcpRefusal,
-  statusCodeToErrorCode,
 } from "@/api/mcp/error-codes";
 import { uuidInputSchema } from "@/api/mcp/input-schemas";
 import type { CheckedOutput } from "@/api/mcp/output-excess-keys";
@@ -695,7 +695,7 @@ export const internalFailureResult = (
     timeout === null &&
     HandlerError.is(error) &&
     error.code !== "upstream_unavailable" &&
-    statusCodeToErrorCode(error.status) !== "internal_error"
+    classifyHandlerRefusal(error.status, error.code) !== "internal_error"
   ) {
     return structuredErrorResult(projectMcpRefusal(error));
   }

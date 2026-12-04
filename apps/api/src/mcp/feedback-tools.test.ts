@@ -72,7 +72,7 @@ describe("MCP prepare_feedback tool", () => {
     expect(result.status).toBe("success");
     expect(payload).toMatchObject({
       redactions: 2,
-      redacted_fields: ["title", "evidence"],
+      redactedFields: ["title", "evidence"],
       report: {
         kind: "bug",
         area: "documents",
@@ -88,7 +88,7 @@ describe("MCP prepare_feedback tool", () => {
   test("reports nothing redacted when the draft is already clean", async () => {
     const { payload } = await prepare(MINIMAL_ARGS);
 
-    expect(payload).toMatchObject({ redactions: 0, redacted_fields: [] });
+    expect(payload).toMatchObject({ redactions: 0, redactedFields: [] });
   });
 
   test("rejects an unknown area rather than guessing one", async () => {

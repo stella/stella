@@ -125,7 +125,7 @@ describe("follow-up (b): read_document propertyId path", () => {
     };
 
     const result = await runRegistryReadTool({
-      args: { entity_id: entityRef },
+      args: { document_id: entityRef },
       context: buildContext(tx),
       refRegistry,
       toolName: "read_document",

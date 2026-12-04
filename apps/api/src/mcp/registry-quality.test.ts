@@ -30,6 +30,7 @@ import {
   namespaceSkillToolName,
 } from "@/api/lib/mcp-upstream/namespace";
 import { MCP_MODES } from "@/api/mcp/constants";
+import { withDeprecatedOutputAliasSchema } from "@/api/mcp/deprecated-aliases";
 import {
   DYNAMIC_TOOL_FAMILY_POLICIES,
   getDynamicMcpToolOutputContract,
@@ -1109,7 +1110,12 @@ describe("MCP static tool-set coherence", () => {
           contract,
           `Missing output contract for ${tool.name}`,
         ).toBeDefined();
-        expect(tool.outputSchema).toEqual(contract?.outputSchema);
+        // The wire also declares each output key a rename replaced.
+        expect(tool.outputSchema).toEqual(
+          contract === undefined
+            ? undefined
+            : withDeprecatedOutputAliasSchema(tool.name, contract.outputSchema),
+        );
       }
     },
   );

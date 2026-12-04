@@ -44,7 +44,7 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // list_business_registry_filings and read_business_registry_filing add the
 // Czech collection of deeds (2,215 characters).
 // These measured limits include that shape; lower them as tools shrink.
-const TOTAL_CONNECT_CHAR_BUDGET = 159_689;
+const TOTAL_CONNECT_CHAR_BUDGET = 159_057;
 const PER_TOOL_CONNECT_CHAR_CAP = 8179;
 
 describe("MCP connect-time tool budget", () => {

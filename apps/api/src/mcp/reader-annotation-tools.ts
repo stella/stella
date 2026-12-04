@@ -222,8 +222,7 @@ const listArgsSchema = nullAsAbsent(
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous list_reader_annotations call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );

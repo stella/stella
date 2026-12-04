@@ -40,7 +40,7 @@ describe("the parts of an assistant message that may hold shown refs", () => {
   test("are what the model wrote and a server tool's output, never an answer a user wrote", () => {
     const text = { content: "Two documents", type: "text" } satisfies ChatPart;
     const script = {
-      typescriptCode: 'return external_read_document({ entity_id: "ent_1" })',
+      typescriptCode: 'return external_read_document({ document_id: "ent_1" })',
     };
     const listed = { logs: [], result: { id: "ent_1" }, success: true };
     const parts = [
@@ -90,7 +90,7 @@ describe("the parts of an assistant message that may hold shown refs", () => {
     };
     const ref = registry.toEntityRef(activeFile);
     const script = {
-      typescriptCode: `const d = await external_read_content_across_matters({ entity_id: "${ref}" }); return d.text.length;`,
+      typescriptCode: `const d = await external_read_content_across_matters({ document_id: "${ref}" }); return d.text.length;`,
     };
     const parts = [
       {

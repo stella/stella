@@ -489,7 +489,7 @@ export const lookupIsirProceeding = async ({
         insolvencyDeclaredOn: finding.insolvencyDeclaredOn,
         insolvencyEndedOn: finding.insolvencyEndedOn,
         sourceDataAsOf: result.sourceDataAsOf,
-        sourceUrl: finding.url,
+        source_url: finding.url,
       });
     }
     default:

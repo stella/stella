@@ -124,6 +124,8 @@ pub enum DesktopTelemetryErrorCode {
   PersistenceFailed,
   WindowUnavailable,
   WindowLabelMismatch,
+  /// The system declined activating stella for a window people type into.
+  ActivationDeclined,
   ShortcutUnavailable,
   UncleanExit,
 }
@@ -146,6 +148,7 @@ impl DesktopTelemetryErrorCode {
       Self::PersistenceFailed => "persistenceFailed",
       Self::WindowUnavailable => "windowUnavailable",
       Self::WindowLabelMismatch => "windowLabelMismatch",
+      Self::ActivationDeclined => "activationDeclined",
       Self::ShortcutUnavailable => "shortcutUnavailable",
       Self::UncleanExit => "uncleanExit",
     }
