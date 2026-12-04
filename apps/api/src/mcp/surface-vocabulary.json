@@ -976,6 +976,7 @@
       "pdfFileId": "the stored PDF rendering of a file",
       "pieceId": "one cited piece of a decision's text",
       "publisherId": "the publisher's own number for a law",
+      "publisherRequestId": "the register's own number for one status request, which proves what it answered",
       "redlineVersionId": "the version a comparison saved its redline as",
       "requestedDecisionId": "the decision a read was asked for",
       "reviewedDecisionId": "the decision an appeal reviewed",
