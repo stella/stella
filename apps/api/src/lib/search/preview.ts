@@ -1,12 +1,18 @@
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { isNonNullObject } from "@stll/template-conditions/path";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
+import { publishedCaseLawDecisions } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  decisionTextShownSql,
+  whileDecisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
 import { publicCaseLawDecisionJoin } from "@/api/lib/case-law/search-sql";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { decodeRawThreadArtefactProvenance } from "@/api/lib/chat/artefact-provenance";
@@ -359,6 +365,9 @@ const chatPreviewMessages = (tsQuery: SQL | null): SQL => {
   `;
 };
 
+/** The decision row a case-law preview reads, under the alias its SQL names. */
+const previewDecision = alias(publishedCaseLawDecisions, "d");
+
 export const buildSearchPreviewQuery = ({
   query,
   resultId,
@@ -459,6 +468,8 @@ export const buildSearchPreviewQuery = ({
           table: "case-law",
         })}
         WHERE clsd.decision_id = ${resultId}
+          -- The copy is read from the text: none is shown while it is not.
+          AND ${decisionTextShownSql(previewDecision)}
         LIMIT 1
       `;
     case "chat": {
@@ -608,12 +619,14 @@ export const readCaseLawDecisionText = async (
  * The published, redistributable decision a case-law hit names, for one
  * without a search projection row. Same gate as the projection read.
  */
+/** The preview query's decision row, as `d`. */
 export const buildCaseLawDecisionPreviewQuery = (resultId: string): SQL => sql`
   SELECT
     d.id,
     d.case_number || ' - ' || d.court AS title,
-    left(d.fulltext, ${SEARCH_PREVIEW_NORMALIZED_SOURCE_CHARACTER_LIMIT}) AS fulltext,
-    d.text_s3_key,
+    -- No text is previewed while the decision's text is not shown.
+    ${whileDecisionTextShownSql(previewDecision, sql<string>`left(d.fulltext, ${SEARCH_PREVIEW_NORMALIZED_SOURCE_CHARACTER_LIMIT})`)} AS fulltext,
+    ${whileDecisionTextShownSql(previewDecision, sql<string>`d.text_s3_key`)} AS text_s3_key,
     d.content_hash
   FROM case_law_published_decisions d
   ${publicCaseLawDecisionJoin}

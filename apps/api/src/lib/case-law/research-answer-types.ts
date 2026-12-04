@@ -12,8 +12,7 @@ import type { CaseLawQuestionContent } from "@/api/db/schema-validators";
  */
 export type CaseLawResearchColumnContent = CaseLawQuestionContent;
 
-export type CaseLawResearchAnswerRun = {
-  version: 1;
+type CaseLawResearchAnswerRunFacts = {
   model: string;
   completedAt: string;
   /** True when the decision was too long to send whole and passages were retrieved. */
@@ -22,3 +21,11 @@ export type CaseLawResearchAnswerRun = {
   /** The cited passages, in the citation shape a workspace justification uses. */
   justification: JustificationContent;
 };
+
+/**
+ * Version 2 records the revision of the decision's text the answer was read
+ * from (`decisionTextRevisionSql`); a version 1 run predates it.
+ */
+export type CaseLawResearchAnswerRun =
+  | ({ version: 1 } & CaseLawResearchAnswerRunFacts)
+  | ({ version: 2; revision: string } & CaseLawResearchAnswerRunFacts);

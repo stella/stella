@@ -416,6 +416,8 @@ test("latest-event and reconciliation reads use their per-source indexes", async
   expect(reconciliationPlan).toContain(
     "Index Only Scan using case_law_removal_items_due_idx",
   );
+  // An erasure's held judgments are found by key, not by scanning decisions.
+  expect(reconciliationPlan).not.toContain("Seq Scan on case_law_decisions");
 });
 
 test("a paused cycle exposes its typed reason without becoming a failure", async () => {

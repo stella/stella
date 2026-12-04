@@ -53,6 +53,7 @@ import type { DecisionStorageIdentity } from "@/api/lib/case-law/fallback-decisi
 import type { PlainTextError } from "@/api/lib/case-law/plain-text";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { DANGEROUS_CHARS } from "@/api/lib/legal-search/corpus-sanitize";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
@@ -337,6 +338,10 @@ const IDENTITY_COLUMNS = {
 
 const IDENTITY_EXTRAS = {
   hasStoredDocument: rowHoldsDocumentFor,
+  // The withdrawal the row is under, exactly, so an erasure's rebuild can
+  // tell its own from any other (`OwnWithdrawalEnd`).
+  textWithdrawnToken: (table: typeof caseLawDecisions) =>
+    timestampCasToken(table.textWithdrawnAt),
 };
 
 /**

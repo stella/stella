@@ -5,6 +5,7 @@ import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-conte
 
 type PendingDocumentColumns = {
   redactedAt: SQLWrapper;
+  textWithdrawnAt: SQLWrapper;
   fulltext: SQLWrapper;
   documentUrl: SQLWrapper;
   contentHash: SQLWrapper;
@@ -22,11 +23,15 @@ const EMPTY_HASH_LIST = sql.join(
 export const storesNoCorpusDocumentSql = ({
   contentHash,
   documentAst,
-}: PendingDocumentColumns): SQL =>
+}: Pick<PendingDocumentColumns, "contentHash" | "documentAst">): SQL =>
   sql`(${contentHash} IS NULL OR ${contentHash} IN (${EMPTY_HASH_LIST}) OR ${documentAst} IS NOT NULL)`;
 
-/** The shared exact predicate for every decision awaiting a PDF. */
+/**
+ * The shared exact predicate for every decision awaiting a PDF and open to
+ * one. A redacted decision takes no document; nor does a withdrawn one, which
+ * only its withdrawal's owner rebuilds (`OwnWithdrawalEnd`).
+ */
 export const pendingDeferredDocumentSql = (
   columns: PendingDocumentColumns,
 ): SQL =>
-  sql`(${columns.redactedAt} IS NULL AND ${columns.fulltext} IS NULL AND ${columns.documentUrl} IS NOT NULL AND ${storesNoCorpusDocumentSql(columns)})`;
+  sql`(${columns.redactedAt} IS NULL AND ${columns.textWithdrawnAt} IS NULL AND ${columns.fulltext} IS NULL AND ${columns.documentUrl} IS NOT NULL AND ${storesNoCorpusDocumentSql(columns)})`;

@@ -23,7 +23,7 @@ import { panic, Result, TaggedError } from "better-result";
  * Not a migration: it spends publisher requests, so it is bounded per run by
  * a request budget and run as an operator job.
  */
-import { and, asc, eq, gt, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { NALUS_DAILY_REQUEST_LIMIT } from "@stll/case-law-adapters/publisher-policy";
 import {
@@ -220,6 +220,8 @@ const backfillPageReader =
         .where(
           and(
             eq(caseLawDecisions.sourceId, sourceId),
+            // A withdrawn row is rebuilt only by its withdrawal's owner.
+            isNull(caseLawDecisions.textWithdrawnAt),
             isNotNull(caseLawDecisions.sourceRawS3Key),
             isNotNull(caseLawDecisions.sourceDocumentId),
             isNotNull(caseLawDecisions.sourceUrl),

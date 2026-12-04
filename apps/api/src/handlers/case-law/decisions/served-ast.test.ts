@@ -54,6 +54,7 @@ describe("served decision AST projection", () => {
     const stored = ast("store text");
     const row = ast("row text");
     const served = await readServedDecisionAst({
+      availability: { redactedAt: null, textWithdrawnAt: null },
       astS3Key: "ast-key",
       contentHash: "content-hash",
       pgAst: row,
@@ -71,6 +72,7 @@ describe("served decision AST projection", () => {
   test("a failed store read reports the row that served instead", async () => {
     const row = ast("row text");
     const served = await readServedDecisionAst({
+      availability: { redactedAt: null, textWithdrawnAt: null },
       astS3Key: "ast-key",
       contentHash: "content-hash",
       pgAst: row,
@@ -94,6 +96,7 @@ describe("served decision AST projection", () => {
     "an unreadable stored AST with $name in the row remains unavailable",
     async ({ pgAst }) => {
       const read = readServedDecisionAst({
+        availability: { redactedAt: null, textWithdrawnAt: null },
         astS3Key: "ast-key",
         contentHash: "content-hash",
         pgAst,
@@ -141,6 +144,7 @@ describe("served decision AST projection", () => {
       },
     ];
     const served = await readServedDecisionAst({
+      availability: { redactedAt: null, textWithdrawnAt: null },
       astS3Key: null,
       contentHash: null,
       pgAst: row,
@@ -173,6 +177,7 @@ describe("served decision AST projection", () => {
 
   test("a missing AST has no digest or source", async () => {
     const served = await readServedDecisionAst({
+      availability: { redactedAt: null, textWithdrawnAt: null },
       astS3Key: null,
       contentHash: null,
       pgAst: null,
@@ -201,6 +206,7 @@ describe("served decision AST projection", () => {
     } satisfies DocumentAst;
     const serve = async (pgAst: DocumentAst) =>
       await readServedDecisionAst({
+        availability: { redactedAt: null, textWithdrawnAt: null },
         astS3Key: null,
         contentHash: null,
         pgAst,
@@ -241,6 +247,7 @@ test("reader phases share one normalization and digest per immutable payload", a
   const stored = ast("canonical body ".repeat(4000));
   const read = async () =>
     await readServedDecisionAst({
+      availability: { redactedAt: null, textWithdrawnAt: null },
       astS3Key: "immutable-key",
       contentHash: "version",
       pgAst: null,

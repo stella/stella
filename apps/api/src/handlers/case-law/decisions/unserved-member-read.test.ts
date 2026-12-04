@@ -73,6 +73,7 @@ const readUnservedText = async () =>
   await containPayloadUnavailable(
     async () =>
       await readServedDecisionText({
+        availability: { redactedAt: null, textWithdrawnAt: null },
         textS3Key: "text-key",
         contentHash: "content-hash",
         decisionId,
@@ -98,6 +99,7 @@ describe("decision read of a member the store does not serve", () => {
     const read = await containPayloadUnavailable(
       async () =>
         await readServedDecisionAst({
+          availability: { redactedAt: null, textWithdrawnAt: null },
           astS3Key: "ast-key",
           contentHash: "content-hash",
           pgAst: rowAst(),

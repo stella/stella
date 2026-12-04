@@ -44,8 +44,9 @@ await runScriptWithErrorOutput(async () => {
 
   /**
    * The decisions that also held the erased text, as supplements composed
-   * into them: rebuilt without it, or withheld until the repair lane or a
-   * rerun rebuilds them.
+   * into them: rebuilt without it, withheld under the erasure's hold until
+   * its retry or a rerun rebuilds them, or withheld and counted as ones that
+   * cannot be rebuilt from what is stored.
    */
   const holderReport = (): { exitCode: 0 | 1; lines: string[] } => {
     if (Result.isError(redaction)) {
@@ -56,7 +57,9 @@ await runScriptWithErrorOutput(async () => {
         case "recomposed":
           return `Rebuilt decision ${holder.judgmentId} without the erased supplement.`;
         case "withheld":
-          return `Withheld decision ${holder.judgmentId} until it is rebuilt without the erased supplement (${holder.reason}); the repair lane or a rerun rebuilds it.`;
+          return `Withheld decision ${holder.judgmentId} until it is rebuilt without the erased supplement (${holder.reason}); the erasure's retry or a rerun rebuilds it.`;
+        case "cannot-rebuild":
+          return `Withheld decision ${holder.judgmentId}: it cannot be rebuilt from what is stored (${holder.reason}); it stays withdrawn and is counted in the source's ingestion health.`;
         default: {
           holder satisfies never;
           return panic(`Unhandled holder outcome: ${String(holder)}`);

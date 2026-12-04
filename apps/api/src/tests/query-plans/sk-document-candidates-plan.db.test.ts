@@ -16,8 +16,8 @@ import {
 } from "@/api/lib/legal-search/sk-document-backfill";
 import type { RemainingDocumentCursor } from "@/api/lib/legal-search/sk-document-backfill";
 import {
-  DOCUMENT_OUTSTANDING_DATE_INDEX,
-  DOCUMENT_OUTSTANDING_INDEX,
+  DOCUMENT_OPEN_OUTSTANDING_DATE_INDEX,
+  DOCUMENT_OPEN_OUTSTANDING_INDEX,
 } from "@/api/lib/legal-search/sk-document-outstanding-index";
 import {
   DOCUMENT_SCAN_PAGE_LIMIT,
@@ -79,8 +79,8 @@ test("outstanding candidate pages bound cooldown-heavy first, middle and NULL-ta
       `CREATE TABLE case_law_decisions (${columns.join(", ")})`,
     );
     for (const index of [
-      DOCUMENT_OUTSTANDING_INDEX,
-      DOCUMENT_OUTSTANDING_DATE_INDEX,
+      DOCUMENT_OPEN_OUTSTANDING_INDEX,
+      DOCUMENT_OPEN_OUTSTANDING_DATE_INDEX,
     ]) {
       await client.exec(
         index.createSql.replace("CREATE INDEX CONCURRENTLY", "CREATE INDEX"),
@@ -125,7 +125,7 @@ test("outstanding candidate pages bound cooldown-heavy first, middle and NULL-ta
         for (const path of accessPaths) {
           expect(path.accessKind).toBe("index");
           expect(path.branches.map(({ indexName }) => indexName)).toEqual([
-            DOCUMENT_OUTSTANDING_DATE_INDEX.name,
+            DOCUMENT_OPEN_OUTSTANDING_DATE_INDEX.name,
           ]);
           expect(
             path.branches.every(({ indexCondition }) =>
@@ -135,7 +135,7 @@ test("outstanding candidate pages bound cooldown-heavy first, middle and NULL-ta
           expect(path.node["Filter"]).toBeUndefined();
         }
         for (const scan of scans) {
-          expect(scan.index).toBe(DOCUMENT_OUTSTANDING_DATE_INDEX.name);
+          expect(scan.index).toBe(DOCUMENT_OPEN_OUTSTANDING_DATE_INDEX.name);
           expect(scan.indexCond).toContain("source_id");
           expect(scan.filter).toBeNull();
           expect(scan.limitAbove).toBe(true);

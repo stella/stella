@@ -157,6 +157,10 @@ import {
   decisionSortKeySql,
 } from "@/api/lib/case-law/decision-search-order-sql";
 import {
+  decisionTextShownSql,
+  whileDecisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
+import {
   decisionTypeFilterSql,
   decisionTypeKindSql,
 } from "@/api/lib/case-law/decision-type-filter-sql";
@@ -430,6 +434,9 @@ const readSearchSourceAiPermission = (value: unknown): boolean => {
   return value;
 };
 
+/** The ranked query's decision row, as `d`, for predicates over its columns. */
+const shownRow = alias(publishedCaseLawDecisions, "d");
+
 const headlineRegconfig = sql`
   'public.stella_unaccent'::regconfig
 `;
@@ -494,7 +501,7 @@ type SearchDecisionsHandlerArgs = Omit<
  * cache as fast as it leaves a request already in flight; the byte bound holds
  * a storm of distinct queries to a few percent of the process heap.
  */
-const CASE_LAW_SEARCH_COALESCER_TTL_MS = 30 * 1000;
+export const CASE_LAW_SEARCH_COALESCER_TTL_MS = 30 * 1000;
 const CASE_LAW_SEARCH_COALESCER_MAX_ENTRIES = 512;
 const CASE_LAW_SEARCH_COALESCER_MAX_BYTES = 32 * 1024 * 1024;
 
@@ -502,15 +509,20 @@ type CorpusIndexCaseLawSearchAnswer = Awaited<
   ReturnType<typeof tracedCorpusIndexSearch>
 >;
 
-const caseLawSearchCoalescer =
+/** A process's search answers, on `now`: production keeps one; a probe builds its own. */
+export const createCaseLawSearchAnswers = (now: () => number) =>
   createPublicSearchCoalescer<CorpusIndexCaseLawSearchAnswer>({
     limits: {
       maxEntries: CASE_LAW_SEARCH_COALESCER_MAX_ENTRIES,
       maxBytes: CASE_LAW_SEARCH_COALESCER_MAX_BYTES,
       ttlMs: CASE_LAW_SEARCH_COALESCER_TTL_MS,
     },
-    now: () => Temporal.Now.instant().epochMilliseconds,
+    now,
   });
+
+const caseLawSearchCoalescer = createCaseLawSearchAnswers(
+  () => Temporal.Now.instant().epochMilliseconds,
+);
 
 /**
  * Forget every answer this process kept, so a test that repeats a search
@@ -556,7 +568,7 @@ export const caseLawSearchCoalescingKey = (
  * moment and must not outlive it. Per-word counts that did not finish leave
  * a null where they belong, which is the same kind of answer.
  */
-const isCacheableCaseLawSearch = (
+export const isCacheableCaseLawSearch = (
   answer: CorpusIndexCaseLawSearchAnswer,
 ): boolean => "hits" in answer && answer.paginationOutcome.type === "complete";
 
@@ -962,17 +974,20 @@ export const caseLawSearchPlan = ({
       d.source_url,
       ${publicRowHoldsDocumentFor(alias(publishedCaseLawDecisions, "d"))} AS has_document,
       coalesce((src.descriptor ->> 'allowsDerivedAi')::boolean, true) AS allows_derived_ai,
-      ${publisherHeadnoteMetadataSql(sql.raw("d.metadata"))} AS headnote,
-      ${publisherKeywordsMetadataSql(sql.raw("d.metadata"))} AS keywords,
-      ts_headline(
-        ${headlineRegconfig},
-        left(
-          coalesce(nullif(body_preview.text, ''), d.fulltext, sd.searchable_text),
-          ${LIMITS.searchHeadlineDocumentMaxChars}
-        ),
-        ${ftsSearch.headlineQuery},
-        ${decisionHeadlineConfig(excerpt)}
-      ) AS headline,
+      ${whileDecisionTextShownSql(shownRow, publisherHeadnoteMetadataSql(sql.raw("d.metadata")))} AS headnote,
+      ${whileDecisionTextShownSql(shownRow, publisherKeywordsMetadataSql(sql.raw("d.metadata")))} AS keywords,
+      -- Read from the text: none of it is served while the text is not shown.
+      CASE WHEN ${decisionTextShownSql(shownRow)}
+        THEN ts_headline(
+          ${headlineRegconfig},
+          left(
+            coalesce(nullif(body_preview.text, ''), d.fulltext, sd.searchable_text),
+            ${LIMITS.searchHeadlineDocumentMaxChars}
+          ),
+          ${ftsSearch.headlineQuery},
+          ${decisionHeadlineConfig(excerpt)}
+        )
+      END AS headline,
       m.sort_key,
       m.citation_count,
       m.citation_authority,
@@ -2507,6 +2522,12 @@ export const unresolvedPageDecisionRowsStatement = (
       // Compared with the revision the page's passages were read from.
       appliedRevision:
         caseLawCorpusAppliedRevision(generation).as("applied_revision"),
+      // An engine excerpt is read from the text: none is shown while the
+      // text is not.
+      textShown:
+        sql<boolean>`${decisionTextShownSql(publishedCaseLawDecisions)}`.as(
+          "text_shown",
+        ),
       // The hit carries every identifier the publisher supplied; a list row
       // does not, so this one column is the search's own.
       identifiers: sql<unknown>`coalesce((
@@ -3182,7 +3203,9 @@ export const decisionHitsPage = ({
     // withheld rather than shown from the earlier copy.
     const snippetRevision = snippetRevisionById.get(hit.id);
     const passageIsCurrent =
-      snippetRevision !== undefined && snippetRevision === row.appliedRevision;
+      row.textShown &&
+      snippetRevision !== undefined &&
+      snippetRevision === row.appliedRevision;
 
     const presentation = courtPresentation(courtWeights, {
       country: row.country,

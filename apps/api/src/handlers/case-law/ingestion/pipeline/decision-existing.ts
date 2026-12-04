@@ -19,10 +19,12 @@ import {
   DECISION_REFRESH,
   FOREIGN_OWNER,
   RECONCILE_CONTENTION,
+  withdrawalEndFor,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
   AttemptStep,
   DecisionRefresh,
+  OwnWithdrawalEnd,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { unreadOutcomeOf } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
@@ -397,6 +399,8 @@ type ResolveExistingDecisionPolicyOptions = {
   refresh: DecisionRefresh;
   sourceFingerprintVersion: number;
   sourceFingerprintFromStoredRaw: (key: string) => Promise<string>;
+  /** See `OwnWithdrawalEnd`. */
+  endsWithdrawal?: OwnWithdrawalEnd | undefined;
 };
 
 /**
@@ -421,6 +425,7 @@ export const resolveExistingDecisionPolicy = async ({
   refresh,
   sourceFingerprintVersion,
   sourceFingerprintFromStoredRaw,
+  endsWithdrawal,
 }: ResolveExistingDecisionPolicyOptions): Promise<AttemptStep | null> => {
   if (
     preservesExistingDetail &&
@@ -460,6 +465,11 @@ export const resolveExistingDecisionPolicy = async ({
     existing !== undefined &&
     existing.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED &&
     refresh === DECISION_REFRESH.WHEN_SOURCE_CHANGED &&
+    // A matching publisher hash cannot settle a withdrawn row its owner's
+    // end reached: only the row write that stores the document again ends
+    // that withdrawal. Any other attempt leaves the row withdrawn either way.
+    (existing.textWithdrawnToken === null ||
+      withdrawalEndFor(endsWithdrawal, existing.id).type === "none") &&
     // A matching publisher hash cannot settle a row this observation
     // completes: the hash may leave out the detail that completes it.
     !upgradesStoredDetail &&

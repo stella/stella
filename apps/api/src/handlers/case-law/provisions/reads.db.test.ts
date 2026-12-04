@@ -73,6 +73,8 @@ const decisionRow = ({
 }): typeof caseLawDecisions.$inferInsert => ({
   caseNumber,
   citationAuthority,
+  // The document its citing sentences were cut from.
+  fulltext: "Synthetic decision text.",
   country: JURISDICTION,
   court: "Court",
   ecli: "ECLI:CZ:US:2025:1",
@@ -179,6 +181,7 @@ beforeAll(
           id: redactedDecisionId,
           sourceId: openSourceId,
         }),
+        fulltext: null,
         redactedAt: new Date("2026-01-01T00:00:00.000Z"),
       },
     ]);

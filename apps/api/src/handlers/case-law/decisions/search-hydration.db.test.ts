@@ -91,6 +91,10 @@ import {
   installCorpusRevisionScan,
 } from "@/api/tests/helpers/corpus-disposition-scan";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import {
+  APPLIED_FINGERPRINT,
+  heldProjection,
+} from "@/api/tests/helpers/held-corpus-projection";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
@@ -112,7 +116,6 @@ const GENERATION = "case_law_v5";
 const OTHER_GENERATION = "case_law_v6";
 const INDEX_ID = corpusIndexId(GENERATION, "CZE");
 const OTHER_INDEX_ID = corpusIndexId(OTHER_GENERATION, "CZE");
-const APPLIED_FINGERPRINT = "a".repeat(64);
 const DESIRED_FINGERPRINT = "b".repeat(64);
 const sourceId = createSafeId<"caseLawSource">();
 const withheldSourceId = createSafeId<"caseLawSource">();
@@ -153,57 +156,6 @@ const candidatesOf = (...ids: string[]) => ids.map((id) => ({ id, score: 1 }));
 
 /** The registry as a request holds it, without a database to read it from. */
 const courtWeights = courtWeightMapFromSeed();
-
-type HeldProjectionOptions = {
-  entityId: string;
-  generation: string;
-  indexId: string;
-  intentId: SafeId<"corpusIndexProjectionIntent">;
-};
-
-/**
- * One decision a generation holds: applied equals desired on every field the
- * read compares, in the index the generation routes the decision's country to.
- */
-const heldProjection = ({
-  entityId,
-  generation,
-  indexId,
-  intentId,
-}: HeldProjectionOptions) => {
-  const appliedAt = new Date();
-  return {
-    intent: {
-      id: intentId,
-      family: "case_law" as const,
-      generation,
-      entityId,
-      epoch: 1n,
-      fingerprint: APPLIED_FINGERPRINT,
-      indexId,
-      status: "applied" as const,
-      appendStartedAt: appliedAt,
-      appendCommittedAt: appliedAt,
-      expectedDocumentCount: 1,
-      appliedAt,
-    },
-    state: {
-      family: "case_law" as const,
-      generation,
-      entityId,
-      desiredAction: "upsert" as const,
-      desiredEpoch: 1n,
-      desiredFingerprint: APPLIED_FINGERPRINT,
-      desiredIndexId: indexId,
-      appliedAction: "upsert" as const,
-      appliedEpoch: 1n,
-      appliedRevision: intentId,
-      appliedFingerprint: APPLIED_FINGERPRINT,
-      appliedIndexId: indexId,
-      appliedAt,
-    },
-  };
-};
 
 beforeAll(
   async () => {
@@ -289,6 +241,7 @@ beforeAll(
         language: "cs",
         languageGroupKey: "hydration-group",
         contentHash: "hash-cze",
+        fulltext: "Synthetic decision text.",
         decisionType: "nález",
         citationAuthority: 2,
         citationCount: 7,
@@ -303,6 +256,7 @@ beforeAll(
         language: "sk",
         languageGroupKey: "hydration-group",
         contentHash: "hash-svk",
+        fulltext: "Synthetic decision text.",
         metadata: { category: "B" },
         decisionType: "Nález",
         citationAuthority: 1,
@@ -316,6 +270,7 @@ beforeAll(
         country: "SVK",
         language: "sk",
         contentHash: "hash-foreign",
+        fulltext: "Synthetic decision text.",
         decisionType: "Nález",
         indexedHash: "hash-foreign",
       },
@@ -327,6 +282,7 @@ beforeAll(
         country: "CZE",
         language: "cs",
         contentHash: "hash-closed",
+        fulltext: "Synthetic decision text.",
       },
       {
         id: projectedId,
@@ -337,6 +293,7 @@ beforeAll(
         language: "cs",
         languageGroupKey: "projected-group",
         contentHash: "hash-projected",
+        fulltext: "Synthetic decision text.",
       },
       {
         id: queuedId,
@@ -347,6 +304,7 @@ beforeAll(
         language: "cs",
         languageGroupKey: "queued-group",
         contentHash: "hash-queued",
+        fulltext: "Synthetic decision text.",
       },
       {
         id: erasingId,
@@ -357,6 +315,7 @@ beforeAll(
         language: "cs",
         languageGroupKey: "erasing-group",
         contentHash: "hash-erasing",
+        fulltext: "Synthetic decision text.",
       },
     ]);
 
@@ -2530,6 +2489,7 @@ const withSparseFilteredCorpus = async (
       language: "cs",
       decisionDate,
       citationAuthority: 100 + index,
+      fulltext: "Synthetic decision text.",
     })),
   );
   await db

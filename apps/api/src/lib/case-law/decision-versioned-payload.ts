@@ -3,6 +3,7 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { publishedCaseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 
 export type DecisionPayloadVersion = {
   id: SafeId<"caseLawDecision">;
@@ -75,20 +76,27 @@ export const readDecisionVersionedPayloads = async <
     .select({ id: publishedCaseLawDecisions.id, ...selection })
     .from(publishedCaseLawDecisions)
     .where(
-      or(
-        ...versions.map((version) =>
-          and(
-            eq(publishedCaseLawDecisions.id, version.id),
-            eq(
-              publishedCaseLawDecisions.updatedAt,
-              sql`${version.versionTimestamp}::timestamptz`,
+      and(
+        // A decision whose text is not shown has no payload to serve.
+        decisionTextShownSql(publishedCaseLawDecisions),
+        or(
+          ...versions.map((version) =>
+            and(
+              eq(publishedCaseLawDecisions.id, version.id),
+              eq(
+                publishedCaseLawDecisions.updatedAt,
+                sql`${version.versionTimestamp}::timestamptz`,
+              ),
+              version.contentHash === null
+                ? isNull(publishedCaseLawDecisions.contentHash)
+                : eq(
+                    publishedCaseLawDecisions.contentHash,
+                    version.contentHash,
+                  ),
+              version.astS3Key === null
+                ? isNull(publishedCaseLawDecisions.astS3Key)
+                : eq(publishedCaseLawDecisions.astS3Key, version.astS3Key),
             ),
-            version.contentHash === null
-              ? isNull(publishedCaseLawDecisions.contentHash)
-              : eq(publishedCaseLawDecisions.contentHash, version.contentHash),
-            version.astS3Key === null
-              ? isNull(publishedCaseLawDecisions.astS3Key)
-              : eq(publishedCaseLawDecisions.astS3Key, version.astS3Key),
           ),
         ),
       ),

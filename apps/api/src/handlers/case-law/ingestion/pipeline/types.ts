@@ -11,11 +11,15 @@ import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph
 import type { AttachToHeldDecisionOptions } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { SourceRetention } from "@/api/handlers/case-law/ingestion/retention/retention-sources";
+import type { AbsorptionWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-absorption";
+import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import type { RawSourceUploadAdmission } from "@/api/lib/legal-search/raw-source-storage";
+import type { WithdrawalHoldOwnerRef } from "@/api/lib/legal-search/withdrawal-hold-store";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 export const CONTENTION_RECONCILIATION = {
@@ -189,8 +193,41 @@ export type DecisionInputProvenance =
       decisionId: SafeId<"caseLawDecision">;
     };
 
+/**
+ * The end of one withdrawal from publication (`withdraw-document.ts`), built
+ * only by the owner that wrote it and only for the withdrawal it wrote: the
+ * erasure's rebuild of a holding judgment (`supplement-erasure.ts`) and the
+ * revert of an absorbed supplement (`supplement-absorption.ts`), each
+ * matched by the instant its own mark recorded.
+ *
+ * Each kind of withdrawal brings its own end; a document arriving by any
+ * other way, from the publisher or from storage, never ends one.
+ */
+export type OwnWithdrawalEnd = ErasureWithdrawalEnd | AbsorptionWithdrawalEnd;
+
+/** Which withdrawal of the row, if any, this attempt's document may end. */
+export type WithdrawalEnd =
+  /** Only the one `owner` holds at `since`. */
+  | {
+      type: "own-mark";
+      since: TimestampCasToken;
+      owner: WithdrawalHoldOwnerRef;
+    }
+  | { type: "none" };
+
+/** The end an attempt carries, for the one row its owner built it for. */
+export const withdrawalEndFor = (
+  end: OwnWithdrawalEnd | undefined,
+  decisionId: SafeId<"caseLawDecision"> | undefined,
+): WithdrawalEnd =>
+  end !== undefined && decisionId !== undefined && end.decisionId === decisionId
+    ? { type: "own-mark", since: end.since, owner: end.owner }
+    : { type: "none" };
+
 export type ProcessDecisionAttemptOptions = {
   inputProvenance: DecisionInputProvenance;
+  /** Set only by a withdrawal's own owner (`OwnWithdrawalEnd`). */
+  endsWithdrawal?: OwnWithdrawalEnd | undefined;
   rawUploadAdmission?: RawSourceUploadAdmission;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;

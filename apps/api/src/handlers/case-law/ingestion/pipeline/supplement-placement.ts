@@ -31,6 +31,7 @@ import type {
   SupplementStandaloneReason,
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { absorptionWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import {
   lockSupplementTarget,
   selectRulingsUnder,
@@ -476,7 +477,10 @@ export const keepSupplementStandalone = async (
   const storedType = (
     await scopedDb((tx) =>
       tx
-        .select({ decisionType: caseLawDecisions.decisionType })
+        .select({
+          id: caseLawDecisions.id,
+          decisionType: caseLawDecisions.decisionType,
+        })
         .from(caseLawDecisions)
         .where(
           and(
@@ -487,6 +491,12 @@ export const keepSupplementStandalone = async (
         .limit(1),
     )
   ).at(0);
+  // An absorbed row written as a decision again is the absorption's
+  // documented revert, which ends the withdrawal an absorption holds.
+  const endsWithdrawal =
+    storedType === undefined
+      ? undefined
+      : await absorptionWithdrawalEnd(scopedDb, storedType.id);
   const written = await processDecision(
     {
       input: supplement.document,
@@ -494,6 +504,7 @@ export const keepSupplementStandalone = async (
       scopedDb,
       observedAt,
       observationOrder: await nextObservationOrder(),
+      ...(endsWithdrawal === undefined ? {} : { endsWithdrawal }),
       refresh:
         storedType !== undefined &&
         storedType.decisionType !== (document.decisionType ?? null)

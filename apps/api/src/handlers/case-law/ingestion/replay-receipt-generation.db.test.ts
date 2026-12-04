@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { STORED_RAW_REPARSE_REJECTION } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -40,6 +40,7 @@ CREATE TABLE case_law_decisions (
   parsed_source_raw_s3_key text,
   parsed_input_state text,
   redacted_at timestamptz,
+  text_withdrawn_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now(),
   corpus_mirror_status text NOT NULL DEFAULT 'settled'
 );
@@ -202,7 +203,7 @@ test("completion cannot credit a different current input", async () => {
           .select({
             parserVersion: caseLawDecisions.parserVersion,
             sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
-            redactedAt: caseLawDecisions.redactedAt,
+            closed: sql<boolean>`(${caseLawDecisions.redactedAt} IS NOT NULL OR ${caseLawDecisions.textWithdrawnAt} IS NOT NULL)`,
             corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
             parsedInputCurrent: parsedReplayInputPredicate(2),
             readmissionEligible: replayReadmissionInputPredicate(2),

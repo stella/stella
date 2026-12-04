@@ -1501,7 +1501,12 @@ const sortedColumns = (grants: EffectiveSelectGrants) =>
   );
 
 describe("public-law reader migrations", () => {
-  const GRANT_STAGES = ["initial", "later", "listing"] as const;
+  const GRANT_STAGES = [
+    "initial",
+    "later",
+    "listing",
+    "textAvailability",
+  ] as const;
   test.each(GRANT_STAGES)(
     "%s committed decision-view grants match their stage registry",
     (stage) => {

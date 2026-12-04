@@ -478,6 +478,10 @@ const textlessHeldDueWhere = ({
       isNotNull(caseLawDecisions.sourceRaw),
     ),
     isNull(caseLawDecisions.redactedAt),
+    // A withdrawn row is rebuilt only by the owner of its withdrawal
+    // (`OwnWithdrawalEnd`); a recheck would only store a document no one
+    // is served.
+    isNull(caseLawDecisions.textWithdrawnAt),
     sql`${decisionAbsorptionSql(caseLawDecisions.metadata)} IS NULL`,
     lt(
       sql<Date>`coalesce(${caseLawDecisions.textlessDetailRecheckedAt}, ${caseLawDecisions.updatedAt})`,
@@ -673,9 +677,10 @@ const selectHeldDocumentIds = async (
           detail === undefined ? sql<boolean>`true` : sql<boolean>`${detail}`,
         hasStoredDocument: rowHoldsDocumentFor(caseLawDecisions),
         hasStoredDetail: sql<boolean>`${storedObservationHasDetail(caseLawDecisions.metadata)}`,
-        // Taken out of the corpus by absorption or by a takedown: either
-        // way settled, and nothing a listing walk could place again.
-        settled: sql<boolean>`${decisionAbsorptionSql(caseLawDecisions.metadata)} is not null or ${caseLawDecisions.redactedAt} is not null`,
+        // Taken out of the corpus by absorption, by a takedown or by a
+        // withdrawal: settled, and nothing a listing walk could place again
+        // (a withdrawal ends only by its owner's rebuild).
+        settled: sql<boolean>`${decisionAbsorptionSql(caseLawDecisions.metadata)} is not null or ${caseLawDecisions.redactedAt} is not null or ${caseLawDecisions.textWithdrawnAt} is not null`,
       })
       .from(caseLawDecisions)
       .where(
