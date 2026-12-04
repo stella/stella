@@ -210,9 +210,9 @@ test.each(["profile", "search", "officers"] as const)(
   "%s response fields return normalized values or typed errors",
   async (kind) => {
     const filename = {
-      profile: "company-tesco.json",
-      search: "search-tesco.json",
-      officers: "officers-tesco.json",
+      profile: "company-active.json",
+      search: "search.json",
+      officers: "officers.json",
     }[kind];
     const fixture: unknown = await Bun.file(
       new URL(`__fixtures__/${filename}`, import.meta.url),
@@ -242,7 +242,7 @@ test.each(["profile", "search", "officers"] as const)(
         legal_authority: "Act",
         legal_form: "Limited",
         place_registered: "England",
-        registration_number: "00445790",
+        registration_number: "00001234",
       },
       date_of_birth: { day: 1, month: 1, year: 1980 },
     } satisfies CompaniesHouseRawOfficer;
@@ -252,11 +252,11 @@ test.each(["profile", "search", "officers"] as const)(
       const config = { observer: "unobserved", apiKey: "fixture" } as const;
       switch (kind) {
         case "profile":
-          return await lookupByCompanyNumber("00445790", config);
+          return await lookupByCompanyNumber("00001234", config);
         case "search":
-          return await searchByName("Tesco", config);
+          return await searchByName("Example", config);
         case "officers":
-          return await lookupOfficersByCompanyNumber("00445790", config);
+          return await lookupOfficersByCompanyNumber("00001234", config);
         default:
           return kind satisfies never;
       }
@@ -318,7 +318,7 @@ test.each(["profile", "search", "officers"] as const)(
           }
           return;
         }
-        expect(result.companyNumber).toBe("00445790");
+        expect(result.companyNumber).toBe("00001234");
         expect(typeof result.name).toBe("string");
         for (const value of [
           result.statusDetail,

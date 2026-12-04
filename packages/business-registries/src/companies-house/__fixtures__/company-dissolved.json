@@ -1,40 +1,50 @@
 {
   "accounts": {
-    "accounting_reference_date": { "day": "31", "month": "12" },
-    "last_accounts": { "made_up_to": "2013-12-31", "type": "dormant" }
+    "accounting_reference_date": {
+      "day": "31",
+      "month": "12"
+    },
+    "last_accounts": {
+      "made_up_to": "2013-12-31",
+      "type": "dormant"
+    }
   },
-  "annual_return": { "last_made_up_to": "2013-10-05" },
+  "annual_return": {
+    "last_made_up_to": "2013-01-10"
+  },
   "can_file": false,
-  "company_name": "PHONES 4U DIRECT LIMITED",
-  "company_number": "05956860",
+  "company_name": "EXAMPLE DIRECT LIMITED",
+  "company_number": "99000003",
   "company_status": "dissolved",
-  "date_of_cessation": "2015-05-05",
-  "date_of_creation": "2006-10-05",
-  "etag": "82c55d367e00224503db05a6ed7f43edd66be93d",
+  "date_of_cessation": "2015-06-30",
+  "date_of_creation": "2006-01-10",
+  "etag": "00000000000000000000000000000000000000e3",
   "has_charges": false,
   "has_insolvency_history": false,
   "jurisdiction": "england-wales",
-  "last_full_members_list_date": "2013-10-05",
+  "last_full_members_list_date": "2013-01-10",
   "links": {
-    "self": "/company/05956860",
-    "filing_history": "/company/05956860/filing-history",
-    "officers": "/company/05956860/officers"
+    "self": "/company/99000003",
+    "filing_history": "/company/99000003/filing-history",
+    "officers": "/company/99000003/officers"
   },
   "previous_company_names": [
     {
-      "ceased_on": "2006-10-24",
-      "effective_from": "2006-10-05",
-      "name": "GREENSTACK 4 LIMITED"
+      "ceased_on": "2006-02-01",
+      "effective_from": "2006-01-10",
+      "name": "SHELFCO 4 LIMITED"
     }
   ],
   "registered_office_address": {
-    "address_line_1": "Osprey House Ore Close",
-    "address_line_2": "Lymedale Business Park",
-    "locality": "Newcastle-Under-Lyme",
-    "postal_code": "ST5 9QD",
-    "region": "Staffordshire"
+    "address_line_1": "3 Example Close",
+    "address_line_2": "Example Business Park",
+    "locality": "Exampleford",
+    "postal_code": "EF5 6GH",
+    "region": "Exampleshire"
   },
-  "sic_codes": ["47421"],
+  "sic_codes": [
+    "47421"
+  ],
   "type": "ltd",
   "undeliverable_registered_office_address": false
 }

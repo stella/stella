@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import armFixture from "./__fixtures__/company-arm.json" with { type: "json" };
+import activeFixture from "./__fixtures__/company-active.json" with { type: "json" };
 import dissolvedFixture from "./__fixtures__/company-dissolved.json" with { type: "json" };
-import tescoFixture from "./__fixtures__/company-tesco.json" with { type: "json" };
-import officersFixture from "./__fixtures__/officers-tesco.json" with { type: "json" };
-import searchFixture from "./__fixtures__/search-tesco.json" with { type: "json" };
+import renamedFixture from "./__fixtures__/company-renamed.json" with { type: "json" };
+import officersFixture from "./__fixtures__/officers.json" with { type: "json" };
+import searchFixture from "./__fixtures__/search.json" with { type: "json" };
 import {
   parseAddress,
   parseCompanyProfile,
@@ -22,8 +22,8 @@ import type {
 // cast narrows JSON `unknown` to the documented response type
 // without runtime risk.
 /* oxlint-disable typescript/no-unsafe-type-assertion */
-const tesco = tescoFixture as unknown as CompaniesHouseRawCompanyProfile;
-const arm = armFixture as unknown as CompaniesHouseRawCompanyProfile;
+const active = activeFixture as unknown as CompaniesHouseRawCompanyProfile;
+const renamed = renamedFixture as unknown as CompaniesHouseRawCompanyProfile;
 const dissolved =
   dissolvedFixture as unknown as CompaniesHouseRawCompanyProfile;
 const search = searchFixture as unknown as CompaniesHouseRawSearchResponse;
@@ -34,20 +34,20 @@ const officers =
 describe("parseAddress", () => {
   test("composes textAddress in UK postal order", () => {
     const out = parseAddress({
-      premises: "Tesco House",
-      address_line_1: "Shire Park",
-      address_line_2: "Kestrel Way",
-      locality: "Welwyn Garden City",
-      postal_code: "AL7 1GA",
+      premises: "Example House",
+      address_line_1: "1 Sample Street",
+      address_line_2: "Sample Way",
+      locality: "Exampleton",
+      postal_code: "AB1 2CD",
       country: "England",
     });
     expect(out.textAddress).toBe(
-      "Tesco House Shire Park, Kestrel Way, Welwyn Garden City, AL7 1GA, England",
+      "Example House 1 Sample Street, Sample Way, Exampleton, AB1 2CD, England",
     );
-    expect(out.premises).toBe("Tesco House");
-    expect(out.addressLine1).toBe("Shire Park");
-    expect(out.locality).toBe("Welwyn Garden City");
-    expect(out.postalCode).toBe("AL7 1GA");
+    expect(out.premises).toBe("Example House");
+    expect(out.addressLine1).toBe("1 Sample Street");
+    expect(out.locality).toBe("Exampleton");
+    expect(out.postalCode).toBe("AB1 2CD");
     expect(out.country).toBe("England");
   });
 
@@ -97,40 +97,37 @@ describe("parseAddress", () => {
   });
 });
 
-describe("parseCompanyProfile (Tesco PLC fixture)", () => {
+describe("parseCompanyProfile (active fixture)", () => {
   test("maps top-level identifiers", () => {
-    const out = parseCompanyProfile(tesco);
-    expect(out.companyNumber).toBe("00445790");
-    expect(out.name).toBe("TESCO PLC");
+    const out = parseCompanyProfile(active);
+    expect(out.companyNumber).toBe("00001234");
+    expect(out.name).toBe("EXAMPLE TRADING PLC");
     expect(out.type).toBe("plc");
     expect(out.jurisdiction).toBe("england-wales");
-    expect(out.dateOfCreation).toBe("1947-11-27");
+    expect(out.dateOfCreation).toBe("1950-01-02");
     expect(out.dateOfCessation).toBeNull();
-    // SIC array shape — live fixture currently shows a single
-    // "retail in non-specialised stores" code. Don't pin the exact
-    // count here; live values drift when Tesco files a new return.
+    // SIC codes are four- or five-digit strings.
     expect(out.sicCodes.length).toBeGreaterThan(0);
     expect(out.sicCodes[0]).toMatch(/^\d{4,5}$/u);
   });
 
   test("derives the active status", () => {
-    const out = parseCompanyProfile(tesco);
+    const out = parseCompanyProfile(active);
     expect(out.status).toEqual({ type: "active" });
   });
 
   test("parses the registered office address", () => {
-    const out = parseCompanyProfile(tesco);
-    expect(out.registeredOfficeAddress?.locality).toBe("Welwyn Garden City");
-    expect(out.registeredOfficeAddress?.postalCode).toBe("AL7 1GA");
+    const out = parseCompanyProfile(active);
+    expect(out.registeredOfficeAddress?.locality).toBe("Exampleton");
+    expect(out.registeredOfficeAddress?.postalCode).toBe("AB1 2CD");
     // Companies House surfaces "United Kingdom" for the country slot
-    // on E&W-registered entities (the jurisdiction is captured by the
-    // separate `jurisdiction` field). Earlier docs-derived fixtures
-    // used "England"; the live response uses "United Kingdom".
+    // on E&W-registered entities (the jurisdiction is carried by the
+    // separate `jurisdiction` field).
     expect(out.registeredOfficeAddress?.country).toBe("United Kingdom");
   });
 
   test("parses the accounts block", () => {
-    const out = parseCompanyProfile(tesco);
+    const out = parseCompanyProfile(active);
     // Accounts dates drift annually; assert shape, not specific dates.
     expect(out.accounts?.nextDue).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
     expect(out.accounts?.nextMadeUpTo).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
@@ -162,52 +159,46 @@ describe("parseCompanyProfile (Tesco PLC fixture)", () => {
   });
 
   test("parses the confirmation statement", () => {
-    const out = parseCompanyProfile(tesco);
+    const out = parseCompanyProfile(active);
     expect(out.confirmationStatement?.nextDue).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
     expect(out.confirmationStatement?.overdue).toBe(false);
   });
 
   test("builds a find-and-update registry URL", () => {
-    const out = parseCompanyProfile(tesco);
+    const out = parseCompanyProfile(active);
     expect(out.registryUrl).toBe(
-      "https://find-and-update.company-information.service.gov.uk/company/00445790",
+      "https://find-and-update.company-information.service.gov.uk/company/00001234",
     );
   });
 });
 
-describe("parseCompanyProfile (ARM Holdings fixture)", () => {
+describe("parseCompanyProfile (renamed fixture)", () => {
   test("carries previous names with from / to dates", () => {
-    const out = parseCompanyProfile(arm);
+    const out = parseCompanyProfile(renamed);
     expect(out.previousNames.length).toBeGreaterThanOrEqual(1);
-    // Most-recent previous name first: live fixture shows
-    // "ADVANCED RISC MACHINES LIMITED" effective 1990-12-03 →
-    // 1998-05-21, before the 1998 rebrand to ARM.
-    expect(out.previousNames[0]?.name).toBe("ADVANCED RISC MACHINES LIMITED");
-    expect(out.previousNames[0]?.effectiveFrom).toBe("1990-12-03");
-    expect(out.previousNames[0]?.ceasedOn).toBe("1998-05-21");
+    // Most-recent previous name first.
+    expect(out.previousNames[0]?.name).toBe("SAMPLE MACHINES LIMITED");
+    expect(out.previousNames[0]?.effectiveFrom).toBe("1990-02-01");
+    expect(out.previousNames[0]?.ceasedOn).toBe("1998-06-30");
   });
 
   test("parses the registered office address", () => {
-    const out = parseCompanyProfile(arm);
-    // Live ARM Limited records the office on two address lines
-    // ("110 Fulbourn Road" + "Cambridge") with the locality set to
-    // the wider Cambridgeshire. We assert the postcode + the
-    // postcode-resolvable city instead of `region`.
-    expect(out.registeredOfficeAddress?.postalCode).toBe("CB1 9NJ");
-    expect(out.registeredOfficeAddress?.locality).toBe("Cambridgeshire");
+    const out = parseCompanyProfile(renamed);
+    // The office sits on two address lines with the locality set to
+    // the wider county; assert the postcode and locality, not `region`.
+    expect(out.registeredOfficeAddress?.postalCode).toBe("CD3 4EF");
+    expect(out.registeredOfficeAddress?.locality).toBe("Sampleshire");
   });
 });
 
 describe("parseCompanyProfile (dissolved fixture)", () => {
   test("carries the cessation date into the dissolved status", () => {
     const out = parseCompanyProfile(dissolved);
-    // Phones 4U Direct Limited was dissolved 2015-05-05; we test
-    // a real dissolved entity rather than synthesising one.
     expect(out.status).toEqual({
       type: "dissolved",
-      dissolvedAt: "2015-05-05",
+      dissolvedAt: "2015-06-30",
     });
-    expect(out.dateOfCessation).toBe("2015-05-05");
+    expect(out.dateOfCessation).toBe("2015-06-30");
   });
 });
 
@@ -273,12 +264,12 @@ describe("parseCompanyProfile status discriminator", () => {
 });
 
 describe("parseSearchResponse", () => {
-  test("maps every item in the captured slice", () => {
+  test("maps every item in the search slice", () => {
     const out = parseSearchResponse(search);
     expect(out).toHaveLength(5);
-    // Top hit is the parent Tesco PLC.
-    expect(out[0]?.companyNumber).toBe("00445790");
-    expect(out[0]?.name).toBe("TESCO PLC");
+    // Top hit is the parent company.
+    expect(out[0]?.companyNumber).toBe("00001234");
+    expect(out[0]?.name).toBe("EXAMPLE TRADING PLC");
     expect(out[0]?.type).toBe("plc");
   });
 
@@ -290,7 +281,7 @@ describe("parseSearchResponse", () => {
 
   test("carries the cross-jurisdiction CRN prefix verbatim", () => {
     const out = parseSearchResponse(search);
-    // The captured Tesco search slice includes a UK establishment
+    // The search slice includes a UK establishment
     // entry with a `BR` prefix CRN. Surfacing it verbatim (no
     // normalisation, no jurisdiction inference) keeps the search
     // result lossless.
@@ -300,11 +291,11 @@ describe("parseSearchResponse", () => {
 
   test("returns the address snippet verbatim", () => {
     const out = parseSearchResponse(search);
-    // The composed snippet for Tesco PLC includes the postcode and
+    // The composed snippet for the top hit includes the postcode and
     // is what the search dropdown surfaces to the user. We pass it
     // through unchanged.
-    expect(out[0]?.address).toContain("Welwyn Garden City");
-    expect(out[0]?.address).toContain("AL7 1GA");
+    expect(out[0]?.address).toContain("Exampleton");
+    expect(out[0]?.address).toContain("AB1 2CD");
   });
 
   test("returns an empty array when items is absent", () => {
@@ -316,8 +307,7 @@ describe("parseOfficersResponse", () => {
   test("maps active officers with month/year DOB", () => {
     const out = parseOfficersResponse(officers);
     expect(out.length).toBeGreaterThan(0);
-    // First director in the captured slice — assert the shape, not
-    // a specific person (the live officer roster turns over).
+    // First director in the slice: assert the shape, not a person.
     const director = out.find((officer) => officer.role.code === "director");
     expect(director).toBeDefined();
     expect(director?.isResigned).toBe(false);
@@ -327,10 +317,8 @@ describe("parseOfficersResponse", () => {
   });
 
   test("flags resigned officers via isResigned (synthetic row)", () => {
-    // The live Tesco slice happens to contain only currently-serving
-    // officers, so exercise the resignation discriminator with a
-    // small synthetic payload rather than depending on which named
-    // director left this quarter.
+    // The officers fixture holds only currently-serving officers, so
+    // exercise the resignation discriminator with a small payload.
     const [resigned] = parseOfficersResponse({
       items: [
         {
@@ -360,13 +348,12 @@ describe("parseOfficersResponse", () => {
   });
 
   test("parses corporate-officer identification block (synthetic)", () => {
-    // Live Tesco slice has no corporate-officer rows; exercise the
-    // identification-extraction path with a synthetic row so the
-    // contract is pinned regardless of who Tesco appoints next.
+    // The officers fixture has no corporate-officer rows; exercise the
+    // identification-extraction path with a synthetic row.
     const [secretary] = parseOfficersResponse({
       items: [
         {
-          name: "TESCO SECRETARIAT LIMITED",
+          name: "EXAMPLE SECRETARIAT LIMITED",
           officer_role: "corporate-secretary",
           identification: {
             identification_type: "uk-limited-company",

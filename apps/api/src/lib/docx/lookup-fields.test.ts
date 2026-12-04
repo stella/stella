@@ -156,31 +156,32 @@ describe("renderLookupHit", () => {
   test("renders Companies House particulars in UK contract style", () => {
     const hit = {
       registry: "companies-house",
-      id: "01003142",
-      name: "ROLLS-ROYCE PLC",
+      id: "00004321",
+      name: "EXAMPLE ENGINES PLC",
       legalForm: "plc",
       address: {
-        line1: "Kings Place, 90 York Way",
+        line1: "Example House, 4 Sample Street",
         line2: null,
-        postalCode: "N1 9FX",
+        postalCode: "AB1 2CD",
         city: "London",
         region: null,
         country: "United Kingdom",
-        textAddress: "Kings Place, 90 York Way, London, United Kingdom, N1 9FX",
+        textAddress:
+          "Example House, 4 Sample Street, London, United Kingdom, AB1 2CD",
       },
       registryUrl:
-        "https://find-and-update.company-information.service.gov.uk/company/01003142",
+        "https://find-and-update.company-information.service.gov.uk/company/00004321",
       details: {
         registry: "companies-house",
         company: {
-          companyNumber: "01003142",
-          name: "ROLLS-ROYCE PLC",
+          companyNumber: "00004321",
+          name: "EXAMPLE ENGINES PLC",
           status: { type: "active" },
           statusDetail: null,
           type: "plc",
           subtype: null,
           jurisdiction: "england-wales",
-          dateOfCreation: "1971-02-23",
+          dateOfCreation: "1971-01-04",
           dateOfCessation: null,
           registeredOfficeAddress: null,
           serviceAddress: null,
@@ -192,13 +193,13 @@ describe("renderLookupHit", () => {
           hasBeenLiquidated: null,
           previousNames: [],
           registryUrl:
-            "https://find-and-update.company-information.service.gov.uk/company/01003142",
+            "https://find-and-update.company-information.service.gov.uk/company/00004321",
         },
       },
     } satisfies BusinessRegistryHit;
 
     expect(renderLookupOutput(null, hit)).toBe(
-      "**ROLLS-ROYCE PLC**, public limited company registered in England and Wales (company number 01003142) whose registered office is at Kings Place, 90 York Way, London, United Kingdom, N1 9FX",
+      "**EXAMPLE ENGINES PLC**, public limited company registered in England and Wales (company number 00004321) whose registered office is at Example House, 4 Sample Street, London, United Kingdom, AB1 2CD",
     );
   });
 
@@ -1960,16 +1961,16 @@ describe("built-in party clauses", () => {
   ) =>
     ({
       registry: "companies-house",
-      id: "01003142",
-      name: "ROLLS-ROYCE PLC",
+      id: "00004321",
+      name: "EXAMPLE ENGINES PLC",
       legalForm: "plc",
       address: textAddressOf(textAddress),
-      registryUrl: "https://example.invalid/uk/01003142",
+      registryUrl: "https://example.invalid/uk/00004321",
       details: {
         registry: "companies-house",
         company: {
-          companyNumber: "01003142",
-          name: "ROLLS-ROYCE PLC",
+          companyNumber: "00004321",
+          name: "EXAMPLE ENGINES PLC",
           status: { type: "active" },
           statusDetail: null,
           type: "plc",
@@ -1986,7 +1987,7 @@ describe("built-in party clauses", () => {
           hasInsolvencyHistory: null,
           hasBeenLiquidated: null,
           previousNames: [],
-          registryUrl: "https://example.invalid/uk/01003142",
+          registryUrl: "https://example.invalid/uk/00004321",
         },
       },
     }) satisfies BusinessRegistryHit;
@@ -2026,9 +2027,9 @@ describe("built-in party clauses", () => {
   test.each([
     [
       "llp",
-      "**ROLLS-ROYCE PLC**, limited liability partnership (company number 01003142)",
+      "**EXAMPLE ENGINES PLC**, limited liability partnership (company number 00004321)",
     ],
-    [null, "**ROLLS-ROYCE PLC** (company number 01003142)"],
+    [null, "**EXAMPLE ENGINES PLC** (company number 00004321)"],
   ])(
     "companies-house handles legal form %s without a full record",
     (legalForm, expected) => {
@@ -2044,15 +2045,15 @@ describe("built-in party clauses", () => {
         companiesHouseHit("scotland", "1 George St, Edinburgh"),
       ),
     ).toBe(
-      "**ROLLS-ROYCE PLC**, public limited company registered in Scotland (company number 01003142) whose registered office is at 1 George St, Edinburgh",
+      "**EXAMPLE ENGINES PLC**, public limited company registered in Scotland (company number 00004321) whose registered office is at 1 George St, Edinburgh",
     );
     expect(
       renderLookupOutput(null, companiesHouseHit(null, "1 George St")),
     ).toBe(
-      "**ROLLS-ROYCE PLC**, public limited company (company number 01003142) whose registered office is at 1 George St",
+      "**EXAMPLE ENGINES PLC**, public limited company (company number 00004321) whose registered office is at 1 George St",
     );
     expect(renderLookupOutput(null, companiesHouseHit("scotland", null))).toBe(
-      "**ROLLS-ROYCE PLC**, public limited company registered in Scotland (company number 01003142)",
+      "**EXAMPLE ENGINES PLC**, public limited company registered in Scotland (company number 00004321)",
     );
   });
 

@@ -1,6 +1,9 @@
 {
   "accounts": {
-    "accounting_reference_date": { "day": "26", "month": "02" },
+    "accounting_reference_date": {
+      "day": "26",
+      "month": "02"
+    },
     "last_accounts": {
       "made_up_to": "2025-02-26",
       "period_end_on": "2025-02-26",
@@ -18,8 +21,8 @@
     "overdue": false
   },
   "can_file": true,
-  "company_name": "TESCO PLC",
-  "company_number": "00445790",
+  "company_name": "EXAMPLE TRADING PLC",
+  "company_number": "00001234",
   "company_status": "active",
   "confirmation_statement": {
     "last_made_up_to": "2025-06-18",
@@ -27,41 +30,43 @@
     "next_made_up_to": "2026-06-18",
     "overdue": false
   },
-  "date_of_creation": "1947-11-27",
-  "etag": "5d8b74d09b14e506e52ceba5a587970d1d50240f",
+  "date_of_creation": "1950-01-02",
+  "etag": "00000000000000000000000000000000000000e1",
   "has_been_liquidated": false,
   "has_charges": false,
   "has_insolvency_history": false,
   "jurisdiction": "england-wales",
-  "last_full_members_list_date": "2013-06-07",
+  "last_full_members_list_date": "2014-01-01",
   "links": {
-    "self": "/company/00445790",
-    "charges": "/company/00445790/charges",
-    "filing_history": "/company/00445790/filing-history",
-    "officers": "/company/00445790/officers",
-    "exemptions": "/company/00445790/exemptions"
+    "self": "/company/00001234",
+    "charges": "/company/00001234/charges",
+    "filing_history": "/company/00001234/filing-history",
+    "officers": "/company/00001234/officers",
+    "exemptions": "/company/00001234/exemptions"
   },
   "previous_company_names": [
     {
-      "ceased_on": "1983-08-25",
-      "effective_from": "1981-12-14",
-      "name": "TESCO STORES (HOLDINGS) PUBLIC LIMITED COMPANY"
+      "ceased_on": "1985-06-30",
+      "effective_from": "1980-01-01",
+      "name": "EXAMPLE STORES (HOLDINGS) PUBLIC LIMITED COMPANY"
     },
     {
-      "ceased_on": "1981-12-14",
-      "effective_from": "1947-11-27",
-      "name": "TESCO STORES (HOLDINGS) LIMITED"
+      "ceased_on": "1980-01-01",
+      "effective_from": "1950-01-02",
+      "name": "EXAMPLE STORES (HOLDINGS) LIMITED"
     }
   ],
   "registered_office_address": {
-    "address_line_1": "Tesco House, Shire Park",
-    "address_line_2": "Kestrel Way",
+    "address_line_1": "Example House, 1 Sample Street",
+    "address_line_2": "Sample Way",
     "country": "United Kingdom",
-    "locality": "Welwyn Garden City",
-    "postal_code": "AL7 1GA"
+    "locality": "Exampleton",
+    "postal_code": "AB1 2CD"
   },
   "registered_office_is_in_dispute": false,
-  "sic_codes": ["47110"],
+  "sic_codes": [
+    "47110"
+  ],
   "type": "plc",
   "undeliverable_registered_office_address": false,
   "has_super_secure_pscs": false

@@ -1,31 +1,23 @@
 # Companies House fixtures
 
-Captured live from the Companies House public data API via HTTP Basic
-auth (the operator-controlled key never appears in this repository).
-The captured slices are trimmed to ≤5 items where the upstream is
-paginated, so they stay readable in PR diffs.
-
-Endpoints captured:
-
-- `GET /company/00445790` — Tesco PLC (active).
-- `GET /company/02557590` — ARM Limited (active, with previous-name
-  history).
-- `GET /company/05956860` — Phones 4U Direct Limited (dissolved
-  2015-05-05) — exercises the `dissolved` status arm.
-- `GET /company/99999999` → 404 — documents the error envelope so the
-  upstream-message parser has something to read; Companies House
-  sends a JSON body for missing resources rather than an empty 404.
-- `GET /company/00445790/officers` — officers roster (top 5 by
-  upstream order; metadata trimmed to match for self-consistency).
-- `GET /search/companies?q=Tesco` — name search (top 5).
-
-To re-capture, set `COMPANIES_HOUSE_API_KEY` in `apps/api/.env` and
-re-run the requests with HTTP Basic auth — the API key is the
-username, the password is empty. Any standard HTTP client works
-(curl, httpie, fetch).
-
-`full-sections.json` is synthetic: invented officers, reported control,
-PSC statements and charges in the documented REST field names of the
+Every fixture here is synthetic: invented companies, people, addresses
+and identifiers in the documented REST field names of the
 [Companies House Public Data API](https://developer-specs.company-information.service.gov.uk/companies-house-public-data-api/reference).
-Officer rows carry the private fields the API returns so tests can check
-they are not forwarded.
+Paginated responses are trimmed to five items so they stay readable in
+diffs.
+
+- `company-active.json`: `GET /company/{number}` for an active plc with
+  previous names.
+- `company-renamed.json`: an active private company whose office sits on
+  two address lines, with previous-name history.
+- `company-dissolved.json`: a dissolved company, for the `dissolved`
+  status arm.
+- `company-missing.json`: the JSON error envelope Companies House sends
+  with a 404, so the upstream-message parser has something to read.
+- `officers.json`: `GET /company/{number}/officers`, five current
+  officers.
+- `search.json`: `GET /search/companies`, five hits including a
+  dissolved company and a `BR` UK establishment.
+- `full-sections.json`: officers, reported control, PSC statements and
+  charges. Officer rows carry the private fields the API returns so
+  tests can check they are not forwarded.
