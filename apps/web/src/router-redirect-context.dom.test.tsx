@@ -166,7 +166,9 @@ test("a root redirect after hydration presents the shell with the router context
   const uncaught: unknown[] = [];
   await act(async () => {
     hydrateRoot(document, <RouterProvider router={browser} />, {
-      onUncaughtError: (error) => uncaught.push(error),
+      onUncaughtError: (error) => {
+        uncaught.push(error);
+      },
       // The document holds only the router's scripts, not the server markup,
       // so React re-renders it on the client; that recovery is not under test.
       onRecoverableError: () => undefined,
