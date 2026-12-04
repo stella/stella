@@ -34,6 +34,7 @@ jobs:
       contents: read
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
+      main_sha: ${{ steps.source.outputs.main_sha }}
 
     steps:
       - name: Checkout GitHub API tooling
@@ -73,7 +74,10 @@ jobs:
             echo "::error::source_sha is not reachable from protected main"
             exit 1
           fi
-          echo "sha=${SOURCE_SHA}" >>"$GITHUB_OUTPUT"
+          {
+            echo "sha=${SOURCE_SHA}"
+            echo "main_sha=${main_sha}"
+          } >>"$GITHUB_OUTPUT"
 
   build:
     name: Build and attest API image
@@ -164,11 +168,27 @@ jobs:
             STELLA_VERSION=main-${{ needs.resolve.outputs.source_sha }}
             STELLA_COMMIT_SHA=${{ needs.resolve.outputs.source_sha }}
 
+      # Attestation tooling comes from the workflow revision, after building,
+      # so it cannot alter the selected source or its Docker context, and a
+      # source that predates the source binding still gets one.
+      - name: Checkout attestation tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workflow-actions
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/provenance
+            scripts/staging-source-predicate.sh
+          sparse-checkout-cone-mode: false
+
       - name: Attest image provenance
-        uses: ./.github/actions/provenance
+        uses: ./.workflow-actions/.github/actions/provenance
         with:
           subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.build.outputs.digest }}
+          source-sha: ${{ needs.resolve.outputs.source_sha }}
+          main-sha: ${{ needs.resolve.outputs.main_sha }}
 
       - name: Log out of GitHub Container Registry
         if: always()
