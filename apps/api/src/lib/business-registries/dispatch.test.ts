@@ -63,6 +63,7 @@ const ARES_COMPANY_FIXTURE: AresCompany = {
   legalForm: "Akciová společnost",
   address: null,
   dateEstablished: null,
+  dateDissolved: null,
   dateRegistered: null,
   czNace: [],
   registryUrl: "https://example.invalid/27082440",

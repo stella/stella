@@ -66,7 +66,9 @@ export type AresSubjectSourceDetail = {
  * also covers subjects RES does not hold (for example trusts in ROS).
  */
 export type AresSubjectRecord = (
-  { ico: string; icoId?: string } | { ico?: undefined; icoId: string }
+  | { ico: string; icoId?: string }
+  // ARES may send `ico: null` beside a valid `icoId`.
+  | { ico?: null; icoId: string }
 ) & {
   obchodniJmeno: string;
   sidlo?: AresRawAddress;
@@ -277,6 +279,8 @@ export type AresCompany = {
   legalForm: string | null;
   address: AresAddress | null;
   dateEstablished: string | null;
+  /** Dissolution date from the basic subject record; RES records carry none. */
+  dateDissolved: string | null;
   dateRegistered: string | null;
   czNace: string[];
   registryUrl: string;

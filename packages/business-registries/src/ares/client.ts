@@ -202,7 +202,8 @@ const isOptionalStringRecord = (value: unknown): boolean =>
 const isAresSubjectRecord = (value: unknown): value is AresSubjectRecord =>
   isRecord(value) &&
   (typeof value["ico"] === "string" ||
-    (value["ico"] === undefined && typeof value["icoId"] === "string")) &&
+    ((value["ico"] === undefined || value["ico"] === null) &&
+      typeof value["icoId"] === "string")) &&
   hasOptionalString(value, "icoId") &&
   typeof value["obchodniJmeno"] === "string" &&
   isAresAddress(value["sidlo"]) &&

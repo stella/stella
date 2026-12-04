@@ -20,6 +20,7 @@ const company: AresCompany = {
     textAddress: "Example Street 1/2A, Prague",
   },
   dateEstablished: "2003-08-26",
+  dateDissolved: null,
   dateRegistered: "2003-08-26",
   czNace: [],
   registryUrl: "https://ares.gov.cz/ekonomicke-subjekty?ico=27082440",

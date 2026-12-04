@@ -15,6 +15,7 @@ import {
 } from "./client.js";
 import { AresAPIError } from "./errors.js";
 import { getAresLegalFormName } from "./legal-forms.js";
+import { toNormalizedEntity } from "./normalized.js";
 import {
   ARES_SOURCES,
   type AresSource,
@@ -391,6 +392,56 @@ describe("every subject the ARES search lists resolves on lookup", () => {
     const company = await lookupByIco(subject.ico, { observer: "unobserved" });
 
     expect(company).toMatchObject({ ico: subject.ico, source: "ros" });
+  });
+
+  test("a subject record with a null ico resolves through icoId", async () => {
+    const subject = outsideRes(4);
+    const ares = serveAres([subject], () =>
+      Response.json({ ...subjectRecord(subject), ico: null }),
+    );
+    restore = ares.restore;
+
+    const company = await lookupByIco(subject.ico, { observer: "unobserved" });
+
+    expect(company).toMatchObject({ ico: subject.ico, source: "ros" });
+  });
+
+  test("a dissolved subject outside RES keeps its dissolution date", async () => {
+    const subject = outsideRes(3);
+    const ares = serveAres([subject], () =>
+      Response.json({ ...subjectRecord(subject), datumZaniku: "2025-06-30" }),
+    );
+    restore = ares.restore;
+
+    const company = await lookupByIco(subject.ico, { observer: "unobserved" });
+
+    expect(company?.dateDissolved).toBe("2025-06-30");
+    expect(
+      company === null
+        ? null
+        : toNormalizedEntity(company, { vrLoaded: false }).removalDate,
+    ).toEqual({ availability: "available", value: "2025-06-30" });
+  });
+
+  test("a RES record leaves the dissolution date unsupported", async () => {
+    const subject: FakeSubject = {
+      ico: icoAt(ARES_SOURCES.length + 1),
+      name: "Zkušební společnost s.r.o.",
+      sources: ["ros", "res"],
+      primary: "ros",
+      legalFormRos: "112",
+    };
+    const ares = serveAres([subject]);
+    restore = ares.restore;
+
+    const company = await lookupByIco(subject.ico, { observer: "unobserved" });
+
+    expect(company?.dateDissolved).toBeNull();
+    expect(
+      company === null
+        ? null
+        : toNormalizedEntity(company, { vrLoaded: false }).removalDate,
+    ).toEqual({ availability: "not-supported" });
   });
 
   test("a subject record for a different IČO is not attributed to the request", async () => {
