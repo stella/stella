@@ -940,22 +940,79 @@ describe("registry package subpaths", () => {
     ).toBe(false);
   });
 
-  test("a bare module is free only on the pure allowlist", () => {
-    const workspace = {
-      "packages/country-codes/package.json": JSON.stringify({
-        name: "@stll/country-codes",
+  // A workspace package in the tree, with the files its exports name.
+  const workspacePackage = (
+    directory: string,
+    name: string,
+    files: Record<string, string>,
+  ) => ({
+    [`packages/${directory}/package.json`]: JSON.stringify({
+      name,
+      exports: Object.fromEntries(
+        Object.keys(files).map((file) => [
+          `./${file.replace(/\.ts$/u, "")}`,
+          `./src/${file}`,
+        ]),
+      ),
+    }),
+    ...Object.fromEntries(
+      Object.entries(files).map(([file, text]) => [
+        `packages/${directory}/src/${file}`,
+        text,
+      ]),
+    ),
+  });
+  const entry = (module: string) =>
+    `import { value } from "${module}";\nexport const x = value;`;
+
+  test("a workspace subpath is free only when its own graph is", () => {
+    const tree = {
+      ...workspacePackage("codes", "@stll/codes", {
+        "pure.ts":
+          'import { ok } from "better-result";\nexport const value = ok;',
+        "remote.ts": 'export { value } from "@stll/relay/remote";',
+        "missing.ts": 'export { value } from "@stll/relay/absent";',
+      }),
+      ...workspacePackage("relay", "@stll/relay", {
+        "remote.ts":
+          'import { client } from "@stll/fetch";\nexport const value = client;',
       }),
     };
-    const declared = { "@stll/country-codes": "workspace:*" };
-    const entry = (module: string) =>
-      `import { value } from "${module}";\nexport const x = value;`;
-    // A declared workspace package is not read, so it may reach a transport.
-    expect(isFree(entry("@stll/country-codes"), declared, workspace)).toBe(
-      false,
+    expect(isFree(entry("@stll/codes/pure"), {}, tree)).toBe(true);
+    // @stll/fetch two packages down.
+    expect(isFree(entry("@stll/codes/remote"), {}, tree)).toBe(false);
+    expect(isFree(entry("@stll/codes/missing"), {}, tree)).toBe(false);
+    // A workspace package that exports no such subpath cannot be followed.
+    expect(isFree(entry("@stll/codes/unexported"), {}, tree)).toBe(false);
+  });
+
+  test("a cycle across packages is read to its end", () => {
+    const read = free(
+      {
+        "src/pure.ts": 'export { value } from "@stll/codes/loop";',
+        "src/leaky.ts": 'export { value } from "@stll/codes/leak";',
+        "src/client-entry.ts": 'export { lookup as value } from "./client.js";',
+      },
+      subpaths(["pure", "leaky", "client-entry"]),
+      {},
+      workspacePackage("codes", "@stll/codes", {
+        "loop.ts": `export { value } from "${NAME}/pure";\nexport const own = 1;`,
+        "leak.ts": `export { value } from "${NAME}/client-entry";\nexport { value as again } from "${NAME}/leaky";`,
+      }),
     );
-    expect(isFree(entry("@stll/country-codes"))).toBe(false);
+    expect(read.has(`${NAME}/pure`)).toBe(true);
+    expect(read.has(`${NAME}/leaky`)).toBe(false);
+  });
+
+  test("a module from outside the workspace is free only by its exact specifier", () => {
     expect(isFree(entry("better-result"))).toBe(true);
-    expect(isFree(entry("@stll/stdnum/browser"))).toBe(true);
+    expect(isFree(entry("@stll/stdnum/cz/ico"))).toBe(true);
+    // The package root fetches; its slim entry only parses.
+    expect(isFree(entry("cheerio/slim"))).toBe(true);
+    expect(isFree(entry("cheerio"))).toBe(false);
+    expect(isFree(entry("temporal-polyfill/full"))).toBe(true);
+    expect(isFree(entry("temporal-polyfill"))).toBe(false);
+    expect(isFree(entry("@stll/stdnum"))).toBe(false);
   });
 
   test("an export that names no single file is a transport", () => {

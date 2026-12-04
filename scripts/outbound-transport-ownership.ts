@@ -1046,11 +1046,7 @@ const NO_TRANSPORT_FREE_SUBPATHS: ReadonlySet<string> = new Set();
 // Whether a file acquires a transport of its own: anything but the permit,
 // the local module owner, or its own package, whose subpaths the graph
 // follows instead.
-const acquiresTransport = (
-  file: string,
-  text: string,
-  packageName: string,
-): boolean =>
+const acquiresTransport = (file: string, text: string): boolean =>
   outboundTransportReferences({
     file,
     text,
@@ -1059,8 +1055,12 @@ const acquiresTransport = (
     (capability) =>
       capability !== "permit:grant" &&
       !LOCAL_MODULE_CAPABILITIES.has(capability) &&
-      capability !== `module:${packageName}` &&
-      !capability.startsWith(`module:${packageName}/`),
+      // A graph-classified import is followed through its exports instead.
+      !GRAPH_CLASSIFIED_PACKAGES.some(
+        ({ name }) =>
+          capability === `module:${name}` ||
+          capability.startsWith(`module:${name}/`),
+      ),
   );
 
 // The specifiers a module loads at run time, or undefined when one of them
@@ -1114,16 +1114,31 @@ const resolveSourceFile = (
   ].find((candidate) => reader.read(candidate) !== undefined);
 
 /**
- * Bare modules a graph-classified package may load without counting as a
- * transport: libraries that compute in process. Everything else bare is a
- * transport, a workspace package included, since its own graph is not read.
+ * Modules from outside the workspace that a walked graph may load without
+ * counting as a transport, by exact specifier: a package's other entry
+ * points may do I/O (`cheerio` fetches, `cheerio/slim` does not). Every
+ * other bare module outside the workspace is a transport.
  */
-const PURE_PACKAGE_DEPENDENCIES: ReadonlySet<string> = new Set([
-  "@stll/stdnum",
-  "better-result",
-  "saxes",
-  "temporal-polyfill",
+const PURE_MODULE_SPECIFIERS: ReadonlyMap<string, string> = new Map([
+  ["better-result", "Result types and combinators"],
+  ["temporal-polyfill/full", "Date arithmetic in process"],
+  // What `@stll/html` loads to parse and query markup.
+  ["cheerio/slim", "Parses and queries HTML; only the package root fetches"],
+  ["domhandler", "DOM node types and helpers"],
+  ["parse5", "Parses HTML in process"],
+  ["parse5-htmlparser2-tree-adapter", "Converts parsed trees in process"],
 ]);
+
+/**
+ * Packages from outside the workspace whose every entry point is pure: each
+ * `@stll/stdnum` subpath validates and formats one identifier in process,
+ * and the package declares no dependencies to load anything else.
+ */
+const PURE_MODULE_PACKAGES: ReadonlySet<string> = new Set(["@stll/stdnum"]);
+
+const isPureModule = (specifier: string): boolean =>
+  PURE_MODULE_SPECIFIERS.has(specifier) ||
+  [...PURE_MODULE_PACKAGES].some((name) => specifier.startsWith(`${name}/`));
 
 /**
  * Third-party tsconfig presets a tree config may extend that set no `paths`
@@ -1171,14 +1186,14 @@ const workspacePackages = (reader: RepositoryReader): Map<string, string> =>
     }),
   );
 
-type GraphClassifiedPackage = (typeof GRAPH_CLASSIFIED_PACKAGES)[number];
+type WorkspacePackage = { readonly name: string; readonly directory: string };
 
 // Each export of a package under the module id an importer's specifier
 // canonicalises to, with the source file it names; undefined for an export
 // that names no single file (a pattern, conditions) or that shares its id
 // with another export.
 const packageExports = (
-  { name, directory }: GraphClassifiedPackage,
+  { name, directory }: WorkspacePackage,
   manifest: unknown,
 ): Map<string, string | undefined> => {
   const exports = recordField(manifest, "exports");
@@ -1406,20 +1421,23 @@ type FileEdges =
   | { readonly kind: "follow"; readonly files: readonly string[] };
 
 /**
- * The subpaths of each graph-classified package whose module graph inside
- * the package reaches no transport. Only what the tree itself states is
- * read: its manifests and its tsconfig path maps. A file that
- * acquires a transport ends the walk; so does anything that cannot be
- * followed, which counts as a transport: a file or export that is not there,
- * a relative path out of the package, a module loaded by a computed name, an
- * alias, a bare module outside PURE_PACKAGE_DEPENDENCIES, or an import a
- * tsconfig maps to another file than the export does.
+ * The subpaths of each graph-classified package whose module graph reaches
+ * no transport. The walk follows a workspace package the way it follows the
+ * package itself, through the exports its manifest names, so a subpath is
+ * free only when every workspace module it loads is free too. Only what the
+ * tree itself states is read: its manifests and its tsconfig path maps. A
+ * file that acquires a transport ends the walk; so does anything that cannot
+ * be followed, which counts as a transport: a file or export that is not
+ * there, a relative path out of its package, a module loaded by a computed
+ * name, an alias, a module from outside the workspace that
+ * PURE_MODULE_SPECIFIERS does not name, or an import a tsconfig maps to
+ * another file than the export does.
  */
 export const readTransportFreeSubpaths = (
   reader: RepositoryReader,
 ): ReadonlySet<string> => {
-  const free = new Set<string>();
-  const mappings = pathMappings(workspacePackages(reader), reader);
+  const workspaces = workspacePackages(reader);
+  const mappings = pathMappings(workspaces, reader);
   // A specifier some tsconfig maps to another file than the export names,
   // or that a config whose chain cannot be read may map anywhere.
   const mappedElsewhere = (specifier: string, file: string): boolean =>
@@ -1430,80 +1448,108 @@ export const readTransportFreeSubpaths = (
       const mapped = pathMappedFile(specifier, mapping, reader);
       return mapped !== undefined && mapped !== file;
     });
-  for (const pkg of GRAPH_CLASSIFIED_PACKAGES) {
-    const manifest = readJson(reader.read(`${pkg.directory}/package.json`));
-    const exports = packageExports(pkg, manifest);
-    const ownExport = (specifier: string, from: string) => {
-      const file = exports.get(canonicalModuleId(specifier, from));
-      return file === undefined || mappedElsewhere(specifier, file)
-        ? undefined
-        : file;
-    };
-    const edges = new Map<string, FileEdges>();
-    const edgesOf = (file: string): FileEdges => {
-      const known = edges.get(file);
-      if (known !== undefined) {
-        return known;
-      }
-      const text = reader.read(file);
-      const specifiers =
-        text === undefined ? undefined : loadedSpecifiers(file, text);
-      const files: string[] = [];
-      const followed =
-        text !== undefined &&
-        specifiers !== undefined &&
-        !acquiresTransport(file, text, pkg.name) &&
-        specifiers.every((specifier) => {
-          let target: string | undefined;
-          if (specifier.startsWith("./") || specifier.startsWith("../")) {
-            target = resolveSourceFile(
-              path.posix.join(path.posix.dirname(file), specifier),
-              reader,
-            );
-          } else if (
-            specifier === pkg.name ||
-            specifier.startsWith(`${pkg.name}/`)
-          ) {
-            target = ownExport(specifier, file);
-          } else {
-            // An alias or an absolute path names no package to read.
-            return (
-              !/^(?:[#/~]|@\/)/u.test(specifier) &&
-              PURE_PACKAGE_DEPENDENCIES.has(packageOfSpecifier(specifier))
-            );
-          }
-          if (target === undefined || !target.startsWith(`${pkg.directory}/`)) {
+  const exportsByPackage = new Map<string, Map<string, string | undefined>>();
+  const exportsOf = (name: string, directory: string) => {
+    const known = exportsByPackage.get(name);
+    if (known !== undefined) {
+      return known;
+    }
+    const exports = packageExports(
+      { name, directory },
+      readJson(reader.read(`${directory}/package.json`)),
+    );
+    exportsByPackage.set(name, exports);
+    return exports;
+  };
+  // The file a workspace specifier loads, inside the package that exports
+  // it; undefined when the walk cannot follow it.
+  const workspaceExport = (
+    specifier: string,
+    from: string,
+  ): string | undefined => {
+    const name = packageOfSpecifier(specifier);
+    const directory = workspaces.get(name);
+    if (directory === undefined) {
+      return undefined;
+    }
+    const file = exportsOf(name, directory).get(
+      canonicalModuleId(specifier, from),
+    );
+    return file === undefined ||
+      !file.startsWith(`${directory}/`) ||
+      mappedElsewhere(specifier, file)
+      ? undefined
+      : file;
+  };
+  const directories = [...workspaces.values()];
+  const packageDirectoryOf = (file: string) =>
+    directories.find((directory) => file.startsWith(`${directory}/`));
+  const edges = new Map<string, FileEdges>();
+  const edgesOf = (file: string): FileEdges => {
+    const known = edges.get(file);
+    if (known !== undefined) {
+      return known;
+    }
+    const directory = packageDirectoryOf(file);
+    const text = reader.read(file);
+    const specifiers =
+      text === undefined ? undefined : loadedSpecifiers(file, text);
+    const files: string[] = [];
+    const followed =
+      directory !== undefined &&
+      text !== undefined &&
+      specifiers !== undefined &&
+      !acquiresTransport(file, text) &&
+      specifiers.every((specifier) => {
+        let target: string | undefined;
+        if (specifier.startsWith("./") || specifier.startsWith("../")) {
+          target = resolveSourceFile(
+            path.posix.join(path.posix.dirname(file), specifier),
+            reader,
+          );
+          if (target !== undefined && !target.startsWith(`${directory}/`)) {
             return false;
           }
-          files.push(target);
-          return true;
-        });
-      const result: FileEdges = followed
-        ? { kind: "follow", files }
-        : { kind: "transport" };
-      edges.set(file, result);
-      return result;
-    };
-    // One walk per export with its own visited set, so a cycle never stands
-    // for a file that has not been read to the end.
-    const reachesTransport = (start: string): boolean => {
-      const seen = new Set<string>([start]);
-      const pending = [start];
-      for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
-        const next = edgesOf(file);
-        if (next.kind === "transport") {
-          return true;
+        } else if (workspaces.has(packageOfSpecifier(specifier))) {
+          target = workspaceExport(specifier, file);
+        } else {
+          // An alias or an absolute path names no package to read.
+          return !/^(?:[#/~]|@\/)/u.test(specifier) && isPureModule(specifier);
         }
-        for (const target of next.files) {
-          if (!seen.has(target)) {
-            seen.add(target);
-            pending.push(target);
-          }
+        if (target === undefined) {
+          return false;
+        }
+        files.push(target);
+        return true;
+      });
+    const result: FileEdges = followed
+      ? { kind: "follow", files }
+      : { kind: "transport" };
+    edges.set(file, result);
+    return result;
+  };
+  // One walk per export with its own visited set, so a cycle, within a
+  // package or across several, never stands for a file not read to the end.
+  const reachesTransport = (start: string): boolean => {
+    const seen = new Set<string>([start]);
+    const pending = [start];
+    for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+      const next = edgesOf(file);
+      if (next.kind === "transport") {
+        return true;
+      }
+      for (const target of next.files) {
+        if (!seen.has(target)) {
+          seen.add(target);
+          pending.push(target);
         }
       }
-      return false;
-    };
-    for (const [id, file] of exports) {
+    }
+    return false;
+  };
+  const free = new Set<string>();
+  for (const { name, directory } of GRAPH_CLASSIFIED_PACKAGES) {
+    for (const [id, file] of exportsOf(name, directory)) {
       if (
         file !== undefined &&
         !mappedElsewhere(id, file) &&
