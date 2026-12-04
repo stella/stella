@@ -57,7 +57,9 @@ default models runs only with an explicit `--models` list. An eval that
 defines `rescore` also takes `--rescore path`: the harness reads a file
 `--json` wrote and has the eval score each recorded run again, with no model
 call, so a change to the scoring or to the code under test can be measured
-against runs already paid for. The JSON holds one
+against runs already paid for. Only files the shared harness wrote are read:
+a `--json` file a template-authoring run wrote before it moved onto the
+harness is not accepted and the eval must be run again. The JSON holds one
 record per run in the same shape for every eval (`evalId`, `modelId`,
 `scenarioId`, `repeat`, `outcome`, `issues`, `latencyMs`, `usage`, `detail`)
 plus a per-model summary. Stdout carries only the report; progress and

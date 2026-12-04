@@ -108,6 +108,9 @@ export type EvalRunRecord<TDetail extends JsonValue> = {
   usage: TokenUsage | null;
   /** Null when no run happened to measure. */
   detail: TDetail | null;
+  /** The detail of a recorded run whose replay failed, kept so that a later
+   *  `--rescore` of the saved file replays it again. */
+  recordedDetail?: JsonValue;
 };
 
 type EvalRunOptions<TFlag extends string> = {
@@ -187,9 +190,17 @@ type EvalRunIdentity = Pick<
   "evalId" | "modelId" | "scenarioId" | "repeat"
 >;
 
+type KeptMeasurements = Pick<
+  EvalRunRecord<JsonValue>,
+  "latencyMs" | "usage"
+> & { recordedDetail: JsonValue };
+
+/** `kept` is what a recorded run measured; a failed replay keeps it next to
+ *  the new error instead of replacing it with the replay's own. */
 const scoredRecord = async <TDetail extends JsonValue>(
   identity: EvalRunIdentity,
   score: () => Promise<EvalRunResult<TDetail>>,
+  kept: KeptMeasurements | null = null,
 ): Promise<EvalRunRecord<TDetail>> => {
   const start = performance.now();
   // One crashed run must not discard the paid runs before it.
@@ -197,7 +208,10 @@ const scoredRecord = async <TDetail extends JsonValue>(
     try: score,
     catch: (error) => (error instanceof Error ? error.message : String(error)),
   });
-  return Result.isError(result)
+  if (Result.isOk(result)) {
+    return { ...identity, ...result.value };
+  }
+  return kept === null
     ? {
         ...identity,
         outcome: EVAL_OUTCOME.error,
@@ -206,7 +220,15 @@ const scoredRecord = async <TDetail extends JsonValue>(
         usage: null,
         detail: null,
       }
-    : { ...identity, ...result.value };
+    : {
+        ...identity,
+        outcome: EVAL_OUTCOME.error,
+        issues: [result.error],
+        latencyMs: kept.latencyMs,
+        usage: kept.usage,
+        detail: null,
+        recordedDetail: kept.recordedDetail,
+      };
 };
 
 export const runEval = async <
@@ -298,6 +320,7 @@ const RECORDED_EVAL_SCHEMA = v.object({
         }),
       ),
       detail: v.unknown(),
+      recordedDetail: v.optional(v.unknown()),
     }),
   ),
 });
@@ -350,12 +373,20 @@ export const rescoreEval = async <
   if (!parsed.success || parsed.output.eval !== definition.id) {
     return Result.err(
       new EvalUsageError({
-        message: `--rescore takes a file that --json wrote for ${definition.id}`,
+        message:
+          `--rescore takes a file that --json wrote for ${definition.id}; ` +
+          "files written before the eval moved onto the shared harness are not accepted and must be run again",
       }),
     );
   }
   const records: EvalRunRecord<TDetail>[] = [];
   for (const run of parsed.output.runs) {
+    if (
+      scenarioFilter !== null &&
+      !matchesScenarioFilter(scenarioFilter, run.scenarioId)
+    ) {
+      continue;
+    }
     const scenario = definition.scenarios.find(
       ({ id }) => id === run.scenarioId,
     );
@@ -365,9 +396,6 @@ export const rescoreEval = async <
           message: `The recorded run names unknown scenario "${run.scenarioId}" for ${definition.id}`,
         }),
       );
-    }
-    if (!selected.value.includes(scenario)) {
-      continue;
     }
     log(
       `rescore · ${run.modelId} · ${run.scenarioId} · run ${String(run.repeat)}`,
@@ -379,7 +407,7 @@ export const rescoreEval = async <
       scenarioId: run.scenarioId,
       repeat,
     };
-    const detail = toJsonValue(run.detail);
+    const detail = toJsonValue(run.detail ?? run.recordedDetail);
     records.push(
       detail === null
         ? {
@@ -397,7 +425,15 @@ export const rescoreEval = async <
                 scenario,
                 recorded: { modelId, repeat, latencyMs, usage, detail },
               }),
+            { latencyMs, usage, recordedDetail: detail },
           ),
+    );
+  }
+  if (records.length === 0 && scenarioFilter !== null) {
+    return Result.err(
+      new EvalUsageError({
+        message: `The recorded file holds no run of a scenario matching "${scenarioFilter}" for ${definition.id}`,
+      }),
     );
   }
   return Result.ok(records);
@@ -654,6 +690,28 @@ const readRecordedEval = async (
   });
 
 /**
+ * Resolves once the stream has taken the text, so a caller that exits next
+ * does not cut a report that is larger than the pipe buffer.
+ */
+export const writeAndFlush = async (
+  stream: NodeJS.WritableStream,
+  text: string,
+): Promise<Result<void, EvalUsageError>> =>
+  await new Promise((resolve) => {
+    stream.write(text, (error) => {
+      resolve(
+        error === null || error === undefined
+          ? Result.ok()
+          : Result.err(
+              new EvalUsageError({
+                message: `Could not write the report: ${error.message}`,
+              }),
+            ),
+      );
+    });
+  });
+
+/**
  * Entry point of an eval file: parses the command line, runs the eval,
  * prints the Markdown report, and writes the full record when `--json` is
  * given; with `--rescore` it scores a recorded file again and calls no
@@ -705,7 +763,15 @@ export const runEvalCli = async <
     return;
   }
   const { options, runs } = outcome.value;
-  process.stdout.write(`${renderEvalReport(definition, runs)}\n`);
+  const written = await writeAndFlush(
+    process.stdout,
+    `${renderEvalReport(definition, runs)}\n`,
+  );
+  if (Result.isError(written)) {
+    process.stderr.write(`${written.error.message}\n`);
+    process.exitCode = 2;
+    return;
+  }
   const summary = summarizeEvalRuns(runs);
   if (options.jsonPath !== null) {
     await Bun.write(

@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { PassThrough } from "node:stream";
+import { PassThrough, Writable } from "node:stream";
 
 import {
   EVAL_OUTCOME,
@@ -11,6 +11,7 @@ import {
   rescoreEval,
   runEval,
   summarizeEvalRuns,
+  writeAndFlush,
 } from "./harness";
 import type { EvalColumn, EvalDefinition } from "./harness";
 
@@ -294,6 +295,72 @@ describe("rescoreEval", () => {
     expect(records.map((record) => record.scenarioId)).toEqual(["fails"]);
   });
 
+  test("the filter is applied before a recorded scenario the eval no longer has is rejected", async () => {
+    const recorded = {
+      eval: "fixture",
+      runs: [recordedRun("gone", 3), recordedRun("passes", 3)],
+    };
+
+    const filtered = (await rescore(recorded, "passes")).unwrap();
+    const unfiltered = await rescore(recorded);
+    const matching = await rescore(recorded, "*o*");
+
+    expect(filtered.map((record) => record.scenarioId)).toEqual(["passes"]);
+    expect(unfiltered.isErr() && unfiltered.error.message).toContain(
+      'unknown scenario "gone"',
+    );
+    expect(matching.isErr() && matching.error.message).toContain(
+      'unknown scenario "gone"',
+    );
+  });
+
+  test("a filter that selects no recorded run is an error naming it", async () => {
+    const result = await rescore(
+      { eval: "fixture", runs: [recordedRun("passes", 3)] },
+      "fails",
+    );
+
+    expect(result.isErr() && result.error.message).toContain('"fails"');
+  });
+
+  test("a failed replay keeps the recorded measurements and detail, and a saved file is replayed again", async () => {
+    const [failed] = (
+      await rescore({ eval: "fixture", runs: [recordedRun("throws", 3)] })
+    ).unwrap();
+
+    expect(failed).toMatchObject({
+      outcome: "error",
+      issues: ["replay crashed"],
+      latencyMs: 9,
+      usage: { promptTokens: 5, completionTokens: 1, totalTokens: 6 },
+      detail: null,
+      recordedDetail: 3,
+    });
+
+    const fixed = (
+      await rescore(
+        { eval: "fixture", runs: [structuredClone(failed)] },
+        null,
+        {
+          ...rescoring,
+          rescore: async ({ recorded }) =>
+            await Promise.resolve({
+              outcome: EVAL_OUTCOME.pass,
+              issues: [],
+              latencyMs: recorded.latencyMs,
+              usage: recorded.usage,
+              detail: { words: Number(recorded.detail) },
+            }),
+        },
+      )
+    ).unwrap();
+
+    expect(fixed).toMatchObject([
+      { outcome: "pass", latencyMs: 9, detail: { words: 3 } },
+    ]);
+    expect(fixed.at(0)).not.toHaveProperty("recordedDetail");
+  });
+
   test.each([
     {
       name: "a file another eval wrote",
@@ -302,10 +369,10 @@ describe("rescoreEval", () => {
       message: "--json wrote for fixture",
     },
     {
-      name: "a file that is not a harness record",
+      name: "a file written before the eval moved onto the harness",
       recorded: { runs: [{ taskId: "passes" }] },
       target: rescoring,
-      message: "--json wrote for fixture",
+      message: "written before the eval moved onto the shared harness",
     },
     {
       name: "a run of a scenario the eval no longer has",
@@ -518,5 +585,39 @@ describe("parseEvalCliArgs", () => {
     expect(parseEvalCliArgs(argv, { defaultModels: ["model-a"] }).isErr()).toBe(
       true,
     );
+  });
+});
+
+describe("writeAndFlush", () => {
+  test("resolves only after the stream has taken the whole text", async () => {
+    const taken: string[] = [];
+    const slow = new Writable({
+      highWaterMark: 1,
+      write: (chunk, _encoding, done) => {
+        queueMicrotask(() => {
+          taken.push(String(chunk));
+          done();
+        });
+      },
+    });
+    const report = "x".repeat(4096);
+
+    const written = await writeAndFlush(slow, report);
+
+    expect(written.isOk()).toBe(true);
+    expect(taken.join("")).toBe(report);
+  });
+
+  test("a write the stream refuses is an error", async () => {
+    const broken = new Writable({
+      write: (_chunk, _encoding, done) => {
+        done(new Error("pipe closed"));
+      },
+    });
+    broken.on("error", () => {});
+
+    const written = await writeAndFlush(broken, "report");
+
+    expect(written.isErr() && written.error.message).toContain("pipe closed");
   });
 });
