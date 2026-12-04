@@ -327,8 +327,37 @@ fn present_editor(window: &WebviewWindow) -> tauri::Result<()> {
 #[cfg(target_os = "macos")]
 const ACTIVATION_SETTLE: Duration = Duration::from_millis(500);
 
+/// Which app is frontmost when the editor is found in an inactive stella.
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeclinedFrontmost {
+  /// The app the editor opened over is still frontmost: the system declined
+  /// the request.
+  ReturnApp,
+  /// Another app is frontmost: the person moved on before the check.
+  PersonMovedOn,
+  /// The app the editor opened over, or the frontmost app, is unknown.
+  Unknown,
+}
+
+#[cfg(target_os = "macos")]
+fn declined_frontmost(
+  return_app: Option<i32>,
+  frontmost: Option<i32>,
+) -> DeclinedFrontmost {
+  match (return_app, frontmost) {
+    (Some(return_app), Some(frontmost)) if return_app == frontmost => {
+      DeclinedFrontmost::ReturnApp
+    }
+    (Some(_), Some(_)) => DeclinedFrontmost::PersonMovedOn,
+    (None, _) | (_, None) => DeclinedFrontmost::Unknown,
+  }
+}
+
 /// Reports a declined activation: the editor is then on screen in an inactive
-/// app and shows no caret until the person clicks or types in it.
+/// app and shows no caret until the person clicks or types in it. Reported
+/// only while the app the editor opened over is still frontmost; another app
+/// in front means the person switched apps before the check.
 #[cfg(target_os = "macos")]
 fn confirm_activation(window: &WebviewWindow) {
   let window = window.clone();
@@ -344,15 +373,30 @@ fn confirm_activation(window: &WebviewWindow) {
         | EditingWindowActivation::OtherWindowKey
         | EditingWindowActivation::NotVisible => {}
         EditingWindowActivation::Declined => {
-          tracing::warn!(
-            "the system declined activating stella for the clipboard editor"
+          let frontmost = declined_frontmost(
+            window.state::<ClipboardEditorSessions>().return_app(),
+            crate::foreground_app::current_on_main_thread()
+              .map(|foreground| foreground.process_id),
           );
-          if let Some(telemetry) = window.try_state::<DesktopTelemetry>() {
-            telemetry.capture(DesktopErrorReport {
-              window: DesktopTelemetryWindow::ClipboardEditor,
-              operation: DesktopTelemetryOperation::ClipboardWindowOpen,
-              code: DesktopTelemetryErrorCode::ActivationDeclined,
-            });
+          match frontmost {
+            DeclinedFrontmost::ReturnApp => {
+              tracing::warn!(
+                "the system declined activating stella for the clipboard editor"
+              );
+              if let Some(telemetry) = window.try_state::<DesktopTelemetry>() {
+                telemetry.capture(DesktopErrorReport {
+                  window: DesktopTelemetryWindow::ClipboardEditor,
+                  operation: DesktopTelemetryOperation::ClipboardWindowOpen,
+                  code: DesktopTelemetryErrorCode::ActivationDeclined,
+                });
+              }
+            }
+            DeclinedFrontmost::PersonMovedOn | DeclinedFrontmost::Unknown => {
+              tracing::debug!(
+                ?frontmost,
+                "clipboard editor is inactive; not reported as declined"
+              );
+            }
           }
         }
         EditingWindowActivation::NoWindow
@@ -763,6 +807,12 @@ impl ClipboardEditorSessions {
     }
   }
 
+  /// The app recorded when the editor opened, left in place for the close.
+  #[cfg(target_os = "macos")]
+  fn return_app(&self) -> Option<i32> {
+    self.0.lock().ok()?.return_app
+  }
+
   #[cfg(target_os = "macos")]
   fn take_return_app(&self) -> Option<i32> {
     self.0.lock().ok()?.return_app.take()
@@ -952,6 +1002,27 @@ mod tests {
     assert_eq!(
       contract["historyChangedEvent"],
       crate::clipboard::HISTORY_EVENT
+    );
+  }
+
+  #[cfg(target_os = "macos")]
+  #[test]
+  fn a_decline_counts_only_while_the_app_the_editor_opened_over_is_in_front() {
+    assert_eq!(
+      declined_frontmost(Some(42), Some(42)),
+      DeclinedFrontmost::ReturnApp
+    );
+    assert_eq!(
+      declined_frontmost(Some(42), Some(7)),
+      DeclinedFrontmost::PersonMovedOn
+    );
+    assert_eq!(
+      declined_frontmost(None, Some(42)),
+      DeclinedFrontmost::Unknown
+    );
+    assert_eq!(
+      declined_frontmost(Some(42), None),
+      DeclinedFrontmost::Unknown
     );
   }
 
