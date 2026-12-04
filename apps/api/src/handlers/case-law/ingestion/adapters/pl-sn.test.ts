@@ -346,7 +346,11 @@ describe("walking decision-date months oldest first", () => {
   // Rows are `unknown`, not listing shapes: the publisher can serve an entry
   // the adapter's own shape filter drops, and how the walk sizes a page that
   // holds one is exactly what a test below asserts.
-  const sourceHolding = (month: string, rows: readonly unknown[]): string[] => {
+  const sourceHolding = (
+    month: string,
+    rows: readonly unknown[],
+    recordPayload: unknown = [],
+  ): string[] => {
     const asked: string[] = [];
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request) => {
@@ -357,7 +361,7 @@ describe("walking decision-date months oldest first", () => {
         if (task !== "searchOrzeczenia") {
           // Detail and document alike: nothing served, so the row is stored
           // from its listing and the walk keeps going.
-          return await Promise.resolve(jsonResponse(envelope([])));
+          return await Promise.resolve(jsonResponse(envelope(recordPayload)));
         }
         const from = url.searchParams.get("data_wydania_od") ?? "";
         asked.push(from);
@@ -672,6 +676,8 @@ describe("walking decision-date months oldest first", () => {
 
   test.each([
     ["searchOrzeczenia", [null, {}]],
+    ["detailsOrzeczenie", []],
+    ["OrzeczeniePlikPdf", { raw: null }],
     ["OrzeczeniePlikPdf", { raw: " " }],
   ] as const)(
     "holds %s when Retry-After accompanies a shell with no usable content",
@@ -712,10 +718,13 @@ describe("walking decision-date months oldest first", () => {
         cursor,
         retryAfter: "30",
       });
+      const requestOrder = [
+        "searchOrzeczenia",
+        "detailsOrzeczenie",
+        "OrzeczeniePlikPdf",
+      ];
       expect(tasks).toEqual(
-        blockedTask === "searchOrzeczenia"
-          ? ["searchOrzeczenia"]
-          : ["searchOrzeczenia", "detailsOrzeczenie", "OrzeczeniePlikPdf"],
+        requestOrder.slice(0, requestOrder.indexOf(blockedTask) + 1),
       );
     },
   );
@@ -763,16 +772,36 @@ describe("walking decision-date months oldest first", () => {
     },
   );
 
-  test("a listed row whose document the proxy withholds is still stored", async () => {
-    sourceHolding("1994-03", [
-      { id: "x", sygnatura_sprawy: "I CSK 1/94", forma_orzeczenia: "wyrok SN" },
-    ]);
+  test.each([
+    ["an empty array", []],
+    ["an empty object", {}],
+    ["a null raw field", { raw: null }],
+    ["a status-only object", { status: 500 }],
+    ["a nonempty array", [{ id: "x" }]],
+    ["a primitive payload", false],
+  ])(
+    "keeps a listed row when its record reads return %s",
+    async (_, payload) => {
+      sourceHolding(
+        "1994-03",
+        [
+          {
+            id: "x",
+            sygnatura_sprawy: "I CSK 1/94",
+            forma_orzeczenia: "wyrok SN",
+          },
+        ],
+        payload,
+      );
 
-    const [decision] = (await walk("1994-03:0")).decisions;
+      const page = await walk("1994-03:0");
 
-    expect(decision?.isListingOnly).toBe(true);
-    expect(decision?.sourceDocumentId).toBe("x");
-  });
+      expect(page.decisions).toMatchObject([
+        { isListingOnly: true, sourceDocumentId: "x" },
+      ]);
+      expect(page.nextCursor).toBe("1994-04:0");
+    },
+  );
 
   describe.each(["detailsOrzeczenie", "OrzeczeniePlikPdf"])(
     "%s",
@@ -785,7 +814,6 @@ describe("walking decision-date months oldest first", () => {
           "adapter_error",
           undefined,
         ],
-        ["a wrong-shape object", { status: 500 }, "adapter_error", undefined],
       ])(
         "fails the page on %s",
         async (_label, payload, stopKind, httpStatus) => {

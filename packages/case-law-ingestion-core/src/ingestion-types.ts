@@ -1,3 +1,4 @@
+// parser-output-unchanged: held checkpoint bookkeeping does not change parsed decisions.
 // parser-output-unchanged: adds a stored-document constructor; standing crawl and stored replay outputs are unchanged.
 // parser-output-unchanged: a decision type spelled as an address is refused at this boundary; every registered adapter emits printed labels, so their output is unchanged.
 // parser-output-unchanged: Removes migration-only field exclusions after all producers migrate.
@@ -45,6 +46,7 @@ import type {
   DocumentStage,
   DocumentStageObserver,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
+import type { IngestionStopKind } from "@stll/legal-atlas/ingestion-cycle";
 
 import { AdapterFetchError } from "./adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "./adapter-manifest";
@@ -664,8 +666,8 @@ export type SyncPage = {
    */
   unreadItems?: readonly UnreadListedItem[] | undefined;
   nextCursor: string | null;
-  /** Commit this page's checkpoint and resume from it in the next cycle. */
-  endCycle?: true | undefined;
+  /** Persist retry bookkeeping for this held page and end the cycle. */
+  holdCheckpoint?: { stopKind: IngestionStopKind } | undefined;
   /**
    * The listing request whose response these decisions were read from.
    *

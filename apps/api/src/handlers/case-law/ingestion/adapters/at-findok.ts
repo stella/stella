@@ -340,6 +340,9 @@ const decompressGzipIfNeeded = async (
   );
 };
 
+const isInactiveManifestRow = (row: unknown): boolean =>
+  isRecord(row) && row["gueltig"] === false;
+
 export const parseFindokManifest = (
   collection: FindokCollection,
   text: string,
@@ -369,7 +372,7 @@ export const parseFindokManifest = (
   for (const raw of rows) {
     // Rows the publisher explicitly marks invalid are outside its active
     // inventory, even when their optional document fields are incomplete.
-    if (isRecord(raw) && raw["gueltig"] === false) {
+    if (isInactiveManifestRow(raw)) {
       continue;
     }
     const item = manifestItem(raw);
@@ -507,6 +510,10 @@ const createManifestLoader = (
       headers: pageHeaders,
       adapterKey: ADAPTER_KEYS.AT_FINDOK,
       cursor: null,
+      isEmpty: (value) =>
+        isRecord(value) &&
+        Array.isArray(value["data"]) &&
+        value["data"].every(isInactiveManifestRow),
       expectation: {
         kind: "json",
         minBytes: 2,
@@ -893,6 +900,7 @@ const buildDecision = async ({
     headers: response.headers,
     adapterKey: ADAPTER_KEYS.AT_FINDOK,
     cursor,
+    isEmpty: () => false,
     expectation: { kind: "zip", minBytes: 22 },
   });
   if (validatedPage.isErr()) {
@@ -908,8 +916,11 @@ const buildDecision = async ({
   if (xml === null) {
     const invalidArchive = readPublisherBytesPage({
       body: compressed,
+      headers: response.headers,
+      httpStatus: response.status,
       adapterKey: ADAPTER_KEYS.AT_FINDOK,
       cursor,
+      isEmpty: () => false,
       inspect: () => Result.err({ type: "expected-content-invalid" }),
     });
     if (invalidArchive.isErr()) {
@@ -921,6 +932,7 @@ const buildDecision = async ({
     body: xml,
     adapterKey: ADAPTER_KEYS.AT_FINDOK,
     cursor,
+    isEmpty: () => false,
     expectation: {
       kind: "xml",
       minBytes: 3,

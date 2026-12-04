@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-ns] Empty-view refusal preserves accepted listing rows.
 // parser-output-unchanged: [cz-ns] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -1929,6 +1930,10 @@ export const czNsAdapter = defineSourceAdapter({
           cursor,
           headers: listPage.headers,
           body: listPage.body,
+          isEmpty: (value) =>
+            isDominoViewResponse(value) &&
+            (Number(value["@toplevelentries"]) === 0 ||
+              !normalizeViewEntries(value.viewentry).some(isDominoViewEntry)),
           expectation: {
             kind: "json",
             minBytes: 2,

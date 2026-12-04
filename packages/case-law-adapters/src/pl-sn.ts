@@ -383,44 +383,24 @@ type ProxyResponse = {
   url: string;
 };
 
-const isExpectedProxyContent = (payload: unknown, task: ProxyTask): boolean => {
-  if (Array.isArray(payload)) {
-    return task === PROXY_TASK.SEARCH || payload.length === 0;
-  }
-  if (!isRecord(payload)) {
-    return false;
-  }
-  switch (task) {
-    case PROXY_TASK.SEARCH:
-      return false;
-    case PROXY_TASK.DETAILS:
-      return SOURCE_FIELDS.some((field) => Object.hasOwn(payload, field));
-    case PROXY_TASK.DOCUMENT:
-      return typeof payload["raw"] === "string";
-    default:
-      task satisfies never;
-      return panic("Unhandled PL-SN proxy task");
-  }
-};
-
 const isEmptyProxyContent = (payload: unknown, task: ProxyTask): boolean => {
-  if (Array.isArray(payload)) {
-    return !payload.some(
-      (row: unknown) =>
-        isRecord(row) &&
-        plSnListingIdentity(normalizePlSnListingItem(row)).type !==
-          "unidentifiable",
-    );
-  }
-  if (!isRecord(payload)) {
-    return false;
-  }
   switch (task) {
     case PROXY_TASK.SEARCH:
-      return false;
+      return (
+        !Array.isArray(payload) ||
+        !payload.some(
+          (row: unknown) =>
+            isRecord(row) &&
+            plSnListingIdentity(normalizePlSnListingItem(row)).type !==
+              "unidentifiable",
+        )
+      );
     case PROXY_TASK.DETAILS:
-      return Object.values(normalizePlSnDetail(payload)).every(
-        (value) => value === undefined,
+      return (
+        !isRecord(payload) ||
+        Object.values(normalizePlSnDetail(payload)).every(
+          (value) => value === undefined,
+        )
       );
     case PROXY_TASK.DOCUMENT:
       return decodePlSnDocument(payload) === undefined;
@@ -460,7 +440,12 @@ const inspectProxyBody = (
       ...(documentedRefusal ? { refusalEvidence: "documented" } : {}),
     });
   }
-  return isExpectedProxyContent(payload, task)
+  // The detail and file tasks can answer with an envelope containing no
+  // document. Keep the listed decision and let those readers decide whether
+  // the payload adds any detail or a file.
+  return (
+    task === PROXY_TASK.SEARCH ? Array.isArray(payload) : payload !== null
+  )
     ? Result.ok({ raw, payload, url })
     : Result.err({ type: "expected-content-invalid", message });
 };

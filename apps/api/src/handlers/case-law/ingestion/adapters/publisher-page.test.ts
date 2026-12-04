@@ -13,7 +13,11 @@ import { ingestionStopKindOf } from "@/api/lib/errors/tagged-errors";
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
 
-const context = { adapterKey: "cz-regional", cursor: "2026-01-01:0" };
+const context = {
+  adapterKey: "cz-regional",
+  cursor: "2026-01-01:0",
+  isEmpty: () => false,
+};
 
 const pageError = (result: Result<unknown, PublisherPageError>) =>
   result.isErr() ? result.error : panic("Expected a publisher page error");
@@ -503,10 +507,10 @@ describe("a bot-management challenge in place of the publisher", () => {
       body,
       headers: new Headers({ "retry-after": "30" }),
       httpStatus: 200,
+      isEmpty: (value) => Array.isArray(value) && value.length === 0,
       expectation: {
         kind: "json",
         shape: Array.isArray,
-        isEmpty: (value) => Array.isArray(value) && value.length === 0,
       },
     });
     if (empty) {
@@ -537,6 +541,7 @@ describe("a bot-management challenge in place of the publisher", () => {
       emptyBody: "inspect",
       headers: new Headers({ "cf-mitigated": "challenge" }),
       inspect: () => Result.ok([]),
+      isEmpty: (value) => value.length === 0,
     });
     expect(pageError(result).classification).toBe("refusal");
   });

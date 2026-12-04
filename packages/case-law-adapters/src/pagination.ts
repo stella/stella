@@ -944,17 +944,18 @@ export const createPagePaginatedFetch = <TResponse>(
             httpStatus: response.status,
             adapterKey: opts.adapterKey,
             cursor,
+            isEmpty: (value) => {
+              if (!opts.isResponse(value)) {
+                return panic(
+                  "Validated publisher page has an invalid envelope",
+                );
+              }
+              const { items, total } = opts.extractItems(value);
+              return items.length === 0 || total === 0;
+            },
             expectation: {
               kind: "json",
               shape: opts.isResponse,
-              isEmpty: (value) => {
-                if (!opts.isResponse(value)) {
-                  return panic(
-                    "Validated publisher page has an invalid envelope",
-                  );
-                }
-                return opts.extractItems(value).items.length === 0;
-              },
               contentType:
                 opts.unparseablePage === "retry-once" ? "advisory" : undefined,
             },

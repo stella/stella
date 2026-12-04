@@ -1614,6 +1614,7 @@ export const fetchPlKioDecision = async ({
     adapterKey: ADAPTER_KEYS.PL_KIO,
     cursor,
     refusalScope: "document",
+    isEmpty: () => false,
     inspect: (body) => {
       const read = inspectPlKioDetail(body);
       return read.isErr()

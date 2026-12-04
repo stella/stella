@@ -38,6 +38,7 @@ import {
 } from "@stll/legal-atlas/document-fetch-diagnostics";
 import {
   CYCLE_HALT_REASON,
+  CYCLE_OUTCOME,
   INGESTION_STOP_KIND,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { createSha256 } from "@stll/sha256/node";
@@ -1555,7 +1556,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
         decisions: [],
         publisherRequest: PUBLISHER_REQUEST.FAILED,
         nextCursor: "retry-cursor",
-        endCycle: true,
+        holdCheckpoint: { stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR },
       });
     };
     const result = await runIngestionPipeline({
@@ -1569,9 +1570,16 @@ describe("runIngestionPipeline — cycle deadline", () => {
     });
     expect(fetches).toEqual([source.syncCursor]);
     expect(checkpoints).toEqual(["retry-cursor"]);
-    expect(result.pagesProcessed).toBe(1);
-    expect(result.nextCursor).toBe("retry-cursor");
-    expect(result.haltReason).toBeNull();
+    expect(result).toMatchObject({
+      outcome: CYCLE_OUTCOME.COMPLETED,
+      pagesProcessed: 0,
+      nextCursor: "retry-cursor",
+      haltReason: null,
+      holdCheckpoint: {
+        cursorBefore: source.syncCursor,
+        stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+      },
+    });
   });
 
   for (const stopKind of [

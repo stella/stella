@@ -309,9 +309,20 @@ const searchPage = ({
   ${withScript ? scriptBlock(scriptParams) : ""}
 </body></html>`;
 
-const UNCOUNTED_SEARCH_PAGE = `<html><body>
-  <div id="contenttable"></div><table class="infinite-scroll"></table>
+// The count and pagination script of a recorded NSS search response.
+const RECORDED_COUNTED_SEARCH_PAGE = `<html><body>
+<h6>Počet nalezených záznamů: 14939
+<script>
+  var currParams = '${CURR_PARAMS_CODELIST_JSON}';
+  var currSort = ' order by  zvht38.Hodnota NOOR , zvhdt1.Hodnota DESC , zvht2.Hodnota ASC , zvcp7.Nazev NOOR , zvcp8.Nazev NOOR , zvcp9.Nazev NOOR , zvht13.Hodnota NOOR , zvht34.Hodnota NOOR , zvht35.Hodnota NOOR ';
+  var currViewId = '1';
+</script>
 </body></html>`;
+
+const UNCOUNTED_SEARCH_PAGE = RECORDED_COUNTED_SEARCH_PAGE.replace(
+  "Počet nalezených záznamů: 14939",
+  "",
+);
 
 const MAINTENANCE_PAGE = "<html><body><h1>Probíhá údržba</h1></body></html>";
 
@@ -380,6 +391,8 @@ const detailPage = ({
 type RecordedRequest = { method: string; url: string; body: string };
 
 type StubOptions = {
+  /** Landing response before the search is submitted. */
+  landing?: Response;
   /** Search responses, one per POST /Home/Index, last one repeats. */
   search?: readonly Response[];
   /** Continuation responses, one per POST /Home/MyResTRowsCont. */
@@ -416,6 +429,7 @@ const installStub = ({
   documentStatus = 200,
   detailStatus = documentStatus,
   htmlDocumentStatus = documentStatus,
+  landing = htmlResponse(SESSION_PAGE),
   legalSentence,
   search = [],
 }: StubOptions): { requests: RecordedRequest[]; timeouts: number[] } => {
@@ -480,7 +494,7 @@ const installStub = ({
           );
         }
         if (url.pathname === "/") {
-          return htmlResponse(SESSION_PAGE);
+          return landing;
         }
         return htmlResponse(`unexpected request: ${url.toString()}`, 500);
       };
@@ -1035,8 +1049,35 @@ describe("cz-nss listSlicePage", () => {
     const error = await rejectionOf(
       reconciliation.listSlicePage({ slice: SLICE, page: 0 }),
     );
-    expect(error).toBeInstanceOf(Error);
-    expect(String(error)).toContain("carried 2 of the 40 rows");
+    expect(error).toMatchObject({
+      name: "PublisherPageError",
+      stopKind: "adapter_error",
+      message: expect.stringContaining("carried 2 of the 40 rows"),
+    });
+  });
+
+  test("classifies a short continuation as unusable before settling the slice", async () => {
+    installStub({
+      search: [
+        htmlResponse(
+          searchPage({
+            statedCount: CZ_NSS_FIRST_PAGE_ROWS + 2,
+            rows: fullPageRows(CZ_NSS_FIRST_PAGE_ROWS),
+          }),
+        ),
+      ],
+      continuation: [htmlResponse(rowBlock(REGIONAL_ROW))],
+    });
+
+    expect(
+      await rejectionOf(
+        reconciliation.listSlicePage({ slice: SLICE, page: 1 }),
+      ),
+    ).toMatchObject({
+      name: "PublisherPageError",
+      stopKind: "adapter_error",
+      message: expect.stringContaining("carried 1 of the 2 rows"),
+    });
   });
 
   test("refuses a continuation page the endpoint answered empty", async () => {
@@ -1172,7 +1213,7 @@ describe("cz-nss listSlicePage", () => {
     ).toBeInstanceOf(Error);
   });
 
-  test("a page stating no count throws rather than reporting an empty day", async () => {
+  test("a recorded results page with its count removed holds the day", async () => {
     installStub({ search: [htmlResponse(UNCOUNTED_SEARCH_PAGE)] });
 
     const error = await rejectionOf(
@@ -1185,6 +1226,48 @@ describe("cz-nss listSlicePage", () => {
       stopKind: "adapter_error",
     });
   });
+
+  test.each([
+    [
+      "challenge body",
+      '<script src="/_Incapsula_Resource"></script>',
+      {},
+      "publisher_refusal",
+    ],
+    [
+      "challenge header",
+      "",
+      { "cf-mitigated": "challenge" },
+      "publisher_refusal",
+    ],
+    ["maintenance", MAINTENANCE_PAGE, {}, "source_unreachable"],
+    [
+      "search form without its token",
+      SESSION_PAGE.replace(' value="token-for-tests"', ""),
+      {},
+      "adapter_error",
+    ],
+  ] as const)(
+    "classifies a landing %s before submitting any search",
+    async (_label, body, headers, stopKind) => {
+      setSystemTime(new Date("2100-01-01T00:00:00Z"));
+      try {
+        const { requests } = installStub({
+          landing: htmlResponse(body, 200, headers),
+        });
+        expect(
+          await rejectionOf(
+            reconciliation.listSlicePage({ slice: SLICE, page: 0 }),
+          ),
+        ).toMatchObject({ name: "PublisherPageError", stopKind });
+        expect(requests.map(({ method, url }) => ({ method, url }))).toEqual([
+          { method: "GET", url: `${BASE_URL}/` },
+        ]);
+      } finally {
+        setSystemTime();
+      }
+    },
+  );
 
   test("a page contradicting its own count throws", async () => {
     installStub({
@@ -1277,7 +1360,7 @@ describe("cz-nss fetchPage", () => {
     );
     expect(retry).toEqual({
       decisions: [],
-      endCycle: true,
+      holdCheckpoint: { stopKind: "adapter_error" },
       publisherRequest: PUBLISHER_REQUEST.FAILED,
       nextCursor: JSON.stringify({
         date: SLICE,
@@ -1312,14 +1395,14 @@ describe("cz-nss fetchPage", () => {
     });
     const start = `${SLICE}:1`;
     const first = (await czNssAdapter.fetchPage(start, {})).unwrap();
-    expect(first.endCycle).toBe(true);
+    expect(first.holdCheckpoint).toEqual({ stopKind: "adapter_error" });
     expect(first.nextCursor).toBe(
       JSON.stringify({ date: SLICE, page: 1, missingCountAttempts: 1 }),
     );
     const second = (
       await czNssAdapter.fetchPage(first.nextCursor, {})
     ).unwrap();
-    expect(second.endCycle).toBe(true);
+    expect(second.holdCheckpoint).toEqual({ stopKind: "adapter_error" });
     expect(second.nextCursor).toBe(
       JSON.stringify({ date: SLICE, page: 1, missingCountAttempts: 2 }),
     );

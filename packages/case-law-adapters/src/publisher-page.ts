@@ -232,7 +232,7 @@ type PublisherPageReaderOptions<
   body: TBody;
   inspect: (body: TBody) => Result<TValue, TEvidence>;
   /** Whether validated content would settle the page without any records. */
-  isEmpty?: ((value: TValue) => boolean) | undefined;
+  isEmpty: (value: TValue) => boolean;
 };
 
 const relayedErrorReason = ({
@@ -310,7 +310,7 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
       ? Result.err({ type: "too-small" })
       : inspect(body);
   if (inspected.isOk()) {
-    return hasRetryAfter && isEmpty?.(inspected.value) === true
+    return hasRetryAfter && isEmpty(inspected.value)
       ? refusal(null)
       : Result.ok(inspected.value);
   }
@@ -375,12 +375,12 @@ type PublisherPageExpectation = {
   contentType?: "advisory" | undefined;
   /** Shape of the parsed JSON, or the text/bytes for other content kinds. */
   shape?: (value: unknown) => boolean;
-  isEmpty?: ((value: unknown) => boolean) | undefined;
 };
 
 type ValidatePublisherPageOptions = PublisherPageContext & {
   body: string | Uint8Array;
   expectation: PublisherPageExpectation;
+  isEmpty: (value: unknown) => boolean;
 };
 
 const MIME_TYPES = {
@@ -542,7 +542,6 @@ export const validatePublisherPage = ({
     {
       ...context,
       body,
-      isEmpty: expectation.isEmpty,
       inspect: (payload) =>
         inspectPublisherPage(payload, expectation, context.headers),
     },

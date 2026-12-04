@@ -127,7 +127,7 @@ import {
   type StoredReadOutcome,
   storedReadUnavailable,
 } from "@/api/lib/errors/read-outcome";
-import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -2456,7 +2456,10 @@ const initSession = async (signal: AbortSignal): Promise<SessionState> => {
 
   const response = read.value;
   const htmlRead = await readBodyText(read, signal);
-  if (htmlRead.type !== "present") {
+  if (
+    htmlRead.type !== "present" &&
+    !(htmlRead.type === "unavailable" && htmlRead.cause.kind === "empty-body")
+  ) {
     throw unreadPublisherError({
       outcome: htmlRead,
       message: "NSS session init failed",
@@ -2464,19 +2467,38 @@ const initSession = async (signal: AbortSignal): Promise<SessionState> => {
       cursor: null,
     });
   }
-  const html = htmlRead.value;
-  const cookies = extractCookies(response);
-  const token = extractAntiforgeryToken(html);
-
-  if (!token) {
-    throw new AdapterFetchError({
-      message: "NSS: antiforgery token not found",
-      adapterKey: ADAPTER_KEYS.CZ_NSS,
-      cursor: null,
-    });
+  const checked = readPublisherTextPage({
+    body: htmlRead.type === "present" ? htmlRead.value : "",
+    headers: response.headers,
+    httpStatus: response.status,
+    adapterKey: ADAPTER_KEYS.CZ_NSS,
+    cursor: null,
+    isEmpty: () => false,
+    inspect: (
+      html,
+    ): Result<Omit<SessionState, "cookies">, PublisherPageEvidence> => {
+      const token = extractAntiforgeryToken(html);
+      const formFields = extractFormFields(html);
+      if (token) {
+        return Result.ok({ token, formFields });
+      }
+      const hasSearchForm =
+        formFields.has(DATE_FROM_FIELD) ||
+        formFields.has(DATE_TO_FIELD) ||
+        load(html)('input[name="__RequestVerificationToken"]').length > 0;
+      return Result.err({
+        type: hasSearchForm
+          ? "expected-content-invalid"
+          : "expected-content-missing",
+        message: "NSS: antiforgery token not found",
+      });
+    },
+  });
+  if (checked.isErr()) {
+    throw checked.error;
   }
 
-  return { cookies, token, formFields: extractFormFields(html) };
+  return { ...checked.value, cookies: extractCookies(response) };
 };
 
 /**
@@ -2513,14 +2535,17 @@ const DATE_TO_FIELD =
   "vyhledavaciSekce[1].vyhledavaciPodminka[0]" +
   ".vyhledavaciPodminkaHodnota[0].HodnotaDatumACasDo";
 
-type SearchResult =
+type SearchPage =
   | {
       type: "present";
       rows: ParsedRow[];
       continuation: ListingContinuation;
       statedCount: number;
     }
-  | { type: "absent"; statedCount: 0 }
+  | { type: "absent"; statedCount: 0 };
+
+type SearchResult =
+  | SearchPage
   | { type: "missing-count"; error: PublisherPageError }
   | { type: "failed"; error: AdapterFetchError };
 
@@ -2541,8 +2566,29 @@ const requireSearchResult = (read: SearchResult) => {
 
 const NSS_RESULT_RECORD_LINK = 'a[href^="/DokumentDetail/Index/"]';
 const hasNssResultStructure = (html: string): boolean =>
-  load(html)(`#contenttable, table.infinite-scroll, ${NSS_RESULT_RECORD_LINK}`)
-    .length > 0;
+  load(html)(NSS_RESULT_RECORD_LINK).length > 0 ||
+  extractContinuation(html) !== undefined;
+
+const incompletePage = ({
+  date,
+  page,
+  statedCount,
+  rowCount,
+}: {
+  date: string;
+  page: number;
+  statedCount: number;
+  rowCount: number;
+}): PublisherPageEvidence | undefined => {
+  const expectedRows = czNssExpectedRows({ page, statedCount });
+  if (rowCount >= expectedRows) {
+    return undefined;
+  }
+  return {
+    type: "expected-content-invalid",
+    message: `NSS page ${page} of ${date} carried ${rowCount} of the ${expectedRows} rows its stated count of ${statedCount} requires`,
+  };
+};
 
 /**
  * Execute a search for a specific date by submitting the form to /Home/Index
@@ -2555,12 +2601,14 @@ const executeSearch = async ({
   signal,
   cursor = date,
   missingCountMessage = `NSS stated no result count for ${date}`,
+  requireCompleteFirstPage = false,
 }: {
   session: SessionState;
   date: string;
   signal: AbortSignal;
   cursor?: string;
   missingCountMessage?: string;
+  requireCompleteFirstPage?: boolean;
 }): Promise<SearchResult> => {
   const czDate = formatCzDate(parseCursorDate(date));
 
@@ -2626,19 +2674,14 @@ const executeSearch = async ({
     };
   }
   const body = htmlRead.type === "present" ? htmlRead.value : "";
-  const checked = readPublisherTextPage({
+  const checked = readPublisherTextPage<SearchPage>({
     body,
     headers: response.headers,
     httpStatus: response.status,
     adapterKey: ADAPTER_KEYS.CZ_NSS,
     cursor,
     isEmpty: (page) => page.type === "absent",
-    inspect: (
-      html,
-    ): Result<
-      Extract<SearchResult, { type: "present" | "absent" }>,
-      PublisherPageEvidence
-    > => {
+    inspect: (html) => {
       const statedCount = statedResultCount(html);
       if (statedCount === null) {
         if (hasNssResultStructure(html)) {
@@ -2668,6 +2711,17 @@ const executeSearch = async ({
           type: "expected-content-invalid",
           message: `NSS results for ${date} contained no readable listing rows`,
         });
+      }
+      if (requireCompleteFirstPage) {
+        const incomplete = incompletePage({
+          date,
+          page: 0,
+          statedCount,
+          rowCount: rows.length,
+        });
+        if (incomplete !== undefined) {
+          return Result.err(incomplete);
+        }
       }
       const continuation = extractContinuation(html);
       if (continuation === undefined || continuation.conditions === "[]") {
@@ -2700,6 +2754,7 @@ type FetchResultPageOptions = {
    * record from a query the endpoint refused.
    */
   statedCount: number | null;
+  requireCompletePage?: boolean;
   signal: AbortSignal;
 };
 
@@ -2719,6 +2774,7 @@ const fetchResultPage = async ({
   date,
   page,
   statedCount,
+  requireCompletePage = false,
   session,
   signal,
 }: FetchResultPageOptions): Promise<Result<ParsedRow[], AdapterFetchError>> => {
@@ -2780,7 +2836,7 @@ const fetchResultPage = async ({
   // is refused for the same reason: nothing here can say the day is over.
   const requiredRows =
     statedCount === null ? null : czNssExpectedRows({ page, statedCount });
-  const checked = readPublisherTextPage({
+  const checked = readPublisherTextPage<ParsedRow[]>({
     body: htmlRead.type === "present" ? htmlRead.value : "",
     headers: read.value.headers,
     httpStatus: read.value.status,
@@ -2790,6 +2846,17 @@ const fetchResultPage = async ({
     isEmpty: (rows) => rows.length === 0,
     inspect: (html) => {
       const rows = parseResultRows(html);
+      if (requireCompletePage && statedCount !== null && rows.length > 0) {
+        const incomplete = incompletePage({
+          date,
+          page,
+          statedCount,
+          rowCount: rows.length,
+        });
+        if (incomplete !== undefined) {
+          return Result.err(incomplete);
+        }
+      }
       return rows.length > 0 || (requiredRows === 0 && html.trim() === "")
         ? Result.ok(rows)
         : Result.err({
@@ -3108,7 +3175,12 @@ const listCzNssSlicePage = async ({
 
   const session = await getSession(effectiveSignal);
   const search = requireSearchResult(
-    await executeSearch({ session, date: slice, signal: effectiveSignal }),
+    await executeSearch({
+      session,
+      date: slice,
+      signal: effectiveSignal,
+      requireCompleteFirstPage: page === 0,
+    }),
   );
 
   if (search.type === "absent") {
@@ -3125,6 +3197,7 @@ const listCzNssSlicePage = async ({
           date: slice,
           page,
           statedCount: search.statedCount,
+          requireCompletePage: true,
           session,
           signal: effectiveSignal,
         });
@@ -3135,27 +3208,6 @@ const listCzNssSlicePage = async ({
     throw error;
   }
   const rows = continued === null ? search.rows : continued.value;
-
-  // How many rows this page must carry, from the count the portal stated for
-  // the whole day. A short page is refused rather than returned, because the
-  // engine measures a slice by the identities the walk produced: a page that
-  // quietly came back empty (the continuation endpoint answers 200 with no
-  // body when it does not recognise the query) or that a changed table markup
-  // parsed only part of would undercount `reported`, and an undercounted
-  // `reported` reads as a fully collected day and settles it forever. Left
-  // unwritten, the day keeps its previous row and the failure surfaces in the
-  // loop's tally.
-  const expectedRows = czNssExpectedRows({
-    page,
-    statedCount: search.statedCount,
-  });
-  if (rows.length < expectedRows) {
-    throw new AdapterFetchError({
-      message: `NSS page ${page} of ${slice} carried ${rows.length} of the ${expectedRows} rows its stated count of ${search.statedCount} requires`,
-      adapterKey: ADAPTER_KEYS.CZ_NSS,
-      cursor: slice,
-    });
-  }
 
   return {
     items: rows.map((row) => ({
@@ -3633,7 +3685,7 @@ export const czNssAdapter = defineSourceAdapter({
           );
           return {
             decisions: [],
-            endCycle: true,
+            holdCheckpoint: { stopKind: checkedSearch.error.stopKind },
             publisherRequest: PUBLISHER_REQUEST.FAILED,
             nextCursor: JSON.stringify({
               date,
