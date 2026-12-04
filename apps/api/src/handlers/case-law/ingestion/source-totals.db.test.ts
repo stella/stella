@@ -212,6 +212,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total: 12,
       asOf: read,
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: read,
     });
     expect(await readOutcome()).toEqual({
       readAt: read,
@@ -244,6 +245,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total: 12,
       asOf: newer,
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: newer,
     });
     await recordSourceReportedTotalUnreadable({
       scopedDb,
@@ -271,12 +273,44 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total: 13,
       asOf: new Date("2026-08-01T10:02:00.000Z"),
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: new Date("2026-08-01T10:02:00.000Z"),
     });
     expect(await readOutcome()).toEqual({
       readAt: latest,
       unreadableSince: latest,
       errorTag: "timeout",
     });
+  });
+
+  test("a read that commits after a newer read keeps the newer figure", async () => {
+    const adapterKey = await seedSource();
+    const newer = new Date("2026-08-01T10:01:00.000Z");
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 120,
+      asOf: newer,
+      origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: newer,
+    });
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: 100,
+      asOf: new Date("2026-08-01T10:00:00.000Z"),
+      origin: SOURCE_TOTAL_ORIGIN.LISTING_CENSUS,
+      readAt: new Date("2026-08-01T10:00:00.000Z"),
+    });
+    expect(await readTrio(adapterKey)).toEqual({
+      reportedTotal: 120,
+      reportedTotalAsOf: newer,
+      reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+    });
+    const [read] = await db
+      .select({ readAt: caseLawSources.reportedTotalReadAt })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.adapterKey, adapterKey));
+    expect(read?.readAt).toEqual(newer);
   });
 
   test("a later set replaces every member, origin included", async () => {
@@ -296,6 +330,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total: 11,
       asOf,
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: asOf,
     });
 
     expect(await readTrio(adapterKey)).toEqual({
@@ -325,6 +360,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total,
       asOf: new Date("2026-08-11T09:00:00.000Z"),
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: new Date("2026-08-11T09:00:00.000Z"),
     }).catch((error: unknown) => error);
 
     expect(rejection).toBeInstanceOf(SourceReportedTotalError);
@@ -347,6 +383,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       total: 2_147_483_647,
       asOf: new Date("2026-08-11T09:00:00.000Z"),
       origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+      readAt: new Date("2026-08-11T09:00:00.000Z"),
     });
 
     expect(applied).toBe(true);
@@ -381,13 +418,13 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     async (origin) => {
       const adapterKey = await seedSource();
 
-      const applied = await setSourceReportedTotal({
-        scopedDb,
-        adapterKey,
-        total: 3,
-        asOf: new Date("2026-08-11T09:00:00.000Z"),
-        origin,
-      });
+      const asOf = new Date("2026-08-11T09:00:00.000Z");
+      // A figure recorded by hand is no read, so it carries no read time.
+      const applied = await setSourceReportedTotal(
+        origin === SOURCE_TOTAL_ORIGIN.OPERATOR
+          ? { scopedDb, adapterKey, total: 3, asOf, origin }
+          : { scopedDb, adapterKey, total: 3, asOf, origin, readAt: asOf },
+      );
 
       expect(applied).toBe(true);
       expect((await readTrio(adapterKey))?.reportedTotalOrigin).toBe(origin);
@@ -761,6 +798,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         total: 42,
         asOf,
         origin: "adapter-poll",
+        readAt: asOf,
       }),
     ).toBe(true);
     expect(await readTrio(adapterKey)).toEqual({

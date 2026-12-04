@@ -1665,6 +1665,8 @@ export const runCaseLawIngest = async (
           total,
           asOf,
           origin: sourceTotalOriginOf(basis),
+          // The sweep reads the publisher at the moment its figure describes.
+          readAt: asOf,
         }),
       recordUnreadable: async (unreadable) => {
         await recordSourceReportedTotalUnreadable({

@@ -1950,12 +1950,14 @@ const walkSlice = async ({
   // reported total follows the listing on every walk of it.
   if (reconciliation.wholeSource?.slice === slice && summary.keyable > 0) {
     await lease.beforeDatabaseMark();
+    const listedAt = now();
     await setSourceReportedTotal({
       scopedDb,
       adapterKey,
       total: summary.keyable,
-      asOf: now(),
+      asOf: listedAt,
       origin: sourceTotalOriginOf(SOURCE_TOTAL_BASIS.OWN_LISTING),
+      readAt: listedAt,
     });
   }
   await lease.beforeDatabaseMark();

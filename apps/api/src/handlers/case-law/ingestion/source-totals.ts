@@ -223,13 +223,29 @@ export class SourceReportedTotalError extends TaggedError(
   message: string;
 }> {}
 
+/** Every origin but a figure recorded by hand: a read of the publisher. */
+export type SourceTotalReadOrigin = Exclude<
+  SourceTotalOrigin,
+  typeof SOURCE_TOTAL_ORIGIN.OPERATOR
+>;
+
 type SetSourceReportedTotalOptions = {
   scopedDb: ScopedDb;
   adapterKey: string;
   total: number;
+  /** The day the figure describes. */
   asOf: Date;
-  origin: SourceTotalOrigin;
-};
+} & (
+  | { origin: typeof SOURCE_TOTAL_ORIGIN.OPERATOR }
+  | {
+      origin: SourceTotalReadOrigin;
+      /**
+       * When the publisher was read. Reads apply in this order whatever order
+       * they commit in; a census over a past range reads now.
+       */
+      readAt: Date;
+    }
+);
 
 /**
  * The one place a count's basis becomes the label stored beside it. Every
@@ -239,7 +255,7 @@ type SetSourceReportedTotalOptions = {
  */
 export const sourceTotalOriginOf = (
   basis: SourceTotalBasis,
-): SourceTotalOrigin => {
+): SourceTotalReadOrigin => {
   switch (basis) {
     case SOURCE_TOTAL_BASIS.PUBLISHER_STATED:
       return SOURCE_TOTAL_ORIGIN.ADAPTER_POLL;
@@ -272,13 +288,10 @@ export type SourceReportedTotal = {
  *
  * Returns false when no source carries `adapterKey`.
  */
-export const setSourceReportedTotal = async ({
-  scopedDb,
-  adapterKey,
-  total,
-  asOf,
-  origin,
-}: SetSourceReportedTotalOptions): Promise<boolean> => {
+export const setSourceReportedTotal = async (
+  options: SetSourceReportedTotalOptions,
+): Promise<boolean> => {
+  const { scopedDb, adapterKey, total, asOf } = options;
   if (
     !Number.isSafeInteger(total) ||
     total <= 0 ||
@@ -293,25 +306,35 @@ export const setSourceReportedTotal = async ({
       message: "reported total asOf must be a valid date",
     });
   }
+  if (
+    options.origin !== SOURCE_TOTAL_ORIGIN.OPERATOR &&
+    Number.isNaN(options.readAt.getTime())
+  ) {
+    throw new SourceReportedTotalError({
+      message: "reported total readAt must be a valid date",
+    });
+  }
 
   return await scopedDb(async (tx) => {
     const updated = await writeSourceTotals({
       tx,
-      values: {
-        reportedTotal: total,
-        reportedTotalAsOf: asOf,
-        reportedTotalOrigin: origin,
-        // A good read of the publisher ends any run of failed ones. A figure
-        // recorded by hand is no read of the publisher, so it leaves the
-        // read's outcome as it was.
-        ...(origin === SOURCE_TOTAL_ORIGIN.OPERATOR
-          ? {}
-          : {
-              reportedTotalReadAt: latestReadAt(asOf),
-              reportedTotalUnreadableSince: sql`CASE WHEN ${readIsLatest(asOf)} THEN NULL ELSE ${caseLawSources.reportedTotalUnreadableSince} END`,
-              reportedTotalErrorTag: sql`CASE WHEN ${readIsLatest(asOf)} THEN NULL ELSE ${caseLawSources.reportedTotalErrorTag} END`,
+      // A figure recorded by hand is an explicit override: it always stands
+      // and, being no read of the publisher, leaves the read's outcome as it
+      // was. A read applies only when no newer read is stored; it then ends
+      // any run of failed ones.
+      values:
+        options.origin === SOURCE_TOTAL_ORIGIN.OPERATOR
+          ? {
+              reportedTotal: total,
+              reportedTotalAsOf: asOf,
+              reportedTotalOrigin: options.origin,
+            }
+          : readValues({
+              total,
+              asOf,
+              origin: options.origin,
+              readAt: options.readAt,
             }),
-      },
       where: eq(caseLawSources.adapterKey, adapterKey),
     });
 
@@ -330,6 +353,29 @@ const readIsLatest = (at: Date) =>
 
 const latestReadAt = (at: Date) =>
   sql`greatest(${caseLawSources.reportedTotalReadAt}, ${at.toISOString()}::timestamptz)`;
+
+/** The columns a good read writes, each kept as stored for a stale read. */
+const readValues = ({
+  total,
+  asOf,
+  origin,
+  readAt,
+}: {
+  total: number;
+  asOf: Date;
+  origin: SourceTotalReadOrigin;
+  readAt: Date;
+}) => {
+  const latest = readIsLatest(readAt);
+  return {
+    reportedTotal: sql`CASE WHEN ${latest} THEN ${total} ELSE ${caseLawSources.reportedTotal} END`,
+    reportedTotalAsOf: sql`CASE WHEN ${latest} THEN ${asOf.toISOString()}::timestamptz ELSE ${caseLawSources.reportedTotalAsOf} END`,
+    reportedTotalOrigin: sql`CASE WHEN ${latest} THEN ${origin} ELSE ${caseLawSources.reportedTotalOrigin} END`,
+    reportedTotalReadAt: latestReadAt(readAt),
+    reportedTotalUnreadableSince: sql`CASE WHEN ${latest} THEN NULL ELSE ${caseLawSources.reportedTotalUnreadableSince} END`,
+    reportedTotalErrorTag: sql`CASE WHEN ${latest} THEN NULL ELSE ${caseLawSources.reportedTotalErrorTag} END`,
+  };
+};
 
 /** The longest error tag the source row keeps. */
 const REPORTED_TOTAL_ERROR_TAG_LENGTH = 64;

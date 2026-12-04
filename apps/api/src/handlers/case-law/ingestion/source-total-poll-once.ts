@@ -3,8 +3,10 @@ import { panic, Result } from "better-result";
 import { readingOfSourceTotal } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 
-import type { SourceTotalOrigin } from "@/api/db/schema";
-import { sourceTotalOriginOf } from "@/api/handlers/case-law/ingestion/source-totals";
+import {
+  sourceTotalOriginOf,
+  type SourceTotalReadOrigin,
+} from "@/api/handlers/case-law/ingestion/source-totals";
 import { errorTag } from "@/api/lib/errors/error-tag";
 
 export const POLL_OUTCOME = {
@@ -36,7 +38,8 @@ type PollSourceTotalOnceOptions = {
     adapterKey: string;
     total: number;
     asOf: Date;
-    origin: SourceTotalOrigin;
+    origin: SourceTotalReadOrigin;
+    readAt: Date;
   }) => Promise<boolean>;
   /** Records that the publisher's total could not be read. */
   recordUnreadable: (options: {
@@ -120,7 +123,9 @@ export const pollSourceTotalOnce = async ({
   const { basis, total } = reading;
   const origin = sourceTotalOriginOf(basis);
   const write = await Result.tryPromise({
-    try: async () => await recordTotal({ adapterKey, total, asOf, origin }),
+    // A poll reads the publisher at the moment its figure describes.
+    try: async () =>
+      await recordTotal({ adapterKey, total, asOf, origin, readAt: asOf }),
     catch: (error: unknown) => error,
   });
   if (Result.isError(write)) {

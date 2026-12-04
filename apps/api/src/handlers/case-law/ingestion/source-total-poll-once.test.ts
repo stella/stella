@@ -129,6 +129,7 @@ describe("operator total poll", () => {
         total: 1234,
         asOf: AS_OF,
         origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+        readAt: AS_OF,
       },
     ]);
   });
