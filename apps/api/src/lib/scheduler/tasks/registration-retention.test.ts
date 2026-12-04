@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { readFileSync } from "node:fs";
 import * as v from "valibot";
 
+import { SECURITY_EMAIL_LOG_RETENTION_DAYS } from "@stll/api-contract/security-email-log";
 import { DAY_IN_MS } from "@stll/time";
 
 import { AGENT_AUTH_ID_JAG_CLOCK_SKEW_SECONDS } from "@/api/agent-auth/id-jag-policy";
@@ -22,6 +23,7 @@ import {
   verification,
 } from "@/api/db/auth-schema";
 import { registrationDailyBudget } from "@/api/db/registration-budget-schema";
+import { securityEmailLog } from "@/api/db/schema";
 import { envApiServerSchema } from "@/api/env-schema";
 import {
   REGISTRATION_RETENTION_BATCH_SIZE,
@@ -53,6 +55,7 @@ beforeEach(async () => {
   await db.delete(agentAssertionReplay).where(sql`true`);
   await db.delete(oauthClient).where(sql`true`);
   await db.delete(registrationDailyBudget).where(sql`true`);
+  await db.delete(securityEmailLog).where(sql`true`);
   await db.delete(user).where(sql`true`);
 });
 
@@ -166,6 +169,7 @@ test("expires unclaimed registrations and unused clients at a fixed point", asyn
     registrationsDeleted: 2,
     clientsDeleted: 5,
     budgetsDeleted: 1,
+    securityEmailsDeleted: 0,
     hasMore: false,
   });
   expect(await remaining()).toEqual([
@@ -183,6 +187,7 @@ test("expires unclaimed registrations and unused clients at a fixed point", asyn
     registrationsDeleted: 0,
     clientsDeleted: 0,
     budgetsDeleted: 0,
+    securityEmailsDeleted: 0,
     hasMore: false,
   });
   expect((await db.select().from(registrationDailyBudget)).length).toBe(1);
@@ -447,4 +452,42 @@ test("expires unused clients created with the database origin default", async ()
   });
   expect((await sweep()).clientsDeleted).toBe(1);
   expect(await remaining()).toEqual([]);
+});
+
+test("expires security email log rows past the retention window", async () => {
+  await db.insert(user).values({
+    id: "security-email-user",
+    name: "Security Email User",
+    email: "security-email@example.test",
+  });
+  const expiredAt = new Date(
+    NOW.getTime() - (SECURITY_EMAIL_LOG_RETENTION_DAYS + 1) * DAY_IN_MS,
+  );
+  const recentAt = new Date(
+    NOW.getTime() - (SECURITY_EMAIL_LOG_RETENTION_DAYS - 1) * DAY_IN_MS,
+  );
+  await db.insert(securityEmailLog).values([
+    {
+      id: "expired-security-email",
+      userId: "security-email-user",
+      kind: "new_device_sign_in",
+      outcome: "accepted",
+      createdAt: expiredAt,
+    },
+    {
+      id: "recent-security-email",
+      userId: "security-email-user",
+      kind: "two_factor_enabled",
+      outcome: "accepted",
+      createdAt: recentAt,
+    },
+  ]);
+
+  const swept = await sweep();
+  expect(swept.securityEmailsDeleted).toBe(1);
+  expect(
+    (await db.select({ id: securityEmailLog.id }).from(securityEmailLog)).map(
+      ({ id }) => id,
+    ),
+  ).toEqual(["recent-security-email"]);
 });

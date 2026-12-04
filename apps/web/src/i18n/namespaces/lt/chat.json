@@ -508,6 +508,7 @@
       "refusalHarnessUnavailable": "Programavimo agentas jūsų kompiuteryje dabar negali priimti šios užklausos. Patikrinkite jį per stella desktop.",
       "refusalModelUnavailable": "Programavimo agentas jūsų kompiuteryje šio modelio nebesiūlo. Pasirinkite kitą meniu Paleisti.",
       "refusalNoComputer": "Nė vienas jūsų kompiuteris neprijungtas.",
+      "refusalOrganizationOff": "Jūsų organizacija neleidžia vykdyti DI narių kompiuteriuose.",
       "refusalPermissionAboveLimit": "Jūsų organizacija neleidžia šių leidimų. Pasirinkite kitą parinktį meniu Leidimai.",
       "refusalPermissionUnavailable": "Programavimo agentas jūsų kompiuteryje negali veikti su šiais leidimais. Pasirinkite kitą parinktį meniu Leidimai.",
       "refusalReasoningEffortUnavailable": "Programavimo agentas jūsų kompiuteryje šiam modeliui nesiūlo šio samprotavimo lygio. Pasirinkite kitą meniu Samprotavimo lygis.",
@@ -527,13 +528,12 @@
       "stateNeedsLogin": "Reikia prisijungti",
       "stateNotInstalled": "Neįdiegta",
       "stateOffline": "Kompiuteris neprisijungęs",
+      "stateOrganizationOff": "Išjungė jūsų organizacija",
       "stateUnavailable": "Šiuo metu nepasiekiama",
       "stateUnsupported": "Ši versija nepalaikoma",
       "waitingForComputer": "Laukiama, kol jūsų kompiuteris vėl prisijungs…",
       "waitingForPickup": "Laukiama, kol jūsų kompiuteris perims šį atsakymą…",
-      "waitingSentAt": "Išsiųsta {time}",
-      "stateOrganizationOff": "Išjungė jūsų organizacija",
-      "refusalOrganizationOff": "Jūsų organizacija neleidžia vykdyti DI narių kompiuteriuose."
+      "waitingSentAt": "Išsiųsta {time}"
     },
     "localRunQuestion": {
       "chooseSeveral": "Pasirinkite visus tinkamus",

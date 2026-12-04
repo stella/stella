@@ -418,6 +418,25 @@
         "deviceActions": "إجراءات أخرى: {device}",
         "devicesDescription": "المواقع تقريبية وتستند إلى عنوان IP. مرّر المؤشر فوق مكان أو اختره لرؤيته على الخريطة.",
         "devicesTitle": "الأجهزة المسجَّل الدخول منها",
+        "emails": {
+          "description": "رسائل البريد الإلكتروني الأمنية الأخيرة التي أرسلتها stella لحسابك. افتح هذه القائمة مباشرة في stella للتحقق مما إذا كانت رسالة الأمان صادرة عنا فعلاً.",
+          "empty": "لم يتم تسجيل أي رسائل أمان خلال آخر {days} يوماً.",
+          "kind": {
+            "newDeviceSignIn": "إشعار تسجيل دخول من جهاز جديد",
+            "organizationRoleElevated": "تم تحديث دور المؤسسة",
+            "signInMethodUnlinked": "تمت إزالة طريقة تسجيل دخول",
+            "twoFactorBackupCodesRegenerated": "تم إنشاء رموز احتياطية جديدة",
+            "twoFactorDisabled": "تم تعطيل المصادقة الثنائية",
+            "twoFactorEnabled": "تم تفعيل المصادقة الثنائية"
+          },
+          "outcome": {
+            "accepted": "تم الإرسال",
+            "acceptedUntracked": "تم الإرسال (غير متتبَّع)",
+            "failed": "فشل الإرسال",
+            "skipped": "لم يُرسل"
+          },
+          "title": "رسائل الأمان"
+        },
         "mapLabel": "خريطة: {place}",
         "navReviewCount": "{count, plural, zero {لا شيء للمراجعة} one {تسجيل دخول واحد للمراجعة} two {تسجيلا دخول للمراجعة} few {# عمليات تسجيل دخول للمراجعة} many {# عملية تسجيل دخول للمراجعة} other {# عملية تسجيل دخول للمراجعة}}",
         "newBadge": "جديد · للمراجعة",
