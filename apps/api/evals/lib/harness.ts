@@ -8,7 +8,9 @@ import type { TokenUsage } from "@tanstack/ai";
 import { panic, Result, TaggedError } from "better-result";
 import { Console } from "node:console";
 import { parseArgs } from "node:util";
+import * as v from "valibot";
 
+import { toJsonValue } from "@/api/lib/json-value";
 import type { JsonValue } from "@/api/lib/json-value";
 
 export const EVAL_OUTCOME = {
@@ -47,6 +49,16 @@ type EvalReportShape<TDetail extends JsonValue> = {
   summarize?: (details: readonly TDetail[]) => string;
 };
 
+/** One run read back from a `--json` file. */
+export type RecordedEvalRun = {
+  modelId: string;
+  repeat: number;
+  latencyMs: number;
+  usage: TokenUsage | null;
+  /** As the file holds it; the eval reads what it needs out of it. */
+  detail: JsonValue;
+};
+
 /** The value given for each flag an eval declares; null when it was left out. */
 type EvalFlagValues<TFlag extends string> = ReadonlyMap<TFlag, string | null>;
 
@@ -76,6 +88,12 @@ export type EvalDefinition<
     scenario: TScenario;
     repeat: number;
     flags: EvalFlagValues<TFlag>;
+  }) => Promise<EvalRunResult<TDetail>>;
+  /** Scores a recorded run again from what it left in its detail, with no
+   *  model call. An eval that defines it takes `--rescore`. */
+  rescore?: (args: {
+    scenario: TScenario;
+    recorded: RecordedEvalRun;
   }) => Promise<EvalRunResult<TDetail>>;
 };
 
@@ -138,6 +156,59 @@ const matchesScenarioFilter = (filter: string, id: string): boolean => {
   return true;
 };
 
+type EvalScenarios<TScenario extends { id: string }> = {
+  id: string;
+  scenarios: readonly TScenario[];
+};
+
+const selectScenarios = <TScenario extends { id: string }>(
+  definition: EvalScenarios<TScenario>,
+  scenarioFilter: string | null,
+): Result<readonly TScenario[], EvalUsageError> => {
+  const scenarios =
+    scenarioFilter === null
+      ? definition.scenarios
+      : definition.scenarios.filter((scenario) =>
+          matchesScenarioFilter(scenarioFilter, scenario.id),
+        );
+  return scenarios.length === 0
+    ? Result.err(
+        new EvalUsageError({
+          message:
+            `No scenario matches "${String(scenarioFilter)}" for ${definition.id}; ` +
+            `known: ${definition.scenarios.map((scenario) => scenario.id).join(", ")}`,
+        }),
+      )
+    : Result.ok(scenarios);
+};
+
+type EvalRunIdentity = Pick<
+  EvalRunRecord<JsonValue>,
+  "evalId" | "modelId" | "scenarioId" | "repeat"
+>;
+
+const scoredRecord = async <TDetail extends JsonValue>(
+  identity: EvalRunIdentity,
+  score: () => Promise<EvalRunResult<TDetail>>,
+): Promise<EvalRunRecord<TDetail>> => {
+  const start = performance.now();
+  // One crashed run must not discard the paid runs before it.
+  const result = await Result.tryPromise({
+    try: score,
+    catch: (error) => (error instanceof Error ? error.message : String(error)),
+  });
+  return Result.isError(result)
+    ? {
+        ...identity,
+        outcome: EVAL_OUTCOME.error,
+        issues: [result.error],
+        latencyMs: Math.round(performance.now() - start),
+        usage: null,
+        detail: null,
+      }
+    : { ...identity, ...result.value };
+};
+
 export const runEval = async <
   TModel,
   TScenario extends { id: string },
@@ -150,22 +221,11 @@ export const runEval = async <
 }: RunEvalArgs<TModel, TScenario, TDetail, TFlag>): Promise<
   Result<EvalRunRecord<TDetail>[], EvalUsageError>
 > => {
-  const { scenarioFilter } = options;
-  const scenarios =
-    scenarioFilter === null
-      ? definition.scenarios
-      : definition.scenarios.filter((scenario) =>
-          matchesScenarioFilter(scenarioFilter, scenario.id),
-        );
-  if (scenarios.length === 0) {
-    return Result.err(
-      new EvalUsageError({
-        message:
-          `No scenario matches "${String(scenarioFilter)}" for ${definition.id}; ` +
-          `known: ${definition.scenarios.map((scenario) => scenario.id).join(", ")}`,
-      }),
-    );
+  const selected = selectScenarios(definition, options.scenarioFilter);
+  if (Result.isError(selected)) {
+    return Result.err(selected.error);
   }
+  const scenarios = selected.value;
   const flagCheck = await definition.checkFlags?.(options.flags);
   if (flagCheck !== undefined && Result.isError(flagCheck)) {
     return Result.err(flagCheck.error);
@@ -193,41 +253,152 @@ export const runEval = async <
               detail: null,
             });
             break;
-          case "resolved": {
-            const start = performance.now();
-            // One crashed run must not discard the paid runs before it.
-            const result = await Result.tryPromise({
-              try: async () =>
-                await definition.run({
-                  model: target.model,
-                  modelId: target.id,
-                  scenario,
-                  repeat,
-                  flags: options.flags,
-                }),
-              catch: (error) =>
-                error instanceof Error ? error.message : String(error),
-            });
+          case "resolved":
             records.push(
-              Result.isError(result)
-                ? {
-                    ...identity,
-                    outcome: EVAL_OUTCOME.error,
-                    issues: [result.error],
-                    latencyMs: Math.round(performance.now() - start),
-                    usage: null,
-                    detail: null,
-                  }
-                : { ...identity, ...result.value },
+              await scoredRecord(
+                identity,
+                async () =>
+                  await definition.run({
+                    model: target.model,
+                    modelId: target.id,
+                    scenario,
+                    repeat,
+                    flags: options.flags,
+                  }),
+              ),
             );
             break;
-          }
           default:
             target satisfies never;
             panic(`Unhandled model target: ${String(target)}`);
         }
       }
     }
+  }
+  return Result.ok(records);
+};
+
+// The per-category token breakdowns a provider may add are not carried back:
+// nothing the report prints reads them.
+const RECORDED_EVAL_SCHEMA = v.object({
+  eval: v.string(),
+  runs: v.array(
+    v.object({
+      modelId: v.string(),
+      scenarioId: v.string(),
+      repeat: v.number(),
+      outcome: v.picklist(Object.values(EVAL_OUTCOME)),
+      issues: v.array(v.string()),
+      latencyMs: v.number(),
+      usage: v.nullable(
+        v.object({
+          promptTokens: v.number(),
+          completionTokens: v.number(),
+          totalTokens: v.number(),
+        }),
+      ),
+      detail: v.unknown(),
+    }),
+  ),
+});
+
+type RescoreEvalArgs<
+  TModel,
+  TScenario extends { id: string },
+  TDetail extends JsonValue,
+  TFlag extends string,
+> = {
+  definition: EvalDefinition<TModel, TScenario, TDetail, TFlag>;
+  /** The parsed content of a file `--json` wrote for the same eval. */
+  recorded: unknown;
+  scenarioFilter: string | null;
+  log: (line: string) => void;
+};
+
+/**
+ * Scores the runs of a recorded file again through the eval's `rescore`, so a
+ * change to the scoring or to the code under test is measured against runs
+ * already paid for. A run that left no detail could not be scored the first
+ * time either and is carried over as it was.
+ */
+export const rescoreEval = async <
+  TModel,
+  TScenario extends { id: string },
+  TDetail extends JsonValue,
+  TFlag extends string = never,
+>({
+  definition,
+  recorded,
+  scenarioFilter,
+  log,
+}: RescoreEvalArgs<TModel, TScenario, TDetail, TFlag>): Promise<
+  Result<EvalRunRecord<TDetail>[], EvalUsageError>
+> => {
+  const { rescore } = definition;
+  if (rescore === undefined) {
+    return Result.err(
+      new EvalUsageError({
+        message: `${definition.id} does not take --rescore`,
+      }),
+    );
+  }
+  const selected = selectScenarios(definition, scenarioFilter);
+  if (Result.isError(selected)) {
+    return Result.err(selected.error);
+  }
+  const parsed = v.safeParse(RECORDED_EVAL_SCHEMA, recorded);
+  if (!parsed.success || parsed.output.eval !== definition.id) {
+    return Result.err(
+      new EvalUsageError({
+        message: `--rescore takes a file that --json wrote for ${definition.id}`,
+      }),
+    );
+  }
+  const records: EvalRunRecord<TDetail>[] = [];
+  for (const run of parsed.output.runs) {
+    const scenario = definition.scenarios.find(
+      ({ id }) => id === run.scenarioId,
+    );
+    if (scenario === undefined) {
+      return Result.err(
+        new EvalUsageError({
+          message: `The recorded run names unknown scenario "${run.scenarioId}" for ${definition.id}`,
+        }),
+      );
+    }
+    if (!selected.value.includes(scenario)) {
+      continue;
+    }
+    log(
+      `rescore · ${run.modelId} · ${run.scenarioId} · run ${String(run.repeat)}`,
+    );
+    const { modelId, repeat, latencyMs, usage } = run;
+    const identity = {
+      evalId: definition.id,
+      modelId,
+      scenarioId: run.scenarioId,
+      repeat,
+    };
+    const detail = toJsonValue(run.detail);
+    records.push(
+      detail === null
+        ? {
+            ...identity,
+            outcome: run.outcome,
+            issues: run.issues,
+            latencyMs,
+            usage,
+            detail: null,
+          }
+        : await scoredRecord(
+            identity,
+            async () =>
+              await rescore({
+                scenario,
+                recorded: { modelId, repeat, latencyMs, usage, detail },
+              }),
+          ),
+    );
   }
   return Result.ok(records);
 };
@@ -325,11 +496,14 @@ export const renderEvalReport = <TDetail extends JsonValue>(
 // Every run is a paid request; keep a typo from turning into a bill.
 const MAX_RUNS = 20;
 
-export type EvalCliOptions<TFlag extends string> = EvalRunOptions<TFlag> & {
+export type EvalCliOptions<TFlag extends string> = {
   jsonPath: string | null;
-};
+} & (
+  | ({ type: "run" } & EvalRunOptions<TFlag>)
+  | { type: "rescore"; path: string; scenarioFilter: string | null }
+);
 
-const SHARED_FLAGS = ["models", "runs", "scenario", "json"] as const;
+const SHARED_FLAGS = ["models", "runs", "scenario", "json", "rescore"] as const;
 
 type EvalCliShape<TFlag extends string> = {
   defaultModels: readonly string[];
@@ -371,6 +545,26 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
     const given = parsed.value[flag];
     return typeof given === "string" ? given : undefined;
   };
+  const scenarioFilter = value("scenario") ?? null;
+  const jsonPath = value("json") ?? null;
+  const rescorePath = value("rescore");
+  if (rescorePath !== undefined) {
+    const refused = ["models", "runs", ...flags].filter(
+      (flag) => value(flag) !== undefined,
+    );
+    return refused.length === 0
+      ? Result.ok({
+          type: "rescore",
+          path: rescorePath,
+          scenarioFilter,
+          jsonPath,
+        })
+      : Result.err(
+          new EvalUsageError({
+            message: `--rescore calls no model, so it does not take ${refused.map((flag) => `--${flag}`).join(", ")}`,
+          }),
+        );
+  }
   const models = value("models");
   const runs = value("runs");
   const runCount = runs === undefined ? 1 : Number(runs);
@@ -394,10 +588,11 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
     );
   }
   return Result.ok({
+    type: "run",
     models: modelSpecs,
     runs: runCount,
-    scenarioFilter: value("scenario") ?? null,
-    jsonPath: value("json") ?? null,
+    scenarioFilter,
+    jsonPath,
     flags: new Map(flags.map((flag) => [flag, value(flag) ?? null])),
   });
 };
@@ -435,10 +630,22 @@ export const redirectEvalConsole = (
   };
 };
 
+const readRecordedEval = async (
+  path: string,
+): Promise<Result<unknown, EvalUsageError>> =>
+  await Result.tryPromise({
+    try: async (): Promise<unknown> => await Bun.file(path).json(),
+    catch: (error) =>
+      new EvalUsageError({
+        message: `--rescore could not read ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      }),
+  });
+
 /**
  * Entry point of an eval file: parses the command line, runs the eval,
  * prints the Markdown report, and writes the full record when `--json` is
- * given. Only the report goes to stdout; anything a library logs goes to
+ * given; with `--rescore` it scores a recorded file again and calls no
+ * model. Only the report goes to stdout; anything a library logs goes to
  * stderr. Exits non-zero when a run could not be scored, so a run that
  * measured nothing does not read as a result.
  */
@@ -455,16 +662,30 @@ export const runEvalCli = async <
   redirectEvalConsole(console, process.stderr);
   const outcome = await Result.gen(async function* () {
     const options = yield* parseEvalCliArgs(process.argv.slice(2), definition);
-    const runs = yield* Result.await(
-      runEval({
-        definition,
-        options,
-        log: (line) => {
-          process.stderr.write(`${line}\n`);
-        },
-      }),
-    );
-    return Result.ok({ options, runs });
+    const log = (line: string) => {
+      process.stderr.write(`${line}\n`);
+    };
+    switch (options.type) {
+      case "run": {
+        const runs = yield* Result.await(runEval({ definition, options, log }));
+        return Result.ok({ options, runs });
+      }
+      case "rescore": {
+        const recorded = yield* Result.await(readRecordedEval(options.path));
+        const runs = yield* Result.await(
+          rescoreEval({
+            definition,
+            recorded,
+            scenarioFilter: options.scenarioFilter,
+            log,
+          }),
+        );
+        return Result.ok({ options, runs });
+      }
+      default:
+        options satisfies never;
+        return panic("Unhandled eval mode");
+    }
   });
   if (Result.isError(outcome)) {
     process.stderr.write(`${outcome.error.message}\n`);
