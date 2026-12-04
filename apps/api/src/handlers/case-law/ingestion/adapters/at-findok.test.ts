@@ -349,6 +349,7 @@ describe("Austrian Findok adapter", () => {
     expect(await adapter.getTotalCount(new AbortController().signal)).toEqual({
       type: "count",
       total: 2,
+      basis: "own-listing",
     });
   });
 

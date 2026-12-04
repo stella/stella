@@ -146,11 +146,10 @@ export const extractRegistryFields = (
       out.shareCapital = shareCapital;
     }
   }
-  if (details?.registry === "orsr") {
-    const { shareCapital } = details.company;
-    if (shareCapital) {
-      out.shareCapital = shareCapital;
-    }
+  if (details?.registry === "rpo" && details.entity.shareCapital) {
+    const { amount, currency } = details.entity.shareCapital;
+    out.shareCapital =
+      currency === null ? String(amount) : `${amount} ${currency}`;
   }
 
   return out;

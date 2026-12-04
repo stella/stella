@@ -80,7 +80,9 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/business-registries/court-proceedings";
 import {
   BUSINESS_REGISTRY_SLUGS,
+  describeRegistrySelection,
   LOOKUP_DETAIL_DESCRIPTION,
+  validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
   COUNTERPARTY_CHECK_KINDS,
@@ -1147,7 +1149,7 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
   v.strictObject({
     registry: v.pipe(
       v.picklist(BUSINESS_REGISTRY_SLUGS),
-      v.description("Business register to query"),
+      v.description(describeRegistrySelection(BUSINESS_REGISTRY_SLUGS)),
     ),
     query: v.pipe(
       businessRegistryQuerySchema,
@@ -1176,6 +1178,17 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     return validationErrorResult(parsed.issues);
   }
 
+  const invalidRegistrySelection = validateRegistryLookupSelection(
+    parsed.output.registry,
+    parsed.output.detail,
+    parsed.output.query,
+  );
+  if (invalidRegistrySelection) {
+    return internalFailureResult(
+      invalidRegistrySelection,
+      "mcp.handleLookupBusinessRegistryTool.result_error",
+    );
+  }
   const observer = actionRequestObserver(
     context.organizationId,
     ACTION_COST_CALL_KIND.registryRequest,
@@ -2818,13 +2831,9 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: true,
     },
     description:
-      "Look up a company in a public business register. Pass a canonical " +
-      "identifier (company/registration number, VAT number) for an exact " +
-      "match, or a company name to search where supported; KRS matches are verified. " +
-      "For KRS, full detail includes representation, filing mentions and recent history. " +
-      "Result IDs belong to the external registry, not stella's contact " +
-      "directory. Create a contact with save_contact before using " +
-      "read_contact.",
+      "Look up a company in a public business register. Returned IDs identify register records. " +
+      "Full KRS records include representation, filing mentions and recent history. " +
+      "Use save_contact before read_contact.",
     inputSchema: lookupBusinessRegistryArgsSchema,
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },

@@ -90,6 +90,7 @@ import {
   absentDecisionTextFields,
   presentTextField,
   splitStoredDecisionTextMetadata,
+  storeDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
@@ -105,6 +106,7 @@ import {
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { captureSkDocumentRaw } from "@/api/lib/legal-search/sk-document-raw";
+import { storeIngestedProjection } from "@/api/tests/helpers/case-law-ingested-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
@@ -260,6 +262,7 @@ test("a writing replay goes through the pipeline, and replaying again converges"
   const adapter = textChangingAdapter;
   const replay = async () =>
     await replayCaseLawSource({
+      fieldPreview: false,
       adapter,
       scopedDb,
       sourceId,
@@ -522,6 +525,7 @@ test("a restructure the flattened text does not show is still applied", async ()
   }));
 
   const run = await replayCaseLawSource({
+    fieldPreview: false,
     adapter: restructuringAdapter,
     scopedDb,
     sourceId,
@@ -556,6 +560,7 @@ test("a restructure the flattened text does not show is still applied", async ()
   // And it still converges: the row now holds the structure the parser
   // produces, so a second pass has nothing to write.
   const second = await replayCaseLawSource({
+    fieldPreview: false,
     adapter: restructuringAdapter,
     scopedDb,
     sourceId,
@@ -652,6 +657,7 @@ const withdrawingReplay = async ({
   withdraw?: ReplayCaseLawSourceOptions["withdraw"];
 }) =>
   await replayCaseLawSource({
+    fieldPreview: false,
     adapter: noDocumentAdapter,
     scopedDb,
     sourceId,
@@ -701,6 +707,7 @@ test("missing stored document capture keeps existing text even when rejected-doc
   }
   try {
     const run = await replayCaseLawSource({
+      fieldPreview: false,
       adapter: metadataOnlyAdapter,
       scopedDb,
       sourceId,
@@ -833,6 +840,7 @@ test("a re-parse its parsing budget refuses keeps the stored text and records th
   }
 
   const run = await replayCaseLawSource({
+    fieldPreview: false,
     adapter: plKioAdapter,
     scopedDb,
     sourceId,
@@ -1011,6 +1019,7 @@ test("a corpus object that outlives its delete leaves the row alone", async () =
   await sourceLease.release();
 });
 
+/** A source with one ingested row that holds `text` at parser 4. */
 const replayConvergenceFixture = async (text: string) => {
   const sourceId = createSafeId<"caseLawSource">();
   const id = createSafeId<"caseLawDecision">();
@@ -1053,9 +1062,11 @@ const replayConvergenceFixture = async (text: string) => {
     }),
     sourceRawContentType: "application/xhtml+xml",
   });
+  await storeIngestedProjection({ id, result, scopedDb, sourceId });
   const adapter = stubAdapter(() => ({ type: "parsed", result }));
   const replay = async (sourceLease: CaseLawSourceIngestionLease | null) =>
     await replayCaseLawSource({
+      fieldPreview: false,
       adapter,
       scopedDb,
       sourceId,
@@ -1153,6 +1164,7 @@ test.each(TEXT_ABSENCE_REASONS)(
       scopedDb,
       sourceId: fixture.sourceId,
       sourceLease: lease,
+      fieldPreview: false,
       scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
       bound: { type: "at-most", limit: 10 },
       pageSize: 1,
@@ -1235,6 +1247,7 @@ test("replay persists a newly derived reasons role and converges without changin
   }
   const replay = async () =>
     await replayCaseLawSource({
+      fieldPreview: false,
       adapter: stubAdapter(() => ({ type: "parsed", result })),
       scopedDb,
       sourceId: fixture.sourceId,
@@ -1459,6 +1472,7 @@ test.each(["unchanged", "rejected", "missing-payload", "changed"] as const)(
     const recorded: ReplayRowReport[] = [];
     const replay = async (sourceLease: CaseLawSourceIngestionLease | null) =>
       await replayCaseLawSource({
+        fieldPreview: false,
         adapter: stubAdapter(() =>
           outcome === "rejected"
             ? {
@@ -1535,6 +1549,7 @@ test("an unchanged replay preserves a version written after the row was selected
     throw new TypeError("Expected the source ingestion lease to be free");
   }
   const run = await replayCaseLawSource({
+    fieldPreview: false,
     adapter: stubAdapter(() => ({ type: "parsed", result: fixture.result })),
     scopedDb,
     sourceId: fixture.sourceId,
@@ -1582,6 +1597,7 @@ test("a version bump that changes only a described column goes through the pipel
     throw new TypeError("Expected the source ingestion lease to be free");
   }
   const run = await replayCaseLawSource({
+    fieldPreview: false,
     adapter: stubAdapter(() => ({
       type: "parsed",
       result: plainTextIngestionResult({
@@ -1712,6 +1728,7 @@ test("captured PDF replay decodes legacy dockets while metadata-only rows retain
     skCourtsAdapter.reparseStoredRaw ?? panic("adapter has no replay reader");
   const replay = async () =>
     await replayCaseLawSource({
+      fieldPreview: false,
       adapter: stubAdapter(reparse),
       scopedDb,
       sourceId,
@@ -1809,6 +1826,7 @@ test("registered replay and its pipeline write preserve URLs and cloned diagnost
   }
   const replay = async () =>
     await replayCaseLawSource({
+      fieldPreview: false,
       adapter: stubAdapter(() => ({ type: "parsed", result })),
       scopedDb,
       sourceId: fixture.sourceId,
@@ -1909,7 +1927,11 @@ test("replay updates exactly changed rows and produces content-free terminal res
             court: result.court,
             country: result.country,
             language: result.language,
-            metadata: result.metadata,
+            // As an ingest stores it: with the result's text-field markers.
+            metadata: storeDecisionTextFields({
+              metadata: result.metadata,
+              textFields: result.textFields,
+            }),
             sourceHash: result.rawHash,
             fulltext:
               outcome === "changed" ? "Old body." : fixture.payload.text,
@@ -1924,6 +1946,12 @@ test("replay updates exactly changed rows and produces content-free terminal res
               },
               data: STORED_PAYLOAD,
             }),
+          });
+          await storeIngestedProjection({
+            id,
+            result,
+            scopedDb,
+            sourceId: fixture.sourceId,
           });
           expected.push(
             outcome === "rejected"
@@ -1946,6 +1974,7 @@ test("replay updates exactly changed rows and produces content-free terminal res
         const receipts = new Map<string, ReplayRowResult>();
         const run = async () =>
           await replayCaseLawSource({
+            fieldPreview: false,
             adapter: stubAdapter(({ caseNumber }) => {
               const result = results.get(caseNumber);
               if (result === undefined) {
@@ -2109,6 +2138,7 @@ describe("a replay page writes its rows' payloads as one pack", () => {
     }
     try {
       const run = await replayCaseLawSource({
+        fieldPreview: false,
         adapter: fixture.adapter,
         scopedDb,
         sourceId: fixture.sourceId,

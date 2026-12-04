@@ -63,7 +63,7 @@ const ThemeControls = () => {
   );
 };
 
-test("browser chrome follows runtime light to dark and back without duplicate metadata", async () => {
+test("browser chrome follows the theme from first paint, light to dark and back, without duplicate metadata", async () => {
   const style = document.createElement("style");
   style.textContent = `
     body { background-color: rgb(255, 255, 255); }
@@ -80,6 +80,9 @@ test("browser chrome follows runtime light to dark and back without duplicate me
     meta.content = fallback.content;
     document.head.append(meta);
   }
+  // A window opened dark: prepaint-init.js paints the root before the
+  // stylesheet arrives. The runtime switch to light must not inherit it.
+  document.documentElement.style.backgroundColor = "#0c0c0d";
   const view = render(
     <PresentationPrefsProvider
       initialPrefs={{ ...defaultPresentationPrefs, theme: "light" }}
@@ -98,6 +101,7 @@ test("browser chrome follows runtime light to dark and back without duplicate me
     `${themeMetaSelector}:not([media])`,
   );
   expect(activeMeta?.getAttribute("content")).toBe("rgb(255 255 255)");
+  expect(document.documentElement.style.backgroundColor).toBe("");
 
   for (const [theme, bodyColor, metaColor] of [
     ["dark", "rgb(22, 22, 22)", "rgb(22 22 22)"],
