@@ -20,18 +20,10 @@ export const getDefaultDesktopRegistry = ({
   registries,
   practiceJurisdictions,
 }: DefaultRegistryOptions) => {
-  // A supplementary register (RPO beside ORSR) never competes with its
-  // jurisdiction's enabled primary register for the default.
-  const hasEnabledPrimary = (country: string): boolean =>
-    registries.some(
-      ({ id }) =>
-        BUSINESS_REGISTRY_DISPATCH[id].country === country &&
-        BUSINESS_REGISTRY_DISPATCH[id].jurisdictionRole.type === "primary",
-    );
-  const candidates = registries.filter(({ id }) => {
-    const { country, jurisdictionRole } = BUSINESS_REGISTRY_DISPATCH[id];
-    return jurisdictionRole.type === "primary" || !hasEnabledPrimary(country);
-  });
+  const candidates = registries.filter(
+    ({ id }) =>
+      BUSINESS_REGISTRY_DISPATCH[id].jurisdictionRole.type === "primary",
+  );
   const domesticRegistries = candidates.filter(({ id }) =>
     practiceJurisdictions.some(
       ({ countryCode }) =>

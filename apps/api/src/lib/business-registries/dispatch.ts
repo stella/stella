@@ -95,9 +95,9 @@ import {
   type OrsrCompany,
   type OrsrFullRecord,
   OrsrRequestError,
-  type OrsrSearchResult,
+  OrsrSourceRefusedError,
   OrsrValidationError,
-  searchByName as searchOrsrByName,
+  validateIco as validateOrsrIco,
 } from "@stll/business-registries/orsr";
 import {
   lookupByBusinessId,
@@ -155,6 +155,7 @@ import {
   lookupNbsLicences,
   type NbsLicenceSection,
 } from "@/api/lib/business-registries/nbs-licences";
+import { reserveOrsrRequest } from "@/api/lib/business-registries/orsr-lookup-budget";
 import { reserveKrsEnrichmentRequest } from "@/api/lib/business-registries/pl-request-budget";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -292,6 +293,43 @@ export type RegistryLookupResponse =
 export const LOOKUP_DETAIL_DESCRIPTION =
   "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard.";
 
+const RPO_REGISTRY_GUIDANCE = "Use rpo for ordinary Slovak company lookups.";
+const ORSR_REGISTRY_GUIDANCE =
+  "Select orsr only for full commercial-register history or filing metadata (IČO and detail full).";
+export const SLOVAK_REGISTRY_GUIDANCE = `${RPO_REGISTRY_GUIDANCE} ${ORSR_REGISTRY_GUIDANCE}`;
+
+export const describeRegistrySelection = (
+  slugs: readonly BusinessRegistrySlug[],
+): string =>
+  [
+    "Business register to query.",
+    slugs.includes("rpo") ? RPO_REGISTRY_GUIDANCE : "",
+    slugs.includes("orsr") ? ORSR_REGISTRY_GUIDANCE : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** An ordinary Slovak lookup must use RPO. A current ORSR extract needs its own request. */
+export const validateRegistryLookupSelection = (
+  registry: BusinessRegistrySlug,
+  detail: BusinessRegistryLookupDetail | undefined,
+  query: string,
+  purpose?: "commercial-register-extract",
+): HandlerError | undefined =>
+  registry === "orsr" &&
+  ((detail !== "full" && purpose !== "commercial-register-extract") ||
+    !validateOrsrIco(normalizeOrsrIco(query)))
+    ? new HandlerError({
+        status: 400,
+        code: "validation_error",
+        message:
+          purpose === "commercial-register-extract"
+            ? "ORSR requires a valid Slovak IČO"
+            : "ORSR requires a Slovak IČO and full detail",
+        hint: SLOVAK_REGISTRY_GUIDANCE,
+      })
+    : undefined;
+
 type RegistryLookupOptions = {
   observer: RegistryRequestObservation;
   /** A register is a third-party service: only a permit holder reaches it. */
@@ -304,9 +342,9 @@ type RegistryLookupOptions = {
 type RegistryJurisdictionRole =
   | { type: "primary" }
   | {
-      type: "supplementary";
-      /** What the register covers beyond the primary one, for agents. */
-      coverage: string;
+      type: "explicit-only";
+      /** When to select this registry explicitly. */
+      guidance: string;
     };
 
 type WebCandidateNameSearch = {
@@ -1196,57 +1234,30 @@ const lookupOrsrHit = async (
   options: RegistryLookupOptions,
 ): Promise<BusinessRegistryHit | null> => {
   const { detail } = options;
+  const guarded = { ...options, beforeRequest: reserveOrsrRequest };
   if (detail === "full") {
-    const record = await lookupOrsrFullRecordByIco(input, options);
+    const record = await lookupOrsrFullRecordByIco(input, guarded);
     return record ? orsrHit({ registry: "orsr", detail, ...record }) : null;
   }
-  const company = await lookupOrsrByIco(input, options);
+  const company = await lookupOrsrByIco(input, guarded);
   return company
     ? orsrHit({ registry: "orsr", detail: "standard", company })
     : null;
 };
 
-const orsrSearchResultToHit = (
-  result: OrsrSearchResult,
-): BusinessRegistryHit => ({
-  registry: "orsr",
-  id: result.ico,
-  name: result.name,
-  legalForm: null,
-  address: result.address
-    ? {
-        line1: null,
-        line2: null,
-        postalCode: null,
-        city: null,
-        region: null,
-        country: null,
-        textAddress: result.address,
-      }
-    : null,
-  // The search row omits the trade-register file reference needed to
-  // construct the canonical Subjekt deep link. Fall back to the
-  // public-search page keyed on the IČO so the user still has a
-  // verifiable link to the registry.
-  registryUrl: `https://sluzby.orsr.sk/vyhladavanie-podla-ico.aspx?lan=sk&ico=${encodeURIComponent(result.ico)}`,
-});
-
 const mapOrsrError = (error: unknown): HandlerError | null => {
   if (error instanceof OrsrValidationError) {
     return new HandlerError({ status: 400, message: error.message });
   }
-  if (error instanceof OrsrAPIError) {
-    return new HandlerError({
-      code: "upstream_unavailable",
-      status: 502,
-      message: `ORSR API error: ${error.message}`,
-    });
+  if (HandlerError.is(error)) {
+    return error;
   }
-  if (error instanceof OrsrRequestError) {
+  if (error instanceof OrsrAPIError || error instanceof OrsrRequestError) {
     return new HandlerError({
       code: "upstream_unavailable",
       status: 502,
-      message: `ORSR request failed: ${error.message}`,
+      message: "ORSR could not serve the requested record",
+      retryable: !(error instanceof OrsrSourceRefusedError),
     });
   }
   return null;
@@ -1256,7 +1267,10 @@ const ORSR_HANDLER: RegistryHandler<"orsr"> = {
   slug: "orsr",
   displayName: "ORSR",
   country: "SK",
-  jurisdictionRole: { type: "primary" },
+  jurisdictionRole: {
+    type: "explicit-only",
+    guidance: SLOVAK_REGISTRY_GUIDANCE,
+  },
   nativeToolSlug: "orsr",
   // Shape check only — full MOD-11 validation happens in lookupByIco
   // and surfaces as OrsrValidationError → HTTP 400 via mapOrsrError.
@@ -1264,10 +1278,8 @@ const ORSR_HANDLER: RegistryHandler<"orsr"> = {
   // into an empty name-search result.
   isCanonicalId: (input) => /^\d{8}$/u.test(normalizeOrsrIco(input)),
   lookup: async (input, options) => await lookupOrsrHit(input, options),
-  search: async (input, options) => {
-    const results = await searchOrsrByName(input, options);
-    return results.map(orsrSearchResultToHit);
-  },
+  // Company names belong in RPO. Explicit ORSR extracts require an IČO.
+  search: null,
   isDeployAvailable: isAlwaysDeployAvailable,
   mapError: mapOrsrError,
 };
@@ -1384,15 +1396,7 @@ const RPO_HANDLER: RegistryHandler<"rpo"> = {
   slug: "rpo",
   displayName: "RPO",
   country: "SK",
-  // ORSR stays the Slovak default for company lookups; RPO adds the legal
-  // persons and entrepreneurs outside the commercial register.
-  jurisdictionRole: {
-    type: "supplementary",
-    coverage:
-      "every Slovak legal person, entrepreneur, and public body, including " +
-      "sole traders, associations, foundations, and public institutions " +
-      "outside the commercial register",
-  },
+  jurisdictionRole: { type: "primary" },
   nativeToolSlug: "rpo",
   // Shape only: RPO holds bodies whose IČO predates the MOD-11 check digit.
   isCanonicalId: isRpoIcoShape,

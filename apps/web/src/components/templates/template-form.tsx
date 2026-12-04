@@ -1320,11 +1320,13 @@ const RegistryAutofillControl = ({
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
-          {LOOKUP_REGISTRY_OPTIONS.map((option) => (
-            <SelectItem key={option.slug} value={option.slug}>
-              {option.label}
-            </SelectItem>
-          ))}
+          {LOOKUP_REGISTRY_OPTIONS.filter(({ slug }) => slug !== "orsr").map(
+            (option) => (
+              <SelectItem key={option.slug} value={option.slug}>
+                {option.label}
+              </SelectItem>
+            ),
+          )}
         </SelectPopup>
       </Select>
       <Input

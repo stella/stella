@@ -2050,7 +2050,9 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(tool?.inputSchema.properties?.["registry"]).toEqual({
         type: "string",
         enum: ["orsr", "vies"],
-        description: "Business register to query",
+        description: expect.stringContaining(
+          "Select orsr only for full commercial-register history or filing metadata",
+        ),
       });
     });
 

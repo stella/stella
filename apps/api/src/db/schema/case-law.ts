@@ -2523,6 +2523,18 @@ export const caseLawCoverageSlices = p.pgTable(
      * and the retry arm owns it instead.
      */
     walkError: p.text("walk_error"),
+    /**
+     * The UTC day `documentRequests` counts, for a source's whole-source
+     * slice; null on every other slice. Written with it, by the walk's
+     * reservation alone.
+     */
+    documentRequestDay: p.date("document_request_day"),
+    /**
+     * Document requests the slice's walks reserved on `documentRequestDay`,
+     * against the source's declared daily ceiling. Charged before each
+     * request, so a walk cut short never under-counts.
+     */
+    documentRequests: p.integer("document_requests"),
   },
   (t) => [
     p
