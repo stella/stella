@@ -19,6 +19,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "dictation.cleanup" },
   permissions: { chat: ["create"] },

@@ -42,7 +42,7 @@ const definition = (
   answer: (request: RouteRequest) => unknown,
 ): RouteDefinition => ({
   access,
-  config: {},
+  config: { effect: "read" },
   run: async (request) => await answer(request),
 });
 

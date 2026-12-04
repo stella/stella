@@ -15,6 +15,7 @@ import {
 
 export default createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     description:

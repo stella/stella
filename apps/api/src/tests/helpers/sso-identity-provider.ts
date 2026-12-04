@@ -194,23 +194,35 @@ export const addMember = async (
 
 export type Provider = { id: string; providerId: string };
 
+/**
+ * Brands configuration text without parsing it. Fixtures override fields to
+ * break the column's invariants on purpose, so the text reaches the column
+ * unchecked, as an untyped adapter write would, and the column's own parse is
+ * what refuses it.
+ */
+const unparsedOidcConfigJsonSchema = v.pipe(
+  v.string(),
+  v.brand("SsoOidcConfigJson"),
+);
+
 /** A correct provider configuration for the fixture identity provider. */
-export const fixtureOidcConfig = (
-  overrides: Record<string, unknown> = {},
-): string =>
-  JSON.stringify({
-    issuer: IDP_ORIGIN,
-    clientId: CLIENT_ID,
-    // oxlint-disable-next-line no-secret-in-log-sink/no-secret-in-log-sink -- the stored provider configuration this fixture writes, with a fixture client secret; never logged
-    clientSecret: "fixture-client-secret",
-    authorizationEndpoint: `${IDP_ORIGIN}/authorize`,
-    tokenEndpoint: `${IDP_ORIGIN}/token`,
-    jwksEndpoint: `${IDP_ORIGIN}/jwks`,
-    discoveryEndpoint: `${IDP_ORIGIN}/.well-known/openid-configuration`,
-    pkce: true,
-    scopes: ["openid", "email", "profile"],
-    ...overrides,
-  });
+export const fixtureOidcConfig = (overrides: Record<string, unknown> = {}) =>
+  v.parse(
+    unparsedOidcConfigJsonSchema,
+    JSON.stringify({
+      issuer: IDP_ORIGIN,
+      clientId: CLIENT_ID,
+      // oxlint-disable-next-line no-secret-in-log-sink/no-secret-in-log-sink -- the stored provider configuration this fixture writes, with a fixture client secret; never logged
+      clientSecret: "fixture-client-secret",
+      authorizationEndpoint: `${IDP_ORIGIN}/authorize`,
+      tokenEndpoint: `${IDP_ORIGIN}/token`,
+      jwksEndpoint: `${IDP_ORIGIN}/jwks`,
+      discoveryEndpoint: `${IDP_ORIGIN}/.well-known/openid-configuration`,
+      pkce: true,
+      scopes: ["openid", "email", "profile"],
+      ...overrides,
+    }),
+  );
 
 export const registerProvider = async (
   db: TestDatabase,
@@ -263,8 +275,51 @@ const cookiePairs = (response: Response): [string, string][] =>
 
 const signInStartSchema = v.object({ url: v.string(), redirect: v.boolean() });
 
+/** A browser's cookie jar, like `HumanBrowser` without its user. */
+export type BrowserJar = Omit<HumanBrowser, "userId" | "email"> & {
+  /** Send a request as this browser, keeping the cookies its answer sets. */
+  send: (request: Request) => Promise<Response>;
+};
+
+/** The cookie jar a browser holds after `responses`, in order. */
+export const browserJar = (...responses: Response[]): BrowserJar => {
+  const jar = new Map(responses.flatMap(cookiePairs));
+  const cookieHeader = () =>
+    [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+  const keep = (response: Response) => {
+    for (const [name, value] of cookiePairs(response)) {
+      jar.set(name, value);
+    }
+  };
+  return {
+    cookieHeader,
+    headers: () => new Headers({ cookie: cookieHeader() }),
+    send: async (request) => {
+      const headers = new Headers(request.headers);
+      headers.set("cookie", cookieHeader());
+      const response = await getAuth().handler(
+        new Request(request, { headers }),
+      );
+      keep(response);
+      return response;
+    },
+    setActiveOrganization: async (organizationId) => {
+      const response = await getAuth().api.setActiveOrganization({
+        body: { organizationId },
+        headers: new Headers({ cookie: cookieHeader() }),
+        asResponse: true,
+      });
+      if (!response.ok) {
+        panic(`setActiveOrganization failed: ${String(response.status)}`);
+      }
+      keep(response);
+    },
+  };
+};
+
 /** A browser signed in through SSO: its cookie jar, like `HumanBrowser`. */
-export type SsoBrowser = Omit<HumanBrowser, "userId"> & {
+export type SsoBrowser = BrowserJar & {
+  email: string;
   /** Where the callback sent the browser. */
   location: URL;
   /** The signed-in user; null when the sign-in was refused. */
@@ -281,6 +336,14 @@ type SsoSignInOptions = {
   fault?: TokenFault;
   /** Replace the state the callback receives. */
   state?: (issued: string) => string;
+  /** Where the web asks the callback to send the browser; "/" by default. */
+  callbackURL?: string;
+  errorCallbackURL?: string;
+  /**
+   * The signed OAuth request the page's fragment held: the web client adds
+   * it to every POST it sends from such a page, this sign-in's included.
+   */
+  oauthQuery?: string;
 };
 
 const requestBody = (init: RequestInit | undefined): URLSearchParams => {
@@ -313,7 +376,16 @@ export const signInWithSso = async (
         origin: new URL(env.FRONTEND_URL).origin,
         [AUTH_CLIENT_ADDRESS_HEADER]: address,
       },
-      body: JSON.stringify({ providerId, callbackURL: "/" }),
+      body: JSON.stringify({
+        providerId,
+        callbackURL: options.callbackURL ?? "/",
+        ...(options.errorCallbackURL === undefined
+          ? {}
+          : { errorCallbackURL: options.errorCallbackURL }),
+        ...(options.oauthQuery === undefined
+          ? {}
+          : { oauth_query: options.oauthQuery }),
+      }),
     }),
   );
   expect(started.status).toBe(200);
@@ -329,9 +401,7 @@ export const signInWithSso = async (
   const callbackUrl = new URL(getAuthEndpointUrl(`sso/callback/${providerId}`));
   callbackUrl.searchParams.set("code", "fixture-authorization-code");
   callbackUrl.searchParams.set("state", options.state?.(state) ?? state);
-  const jar = new Map(cookiePairs(started));
-  const cookieHeader = () =>
-    [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+  const browser = browserJar(started);
   const callback = await withTestFetchInterceptor(
     async (input, init, delegate) => {
       const target = new URL(input instanceof Request ? input.url : input);
@@ -340,39 +410,19 @@ export const signInWithSso = async (
         : await delegate(input, init);
     },
     async () =>
-      await getAuth().handler(
+      await browser.send(
         new Request(callbackUrl.toString(), {
-          headers: {
-            cookie: cookieHeader(),
-            [AUTH_CLIENT_ADDRESS_HEADER]: address,
-          },
+          headers: { [AUTH_CLIENT_ADDRESS_HEADER]: address },
         }),
       ),
   );
   expect(callback.status).toBe(302);
-  for (const [name, value] of cookiePairs(callback)) {
-    jar.set(name, value);
-  }
-  const current = await sessionOf(cookieHeader());
+  const current = await sessionOf(browser.cookieHeader());
   return {
+    ...browser,
     location: new URL(callback.headers.get("location") ?? "", env.FRONTEND_URL),
     email: current?.user.email ?? "",
     userId: current === null ? null : toSafeId<"user">(current.user.id),
-    cookieHeader,
-    headers: () => new Headers({ cookie: cookieHeader() }),
-    setActiveOrganization: async (organizationId) => {
-      const response = await getAuth().api.setActiveOrganization({
-        body: { organizationId },
-        headers: new Headers({ cookie: cookieHeader() }),
-        asResponse: true,
-      });
-      if (!response.ok) {
-        panic(`setActiveOrganization failed: ${String(response.status)}`);
-      }
-      for (const [name, value] of cookiePairs(response)) {
-        jar.set(name, value);
-      }
-    },
   };
 };
 

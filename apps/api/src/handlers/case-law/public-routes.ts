@@ -37,10 +37,12 @@ import { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search
 import {
   SEARCH_DECISIONS_INPUT_ROLES,
   searchCallCountry,
-  searchCallShapeOf,
+  searchCallProfileOf,
   searchPhrasingClass,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
 import {
+  searchDecisionFacetsBodySchema,
+  searchDecisionFacetsResponseSchema,
   searchDecisionsBodySchema,
   searchDecisionsResponseSchema,
 } from "@/api/handlers/case-law/decisions/search-schema";
@@ -119,6 +121,7 @@ import { caseLawSearchFailureOutcome } from "@/api/mcp/tool-utils";
 
 const listDecisions = createSafeBoundedPublicHandler(
   {
+    effect: "read",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -156,6 +159,7 @@ const listDecisions = createSafeBoundedPublicHandler(
 
 const readStatuteCitationCounts = createSafeBoundedPublicHandler(
   {
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -182,6 +186,7 @@ const readStatuteCitationCounts = createSafeBoundedPublicHandler(
 
 const listDecisionFacets = createSafeBoundedPublicHandler(
   {
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -206,6 +211,7 @@ const listDecisionFacets = createSafeBoundedPublicHandler(
 
 const listLatestDecisions = createSafeBoundedPublicHandler(
   {
+    effect: "read",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -233,6 +239,7 @@ const listLatestDecisions = createSafeBoundedPublicHandler(
 
 const readCaseLawCorpusStatus = createSafeBoundedPublicHandler(
   {
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -258,6 +265,7 @@ const readCaseLawCorpusStatus = createSafeBoundedPublicHandler(
 
 const readDecision = createSafePublicSubjectFollowUpHandler({
   config: {
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     contentDelivery: {
@@ -298,6 +306,7 @@ const readDecision = createSafePublicSubjectFollowUpHandler({
 
 const readDecisionBySlug = createSafePublicSubjectFollowUpHandler({
   config: {
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     contentDelivery: {
@@ -380,6 +389,7 @@ const projectDecisionProvisionPage = async (
  */
 const listDecisionProvisions = createSafePublicSubjectFollowUpHandler({
   config: {
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -405,6 +415,7 @@ const listDecisionProvisions = createSafePublicSubjectFollowUpHandler({
 /** Decisions citing a provision. */
 const listCitingDecisions = createSafeBoundedPublicHandler(
   {
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -460,6 +471,7 @@ const searchDecisionsCallOutcome = (
 
 const searchDecisions = createSafeBoundedPublicHandler(
   {
+    effect: "read",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "tool", name: "search_case_law" },
@@ -474,7 +486,7 @@ const searchDecisions = createSafeBoundedPublicHandler(
         async () =>
           await recordCaseLawSearchCall({
             surface: SEARCH_CALL_SURFACE.http,
-            shape: searchCallShapeOf({
+            profile: searchCallProfileOf({
               input: body,
               roles: SEARCH_DECISIONS_INPUT_ROLES,
               phrasingClasses: [searchPhrasingClass(body.query, country)],
@@ -482,16 +494,17 @@ const searchDecisions = createSafeBoundedPublicHandler(
             country,
             outcomeOf: searchDecisionsCallOutcome,
             run: async () =>
-              await timeCaseLawSearchPhrasing(
-                async () =>
+              await timeCaseLawSearchPhrasing({
+                index: 0,
+                run: async () =>
                   await searchDecisionsHandler({
                     body,
                     caseLawDb: caseLawPublicReadDb,
                     observer: "unobserved",
                     signal: request.signal,
                   }),
-                (answer) => searchDecisionsPage(answer) !== null,
-              ),
+                answered: (answer) => searchDecisionsPage(answer) !== null,
+              }),
           }),
       ),
     );
@@ -500,8 +513,51 @@ const searchDecisions = createSafeBoundedPublicHandler(
   },
 );
 
+/**
+ * A search's description without its page: the facets and the total its
+ * first page answers when it names the same facets, from the same reads and
+ * the same cache. A reader asks it beside the page, so the hits are drawn
+ * without waiting for the counts over the whole result set.
+ */
+const searchDecisionFacets = createSafeBoundedPublicHandler(
+  {
+    effect: "read",
+    contract: "patch",
+    accountAccess: ACCOUNT_ACCESS.sandbox,
+    mcp: { type: "internal", reason: "search_ui" },
+    cache: { kind: "none" },
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Reads the public corpus's counts for one search; writes nothing.",
+    },
+    body: searchDecisionFacetsBodySchema,
+    response: searchDecisionFacetsResponseSchema,
+  },
+  async function* ({ body, request }) {
+    const answer = yield* Result.await(
+      Result.tryPromise(
+        async () =>
+          await searchDecisionsHandler({
+            body: { ...body, describeOnly: true },
+            caseLawDb: caseLawPublicReadDb,
+            observer: "unobserved",
+            signal: request.signal,
+          }),
+      ),
+    );
+    // A refusal passes through as it is; a page gives up its description.
+    return Result.ok(
+      "hits" in answer
+        ? { facets: answer.facets, total: answer.total }
+        : answer,
+    );
+  },
+);
+
 const listSitemapShardDecisions = createSafeBoundedPublicHandler(
   {
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -547,6 +603,7 @@ const listSitemapShardDecisions = createSafeBoundedPublicHandler(
 
 const listSitemapShards = createSafeBoundedPublicHandler(
   {
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -579,6 +636,7 @@ export const publicCaseLawRoute = routes(
     "/browse/calendar": { GET: readBrowseCalendar },
     "/decisions": { GET: listDecisions },
     "/decisions/facets": { GET: listDecisionFacets },
+    "/decisions/search/facets": { POST: searchDecisionFacets },
     "/decisions/filter-validation": { GET: validateDecisionFilters },
     "/decisions/status": { GET: readCaseLawCorpusStatus },
     "/decisions/latest": { GET: listLatestDecisions },

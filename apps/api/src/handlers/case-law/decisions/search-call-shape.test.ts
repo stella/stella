@@ -20,8 +20,12 @@ import { LIMITS } from "@/api/lib/limits";
 import { encodePaginationCursor } from "@/api/lib/pagination";
 import {
   searchCaseLawArgs,
-  searchCaseLawCallShape,
+  searchCaseLawCallProfile,
 } from "@/api/mcp/stella-tools-case-law-helpers";
+
+const searchCaseLawCallShape = (
+  args: Parameters<typeof searchCaseLawCallProfile>[0],
+) => searchCaseLawCallProfile(args).shape;
 
 /** One entry of each class the search parses. */
 const PHRASINGS = [

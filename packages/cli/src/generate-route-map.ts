@@ -665,6 +665,9 @@ const toolMetadata = ({
     ...(feature === undefined ? {} : { feature }),
     ...(featureId === undefined ? {} : { featureId }),
     ...(additionalScopes === undefined ? {} : { additionalScopes }),
+    ...(annotation?.downloadable === true
+      ? { downloadable: annotation.downloadable }
+      : {}),
     ...(requestTimeoutMs === undefined ? {} : { requestTimeoutMs }),
     ...(scope === undefined ? {} : { scope }),
     ...(readOnlyHint === undefined ? {} : { readOnlyHint }),

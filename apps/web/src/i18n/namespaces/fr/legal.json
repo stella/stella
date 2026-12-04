@@ -177,6 +177,7 @@
       "remove": "Retirer le filtre {filter}",
       "showInCountry": "Afficher {filter} pour {country}"
     },
+    "filtersUnavailable": "Les filtres n’ont pas pu être chargés.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Mises à jour de la jurisprudence désactivées",
@@ -345,8 +346,6 @@
       "abstract": "Résumé",
       "appealReviews": {
         "conflict": "Les informations sur le recours sont incomplètes ou contradictoires. Son issue doit être vérifiée.",
-        "corpusOnly": "Aucune décision statuant sur un recours contre cette décision n’a été trouvée dans le corpus disponible. Cela ne prouve pas qu’aucun recours n’existe.",
-        "noneFound": "Aucune décision de recours trouvée",
         "overturned": "Annulée ou réformée",
         "partly": "Partiellement annulée",
         "reviewedBy": "Décisions de réexamen",
@@ -804,6 +803,55 @@
     "landing": {
       "accountLine": "Avec un compte gratuit, conservez les modèles, clauses et playbooks propres à votre organisation.",
       "withAccount": "Avec un compte gratuit"
+    },
+    "library": {
+      "draft": "Brouillon",
+      "integrations": {
+        "description": "{count, plural, =0 {Rien de connecté pour l’instant, à gérer dans Outils} one {# connectée, à gérer dans Outils} many {# connectées, à gérer dans Outils} other {# connectées, à gérer dans Outils}}",
+        "title": "Intégrations"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Formulations validées à réutiliser dans vos brouillons",
+          "empty": "Enregistrez une formulation validée comme première clause",
+          "item": "Clause",
+          "loadFailed": "Les clauses n’ont pas pu être chargées."
+        },
+        "playbooks": {
+          "description": "Positions auxquelles une revue de contrat se réfère",
+          "empty": "Rédigez vos positions sur un type de contrat pour créer un playbook",
+          "emptyAction": "Nouveau playbook",
+          "item": "Playbook",
+          "loadFailed": "Les playbooks n’ont pas pu être chargés."
+        },
+        "skills": {
+          "description": "Étapes que l’assistant suit pour une tâche récurrente",
+          "empty": "Décrivez une tâche une seule fois pour créer votre première compétence",
+          "emptyAction": "Nouvelle compétence",
+          "item": "Compétence",
+          "loadFailed": "Les compétences n’ont pas pu être chargées."
+        },
+        "styles": {
+          "description": "Mise en forme des brouillons et des exports",
+          "empty": "Importez un .docx pour reprendre sa mise en forme dans un jeu de styles",
+          "item": "Jeu de styles",
+          "loadFailed": "Les jeux de styles n’ont pas pu être chargés.",
+          "title": "Jeux de styles"
+        },
+        "templates": {
+          "description": "Documents que vous remplissez à partir d’un dossier",
+          "empty": "Téléversez un .docx pour créer votre premier modèle",
+          "emptyAction": "Téléverser",
+          "item": "Modèle",
+          "loadFailed": "Les modèles n’ont pas pu être chargés."
+        }
+      },
+      "new": "Nouveau",
+      "newLabel": "Nouvel élément",
+      "noMatches": "Rien dans la bibliothèque ne correspond à « {query} »",
+      "searchPlaceholder": "Rechercher dans la bibliothèque",
+      "templateDetail": "{fields, plural, one {# champ} many {# champs} other {# champs}} · {uses, plural, =0 {pas encore utilisé} one {utilisé une fois} many {utilisé # fois} other {utilisé # fois}}",
+      "viewAll": "Tout afficher ({count})"
     },
     "mcp": {
       "addAndConnect": "Ajouter et connecter",

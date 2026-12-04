@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Priskirta man"
     },
-    "openMatter": "Atidaryti bylą",
     "origin": {
       "manual": "Kolega",
       "model": "DI",
@@ -287,9 +286,7 @@
     "snoozeTomorrow": "Iki rytojaus",
     "snoozedUntil": "Atidėta iki {date}",
     "suggestion": {
-      "assign": "Priskirti",
-      "createDeadline": "Sukurti terminą",
-      "createTask": "Sukurti užduotį"
+      "assign": "Priskirti"
     },
     "verdict": {
       "safe": "Saugu"
@@ -428,6 +425,7 @@
     "linkedEntities": "Susieti elementai",
     "myTasksTitle": "Mano užduotys",
     "myWorkTitle": "Mano darbai",
+    "newDeadline": "Naujas terminas",
     "newTask": "Nauja užduotis",
     "noActivity": "Veiklos dar nėra",
     "noAssignees": "Nėra bendradarbių",
@@ -438,6 +436,7 @@
     "notFound": "Užduotis nerasta",
     "openWorkflowRun": "Atidaryti darbo eigos vykdymą",
     "overdue": "Vėluojama",
+    "overdueDueDate": "<status>Terminas praleistas</status> · {date}",
     "owner": "Vykdo",
     "priority": "Prioritetas",
     "priorityValues": {
@@ -869,7 +868,21 @@
       "wasNamed": "anksčiau {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Nepavyko įkelti teismų sąrašo.",
+      "description": "Ieškokite bylos Čekijos teismų registre. Registro duomenys pateikiami čekų kalba.",
+      "events": "Užregistruoti įvykiai",
+      "fileNumber": "Teismo bylos numeris",
+      "fileNumberExample": "pvz., 21 C 123/2024",
+      "hearings": "Teismo posėdžiai",
+      "importAndTrack": "Importuoti ir sekti",
+      "importFailed": "Nepavyko importuoti posėdžių ir įvykių. Bandykite dar kartą.",
+      "imported": "Pridėta: {created}. Jau buvo byloje: {skipped}.",
+      "lookupFailed": "Bylos paieška nepavyko. Patikrinkite bylos numerį ir bandykite dar kartą.",
+      "lookupRequired": "Pasirinkite teismą ir įrašykite bylos numerį.",
+      "notFound": "Pasirinktame teisme byla tokiu numeriu nerasta.",
+      "relatedCases": "Susijusios bylos",
+      "title": "InfoSoud",
+      "trackingDescription": "Įtraukite teismo posėdžius ir įvykius į šią bylą ir sekite jų pasikeitimus per „InfoSoud“."
     },
     "justification": "Pagrindimas:",
     "kanban": {
@@ -903,7 +916,6 @@
       "removeMemberConfirm": "Pašalinti šį narį iš bylos?",
       "selectMemberToAdd": "Pasirinkite narį, kurį norite pridėti."
     },
-    "newDocument": "Naujas dokumentas",
     "newFolder": "Naujas aplankas",
     "noDocuments": "Dokumentų dar nėra",
     "noGrouping": "Negrupuoti",
@@ -1311,7 +1323,8 @@
         "locked": "Užrakinta",
         "unlock": "Atrakinti langelį"
       },
-      "portraitDescription": "Lentelėms telefone reikia platesnio vaizdo. Pasukite įrenginį šonu, kad tęstumėte.",
+      "portraitDescription": "Pasukite įrenginį šonu, kad matytumėte visą lentelę, arba vis tiek rodykite ją čia.",
+      "portraitReveal": "Vis tiek rodyti",
       "portraitTitle": "Pasukite į gulsčią režimą",
       "tightContent": "Kompaktiškai",
       "wrapContent": "Laužyti tekstą"
@@ -1323,6 +1336,7 @@
     "uploadDocuments": "Įkelti dokumentus",
     "views": {
       "addAdvancedFilter": "Pridėti išplėstinį filtrą",
+      "addView": "Pridėti rodinį",
       "advancedFilterCount": "{count, plural, =0 {bet kuris} one {# taisyklė} few {# taisyklės} other {# taisyklių} many {# taisyklių}}",
       "aiGenerated": "Sugeneruota DI",
       "calendar": {
@@ -1424,7 +1438,10 @@
         "week": "Savaitė"
       },
       "useTemplate": "Naudoti išankstinį nustatymą…",
-      "viewSettings": "Rodinio nustatymai"
+      "viewSettings": "Rodinio nustatymai",
+      "viewSettingsFiltersActive": "Rodinio nustatymai, filtrai aktyvūs",
+      "viewSettingsFiltersAndSortActive": "Rodinio nustatymai, filtrai ir rikiavimas aktyvūs",
+      "viewSettingsSortActive": "Rodinio nustatymai, rikiavimas aktyvus"
     },
     "visibility": {
       "adminsAndAssigned": "Administratoriai ir priskirtieji",

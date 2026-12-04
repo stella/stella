@@ -1,0 +1,145 @@
+/** Verbatim BHGY closing excerpts, preserving signature rows and spacing. */
+export const RETAINED_HU_CLOSING_EXCERPTS = [
+  {
+    name: "redacted-place-and-judge",
+    date: "2017-10-19",
+    paragraphs: ["..., 2017. október 19. ", "... sk.", "                 bíró"],
+  },
+  {
+    name: "trailing-comma-adjacent-judge",
+    date: "2009-06-04",
+    paragraphs: [
+      "Miskolc, 2009. június hó 04. napján, ",
+      "\t\t\t\t\t\t\tDr. Feledi Tamás sk.",
+      "\t\t\t\t\t\t\t\t  bíró ",
+    ],
+  },
+  {
+    name: "redacted-place-adjacent-judge",
+    date: "2013-04-30",
+    paragraphs: [
+      "..., 2013. április 30.",
+      "\t\t\t\t\t\t\t\t\t         ... sk.",
+      "\t\t\t\t\t\t\t\t\t\tbíró",
+    ],
+  },
+  {
+    name: "spaced-judicial-role",
+    date: "2014-09-24",
+    paragraphs: [
+      "...., 2014. szeptember 24.",
+      "                                                                                                     Dr. Szűcs János ",
+      "                                                                                                                            b í r ó",
+    ],
+  },
+  {
+    name: "substituted-lay-judges",
+    date: "2013-05-09",
+    paragraphs: [
+      "..., 2013. május 09. napján ",
+      "\t\t\t\t\t\t\t\t...sk.",
+      "\t\t\t\t\t\t\t\t  a tanács elnöke",
+      "Az aláírásban akadályozott ...és ...ülnökök helyett is:",
+      "\t\t\t\t\t\t\t\t...sk.",
+      "\t\t\t\t\t\t\t\t   a tanács elnöke",
+      "A kiadmány hiteléül:",
+      "...",
+      "      tisztviselő",
+    ],
+  },
+  {
+    name: "long-month-role-before-mark",
+    date: "2007-06-13",
+    paragraphs: [
+      "Mezőkövesd, 2007. évi június hónap 13. napján.",
+      "\t\t\t\t\t\t\t\tdr. Soós László bíró s. k. ",
+      "A kiadmány hiteléül:",
+      "\t\t\ttisztviselő",
+    ],
+  },
+  {
+    name: "mark-without-final-dot",
+    date: "2007-04-25",
+    paragraphs: [
+      "………., 2007. április 25.",
+      "                                                                                    dr. Simon Levente sk",
+      "                                                                                                 bíró",
+      "A kiadmány hiteléül:",
+      "……………tisztviselő",
+    ],
+  },
+  {
+    name: "mixed-ellipsis-place",
+    date: "2017-06-07",
+    paragraphs: [
+      "…..., 2017. június 7.",
+      "\t\t\t\t\t\t\t\t\tdr. Balogh Márta sk.",
+      "\t\t\t\t\t\t\t\t\t\tbíró",
+      "A kiadmány hiteléül:",
+      "kiadó",
+    ],
+  },
+  {
+    name: "copy-label-without-article",
+    date: "2008-12-09",
+    paragraphs: [
+      "......, 2008. december 9. ",
+      "dr. Vidovszky Imre sk. ",
+      "                                                                                                                   bíró",
+      "kiadmány hiteléül: ",
+      "írnok",
+    ],
+  },
+  {
+    name: "same-date-finality",
+    date: "2018-05-08",
+    paragraphs: [
+      "..., 2018. május 08. ",
+      "\t\t\t\t\t\t\t\t          ... s.k. ",
+      "\t\t\t\t\t\t\t\t\t bíró ",
+      "Z á r a d é k ",
+      "Az ítélet a kihirdetés napján azaz 2018. május 08.napján jogerõs",
+      "és a szabadságvesztés kivételével végrehajtható.",
+      "..., 2018. május 08. ",
+      "\t\t\t\t\t\t\t\t          ... s.k. ",
+      "\t\t\t\t\t\t\t\t\t bíró ",
+      "",
+    ],
+  },
+  {
+    name: "substitution-chair",
+    date: "2008-10-31",
+    paragraphs: [
+      "..., 2008. október hó 31. napján",
+      "                                                                                                        ... s.k. ",
+      "                                                                                                 a tanács elnöke",
+      "Az aláírásban akadályozott ....... és ........ ülnökök helyett is:",
+      "                                                                                                        ... s.k. ",
+      "                                                                                                a tanács elnöke",
+      "                                                                                             A kiadmány hiteléül:",
+      "                                                                                          ... -bírósági ügyintéző",
+    ],
+  },
+  {
+    name: "lay-judge-panel",
+    date: "2014-11-17",
+    paragraphs: [
+      "..., 2014. november 17. ",
+      "az aláírásban akadályozott ülnökök helyett is: ",
+      "\t\t\t\t\t           ... sk.",
+      "\t\t\t\t\t a tanács elnöke",
+      "  ...  sk.\t\t\t\t\t                              \t... sk.",
+      " ülnök \t\t\t\t\t\t\t          \t   ülnök ",
+    ],
+  },
+  {
+    name: "unmarked-anonymous-judge",
+    date: "2006-05-29",
+    paragraphs: [
+      "..., 2006. május 29.",
+      "                                                                                            ...",
+      "                                                                                                      bíró",
+      "                                                                                       A kiadmány hiteléül: ",
+    ],
+  },
+] as const;

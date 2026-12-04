@@ -6,6 +6,7 @@ import {
 } from "@playwright/test";
 import { panic } from "better-result";
 
+import { drawnSavedViewTab, drawnSavedViewTabs } from "../helpers/saved-views";
 import type { BrowserErrorCollector } from "../helpers/test";
 import { WORKSPACE_REPLAY_ENV } from "./env";
 import type { ReplayStateSnapshot } from "./replay-artifact";
@@ -131,19 +132,23 @@ const selectableControl = ({
   selectedAttribute,
 });
 
+/**
+ * The views the strip has a tab for, keyed by view name. A tab's position is
+ * not the view's: the strip moves views it has no room for into its menu and
+ * gives the active view the last visible slot, so the same position names a
+ * different view once the selection or the strip's width changes.
+ */
 const discoverWorkspaceViews = async (page: Page) => {
-  const tabs = await page
-    .locator('[data-slot="workspace-view-switcher"]')
-    .getByRole("tab")
-    .all();
+  const tabs = await drawnSavedViewTabs(page).all();
   const controls: SelectableControl[] = [];
-  for (const [index, tab] of tabs.entries()) {
-    if (await visible(tab)) {
+  for (const tab of tabs) {
+    const name = await tab.textContent();
+    if (name !== null && name !== "" && (await visible(tab))) {
       controls.push(
         selectableControl({
           family: "workspace-view",
-          key: String(index),
-          locator: tab,
+          key: name,
+          locator: drawnSavedViewTab(page, name),
           selectedAttribute: { name: "aria-selected", value: "true" },
         }),
       );

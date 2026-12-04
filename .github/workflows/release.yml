@@ -256,8 +256,22 @@ jobs:
           ref: ${{ needs.resolve.outputs.release_sha }}
           persist-credentials: false
 
+      - &checkout_ghcr_login
+        name: Checkout GHCR login tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .github/ghcr-login-tooling
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/docker-login
+            scripts/docker-login-action.ts
+            scripts/registry-retry.ts
+            packages/scripts/src/child-exit-status.ts
+          sparse-checkout-cone-mode: false
+
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/ghcr-login-tooling/.github/actions/docker-login
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -283,6 +297,7 @@ jobs:
             packages/sha256/src/bun.ts
             packages/sha256/src/types.ts
             scripts/ci-service-images.ts
+            scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts
@@ -323,12 +338,7 @@ jobs:
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
         run: |
-          set -euo pipefail
-          POSTGRES_IMAGE="$(bun .workflow-tooling/scripts/ci-service-images.ts --image docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328)"
-          REDIS_IMAGE="$(bun .workflow-tooling/scripts/ci-service-images.ts --image docker.io/library/redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53)"
-          bash .workflow-tooling/scripts/retry.sh docker pull "$POSTGRES_IMAGE"
-          bash .workflow-tooling/scripts/retry.sh docker pull "$REDIS_IMAGE"
-          printf 'POSTGRES_IMAGE=%s\nREDIS_IMAGE=%s\n' "$POSTGRES_IMAGE" "$REDIS_IMAGE" >> "$GITHUB_ENV"
+          bun .workflow-tooling/scripts/ci-service-images.ts --pull-inventory postgres redis >> "$GITHUB_ENV"
 
       - name: Log out of GitHub Container Registry
         if: always()
@@ -400,8 +410,9 @@ jobs:
         with:
           cleanup: false
 
+      - *checkout_ghcr_login
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/ghcr-login-tooling/.github/actions/docker-login
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -418,6 +429,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/ci-service-images.ts
+            scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts
@@ -512,8 +524,9 @@ jobs:
         with:
           cleanup: false
 
+      - *checkout_ghcr_login
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/ghcr-login-tooling/.github/actions/docker-login
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -749,8 +762,9 @@ jobs:
         with:
           cleanup: false
 
+      - *checkout_ghcr_login
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/ghcr-login-tooling/.github/actions/docker-login
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -959,8 +973,9 @@ jobs:
           ref: ${{ needs.resolve.outputs.release_sha }}
           path: .release-source
           persist-credentials: false
+      - *checkout_ghcr_login
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/ghcr-login-tooling/.github/actions/docker-login
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -1036,8 +1051,9 @@ jobs:
         with:
           cleanup: false
 
+      - *checkout_ghcr_login
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/ghcr-login-tooling/.github/actions/docker-login
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -1366,8 +1382,9 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cleanup: false
+      - *checkout_ghcr_login
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/ghcr-login-tooling/.github/actions/docker-login
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -1786,8 +1803,9 @@ jobs:
         with:
           cleanup: false
 
+      - *checkout_ghcr_login
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/ghcr-login-tooling/.github/actions/docker-login
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -1933,7 +1951,9 @@ jobs:
     name: Start the post-release health window
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    needs: [resolve, promote-production]
+    # The health run reads the published release, so it starts only after
+    # publish-release has published the draft.
+    needs: [resolve, promote-production, publish-release]
     permissions:
       actions: write # dispatch release-health.yml
     steps:
@@ -1955,7 +1975,8 @@ jobs:
           RELEASE_REF: ${{ needs.resolve.outputs.release_ref }}
         run: |
           runs="$(bash scripts/gh-retry.sh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/release-health.yml/runs?event=workflow_dispatch&per_page=100")"
-          if jq -e --arg title "Release health $RELEASE_REF" 'any(.[].workflow_runs[]; .display_title == $title)' <<< "$runs" >/dev/null; then exit 0; fi
+          # A failed or cancelled run does not count: a rerun dispatches again.
+          if jq -e --arg title "Release health $RELEASE_REF" 'any(.[].workflow_runs[]; .display_title == $title and (.status != "completed" or .conclusion == "success"))' <<< "$runs" >/dev/null; then exit 0; fi
           bash scripts/gh-dispatch-workflow.sh "$GITHUB_REPOSITORY" release-health.yml main \
             "Release health $RELEASE_REF" "release_ref=$RELEASE_REF"
 
@@ -2025,8 +2046,9 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cleanup: false
+      - *checkout_ghcr_login
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/ghcr-login-tooling/.github/actions/docker-login
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}

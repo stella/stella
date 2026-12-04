@@ -64,7 +64,7 @@ export function ReportExportRecoveryPage() {
       return;
     }
 
-    const downloadUrl = result.value.data?.downloadUrl;
+    const downloadUrl = result.value.data?.download?.downloadUrl;
     if (!downloadUrl) {
       notifyUserProblem(t("common.unexpectedError"));
       return;
@@ -139,7 +139,7 @@ export function ReportExportRecoveryPage() {
         </p>
       )}
 
-      {data.status === "completed" && data.downloadUrl && (
+      {data.status === "completed" && data.download && (
         <Button
           disabled={isDownloading}
           disabledReason={t("common.preparing")}
@@ -157,7 +157,7 @@ export function ReportExportRecoveryPage() {
         )}
 
       {data.status === "completed" &&
-        !data.downloadUrl &&
+        !data.download &&
         typeof data.resultEntityId !== "string" && (
           <p className="text-muted-foreground text-sm">
             {t("common.unexpectedError")}

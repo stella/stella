@@ -96,7 +96,7 @@ export const UnscannedContentMark = ({
           // its coarse touch target (chip-scale.dom.test.tsx holds both).
           <Button
             aria-label={messages.join(" ")}
-            className="static inline-flex size-4 shrink-0 items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            className="relative inline-flex size-4 shrink-0 items-center justify-center"
             data-unscanned-content={reasons.join(" ")}
             variant="plain"
           />

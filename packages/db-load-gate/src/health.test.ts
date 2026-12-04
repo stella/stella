@@ -315,6 +315,114 @@ describe("adaptive batch bounds and durable hold", () => {
     expect(result.state.stableBatches).toBe(0);
     expectLogged(result);
   });
+  test("consecutive timeouts strictly shrink to the configured minimum", () => {
+    for (const kind of ["normal", "degraded"] as const) {
+      for (const minSize of [1, 2, 3, 500]) {
+        const config = { ...defaultConfig, minSize };
+        const initialSize = Math.max(8, minSize + 1);
+        let current = { ...initialBatchState(config), size: initialSize };
+        for (let attempt = 0; attempt <= initialSize - minSize; attempt++) {
+          const result = nextBatch({
+            state: current,
+            verdict: verdict(kind),
+            lastDurationMs: null,
+            config,
+            clock,
+            outcome: "statement_timeout",
+          });
+          expect(result.size).toBeGreaterThanOrEqual(minSize);
+          if (current.size > minSize) {
+            expect(result.size).toBeLessThan(current.size);
+          } else {
+            expect(result.size).toBe(minSize);
+          }
+          current = result.state;
+        }
+        expect(current.size).toBe(minSize);
+      }
+    }
+  });
+  // Distinct effective minimum, initial and maximum sizes used by the
+  // scheduler, online repairs and CLI backfills, plus small CLI overrides.
+  test.each([
+    [1, 1, 1], // Fixed-size scheduler tasks and background replay.
+    [1, 8, 10_000], // Corpus revision sweep.
+    [1, 50, 50], // Chat content v3.
+    [100, 128, 256], // Population seed.
+    [100, 128, 2048], // Entity feature gates.
+    [128, 2048, 2048], // Population fold and sitemap touches.
+    [50, 250, 1000], // Source redistribution.
+    [100, 1000, 1000], // Parsed input and legislation expression IDs.
+    [50, 50, 10_000], // Decision date and search history country.
+    [100, 200, 10_000], // Delete tasks, chat turn ordinal, document structure and statute slugs.
+    [100, 500, 10_000], // VAT, ownership, reconciliation, polarity, list claims, citation counts and roster.
+    [100, 1000, 10_000], // Revision walk, corpus seed and retire, and legislation work names.
+    [100, 2000, 10_000], // Citation identifiers and source document IDs.
+    [100, 5000, 10_000], // Citation authority and keys.
+    [100, 100, 10_000], // Property roles and replay preflight.
+    [20, 20, 10_000], // Legislation version changes.
+    [1, 1, 10_000], // Small CLI overrides clamp the minimum to the initial size.
+    [2, 2, 10_000],
+    [3, 3, 10_000],
+    [4, 4, 10_000],
+  ] as const)(
+    "timeouts and stable successes recover the initial batch size from bounds %i/%i/%i",
+    (minSize, initialSize, maxSize) => {
+      const config = { ...defaultConfig, minSize, maxSize };
+      for (const kind of ["normal", "degraded"] as const) {
+        let current: BatchState = {
+          ...initialBatchState(config),
+          size: initialSize,
+        };
+        const timeOut = () =>
+          nextBatch({
+            state: current,
+            verdict: verdict(kind),
+            lastDurationMs: null,
+            config,
+            clock,
+            outcome: "statement_timeout",
+          }).state;
+        while (current.size > minSize) {
+          const next = timeOut();
+          expect(next.size).toBeLessThan(current.size);
+          expect(next.size).toBeGreaterThanOrEqual(minSize);
+          current = next;
+        }
+        current = timeOut();
+        expect(current.size).toBe(minSize);
+
+        const maxSuccesses =
+          initialSize - minSize + config.stableBatchesBeforeGrow;
+        for (let completed = 1; completed <= maxSuccesses; completed++) {
+          const next = nextBatch({
+            state: current,
+            verdict: verdict("normal"),
+            lastDurationMs: config.targetDurationMs / 2,
+            config,
+            clock,
+          }).state;
+          if (
+            completed < config.stableBatchesBeforeGrow ||
+            current.size === maxSize
+          ) {
+            expect(next.size).toBe(current.size);
+          } else {
+            expect(next.size).toBeGreaterThan(current.size);
+          }
+          expect(next.size).toBeLessThanOrEqual(maxSize);
+          current = next;
+          if (
+            completed >= config.stableBatchesBeforeGrow &&
+            current.size >= initialSize
+          ) {
+            break;
+          }
+        }
+        expect(current.size).toBeGreaterThanOrEqual(initialSize);
+      }
+    },
+  );
   test("holds retain the first timestamp, grow backoff to its cap, and run resets the streak", () => {
     let current = state();
     for (let index = 0; index < 10; index++) {
@@ -375,7 +483,9 @@ describe("adaptive batch bounds and durable hold", () => {
             expect(result.size).toBeGreaterThanOrEqual(minSize);
             expect(result.size).toBeLessThanOrEqual(maxSize);
             expect(result.size / current.size).toBeGreaterThanOrEqual(0.5);
-            expect(result.size / current.size).toBeLessThanOrEqual(1.2);
+            expect(result.size).toBeLessThanOrEqual(
+              Math.max(current.size + 1, Math.floor(current.size * 1.2)),
+            );
             if (result.action === "hold") {
               expect(result.size).toBe(current.size);
             }

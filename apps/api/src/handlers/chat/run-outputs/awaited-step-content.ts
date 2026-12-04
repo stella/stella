@@ -25,6 +25,7 @@ import {
 } from "./step-content-write";
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "upload_mechanics" },

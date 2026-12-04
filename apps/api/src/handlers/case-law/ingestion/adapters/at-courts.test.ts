@@ -554,7 +554,11 @@ describe("Austrian RIS adapter", () => {
     });
 
     const count = await adapter.getTotalCount(new AbortController().signal);
-    expect(count).toEqual({ type: "count", total: 170_013 });
+    expect(count).toEqual({
+      type: "count",
+      total: 170_013,
+      basis: "publisher-stated",
+    });
     expect(delays).toEqual([5000]);
     expect(new URL(urls[1] ?? "").searchParams.get("Gericht")).toBe("AUSL");
   });

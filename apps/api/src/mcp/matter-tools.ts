@@ -77,9 +77,12 @@ import { updateWorkspaceHandler } from "@/api/handlers/workspaces/update";
 import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/business-registries/court-proceedings";
 import {
   BUSINESS_REGISTRY_SLUGS,
+  describeRegistrySelection,
   LOOKUP_DETAIL_DESCRIPTION,
+  validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
   COUNTERPARTY_CHECK_KINDS,
@@ -88,7 +91,10 @@ import {
 } from "@/api/lib/business-registries/entity-checks";
 import type { CounterpartyCheckSubject } from "@/api/lib/business-registries/entity-checks";
 import { lookupBusinessRegistryShared } from "@/api/lib/business-registries/registry-lookup";
-import { SANCTIONS_COMPANY_ID_COUNTRIES } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import {
+  POLISH_SANCTIONS_COVERAGE_NOTE,
+  SANCTIONS_COMPANY_ID_COUNTRIES,
+} from "@/api/lib/business-registries/sanctions-check-vocabulary";
 import {
   CHECK_COUNTERPARTY_PROJECTION,
   DELETED_TRUE_PROJECTION,
@@ -114,6 +120,7 @@ import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import type { FlowRunCompletionNotice } from "@/api/lib/flows/flow-run-actor";
 import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
+import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -144,6 +151,10 @@ import { matterVisibilitySchema } from "@/api/lib/workspaces/matter-visibility";
 import { CONTACT_NESTED_INPUT_SCHEMAS } from "@/api/mcp/contact-input";
 import { providerFromMcpWebSearchAvailability } from "@/api/mcp/context";
 import type { McpRequestResources } from "@/api/mcp/context";
+import {
+  COURT_PROCEEDING_DEFINITION,
+  handleCourtProceedingTool,
+} from "@/api/mcp/court-proceeding-tool";
 import {
   hasEffectiveAuthority,
   mcpMemberAuthority,
@@ -182,6 +193,7 @@ import {
 } from "@/api/mcp/tool-utils";
 import {
   defineChatProjectionMcpToolOutput,
+  defineMcpToolOutput,
   defineValibotMcpTool,
 } from "@/api/mcp/valibot-tool-definition";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
@@ -1137,12 +1149,24 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
   v.strictObject({
     registry: v.pipe(
       v.picklist(BUSINESS_REGISTRY_SLUGS),
-      v.description("Business register to query"),
+      v.description(describeRegistrySelection(BUSINESS_REGISTRY_SLUGS)),
     ),
     query: v.pipe(
       businessRegistryQuerySchema,
       v.description(
-        "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)",
+        "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified",
+      ),
+    ),
+    legal_jurisdiction: v.optional(
+      v.pipe(
+        businessRegistryQuerySchema,
+        v.description("GLEIF name search: ISO country or subdivision code."),
+      ),
+    ),
+    location: v.optional(
+      v.pipe(
+        businessRegistryQuerySchema,
+        v.description("FDIC name search: HQ city, state code or both."),
       ),
     ),
     detail: v.optional(
@@ -1166,6 +1190,17 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     return validationErrorResult(parsed.issues);
   }
 
+  const invalidRegistrySelection = validateRegistryLookupSelection(
+    parsed.output.registry,
+    parsed.output.detail,
+    parsed.output.query,
+  );
+  if (invalidRegistrySelection) {
+    return internalFailureResult(
+      invalidRegistrySelection,
+      "mcp.handleLookupBusinessRegistryTool.result_error",
+    );
+  }
   const observer = actionRequestObserver(
     context.organizationId,
     ACTION_COST_CALL_KIND.registryRequest,
@@ -1178,6 +1213,13 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     registry: parsed.output.registry,
     q: parsed.output.query,
     detail: parsed.output.detail,
+    ...((parsed.output.legal_jurisdiction !== undefined ||
+      parsed.output.location !== undefined) && {
+      searchFilters: {
+        legalJurisdiction: parsed.output.legal_jurisdiction,
+        location: parsed.output.location,
+      },
+    }),
     executeLookup: context.testDependencies?.executeRegistryLookup,
     loadWebSearch: async () => {
       const webSearch = await context.loadWebSearchProvider?.();
@@ -1227,7 +1269,7 @@ const checkCounterpartySubjectSchema = v.variant("type", [
     ),
     country: v.optional(
       countryInputSchema(
-        "ID country: CZ (default) or SK; register checks cover CZ only.",
+        "ID country: CZ (default), SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number.",
       ),
     ),
   }),
@@ -1290,13 +1332,23 @@ const checkCounterpartyInputSchema = v.strictObject({
     v.description(
       "cz-insolvency: ISIR proceedings, company ID or person with full birth date. " +
         "cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. " +
-        "sanctions: all EU, UN and national lists; company ID, organization name, " +
+        "pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. " +
+        "sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. " +
+        "sanctions: supported EU, UN and national lists; company ID, organization name, " +
         "or person with any known birth date and nationalities.",
     ),
   ),
   subject: v.pipe(
     checkCounterpartySubjectSchema,
     v.description("Subject to screen"),
+  ),
+  as_of: v.optional(
+    v.pipe(
+      boundedApiDateSchema,
+      v.description(
+        "Date for pl-vat-status only. Defaults to today in Poland.",
+      ),
+    ),
   ),
 });
 
@@ -1329,7 +1381,7 @@ export const toCounterpartyCheckSubject = (
           })
         : invalidCounterpartySubject(
             `Company IDs from ${country} are not read`,
-            "Send a CZ or SK company ID, or the company's name as an organization subject.",
+            "Send a CZ, SK, PL or GB company ID, or the company's name as an organization subject.",
           );
     }
     case "tax-id": {
@@ -1397,6 +1449,7 @@ const handleCheckCounterpartyTool = withThirdPartyOutbound<
     permit,
     check: parsed.output.check,
     subject: subject.value,
+    asOf: parsed.output.as_of,
     runCheck: context.testDependencies?.runEntityCheck,
     sanctions: {
       scopedDb: context.scopedDb,
@@ -1751,7 +1804,7 @@ const saveTaskArgsSchema = nullAsAbsent(
       name: v.optional(
         v.pipe(
           taskNameSchema,
-          v.description("Task name; required when creating"),
+          v.description("Task name; use an empty string when unnamed"),
         ),
       ),
       status: v.optional(
@@ -2283,15 +2336,21 @@ const handleSaveTaskTool: TypedMcpToolHandler<
 
   const saved =
     hasTaskUpdate && assigneeUserId !== null
-      ? await abortableTx(context.safeDb, async (tx) => {
-          const result = await Result.gen(() =>
-            saveTaskAndAssignee(safeDbFromScoped(async (run) => await run(tx))),
-          );
-          if (result.isErr()) {
-            abortTransaction(result.error);
-          }
-          return result.value;
-        })
+      ? await withDeferredCommitEffects(
+          async () =>
+            await abortableTx(context.safeDb, async (tx) => {
+              const result = await Result.gen(() =>
+                saveTaskAndAssignee(
+                  safeDbFromScoped(async (run) => await run(tx)),
+                ),
+              );
+              if (result.isErr()) {
+                abortTransaction(result.error);
+              }
+              return result.value;
+            }),
+          (result) => result.isOk(),
+        )
       : await Result.gen(() => saveTaskAndAssignee(context.safeDb));
   if (saved.isErr()) {
     return internalFailureResult(
@@ -2791,12 +2850,8 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: true,
     },
     description:
-      "Look up a company in a public business register. Pass a canonical " +
-      "identifier (company/registration number, VAT number) for an exact " +
-      "match, or a company name to search where supported; KRS matches are verified. " +
-      "Result IDs belong to the external registry, not stella's contact " +
-      "directory. Create a contact with save_contact before using " +
-      "read_contact.",
+      "Look up a company in a public business register. Returned IDs are register IDs. " +
+      "Use save_contact before read_contact.",
     inputSchema: lookupBusinessRegistryArgsSchema,
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },
@@ -2805,6 +2860,7 @@ const MATTER_TOOL_DEFINITIONS = [
     name: "lookup_business_registry",
     scope: "stella:read",
   }),
+  COURT_PROCEEDING_DEFINITION,
   defineValibotMcpTool({
     consumesServices: true,
     annotations: {
@@ -2814,20 +2870,21 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: true,
     },
     description:
-      "Screen a company or person; `check` selects the source. Register outcomes " +
-      "are clear, found, not-registered (not a clearance), unavailable (not " +
-      "cleared), or not-covered. Sanctions returns each list's firm applicability " +
-      "and outcome: clear, possible-match requiring human review, incomplete " +
-      "(not cleared), or unavailable (not cleared). Only fully screened clear " +
-      "lists produce top-level clear. " +
-      "Verify person matches against name and birth date.",
+      "Unavailable and absent results give no clearance. Sanctions clears only when " +
+      "every list is fully screened and clear. Verify name and birth date. Slovak tax checks " +
+      "include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat." +
+      " The Ministry request ID documents the checked date." +
+      ` ${POLISH_SANCTIONS_COVERAGE_NOTE}`,
     inputSchema: CHECK_COUNTERPARTY_ARGS_SCHEMA,
     inputNormalization: {
       check: { kind: AGENT_INPUT_NORMALIZATION_KIND.enum },
+      as_of: { kind: AGENT_INPUT_NORMALIZATION_KIND.date },
       "subject.birth_date": { kind: AGENT_INPUT_NORMALIZATION_KIND.date },
       "subject.country": countryNormalization({
         spelling: "alpha-2",
-        admitted: SANCTIONS_COMPANY_ID_COUNTRIES,
+        // Preserve the published spelling hints. The subject reader uses
+        // SANCTIONS_COMPANY_ID_COUNTRIES for the executable country set.
+        admitted: ["CZ", "SK"],
         tool: "check_counterparty",
       }),
       "subject.nationality_codes[]": countryNormalization({
@@ -2981,6 +3038,7 @@ export const MATTER_TOOL_HANDLERS = {
   save_contact: handleSaveContactTool,
   delete_contact: handleDeleteContactTool,
   lookup_business_registry: handleLookupBusinessRegistryTool,
+  lookup_court_proceeding: handleCourtProceedingTool,
   check_counterparty: handleCheckCounterpartyTool,
   list_tasks: handleListTasksTool,
   save_task: handleSaveTaskTool,
@@ -3006,6 +3064,7 @@ export const MATTER_TOOL_SET = defineMcpToolSet(
     lookup_business_registry: defineChatProjectionMcpToolOutput(
       LOOKUP_BUSINESS_REGISTRY_PROJECTION,
     ),
+    lookup_court_proceeding: defineMcpToolOutput(COURT_PROCEEDING_OUTPUT),
     check_counterparty: defineChatProjectionMcpToolOutput(
       CHECK_COUNTERPARTY_PROJECTION,
     ),

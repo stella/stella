@@ -239,6 +239,7 @@ const updatePropertyBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

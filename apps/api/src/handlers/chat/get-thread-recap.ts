@@ -69,6 +69,7 @@ export const cacheThreadRecapOnTx = async ({
     .returning({ id: chatThreads.id });
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import {
+  AnonymizationIcon,
   BanknoteIcon,
   BrainIcon,
   BuildingIcon,
@@ -10,7 +11,6 @@ import {
   ClockIcon,
   CpuIcon,
   DictateIcon,
-  EyeOffIcon,
   FileTextIcon,
   FlaskConicalIcon,
   GaugeIcon,
@@ -19,9 +19,9 @@ import {
   KeyboardIcon,
   LandmarkIcon,
   ListOrderedIcon,
-  MonitorIcon,
   PlugIcon,
-  ShieldIcon,
+  SecurityIcon,
+  SsoIcon,
   UserIcon,
   UsersIcon,
   WrenchIcon,
@@ -61,12 +61,7 @@ export const ACCOUNT_SECTION = {
     {
       to: "/settings/account/security",
       labelKey: "settings.account.security.title",
-      icon: ShieldIcon,
-    },
-    {
-      to: "/settings/account/desktop",
-      labelKey: "settings.account.desktop",
-      icon: MonitorIcon,
+      icon: SecurityIcon,
     },
     {
       to: "/settings/account/connections",
@@ -109,7 +104,7 @@ export const ORGANIZATION_SECTIONS = [
       {
         to: "/settings/organization/sso",
         labelKey: "settings.organization.sso.title",
-        icon: ShieldIcon,
+        icon: SsoIcon,
       },
       {
         to: "/settings/organization/usage",
@@ -136,7 +131,7 @@ export const ORGANIZATION_SECTIONS = [
       {
         to: "/settings/organization/anonymization",
         labelKey: "settings.organization.anonymization.title",
-        icon: EyeOffIcon,
+        icon: AnonymizationIcon,
       },
       {
         to: "/settings/organization/dictation",

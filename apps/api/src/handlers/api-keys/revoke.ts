@@ -16,6 +16,7 @@ const revokeApiKeyBody = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

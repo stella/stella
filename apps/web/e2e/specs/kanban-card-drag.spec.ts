@@ -55,7 +55,7 @@ test.describe("kanban card drag", () => {
     workspace = null;
   });
 
-  test("dragging a card into another column moves it there", async ({
+  test("a card move updates the columns and their add action placement", async ({
     page,
     request,
   }) => {
@@ -134,6 +134,33 @@ test.describe("kanban card drag", () => {
     ).toBeVisible();
     await expect(openColumn.getByText(cardName, { exact: true })).toHaveCount(
       0,
+    );
+
+    const newTask = { name: "New task", exact: true } as const;
+    const emptyAddButton = openColumn.getByRole("button", newTask);
+    const populatedAddButton = inProgressColumn.getByRole("button", newTask);
+    await expect
+      .poll(async () => {
+        const [header, button] = await Promise.all([
+          openColumn.locator("[data-kanban-column-header]").boundingBox(),
+          emptyAddButton.boundingBox(),
+        ]);
+        if (header === null || button === null) {
+          return null;
+        }
+        // The empty column's add action starts immediately under its header.
+        return Math.round(button.y - (header.y + header.height));
+      })
+      .toBe(0);
+    const [populatedCard, populatedButton] = await Promise.all([
+      inProgressColumn.getByText(cardName, { exact: true }).boundingBox(),
+      populatedAddButton.boundingBox(),
+    ]);
+    if (populatedCard === null || populatedButton === null) {
+      throw new Error("Kanban add action geometry is unavailable");
+    }
+    expect(populatedButton.y).toBeGreaterThan(
+      populatedCard.y + populatedCard.height,
     );
   });
 });

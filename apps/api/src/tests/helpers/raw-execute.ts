@@ -23,9 +23,6 @@ export const createTestRawExecute =
       "raw",
       new NoopLogger(),
       undefined,
-      undefined,
-      undefined,
-      undefined,
     );
     return new PgAsyncRaw(prepared, statement, compiled);
   };

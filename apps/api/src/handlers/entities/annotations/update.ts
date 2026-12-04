@@ -15,6 +15,7 @@ import { updateReaderAnnotationRows } from "@/api/lib/legal-search/reader-annota
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   realtime: noResourceSetUpdates(
     "Document marks refresh through the document's own mark query; no listed resource set changes",

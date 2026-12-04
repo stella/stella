@@ -10,6 +10,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { mapSsoManagementError } from "./sso-error-map";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
@@ -27,7 +28,9 @@ const updateOrganizationSsoPolicyHandler = createSafeRootHandler(
   async function* ({ session, body, safeDb, recordAuditEvent }) {
     const updated = await updateOrgSsoRequirement({
       organizationId: session.activeOrganizationId,
-      requirement: body.requirement,
+      ...(body.requirement !== undefined
+        ? { requirement: body.requirement }
+        : {}),
       ...(body.provisioningMode !== undefined
         ? { provisioningMode: body.provisioningMode }
         : {}),

@@ -327,6 +327,29 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // A repeated share answers that the thread is already shared; a repeated
+  // removal or leave answers that the share is gone; setting the matter
+  // share again changes nothing.
+  "POST /v1/chat/threads/:threadId/shares": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/chat/threads/:threadId/shares/members/:userId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/chat/threads/:threadId/shares/matter": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/chat/threads/:threadId/shares/matter": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/chat/threads/:threadId/shares/me": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/chat/threads/:threadId/read-state": {
     type: "non-replay",
     reason: "current-state",
@@ -828,6 +851,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/organization-settings/deepl": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/desktop-ai-actions": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1778,7 +1805,7 @@ test("the create census rejects missing, unrelated and disabled replay declarati
   }
   expect(
     hasReplayConfig(`
-    const config = { idempotency: { type: "replay" } } satisfies HandlerConfig;
+    const config = { effect: "read", idempotency: { type: "replay" } } satisfies HandlerConfig;
     createSafeRootHandler(config, handler);
   `),
   ).toBe(true);
@@ -1792,7 +1819,7 @@ test("the create census rejects direct response and stream replay", () => {
   ]) {
     expect(
       hasReplayConfig(`
-      createSafeRootHandler({ idempotency: { type: "replay" } }, () => ${result});
+      createSafeRootHandler({ effect: "read", idempotency: { type: "replay" } }, () => ${result});
     `),
     ).toBe(false);
   }
@@ -1803,7 +1830,7 @@ test("the create census rejects replay of generated credentials", () => {
     expect(() =>
       hasReplayConfig(`
       const access = { type: "internal", reason: "provider_secret" };
-      const config = {
+      const config = { effect: "read",
         idempotency: { type: "replay" },
         mcp: access,
       } satisfies HandlerConfig;

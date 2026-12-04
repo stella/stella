@@ -32,11 +32,14 @@ import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import {
   CheckCheckIcon,
+  GitBranchIcon,
+  LogOutIcon,
   MailIcon,
   NewChatIcon,
   PinIcon,
   PinOffIcon,
   TrashIcon,
+  UsersIcon,
 } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import {
@@ -59,6 +62,11 @@ import {
   useOpenChatThreadDecision,
 } from "@/components/chat/chat-thread-decision";
 import { ChatThreadOriginPrefix } from "@/components/chat/chat-thread-origin-prefix";
+import {
+  ThreadContextLine,
+  ThreadContextTooltip,
+} from "@/components/chat/thread-context-line";
+import { layoutThreadContext } from "@/components/chat/thread-context-line.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import {
@@ -81,6 +89,21 @@ import {
   useSetChatThreadPinState,
   useSetChatThreadReadState,
 } from "@/features/chat/thread-reader-state";
+import {
+  ChatThreadSharedBy,
+  LeaveChatThreadDialog,
+} from "@/features/chat/thread-shares/chat-thread-reader";
+import { ChatThreadShareDialog } from "@/features/chat/thread-shares/chat-thread-share-dialog";
+import {
+  THREAD_SHARE_ENTRY,
+  threadShareEntry,
+} from "@/features/chat/thread-shares/thread-share-dialog.logic";
+import {
+  canLeaveThread,
+  readerAccessOf,
+  splitSharedWithMe,
+} from "@/features/chat/thread-shares/thread-share-reader.logic";
+import { useContinueInOwnChat } from "@/features/chat/thread-shares/use-continue-in-own-chat";
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
@@ -114,8 +137,6 @@ import {
   ChatHistoryRowsPending,
   ChatHistoryShell,
 } from "./chat-history.pending";
-import { ThreadContextLine, ThreadContextTooltip } from "./thread-context-line";
-import { layoutThreadContext } from "./thread-context-line.logic";
 
 const SEARCH_DEBOUNCE_MS = 250;
 
@@ -151,6 +172,9 @@ type ChatHistoryPageProps = {
   search: ChatHistorySearch;
   onSearchChange: (search: ChatHistorySearch) => void;
 };
+
+/** A dialog about one chat; it keeps the last chat while closed, so it closes in place. */
+type ThreadDialog = { open: boolean; thread: ChatHistoryItem | null };
 
 type DeleteDialog =
   { type: "closed" } | { type: "confirm"; thread: ChatHistoryItem };
@@ -204,6 +228,14 @@ export const ChatHistoryPage = ({
     },
     SEARCH_DEBOUNCE_MS,
   );
+  const [shareDialog, setShareDialog] = useState<ThreadDialog>({
+    open: false,
+    thread: null,
+  });
+  const [leaveDialog, setLeaveDialog] = useState<ThreadDialog>({
+    open: false,
+    thread: null,
+  });
   const [deleteDialog, setDeleteDialog] = useState<DeleteDialog>({
     type: "closed",
   });
@@ -340,6 +372,8 @@ export const ChatHistoryPage = ({
             )}
             onClearFilters={clearFilters}
             onDelete={(thread) => setDeleteDialog({ type: "confirm", thread })}
+            onLeave={(thread) => setLeaveDialog({ open: true, thread })}
+            onShare={(thread) => setShareDialog({ open: true, thread })}
             pinnedItems={listChatHistoryItems(
               mergeGroupedChatThreadPages(pinnedThreadsView.items.pages),
             )}
@@ -390,6 +424,24 @@ export const ChatHistoryPage = ({
           }
         }}
       />
+      {shareDialog.thread === null ? null : (
+        <ChatThreadShareDialog
+          onOpenChange={(open) => {
+            setShareDialog((dialog) => ({ ...dialog, open }));
+          }}
+          open={shareDialog.open}
+          threadRef={chatHistoryThreadRef(shareDialog.thread)}
+        />
+      )}
+      {leaveDialog.thread === null ? null : (
+        <LeaveChatThreadDialog
+          onOpenChange={(open) => {
+            setLeaveDialog((dialog) => ({ ...dialog, open }));
+          }}
+          open={leaveDialog.open}
+          threadRef={chatHistoryThreadRef(leaveDialog.thread)}
+        />
+      )}
     </ScrollArea>
   );
 };
@@ -415,6 +467,8 @@ type ChatHistoryResultsProps = {
   items: ChatHistoryItem[];
   onClearFilters: () => void;
   onDelete: (thread: ChatHistoryItem) => void;
+  onLeave: (thread: ChatHistoryItem) => void;
+  onShare: (thread: ChatHistoryItem) => void;
   /** The reader's pinned chats, listed above the rest. */
   pinnedItems: ChatHistoryItem[];
 };
@@ -425,6 +479,8 @@ function ChatHistoryResults({
   items,
   onClearFilters,
   onDelete,
+  onLeave,
+  onShare,
   pinnedItems,
 }: ChatHistoryResultsProps) {
   const t = useTranslations();
@@ -450,8 +506,11 @@ function ChatHistoryResults({
     );
   }
 
+  // Chats others shared with the reader get a group of their own, so their
+  // own chats keep reading by when they were last active.
+  const { own, sharedWithMe } = splitSharedWithMe(items);
   const groups = groupChatHistoryByPeriod({
-    items,
+    items: own,
     now: Temporal.Instant.fromEpochMilliseconds(now.getTime()),
     timeZone,
   });
@@ -470,6 +529,29 @@ function ChatHistoryResults({
                 accessibleMatterCount={accessibleMatterCount}
                 key={thread.id}
                 onDelete={() => onDelete(thread)}
+                onLeave={() => onLeave(thread)}
+                onShare={() => onShare(thread)}
+                thread={thread}
+              />
+            ))}
+          </List>
+        </ListGroup>
+      ) : null}
+      {sharedWithMe.length > 0 ? (
+        <ListGroup>
+          <ListGroupHeader>
+            <ListGroupHeading>
+              <ListGroupTitle>{t("chat.share.sharedWithMe")}</ListGroupTitle>
+            </ListGroupHeading>
+          </ListGroupHeader>
+          <List>
+            {sharedWithMe.map((thread) => (
+              <ChatHistoryRow
+                accessibleMatterCount={accessibleMatterCount}
+                key={thread.id}
+                onDelete={() => onDelete(thread)}
+                onLeave={() => onLeave(thread)}
+                onShare={() => onShare(thread)}
                 thread={thread}
               />
             ))}
@@ -489,6 +571,8 @@ function ChatHistoryResults({
                 accessibleMatterCount={accessibleMatterCount}
                 key={thread.id}
                 onDelete={() => onDelete(thread)}
+                onLeave={() => onLeave(thread)}
+                onShare={() => onShare(thread)}
                 thread={thread}
               />
             ))}
@@ -502,6 +586,8 @@ function ChatHistoryResults({
 type ChatHistoryRowProps = {
   accessibleMatterCount: number | undefined;
   onDelete: () => void;
+  onLeave: () => void;
+  onShare: () => void;
   thread: ChatHistoryItem;
 };
 
@@ -516,6 +602,8 @@ type ChatHistoryRowProps = {
 function ChatHistoryRow({
   accessibleMatterCount,
   onDelete,
+  onLeave,
+  onShare,
   thread,
 }: ChatHistoryRowProps) {
   const t = useTranslations();
@@ -526,6 +614,10 @@ function ChatHistoryRow({
   const openChatThreadDecision = useOpenChatThreadDecision();
   const decision = drawableChatThreadDecision(thread);
   const threadRef = chatHistoryThreadRef(thread);
+  // A chat someone else shared with the reader: it names who shared it, and
+  // only its owner renames, shares or deletes it.
+  const reader = readerAccessOf(thread.access);
+  const continueInOwnChat = useContinueInOwnChat(threadRef);
   const hasContext = layoutThreadContext(thread.context).hasContext;
   const committedTitle = isPlaceholderThreadTitle(thread.title)
     ? ""
@@ -539,6 +631,7 @@ function ChatHistoryRow({
       className="text-muted-foreground flex min-w-0 items-center gap-1.5 overflow-hidden text-xs font-normal whitespace-nowrap"
       ref={contextLineRef}
     >
+      {reader === null ? null : <ChatThreadSharedBy owner={reader.owner} />}
       <ChatThreadOriginPrefix origin={thread.origin} />
       {decision === null ? null : (
         <ChatThreadDecisionLabel decision={decision} />
@@ -592,124 +685,167 @@ function ChatHistoryRow({
               threadRef,
             }),
         },
-    {
-      icon: <TrashIcon />,
-      label: t("chat.deleteThread"),
-      onClick: onDelete,
-      separatorBefore: true,
-      variant: "destructive",
-    },
+    ...(threadShareEntry(thread.access, true) !== THREAD_SHARE_ENTRY.none
+      ? [
+          {
+            icon: <UsersIcon />,
+            label: t("chat.share.action"),
+            onClick: onShare,
+          },
+        ]
+      : []),
+    ...(reader === null
+      ? [
+          {
+            icon: <TrashIcon />,
+            label: t("chat.deleteThread"),
+            onClick: onDelete,
+            separatorBefore: true,
+            variant: "destructive" as const,
+          },
+        ]
+      : []),
+    ...(reader === null
+      ? []
+      : [
+          {
+            disabled: continueInOwnChat.isPending,
+            icon: <GitBranchIcon aria-hidden="true" />,
+            label: t("chat.share.continueInOwnChat"),
+            onClick: () => {
+              continueInOwnChat.mutate();
+            },
+          },
+        ]),
+    ...(reader !== null && canLeaveThread(reader)
+      ? [
+          {
+            icon: <LogOutIcon />,
+            label: t("chat.share.leave"),
+            onClick: onLeave,
+            separatorBefore: true,
+          },
+        ]
+      : []),
   ];
+  const titleView = (displayTitle: string) => (
+    <>
+      <Tooltip
+        align="start"
+        anchor={contextLineRef}
+        content={
+          hasContext ? (
+            <ThreadContextTooltip
+              accessibleMatterCount={accessibleMatterCount}
+              context={thread.context}
+            />
+          ) : null
+        }
+        side="bottom"
+        render={
+          <Link
+            className="focus-visible:ring-ring flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden rounded-md text-start outline-none focus-visible:ring-2"
+            onClick={(event) => {
+              openChatThreadDecision(event, thread);
+            }}
+            {...(threadRef.scope === "global"
+              ? {
+                  to: "/chat/$threadId",
+                  params: { threadId: threadRef.threadId },
+                }
+              : {
+                  to: "/chat/workspaces/$workspaceId/$threadId",
+                  params: {
+                    threadId: threadRef.threadId,
+                    workspaceId: threadRef.workspaceId,
+                  },
+                })}
+          />
+        }
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          {unread ? (
+            <span
+              aria-hidden="true"
+              className="bg-info size-2 shrink-0 rounded-full"
+            />
+          ) : null}
+          <TruncatedText
+            className={cn(
+              "text-foreground text-sm",
+              unread ? "font-semibold" : "font-medium",
+            )}
+            render={<BidiText as="span" />}
+          >
+            {displayTitle}
+          </TruncatedText>
+          {unread ? (
+            <span className="sr-only">{t("common.unread")}</span>
+          ) : null}
+        </span>
+        {contextLine}
+      </Tooltip>
+      <Tooltip
+        content={format.dateTime(updatedAt, MEDIUM_DATE_SHORT_TIME_FORMAT)}
+        render={
+          <time
+            className="text-muted-foreground shrink-0 text-xs tabular-nums md:group-focus-within:hidden md:group-hover:hidden"
+            dateTime={updatedAt.toISOString()}
+          />
+        }
+      >
+        {relativeTime(updatedAt)}
+      </Tooltip>
+    </>
+  );
 
   return (
     <EntityActions actions={actions} label={t("common.actions")}>
       <ListItem className="group">
-        <ChatTitleRename
-          editClassName="min-w-0 flex-1 gap-0.5 text-sm font-medium"
-          editDescription={contextLine}
-          hasMessages
-          ownsRenameCommand={false}
-          renderView={({
-            displayTitle,
-            isSuggesting,
-            startEditingWithSuggestion,
-          }) => (
-            <>
-              <Tooltip
-                align="start"
-                anchor={contextLineRef}
-                content={
-                  hasContext ? (
-                    <ThreadContextTooltip
-                      accessibleMatterCount={accessibleMatterCount}
-                      context={thread.context}
-                    />
-                  ) : null
-                }
-                side="bottom"
-                render={
-                  <Link
-                    className="focus-visible:ring-ring flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden rounded-md text-start outline-none focus-visible:ring-2"
-                    onClick={(event) => {
-                      openChatThreadDecision(event, thread);
-                    }}
-                    {...(threadRef.scope === "global"
-                      ? {
-                          to: "/chat/$threadId",
-                          params: { threadId: threadRef.threadId },
-                        }
-                      : {
-                          to: "/chat/workspaces/$workspaceId/$threadId",
-                          params: {
-                            threadId: threadRef.threadId,
-                            workspaceId: threadRef.workspaceId,
-                          },
-                        })}
-                  />
-                }
-              >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {unread ? (
-                    <span
-                      aria-hidden="true"
-                      className="bg-info size-2 shrink-0 rounded-full"
-                    />
-                  ) : null}
-                  <TruncatedText
-                    className={cn(
-                      "text-foreground text-sm",
-                      unread ? "font-semibold" : "font-medium",
-                    )}
-                    render={<BidiText as="span" />}
-                  >
-                    {displayTitle}
-                  </TruncatedText>
-                  {unread ? (
-                    <span className="sr-only">{t("common.unread")}</span>
-                  ) : null}
-                </span>
-                {contextLine}
-              </Tooltip>
-              <Tooltip
-                content={format.dateTime(
-                  updatedAt,
-                  MEDIUM_DATE_SHORT_TIME_FORMAT,
-                )}
-                render={
-                  <time
-                    className="text-muted-foreground shrink-0 text-xs tabular-nums md:group-focus-within:hidden md:group-hover:hidden"
-                    dateTime={updatedAt.toISOString()}
-                  />
-                }
-              >
-                {relativeTime(updatedAt)}
-              </Tooltip>
-              <ChatTitleSuggestButton
-                className={revealClass}
-                hasMessages
-                isPending={isSuggesting}
-                onTrigger={startEditingWithSuggestion}
-                usedAnonymization={thread.usedAnonymization}
-              />
-            </>
-          )}
-          threadRef={threadRef}
-          title={committedTitle}
-          usedAnonymization={thread.usedAnonymization}
-        />
+        {reader === null ? (
+          <ChatTitleRename
+            editClassName="min-w-0 flex-1 gap-0.5 text-sm font-medium"
+            editDescription={contextLine}
+            hasMessages
+            ownsRenameCommand={false}
+            renderView={({
+              displayTitle,
+              isSuggesting,
+              startEditingWithSuggestion,
+            }) => (
+              <>
+                {titleView(displayTitle)}
+                <ChatTitleSuggestButton
+                  className={revealClass}
+                  hasMessages
+                  isPending={isSuggesting}
+                  onTrigger={startEditingWithSuggestion}
+                  usedAnonymization={thread.usedAnonymization}
+                />
+              </>
+            )}
+            threadRef={threadRef}
+            title={committedTitle}
+            usedAnonymization={thread.usedAnonymization}
+          />
+        ) : (
+          titleView(committedTitle === "" ? t("chat.newChat") : committedTitle)
+        )}
         <ListItemActions>
           <span className={revealClass}>
             <EntityActionsButton />
           </span>
-          <Button
-            aria-label={t("chat.deleteThread")}
-            className={revealClass}
-            onClick={onDelete}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <TrashIcon />
-          </Button>
+          {reader === null ? (
+            <Button
+              aria-label={t("chat.deleteThread")}
+              className={revealClass}
+              onClick={onDelete}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <TrashIcon />
+            </Button>
+          ) : null}
         </ListItemActions>
       </ListItem>
     </EntityActions>

@@ -77,6 +77,22 @@ for (const viewport of NARROW_VIEWPORTS) {
       await expect(page.getByRole("dialog")).toBeVisible();
     });
 
+    test("the page background continues the paper past the bottom edge", async ({
+      page,
+    }) => {
+      await openDecision(page);
+
+      // Safari paints the strip under its floating toolbar in the page's
+      // background; it must be the paper's colour, not a darker band.
+      const colours = await page
+        .locator('[data-slot="reader-document-column"]')
+        .evaluate((paper) => ({
+          paper: getComputedStyle(paper).backgroundColor,
+          page: getComputedStyle(paper.ownerDocument.body).backgroundColor,
+        }));
+      expect(colours.page).toBe(colours.paper);
+    });
+
     test("the open sidebar covers the docked offer and keeps sign-in reachable", async ({
       page,
     }) => {

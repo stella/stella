@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { FileTextIcon, MessageSquareIcon } from "@stll/ui/icons";
 import { entityTabGlyph } from "@stll/ui/inspector";
 import { MatterIcon } from "@stll/ui/matter-icon";
+import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 
 import { DocumentIcon } from "@/components/document-icon";
 import { chatTabHeaderLabel } from "@/components/inspector/chat-context-label.logic";
@@ -118,7 +119,11 @@ export const InspectorTabIcon = ({ tab }: { tab: InspectorTab }) => {
       return (
         <MatterIcon
           className="size-3.5"
-          matter={{ id: tab.workspaceId, color: tab.color ?? null }}
+          matter={{
+            id: tab.workspaceId,
+            color: tab.color ?? null,
+            name: tab.label,
+          }}
         />
       );
     case "external":
@@ -183,7 +188,7 @@ export const SuggestedReviveTabIcon = ({ tab }: { tab: InspectorTab }) => {
 type InspectorTabLabelProps = {
   tab: InspectorTab;
   /** Draws the tab with its resolved label. */
-  render: (label: string) => ReactElement;
+  render: (label: string, taskName?: ReactElement) => ReactElement;
 };
 
 /**
@@ -247,9 +252,10 @@ const TaskTabLabel = ({
   const taskQuery = useQuery(taskTabDetailOptions(tab, organizationId));
   const taskView = queryView(taskQuery);
   useQueryViewError(taskView, "TaskTabLabel:query");
-  return render(
-    taskView.type === "items"
-      ? taskView.items.name || t("tasks.untitled")
-      : (tab.creationStatus === "pending" && tab.label) || t("common.loading"),
-  );
+  const name = taskView.type === "items" ? taskView.items.name : tab.label;
+  const { label } = useTaskDisplayName(name);
+  if (taskView.type === "items" || tab.creationStatus === "pending") {
+    return render(label, <TaskName name={name} />);
+  }
+  return render(t("common.loading"));
 };

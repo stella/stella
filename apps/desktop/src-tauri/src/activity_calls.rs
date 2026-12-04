@@ -8,6 +8,8 @@
 //! fifteen seconds: voice notes and dictation fields open the microphone for
 //! a few seconds, calls hold it for minutes. One missed sample is tolerated
 //! so a brief device switch does not split a call.
+//!
+//! Approach informed by screenpipe (MIT).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum CallAppKind {
@@ -167,6 +169,26 @@ impl CallDetector {
     self.observe(&detected_apps())
   }
 
+  #[cfg(test)]
+  pub(crate) fn replay_macos_poll(&mut self, bundle_ids: &[&str]) -> Option<Call> {
+    self.observe(&capturing_macos_apps(bundle_ids.iter().copied()))
+  }
+
+  #[cfg(test)]
+  pub(crate) fn replay_windows_poll(
+    &mut self,
+    records: &[ConsentRecord],
+  ) -> Option<Call> {
+    self.observe(&capturing_windows_apps(records))
+  }
+
+  /// The call the last [`Self::sample`] settled on, without reading the
+  /// microphone or counting a sample: confirming a call counts samples on
+  /// the steady cadence only.
+  pub fn current(&self) -> Option<Call> {
+    self.active.clone()
+  }
+
   pub fn reset(&mut self) {
     *self = Self::default();
   }
@@ -222,6 +244,19 @@ impl CallDetector {
   }
 }
 
+/// Names a confirmed browser call using only its canonical, loaded site.
+pub(crate) fn browser_call_service(host: &str) -> Option<&'static str> {
+  match host {
+    "meet.google.com" => Some("Google Meet"),
+    "teams.microsoft.com" | "teams.live.com" | "teams.cloud.microsoft" => {
+      Some("Microsoft Teams")
+    }
+    "zoom.us" | "app.zoom.us" | "app.zoom.com" => Some("Zoom"),
+    "webex.com" | "web.webex.com" => Some("Webex"),
+    _ => None,
+  }
+}
+
 fn required_samples(kind: CallAppKind) -> u8 {
   match kind {
     CallAppKind::Native => 1,
@@ -229,23 +264,31 @@ fn required_samples(kind: CallAppKind) -> u8 {
   }
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn capturing_macos_apps<'a>(
+  bundle_ids: impl Iterator<Item = &'a str>,
+) -> Vec<DetectedApp> {
+  bundle_ids.filter_map(classify_macos).collect()
+}
+
 #[cfg(target_os = "macos")]
 fn detected_apps() -> Vec<DetectedApp> {
-  stella_desktop_macos::microphone_input_bundle_ids()
-    .iter()
-    .filter_map(|bundle_id| classify_macos(bundle_id))
-    .collect()
+  capturing_macos_apps(
+    stella_desktop_macos::microphone_input_bundle_ids()
+      .iter()
+      .map(String::as_str),
+  )
 }
 
 /// One app's last microphone use as the Windows consent store records it.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-struct ConsentRecord {
+pub(crate) struct ConsentRecord {
   /// A package family name, or for desktop apps the executable path with
   /// `#` in place of `\`.
-  name: String,
-  packaged: bool,
-  last_used_start: Option<u64>,
-  last_used_stop: Option<u64>,
+  pub(crate) name: String,
+  pub(crate) packaged: bool,
+  pub(crate) last_used_start: Option<u64>,
+  pub(crate) last_used_stop: Option<u64>,
 }
 
 /// An app whose last use has a start but no stop is capturing now.
@@ -321,6 +364,27 @@ mod tests {
 
   fn active(detector: &mut CallDetector, apps: &[DetectedApp]) -> Option<String> {
     detector.observe(apps).map(|call| call.identifier)
+  }
+
+  #[test]
+  fn calls_name_only_exact_meeting_hosts() {
+    for (host, service) in [
+      ("meet.google.com", "Google Meet"),
+      ("teams.cloud.microsoft", "Microsoft Teams"),
+      ("app.zoom.us", "Zoom"),
+      ("app.zoom.com", "Zoom"),
+      ("web.webex.com", "Webex"),
+    ] {
+      assert_eq!(browser_call_service(host), Some(service));
+      for other in [
+        format!("not-{host}"),
+        format!("other.{host}"),
+        format!("{host}.invalid"),
+      ] {
+        assert_eq!(browser_call_service(&other), None);
+      }
+    }
+    assert_eq!(browser_call_service("calendar.google.com"), None);
   }
 
   #[test]

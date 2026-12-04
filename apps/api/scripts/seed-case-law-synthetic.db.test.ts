@@ -11,7 +11,10 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { PUBLIC_LAW_PAGE_SIZES } from "@stll/api-contract/limits";
-import { SEARCH_TOTAL_TYPE } from "@stll/api-contract/search";
+import {
+  DEFAULT_CASE_LAW_SEARCH_FACETS,
+  SEARCH_TOTAL_TYPE,
+} from "@stll/api-contract/search";
 import { APP_READER_TEXT } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
 
@@ -127,6 +130,8 @@ const searchPage = async (cursor: string | null) => {
       country: "CZE",
       query: SYNTHETIC_CASE_LAW_QUERY.CZE,
       limit: SMALLEST_PAGE_SIZE,
+      // The first page reads the facets and the total this test checks.
+      facets: [...DEFAULT_CASE_LAW_SEARCH_FACETS],
       ...(cursor !== null && { cursor }),
     },
     caseLawDb,

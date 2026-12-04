@@ -55,6 +55,7 @@ const cursorCodec = createTimestampIdCursorCodec({
   brandId: brandPersistedCorrespondenceDropId,
 });
 const config = {
+  effect: "unverified",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

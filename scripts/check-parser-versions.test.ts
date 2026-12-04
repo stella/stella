@@ -1860,3 +1860,210 @@ test("replay declaration self-test rejects deletion, duplicates and malformed re
     "Duplicate replay declaration for test-a:2",
   ]);
 });
+
+const SCHEMA_BARREL = "apps/api/src/db/schema.ts";
+const CITATION_SCHEMA = "apps/api/src/db/schema/citations.ts";
+const SCHEMA_WIDTHS = "apps/api/src/db/schema/widths.ts";
+const STORAGE_BOUNDS = "apps/api/src/lib/case-law/storage-bounds.ts";
+
+type SchemaFixtureOptions = {
+  keyWidth?: string;
+  noteWidth?: number;
+  constantWidth?: number;
+  extraTable?: string;
+  reads?: string;
+};
+
+/** Adapter A reaches a case-law helper that reads declared column widths. */
+const withSchemaReads = (
+  tree: Map<string, string>,
+  {
+    keyWidth = "128",
+    noteWidth = 64,
+    constantWidth = 512,
+    extraTable = "",
+    reads = "getColumns(citations).citationKey.length + getColumns(citations).citationText.length",
+  }: SchemaFixtureOptions = {},
+): Map<string, string> => {
+  tree.set(SCHEMA_BARREL, 'export * from "./schema/citations";\n');
+  tree.set(
+    SCHEMA_WIDTHS,
+    `export const CITATION_TEXT_WIDTH = ${constantWidth};\n`,
+  );
+  tree.set(
+    CITATION_SCHEMA,
+    [
+      'import * as p from "drizzle-orm/pg-core";',
+      'import { CITATION_TEXT_WIDTH } from "./widths";',
+      "export const citations = p.pgTable(",
+      '  "citations",',
+      "  {",
+      '    id: p.uuid("id").primaryKey(),',
+      `    citationKey: p.varchar("citation_key", { length: ${keyWidth} }),`,
+      '    citationText: p.varchar("citation_text", { length: CITATION_TEXT_WIDTH }).notNull(),',
+      `    note: p.varchar({ length: ${String(noteWidth)} }),`,
+      '    body: p.text("body"),',
+      "  },",
+      '  (t) => [p.index("citations_key").on(t.citationKey)],',
+      ");",
+      extraTable,
+    ].join("\n"),
+  );
+  tree.set(
+    STORAGE_BOUNDS,
+    [
+      'import { getColumns } from "drizzle-orm";',
+      'import { citations } from "@/api/db/schema";',
+      `export const widths = () => ${reads};`,
+    ].join("\n"),
+  );
+  const adapter = `${ADAPTERS}adapter-a.ts`;
+  tree.set(
+    adapter,
+    [
+      'import { widths } from "@/api/lib/case-law/storage-bounds";',
+      tree.get(adapter),
+      "export const bound = widths;",
+    ].join("\n"),
+  );
+  return tree;
+};
+
+test("a declared width a parser reads demands a bump; other schema edits do not", () => {
+  const base = withSchemaReads(fixture());
+
+  expect(
+    changed(base, withSchemaReads(fixture(), { keyWidth: "256" })),
+  ).toEqual([
+    "test-a: parser version 1 must exceed base 1; changed: apps/api/src/db/schema/citations.ts (citations.citationKey width 128 -> 256)",
+  ]);
+  expect(
+    changed(base, withSchemaReads(fixture(), { constantWidth: 1024 })),
+  ).toEqual([
+    "test-a: parser version 1 must exceed base 1; changed: apps/api/src/db/schema/citations.ts (citations.citationText width 512 -> 1024)",
+  ]);
+  expect(
+    changed(
+      base,
+      withSchemaReads(fixture({ versions: { A: 2 } }), { keyWidth: "256" }),
+    ),
+  ).toEqual([]);
+  // An unread column, a new table and an index never reach parser output.
+  expect(
+    changed(
+      base,
+      withSchemaReads(fixture(), {
+        noteWidth: 100,
+        extraTable:
+          'export const other = p.pgTable("other", { name: p.varchar({ length: 8 }) });',
+      }),
+    ),
+  ).toEqual([]);
+});
+
+test("a table moved between schema modules still compares its read widths", () => {
+  const base = withSchemaReads(fixture());
+  const moved = withSchemaReads(fixture(), { keyWidth: "256" });
+  const source = moved.get(CITATION_SCHEMA) ?? "";
+  moved.delete(CITATION_SCHEMA);
+  moved.set("apps/api/src/db/schema/case-law.ts", source);
+  moved.set(SCHEMA_BARREL, 'export * from "./schema/case-law";\n');
+
+  expect(changed(base, moved)).toEqual([
+    "test-a: parser version 1 must exceed base 1; changed: apps/api/src/db/schema/case-law.ts (citations.citationKey width 128 -> 256)",
+  ]);
+});
+
+test("schema reads the guard cannot resolve fail closed", () => {
+  for (const [reads, detail] of [
+    ["citations.citationKey", "reads citations from"],
+    ["getColumns(citations).body.length", "reads citations.body.length"],
+    ["Object.keys(getColumns(citations)).length", "reads citations from"],
+    ["getColumns(citations).citationKey.length", undefined],
+  ] as const) {
+    const tree = withSchemaReads(fixture(), { reads });
+    const errors = changed(tree, new Map(tree));
+    if (detail === undefined) {
+      expect(errors).toEqual([]);
+      continue;
+    }
+    expect(errors).toContainEqual(
+      expect.stringContaining(`${STORAGE_BOUNDS} ${detail}`),
+    );
+  }
+  const namespace = withSchemaReads(fixture());
+  namespace.set(
+    STORAGE_BOUNDS,
+    'import * as schema from "@/api/db/schema"; export const widths = () => schema;',
+  );
+  expect(changed(namespace, new Map(namespace))).toContainEqual(
+    expect.stringContaining(
+      `${STORAGE_BOUNDS} imports @/api/db/schema in a form the guard cannot follow`,
+    ),
+  );
+  for (const [keyWidth, detail] of [
+    ["WIDTHS.key", "declares no literal varchar or char length"],
+    ["UNDECLARED_WIDTH", "is not a positive integer constant"],
+  ] as const) {
+    const computed = withSchemaReads(fixture(), { keyWidth });
+    expect(changed(computed, new Map(computed))).toContainEqual(
+      expect.stringContaining(detail),
+    );
+  }
+});
+
+const CORE = "packages/case-law-ingestion-core";
+const PARSER_PACKAGE = "packages/case-law-parsers";
+const LOCALES = "packages/locales";
+
+/** Adapter A imports an ingestion-core helper and a package parser. */
+const withPackageSources = (tree: Map<string, string>): Map<string, string> => {
+  tree.set(
+    `${CORE}/package.json`,
+    JSON.stringify({ exports: { "./assembly": "./src/assembly.ts" } }),
+  );
+  tree.set(`${CORE}/src/assembly.ts`, "export const assemble = () => 'base';");
+  tree.set(
+    `${PARSER_PACKAGE}/package.json`,
+    JSON.stringify({ exports: { "./parse-a": "./src/parse-a.ts" } }),
+  );
+  tree.set(
+    `${PARSER_PACKAGE}/src/parse-a.ts`,
+    'import { label } from "@stll/locales"; export const parse = () => label();',
+  );
+  tree.set(
+    `${LOCALES}/package.json`,
+    JSON.stringify({ exports: { ".": "./src/index.ts" } }),
+  );
+  tree.set(`${LOCALES}/src/index.ts`, "export const label = () => 'base';");
+  const adapter = `${ADAPTERS}adapter-a.ts`;
+  tree.set(
+    adapter,
+    [
+      'import { assemble } from "@stll/case-law-ingestion-core/assembly";',
+      'import { parse } from "@stll/case-law-parsers/parse-a";',
+      tree.get(adapter),
+      "export const output = () => [assemble(), parse()];",
+    ].join("\n"),
+  );
+  return tree;
+};
+
+test("output-shaping package sources count for every adapter reaching them", () => {
+  const base = withPackageSources(fixture());
+  for (const file of [
+    `${CORE}/src/assembly.ts`,
+    `${PARSER_PACKAGE}/src/parse-a.ts`,
+    // A package parser's whole closure counts, as a parsers/ module's does.
+    `${LOCALES}/src/index.ts`,
+  ]) {
+    const head = withPackageSources(fixture());
+    head.set(file, `${head.get(file) ?? ""}\nexport const output = 'changed';`);
+    expect(changed(base, head)).toEqual([
+      `test-a: parser version 1 must exceed base 1; changed: ${file}`,
+    ]);
+    const bumped = withPackageSources(fixture({ versions: { A: 2 } }));
+    bumped.set(file, head.get(file) ?? "");
+    expect(changed(base, bumped)).toEqual([]);
+  }
+});

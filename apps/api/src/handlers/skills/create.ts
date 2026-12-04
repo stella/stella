@@ -45,6 +45,7 @@ const createSkillBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Author an agent skill from text: name, description, instruction body, " +

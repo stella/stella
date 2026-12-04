@@ -1,0 +1,2770 @@
+{
+  "version": 1,
+  "shapes": {
+    "identifier/court/1/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 1,
+        "unreachablePages": 1
+      },
+      "answers": 1,
+      "page": []
+    },
+    "identifier/court/1/first": {
+      "work": {
+        "pgSharedBlocks": 91,
+        "pgStatements": 22,
+        "candidatesHydrated": 1,
+        "candidatesRanked": 0,
+        "candidatesProbed": 1,
+        "pageRowsRead": 1,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 1,
+      "page": ["01990000-0e01-7000-8000-000000000003"]
+    },
+    "identifier/court/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 3,
+      "page": []
+    },
+    "identifier/court/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 181,
+        "pgStatements": 50,
+        "candidatesHydrated": 3,
+        "candidatesRanked": 0,
+        "candidatesProbed": 3,
+        "pageRowsRead": 3,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": [
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000007",
+        "01990000-0e01-7000-8000-00000000000b"
+      ]
+    },
+    "identifier/court/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 4,
+      "page": []
+    },
+    "identifier/court/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 244,
+        "pgStatements": 74,
+        "candidatesHydrated": 5,
+        "candidatesRanked": 0,
+        "candidatesProbed": 5,
+        "pageRowsRead": 4,
+        "engineRequests": 2,
+        "engineSearchRounds": 1,
+        "engineAggregations": 1,
+        "engineRequestedHits": 300,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 30,
+        "engineDepth": 2
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 4,
+      "page": [
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000007",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000f"
+      ]
+    },
+    "identifier/courts/1/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 1,
+        "unreachablePages": 1
+      },
+      "answers": 1,
+      "page": []
+    },
+    "identifier/courts/1/first": {
+      "work": {
+        "pgSharedBlocks": 91,
+        "pgStatements": 22,
+        "candidatesHydrated": 1,
+        "candidatesRanked": 0,
+        "candidatesProbed": 1,
+        "pageRowsRead": 1,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 1,
+      "page": ["01990000-0e01-7000-8000-000000000003"]
+    },
+    "identifier/courts/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 3,
+      "page": []
+    },
+    "identifier/courts/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 181,
+        "pgStatements": 50,
+        "candidatesHydrated": 3,
+        "candidatesRanked": 0,
+        "candidatesProbed": 3,
+        "pageRowsRead": 3,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": [
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000007",
+        "01990000-0e01-7000-8000-00000000000b"
+      ]
+    },
+    "identifier/courts/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 4,
+      "page": []
+    },
+    "identifier/courts/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 244,
+        "pgStatements": 74,
+        "candidatesHydrated": 5,
+        "candidatesRanked": 0,
+        "candidatesProbed": 5,
+        "pageRowsRead": 4,
+        "engineRequests": 2,
+        "engineSearchRounds": 1,
+        "engineAggregations": 1,
+        "engineRequestedHits": 300,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 32,
+        "engineDepth": 2
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 4,
+      "page": [
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000007",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000f"
+      ]
+    },
+    "identifier/none/1/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 1,
+        "unreachablePages": 1
+      },
+      "answers": 1,
+      "page": []
+    },
+    "identifier/none/1/first": {
+      "work": {
+        "pgSharedBlocks": 46,
+        "pgStatements": 16,
+        "candidatesHydrated": 1,
+        "candidatesRanked": 0,
+        "candidatesProbed": 1,
+        "pageRowsRead": 1,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 1,
+      "page": ["01990000-0e01-7000-8000-000000000003"]
+    },
+    "identifier/none/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 3,
+      "page": []
+    },
+    "identifier/none/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 136,
+        "pgStatements": 44,
+        "candidatesHydrated": 3,
+        "candidatesRanked": 0,
+        "candidatesProbed": 3,
+        "pageRowsRead": 3,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": [
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000007",
+        "01990000-0e01-7000-8000-00000000000b"
+      ]
+    },
+    "identifier/none/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 5,
+      "page": []
+    },
+    "identifier/none/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 226,
+        "pgStatements": 72,
+        "candidatesHydrated": 5,
+        "candidatesRanked": 0,
+        "candidatesProbed": 5,
+        "pageRowsRead": 5,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 5,
+      "page": [
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000007",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000f",
+        "01990000-0e01-7000-8000-000000000013"
+      ]
+    },
+    "identifier/other/1/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 1,
+        "unreachablePages": 1
+      },
+      "answers": 1,
+      "page": []
+    },
+    "identifier/other/1/first": {
+      "work": {
+        "pgSharedBlocks": 46,
+        "pgStatements": 16,
+        "candidatesHydrated": 1,
+        "candidatesRanked": 0,
+        "candidatesProbed": 1,
+        "pageRowsRead": 1,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 1,
+      "page": ["01990000-0e01-7000-8000-000000000003"]
+    },
+    "identifier/other/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 3,
+      "page": []
+    },
+    "identifier/other/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 136,
+        "pgStatements": 44,
+        "candidatesHydrated": 3,
+        "candidatesRanked": 0,
+        "candidatesProbed": 3,
+        "pageRowsRead": 3,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": [
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000007",
+        "01990000-0e01-7000-8000-00000000000b"
+      ]
+    },
+    "identifier/other/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 5,
+      "page": []
+    },
+    "identifier/other/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 226,
+        "pgStatements": 72,
+        "candidatesHydrated": 5,
+        "candidatesRanked": 0,
+        "candidatesProbed": 5,
+        "pageRowsRead": 5,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 5,
+      "page": [
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000007",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000f",
+        "01990000-0e01-7000-8000-000000000013"
+      ]
+    },
+    "identifier/provision/1/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "identifier/provision/1/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "identifier/provision/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "identifier/provision/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "identifier/provision/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "identifier/provision/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "phrase/court/1/deep": {
+      "work": {
+        "pgSharedBlocks": 96,
+        "pgStatements": 18,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 1,
+        "engineRequests": 3,
+        "engineSearchRounds": 3,
+        "engineAggregations": 0,
+        "engineRequestedHits": 302,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 9,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 1,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": ["01990000-0e01-7000-8000-000000000008"]
+    },
+    "phrase/court/1/first": {
+      "work": {
+        "pgSharedBlocks": 119,
+        "pgStatements": 18,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 3,
+        "engineRequests": 2,
+        "engineSearchRounds": 2,
+        "engineAggregations": 0,
+        "engineRequestedHits": 303,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 8,
+        "engineDepth": 2
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010"
+      ]
+    },
+    "phrase/court/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 180,
+        "pgStatements": 38,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 3,
+        "engineRequests": 11,
+        "engineSearchRounds": 7,
+        "engineAggregations": 4,
+        "engineRequestedHits": 904,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 35,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 1,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 7,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a"
+      ]
+    },
+    "phrase/court/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 221,
+        "pgStatements": 38,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 7,
+        "engineRequests": 10,
+        "engineSearchRounds": 6,
+        "engineAggregations": 4,
+        "engineRequestedHits": 919,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 40,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 7,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a"
+      ]
+    },
+    "phrase/court/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 266,
+        "pgStatements": 58,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 5,
+        "engineRequests": 19,
+        "engineSearchRounds": 11,
+        "engineAggregations": 8,
+        "engineRequestedHits": 1506,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 57,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 1,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 11,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c"
+      ]
+    },
+    "phrase/court/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 327,
+        "pgStatements": 58,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 11,
+        "engineRequests": 18,
+        "engineSearchRounds": 10,
+        "engineAggregations": 8,
+        "engineRequestedHits": 1535,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 68,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 11,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000004",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c"
+      ]
+    },
+    "phrase/courts/1/deep": {
+      "work": {
+        "pgSharedBlocks": 96,
+        "pgStatements": 18,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 1,
+        "engineRequests": 3,
+        "engineSearchRounds": 3,
+        "engineAggregations": 0,
+        "engineRequestedHits": 302,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 12,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 1,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": ["01990000-0e01-7000-8000-000000000008"]
+    },
+    "phrase/courts/1/first": {
+      "work": {
+        "pgSharedBlocks": 119,
+        "pgStatements": 18,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 3,
+        "engineRequests": 2,
+        "engineSearchRounds": 2,
+        "engineAggregations": 0,
+        "engineRequestedHits": 303,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 10,
+        "engineDepth": 2
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010"
+      ]
+    },
+    "phrase/courts/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 187,
+        "pgStatements": 38,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 3,
+        "engineRequests": 11,
+        "engineSearchRounds": 7,
+        "engineAggregations": 4,
+        "engineRequestedHits": 904,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 42,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 2,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 8,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a"
+      ]
+    },
+    "phrase/courts/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 242,
+        "pgStatements": 38,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 8,
+        "engineRequests": 10,
+        "engineSearchRounds": 6,
+        "engineAggregations": 4,
+        "engineRequestedHits": 923,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 49,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 8,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-000000000011"
+      ]
+    },
+    "phrase/courts/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 273,
+        "pgStatements": 58,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 5,
+        "engineRequests": 19,
+        "engineSearchRounds": 11,
+        "engineAggregations": 8,
+        "engineRequestedHits": 1506,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 68,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 2,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 12,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c"
+      ]
+    },
+    "phrase/courts/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 348,
+        "pgStatements": 58,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 12,
+        "engineRequests": 18,
+        "engineSearchRounds": 10,
+        "engineAggregations": 8,
+        "engineRequestedHits": 1539,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 81,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 12,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000004",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c",
+        "01990000-0e01-7000-8000-000000000011"
+      ]
+    },
+    "phrase/none/1/deep": {
+      "work": {
+        "pgSharedBlocks": 51,
+        "pgStatements": 12,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 1,
+        "engineRequests": 3,
+        "engineSearchRounds": 3,
+        "engineAggregations": 0,
+        "engineRequestedHits": 302,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 9,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 2,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 4,
+      "page": ["01990000-0e01-7000-8000-000000000008"]
+    },
+    "phrase/none/1/first": {
+      "work": {
+        "pgSharedBlocks": 81,
+        "pgStatements": 12,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 4,
+        "engineRequests": 2,
+        "engineSearchRounds": 2,
+        "engineAggregations": 0,
+        "engineRequestedHits": 304,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 9,
+        "engineDepth": 2
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 4,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000018"
+      ]
+    },
+    "phrase/none/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 151,
+        "pgStatements": 32,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 3,
+        "engineRequests": 11,
+        "engineSearchRounds": 7,
+        "engineAggregations": 4,
+        "engineRequestedHits": 904,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 35,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 6,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 12,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009"
+      ]
+    },
+    "phrase/none/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 241,
+        "pgStatements": 32,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 12,
+        "engineRequests": 10,
+        "engineSearchRounds": 6,
+        "engineAggregations": 4,
+        "engineRequestedHits": 936,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 53,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 12,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000018",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000012",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-000000000011",
+        "01990000-0e01-7000-8000-000000000019",
+        "01990000-0e01-7000-8000-00000000001a"
+      ]
+    },
+    "phrase/none/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 251,
+        "pgStatements": 52,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 5,
+        "engineRequests": 19,
+        "engineSearchRounds": 11,
+        "engineAggregations": 8,
+        "engineRequestedHits": 1506,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 57,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 10,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 20,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c"
+      ]
+    },
+    "phrase/none/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 401,
+        "pgStatements": 52,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 20,
+        "engineRequests": 18,
+        "engineSearchRounds": 10,
+        "engineAggregations": 8,
+        "engineRequestedHits": 1568,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 93,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 20,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000018",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000004",
+        "01990000-0e01-7000-8000-000000000012",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-000000000011",
+        "01990000-0e01-7000-8000-000000000013",
+        "01990000-0e01-7000-8000-000000000014",
+        "01990000-0e01-7000-8000-000000000019",
+        "01990000-0e01-7000-8000-00000000001a",
+        "01990000-0e01-7000-8000-00000000001b",
+        "01990000-0e01-7000-8000-00000000001c"
+      ]
+    },
+    "phrase/other/1/deep": {
+      "work": {
+        "pgSharedBlocks": 44,
+        "pgStatements": 12,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 1,
+        "engineRequests": 3,
+        "engineSearchRounds": 3,
+        "engineAggregations": 0,
+        "engineRequestedHits": 302,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 84,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 1,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": ["01990000-0e01-7000-8000-000000000010"]
+    },
+    "phrase/other/1/first": {
+      "work": {
+        "pgSharedBlocks": 65,
+        "pgStatements": 12,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 3,
+        "engineRequests": 3,
+        "engineSearchRounds": 3,
+        "engineAggregations": 0,
+        "engineRequestedHits": 304,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 86,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000018"
+      ]
+    },
+    "phrase/other/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 144,
+        "pgStatements": 32,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 3,
+        "engineRequests": 11,
+        "engineSearchRounds": 7,
+        "engineAggregations": 4,
+        "engineRequestedHits": 904,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 210,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 5,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 11,
+      "page": [
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009"
+      ]
+    },
+    "phrase/other/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 225,
+        "pgStatements": 32,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 11,
+        "engineRequests": 11,
+        "engineSearchRounds": 7,
+        "engineAggregations": 4,
+        "engineRequestedHits": 936,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 230,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 11,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000018",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000012",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-000000000011",
+        "01990000-0e01-7000-8000-000000000019",
+        "01990000-0e01-7000-8000-00000000001a"
+      ]
+    },
+    "phrase/other/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 244,
+        "pgStatements": 52,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 5,
+        "engineRequests": 19,
+        "engineSearchRounds": 11,
+        "engineAggregations": 8,
+        "engineRequestedHits": 1506,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 332,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 9,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 19,
+      "page": [
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c"
+      ]
+    },
+    "phrase/other/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 385,
+        "pgStatements": 52,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 19,
+        "engineRequests": 19,
+        "engineSearchRounds": 11,
+        "engineAggregations": 8,
+        "engineRequestedHits": 1568,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 370,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 19,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000018",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000004",
+        "01990000-0e01-7000-8000-000000000012",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-000000000011",
+        "01990000-0e01-7000-8000-000000000013",
+        "01990000-0e01-7000-8000-000000000014",
+        "01990000-0e01-7000-8000-000000000019",
+        "01990000-0e01-7000-8000-00000000001a",
+        "01990000-0e01-7000-8000-00000000001b",
+        "01990000-0e01-7000-8000-00000000001c"
+      ]
+    },
+    "phrase/provision/1/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "phrase/provision/1/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "phrase/provision/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "phrase/provision/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "phrase/provision/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "phrase/provision/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "provision/court/1/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "provision/court/1/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "provision/courts/1/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "provision/courts/1/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "provision/none/1/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "provision/none/1/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "provision/other/1/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "provision/other/1/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "term/court/1/deep": {
+      "work": {
+        "pgSharedBlocks": 96,
+        "pgStatements": 18,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 1,
+        "engineRequests": 4,
+        "engineSearchRounds": 2,
+        "engineAggregations": 2,
+        "engineRequestedHits": 301,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 11,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 1,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": ["01990000-0e01-7000-8000-000000000008"]
+    },
+    "term/court/1/first": {
+      "work": {
+        "pgSharedBlocks": 119,
+        "pgStatements": 18,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 3,
+        "engineRequests": 4,
+        "engineSearchRounds": 2,
+        "engineAggregations": 2,
+        "engineRequestedHits": 312,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 17,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010"
+      ]
+    },
+    "term/court/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 180,
+        "pgStatements": 38,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 3,
+        "engineRequests": 12,
+        "engineSearchRounds": 6,
+        "engineAggregations": 6,
+        "engineRequestedHits": 903,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 37,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 1,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 7,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a"
+      ]
+    },
+    "term/court/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 221,
+        "pgStatements": 38,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 7,
+        "engineRequests": 12,
+        "engineSearchRounds": 6,
+        "engineAggregations": 6,
+        "engineRequestedHits": 928,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 49,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 7,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-000000000010"
+      ]
+    },
+    "term/court/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 266,
+        "pgStatements": 58,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 5,
+        "engineRequests": 20,
+        "engineSearchRounds": 10,
+        "engineAggregations": 10,
+        "engineRequestedHits": 1505,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 59,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 1,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 11,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c"
+      ]
+    },
+    "term/court/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 327,
+        "pgStatements": 58,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 11,
+        "engineRequests": 20,
+        "engineSearchRounds": 10,
+        "engineAggregations": 10,
+        "engineRequestedHits": 1544,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 77,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 11,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000004",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c",
+        "01990000-0e01-7000-8000-000000000010"
+      ]
+    },
+    "term/courts/1/deep": {
+      "work": {
+        "pgSharedBlocks": 96,
+        "pgStatements": 18,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 1,
+        "engineRequests": 4,
+        "engineSearchRounds": 2,
+        "engineAggregations": 2,
+        "engineRequestedHits": 301,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 13,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 1,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": ["01990000-0e01-7000-8000-000000000008"]
+    },
+    "term/courts/1/first": {
+      "work": {
+        "pgSharedBlocks": 119,
+        "pgStatements": 18,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 3,
+        "engineRequests": 4,
+        "engineSearchRounds": 2,
+        "engineAggregations": 2,
+        "engineRequestedHits": 312,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 19,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010"
+      ]
+    },
+    "term/courts/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 187,
+        "pgStatements": 38,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 3,
+        "engineRequests": 12,
+        "engineSearchRounds": 6,
+        "engineAggregations": 6,
+        "engineRequestedHits": 903,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 43,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 2,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 8,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a"
+      ]
+    },
+    "term/courts/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 242,
+        "pgStatements": 38,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 8,
+        "engineRequests": 12,
+        "engineSearchRounds": 6,
+        "engineAggregations": 6,
+        "engineRequestedHits": 932,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 58,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 8,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000011"
+      ]
+    },
+    "term/courts/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 273,
+        "pgStatements": 58,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 5,
+        "engineRequests": 20,
+        "engineSearchRounds": 10,
+        "engineAggregations": 10,
+        "engineRequestedHits": 1505,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 69,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 2,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 12,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c"
+      ]
+    },
+    "term/courts/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 348,
+        "pgStatements": 58,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 12,
+        "engineRequests": 20,
+        "engineSearchRounds": 10,
+        "engineAggregations": 10,
+        "engineRequestedHits": 1548,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 90,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 12,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000004",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000011"
+      ]
+    },
+    "term/none/1/deep": {
+      "work": {
+        "pgSharedBlocks": 51,
+        "pgStatements": 12,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 1,
+        "engineRequests": 4,
+        "engineSearchRounds": 2,
+        "engineAggregations": 2,
+        "engineRequestedHits": 301,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 11,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 2,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 4,
+      "page": ["01990000-0e01-7000-8000-000000000008"]
+    },
+    "term/none/1/first": {
+      "work": {
+        "pgSharedBlocks": 81,
+        "pgStatements": 12,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 4,
+        "engineRequests": 4,
+        "engineSearchRounds": 2,
+        "engineAggregations": 2,
+        "engineRequestedHits": 316,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 20,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 4,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000018"
+      ]
+    },
+    "term/none/1/first+broad": {
+      "work": {
+        "pgSharedBlocks": 433,
+        "pgStatements": 12,
+        "candidatesHydrated": 42,
+        "candidatesRanked": 300,
+        "candidatesProbed": 42,
+        "pageRowsRead": 20,
+        "engineRequests": 5,
+        "engineSearchRounds": 3,
+        "engineAggregations": 2,
+        "engineRequestedHits": 381,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 72,
+        "engineDepth": 4
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": [
+        "01990000-0e06-7000-8000-000000000002",
+        "01990000-0e06-7000-8000-000000000012",
+        "01990000-0e06-7000-8000-000000000000",
+        "01990000-0e06-7000-8000-000000000022",
+        "01990000-0e06-7000-8000-000000000010",
+        "01990000-0e06-7000-8000-000000000007",
+        "01990000-0e06-7000-8000-000000000004",
+        "01990000-0e06-7000-8000-000000000032",
+        "01990000-0e06-7000-8000-00000000000b",
+        "01990000-0e06-7000-8000-000000000008",
+        "01990000-0e06-7000-8000-000000000020",
+        "01990000-0e06-7000-8000-000000000017",
+        "01990000-0e06-7000-8000-000000000014",
+        "01990000-0e06-7000-8000-000000000042",
+        "01990000-0e06-7000-8000-000000000018",
+        "01990000-0e06-7000-8000-00000000001b",
+        "01990000-0e06-7000-8000-000000000030",
+        "01990000-0e06-7000-8000-00000000000c",
+        "01990000-0e06-7000-8000-00000000000f",
+        "01990000-0e06-7000-8000-000000000052"
+      ]
+    },
+    "term/none/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 151,
+        "pgStatements": 32,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 3,
+        "engineRequests": 12,
+        "engineSearchRounds": 6,
+        "engineAggregations": 6,
+        "engineRequestedHits": 903,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 37,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 6,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 12,
+      "page": [
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009"
+      ]
+    },
+    "term/none/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 241,
+        "pgStatements": 32,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 12,
+        "engineRequests": 12,
+        "engineSearchRounds": 6,
+        "engineAggregations": 6,
+        "engineRequestedHits": 948,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 64,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 12,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000012",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000011",
+        "01990000-0e01-7000-8000-000000000018",
+        "01990000-0e01-7000-8000-000000000019",
+        "01990000-0e01-7000-8000-00000000001a"
+      ]
+    },
+    "term/none/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 251,
+        "pgStatements": 52,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 5,
+        "engineRequests": 20,
+        "engineSearchRounds": 10,
+        "engineAggregations": 10,
+        "engineRequestedHits": 1505,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 59,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 10,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 20,
+      "page": [
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c"
+      ]
+    },
+    "term/none/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 401,
+        "pgStatements": 52,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 20,
+        "engineRequests": 20,
+        "engineSearchRounds": 10,
+        "engineAggregations": 10,
+        "engineRequestedHits": 1580,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 104,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 20,
+      "page": [
+        "01990000-0e01-7000-8000-000000000000",
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000004",
+        "01990000-0e01-7000-8000-000000000012",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000011",
+        "01990000-0e01-7000-8000-000000000013",
+        "01990000-0e01-7000-8000-000000000014",
+        "01990000-0e01-7000-8000-000000000018",
+        "01990000-0e01-7000-8000-000000000019",
+        "01990000-0e01-7000-8000-00000000001a",
+        "01990000-0e01-7000-8000-00000000001b",
+        "01990000-0e01-7000-8000-00000000001c"
+      ]
+    },
+    "term/other/1/deep": {
+      "work": {
+        "pgSharedBlocks": 44,
+        "pgStatements": 12,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 1,
+        "engineRequests": 4,
+        "engineSearchRounds": 2,
+        "engineAggregations": 2,
+        "engineRequestedHits": 301,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 61,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 1,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": ["01990000-0e01-7000-8000-000000000010"]
+    },
+    "term/other/1/first": {
+      "work": {
+        "pgSharedBlocks": 65,
+        "pgStatements": 12,
+        "candidatesHydrated": 4,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
+        "pageRowsRead": 3,
+        "engineRequests": 4,
+        "engineSearchRounds": 2,
+        "engineAggregations": 2,
+        "engineRequestedHits": 312,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 67,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 3,
+      "page": [
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-000000000018"
+      ]
+    },
+    "term/other/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 144,
+        "pgStatements": 32,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 3,
+        "engineRequests": 12,
+        "engineSearchRounds": 6,
+        "engineAggregations": 6,
+        "engineRequestedHits": 903,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 187,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 5,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 11,
+      "page": [
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-000000000010"
+      ]
+    },
+    "term/other/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 225,
+        "pgStatements": 32,
+        "candidatesHydrated": 12,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
+        "pageRowsRead": 11,
+        "engineRequests": 12,
+        "engineSearchRounds": 6,
+        "engineAggregations": 6,
+        "engineRequestedHits": 944,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 211,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 11,
+      "page": [
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000012",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-000000000011",
+        "01990000-0e01-7000-8000-000000000018",
+        "01990000-0e01-7000-8000-000000000019",
+        "01990000-0e01-7000-8000-00000000001a"
+      ]
+    },
+    "term/other/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 244,
+        "pgStatements": 52,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 5,
+        "engineRequests": 20,
+        "engineSearchRounds": 10,
+        "engineAggregations": 10,
+        "engineRequestedHits": 1505,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 309,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 9,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 19,
+      "page": [
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c",
+        "01990000-0e01-7000-8000-000000000010"
+      ]
+    },
+    "term/other/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 385,
+        "pgStatements": 52,
+        "candidatesHydrated": 20,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
+        "pageRowsRead": 19,
+        "engineRequests": 20,
+        "engineSearchRounds": 10,
+        "engineAggregations": 10,
+        "engineRequestedHits": 1576,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 351,
+        "engineDepth": 3
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 19,
+      "page": [
+        "01990000-0e01-7000-8000-000000000001",
+        "01990000-0e01-7000-8000-000000000003",
+        "01990000-0e01-7000-8000-000000000004",
+        "01990000-0e01-7000-8000-000000000008",
+        "01990000-0e01-7000-8000-000000000012",
+        "01990000-0e01-7000-8000-000000000002",
+        "01990000-0e01-7000-8000-000000000009",
+        "01990000-0e01-7000-8000-00000000000b",
+        "01990000-0e01-7000-8000-00000000000c",
+        "01990000-0e01-7000-8000-000000000010",
+        "01990000-0e01-7000-8000-00000000000a",
+        "01990000-0e01-7000-8000-000000000011",
+        "01990000-0e01-7000-8000-000000000013",
+        "01990000-0e01-7000-8000-000000000014",
+        "01990000-0e01-7000-8000-000000000018",
+        "01990000-0e01-7000-8000-000000000019",
+        "01990000-0e01-7000-8000-00000000001a",
+        "01990000-0e01-7000-8000-00000000001b",
+        "01990000-0e01-7000-8000-00000000001c"
+      ]
+    },
+    "term/provision/1/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "term/provision/1/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "term/provision/2-3/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "term/provision/2-3/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    },
+    "term/provision/4-5/deep": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 0,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 1
+      },
+      "answers": 0,
+      "page": []
+    },
+    "term/provision/4-5/first": {
+      "work": {
+        "pgSharedBlocks": 0,
+        "pgStatements": 2,
+        "candidatesHydrated": 0,
+        "candidatesRanked": 0,
+        "candidatesProbed": 0,
+        "pageRowsRead": 0,
+        "engineRequests": 0,
+        "engineSearchRounds": 0,
+        "engineAggregations": 0,
+        "engineRequestedHits": 0,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 0,
+        "engineDepth": 0
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": []
+    }
+  }
+}

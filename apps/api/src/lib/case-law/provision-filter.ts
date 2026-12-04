@@ -110,9 +110,13 @@ export const caseLawProvisionFilterOf = ({
   jurisdiction?: "EU";
   work: string;
   path: CitedProvisionPath;
-  /** The citation grammar's anchor for a canonical path. */
-  anchorOf: (path: CitedProvisionPath) => string;
-}): CaseLawProvisionFilter => {
+  /**
+   * The citation grammar's anchor for a canonical path, or null where the
+   * grammar's profile cannot spell it: the filter is then refused, never
+   * built on an anchor minted from an unchecked path.
+   */
+  anchorOf: (path: CitedProvisionPath) => string | null;
+}): CaseLawProvisionFilter | null => {
   const canonical: CitedProvisionPath = {
     unit: path.unit,
     section: path.section,
@@ -127,10 +131,14 @@ export const caseLawProvisionFilterOf = ({
     letter: subsection === null ? null : letter,
     point: subsection === null || letter === null ? null : point,
   };
+  const anchor = anchorOf(seek);
+  if (anchor === null) {
+    return null;
+  }
   return {
     ...(jurisdiction === undefined ? {} : { jurisdiction }),
     work,
-    anchor: anchorOf(seek),
+    anchor,
     ...(subsection === null ? {} : { subsection }),
     ...(letter === null ? {} : { letter }),
     ...(point === null ? {} : { point }),

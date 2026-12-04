@@ -29,6 +29,7 @@ import { cn } from "@stll/ui/utils";
 
 import { MatterNumberHint } from "@/components/matter-number-hint";
 import { DocumentNamingSection } from "@/components/workspaces/document-naming-section";
+import { InfoSoudSection } from "@/components/workspaces/infosoud-section";
 import { LeadSection } from "@/components/workspaces/lead-section";
 import { MATTER_INFO_ICON_SLOT_CLASS } from "@/components/workspaces/matter-info-layout";
 import { MembersSection } from "@/components/workspaces/members-section";
@@ -362,19 +363,17 @@ const MatterMetadataForm = ({
           />
         </section>
 
-        {/* Reference */}
-        <section className="grid shrink-0 grid-cols-[8rem_minmax(0,1fr)] items-center gap-x-3 border-b px-3">
+        {/* Reference. The field takes the control column like every other
+            row's control, and its format hint and numbering sit under it:
+            beside a fixed-width field they had no room in a narrow sheet
+            and pushed past its edge. */}
+        <section className="grid shrink-0 grid-cols-[8rem_minmax(0,1fr)] items-center gap-x-3 border-b px-3 pb-2">
           <TruncatedText className="text-muted-foreground text-sm font-medium">
             {t("workspaces.reference")}
           </TruncatedText>
-          <div
-            className={cn(
-              "flex min-w-0 items-center gap-2",
-              TOOLBAR_ROW_HEIGHT,
-            )}
-          >
+          <div className={cn("flex min-w-0 items-center", TOOLBAR_ROW_HEIGHT)}>
             <Input
-              className="w-36 shrink-0 rounded-md shadow-none"
+              className="rounded-md shadow-none"
               // Held closed until the save settles: the mutation only resolves
               // after the matter refetch, so the field cannot blur again while
               // `workspace.reference` is still the pre-save value and re-open
@@ -394,26 +393,21 @@ const MatterMetadataForm = ({
               size="sm"
               value={referenceValue}
             />
-            <MatterNumberHint
-              className="mt-0 min-w-0 flex-1"
-              error={referenceError}
-              value={referenceValue}
-              variant="inline"
-            />
           </div>
-          <p className="text-muted-foreground col-start-2 pb-2 text-xs text-pretty">
+          <MatterNumberHint
+            className="col-start-2 mt-0 min-w-0"
+            error={referenceError}
+            value={referenceValue}
+            variant="inline"
+          />
+          {/* A long reference has no break of its own; it wraps anywhere
+              rather than widening the sheet. */}
+          <p className="text-muted-foreground col-start-2 mt-1 text-xs text-pretty wrap-anywhere">
             {documentNumberingHint}
           </p>
         </section>
 
-        {/* InfoSoud */}
-        {/* Add with proper localization support for CS-only customers.
-                The component is wired and works, but the surface (CZ court
-                IDs, sp. zn. labels, etc.) is Czech-only by design — we hide it
-                from the UX until we have a locale gate that only shows it to CS
-                users or surfaces an EN explainer for non-CS users. */}
-        {/* <InfoSoudSection active workspaceId={workspaceId} /> */}
-        {/* <Separator /> */}
+        <InfoSoudSection workspaceId={workspaceId} />
 
         {/* Lead */}
         <LeadSection workspaceId={workspaceId} />
@@ -432,7 +426,12 @@ const MatterMetadataForm = ({
         {/* Parties */}
         <PartiesSection workspaceId={workspaceId} />
 
-        <div className="mt-auto">
+        {/* The actions run edge to edge, so their coarse-pointer touch
+            reach (`TOUCH_TARGET_CLASS`) lies past the sheet's sides, where
+            no tap lands, and would widen the scroller above into a sideways
+            scroll. Clipping the inline axis alone leaves their reach above
+            and below. */}
+        <div className="mt-auto overflow-x-clip">
           {/* Actions */}
           {canCreateWorkspace && (
             <div className="flex flex-col">

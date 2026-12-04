@@ -135,26 +135,28 @@ export const StyleSetEditorControls = ({
         </TabsPanel>
         <TabsPanel value="numbering">
           <div className="space-y-6 pt-4">
-            <Field className="flex-row items-center gap-3 rounded-lg border p-3">
-              <Checkbox
-                checked={settings.numbering.enabled}
-                id="style-set-numbering-enabled"
-                onCheckedChange={(enabled) =>
-                  onChange({
-                    ...settings,
-                    numbering: { enabled },
-                  })
-                }
-              />
-              <div>
-                <FieldLabel htmlFor="style-set-numbering-enabled">
-                  {t("styleSets.editor.numberingEnabled")}
-                </FieldLabel>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  {t("styleSets.editor.numberingDescription")}
-                </p>
-              </div>
-            </Field>
+            <div className="rounded-lg border p-3">
+              <Field layout="inline">
+                <Checkbox
+                  checked={settings.numbering.enabled}
+                  id="style-set-numbering-enabled"
+                  onCheckedChange={(enabled) =>
+                    onChange({
+                      ...settings,
+                      numbering: { enabled },
+                    })
+                  }
+                />
+                <div>
+                  <FieldLabel htmlFor="style-set-numbering-enabled">
+                    {t("styleSets.editor.numberingEnabled")}
+                  </FieldLabel>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    {t("styleSets.editor.numberingDescription")}
+                  </p>
+                </div>
+              </Field>
+            </div>
             <NumberingLevelSection
               disabled={!settings.numbering.enabled}
               id="numbering-level-1"
@@ -480,7 +482,7 @@ const BoldField = ({
 }) => {
   const t = useTranslations();
   return (
-    <Field className="flex-row items-center gap-2 self-end pb-2">
+    <Field className="mb-2 self-end" layout="inline">
       <Checkbox checked={value} id={id} onCheckedChange={onChange} />
       <FieldLabel htmlFor={id}>{t("folio.bold")}</FieldLabel>
     </Field>

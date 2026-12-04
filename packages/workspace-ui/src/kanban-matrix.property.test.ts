@@ -61,7 +61,7 @@ describe("kanban board matrix invariants", () => {
           },
           rows,
           subgroup,
-          uncategorizedLabel: "No value",
+          uncategorizedLabel: () => "No value",
         });
         const placed = matrix.cells.flatMap((cell) => cell.rows);
 

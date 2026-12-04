@@ -57,7 +57,7 @@ const requestCode = async (email: string) => {
   const signIn = router.createRoute({
     getParentRoute: () => root,
     path: "/auth/sign-in",
-    component: () => <SignInPanel redirectTo="/account" />,
+    component: () => <SignInPanel redirectTo="/account" singleSignOn="none" />,
   });
   const otp = router.createRoute({
     getParentRoute: () => root,
@@ -78,7 +78,7 @@ const requestCode = async (email: string) => {
       </IntlProvider>
     </QueryClientProvider>,
   );
-  await ui.findByRole("heading", { name: messages.auth.signIn });
+  await ui.findByRole("heading", { name: messages.session.signIn });
   const attempts: (string | null)[] = [];
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {

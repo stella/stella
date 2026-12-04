@@ -148,6 +148,11 @@ const RECORDS: [Record; 9] = [
         Leaves::Never,
       ),
       field(
+        "scopedExclusions",
+        "Apps and title keywords that keep future matching windows at app name only.",
+        Leaves::Never,
+      ),
+      field(
         "ignoreCalls",
         "The member's choice not to detect calls.",
         Leaves::Never,
@@ -202,6 +207,11 @@ const RECORDS: [Record; 9] = [
         "The stretches each pending entry covers.",
         Leaves::Never,
       ),
+      field(
+        "scrubVersion",
+        "Which credential and account number checks the day's titles and documents passed, so a day kept before a newer check is scrubbed again.",
+        Leaves::Never,
+      ),
     ],
   },
   Record {
@@ -224,12 +234,17 @@ const RECORDS: [Record; 9] = [
       ),
       field(
         "windowTitle",
-        "The window or browser tab title, only with details on and, for a browser, only in browsers the member allowed.",
+        "The window or browser tab title without unread counts, unsaved markers or Word's own decorations, only with details on and, for a browser, only in browsers the member allowed; never a password manager's. Credentials, IBANs, card numbers and birth numbers in it are replaced with [redacted].",
         Leaves::InAiDraftRequest,
       ),
       field(
         "document",
-        "The open document's path, with details on. A draft request carries the document's name only, never its path.",
+        "The open document's path, with details on, with credentials, IBANs, card numbers and birth numbers in its names replaced with [redacted]. A draft request carries the document's name only, never its path.",
+        Leaves::InAiDraftRequest,
+      ),
+      field(
+        "browserHost",
+        "The loaded site's host, only in browsers the member allowed. Paths, queries, fragments, credentials and ports are discarded at capture.",
         Leaves::InAiDraftRequest,
       ),
       field(
@@ -375,7 +390,7 @@ const RECORDS: [Record; 9] = [
       ),
       field(
         "learning.rules",
-        "Rules the member made: a title, document path or app that names a matter.",
+        "Rules the member made: a title, document path, site or app that names a matter.",
         Leaves::Never,
       ),
       field(
@@ -386,6 +401,11 @@ const RECORDS: [Record; 9] = [
       field(
         "learning.tallies",
         "How often a candidate rule was confirmed or declined.",
+        Leaves::Never,
+      ),
+      field(
+        "scrubVersion",
+        "Which credential and account number checks the learning passed: nothing is learned from what they replace.",
         Leaves::Never,
       ),
     ],
@@ -399,6 +419,21 @@ const RECORDS: [Record; 9] = [
       field(
         "intent",
         "Whether the member turned recording on, paused it or left it off.",
+        Leaves::Never,
+      ),
+      field(
+        "pause.type",
+        "Whether a pause has a deadline or needs a manual resume.",
+        Leaves::Never,
+      ),
+      field(
+        "pause.resumeAt",
+        "When a timed pause is due to end.",
+        Leaves::Never,
+      ),
+      field(
+        "pause.reason",
+        "Why a timed pause needs a manual resume.",
         Leaves::Never,
       ),
       field(
@@ -441,6 +476,7 @@ fn segment_sample() -> ActivitySegment {
     app_name: "Example Editor".into(),
     window_title: Some("Draft".into()),
     document: Some("/Matters/Draft.docx".into()),
+    browser_host: Some("portal.invalid".into()),
     matter_id: Some("matter".into()),
     call: true,
     start: instant(0),
@@ -494,6 +530,13 @@ fn samples(kind: RecordKind) -> Vec<Value> {
       capture_details: true,
       app_name_only_apps: app("com.example.terminal", "Terminal"),
       browser_title_apps: app("com.google.chrome", "Chrome"),
+      scoped_exclusions: vec![
+        crate::activity_scoped_exclusions::ScopedExclusion::new(
+          &AppExclusion::new("com.microsoft.outlook", "Microsoft Outlook").unwrap(),
+          "Osobní",
+        )
+        .unwrap(),
+      ],
       ignore_calls: true,
       calendar_source: ActivityCalendarSource::Microsoft365,
       extra: std::collections::BTreeMap::new(),
@@ -566,7 +609,7 @@ fn leaves_text(leaves: Leaves) -> &'static str {
 
 /// What the page says before the records, one paragraph each.
 const INTRO: [&str; 3] = [
-  "Every field Activity stores, where it is kept, whether and when it leaves the computer, and how long it stays. Nothing else is recorded: no keystrokes or typed text, no screen contents, no microphone sound and no website addresses.",
+  "Every field Activity stores, where it is kept, whether and when it leaves the computer, and how long it stays. Nothing else is recorded: no keystrokes or typed text, no screen contents, no microphone sound and no full website addresses.",
   "Two things leave the computer, both only on the member's action: the time entries they confirm, which carry the matter, date, duration, description, billable status and any billing codes, and the stella AI draft requests they ask for once they allowed drafts. Neither carries an app identifier or a document path. Activity sends no recorded data in telemetry or logs.",
   "Deleting: Delete day and Delete all history in Settings remove recorded days; excluding an app can delete its past stretches; the history of another account on the computer is deleted from Settings as a whole.",
 ];

@@ -20,6 +20,11 @@ import type {
   ContactData,
 } from "@/routes/_protected.contacts/-components/types";
 
+// A saved field's row and the row that adds one share their columns: label,
+// value, action.
+const CUSTOM_FIELD_ROW_CLASS =
+  "grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]";
+
 export const ContactCustomFieldsEditor = ({
   contact,
 }: {
@@ -127,30 +132,30 @@ export const ContactCustomFieldsEditor = ({
           action={() => {
             addCustomField();
           }}
-          className="grid sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
-          density="compact"
         >
-          <Input
-            disabled={isPending}
-            maxLength={128}
-            onChange={(event) => setLabelDraft(event.currentTarget.value)}
-            placeholder={t("contacts.customFields.labelPlaceholder")}
-            value={labelDraft}
-          />
-          <Input
-            disabled={isPending}
-            maxLength={2000}
-            onChange={(event) => setValueDraft(event.currentTarget.value)}
-            placeholder={t("common.value")}
-            value={valueDraft}
-          />
-          <AddCustomFieldSubmitButton
-            disabled={isPending || labelDraft.trim().length === 0}
-            disabledReason={
-              isPending ? t("common.saving") : t("common.enterName")
-            }
-            label={t("contacts.customFields.addField")}
-          />
+          <div className={CUSTOM_FIELD_ROW_CLASS}>
+            <Input
+              disabled={isPending}
+              maxLength={128}
+              onChange={(event) => setLabelDraft(event.currentTarget.value)}
+              placeholder={t("contacts.customFields.labelPlaceholder")}
+              value={labelDraft}
+            />
+            <Input
+              disabled={isPending}
+              maxLength={2000}
+              onChange={(event) => setValueDraft(event.currentTarget.value)}
+              placeholder={t("common.value")}
+              value={valueDraft}
+            />
+            <AddCustomFieldSubmitButton
+              disabled={isPending || labelDraft.trim().length === 0}
+              disabledReason={
+                isPending ? t("common.saving") : t("common.enterName")
+              }
+              label={t("contacts.customFields.addField")}
+            />
+          </div>
         </Form>
       </div>
     </DetailSection>
@@ -219,7 +224,7 @@ const CustomFieldRow = ({
   };
 
   return (
-    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
+    <div className={CUSTOM_FIELD_ROW_CLASS}>
       <Input
         aria-label={t("contacts.customFields.label")}
         disabled={disabled}

@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { PUBLIC_LAW_PAGE_SIZES } from "@stll/api-contract/limits";
 import { SEARCH_TOTAL_TYPE } from "@stll/api-contract/search";
 import { Button } from "@stll/ui/button";
+import { FaceLabelPending } from "@stll/ui/control-face";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import {
@@ -15,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { cn } from "@stll/ui/utils";
 
 import {
   PublicLawCurrentPage,
@@ -155,6 +157,12 @@ export const PublicLawPager = ({
             items={items}
             onPageRequest={onPageRequest}
             pageLink={pageLink}
+            pending={
+              navigation.type === "numbered" && navigation.model.pagesPending
+            }
+            stale={
+              navigation.type === "numbered" && navigation.model.pagesStale
+            }
           />
 
           {navigation.type === "chain" &&
@@ -203,11 +211,17 @@ const PageList = ({
   items,
   onPageRequest,
   pageLink,
+  pending,
+  stale,
 }: {
   currentPage: number;
   items: readonly PublicLawPageItem[];
   onPageRequest: (page: number) => void;
   pageLink: PublicLawPageLink;
+  /** The count is on its way: the other pages hold their places, unlinked. */
+  pending: boolean;
+  /** The numbers are an earlier search's, kept while this one's are counted. */
+  stale: boolean;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -216,7 +230,13 @@ const PageList = ({
     return null;
   }
   return (
-    <ol className="flex flex-wrap items-center gap-1">
+    <ol
+      aria-busy={stale || pending || undefined}
+      className={cn(
+        "flex flex-wrap items-center gap-1 transition-opacity duration-200",
+        stale && "opacity-56",
+      )}
+    >
       {items.map((item) => {
         switch (item.type) {
           case "gap":
@@ -232,25 +252,40 @@ const PageList = ({
               </li>
             );
           case "page":
-            return (
-              <li key={item.page}>
-                {item.page === currentPage ? (
+            if (item.page === currentPage) {
+              return (
+                <li key={item.page}>
                   <PublicLawCurrentPage>
                     {format.number(item.page)}
                   </PublicLawCurrentPage>
-                ) : (
-                  <PageLink
-                    className="h-7 min-h-0 min-w-7 px-1.5 tabular-nums"
-                    label={t("caseLaw.pagination.goToPage", {
-                      page: format.number(item.page),
-                    })}
-                    onPageRequest={onPageRequest}
-                    page={item.page}
-                    pageLink={pageLink}
+                </li>
+              );
+            }
+            if (pending) {
+              return (
+                <li aria-hidden="true" key={item.page}>
+                  <span
+                    className="inline-flex h-7 min-w-7 items-center justify-center px-1.5"
+                    data-slot="page-pending"
                   >
-                    {format.number(item.page)}
-                  </PageLink>
-                )}
+                    <FaceLabelPending className="w-2" />
+                  </span>
+                </li>
+              );
+            }
+            return (
+              <li key={item.page}>
+                <PageLink
+                  className="h-7 min-h-0 min-w-7 px-1.5 tabular-nums"
+                  label={t("caseLaw.pagination.goToPage", {
+                    page: format.number(item.page),
+                  })}
+                  onPageRequest={onPageRequest}
+                  page={item.page}
+                  pageLink={pageLink}
+                >
+                  {format.number(item.page)}
+                </PageLink>
               </li>
             );
           default:

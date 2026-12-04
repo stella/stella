@@ -82,6 +82,7 @@ const UNAVAILABLE_LABEL_KEY = {
   unsupported: "chat.localRun.stateUnsupported",
   unavailable: "chat.localRun.stateUnavailable",
   offline: "chat.localRun.stateOffline",
+  organization_off: "chat.localRun.stateOrganizationOff",
 } as const satisfies Record<UnavailableState, TranslationKey>;
 
 /** Why a linked folder cannot take a turn now. */
@@ -133,6 +134,7 @@ const useHarnessStateLabel = () => {
       case "unsupported":
       case "unavailable":
       case "offline":
+      case "organization_off":
         return t(UNAVAILABLE_LABEL_KEY[option.state]);
       default:
         option satisfies never;
@@ -202,6 +204,7 @@ const UNAVAILABLE_HINT_KEY = {
   unsupported: "chat.runOn.hintUpdate",
   unavailable: "chat.runOn.hintCheck",
   offline: "chat.runOn.hintOffline",
+  organization_off: "chat.runOn.hintOrganizationOff",
 } as const satisfies Record<UnavailableState, TranslationKey>;
 
 /**
@@ -229,6 +232,7 @@ export const useHarnessHint = () => {
           ? t(MEMBER_SETUP_HINT_KEY)
           : t(UNAVAILABLE_HINT_KEY[option.state]);
       case "offline":
+      case "organization_off":
         return t(UNAVAILABLE_HINT_KEY[option.state]);
       default:
         option satisfies never;
@@ -333,7 +337,7 @@ const OfflineHarnessItem = ({
 /** A harness the member sets up at its card in stella desktop's Settings. */
 type DesktopSetupOption = {
   harness: DesktopSetUpHarness;
-  state: Exclude<UnavailableState, "offline">;
+  state: Exclude<UnavailableState, "offline" | "organization_off">;
 };
 
 /** Each harness's sign-in, named by its button in stella desktop. */
@@ -579,7 +583,12 @@ export const ChatRunTargetMenu = ({
                   />
                 );
               }
-              if (option.state === "limit_until") {
+              if (
+                option.state === "limit_until" ||
+                option.state === "organization_off"
+              ) {
+                // Nothing on this computer changes it: a usage limit lifts
+                // on its own, and the organization decides the other.
                 return (
                   <MenuItem disabled key={option.harness}>
                     <PlaceLabel description={hint(option) ?? ""} title={name} />

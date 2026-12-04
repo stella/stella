@@ -2,9 +2,11 @@ import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
+  DEFAULT_CASE_LAW_SEARCH_FACETS,
   DEFAULT_SEARCH_EXCERPT,
   DEFAULT_SEARCH_SORT,
   SEARCH_PAGE_END,
@@ -137,6 +139,9 @@ const SEARCH_BODY = { country: "CZE", query: "promlčení" } as const;
 
 let client: PGlite;
 let caseLawDb: CaseLawPublicReadDb;
+/** The SQL of every raw statement the reader ran, for a test to clear and read. */
+const executedStatements: string[] = [];
+const statementText = new PgDialect();
 let reads: number;
 
 /** The request's record of blend rows, as the handler holds it. */
@@ -220,6 +225,11 @@ beforeAll(
           select: roleTx.select.bind(roleTx),
           query: roleTx.query,
           execute: async (statement: Parameters<typeof roleTx.execute>[0]) => {
+            executedStatements.push(
+              typeof statement === "string"
+                ? statement
+                : statementText.sqlToQuery(statement.getSQL()).sql,
+            );
             const result = await roleTx.execute(statement);
             // Public SQL readers accept postgres-js arrays and PGlite's rows envelope.
             return Object.assign(result.rows, { rows: result.rows });
@@ -1144,7 +1154,15 @@ test("a short strict page is topped up with new partial matches only, after the 
   const search = async (strict: boolean) => {
     scans = 0;
     const result = await searchCorpusIndexDecisions({
-      body: { country: "CZE", query: "promlčení nároku", limit: 5, strict },
+      body: {
+        country: "CZE",
+        query: "promlčení nároku",
+        limit: 5,
+        strict,
+        // This page reads its description and its word counts.
+        facets: [...DEFAULT_CASE_LAW_SEARCH_FACETS],
+        termDecisionCounts: true,
+      },
       caseLawDb,
       observer: "unobserved",
       dependencies: {
@@ -1577,6 +1595,44 @@ test("Postgres relaxes an empty six-term question using whole-document term cove
     if (prior.length > 0) {
       await db.insert(caseLawSearchDocuments).values(prior);
     }
+  }
+});
+
+test("a Postgres description alone reads its counts and no page", async () => {
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    const body = {
+      country: "CZE",
+      query: "promlčení nároku",
+      limit: 2,
+      facets: ["court" as const],
+    };
+    const ranHits = () =>
+      executedStatements.some((statement) => statement.includes("ts_headline"));
+
+    executedStatements.length = 0;
+    const page = await searchPostgresDecisions(body, caseLawDb);
+    if (!("hits" in page)) {
+      panic("Expected a successful Postgres search");
+    }
+    // The page reads its hits, which alone draw a headline.
+    expect(ranHits()).toBe(true);
+
+    executedStatements.length = 0;
+    const description = await searchPostgresDecisions(
+      { ...body, describeOnly: true },
+      caseLawDb,
+    );
+    if (!("hits" in description)) {
+      panic("Expected a successful Postgres description");
+    }
+    expect(ranHits()).toBe(false);
+    expect(description.hits).toEqual([]);
+    expect(description.total).toEqual(page.total);
+    expect(description.facets).toEqual(page.facets);
+  } finally {
+    executedStatements.length = 0;
+    resetPublicCaseLawConfigForTesting();
   }
 });
 

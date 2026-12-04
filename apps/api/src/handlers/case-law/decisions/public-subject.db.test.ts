@@ -177,6 +177,7 @@ afterAll(async () => {
 const app = () => {
   const byId = createSafePublicSubjectHandler({
     config: {
+      effect: "read",
       contract: "patch",
       cache: { kind: "none" },
       accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -189,6 +190,7 @@ const app = () => {
   });
   const bySlug = createSafePublicSubjectHandler({
     config: {
+      effect: "read",
       contract: "patch",
       cache: { kind: "none" },
       accountAccess: ACCOUNT_ACCESS.sandbox,

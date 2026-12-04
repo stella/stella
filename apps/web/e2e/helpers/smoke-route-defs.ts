@@ -61,7 +61,9 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   }),
   staticRoute("/settings/account/beta", { expectation: { kind: "settles" } }),
   staticRoute("/settings/account/connections"),
-  staticRoute("/settings/account/desktop"),
+  staticRoute("/settings/account/desktop", {
+    expectation: { kind: "redirectsTo", to: "/settings/account/connections" },
+  }),
   staticRoute("/settings/account/memory", {
     expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
   }),
@@ -265,6 +267,11 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
     },
   }),
 ];
+
+// The routes the phone layout walk visits. Redirect aliases are skipped: each
+// target is its own entry in the table.
+export const PHONE_ROUTE_DEFS: readonly SmokeRouteDef[] =
+  SMOKE_ROUTE_DEFS.filter((def) => def.expectation?.kind !== "redirectsTo");
 
 /** The validated scale fixture grants lists to both measured organizations. */
 // These routes need richer domain setup than cheap route smoke should own.

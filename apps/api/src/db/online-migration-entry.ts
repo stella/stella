@@ -4,6 +4,7 @@ import type {
   OnlineIndexDeclaration,
 } from "./online-ddl";
 import type {
+  OnlineMaintenanceUnit,
   OnlineRepair,
   OnlineStepIntroduction,
 } from "./online-migration-connection";
@@ -47,5 +48,6 @@ export type OnlineMigrationEntry = {
   | { type: "cutovers"; values: readonly OnlineIndexCutover[] }
   | { type: "replacements"; values: readonly OnlineIndexReplacement[] }
   | { type: "repairs"; values: readonly OnlineRepair[] }
+  | { type: "maintenance"; values: readonly OnlineMaintenanceUnit[] }
   | { type: "constraints"; values: readonly OnlineConstraintValidation[] }
 );

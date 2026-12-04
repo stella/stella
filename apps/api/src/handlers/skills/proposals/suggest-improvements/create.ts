@@ -49,6 +49,7 @@ const GENERATION_TIMEOUT_MS = 90_000;
 const GENERATION_MAX_OUTPUT_TOKENS = 8192;
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: {
     type: "handler",

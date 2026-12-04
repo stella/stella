@@ -10,6 +10,7 @@ import {
 const desktop = {
   version: "1.4.0",
   protocol: 3,
+  deviceName: "Example Laptop",
   lastSeenAt: "2026-10-14T19:00:00.000Z",
 };
 const presences: (DesktopPresence | undefined)[] = [
@@ -87,14 +88,23 @@ describe("desktop connection card", () => {
         connection: IDLE,
         presence: { type: "current", desktop },
       }),
-    ).toEqual({ type: "connected", version: "1.4.0", onThisComputer: false });
+    ).toEqual({
+      type: "connected",
+      version: "1.4.0",
+      deviceName: "Example Laptop",
+      onThisComputer: false,
+    });
     expect(
       desktopCardState({
         challengeWaiting: false,
         connection: IDLE,
         presence: { type: "outdated", desktop },
       }),
-    ).toEqual({ type: "outdated", version: "1.4.0" });
+    ).toEqual({
+      type: "outdated",
+      version: "1.4.0",
+      deviceName: "Example Laptop",
+    });
   });
 
   test("without a link or a pending approval, the card offers install or connect", () => {
@@ -126,6 +136,7 @@ describe("desktop connection card", () => {
       offersDesktopSetup({
         type: "connected",
         version: "",
+        deviceName: null,
         onThisComputer: true,
       }),
     ).toBe(false);

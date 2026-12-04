@@ -20,6 +20,7 @@ import { resolveFolioCollabServiceRoom } from "@/api/lib/folio-collab-service-ro
 import { verifyFolioCollabServiceCaller } from "./service-credentials";
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   contentDelivery: {

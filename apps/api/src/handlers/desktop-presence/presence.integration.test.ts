@@ -106,13 +106,12 @@ test("authenticated reports converge on one row and use the server clock", async
       middleware: [errorBoundary],
     }),
   );
-  const before = Date.now();
-  for (const version of ["0.9.47", report.version]) {
+  const send = async (body: Record<string, unknown>) => {
     const response = await server.fetch(
       new Request("http://localhost/v1/desktop/presence", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...report, version }),
+        body: JSON.stringify(body),
       }),
     );
     expect(response.status).toBe(200);
@@ -120,19 +119,37 @@ test("authenticated reports converge on one row and use the server clock", async
       reported: true,
       latestVersion: "0.9.91",
     });
+  };
+  const storedRows = async () =>
+    await testDb
+      .select()
+      .from(desktopPresence)
+      .where(eq(desktopPresence.userId, ids.userA1));
+  const before = Date.now();
+  for (const version of ["0.9.47", report.version]) {
+    await send({ ...report, version, deviceName: "  Example Laptop  " });
   }
-  const rows = await testDb
-    .select()
-    .from(desktopPresence)
-    .where(eq(desktopPresence.userId, ids.userA1));
+  const rows = await storedRows();
   expect(rows).toHaveLength(1);
   expect(rows.at(0)).toMatchObject({
     ...report,
+    deviceName: "Example Laptop",
     userId: ids.userA1,
     organizationId: ids.orgA,
   });
   expect(rows.at(0)?.lastSeenAt.getTime()).toBeGreaterThanOrEqual(before);
   expect(rows.at(0)?.lastSeenAt.getTime()).toBeLessThanOrEqual(Date.now());
+  expect(
+    await readDesktopPresence({
+      scopedDb,
+      userId: ids.userA1,
+      organizationId: ids.orgA,
+    }),
+  ).toMatchObject({ desktop: { deviceName: "Example Laptop" } });
+
+  // A desktop released before device names reports none, and the row says so.
+  await send(report);
+  expect((await storedRows()).map((row) => row.deviceName)).toEqual([null]);
 });
 
 test.each([

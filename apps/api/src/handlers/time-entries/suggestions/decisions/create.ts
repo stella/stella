@@ -323,6 +323,7 @@ const dismissSuggestion = async function* ({
 
 const createTimeSuggestionDecision = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     idempotency: { type: "replay" },
     description:

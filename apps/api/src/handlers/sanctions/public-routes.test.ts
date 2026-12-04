@@ -96,7 +96,9 @@ const appWith = (screen: typeof screenSanctionsSubject, db = testDb()) => {
         ...route,
         // An unbudgeted sibling, to show the budget stays on its own route.
         ...routes({
-          "/other": { GET: defineEndpoint.public({}, () => "ok") },
+          "/other": {
+            GET: defineEndpoint.public({ effect: "read" }, () => "ok"),
+          },
         }),
       ],
       middleware: [responseCachePolicy, errorBoundary],

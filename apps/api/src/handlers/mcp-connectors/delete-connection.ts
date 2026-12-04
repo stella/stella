@@ -25,6 +25,7 @@ const routeParams = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { integration: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

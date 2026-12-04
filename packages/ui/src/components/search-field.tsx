@@ -3,9 +3,14 @@
 import type * as React from "react";
 
 import { XIcon } from "../icons";
+import { CONTROL_SIZE } from "../lib/control-size";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./input-group";
+import {
+  SEARCH_FIELD_COMPACT_GROUP_CLASS,
+  SEARCH_FIELD_GROUP_CLASS,
+} from "./search-field-classes";
 
 type SearchFieldProps = Omit<
   React.ComponentProps<typeof InputGroupInput>,
@@ -25,7 +30,21 @@ type SearchFieldProps = Omit<
  * a query, and Escape clears before it blurs. The caller owns the query state
  * and the matching; keep matching local and instant for lists under a few
  * hundred rows.
+ *
+ * On a phone a field that stands on its own grows to a finger's 44px. A
+ * `size="sm"` field sits in a toolbar row beside `xs` buttons and is drawn at
+ * their height at every width (see `./search-field-classes.ts`).
  */
+
+/** A press on the group's own area, outside its input and buttons, types. */
+const focusInputOnGroupPress = (event: React.MouseEvent<HTMLDivElement>) => {
+  if (event.target !== event.currentTarget) {
+    return;
+  }
+  event.preventDefault();
+  event.currentTarget.querySelector("input")?.focus();
+};
+
 const SearchField = ({
   value,
   onValueChange,
@@ -34,14 +53,27 @@ const SearchField = ({
   groupClassName,
   className,
   onKeyDown,
+  size = CONTROL_SIZE.default,
   ...props
 }: SearchFieldProps) => (
-  <InputGroup className={cn("min-h-11 sm:min-h-0", groupClassName)}>
+  <InputGroup
+    className={cn(
+      size === CONTROL_SIZE.sm
+        ? SEARCH_FIELD_COMPACT_GROUP_CLASS
+        : SEARCH_FIELD_GROUP_CLASS,
+      groupClassName,
+    )}
+    onMouseDown={focusInputOnGroupPress}
+  >
     <InputGroupInput
       autoComplete="off"
       spellCheck={false}
       {...props}
-      className={cn("max-sm:h-11 max-sm:leading-11", className)}
+      className={cn(
+        size !== CONTROL_SIZE.sm && "max-sm:h-11 max-sm:leading-11",
+        className,
+      )}
+      size={size}
       onChange={(event) => {
         onValueChange(event.target.value);
       }}
@@ -66,7 +98,9 @@ const SearchField = ({
           onClick={() => {
             onValueChange("");
           }}
-          size="icon-xs"
+          // The compact field's clear action fits inside its line, so
+          // typing never grows the field.
+          size={size === CONTROL_SIZE.sm ? "icon-2xs" : "icon-xs"}
           type="button"
           variant="ghost"
         >

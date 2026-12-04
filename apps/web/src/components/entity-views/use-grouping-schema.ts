@@ -2,11 +2,12 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { KanbanGroupOption } from "@stll/ui/kanban";
+import type { MatterIdentity } from "@stll/ui/matter-icon";
 
 import { useWorkspaceKanbanSchema } from "@/components/workspaces/kanban/use-kanban-schema";
 import type { WorkspaceProperty } from "@/lib/types";
 
-import { ENTITY_VIEW_GROUP, entryMatterId, entryType } from "./model";
+import { ENTITY_VIEW_GROUP, entryMatter, entryType } from "./model";
 import type { EntityViewRow } from "./types";
 
 const NO_PROPERTIES: readonly WorkspaceProperty[] = [];
@@ -15,19 +16,13 @@ export const useEntityViewGroupingSchema = (rows: readonly EntityViewRow[]) => {
   const t = useTranslations();
   const baseSchema = useWorkspaceKanbanSchema(NO_PROPERTIES);
   return (() => {
-    const matters = new Map<string, KanbanGroupOption>();
+    const matters = new Map<string, MatterIdentity>();
     const assignees = new Map<string, KanbanGroupOption>();
     const authors = new Map<string, KanbanGroupOption>();
     for (const { entry } of rows) {
-      const matterId = entryMatterId(entry);
-      if (matterId) {
-        matters.set(matterId, {
-          value: matterId,
-          label:
-            entry.type === "entity"
-              ? entry.workspaceName
-              : (entry.signal.workspaceName ?? t("common.matter")),
-        });
+      const matter = entryMatter(entry);
+      if (matter) {
+        matters.set(matter.id, matter);
       }
       if (entry.type === "entity") {
         for (const assignee of entry.entity.assignees) {
@@ -69,7 +64,7 @@ export const useEntityViewGroupingSchema = (rows: readonly EntityViewRow[]) => {
       baseSchema.builtInGroups.find(
         (group) => group.id === ENTITY_VIEW_GROUP.KIND,
       )?.options ?? panic("Missing shared kind grouping");
-    return {
+    const schema = {
       ...baseSchema,
       builtInGroups: [
         ...baseSchema.builtInGroups
@@ -82,7 +77,13 @@ export const useEntityViewGroupingSchema = (rows: readonly EntityViewRow[]) => {
             id: group.id,
             options: group.options,
           })),
-        { id: ENTITY_VIEW_GROUP.MATTER, options: [...matters.values()] },
+        {
+          id: ENTITY_VIEW_GROUP.MATTER,
+          options: [...matters.values()].map(({ id, name }) => ({
+            value: id,
+            label: name,
+          })),
+        },
         { id: ENTITY_VIEW_GROUP.ASSIGNEE, options: [...assignees.values()] },
         { id: ENTITY_VIEW_GROUP.AUTHOR, options: [...authors.values()] },
         {
@@ -96,5 +97,6 @@ export const useEntityViewGroupingSchema = (rows: readonly EntityViewRow[]) => {
         },
       ],
     };
+    return { schema, matters };
   })();
 };

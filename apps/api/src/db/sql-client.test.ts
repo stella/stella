@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   int8ToBigInt,
   int8ToSafeNumber,
-  stellaPgCodecs,
+  withInt8Decoders,
 } from "@/api/db/sql-client";
 
 describe("int8 codecs", () => {
@@ -34,11 +34,10 @@ describe("int8 codecs", () => {
   });
 
   test("every int8 mode has a decoder", () => {
-    expect(stellaPgCodecs.bigint?.normalize).toBe(int8ToBigInt);
-    expect(stellaPgCodecs.bigserial?.normalize).toBe(int8ToBigInt);
-    expect(stellaPgCodecs["bigint:number"]?.normalize).toBe(int8ToSafeNumber);
-    expect(stellaPgCodecs["bigserial:number"]?.normalize).toBe(
-      int8ToSafeNumber,
-    );
+    const codecs = withInt8Decoders({});
+    expect(codecs.bigint?.normalize).toBe(int8ToBigInt);
+    expect(codecs.bigserial?.normalize).toBe(int8ToBigInt);
+    expect(codecs["bigint:number"]?.normalize).toBe(int8ToSafeNumber);
+    expect(codecs["bigserial:number"]?.normalize).toBe(int8ToSafeNumber);
   });
 });

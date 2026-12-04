@@ -13,6 +13,14 @@
     "runRemainingPage": "Spustit zbývající (tato stránka)",
     "runSelectedRows": "Spustit pro {count, plural, one {# vybraný řádek} few {# vybrané řádky} many {# vybraného řádku} other {# vybraných řádků}}",
     "selectedRun": "Spustit AI sloupce pro {count, plural, one {# řádek} few {# řádky} many {# řádku} other {# řádků}}",
+    "translateAnswers": "Přeložit odpovědi",
+    "translateDone": "{count, plural, =0 {Žádné odpovědi nebylo třeba překládat.} one {Přeložena # odpověď.} few {Přeloženy # odpovědi.} many {Přeloženo # odpovědi.} other {Přeloženo # odpovědí.}}",
+    "translateFailed": "{failed, plural, one {# odpověď se nepodařilo přeložit} few {# odpovědi se nepodařilo přeložit} many {# odpovědi se nepodařilo přeložit} other {# odpovědí se nepodařilo přeložit}} (přeloženo: {translated, number}). Zkuste to znovu.",
+    "translateNoColumns": "Zobrazte AI sloupec, abyste mohli přeložit jeho odpovědi.",
+    "translatePickLanguage": "Nejprve vyberte jazyk.",
+    "translateSelectedRows": "{count, plural, one {Přeložit # řádek} few {Přeložit # řádky} many {Přeložit # řádku} other {Přeložit # řádků}}",
+    "translateTable": "Přeložit tabulku",
+    "translateTableScope": "Zahrnuje všechny dokumenty ve spisu, včetně řádků skrytých filtry. Chcete-li přeložit jen některé, vyberte řádky.",
     "waitToRun": "Počkejte na dokončení zpracování."
   },
   "avt": {
@@ -302,7 +310,6 @@
         "status": "Změny stavu"
       },
       "noMatches": "Filtrům neodpovídá žádný úkon.",
-      "noStatus": "Bez stavu",
       "none": "Zatím žádné úkony",
       "reasonUnrecorded": "Důvod nezaznamenán: úkon proběhl dřív, než byl důvod povinný.",
       "runButton": "Historie kontroly",

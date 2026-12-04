@@ -111,7 +111,7 @@ export const ParagraphRangeStart = ({
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-64">
         <Form
-          className="flex flex-col gap-2"
+          density="compact"
           noValidate
           onSubmit={(event) => {
             event.preventDefault();

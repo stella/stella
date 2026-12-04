@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS } from "@stll/api-contract/chat-run-target";
 
 import {
+  type HarnessCompletionInput,
   type HarnessRunPolicy,
   HarnessStartError,
   type HarnessTurnInput,
@@ -304,7 +305,8 @@ type OpenedThread = {
 
 const startThread = async (
   client: AppServerClient,
-  params: ReturnType<typeof threadParams>,
+  params:
+    ReturnType<typeof threadParams> | ReturnType<typeof completionThreadParams>,
   continuation: HarnessContinuation,
 ): Promise<Result<OpenedThread, HarnessStartError>> => {
   const started = await client.request("thread/start", params);
@@ -321,6 +323,28 @@ const startThread = async (
   }
   return Result.ok({ threadId, continuation });
 };
+
+/**
+ * A completion's thread: Codex answers once with nothing to act on. Commands
+ * run read-only with no network, and `never` turns any request to leave that
+ * sandbox into a refusal rather than a question nobody would answer; web
+ * search is off and no MCP server is added, so the model is all it reaches.
+ */
+const completionThreadParams = (input: HarnessCompletionInput) => ({
+  model: input.model,
+  cwd: input.workspaceDir,
+  approvalPolicy: "never",
+  sandbox: "read-only",
+  developerInstructions: input.instructions,
+  config: { web_search: WEB_SEARCH_MODE.off },
+});
+
+/** Open a fresh thread for a completion. */
+export const openCompletionThread = async (
+  client: AppServerClient,
+  input: HarnessCompletionInput,
+): Promise<Result<OpenedThread, HarnessStartError>> =>
+  await startThread(client, completionThreadParams(input), { type: "fresh" });
 
 /** How a turn's thread carries on a session Codex already holds. */
 type Reopening = {

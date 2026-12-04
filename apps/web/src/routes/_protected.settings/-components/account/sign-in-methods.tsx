@@ -22,7 +22,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { BuildingIcon, KeyRoundIcon, MailIcon } from "@stll/ui/icons";
+import { KeyRoundIcon, MailIcon, SsoIcon } from "@stll/ui/icons";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@stll/ui/input-otp";
 import { ListItemMedia } from "@stll/ui/list";
 import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
@@ -36,6 +36,7 @@ import {
   GoogleIcon,
   MicrosoftIcon,
 } from "@/components/auth/sign-in-brand-marks";
+import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
 import {
@@ -57,7 +58,6 @@ import {
   SignInMethodsGroup,
   SignInMethodsRowsPending,
 } from "@/routes/_protected.settings/-components/account/sign-in-methods.pending";
-import { SsoBrandMark } from "@/routes/_protected.settings/organization/-components/sso/sso-shared";
 
 type SelectedAccount = { id: string; provider: string };
 const CONFIRMATION_CODE_LENGTH = 6;
@@ -529,7 +529,7 @@ const SsoIdentityTile = ({
     <SignInMethodTile
       mark={
         identity.brand === null ? (
-          <BuildingIcon aria-hidden="true" className="size-4" />
+          <SsoIcon aria-hidden="true" className="size-4" />
         ) : (
           <SsoBrandMark brand={identity.brand} />
         )

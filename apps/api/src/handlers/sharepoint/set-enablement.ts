@@ -15,6 +15,7 @@ import { disableAndPurgeSharepointForOrg } from "@/api/lib/sharepoint-disable-pu
 const requestBody = v.object({ enabled: v.boolean() });
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

@@ -21,6 +21,13 @@
     "title": "Delete matter"
   },
   {
+    "access": "read",
+    "command": ["matter", "lookup-court-proceeding"],
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "name": "lookup_court_proceeding",
+    "title": "Look up a Czech court proceeding"
+  },
+  {
     "access": "destructive",
     "command": ["matter", "link-contact"],
     "description": "Link a contact to a matter in a party role (opposing party/counsel, co-counsel, witness, expert witness, third party, judge, mediator, or other), or remove such a link. Pass contact_id with role to link. To unlink, pass matter_contact_id (precise, from list_matters) or contact_id alone; contact_id alone is rejected when the contact holds several roles on the matter. At the contact limit, unlink an existing matter_contact_id (without role) before linking another contact.",
@@ -106,6 +113,13 @@
   },
   {
     "access": "read",
+    "command": ["document", "read-delivery-text"],
+    "description": "Read a PDF or DOCX text page from a live file delivery you own. Pass the original downloadUrl as download_url and its text.nextCursor as text_cursor. This reads the original bytes without re-running the tool that made the file. To file the document, call save_document.",
+    "name": "read_file_delivery_text",
+    "title": "Read delivered file text"
+  },
+  {
+    "access": "read",
     "command": ["document", "list"],
     "description": "List the documents and folders in a matter. Use 'flat' mode to enumerate every document and folder in the matter, or 'children' mode to walk the folder tree one level at a time (pass parent_id to list a folder's direct children, or omit it for the matter root). Returns each entity's id, name, kind (document or folder), and parentId. Read a document's metadata, fields, or versions with read_document.",
     "name": "list_documents",
@@ -121,16 +135,23 @@
   {
     "access": "destructive",
     "command": ["document", "save"],
-    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty named entity; uploading file content is a separate step. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
+    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
     "name": "save_document",
     "title": "Save document"
   },
   {
     "access": "write",
     "command": ["document", "compare"],
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. output_mode 'preview' does not write, 'download' returns an expiring link, and 'version' saves a derived version from a stored source. Show every openUrl or download link.",
+    "description": "Deprecated DOCX comparison. Use compare_documents_download and save_document. Existing callers can still preview changes, download a redline, or save it as a new document version.",
     "name": "compare_documents",
     "title": "Compare document versions"
+  },
+  {
+    "access": "read",
+    "command": ["document", "compare-download"],
+    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. To file a redline into a matter, call save_document with its downloadUrl.",
+    "name": "compare_documents_download",
+    "title": "Download document comparison"
   },
   {
     "access": "write",
@@ -198,14 +219,14 @@
   {
     "access": "read",
     "command": ["contact", "lookup-registry"],
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs are register IDs. Use save_contact before read_contact.",
     "name": "lookup_business_registry",
     "title": "Look up business registry"
   },
   {
     "access": "read",
     "command": ["contact", "check-counterparty"],
-    "description": "Screen a company or person; `check` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
     "name": "check_counterparty",
     "title": "Check counterparty"
   },
@@ -296,21 +317,21 @@
   {
     "access": "write",
     "command": ["template", "fill"],
-    "description": "Fill a template and return the rendered text; pass output_mode='docx' for base64 bytes. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. Output includes completionStatus.",
+    "description": "Fill a template and return the rendered text; pass output_mode='docx' for an expiring download. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. Use read_file_delivery_text for more text pages. To file the DOCX, pass download.downloadUrl as download_url to save_document.",
     "name": "fill_template",
     "title": "Fill template"
   },
   {
     "access": "destructive",
     "command": ["template", "save-filled", "new-document"],
-    "description": "Fill a registered template and persist its DOCX in a matter. Use create_document (optionally with parent_id) or create_version with entity_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics.",
+    "description": "Fill a registered template and persist its DOCX in a matter. Use create_document (optionally with parent_id) or create_version with entity_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics. Deprecated. Use fill_template with output_mode docx, then save_document with download_url from download.downloadUrl.",
     "name": "save_filled_template",
     "title": "Save filled template"
   },
   {
     "access": "destructive",
     "command": ["template", "save-filled", "new-version"],
-    "description": "Fill a registered template and persist its DOCX in a matter. Use create_document (optionally with parent_id) or create_version with entity_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics.",
+    "description": "Fill a registered template and persist its DOCX in a matter. Use create_document (optionally with parent_id) or create_version with entity_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics. Deprecated. Use fill_template with output_mode docx, then save_document with download_url from download.downloadUrl.",
     "name": "save_filled_template",
     "title": "Save filled template"
   },
@@ -336,9 +357,16 @@
     "title": "Preview template conditions"
   },
   {
+    "access": "read",
+    "command": ["template", "reformat-download"],
+    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
+    "name": "reformat_into_template_download",
+    "title": "Download reformatted document"
+  },
+  {
     "access": "write",
     "command": ["template", "reformat"],
-    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings.",
+    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings. Deprecated. Use reformat_into_template_download then save_document.",
     "name": "reformat_into_template",
     "title": "Reformat into template"
   },
@@ -541,7 +569,7 @@
   {
     "access": "read",
     "command": ["capability", "account-exports", "download-get"],
-    "description": "Get an expiring authenticated download URL for your ready personal data export. Returns downloadUrl and expiresAt, never archive bytes. Open the URL in a browser signed in to the same account, or fetch it with an OAuth token that has stella:account_export_read consent. Poll account-exports.status.get while building; call account-exports.create for an expired or failed export.",
+    "description": "Get the file delivery for your ready personal data export. Open its expiring URL in a browser signed in to the same account, or fetch it with an OAuth token that has stella:account_export_read consent. Poll account-exports.status.get while building; call account-exports.create for an expired or failed export.",
     "name": "capability:account-exports.download.get",
     "title": "account-exports.download.get"
   },
@@ -688,63 +716,63 @@
   {
     "access": "write",
     "command": ["capability", "chat", "export-create"],
-    "description": "Export one assistant chat message as a DOCX document with the selected citation style. Returns a short-lived download URL.",
+    "description": "Export one assistant chat message as a DOCX document with the selected citation style. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
     "name": "capability:chat.export.create",
     "title": "chat.export.create"
   },
   {
     "access": "write",
     "command": ["capability", "chat", "fork-create"],
-    "description": "Fork one of your own chat threads into a new thread that keeps the history up to a chosen answer, so another direction or model can be explored without touching the original. The boundary must be an assistant message: a fork branches off an answer, not off an ask. The new thread id is minted by the caller, which makes a retried fork return the existing copy instead of duplicating it. Attachments are duplicated, never shared: deleting either thread leaves the other's files intact. The fork records where it came from and starts with no compaction state of its own.",
+    "description": "Fork a chat thread you own, or continue one shared with you in your own private copy: a new thread of yours that keeps the history up to a chosen answer, so another direction or model can be explored without touching the original. The boundary must be an assistant message: a fork branches off an answer, not off an ask; omit upToMessageId to keep every answer so far. A copy of a shared thread carries none of its owner's own state and stays yours when the original is unshared or deleted. The new thread id is minted by the caller, which makes a retried fork return the existing copy instead of duplicating it. Attachments are duplicated, never shared: deleting either thread leaves the other's files intact. The fork records where it came from and starts with no compaction state of its own.",
     "name": "capability:chat.fork.create",
     "title": "chat.fork.create"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "messages-list"],
-    "description": "Read the most recent page of one of your own chat threads, together with the thread's context matters, model and reasoning-effort settings, anonymization flag, whether web search is available and enabled, and an estimate of the model context the next send would carry. Pass matterId for a matter-scoped thread and omit it for a global one; a scope that contradicts the stored thread is rejected. With allowMissingThread, a thread that does not exist yet returns an empty draft instead of a 404. Page further back with chat.older-messages.list.",
+    "description": "Read the most recent page of a chat thread you own or that is shared with you, together with how you reach it (access: owner, or a share and its role), who wrote each message of a shared thread (authorship), the thread's context matters, model and reasoning-effort settings, anonymization flag, whether web search is available and enabled, and an estimate of the model context the next send would carry. Pass matterId for a matter-scoped thread and omit it for a global one; a scope that contradicts the stored thread is rejected. With allowMissingThread, a thread that does not exist yet returns an empty draft instead of a 404. Page further back with chat.older-messages.list.",
     "name": "capability:chat.messages.list",
     "title": "chat.messages.list"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "messages-revisions-list"],
-    "description": "Read retained versions of an assistant answer in your chat thread, newest first. Each item contains the replaced content, accepted edit, beforeText and afterText for that change, and actorName when the author is still an organization member. The current answer is returned by chat.messages.list. Use nextCursor to read earlier versions.",
+    "description": "Read retained versions of an assistant answer in a chat thread you own or that is shared with you, newest first. Each item contains the replaced content, accepted edit, beforeText and afterText for that change, and actorName when the author is still an organization member. The current answer is returned by chat.messages.list. Use nextCursor to read earlier versions.",
     "name": "capability:chat.messages.revisions.list",
     "title": "chat.messages.revisions.list"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "older-messages-list"],
-    "description": "Page backwards through one of your own chat threads using the olderCursor a previous read returned. Returns only the message page and the next cursor, without the thread settings and context estimate that chat.messages.list carries. The thread must be yours and the matterId scope must match the one it was created in.",
+    "description": "Page backwards through a chat thread you own or that is shared with you, using the olderCursor a previous read returned. Returns only the message page, who wrote each message of a shared thread (authorship), and the next cursor, without the thread settings and context estimate that chat.messages.list carries. The matterId scope must match the one the thread was created in.",
     "name": "capability:chat.older-messages.list",
     "title": "chat.older-messages.list"
   },
   {
     "access": "destructive",
     "command": ["capability", "chat", "threads-delete"],
-    "description": "Permanently delete one of your own chat threads with its messages and the files uploaded to it; stored file objects are queued for removal in the background. Succeeds silently when the thread does not exist or belongs to someone else.",
+    "description": "Permanently delete one of your own chat threads with its messages and the files uploaded to it; stored file objects are queued for removal in the background. Succeeds silently when the thread does not exist or belongs to someone else; a thread shared with you is refused as owner-only (leave it instead).",
     "name": "capability:chat.threads.delete",
     "title": "chat.threads.delete"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "threads-list"],
-    "description": "List your own chat threads, most recently active first, split into global threads and groups per matter. Threads with no messages, and threads belonging to a matter that is being deleted, are left out. Each thread carries a bounded preview of its context: the matters and files it drew on, with their total counts, and the case-law decision the chat is about, if any. Each thread also says whether you have read its latest answer (readState) and whether you pinned it (pinState). The pinState filter keeps only your pinned or only your unpinned threads, so a list can show the pinned ones first. search matches the thread title, the matter it lives in, or a matter pinned to it; matterId keeps only the threads that live in that matter (not global threads that merely pinned it) and is not found when you cannot open the matter; paginate with limit and cursor.",
+    "description": "List your own chat threads and the threads shared with you, most recently active first, split into global threads and groups per matter. Each thread says how you reach it (access: owner, or a share and its role); a thread shared with you carries your own pin and read state, never its owner's. Threads with no messages, and threads belonging to a matter that is being deleted, are left out. Each thread carries a bounded preview of its context: the matters and files it drew on, with their total counts, and the case-law decision the chat is about, if any. Each thread also says whether you have read its latest answer (readState) and whether you pinned it (pinState). The pinState filter keeps only your pinned or only your unpinned threads, so a list can show the pinned ones first. search matches the thread title, the matter it lives in, or a matter pinned to it; matterId keeps only the threads that live in that matter (not global threads that merely pinned it) and is not found when you cannot open the matter; paginate with limit and cursor.",
     "name": "capability:chat.threads.list",
     "title": "chat.threads.list"
   },
   {
     "access": "write",
     "command": ["capability", "chat", "threads-pin-state-update"],
-    "description": "Pin one of your own chat threads to the top of your chat list, or unpin it. Idempotent: pinning a pinned thread, or unpinning an unpinned one, changes nothing, keeps its place among your pinned chats and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
+    "description": "Pin one of your own chat threads, or one shared with you, to the top of your chat list, or unpin it; a shared thread keeps your own pin, never its owner's. Idempotent: pinning a pinned thread, or unpinning an unpinned one, changes nothing, keeps its place among your pinned chats and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
     "name": "capability:chat.threads.pin-state.update",
     "title": "chat.threads.pin-state.update"
   },
   {
     "access": "write",
     "command": ["capability", "chat", "threads-read-state-update"],
-    "description": "Mark one of your own chat threads read or unread. read records that you have seen its latest answer, so it reads unread again only once a newer answer finishes; unread keeps it unread until it is marked read. Idempotent: marking a thread the way it already reads changes nothing and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
+    "description": "Mark one of your own chat threads, or one shared with you, read or unread; a shared thread keeps your own marker, never its owner's. read records that you have seen its latest answer, so it reads unread again only once a newer answer finishes; unread keeps it unread until it is marked read. Idempotent: marking a thread the way it already reads changes nothing and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
     "name": "capability:chat.threads.read-state.update",
     "title": "chat.threads.read-state.update"
   },
@@ -954,7 +982,7 @@
   {
     "access": "read",
     "command": ["capability", "contacts", "business-registries-check"],
-    "description": "Screen a company or person against an official source, such as the Czech insolvency or VAT register, or against every sanctions list. A register check returns one outcome: clear (the source answered and holds nothing adverse), found (with the adverse records), not-registered (the source holds no record of the subject), unavailable (the source could not answer; never read this as clear), or not-covered (the source cannot answer for this subject type). The sanctions check returns one outcome per list (clear, possible-match, incomplete or unavailable) with the edition screened, and is clear only when every list was fully screened and clear. Incomplete means only a bounded subset of the list was screened and nothing matched; it is not a clearance.",
+    "description": "Screen a company or person against an official source, such as the Czech insolvency or VAT register, Slovak tax lists, Polish VAT register, or supported sanctions lists. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown. A register check returns one outcome: clear (the source answered and holds nothing adverse), found (with matching records, which can include an unassessed Slovak tax reliability grade), not-registered (the source holds no record of the subject), unavailable (the source could not answer; never read this as clear), or not-covered (the source cannot answer for this subject type). The sanctions check returns one outcome per list (clear, possible-match, incomplete or unavailable) with the edition screened, and is clear only when every applicable supported list was fully screened and clear. Incomplete means only a bounded subset of the list was screened and nothing matched; it is not a clearance.",
     "name": "capability:contacts.business-registries.check",
     "title": "contacts.business-registries.check"
   },
@@ -1283,7 +1311,7 @@
   {
     "access": "write",
     "command": ["capability", "entities", "rename"],
-    "description": "Rename one document, folder, or task in a matter. For a document the stored file name is renamed to match, so the table's file column stays in step with the entity name. A read-only entity is refused.",
+    "description": "Rename one document, folder, or task in a matter. For a document the stored file name is renamed to match, so the table's file column stays in step with the entity name. An empty name clears a task's name. A read-only entity is refused.",
     "name": "capability:entities.rename",
     "title": "entities.rename"
   },
@@ -1563,7 +1591,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "export"],
-    "description": "Export a matter's issued invoices, advance invoices and credit notes (drafts and void invoices excluded) as a spreadsheet, an accounting import file (POHODA, Money S3, ABRA Flexi, ESO9), ISDOC, UBL (EN 16931), Peppol BIS Billing 3.0 for Slovak sellers or Polish KSeF FA(3) e-invoices, or a LEDES 1998B e-billing file. Pass invoiceIds to export a selection; one export holds at most 500 invoices. Refused when a format cannot hold the data. Returns a short-lived downloadUrl, fileName and expiresAt; hand the URL to the user without reading the file bytes.",
+    "description": "Export a matter's issued invoices, advance invoices and credit notes (drafts and void invoices excluded) as a spreadsheet, an accounting import file (POHODA, Money S3, ABRA Flexi, ESO9), ISDOC, UBL (EN 16931), Peppol BIS Billing 3.0 for Slovak sellers or Polish KSeF FA(3) e-invoices, or a LEDES 1998B e-billing file. Pass invoiceIds to export a selection; one export holds at most 500 invoices. Refused when a format cannot hold the data. Returns file metadata and a short-lived download URL.",
     "name": "capability:invoices.export",
     "title": "invoices.export"
   },
@@ -1626,7 +1654,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "pdf-export"],
-    "description": "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns a short-lived downloadUrl, fileName and expiresAt; hand the URL to the user without reading the file bytes.",
+    "description": "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
     "name": "capability:invoices.pdf.export",
     "title": "invoices.pdf.export"
   },
@@ -2152,6 +2180,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "matters", "cells-translate"],
+    "description": "Translate the text answers of a matter's AI columns into another language, without re-running the extraction. Narrow it to rows with entityIds and to columns with propertyIds. One call translates a bounded batch of answers: while nextCursor is not null, call again with it as cursor and the same other inputs. Each translated cell keeps the original answer and its citations as a restorable override. Consumes AI usage.",
+    "name": "capability:matters.cells.translate",
+    "title": "matters.cells.translate"
+  },
+  {
+    "access": "write",
     "command": ["capability", "matters", "contacts-create"],
     "description": "Link a contact to a matter in a party role (opposing party/counsel, co-counsel, witness, expert witness, third party, judge, mediator, or other). Pass contactId with role to link. When the matter reaches its contact limit, remove an existing contact link before adding another.",
     "name": "capability:matters.contacts.create",
@@ -2627,7 +2662,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "get"],
-    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar decides the organization's day, and localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking. declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
+    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
     "name": "capability:organization-settings.get",
     "title": "organization-settings.get"
   },
@@ -3269,7 +3304,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "export"],
-    "description": "Export one agent skill the caller can read as a portable skill package: a folder named after the skill's slug holding SKILL.md (frontmatter with its settings, then the instructions), every file of the skill (an uploaded or imported file byte for byte as it was stored, text kept from a PDF or DOCX without its original as .md), and .stella/manifest.json (format version, display name, slash command, and a SHA-256 per file). `format` is `zip` or `skill`: the same archive under a .zip or .skill file name, which skills.upload imports again. A skill bound to a matter or client exports without that binding. Returns a short-lived downloadUrl, fileName and expiresAt; hand the URL to the user without reading the archive bytes.",
+    "description": "Export one agent skill the caller can read as a portable skill package: a folder named after the skill's slug holding SKILL.md (frontmatter with its settings, then the instructions), every file of the skill (an uploaded or imported file byte for byte as it was stored, text kept from a PDF or DOCX without its original as .md), and .stella/manifest.json (format version, display name, slash command, and a SHA-256 per file). `format` is `zip` or `skill`: the same archive under a .zip or .skill file name, which skills.upload imports again. A skill bound to a matter or client exports without that binding. Returns a download with file metadata and a short-lived URL.",
     "name": "capability:skills.export",
     "title": "skills.export"
   },
@@ -3759,6 +3794,13 @@
     "description": "Fill a stored template and save the result as a new document in a matter rather than returning bytes. Same values and clauseOverrides contract as templates.fills.download, plus an optional document name (the .docx extension is appended when missing) and a parent folder; the created entity is returned.",
     "name": "capability:templates.fills.create",
     "title": "templates.fills.create"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "templates", "fills-download"],
+    "description": "Fill a stored template and return an expiring download for the finished DOCX (the default) or PDF, plus fill diagnostics. values maps each field path to its value; clauseOverrides replaces a clause slot's body for this fill only. Registry lookups, formulas, composite fields, AI-drafted fields, and conditional sections resolve server-side. Use templates.fills.create to save the same fill into a matter instead of downloading it, and templates.fills.preview to see the text without producing a file.",
+    "name": "capability:templates.fills.download",
+    "title": "templates.fills.download"
   },
   {
     "access": "read",

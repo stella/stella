@@ -69,6 +69,14 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
   ConstrainedInputPath,
   string
 > = new Map([
+  [
+    "lookup_court_proceeding.source.court",
+    "accepts a source-specific court code or name; the registry resolves its vocabulary",
+  ],
+  [
+    "lookup_court_proceeding.source.file_number",
+    "source-specific docket grammars are owned by the InfoSoud and ISIR parsers",
+  ],
   // A provision path level from the citation resolver; the filter
   // canonicalises each value, so the bound limits size, not spelling.
   [
@@ -81,6 +89,18 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
   ],
   [
     "POST /v1/case/decisions/search.body.provision.point",
+    "provision path value bounded in size; the filter canonicalises case and leading zeros",
+  ],
+  [
+    "POST /v1/case/decisions/search/facets.body.provision.subsection",
+    "provision path value bounded in size; the filter canonicalises case and leading zeros",
+  ],
+  [
+    "POST /v1/case/decisions/search/facets.body.provision.letter",
+    "provision path value bounded in size; the filter canonicalises case and leading zeros",
+  ],
+  [
+    "POST /v1/case/decisions/search/facets.body.provision.point",
     "provision path value bounded in size; the filter canonicalises case and leading zeros",
   ],
   // A BCP-47 language tag bounded at 8 characters instead of bound to the
@@ -121,6 +141,10 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
   ],
   [
     "POST /v1/case/decisions/search.body.language",
+    "language tag length-bounded, not the locale kind",
+  ],
+  [
+    "POST /v1/case/decisions/search/facets.body.language",
     "language tag length-bounded, not the locale kind",
   ],
   [
@@ -187,6 +211,16 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
   // same grammar the reader tests (`compat-ids.ts`), so there is nothing here
   // for a value-kind reader to normalize.
   ["fetch.id", "an id `search` minted, echoed back verbatim"],
+  // A file delivery downloadUrl is minted by a stella file tool and echoed
+  // back verbatim; the grant reader checks its origin and path.
+  [
+    "read_file_delivery_text.download_url",
+    "a downloadUrl a stella file tool minted, echoed back verbatim",
+  ],
+  [
+    "save_document.download_url",
+    "a downloadUrl a stella file tool minted, echoed back verbatim",
+  ],
 
   // Court paragraph grammar rather than a value kind: the shared range parser
   // is the reader, and its typed issue names the accepted spellings.

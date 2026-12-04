@@ -60,6 +60,7 @@
 @source "../../../ui/src/components/preview-card.tsx";
 @source "../../../ui/src/components/prose.tsx";
 @source "../../../ui/src/components/scroll-area.tsx";
+@source "../../../ui/src/components/search-field-classes.ts";
 @source "../../../ui/src/components/search-field.tsx";
 @source "../../../ui/src/components/select-classes.ts";
 @source "../../../ui/src/components/select.tsx";
@@ -93,6 +94,7 @@
 @source "../../../ui/src/lib/positioner-sizing.ts";
 @source "../../../ui/src/lib/renders-nothing.ts";
 @source "../../../ui/src/lib/tooltip-content.ts";
+@source "../../../ui/src/lib/touch-target.ts";
 @source "../../../ui/src/lib/utils.ts";
 @source "../../../ui/src/lib/week.ts";
 @source "../../../ui/src/review/review-diff-text.tsx";

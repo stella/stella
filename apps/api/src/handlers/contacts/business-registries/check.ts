@@ -15,29 +15,33 @@ import {
 } from "@/api/lib/business-registries/entity-checks";
 import type { CounterpartyCheckSubject } from "@/api/lib/business-registries/entity-checks";
 import { nationalityCodesSchema } from "@/api/lib/business-registries/nationality-codes";
-import { SANCTIONS_COMPANY_ID_COUNTRIES } from "@/api/lib/business-registries/sanctions-check-vocabulary";
-import type { SanctionsCompanyIdCountry } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import {
+  POLISH_SANCTIONS_COVERAGE_NOTE,
+  SANCTIONS_COMPANY_ID_COUNTRIES,
+} from "@/api/lib/business-registries/sanctions-check-vocabulary";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
 } from "@/api/lib/usage/action-costs/context";
 
-// A tuple of literals keeps each option in the route types; `satisfies` fails
-// when the vocabulary changes.
-const [czechCompanyId, slovakCompanyId] =
-  SANCTIONS_COMPANY_ID_COUNTRIES satisfies readonly [
-    SanctionsCompanyIdCountry,
-    SanctionsCompanyIdCountry,
-  ];
-
 // A POST body keeps a person's name and birth date out of URLs and access logs.
 const bodySchema = v.object({
   check: v.pipe(
     v.picklist(COUNTERPARTY_CHECK_KINDS),
     v.description(
-      "Which official source to screen the subject against; 'sanctions' " +
-        "screens every sanctions list and answers per list",
+      `Select an official source. Sanctions reports each supported list separately. ` +
+        `Slovak tax checks use a Slovak IČO. ${POLISH_SANCTIONS_COVERAGE_NOTE}`,
+    ),
+  ),
+  asOf: v.optional(
+    v.pipe(
+      v.string(),
+      v.isoDate(),
+      API_CALENDAR_DATE_CHECK,
+      v.description(
+        "Date for pl-vat-status only (YYYY-MM-DD). Defaults to today in Poland.",
+      ),
     ),
   ),
   subjectType: v.pipe(
@@ -59,10 +63,9 @@ const bodySchema = v.object({
   ),
   country: v.optional(
     v.pipe(
-      v.union([v.literal(czechCompanyId), v.literal(slovakCompanyId)]),
+      v.picklist(SANCTIONS_COMPANY_ID_COUNTRIES),
       v.description(
-        "Country that issued the company ID; defaults to CZ. The register " +
-          "checks cover CZ only",
+        "Country that issued the company ID: CZ (default), SK, PL or GB. Use SK for Slovak tax checks. Supply taxId for Polish VAT.",
       ),
     ),
   ),
@@ -177,18 +180,20 @@ const subjectFromBody = (
 
 const businessRegistriesCheck = createSafeRootHandler(
   {
+    effect: "unverified",
     contract: "patch",
     description:
       "Screen a company or person against an official source, such as the " +
-      "Czech insolvency or VAT register, or against every sanctions list. " +
+      `Czech insolvency or VAT register, Slovak tax lists, Polish VAT register, or supported sanctions lists. ${POLISH_SANCTIONS_COVERAGE_NOTE} ` +
       "A register check returns one outcome: clear (the source answered and " +
-      "holds nothing adverse), found (with the adverse records), " +
+      "holds nothing adverse), found (with matching records, which can include an " +
+      "unassessed Slovak tax reliability grade), " +
       "not-registered (the source holds no record of the subject), " +
       "unavailable (the source could not answer; never read this as clear), " +
       "or not-covered (the source cannot answer for this subject type). The " +
       "sanctions check returns one outcome per list (clear, possible-match, " +
       "incomplete or unavailable) with the edition screened, and is clear " +
-      "only when every list was fully screened and clear. Incomplete means " +
+      "only when every applicable supported list was fully screened and clear. Incomplete means " +
       "only a bounded subset of the list was screened and nothing matched; " +
       "it is not a clearance.",
     permissions: { workspace: ["read"] },
@@ -209,6 +214,7 @@ const businessRegistriesCheck = createSafeRootHandler(
         permit: grantThirdPartyOutboundPermit(),
         check: body.check,
         subject,
+        asOf: body.asOf,
         signal: request.signal,
         sanctions: {
           scopedDb,

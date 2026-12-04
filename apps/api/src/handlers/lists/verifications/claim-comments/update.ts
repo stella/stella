@@ -32,6 +32,7 @@ const bodySchema = v.union([
 ]);
 
 const config = {
+  effect: "write",
   contract: "patch",
   realtime: noResourceSetUpdates(
     "Claim comments refresh through the claim's own comment query; no listed resource set changes",

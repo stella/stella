@@ -619,6 +619,22 @@ describe("PostHog browser analytics adapter", () => {
       },
     ],
     [
+      "a link scanner's update rejection",
+      {
+        type: "UnhandledRejection",
+        value:
+          "Non-Error promise rejection captured with value: Object Not Found Matching Id:3, MethodName:update, ParamCount:4",
+      },
+    ],
+    [
+      "a link scanner's simulateEvent rejection",
+      {
+        type: "UnhandledRejection",
+        value:
+          "Non-Error promise rejection captured with value: Object Not Found Matching Id:1, MethodName:simulateEvent, ParamCount:1",
+      },
+    ],
+    [
       "an extension frame",
       {
         type: "TypeError",
@@ -718,6 +734,15 @@ describe("PostHog browser analytics adapter", () => {
       {
         type: "TypeError",
         value: "Failed to fetch dynamically imported module: /a.js",
+      },
+      {},
+    ],
+    [
+      "an error that only quotes the link scanner's rejection",
+      {
+        type: "Error",
+        value:
+          "Saving failed: Object Not Found Matching Id:3, MethodName:update, ParamCount:4",
       },
       {},
     ],

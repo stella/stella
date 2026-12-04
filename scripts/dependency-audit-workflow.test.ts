@@ -176,7 +176,7 @@ test("remediation commits use the shared signed action and app identity", () => 
   expect(commit.with?.["branch"]).toBe(prepare.env?.["FIX_BRANCH"]);
   expect(commit.with?.["base"]).toBe("main");
   expect(commit.with?.["paths"]).toBe(
-    "bun.lock\nbunfig.toml\nscripts/dependency-audit-baseline.json\n:(glob)**/package.json\n",
+    "bun.lock\n:(glob)**/bunfig.toml\nscripts/dependency-audit-baseline.json\n:(glob)**/package.json\n",
   );
   expect(commit.id).toBe("signed-commit");
   expect(commit.with?.["pr-body"]).toContain(

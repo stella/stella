@@ -20,6 +20,7 @@ const BUNDLE_CACHE = {
 } as const satisfies CachePolicy;
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

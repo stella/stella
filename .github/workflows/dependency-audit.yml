@@ -202,7 +202,7 @@ jobs:
           base: main
           paths: |
             bun.lock
-            bunfig.toml
+            :(glob)**/bunfig.toml
             scripts/dependency-audit-baseline.json
             :(glob)**/package.json
           commit-message: "chore(deps): update dependency audit state"

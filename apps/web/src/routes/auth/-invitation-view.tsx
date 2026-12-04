@@ -41,7 +41,7 @@ export const InvitationRefusal = ({ code, email }: InvitationRefusalProps) => {
           className={cn(buttonVariants({ variant: "outline" }), "w-full")}
           to="/workspaces"
         >
-          {t("auth.invitation.goToWorkspaces")}
+          {t("navigation.goToMatters")}
         </Link>
       }
     />

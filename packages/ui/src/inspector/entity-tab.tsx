@@ -20,6 +20,7 @@ import {
 export const InspectorEntityTab = ({
   active,
   label,
+  tooltipContent,
   glyph,
   icon,
   inactiveIcon = "dim",
@@ -72,7 +73,7 @@ export const InspectorEntityTab = ({
         </InspectorRailTab>
       }
     />
-    <TooltipPopup side="left">{label}</TooltipPopup>
+    <TooltipPopup side="left">{tooltipContent ?? label}</TooltipPopup>
   </Tooltip>
 );
 
@@ -101,6 +102,7 @@ export type InspectorEntityTabProps = {
   /** Full entity name. Both the button's accessible name and the tooltip
    * text — the cell itself never has room to show it. */
   label: string;
+  tooltipContent?: ReactNode;
   /**
    * Short text shown in the cell instead of `icon` while the tab is
    * inactive (e.g. a 3-character stem the host derives with

@@ -24,6 +24,7 @@ import {
   DESKTOP_RUNNER_RUN_STATES,
   DESKTOP_RUNNER_STORED_OUTCOMES,
   DESKTOP_RUNNER_STORED_REJECT_REASONS,
+  DESKTOP_RUNNER_STORED_RUN_KINDS,
 } from "@/api/lib/desktop-runner/states";
 
 import { chatMessages, chatThreads, chatTurns } from "./chat";
@@ -161,6 +162,15 @@ export const desktopRunnerRuns = p.pgTable.withRLS(
     deviceJkt: p.text("device_jkt").notNull(),
     harness: p.text({ enum: AGENT_HARNESSES }).notNull(),
     harnessVersion: p.varchar("harness_version", { length: 64 }).notNull(),
+    /**
+     * What the run is: a chat turn, or a completion that answers the
+     * messages it was given with no tools, folder or MCP token. A completion
+     * belongs to no chat and works in no linked folder.
+     */
+    kind: p
+      .text({ enum: DESKTOP_RUNNER_STORED_RUN_KINDS })
+      .notNull()
+      .default("chat"),
     /** Workspaces the run's MCP token may reach, authorized when assigned. */
     workspaceIds: p.text("workspace_ids").array().notNull(),
     /**
@@ -295,6 +305,10 @@ export const desktopRunnerRuns = p.pgTable.withRLS(
     p.check(
       "desktop_runner_runs_harness_check",
       sql`${table.harness} IN (${sqlValues(AGENT_HARNESSES)})`,
+    ),
+    p.check(
+      "desktop_runner_runs_kind_check",
+      sql`${table.kind} IN (${sqlValues(DESKTOP_RUNNER_STORED_RUN_KINDS)}) AND (${table.kind} = 'chat' OR (${table.chatThreadId} IS NULL AND ${table.chatTurnId} IS NULL AND ${table.linkedFolderId} IS NULL))`,
     ),
     p.check(
       "desktop_runner_runs_state_check",

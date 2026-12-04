@@ -64,7 +64,7 @@ export const REPLAY_ENROLMENT = {
   [ADAPTER_KEYS.BR_TJDFT]: { mode: "off" },
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: { mode: "off" },
   [ADAPTER_KEYS.CZ_ISIR]: { mode: "off" },
-  [ADAPTER_KEYS.CZ_UOHS]: { mode: "off" },
+  [ADAPTER_KEYS.CZ_UOHS]: { mode: "dry-run", dailyBudget: 10_000 },
   [ADAPTER_KEYS.BR_TST]: { mode: "off" },
 } as const satisfies Record<AdapterKey, ReplayEnrolment>;
 

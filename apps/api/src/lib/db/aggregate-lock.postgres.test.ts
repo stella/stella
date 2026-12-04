@@ -147,6 +147,12 @@ const advisoryAcquisitions = () => {
         id: "0198e331-e578-7000-8000-0000000000b7",
         tx,
       }),
+    legislationAddress: async (tx: AggregateAcquireTransaction) =>
+      await withAggregateLock({
+        aggregate: "legislationAddress",
+        id: { country: "CZE", slug: "1-2024-sb" },
+        tx,
+      }),
     legislationAmendmentWork: async (tx: AggregateAcquireTransaction) =>
       await withAggregateLock({
         aggregate: "legislationAmendmentWork",

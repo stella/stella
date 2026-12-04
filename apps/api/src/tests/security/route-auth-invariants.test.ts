@@ -89,6 +89,7 @@ describe("every route declares permissions", () => {
   test("the census reports a public route and a member route without permissions", () => {
     const run = async () => "ok";
     const gatedConfig = {
+      effect: "read",
       bodyMode: "none",
       permissions: { workspace: ["read"] },
     } satisfies RouteConfig & { permissions: unknown };
@@ -97,13 +98,13 @@ describe("every route declares permissions", () => {
         method: "GET",
         path: "/public",
         middleware: [],
-        definition: { access: "public", config: {}, run },
+        definition: { access: "public", config: { effect: "read" }, run },
       },
       {
         method: "GET",
         path: "/ungated",
         middleware: [],
-        definition: { access: "member", config: {}, run },
+        definition: { access: "member", config: { effect: "read" }, run },
       },
       {
         method: "GET",

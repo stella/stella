@@ -16,6 +16,7 @@
  */
 @import "./inline-rename.css";
 @import "./collapsible.css";
+@import "./matter-tile.css";
 @import "../components/animated-preview.css";
 
 @custom-variant dark (&:is(.dark *));
@@ -184,6 +185,34 @@
     to {
       opacity: 1;
       transform: scale(1);
+    }
+  }
+  /* RotateToLandscapeGlyph: the phone and its arrow turn a quarter, rest
+     on their side, fade, and come back upright. Transform and opacity only;
+     the component stills it under reduced motion. */
+  --animate-rotate-hint: rotate-hint 3.2s var(--ease-in-out) infinite;
+  @keyframes rotate-hint {
+    0%,
+    15% {
+      opacity: 1;
+      transform: rotate(0deg);
+    }
+    45%,
+    75% {
+      opacity: 1;
+      transform: rotate(90deg);
+    }
+    88% {
+      opacity: 0;
+      transform: rotate(90deg);
+    }
+    89% {
+      opacity: 0;
+      transform: rotate(0deg);
+    }
+    100% {
+      opacity: 1;
+      transform: rotate(0deg);
     }
   }
   /* StatusMark: the running arc turns (paused, never reset, when it stops);
@@ -1331,6 +1360,19 @@
   [dir="rtl"] {
     --safe-area-inline-start: env(safe-area-inset-right, 0px);
     --safe-area-inline-end: env(safe-area-inset-left, 0px);
+  }
+  /* An iPhone browser tab: Safari's toolbar already sits over the home
+   * indicator, yet the inset is still reported, so padding by it leaves an
+   * empty band above the toolbar. A home-screen app (`standalone`) and wider
+   * screens keep it. `-webkit-touch-callout` is supported only by iOS
+   * WebKit; an Android edge-to-edge tab keeps its gesture-bar inset. */
+  @supports (-webkit-touch-callout: none) {
+    @media (display-mode: browser) and (width < 48rem) {
+      :root,
+      [dir="ltr"] {
+        --safe-area-bottom: 0px;
+      }
+    }
   }
   html {
     @apply antialiased;

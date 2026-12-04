@@ -19,6 +19,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { pinProposedPositions } from "@/api/lib/document-review/reference-passages";
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: {
     type: "handler",

@@ -67,6 +67,7 @@ import { InspectorRailIconButton } from "@stll/ui/inspector";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Menu, MenuPopup, MenuSeparator, MenuTrigger } from "@stll/ui/menu";
 import { Skeleton } from "@stll/ui/skeleton";
+import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -552,12 +553,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const recentMatterAction = (ws: MatterIdentity): ContextAction => ({
     id: ws.id,
     label: ws.name,
-    icon: (
-      <MatterIcon
-        className="size-4 shrink-0"
-        matter={{ id: ws.id, color: ws.color }}
-      />
-    ),
+    icon: <MatterIcon className="size-4 shrink-0" matter={ws} />,
     onClick: () => {
       detached(
         navigate(resolveMatterNavigationTarget(ws)),
@@ -1398,10 +1394,7 @@ export const MatterItem = ({
     return (
       <SidebarMenuItem>
         <div className="flex h-8 w-full items-center gap-2 rounded-md px-2">
-          <MatterIcon
-            className="size-4 shrink-0"
-            matter={{ id: ws.id, color: ws.color }}
-          />
+          <MatterIcon className="size-4 shrink-0" matter={ws} />
           <InlineRenameInput
             className="text-sm"
             maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
@@ -1471,16 +1464,13 @@ export const MatterItem = ({
             label={t("common.changeColor")}
             matter={ws}
           >
-            <MatterIcon
-              className="size-4 shrink-0"
-              matter={{ id: ws.id, color: ws.color }}
-            />
+            <MatterIcon className="size-4 shrink-0" matter={ws} />
           </MatterColorContextPicker>
         )}
         <SidebarMenuButton
           asChild
           className={cn(
-            "relative py-0 ps-8 group-data-[collapsible=icon]:ps-2",
+            "relative py-0 ps-8 group-data-[collapsible=icon]:justify-center",
             hasExpandableContent ? "pe-20" : "pe-12",
           )}
           tooltip={[
@@ -1508,17 +1498,14 @@ export const MatterItem = ({
                 click opens the colour picker. */}
             {isCollapsed && (
               <MatterColorContextPicker
-                className="relative size-4"
+                className="relative size-5"
                 matter={ws}
                 trigger="contextmenu"
               >
-                <MatterIcon
-                  className="size-4 shrink-0"
-                  matter={{ id: ws.id, color: ws.color }}
-                />
+                <MatterIcon className="size-5 shrink-0" matter={ws} />
               </MatterColorContextPicker>
             )}
-            <span className="relative flex min-w-0 flex-col">
+            <span className="relative flex min-w-0 flex-col group-data-[collapsible=icon]:sr-only">
               <IdentityText className="whitespace-pre">{ws.name}</IdentityText>
               <span className="flex min-w-0 items-center gap-1.5">
                 <Tooltip
@@ -1687,6 +1674,7 @@ export const MatterActivityList = ({
   workspaceId,
 }: MatterActivityListProps) => {
   const t = useTranslations();
+  const { label: unnamedTaskLabel } = useTaskDisplayName("");
   const navigate = routeApi.useNavigate();
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -1806,6 +1794,8 @@ export const MatterActivityList = ({
     <>
       <SidebarMenuSub className="border-0" id={id}>
         {items.map((item) => {
+          const isTask = item.type === "entity" && item.entityKind === "task";
+          const isUnnamedTask = isTask && item.title.trim() === "";
           const title =
             item.type === "thread" && isPlaceholderThreadTitle(item.title)
               ? t("chat.newChat")
@@ -1833,9 +1823,17 @@ export const MatterActivityList = ({
                   }
                 />
               )}
-              <IdentityText className="min-w-0 flex-1 text-start">
-                {title}
-              </IdentityText>
+              {isUnnamedTask ? (
+                <TaskName
+                  className="flex-1 text-start"
+                  name={item.title}
+                  numberOfLines={1}
+                />
+              ) : (
+                <IdentityText className="min-w-0 flex-1 text-start">
+                  {title}
+                </IdentityText>
+              )}
               {relativeTime ? (
                 <Tooltip
                   content={formatFullTimestamp(item.activityAt)}
@@ -1855,12 +1853,16 @@ export const MatterActivityList = ({
                 entityId={item.id}
                 entityKind={item.entityKind}
                 onDelete={(opener) => {
-                  setContextTarget({ id: item.id, title: item.title });
+                  setContextTarget({
+                    id: item.id,
+                    title: isUnnamedTask ? unnamedTaskLabel : item.title,
+                  });
                   setDeleteReturnFocus(opener);
                   setDeleteOpen(true);
                 }}
                 key={`${item.type}-${item.id}`}
                 name={title}
+                renamePlaceholder={isTask ? unnamedTaskLabel : undefined}
                 onOpen={() =>
                   detached(openEntity(item), "app-sidebar.open-entity")
                 }

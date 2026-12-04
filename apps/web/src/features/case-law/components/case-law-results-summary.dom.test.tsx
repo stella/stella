@@ -29,6 +29,7 @@ const renderHeading = (
           page={1}
           relaxedHitCount={0}
           total={{ type: SEARCH_TOTAL_TYPE.EXACT, count: 0 }}
+          totalPending={false}
           {...props}
         />
       </FormattingProvider>
@@ -115,4 +116,21 @@ test("keeps the court choice for an identifier shared by several decisions", () 
   expect(
     view.getByText("2 decisions share this case number. Pick the court."),
   ).toBeTruthy();
+});
+
+test("holds the count's place while it is on its way, and draws it once known", () => {
+  const pending = renderHeading({
+    total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
+    totalPending: true,
+  });
+  const line = pending.getByText("Page 1");
+  expect(line.getAttribute("aria-busy")).toBe("true");
+  expect(line.querySelector("[data-slot='skeleton']")).not.toBeNull();
+  cleanup();
+
+  const counted = renderHeading({
+    total: { type: SEARCH_TOTAL_TYPE.ESTIMATE, count: 1200 },
+    totalPending: false,
+  });
+  expect(counted.container.querySelector("[data-slot='skeleton']")).toBeNull();
 });

@@ -177,6 +177,7 @@
       "remove": "Pašalinti filtrą {filter}",
       "showInCountry": "Rodyti {filter} šalyje {country}"
     },
+    "filtersUnavailable": "Filtrų nepavyko įkelti.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Teismų praktikos atnaujinimas išjungtas",
@@ -345,8 +346,6 @@
       "abstract": "Santrauka",
       "appealReviews": {
         "conflict": "Duomenys apie peržiūrą yra neišsamūs arba prieštaringi. Peržiūros rezultatą reikia patikrinti.",
-        "corpusOnly": "Turimame rinkinyje nerasta sprendimo, kuriuo peržiūrimas šis sprendimas. Tai neįrodo, kad skundas nepateiktas.",
-        "noneFound": "Peržiūrinčio sprendimo nerasta",
         "overturned": "Panaikinta arba pakeista",
         "partly": "Iš dalies panaikinta",
         "reviewedBy": "Peržiūrintys sprendimai",
@@ -804,6 +803,55 @@
     "landing": {
       "accountLine": "Su nemokama paskyra laikykite savo organizacijos šablonus, sąlygas ir vadovus.",
       "withAccount": "Su nemokama paskyra"
+    },
+    "library": {
+      "draft": "Juodraštis",
+      "integrations": {
+        "description": "{count, plural, =0 {Kol kas nieko neprijungta, valdoma skiltyje „Įrankiai“} one {# prijungta, valdoma skiltyje „Įrankiai“} few {# prijungtos, valdoma skiltyje „Įrankiai“} many {# prijungtos, valdoma skiltyje „Įrankiai“} other {# prijungtų, valdoma skiltyje „Įrankiai“}}",
+        "title": "Integracijos"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Patvirtintos formuluotės, kurias galima vėl naudoti juodraščiuose",
+          "empty": "Išsaugokite patvirtintą formuluotę kaip pirmąją sąlygą",
+          "item": "Sąlyga",
+          "loadFailed": "Nepavyko įkelti sąlygų."
+        },
+        "playbooks": {
+          "description": "Pozicijos, pagal kurias tikrinamos sutartys peržiūros metu",
+          "empty": "Aprašykite savo pozicijas dėl vieno sutarties tipo, kad sukurtumėte peržiūros vadovą",
+          "emptyAction": "Naujas peržiūros vadovas",
+          "item": "Peržiūros vadovas",
+          "loadFailed": "Nepavyko įkelti peržiūros vadovų."
+        },
+        "skills": {
+          "description": "Žingsniai, kurių asistentas laikosi atlikdamas pasikartojančią užduotį",
+          "empty": "Vieną kartą aprašykite užduotį, kad sukurtumėte pirmąjį įgūdį",
+          "emptyAction": "Naujas įgūdis",
+          "item": "Įgūdis",
+          "loadFailed": "Nepavyko įkelti įgūdžių."
+        },
+        "styles": {
+          "description": "Kaip formatuojami juodraščiai ir eksportuoti failai",
+          "empty": "Importuokite .docx failą, kad jo formatavimą perkeltumėte į stilių rinkinį",
+          "item": "Stilių rinkinys",
+          "loadFailed": "Nepavyko įkelti stilių rinkinių.",
+          "title": "Stilių rinkiniai"
+        },
+        "templates": {
+          "description": "Dokumentai, kuriuos užpildote pagal bylą",
+          "empty": "Įkelkite .docx failą, kad sukurtumėte pirmąjį šabloną",
+          "emptyAction": "Įkelti",
+          "item": "Šablonas",
+          "loadFailed": "Nepavyko įkelti šablonų."
+        }
+      },
+      "new": "Kurti",
+      "newLabel": "Kurti elementą",
+      "noMatches": "Bibliotekoje niekas neatitinka „{query}“",
+      "searchPlaceholder": "Ieškoti bibliotekoje",
+      "templateDetail": "{fields, plural, one {# laukas} few {# laukai} many {# lauko} other {# laukų}} · {uses, plural, =0 {dar nenaudotas} one {panaudotas # kartą} few {panaudotas # kartus} many {panaudotas # karto} other {panaudotas # kartų}}",
+      "viewAll": "Rodyti visus ({count})"
     },
     "mcp": {
       "addAndConnect": "Pridėti ir prijungti",

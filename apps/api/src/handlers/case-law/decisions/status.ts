@@ -442,12 +442,14 @@ export const readCaseLawCorpusStatusHandler = async (
   }
   // Read ahead of the cache: source policy is an input to the answer, so a
   // revocation changes the key rather than waiting out the window.
-  const excludedSourceIds = await readNonRedistributableCaseLawSourceIds();
+  const excludedSourceIds =
+    await readNonRedistributableCaseLawSourceIds(caseLawDb);
   if (Result.isError(excludedSourceIds)) {
     return unavailableCorpusStatus(excludedSourceIds.error);
   }
 
   const facets = await readBrowseFacetsUnderPolicy({
+    caseLawDb,
     country: publicCountry,
     excludedSourceIds: excludedSourceIds.value,
   });

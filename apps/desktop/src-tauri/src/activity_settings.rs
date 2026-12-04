@@ -16,6 +16,8 @@ use crate::{
   },
   activity_commands::{lock_error, update},
   activity_details,
+  activity_scoped_exclusions::ScopedExclusion,
+  foreground_app::AppExclusion,
   local_window::ActivitySettingsCaller,
 };
 
@@ -51,6 +53,7 @@ pub fn activity_get_settings(
   );
   drop(manager);
   snapshot.resolve_app_visuals();
+  snapshot.add_capture(&app, caller.account_binding());
   Ok(snapshot)
 }
 
@@ -153,6 +156,38 @@ pub fn activity_set_app_detail_capture(
   update(&app, &state, &caller, |manager| {
     manager.set_app_detail_capture(&identifier, &name, mode, Utc::now())
   })
+}
+
+#[tauri::command]
+pub fn activity_set_scoped_exclusion(
+  caller: ActivitySettingsCaller,
+  app_handle: AppHandle,
+  state: State<'_, ActivityAppState>,
+  app: AppExclusion,
+  keyword: String,
+  enabled: bool,
+) -> Result<(), String> {
+  let rule = ScopedExclusion::new(&app, &keyword)?;
+  update(&app_handle, &state, &caller, |manager| {
+    manager.set_scoped_exclusion(rule, enabled, Utc::now())
+  })
+}
+
+#[tauri::command]
+pub fn activity_preview_scoped_exclusion(
+  caller: ActivitySettingsCaller,
+  app_handle: AppHandle,
+  state: State<'_, ActivityAppState>,
+  app: AppExclusion,
+  keyword: String,
+  date: String,
+) -> Result<usize, String> {
+  let date = activity::parse_date(&date)?;
+  let rule = ScopedExclusion::new(&app, &keyword)?;
+  let manager = state.lock().map_err(lock_error)?;
+  caller.require_current(&app_handle)?;
+  manager.require_caller(&caller)?;
+  manager.scoped_exclusion_preview(date, &rule)
 }
 
 #[tauri::command]

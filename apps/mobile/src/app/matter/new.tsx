@@ -4,7 +4,7 @@ import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
 import { Stack, useRouter } from "expo-router";
 import { ScrollView, View } from "react-native";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { getPossibleDuplicateMatters } from "@stll/api-contract/matter-duplicates";
 import { Button } from "@stll/ui/button";
@@ -236,6 +236,7 @@ const PossibleDuplicates = ({
   onRetry: () => void;
 }) => {
   const t = useTranslations("matters");
+  const locale = useLocale();
   const loaded = use(matters);
   if (Result.isError(loaded)) {
     // Not the same as no look-alikes: the check did not run.
@@ -264,7 +265,15 @@ const PossibleDuplicates = ({
       <Text variant="label">{t("possibleDuplicates")}</Text>
       {duplicates.map((matter) => (
         <View className="flex-row items-center gap-3" key={matter.id}>
-          <MatterIcon matter={matter} size={16} />
+          <MatterIcon
+            locale={locale}
+            matter={{
+              id: matter.id,
+              color: matter.color ?? null,
+              name: matter.name,
+            }}
+            size={16}
+          />
           <Text className="flex-1" numberOfLines={1} variant="rowTitle">
             {matter.name}
           </Text>

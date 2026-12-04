@@ -5,9 +5,15 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   EU_PROVISION_CITATION_LANGUAGES,
-  locateEuProvisionCitations,
+  locateEuProvisionCitations as legacyLocate,
 } from "./eu-provision-citations";
 import type { EuActIdentity } from "./eu-provision-citations";
+import { assertInstrumentAdditivity } from "./instrument-provision-additivity.test-support";
+
+const locateEuProvisionCitations: typeof legacyLocate = (text, options) => {
+  assertInstrumentAdditivity(text, options);
+  return legacyLocate(text, options);
+};
 
 type SecondaryActKind = Extract<EuActIdentity, { number: number }>["kind"];
 type CitationLanguage = (typeof EU_PROVISION_CITATION_LANGUAGES)[number];
@@ -45,6 +51,10 @@ const CITATION_TEMPLATES = {
     directive: "Artikel {article} der Richtlinie ({marker}) {identifier}",
     regulation: "Artikel {article} der Verordnung ({marker}) {identifier}",
   },
+  it: {
+    directive: "art. {article} della direttiva ({marker}) {identifier}",
+    regulation: "art. {article} del regolamento ({marker}) {identifier}",
+  },
   fr: {
     directive: "Article {article} de la directive ({marker}) {identifier}",
     regulation: "Article {article} du règlement ({marker}) {identifier}",
@@ -64,6 +74,7 @@ const CITATION_MARKERS = {
   en: { legacy: "EC", modern: "EU" },
   de: { legacy: "EG", modern: "EU" },
   fr: { legacy: "CE", modern: "UE" },
+  it: { legacy: "CE", modern: "UE" },
 } as const satisfies Record<
   CitationLanguage,
   Record<keyof typeof NUMBERING_ERAS, string>

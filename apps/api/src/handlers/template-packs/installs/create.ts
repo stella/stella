@@ -48,6 +48,7 @@ const installTemplatePackBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Copy templates from a bundled pack into the organization's template " +

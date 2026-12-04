@@ -12,7 +12,7 @@ import { PendingText } from "@/components/pending-text";
 export const FILTER_CHIP_FIELD_CLASS = "text-foreground";
 
 /** A filter chip's operator and value, after the field. */
-export const FILTER_CHIP_SUMMARY_CLASS = "text-muted-foreground";
+export const FILTER_CHIP_SUMMARY_CLASS = "text-muted-foreground font-normal";
 
 /** The glyph on an advanced (grouped) filter's chip. */
 export const ADVANCED_FILTER_ICON_CLASS = "size-3.5";

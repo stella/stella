@@ -37,6 +37,7 @@ const manualFlagsSchema = v.pipe(
 );
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Set the manual flags and lock state of one cell, meaning one document's " +

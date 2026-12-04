@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CC0 publisher export https://report.financnasprava.sk/ds_dphs.zip. Recorded 02 December 2026. One public company row with unused fields removed. -->
+<ZoznamSubjektovRegistrovanychkDPH>
+  <DatumAktualizacieZoznamu>02122026</DatumAktualizacieZoznamu>
+  <DS_DPHS>
+    <ITEM>
+      <IC_DPH>SK7020000944</IC_DPH>
+      <ICO>00686930</ICO>
+      <DRUH_REG_DPH>§4b</DRUH_REG_DPH>
+      <DATUM_REG>01.03.2001</DATUM_REG>
+      <PLAT_DPH_OD>01.03.2001</PLAT_DPH_OD>
+    </ITEM>
+  </DS_DPHS>
+</ZoznamSubjektovRegistrovanychkDPH>

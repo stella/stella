@@ -338,6 +338,7 @@ const STEP_REF_READERS = {
   list_tasks: null,
   lookup_business_registry: null,
   check_counterparty: null,
+  lookup_court_proceeding: null,
   list_clauses: null,
   list_playbooks: null,
   list_reader_annotations: null,
@@ -359,6 +360,9 @@ const STEP_REF_READERS = {
   read_case_law_decision_blocks: null,
   preview_cited_provision: null,
   list_case_law_courts: null,
+  compare_documents_download: null,
+  read_file_delivery_text: null,
+  reformat_into_template_download: null,
 } as const satisfies Record<RegistryReadToolName, StepRefReader | null>;
 
 /** The arguments a person recognises as a filter, by argument name. */

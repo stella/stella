@@ -1,10 +1,5 @@
 [
   {
-    "table": "corpus_index_projection_revisions",
-    "column": "transactionId",
-    "reason": "not app-code dead: populated only by migration-owned triggers (apps/api/drizzle/20260901060000_concurrent_corpus_projection_revision_fence/migration.sql) for ON CONFLICT dedup; app code only ever selects `revision`. Migrations are excluded by design, so this column is invisible to the check even though it is live."
-  },
-  {
     "table": "case_law_corpus_jurisdictions",
     "column": "firstObservedAt",
     "reason": "not app-code dead: append-only audit timestamp written by a migration-owned trigger (see schema/case-law.ts comment). Migrations are excluded by design."
@@ -83,5 +78,20 @@
     "table": "desktop_runner_runs",
     "column": "outputKeyIv",
     "reason": "retired, pending its drop: the IV of outputKeyEncrypted; see desktop_runner_runs.outputKeyEncrypted. Removed with it."
+  },
+  {
+    "table": "case_law_calendar_seed_state",
+    "column": "foldedThrough",
+    "reason": "not app-code dead: maintained by the migration-owned calendar fold (the case_law_calendar_counts migration) and read by case_law_calendar_fold_within_window(), which bounds the pending queue without reading it. Migrations are excluded by design."
+  },
+  {
+    "table": "case_law_calendar_seed_state",
+    "column": "unsettledUntil",
+    "reason": "not app-code dead: maintained by the migration-owned calendar fold (the case_law_calendar_counts migration) and read by case_law_calendar_fold_within_window(), which bounds the pending queue without reading it. Migrations are excluded by design."
+  },
+  {
+    "table": "case_law_calendar_seed_state",
+    "column": "unsettledUpto",
+    "reason": "not app-code dead: maintained by the migration-owned calendar fold (the case_law_calendar_counts migration) and read by case_law_calendar_fold_within_window(), which bounds the pending queue without reading it. Migrations are excluded by design."
   }
 ]

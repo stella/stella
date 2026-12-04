@@ -87,6 +87,7 @@ export const dockedChatPagePayloads = ({
     resultEntityId: toSafeId<"entity">(resourceId),
     resultFieldId: null,
     downloadUrl: null,
+    download: null,
   };
   const correspondence = {
     record: {

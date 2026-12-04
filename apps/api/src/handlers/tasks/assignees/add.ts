@@ -132,6 +132,7 @@ export const addAssigneeHandler = async function* ({
 
 const addAssignee = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Assign one member of the matter to a task, in a role that defaults to " +

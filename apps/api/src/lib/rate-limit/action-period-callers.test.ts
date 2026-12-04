@@ -207,6 +207,7 @@ describe("period identity coverage", () => {
       "handlers/templates/prepare.ts",
       "handlers/templates/versions/summarize.ts",
       "handlers/time-entries/polish-narrative.ts",
+      "handlers/workspaces/cells/translate.ts",
       "handlers/workspaces/generate-bounding-boxes.ts",
     ]);
     expect(authorizedFiniteCallers.toSorted()).toEqual([

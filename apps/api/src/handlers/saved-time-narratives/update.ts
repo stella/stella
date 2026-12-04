@@ -17,6 +17,7 @@ import {
 } from "./schema";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Update a personal saved time narrative in the active organization.",

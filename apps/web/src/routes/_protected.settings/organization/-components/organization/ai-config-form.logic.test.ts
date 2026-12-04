@@ -15,6 +15,7 @@ import {
   providerModes,
   resolveProviderKeyNeed,
   sameProviderSet,
+  savedEverySection,
 } from "./ai-config-form.logic";
 
 test.each([
@@ -147,4 +148,47 @@ test("provider sets compare by provider, not order", () => {
   expect(sameProviderSet([google, anthropic], [anthropic, google])).toBe(true);
   expect(sameProviderSet([google], [google, anthropic])).toBe(false);
   expect(sameProviderSet([google], [anthropic])).toBe(false);
+});
+
+test("an organization on Azure deployments alone saves once each mode has a deployment", () => {
+  const azure = {
+    ...createProviderCredentialDraft("azure_foundry"),
+    apiKey: "a".repeat(32),
+    endpoint: "https://fixture.openai.azure.com/openai/v1",
+    deployments: [
+      { name: "contracts-gpt", family: "openai" },
+      { name: "contracts-mini", family: "openai" },
+    ],
+  } as const;
+  const canSave = (
+    roleModels: Parameters<typeof canSaveAIConfig>[0]["roleModels"],
+  ) =>
+    canSaveAIConfig({
+      providers: [azure],
+      roleModels,
+      decisionState: { kind: "untouched" },
+      storedDecision: null,
+    });
+  const gpt = { provider: "azure_foundry", modelId: "contracts-gpt" } as const;
+  expect(canSave({})).toBe(false);
+  expect(canSave({ chat: gpt, fast: gpt })).toBe(false);
+  expect(canSave({ chat: gpt, fast: gpt, reasoning: gpt })).toBe(true);
+  // Without a deployment listed, no pick can be valid.
+  expect(
+    canSaveAIConfig({
+      providers: [{ ...azure, deployments: [] }],
+      roleModels: { chat: gpt, fast: gpt, reasoning: gpt },
+      decisionState: { kind: "untouched" },
+      storedDecision: null,
+    }),
+  ).toBe(false);
+});
+
+test("one Save click reports saved only when a section saved and none failed", () => {
+  expect(savedEverySection(["saved"])).toBe(true);
+  expect(savedEverySection(["saved", "unchanged", "saved"])).toBe(true);
+  expect(savedEverySection(["saved", "failed"])).toBe(false);
+  expect(savedEverySection(["failed"])).toBe(false);
+  expect(savedEverySection(["unchanged"])).toBe(false);
+  expect(savedEverySection([])).toBe(false);
 });

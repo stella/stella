@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import type { ContactType } from "@stll/api-contract/workspace-contacts";
 import { Button } from "@stll/ui/button";
+import { ContactMark } from "@stll/ui/contact-mark";
 import { useMountEffect } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
@@ -18,7 +19,7 @@ import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import { BuildingIcon, PlusIcon, UserIcon, XIcon } from "@/icons.gen";
+import { PlusIcon, XIcon } from "@/icons.gen";
 import { createContact, searchContacts } from "@/state/contacts";
 import type { ContactChoice } from "@/state/contacts";
 import { SEARCH_DEBOUNCE_MS } from "@/state/search";
@@ -29,16 +30,6 @@ type Found =
   | { readonly status: "searching" }
   | { readonly status: "found"; readonly contacts: readonly ContactChoice[] }
   | { readonly status: "failed" };
-
-/** A person or an organization, as the web marks a contact. */
-const ContactGlyph = ({ type }: { type: ContactType }) => {
-  const ui = useUiColors();
-  return type === "person" ? (
-    <UserIcon color={ui.mutedForeground} size={18} />
-  ) : (
-    <BuildingIcon color={ui.mutedForeground} size={18} />
-  );
-};
 
 /**
  * A contact for a matter, such as its client, as the web's contact picker
@@ -155,7 +146,7 @@ export const ContactPicker = ({
     <View className="gap-2">
       {selected === null ? null : (
         <View className="border-border bg-card min-h-11 flex-row items-center gap-3 rounded-xl border px-3 py-2">
-          <ContactGlyph type={selected.type} />
+          <ContactMark name={selected.displayName} type={selected.type} />
           <Text className="flex-1" numberOfLines={1} variant="rowTitle">
             {selected.displayName}
           </Text>
@@ -214,7 +205,10 @@ export const ContactPicker = ({
                 >
                   <Separator className="absolute inset-x-0 bottom-0" />
                   <View className="flex-1 flex-row items-center gap-3">
-                    <ContactGlyph type={contact.type} />
+                    <ContactMark
+                      name={contact.displayName}
+                      type={contact.type}
+                    />
                     <Text
                       className="flex-1"
                       numberOfLines={1}

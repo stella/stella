@@ -2,80 +2,25 @@ import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { SSO_BRAND } from "@stll/api-contract/sso";
-import type { SsoBrand, SsoProtocol } from "@stll/api-contract/sso";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
+import { cn } from "@stll/ui/utils";
 
-import {
-  GoogleIcon,
-  MicrosoftIcon,
-  OktaIcon,
-} from "@/components/auth/sign-in-brand-marks";
 import { CopyControl } from "@/components/copy-control";
 import { env } from "@/env";
-import type { TranslationKey } from "@/i18n/types";
 import { browserAuthBaseUrl } from "@/lib/api-url";
-import { SSO_SETUP_KIND } from "@/routes/_protected.settings/-organization.sso-search.logic";
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
+import { SsoOrganizationLinePending } from "@/routes/_protected.settings/-organization.sso.pending";
+
+/*
+ * Button sizes on the SSO pages follow the other settings pages, one size per
+ * role: a form's or a step's own action (Save, Next, Load beside its field)
+ * at the default size; a section's header action and a row's actions (Add
+ * provider, Set up SCIM, Test sign-in, Remove, Approve) at `sm`; a value's
+ * Copy at `xs`; a link inside running text at `inline`.
+ */
 
 /** The query the SSO settings page reads and every mutation refreshes. */
 export const SSO_SETTINGS_QUERY_KEY = ["org-sso-settings"] as const;
-
-/** An identity provider the picker names, with its real logo. */
-type SsoNamedProvider = {
-  kind: SsoSetupKind;
-  name: string;
-  brand: SsoBrand;
-  /** One quiet line that tells the provider apart. */
-  hint: TranslationKey;
-};
-
-/** The named providers, in the picker's order. */
-export const SSO_NAMED_PROVIDERS = [
-  {
-    kind: SSO_SETUP_KIND.entra,
-    name: "Microsoft Entra ID",
-    brand: SSO_BRAND.microsoft,
-    hint: "settings.organization.sso.picker.entraHint",
-  },
-  {
-    kind: SSO_SETUP_KIND.google,
-    name: "Google Workspace",
-    brand: SSO_BRAND.google,
-    hint: "settings.organization.sso.picker.googleHint",
-  },
-  {
-    kind: SSO_SETUP_KIND.okta,
-    name: "Okta",
-    brand: SSO_BRAND.okta,
-    hint: "settings.organization.sso.picker.oktaHint",
-  },
-] as const satisfies readonly SsoNamedProvider[];
-
-/** The named provider a guide is for; none for the generic guides. */
-export const namedProvider = (
-  kind: SsoSetupKind,
-): SsoNamedProvider | undefined =>
-  SSO_NAMED_PROVIDERS.find((provider) => provider.kind === kind);
-
-/** Protocol names are standards' names, the same in every language. */
-export const SSO_PROTOCOL_NAMES = {
-  saml: "SAML 2.0",
-  oidc: "OpenID Connect",
-} as const satisfies Record<SsoProtocol, string>;
-
-const BRAND_MARKS = {
-  microsoft: MicrosoftIcon,
-  google: GoogleIcon,
-  okta: OktaIcon,
-} as const satisfies Record<SsoBrand, () => ReactNode>;
-
-/** An identity provider's own logo. */
-export const SsoBrandMark = ({ brand }: { brand: SsoBrand }) => {
-  const Mark = BRAND_MARKS[brand];
-  return <Mark />;
-};
 
 /** The origin Better Auth answers on in this deployment. */
 export const ssoAuthOrigin = (): string => browserAuthBaseUrl();
@@ -149,17 +94,65 @@ export const CopyValueField = ({ label, note, value }: CopyValueFieldProps) => (
   </div>
 );
 
-type WizardFooterProps = {
+type WizardStepProps = {
+  /** The step's content: its guide, fields and values. */
+  children: ReactNode;
   /** The step's forward action: next, save, or finish. */
   primary: ReactNode;
+  /**
+   * Why the forward action cannot run yet. It is written beside the action,
+   * not only in the disabled button's tooltip, so nobody has to hover to
+   * learn what is missing.
+   */
+  blocker?: string | null | undefined;
 };
 
 /**
- * A guide step's forward action, placed as onboarding places it; Back is the
- * arrow above the step progress.
+ * One step of a provider's setup guide below the frame's header, progress
+ * and title: the content, then one action row. Every step draws its action
+ * the way a settings form draws its save, at the start under the content,
+ * with what still blocks it beside it. Back is the arrow above the progress.
  */
-export const WizardFooter = ({ primary }: WizardFooterProps) => (
-  <div className="flex flex-wrap items-center justify-end gap-3 pt-4">
-    {primary}
+export const WizardStep = ({
+  blocker = null,
+  children,
+  primary,
+}: WizardStepProps) => (
+  <div className="flex flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-6">{children}</div>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {primary}
+      {blocker !== null && (
+        <p className="text-muted-foreground min-w-0 text-sm">{blocker}</p>
+      )}
+    </div>
   </div>
 );
+
+/**
+ * The organization SSO is set up for. The page and the setup open in
+ * whichever organization is active, so they always say which one it is.
+ */
+export const SsoOrganizationLine = ({
+  className,
+  organizationName,
+}: {
+  /** None while the organization loads. */
+  organizationName: string | undefined;
+  className?: string | undefined;
+}) => {
+  const t = useTranslations();
+  if (organizationName === undefined) {
+    return <SsoOrganizationLinePending />;
+  }
+  return (
+    <p className={cn("text-muted-foreground text-sm", className)}>
+      {t.rich("settings.organization.sso.organizationLine", {
+        organization: organizationName,
+        b: (chunks) => (
+          <strong className="text-foreground font-medium">{chunks}</strong>
+        ),
+      })}
+    </p>
+  );
+};

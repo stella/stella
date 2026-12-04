@@ -2,6 +2,9 @@ import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import type { FeedbackReportInput } from "@stll/api-contract/feedback";
+import * as AccountSecurityAlert from "@stll/transactional/emails/account-security-alert";
+import type { SecurityAlertEvent } from "@stll/transactional/emails/account-security-alert";
+import { subject as accountSecurityAlertSubject } from "@stll/transactional/emails/account-security-alert-subject";
 import * as BetterAuthOTP from "@stll/transactional/emails/better-auth-otp";
 import { subject as betterAuthOTPSubject } from "@stll/transactional/emails/better-auth-otp-subject";
 import * as InvoiceLink from "@stll/transactional/emails/invoice-link";
@@ -41,7 +44,7 @@ import { isSyntheticPrincipal } from "@/api/lib/synthetic-principal/constants";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
 import { isEmailTransportConfigComplete } from "./config";
-import { formatTransactionalEmailFrom } from "./from";
+import { formatTransactionalEmailFrom, resolveSecurityEmailFrom } from "./from";
 import { createSESTransport } from "./ses";
 import { createSMTPTransport } from "./smtp";
 import type { EmailTransport, InlineImage } from "./transport";
@@ -177,16 +180,18 @@ const getTransactionalEmailFrom = () =>
       panic("TRANSACTIONAL_EMAIL_FROM is required before sending email"),
   );
 
+const getSecurityEmailFrom = () =>
+  resolveSecurityEmailFrom({
+    securityEmailFrom: env.SECURITY_EMAIL_FROM,
+    transactionalEmailFrom:
+      env.TRANSACTIONAL_EMAIL_FROM ??
+      panic("TRANSACTIONAL_EMAIL_FROM is required before sending email"),
+  });
+
 type SendOTPEmailProps = {
   email: string;
   otp: string;
-  type:
-    | "sign-in"
-    | "email-verification"
-    | "forget-password"
-    | "change-email"
-    | "delete-account"
-    | "two-factor-manage";
+  type: BetterAuthOTP.OtpEmailType;
   lang: SupportedLang;
 };
 
@@ -200,9 +205,43 @@ export const sendOTPEmail = async ({
   const { html, text } = renderEmail(node);
 
   return await getTransport().send({
-    from: getTransactionalEmailFrom(),
+    from: getSecurityEmailFrom(),
     to: email,
     subject: betterAuthOTPSubject(lang),
+    html,
+    text,
+  });
+};
+
+type SendAccountSecurityAlertEmailProps = {
+  email: string;
+  event: SecurityAlertEvent;
+  time: string;
+  securityUrl: string;
+  lang: SupportedLang;
+};
+
+export const sendAccountSecurityAlertEmail = async ({
+  email,
+  event,
+  time,
+  securityUrl,
+  lang,
+}: SendAccountSecurityAlertEmailProps) => {
+  const node = (
+    <AccountSecurityAlert.Email
+      event={event}
+      lang={lang}
+      securityUrl={securityUrl}
+      time={time}
+    />
+  );
+  const { html, text } = renderEmail(node);
+
+  return await getTransport().send({
+    from: getSecurityEmailFrom(),
+    to: email,
+    subject: accountSecurityAlertSubject(event, lang),
     html,
     text,
   });
@@ -256,8 +295,8 @@ export const sendNewDeviceLoginEmail = async ({
   );
   const { html, text } = renderEmail(node);
 
-  await getTransport().send({
-    from: getTransactionalEmailFrom(),
+  return await getTransport().send({
+    from: getSecurityEmailFrom(),
     to: email,
     subject: newDeviceLoginSubject(lang),
     html,

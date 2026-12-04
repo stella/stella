@@ -7,6 +7,7 @@ import {
   KanbanColumnNameFace,
 } from "@stll/ui/kanban-column-header-shell";
 import type { KanbanGroup } from "@stll/ui/kanban-grouping";
+import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -20,7 +21,7 @@ import {
 } from "@/components/entity-views/pending-groups.logic";
 import { KanbanCardsPending } from "@/components/workspaces/kanban/kanban-card.pending";
 import { TableGroupHeaderPending } from "@/components/workspaces/table/group-header.pending";
-import { MobileTableOrientationGate } from "@/components/workspaces/table/mobile-table-orientation-gate";
+import { MobileTableOrientationGateFace } from "@/components/workspaces/table/mobile-table-orientation-gate.pending";
 import {
   WORKSPACE_TABLE_FRAME_CLASS,
   WORKSPACE_TABLE_GRID_CLASS,
@@ -63,6 +64,8 @@ const EntityViewKanbanPending = ({
       aria-hidden="true"
       className="h-full min-h-0 flex-1 overflow-auto px-4 pb-4"
       data-slot="entity-view-kanban-pending"
+      // The board's shape: columns side by side, scrolling both ways.
+      {...SIDEWAYS_SCROLLER_PROPS}
     >
       <div className="min-w-max">
         <div className="bg-background sticky top-0 z-20">
@@ -125,12 +128,15 @@ const EntityViewTablePending = ({
   organizationId: string;
   viewId: string;
 }) => {
+  // The view as the loaded table keys it: its column widths and the phone
+  // gate's choice.
+  const tableView = {
+    workspaceId: entityViewSizingScope(organizationId),
+    viewId,
+  };
   const grid = entityViewPendingGrid({
     layout,
-    sizing: storedColumnSizing({
-      workspaceId: entityViewSizingScope(organizationId),
-      viewId,
-    }),
+    sizing: storedColumnSizing(tableView),
   });
   const style: TableGridStyle = {
     "--workspace-table-columns": grid.templateColumns,
@@ -140,14 +146,17 @@ const EntityViewTablePending = ({
   const groupBy = layout.groupByPropertyId ?? "";
   if (groupBy === "") {
     return (
-      <MobileTableOrientationGate>
+      <MobileTableOrientationGateFace view={tableView}>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div
             aria-hidden="true"
             className={WORKSPACE_TABLE_FRAME_CLASS}
             data-slot="entity-view-table-pending"
           >
-            <div className={WORKSPACE_TABLE_SCROLL_CLASS}>
+            <div
+              className={WORKSPACE_TABLE_SCROLL_CLASS}
+              {...SIDEWAYS_SCROLLER_PROPS}
+            >
               <div
                 className={cn(WORKSPACE_TABLE_GRID_CLASS, "min-h-full")}
                 style={style}
@@ -167,15 +176,17 @@ const EntityViewTablePending = ({
             </div>
           </div>
         </div>
-      </MobileTableOrientationGate>
+      </MobileTableOrientationGateFace>
     );
   }
   return (
-    <MobileTableOrientationGate>
+    <MobileTableOrientationGateFace view={tableView}>
       <div
         aria-hidden="true"
         className="min-h-0 flex-1 overflow-auto"
         data-slot="entity-view-table-pending"
+        // Rows and columns scroll together, as in the live grouped table.
+        {...SIDEWAYS_SCROLLER_PROPS}
       >
         {pendingEntityTableGroups(groupBy).map((group) => (
           <section key={groupKey(group)}>
@@ -203,7 +214,7 @@ const EntityViewTablePending = ({
           </section>
         ))}
       </div>
-    </MobileTableOrientationGate>
+    </MobileTableOrientationGateFace>
   );
 };
 

@@ -22,6 +22,10 @@ import {
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  deliverFile,
+  fileDeliveryTextInput,
+} from "@/api/lib/file-delivery/delivery";
 import { extractLangFromRequest } from "@/api/lib/locale";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
@@ -31,6 +35,7 @@ import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename
 const EXPORT_URL_TTL_SECONDS = 300;
 
 const exportInvoicesBody = v.object({
+  ...fileDeliveryTextInput,
   format: v.pipe(
     v.picklist(INVOICE_EXPORT_FORMATS),
     v.description(
@@ -54,11 +59,12 @@ const exportInvoicesBody = v.object({
 export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
   createSafeHandler(
     {
+      effect: "write",
       moneyResponse: moneyExportSchema,
       contract: "patch",
       contentDelivery: { type: "audited" },
       description:
-        "Export a matter's issued invoices, advance invoices and credit notes (drafts and void invoices excluded) as a spreadsheet, an accounting import file (POHODA, Money S3, ABRA Flexi, ESO9), ISDOC, UBL (EN 16931), Peppol BIS Billing 3.0 for Slovak sellers or Polish KSeF FA(3) e-invoices, or a LEDES 1998B e-billing file. Pass invoiceIds to export a selection; one export holds at most 500 invoices. Refused when a format cannot hold the data. Returns a short-lived downloadUrl, fileName and expiresAt; hand the URL to the user without reading the file bytes.",
+        "Export a matter's issued invoices, advance invoices and credit notes (drafts and void invoices excluded) as a spreadsheet, an accounting import file (POHODA, Money S3, ABRA Flexi, ESO9), ISDOC, UBL (EN 16931), Peppol BIS Billing 3.0 for Slovak sellers or Polish KSeF FA(3) e-invoices, or a LEDES 1998B e-billing file. Pass invoiceIds to export a selection; one export holds at most 500 invoices. Refused when a format cannot hold the data. Returns file metadata and a short-lived download URL.",
       permissions: withBillingRead({ workspace: ["read"] }),
       accountAccess: ACCOUNT_ACCESS.sandbox,
       featureAccess: { featureId: "time-billing", type: "required" },
@@ -191,13 +197,24 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
           }),
         );
       }
-      return Result.ok({
-        downloadUrl,
-        fileName,
-        expiresAt: Temporal.Now.instant()
-          .add({ seconds: EXPORT_URL_TTL_SECONDS })
-          .toString(),
-      });
+      return Result.ok(
+        await deliverFile({
+          downloadUrl,
+          fileName,
+          owner: {
+            organizationId,
+            userId: user.id,
+            source: { type: "stored", workspaceId, key, keyspace: "exports" },
+          },
+          contentType: file.contentType,
+          bytes: file.body,
+          includeText: body.include_text,
+          textCursor: body.text_cursor,
+          expiresAt: Temporal.Now.instant()
+            .add({ seconds: EXPORT_URL_TTL_SECONDS })
+            .toString(),
+        }),
+      );
     },
   );
 

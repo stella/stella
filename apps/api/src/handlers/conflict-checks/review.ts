@@ -11,6 +11,7 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Record a decision on a conflict check: cleared, conflict, or waived " +

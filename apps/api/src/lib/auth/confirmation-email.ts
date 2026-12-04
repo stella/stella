@@ -2,7 +2,10 @@ import { Result } from "better-result";
 
 import { errorOutputLogger } from "@stll/errors";
 
-import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
+import {
+  createConfirmationOtp,
+  type TwoFactorManageOtpPurpose,
+} from "@/api/lib/confirmation-otp";
 import { stashDevOtp } from "@/api/lib/dev-otp-store";
 import { sendOTPEmail } from "@/api/lib/email/email";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -10,7 +13,7 @@ import { extractLangFromRequest } from "@/api/lib/locale";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
 type SendManageOtpOptions = {
-  purpose: "two-factor-manage" | "unlink-account";
+  purpose: TwoFactorManageOtpPurpose | "unlink-account";
   email: string;
   request: Request | undefined;
 };
@@ -31,7 +34,7 @@ export const sendManageOtp = async ({
       await sendOTPEmail({
         email,
         otp,
-        type: purpose === "two-factor-manage" ? purpose : "email-verification",
+        type: purpose,
         lang,
       }),
     catch: (err) => err,

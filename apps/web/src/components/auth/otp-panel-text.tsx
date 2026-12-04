@@ -17,7 +17,7 @@ export const OTPEmailText = ({
   id,
 }: {
   email: string;
-  id: "auth.weSentCodeTo" | "auth.resendCode";
+  id: "auth.weSentCodeTo" | "auth.resendCode" | "auth.enterPasswordFor";
 }) => {
   const t = useTranslations();
   return <>{t.rich(id, { email: renderEmail, emailAddress: email })}</>;

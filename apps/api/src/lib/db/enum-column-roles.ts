@@ -118,6 +118,12 @@ export const ENUM_COLUMN_ROLES = {
   case_law_held_decision_attachments: {
     match_basis: ATTRIBUTE,
   },
+  case_law_calendar_counts: {
+    granularity: ATTRIBUTE,
+  },
+  case_law_calendar_deltas: {
+    granularity: ATTRIBUTE,
+  },
   case_law_polarity_rules: {
     kind: ATTRIBUTE,
   },
@@ -205,6 +211,9 @@ export const ENUM_COLUMN_ROLES = {
   chat_threads: {
     chat_cloud_approvals: ATTRIBUTE,
     chat_reasoning_effort: ATTRIBUTE,
+  },
+  chat_thread_shares: {
+    target_kind: ATTRIBUTE,
   },
   chat_tool_grants: {
     scope: ATTRIBUTE,
@@ -328,6 +337,7 @@ export const ENUM_COLUMN_ROLES = {
   },
   desktop_runner_runs: {
     harness: ATTRIBUTE,
+    kind: ATTRIBUTE,
     lost_reason: ATTRIBUTE,
     outcome: ATTRIBUTE,
     reject_reason: ATTRIBUTE,
@@ -342,6 +352,10 @@ export const ENUM_COLUMN_ROLES = {
     entity_feature_gate: ATTRIBUTE,
     kind: ATTRIBUTE,
     request_source: ATTRIBUTE,
+  },
+  document_understanding_records: {
+    entity_feature_gate: ATTRIBUTE,
+    structure_source: ATTRIBUTE,
   },
   document_review_findings: {
     decision: ATTRIBUTE,
@@ -628,6 +642,7 @@ export const ENUM_COLUMN_ROLES = {
   },
   organization_settings: {
     ai_billing_drafts_mode: ATTRIBUTE,
+    desktop_ai_actions: ATTRIBUTE,
     document_processing_mode: ATTRIBUTE,
     invoice_language: ATTRIBUTE,
     local_run_max_approval_mode: ATTRIBUTE,
@@ -692,6 +707,10 @@ export const ENUM_COLUMN_ROLES = {
   },
   search_projection_repair_queue: {
     kind: ATTRIBUTE,
+  },
+  security_email_log: {
+    kind: ATTRIBUTE,
+    outcome: ATTRIBUTE,
   },
   session: {
     refresh_mode: ATTRIBUTE,

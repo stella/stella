@@ -102,12 +102,16 @@
    palette, where --card and --background both resolve to
    white. Nord/Flexoki already separate card from background
    and the extra blend here is effectively imperceptible. */
-.reader-paper {
-  background-color: color-mix(
+:where(body, .reader-paper) {
+  --reader-paper-color: color-mix(
     in srgb,
     var(--color-card) 99%,
     var(--color-foreground)
   );
+}
+
+.reader-paper {
+  background-color: var(--reader-paper-color);
 
   /* The text is whatever the court's file contained, and some of it is not
      language: an embedded-object identifier survives ingestion as one
@@ -123,6 +127,14 @@
      The page marker queries the space outside the reading measure. */
   inline-size: 100%;
   container: reader-canvas / inline-size;
+}
+
+/* A decision page ends on its paper. Safari on a phone paints the strip under
+   its floating toolbar, below the page, in the page's background colour, so
+   the page takes the paper's colour; the strip then continues the paper
+   instead of starting a darker band at a hard line. */
+body:has([data-slot="reader-document-column"].reader-paper) {
+  background-color: var(--reader-paper-color);
 }
 
 /* One document canvas for every public-law reader: width, centering and

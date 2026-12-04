@@ -23,6 +23,7 @@ import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
 
 import {
   documentProcessingRuns,
+  documentUnderstandingRecords,
   entityVersions,
   extractedContent,
   fields,
@@ -225,6 +226,20 @@ describe("presigned upload mutation flow", () => {
           .where(eq(searchDocuments.entityId, ids.entityA1))
       ).at(0)?.text,
     ).toContain("API upload citation proof");
+    // The run recorded the file's structure before it completed.
+    expect(
+      await testDb
+        .select({
+          structureSource: documentUnderstandingRecords.structureSource,
+        })
+        .from(documentUnderstandingRecords)
+        .where(
+          eq(
+            documentUnderstandingRecords.entityVersionId,
+            result.entityVersionId,
+          ),
+        ),
+    ).toEqual([{ structureSource: "native" }]);
 
     const fileField = (
       await testDb
@@ -324,14 +339,15 @@ describe("presigned upload mutation flow", () => {
   });
 
   test("persists upload intent, aborts it, then replays the terminal rejection on finalize", async () => {
+    // The store checks the body against the digest the grant commits to.
+    const staged = new TextEncoder().encode("twelve bytes");
     const body = {
       purpose: "entity_version" as const,
       entityId: ids.entityA1,
       name: "evidence.pdf",
       mimeType: "application/pdf",
-      size: 12,
-      sha256Hex:
-        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      size: staged.byteLength,
+      sha256Hex: hashSha256Hex(staged),
     };
 
     const presignResult = await presignUpload.handler(
@@ -367,12 +383,12 @@ describe("presigned upload mutation flow", () => {
     // Step 2 of the flow, against the real store: the client PUTs the bytes
     // to the URL the API signed, with the headers it committed to.
     const grant = readPresignedUpload(presignResult);
-    const staged = await fetch(grant.url, {
+    const put = await fetch(grant.url, {
       method: "PUT",
-      body: new TextEncoder().encode("twelve bytes"),
+      body: staged,
       headers: grant.headers,
     });
-    expect(staged.status).toBe(200);
+    expect(put.status).toBe(200);
     const stagedKey = new URL(grant.url).pathname.slice(
       `/${envBase.S3_BUCKET}/`.length,
     );

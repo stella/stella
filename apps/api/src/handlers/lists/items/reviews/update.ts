@@ -24,6 +24,7 @@ const bodySchema = v.object({
   note: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(10_000)))),
 });
 const config = {
+  effect: "write",
   contract: "patch",
   featureAccess: { type: "required", featureId: LEGAL_LISTS_FEATURE_ID },
   description:

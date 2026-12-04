@@ -13,13 +13,18 @@ import type { SignInEntryMethod } from "./sign-in-panel.logic";
 
 export const SIGN_IN_CREDENTIAL_INPUT_SIZE = "lg";
 
+/**
+ * The sign-in options, top to bottom: single sign-on, the social providers,
+ * then the email step with its terms line. Every option is one full-width
+ * control of the same height, so the column reads as one list.
+ */
 export const SignInPanelShell = ({
   heading,
+  sso,
   social,
   beforeCredentials,
   bootstrap,
   credentials,
-  separator,
   alternate,
   terms,
   professionalUse,
@@ -27,20 +32,21 @@ export const SignInPanelShell = ({
   className,
 }: {
   heading?: ReactNode;
+  sso?: ReactNode;
   social:
     "pending" | Record<(typeof configuredSocialProviders)[number], ReactNode>;
   beforeCredentials?: ReactNode;
   bootstrap?: ReactNode;
   credentials?: ReactNode;
-  separator?: ReactNode;
   alternate?: ReactNode;
   terms?: ReactNode;
   feedback?: ReactNode;
   professionalUse?: ReactNode;
   className?: string | undefined;
 }) => (
-  <div className={cn("flex w-full max-w-md flex-col gap-8", className)}>
+  <div className={cn("flex w-full max-w-md flex-col gap-3", className)}>
     {heading}
+    {sso}
     {configuredSocialProviders.length > 0 && (
       <div className="flex flex-col gap-3">
         {configuredSocialProviders.map((provider) => (
@@ -68,15 +74,32 @@ export const SignInPanelShell = ({
     {beforeCredentials}
     {bootstrap}
     {credentials}
-    {separator}
     {alternate}
     {feedback}
     {terms !== undefined && (
-      <p className="text-foreground-muted text-xs">{terms}</p>
+      <p className="text-foreground-muted text-center text-xs">{terms}</p>
     )}
-    {professionalUse !== undefined && professionalUse !== null && (
-      <p className="text-foreground-muted text-xs">{professionalUse}</p>
-    )}
+    {professionalUse !== undefined &&
+      professionalUse !== null &&
+      professionalUse !== false && (
+        <p className="text-foreground-muted text-xs">{professionalUse}</p>
+      )}
+  </div>
+);
+
+/** One sign-in step on its own: the heading and that step's single task. */
+export const SignInStepShell = ({
+  heading,
+  children,
+  className,
+}: {
+  heading?: ReactNode;
+  children: ReactNode;
+  className?: string | undefined;
+}) => (
+  <div className={cn("flex w-full max-w-md flex-col gap-3", className)}>
+    {heading}
+    {children}
   </div>
 );
 
@@ -89,8 +112,11 @@ export const SignInHeading = ({
   invitation?: ReactNode;
   invitationState?: "visible" | "visible-reserved" | "hidden-reserved";
 }) => (
-  <div className="flex flex-col gap-2">
-    <h2 className="text-foreground text-3xl leading-tight font-light tracking-tight">
+  <div className="mb-3 flex flex-col gap-2">
+    <h2
+      className="text-foreground text-3xl leading-tight font-light tracking-tight"
+      data-auth-heading=""
+    >
       {title}
     </h2>
     {invitation !== undefined && invitation !== null && (
@@ -108,15 +134,12 @@ export const SignInHeading = ({
   </div>
 );
 
-// The bootstrap form has a 12px gap after its divider; other layouts use the panel gap.
 export const SignInEmailDivider = ({
   children,
 }: {
   children: ReactElement | string | false;
 }) => (
-  <div
-    className={cn("min-h-4", configuredSocialProviders.length === 0 && "-mb-5")}
-  >
+  <div className="min-h-4 py-1">
     {children !== false && <TextSeparator>{children}</TextSeparator>}
   </div>
 );
@@ -126,7 +149,7 @@ export const SignInMethodSwitch = ({ children }: { children: ReactNode }) => (
 );
 
 const SignInCredentialsPending = ({ type }: { type: "code" | "password" }) => (
-  <div className="flex w-full flex-col gap-4">
+  <div className="flex w-full flex-col gap-3">
     <InputFace size={SIGN_IN_CREDENTIAL_INPUT_SIZE}>
       <FaceLabelPending className="w-32" />
     </InputFace>
@@ -135,7 +158,7 @@ const SignInCredentialsPending = ({ type }: { type: "code" | "password" }) => (
         <FaceLabelPending className="w-20" />
       </InputFace>
     )}
-    <ButtonFace size="default" variant="default" className="w-full">
+    <ButtonFace size="lg" variant="default" className="w-full">
       <FaceLabelPending className="w-36" />
     </ButtonFace>
   </div>
@@ -147,12 +170,16 @@ export const SignInPanelPending = ({
   redirectTo = "/",
   reserveInvitationHint = false,
   showHeading = true,
+  singleSignOn,
+  professionalUse = "panel",
 }: {
   className?: string | undefined;
   entryMethod?: SignInEntryMethod | undefined;
   redirectTo?: string;
   reserveInvitationHint?: boolean | undefined;
   showHeading?: boolean;
+  singleSignOn: "offered" | "none";
+  professionalUse?: "panel" | "frame";
 }) => {
   const password = entryMethod === SIGN_IN_ENTRY_METHOD.password;
 
@@ -160,10 +187,22 @@ export const SignInPanelPending = ({
     <SignInPanelShell
       className={className}
       social="pending"
+      sso={
+        singleSignOn === "offered" && (
+          <ButtonFace
+            className="w-full"
+            size="lg"
+            layout="wrap"
+            variant="outline"
+          >
+            <FaceLabelPending className="w-40" />
+          </ButtonFace>
+        )
+      }
       heading={
         showHeading && (
           <SignInHeading
-            title={<PendingText id="auth.signIn" barClassName="w-24" />}
+            title={<PendingText id="session.signIn" barClassName="w-24" />}
             invitationState={
               reserveInvitationHint ? "hidden-reserved" : "visible"
             }
@@ -181,7 +220,8 @@ export const SignInPanelPending = ({
       }
       beforeCredentials={
         <SignInEmailDivider>
-          {configuredSocialProviders.length > 0 && (
+          {(configuredSocialProviders.length > 0 ||
+            singleSignOn === "offered") && (
             <FaceLabelPending className="w-28" />
           )}
         </SignInEmailDivider>
@@ -198,9 +238,11 @@ export const SignInPanelPending = ({
           )}
         </>
       }
-      terms={<FaceLabelPending className="w-56" />}
+      terms={<FaceLabelPending className="mx-auto w-56" />}
       professionalUse={
-        <PendingText id="auth.professionalUseStatement" barClassName="w-56" />
+        professionalUse === "panel" && (
+          <PendingText id="auth.professionalUseStatement" barClassName="w-56" />
+        )
       }
     />
   );

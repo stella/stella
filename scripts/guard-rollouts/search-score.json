@@ -1,0 +1,11 @@
+{
+  "id": "search-score",
+  "type": "full",
+  "check": [
+    "bun",
+    "--cwd=apps/api",
+    "run",
+    "test",
+    "src/tests/query-perf/search-score.test.ts"
+  ]
+}

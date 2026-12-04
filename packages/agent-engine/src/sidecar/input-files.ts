@@ -1,4 +1,7 @@
-import type { DesktopRunnerAttachment } from "@stll/api-contract/desktop-runner";
+import {
+  DESKTOP_RUNNER_MODEL_INPUT_LIMITS,
+  type DesktopRunnerAttachment,
+} from "@stll/api-contract/desktop-runner";
 
 import type {
   HarnessImageMediaType,
@@ -20,23 +23,25 @@ import { readWorkspaceFile, type WorkspaceFileRefusal } from "./workspace-file";
  */
 
 /**
- * Claude refuses an image whose base64 is over 5 MiB; this is that size
- * before encoding. Codex's models take larger ones, but one limit keeps a
- * conversation portable between the two.
+ * The contract's model input limits (`DESKTOP_RUNNER_MODEL_INPUT_LIMITS`),
+ * for chat and completion runs alike. Claude refuses an image whose base64
+ * is over 5 MiB, so the image bound is that size before encoding; Codex's
+ * models take larger ones, but one limit keeps a conversation portable
+ * between the two. A PDF and the whole turn: Claude's API refuses a request
+ * over 32 MB, and a session sends its earlier files again with every turn,
+ * so one turn's files take about a third of that once encoded; they also
+ * stay below the 16 MiB line the adapters read back when Codex echoes the
+ * user message. Claude reads at most 100 PDF pages per request, and beyond
+ * 20 images shrinks the largest size it accepts.
  */
-export const MAX_INPUT_IMAGE_BYTES = (5 * 1024 * 1024 * 3) / 4;
-/**
- * A PDF and the whole turn. Claude's API refuses a request over 32 MB, and a
- * session sends its earlier files again with every turn, so one turn's files
- * take about a third of that once encoded. They also stay below the 16 MiB
- * line the adapters read back when Codex echoes the user message.
- */
-const MAX_INPUT_PDF_BYTES = 8 * 1024 * 1024;
-export const MAX_INPUT_TURN_BYTES = 8 * 1024 * 1024;
-/** Claude reads at most 100 PDF pages per request. */
-export const MAX_INPUT_PDF_PAGES = 100;
-/** Beyond 20 images Claude shrinks the largest size it accepts. */
-export const MAX_INPUT_FILES = 20;
+export const MAX_INPUT_IMAGE_BYTES =
+  DESKTOP_RUNNER_MODEL_INPUT_LIMITS.maxImageBytes;
+const MAX_INPUT_PDF_BYTES = DESKTOP_RUNNER_MODEL_INPUT_LIMITS.maxPdfBytes;
+export const MAX_INPUT_TURN_BYTES =
+  DESKTOP_RUNNER_MODEL_INPUT_LIMITS.maxTotalBytes;
+export const MAX_INPUT_PDF_PAGES =
+  DESKTOP_RUNNER_MODEL_INPUT_LIMITS.maxPdfPages;
+export const MAX_INPUT_FILES = DESKTOP_RUNNER_MODEL_INPUT_LIMITS.maxFiles;
 
 /** Why a named file stays a path only; logged without its name. */
 type InputFileSkip =

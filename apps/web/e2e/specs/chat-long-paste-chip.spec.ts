@@ -1,5 +1,34 @@
+import type { Locator } from "@playwright/test";
+
+import { TOUCH_TARGET_REACH_PX } from "@stll/ui/touch-target";
+
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+
+/**
+ * A chip control's touch target: under a coarse pointer a pseudo-element
+ * reaching the shared 2px past the control on every side, which leaves the
+ * chip's drawing at the chip scale and stops short of the neighbouring
+ * control.
+ */
+const touchTarget = async (control: Locator) =>
+  await control.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const after = getComputedStyle(element, "::after");
+    return {
+      control: getComputedStyle(element).position,
+      position: after.position,
+      reachX: Math.round((Number.parseFloat(after.width) - box.width) / 2),
+      reachY: Math.round((Number.parseFloat(after.height) - box.height) / 2),
+    };
+  });
+
+const FINGER_TARGET = {
+  control: "relative",
+  position: "absolute",
+  reachX: TOUCH_TARGET_REACH_PX,
+  reachY: TOUCH_TARGET_REACH_PX,
+};
 
 for (const pointer of ["fine", "coarse"]) {
   test.describe(`${pointer} pointer attachment controls`, () => {
@@ -37,19 +66,16 @@ for (const pointer of ["fine", "coarse"]) {
         });
         await expect(expand).toBeVisible();
         const chip = page.locator('[data-chip-kind="pasted_text"]');
-        await expect(chip).toHaveCSS(
-          "height",
-          pointer === "coarse" ? "48px" : "20px",
-        );
+        // The chip keeps its drawn size under every pointer; a finger gets
+        // its target from the controls' pseudo-elements instead.
+        await expect(chip).toHaveCSS("height", "20px");
         if (pointer === "coarse") {
-          await expect(expand).toHaveCSS("min-height", "44px");
-          await expect(expand).toHaveCSS("min-width", "44px");
+          expect(await touchTarget(expand)).toEqual(FINGER_TARGET);
           const title = chip.getByRole("button", {
             name: "Pasted contract excerpt",
             exact: true,
           });
-          await expect(title).toHaveCSS("min-height", "44px");
-          await expect(title).toHaveCSS("min-width", "44px");
+          expect(await touchTarget(title)).toEqual(FINGER_TARGET);
         }
         await expect(composer).toHaveText("");
         await expand.focus();
@@ -81,10 +107,8 @@ for (const pointer of ["fine", "coarse"]) {
         });
         await expect(remove).toBeFocused();
         if (pointer === "coarse") {
-          await expect(remove).toHaveCSS("min-height", "44px");
-          await expect(remove).toHaveCSS("min-width", "44px");
-          await expect(remove).toHaveCSS("position", "static");
-          await expect(expand).toHaveCSS("position", "static");
+          expect(await touchTarget(remove)).toEqual(FINGER_TARGET);
+          expect(await touchTarget(expand)).toEqual(FINGER_TARGET);
         }
         await page.keyboard.press(key);
         await expect(expand).toHaveCount(0);

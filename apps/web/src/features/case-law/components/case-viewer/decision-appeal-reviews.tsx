@@ -10,8 +10,12 @@ import type {
 } from "@stll/api-contract/case-law-reviews";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { BidiText } from "@stll/ui/bidi-text";
+import { Button } from "@stll/ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
+import { ReviewStatusDot } from "@stll/ui/review-severity-dot";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import {
   APPEAL_REVIEWS_COUNTRY,
@@ -21,6 +25,10 @@ import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { formatDecisionDate } from "@/lib/decision-date";
 
+// A decision that no other decision reviews shows no status: the row exists
+// only for the reviews it lists.
+type ShownStatus = Exclude<DecisionReviews["status"], "none_found">;
+
 const STATUS_LABEL = {
   upheld: "caseLaw.viewer.appealReviews.upheld",
   overturned: "caseLaw.viewer.appealReviews.overturned",
@@ -28,9 +36,8 @@ const STATUS_LABEL = {
   under_review: "caseLaw.viewer.appealReviews.underReview",
   pending: "caseLaw.viewer.appealReviews.underReview",
   unknown: "caseLaw.viewer.appealReviews.unknown",
-  none_found: "caseLaw.viewer.appealReviews.noneFound",
 } as const satisfies Record<
-  DecisionReviews["status"] | DecisionReviewLink["outcome"],
+  ShownStatus | DecisionReviewLink["outcome"],
   TranslationKey
 >;
 
@@ -47,18 +54,24 @@ const STATUS_TONE = {
   under_review: "neutral",
   pending: "neutral",
   unknown: "neutral",
-  none_found: "neutral",
 } as const satisfies Record<
-  DecisionReviews["status"] | DecisionReviewLink["outcome"],
+  ShownStatus | DecisionReviewLink["outcome"],
   ReviewStatusTone
 >;
+
+/** Whether a decision is reviewed by, or itself reviews, another decision. */
+const hasAppealReviews = (reviews: DecisionReviews): boolean =>
+  reviews.reviewedBy.length > 0 || reviews.reviews.length > 0;
 
 type DecisionAppealReviewsProps = {
   reviews: DecisionReviews;
   country: string;
 };
 
-/** Procedural review evidence stays distinct from the authority citator. */
+/**
+ * Procedural review evidence, distinct from the authority citator. It shows
+ * only the reviews found: a decision with none has no row at all.
+ */
 export const DecisionAppealReviews = ({
   reviews,
   country,
@@ -81,7 +94,7 @@ export const DecisionAppealReviews = ({
   const hasConflict = [...reviews.reviewedBy, ...reviews.reviews].some(
     ({ evidenceStatus }) => evidenceStatus === "conflict",
   );
-  if (country !== APPEAL_REVIEWS_COUNTRY) {
+  if (country !== APPEAL_REVIEWS_COUNTRY || !hasAppealReviews(reviews)) {
     return null;
   }
   return (
@@ -93,18 +106,15 @@ export const DecisionAppealReviews = ({
         <h2 className={DECISION_REVIEWS_CLASS_NAMES.heading}>
           {t("caseLaw.viewer.appealReviews.title")}
         </h2>
-        <ReviewStatusBadge tone={STATUS_TONE[reviews.status]}>
-          {t(STATUS_LABEL[reviews.status])}
-        </ReviewStatusBadge>
+        {reviews.status !== "none_found" && (
+          <ReviewStatusBadge tone={STATUS_TONE[reviews.status]}>
+            {t(STATUS_LABEL[reviews.status])}
+          </ReviewStatusBadge>
+        )}
       </div>
       {hasConflict && (
         <p className="text-warning-foreground text-xs">
           {t("caseLaw.viewer.appealReviews.conflict")}
-        </p>
-      )}
-      {reviews.status === "none_found" && (
-        <p className={DECISION_REVIEWS_CLASS_NAMES.note}>
-          {t("caseLaw.viewer.appealReviews.corpusOnly")}
         </p>
       )}
       {reviews.reviewedBy.length > 0 && (
@@ -224,5 +234,55 @@ export const DecisionAppealReviews = ({
         </p>
       )}
     </section>
+  );
+};
+
+/**
+ * The review section folded into the page's top row: one quiet chip naming
+ * the review status (or the section, when the decision has no status of its
+ * own) that opens the section in a popover. The reader keeps its height on
+ * every screen; on a phone a band above the text cost a third of it.
+ */
+export const DecisionAppealReviewsHeaderButton = ({
+  reviews,
+  country,
+}: DecisionAppealReviewsProps) => {
+  const t = useTranslations();
+  if (country !== APPEAL_REVIEWS_COUNTRY || !hasAppealReviews(reviews)) {
+    return null;
+  }
+  const title = t("caseLaw.viewer.appealReviews.title");
+  const status =
+    reviews.status === "none_found"
+      ? null
+      : {
+          label: t(STATUS_LABEL[reviews.status]),
+          tone: STATUS_TONE[reviews.status],
+        };
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            aria-label={status === null ? title : `${title}: ${status.label}`}
+            // Narrow on a phone, where the top row also holds the
+            // breadcrumb and the shell's own controls.
+            className="max-w-28 sm:max-w-40"
+            size="xs"
+            variant="ghost"
+          />
+        }
+      >
+        {status !== null && <ReviewStatusDot tone={status.tone} />}
+        <TruncatedText>{status?.label ?? title}</TruncatedText>
+      </PopoverTrigger>
+      <PopoverPopup
+        align="end"
+        aria-label={title}
+        className="w-[min(24rem,calc(100vw-2rem))]"
+      >
+        <DecisionAppealReviews country={country} reviews={reviews} />
+      </PopoverPopup>
+    </Popover>
   );
 };

@@ -23,6 +23,7 @@ import { publicStatuteSearchSchema } from "@/features/statutes/statute-page-sear
 import type { SafeId } from "@/lib/safe-id";
 import { toSafeId } from "@/lib/safe-id";
 import {
+  createPublicStatuteHead,
   loadPublicStatuteRoute,
   statuteVersionRouteParams,
 } from "@/routes/law/-statute-detail.logic";
@@ -184,6 +185,37 @@ const canonicalRedirect = async (loading: Promise<unknown>): Promise<unknown> =>
   );
 
 describe("the address a statute consolidation is canonical at", () => {
+  test("a non-incumbent amendment id address stays self-canonical through the actual loader and head", async () => {
+    const queryClient = new QueryClient();
+    const addressed = { ...statute(CURRENT), slug: null };
+    const listed = { ...version(CURRENT, true), slug: null };
+    queryClient.setQueryData(
+      publicStatuteOptions(CURRENT_ID).queryKey,
+      addressed,
+    );
+    queryClient.setQueryData(statuteVersionsOptions(CURRENT_ID).queryKey, [
+      listed,
+    ]);
+    // A cached slug result belongs to another Work and must never be reached.
+    queryClient.setQueryData(
+      statuteBySlugOptions({ country: COUNTRY_SEGMENT, slug: SLUG }).queryKey,
+      statute(OPEN_OLDER),
+    );
+    const route = createStatuteRouteParams({
+      country: addressed.country,
+      documentId: addressed.id,
+      eli: addressed.eli,
+      slug: addressed.slug,
+      version: null,
+    });
+    const result = await load(queryClient, { slug: route.slug });
+    expect(result.statute?.id).toBe(CURRENT_ID);
+    expect(result.statute?.slug).toBeNull();
+    const head = createPublicStatuteHead(result);
+    expect(JSON.stringify(head)).toContain(route.slug);
+    expect(JSON.stringify(head)).not.toContain(`/statutes/${SLUG}`);
+  });
+
   test("an older open-ended consolidation stays at its own /v/ path", async () => {
     const queryClient = new QueryClient();
     seedWork(queryClient);

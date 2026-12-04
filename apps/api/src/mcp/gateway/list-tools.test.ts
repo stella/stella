@@ -389,12 +389,34 @@ describe("skill gateway mode boundary", () => {
 describe("listGatewayMcpToolDefinitions business-registry narrowing", () => {
   test("narrows the default-surface enum to the org's enabled registries", async () => {
     const definitions = await listGatewayMcpToolDefinitions({
-      context: contextWith(["orsr", "vies"]),
+      context: contextWith(["orsr", "rpo", "vies"]),
       mode: "default",
       scopes: ["stella:read"],
     });
 
-    expect(registryEnumOf(definitions)).toEqual(["orsr", "vies"]);
+    expect(registryEnumOf(definitions)).toEqual(["orsr", "rpo", "vies"]);
+    expect(
+      definitions.find(({ name }) => name === "lookup_business_registry")
+        ?.inputSchema.properties?.["registry"],
+    ).toMatchObject({
+      description: expect.stringContaining(
+        "Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata",
+      ),
+    });
+  });
+
+  test("does not describe ORSR to an organization with RPO alone", async () => {
+    const definitions = await listGatewayMcpToolDefinitions({
+      context: contextWith(["rpo"]),
+      mode: "default",
+      scopes: ["stella:read"],
+    });
+
+    expect(registryEnumOf(definitions)).toEqual(["rpo"]);
+    const selection = definitions.find(
+      ({ name }) => name === "lookup_business_registry",
+    );
+    expect(JSON.stringify(selection?.inputSchema)).not.toMatch(/orsr/iu);
   });
 
   test("drops the tool on the default surface when no registry is enabled", async () => {

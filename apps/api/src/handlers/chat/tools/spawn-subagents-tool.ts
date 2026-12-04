@@ -330,7 +330,7 @@ const defaultSpawnSubagentsDependencies = {
 } satisfies SpawnSubagentsDependencies;
 
 /**
- * The tool as the model sees it, without its executor: the playbook-authoring
+ * The tool as the model sees it, without its executor: the playbook-builder
  * eval offers this definition with a recording stub so a run that hands its
  * work to subagents is scored on the same name, description, and schema chat
  * registers.

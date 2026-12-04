@@ -40,6 +40,7 @@ const clientId = sql<string>`case when ${timeEntries.workspaceId} is null then $
 
 const getTimeReport = createSafeRootHandler(
   {
+    effect: "unverified",
     contract: "patch",
     description:
       "Report recorded time by member, matter or client and calendar bucket, with the preceding equal-length period. Reads time entries only. Monetary values are minor currency units and require rate read permission. Ranges contain at most 366 days; reduce the range if the aggregate exceeds 20000 buckets.",

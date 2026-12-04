@@ -843,7 +843,10 @@ const DraftAssistStrip = ({
           <ReviewDiffText
             className="text-sm leading-relaxed"
             segments={diffWords(view.before, view.after).map(
-              ({ type, token }) => ({ type, text: token }),
+              ({ type, token }) => ({
+                type,
+                text: token,
+              }),
             )}
           />
           <div className="flex gap-1.5">
@@ -949,7 +952,7 @@ const RefineInput = ({
   const steer = text.trim();
   return (
     <Form
-      className="flex flex-col gap-1.5"
+      density="compact"
       onSubmit={(event) => {
         event.preventDefault();
         if (steer.length === 0) {
@@ -1188,7 +1191,9 @@ const RecordedElsewhereNote = ({
               day === "today"
                 ? "recordedElsewhereToday"
                 : "recordedElsewhereOnDay",
-              { duration: durationLabel(status.minutes * MINUTE_MS) },
+              {
+                duration: durationLabel(status.minutes * MINUTE_MS),
+              },
             )}
           </span>
           <Button onClick={onReview} size="xs" variant="outline">

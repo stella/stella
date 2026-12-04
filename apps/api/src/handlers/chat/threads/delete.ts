@@ -9,6 +9,10 @@ import {
   userFiles,
 } from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
+import {
+  ownerOnlyChatThreadError,
+  sharedWithReaderPredicate,
+} from "@/api/handlers/chat/thread-shares/access";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -27,12 +31,14 @@ import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 const THREAD_FILE_CLEANUP_BATCH_SIZE = 200;
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete one of your own chat threads with its messages and the " +
     "files uploaded to it; stored file objects are queued for removal in the " +
     "background. Succeeds silently when the thread does not exist or belongs " +
-    "to someone else.",
+    "to someone else; a thread shared with you is refused as owner-only " +
+    "(leave it instead).",
   permissions: { chat: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -87,7 +93,25 @@ const deleteThread = createSafeRootHandler(
             const thread = rows.at(0);
             const requestIds: SafeId<"entityDeletionCleanupRequest">[] = [];
             if (!thread) {
-              return Result.ok({ requestIds });
+              // A thread shared with the caller is readable but not theirs to
+              // delete: say so instead of succeeding without deleting it. The
+              // caller's own thread asked for in another scope stays a no-op.
+              const shared = await tx
+                .select({ id: chatThreads.id })
+                .from(chatThreads)
+                .where(
+                  and(
+                    eq(chatThreads.id, params.threadId),
+                    sharedWithReaderPredicate({
+                      organizationId: session.activeOrganizationId,
+                      userId: user.id,
+                    }),
+                  ),
+                )
+                .limit(1);
+              return shared.length > 0
+                ? Result.err(ownerOnlyChatThreadError())
+                : Result.ok({ requestIds });
             }
             const hold = await requireNoHold({
               tx,

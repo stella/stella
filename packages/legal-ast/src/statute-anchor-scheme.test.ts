@@ -12,8 +12,12 @@ import {
   annexDesignator,
   E_SBIRKA_ANCHORS,
   MAGYAR_KOZLONY_ANCHORS,
+  optionalStatuteAnchorKindPrefix,
+  PL_SEJM_ANCHORS,
+  readStatuteSectionDesignator,
   requestedAnnexDesignator,
   SLOV_LEX_ANCHORS,
+  statuteSectionDesignator,
   US_CODE_ANCHORS,
   wholeStatuteAnchors,
   wordingOwnerAnchor,
@@ -285,6 +289,78 @@ describe("Magyar Közlöny anchors", () => {
         "sz_9-pont_b",
       ].map((anchor) => wordingOwnerAnchor(MAGYAR_KOZLONY_ANCHORS, anchor)),
     ).toEqual(["sz_9", "sz_12-bek_2-pont_b", "mell_1", null, null]);
+  });
+});
+
+describe("Sejm ELI anchors", () => {
+  test("a subdivision sits under every path step before it, and nowhere else", () => {
+    const rows: Relation[] = [
+      {
+        ancestor: "arti_10",
+        anchor: "arti_10-pass_1-pint_2-lett_a",
+        within: true,
+      },
+      {
+        ancestor: "arti_10-pass_1",
+        anchor: "arti_10-pass_1-pint_2",
+        within: true,
+      },
+      { ancestor: "arti_10-pass_1", anchor: "arti_10-pass_1a", within: false },
+      { ancestor: "arti_1", anchor: "arti_10-pass_1", within: false },
+      { ancestor: "para_14", anchor: "para_14-pass_3-pint_2", within: true },
+      { ancestor: "arti_5", anchor: "arti_5-table_1", within: true },
+      { ancestor: "arti_385", anchor: "arti_385-para_1", within: true },
+      { ancestor: "arti_385", anchor: "arti_385_1-para_1", within: false },
+    ];
+    expect(relations(PL_SEJM_ANCHORS, rows)).toEqual(rows);
+  });
+
+  test("a point opens one level and a letter in it a second", () => {
+    expect(
+      depths(PL_SEJM_ANCHORS, [
+        "arti_10-pass_1-pint_2",
+        "arti_10-pass_1-pint_2-lett_a",
+      ]),
+    ).toEqual({
+      "arti_10-pass_1-pint_2": 1,
+      "arti_10-pass_1-pint_2-lett_a": 2,
+    });
+  });
+});
+
+describe("section designators", () => {
+  test.each([
+    [PL_SEJM_ANCHORS, { section: 385, superscript: "1" }, "385_1"],
+    [PL_SEJM_ANCHORS, { section: 1031, superscript: "2" }, "1031_2"],
+    [PL_SEJM_ANCHORS, { section: 103, suffix: "a" }, "103a"],
+    [MAGYAR_KOZLONY_ANCHORS, { section: 25, suffix: "G" }, "25/G"],
+    [MAGYAR_KOZLONY_ANCHORS, { book: "6", section: 519 }, "6:519"],
+    [E_SBIRKA_ANCHORS, { section: 72, suffix: "a" }, "72a"],
+    [SLOV_LEX_ANCHORS, { section: 19 }, "19"],
+  ] as const)("%#: spelled and read back", (scheme, parts, spelled) => {
+    expect(statuteSectionDesignator(scheme, parts)).toBe(spelled);
+    const read = readStatuteSectionDesignator(scheme, spelled);
+    expect(read === null ? null : statuteSectionDesignator(scheme, read)).toBe(
+      spelled,
+    );
+    expect(read?.section).toBe(parts.section);
+  });
+
+  test("a value the scheme would not spell is not read", () => {
+    expect(readStatuteSectionDesignator(MAGYAR_KOZLONY_ANCHORS, "25G")).toBe(
+      null,
+    );
+    expect(readStatuteSectionDesignator(E_SBIRKA_ANCHORS, "72/a")).toBe(null);
+    expect(readStatuteSectionDesignator(PL_SEJM_ANCHORS, "385_")).toBe(null);
+  });
+
+  test("a paragraph has a kind where the publisher has one", () => {
+    expect(optionalStatuteAnchorKindPrefix(PL_SEJM_ANCHORS, "paragraph")).toBe(
+      "para_",
+    );
+    expect(
+      optionalStatuteAnchorKindPrefix(E_SBIRKA_ANCHORS, "paragraph"),
+    ).toBeNull();
   });
 });
 

@@ -2342,18 +2342,22 @@ const MatterLearningNotice = ({
   if (proposal === undefined || matter === undefined) {
     return null;
   }
+  const proposalKey = {
+    app: "ruleProposalTitle",
+    title: "ruleProposalTitle",
+    documentPath: "ruleProposalDocument",
+    browserHost: "ruleProposalBrowserHost",
+  } as const;
   return (
     <div
       role="status"
       className="bg-muted flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm"
     >
       <span className="min-w-0 flex-1 text-pretty">
-        {t(
-          proposal.field === "documentPath"
-            ? "ruleProposalDocument"
-            : "ruleProposalTitle",
-          { value: proposal.value, matter: matter.name },
-        )}
+        {t(proposalKey[proposal.field], {
+          value: proposal.value,
+          matter: matter.name,
+        })}
       </span>
       <Button
         size="sm"

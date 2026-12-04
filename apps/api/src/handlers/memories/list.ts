@@ -24,6 +24,7 @@ import { brandPersistedAiMemoryId } from "@/api/lib/safe-id-boundaries";
 const DEFAULT_LIMIT = 50;
 
 const config = {
+  effect: "unverified",
   featureAccess: { type: "required", featureId: AI_MEMORY_FEATURE_ID },
   contract: "patch",
   description:

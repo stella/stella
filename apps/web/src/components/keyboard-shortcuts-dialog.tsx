@@ -28,6 +28,7 @@ import {
   SHOW_SHORTCUTS_KEY,
 } from "@/lib/hotkeys";
 import type {
+  ShortcutBinding,
   ShortcutDescriptor,
   ShortcutGroup,
   ShortcutId,
@@ -81,8 +82,11 @@ const ShortcutGroupSection = ({ group }: ShortcutGroupSectionProps) => {
 
   return (
     <section aria-labelledby={headingId}>
+      {/* Rendered as authored: a category can name the brand, which is
+          always lowercase, and CSS casing would also override each locale's
+          own capitalization. */}
       <h3
-        className="text-muted-foreground mb-2 text-xs font-medium tracking-wide uppercase"
+        className="text-muted-foreground mb-2 text-xs font-medium"
         id={headingId}
       >
         {t(group.categoryKey)}
@@ -140,11 +144,26 @@ const ShortcutRow = ({
           onReset={onReset}
         />
       ) : (
-        <kbd className="border-border bg-muted text-muted-foreground rounded-sm border px-1.5 py-0.5 text-xs">
-          {shortcut.binding.char}
-        </kbd>
+        <FixedBinding binding={shortcut.binding} />
       )}
     </li>
+  );
+};
+
+/**
+ * A binding this dialog shows but cannot change: a layout character (`?`),
+ * or a chord stella desktop owns (changed in the desktop app).
+ */
+const FixedBinding = ({
+  binding,
+}: {
+  binding: Exclude<ShortcutBinding, { type: "hotkey" }>;
+}) => {
+  const formatHotkey = useFormatHotkey();
+  return (
+    <kbd className="border-border bg-muted text-muted-foreground rounded-sm border px-1.5 py-0.5 text-xs">
+      {formatShortcutBinding(binding, formatHotkey)}
+    </kbd>
   );
 };
 

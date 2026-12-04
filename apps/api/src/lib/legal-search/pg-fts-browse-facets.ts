@@ -1,9 +1,9 @@
 import { panic, Result } from "better-result";
 import { and, eq, lte, sql } from "drizzle-orm";
 
-import {
-  caseLawPublicReadDb,
-  type CaseLawPublicReadTransaction,
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { populationCountsFreshness } from "@/api/lib/case-law/population-count-freshness";
 import { caseLawPopulationRows } from "@/api/lib/case-law/population-counts";
@@ -75,12 +75,13 @@ export const readPgFtsBrowseFacets = definePublicLawSharedQuery(
   },
 );
 
-export const pgFtsBrowseFacets = async (query: LegalBrowseFacetsQuery) =>
+export const pgFtsBrowseFacets = async (
+  query: LegalBrowseFacetsQuery,
+  caseLawDb: CaseLawPublicReadDb,
+) =>
   await Result.tryPromise({
     try: async () =>
-      await caseLawPublicReadDb(
-        async (tx) => await readPgFtsBrowseFacets(tx, query),
-      ),
+      await caseLawDb(async (tx) => await readPgFtsBrowseFacets(tx, query)),
     catch: (cause) =>
       new LegalBrowseFacetsError({
         message:

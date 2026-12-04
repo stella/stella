@@ -47,14 +47,25 @@ export const TableGroupHeaderLine = ({
   tallySlot,
   empty,
   label,
+  renderChevron,
 }: {
   collapsed: boolean;
   colorIcon: ReactNode;
   tallySlot: ReactNode;
   empty: boolean;
   label: ReactNode;
+  renderChevron?: ((icon: ReactNode) => ReactNode) | undefined;
 }) => {
   const ChevronIcon = collapsed ? ChevronRightIcon : ChevronDownIcon;
+  const chevron = empty ? (
+    <span aria-hidden className="size-3.5 shrink-0" />
+  ) : (
+    <DirectionalIcon
+      icon={ChevronIcon}
+      flip={collapsed}
+      className="text-muted-foreground size-3.5 shrink-0"
+    />
+  );
   return (
     <span
       className={cn(
@@ -68,15 +79,7 @@ export const TableGroupHeaderLine = ({
         second translucent `bg-muted` here darkened only the label's span,
         reading as a partial band that stopped mid-row). */}
       <span className="sticky start-0 flex items-center gap-2 ps-3">
-        {empty ? (
-          <span aria-hidden className="size-3.5 shrink-0" />
-        ) : (
-          <DirectionalIcon
-            icon={ChevronIcon}
-            flip={collapsed}
-            className="text-muted-foreground size-3.5 shrink-0"
-          />
-        )}
+        {renderChevron ? renderChevron(chevron) : chevron}
         {colorIcon}
         <span className="text-foreground text-sm font-medium">{label}</span>
         <span className="text-muted-foreground shrink-0 text-xs tabular-nums">

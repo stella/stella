@@ -1,7 +1,18 @@
 import { panic, Result } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { normalizeUnicode } from "@stll/text-normalize";
+
+import { getAresCourtName } from "../ares/court-names.js";
 import { isRecord } from "../shared/guards.js";
 import type { RegistryRequestObservation } from "../shared/request-observer.js";
+import {
+  CZ_INSOLVENCY_CASE_TYPE,
+  CZ_INSOLVENCY_COURT_NAMES,
+  type CzInsolvencyFileNumber,
+  MAX_ISIR_INTEGER,
+  parseCzInsolvencyFileNumber,
+} from "./cz-insolvency-file-number.js";
 import {
   malformed,
   optionalText,
@@ -11,6 +22,7 @@ import {
 import { EntityCheckCancelledError, unavailable } from "./result.js";
 import type {
   CheckedEntityCheckSubject,
+  EntityCheckInputError,
   EntityCheckSource,
   EntityCheckSourceError,
   EntityCheckUnavailableError,
@@ -39,24 +51,20 @@ export const CZ_INSOLVENCY_SOURCE: EntityCheckSource = {
 // `maxRelevanceVysledku` caps how far the service relaxes the query. Without
 // it the service falls back from an IČO or name + birth date match to a bare
 // surname match, which would report unrelated debtors.
-// Codes 1 (birth number), 3 (file number) and 5 to 7 (weaker name matches)
-// are never requested.
-const RELEVANCE = {
-  companyId: "2",
-  nameAndBirthDate: "4",
-} as const;
-
+// Codes 1 (birth number) and 5 to 7 (weaker name matches) are never requested.
 export const CZ_INSOLVENCY_MATCH_BASES = [
   "company-id",
   "name-and-birth-date",
 ] as const;
 
-type IsirMatchBasis = (typeof CZ_INSOLVENCY_MATCH_BASES)[number];
+type SubjectMatchBasis = (typeof CZ_INSOLVENCY_MATCH_BASES)[number];
+type MatchBasis = SubjectMatchBasis | "file-number";
 
-const MATCH_BASIS_BY_RELEVANCE = new Map<string, IsirMatchBasis>([
-  [RELEVANCE.companyId, "company-id"],
-  [RELEVANCE.nameAndBirthDate, "name-and-birth-date"],
-]);
+const RELEVANCE = {
+  "company-id": 2,
+  "file-number": 3,
+  "name-and-birth-date": 4,
+} as const satisfies Record<MatchBasis, number>;
 
 export const CZ_INSOLVENCY_PHASES = ["ongoing", "ended", "unverified"] as const;
 
@@ -64,7 +72,7 @@ export const CZ_INSOLVENCY_PHASES = ["ongoing", "ended", "unverified"] as const;
 // holds nothing for these criteria"; every other code is a failure.
 const EMPTY_RESULT_CODE = "WS2";
 
-export type CzInsolvencyFinding = {
+type IsirFinding<TBasis extends MatchBasis> = {
   /** Court file number without the court prefix, e.g. "25 INS 10525/2016". */
   fileNumber: string;
   court: string | null;
@@ -76,7 +84,7 @@ export type CzInsolvencyFinding = {
   phase: (typeof CZ_INSOLVENCY_PHASES)[number];
   /** Register state code (druhStavKonkursu), e.g. "KONKURS", "ODDLUŽENÍ". */
   stateCode: string | null;
-  matchedBy: IsirMatchBasis;
+  matchedBy: TBasis;
   debtor: {
     name: string | null;
     firstName: string | null;
@@ -92,8 +100,28 @@ export type CzInsolvencyFinding = {
   url: string | null;
 };
 
+export type CzInsolvencyFinding = IsirFinding<SubjectMatchBasis>;
+export type CzInsolvencyProceedingFinding = IsirFinding<"file-number">;
+
+type IsirLookupAnswer<TBasis extends MatchBasis> =
+  | { type: "clear"; sourceDataAsOf: string | null }
+  | {
+      type: "found";
+      sourceDataAsOf: string | null;
+      totalMatches: number;
+      findings: [IsirFinding<TBasis>, ...IsirFinding<TBasis>[]];
+    };
+
+export type CzInsolvencyProceedingLookupResult =
+  IsirLookupAnswer<"file-number"> & {
+    docket: CzInsolvencyFileNumber;
+  };
+
 type IsirRecord = {
-  fileNumber: string;
+  senate: number;
+  caseType: string;
+  serial: number;
+  year: number;
   isCoDebtor: boolean;
   finding: Omit<CzInsolvencyFinding, "phase" | "matchedBy">;
 };
@@ -103,7 +131,6 @@ type IsirAnswer =
   | {
       type: "records";
       syncedAt: string | null;
-      matchedBy: IsirMatchBasis;
       totalMatches: number;
       records: readonly IsirRecord[];
     };
@@ -148,19 +175,39 @@ const parseAddress = (
     return Result.ok(address.length === 0 ? null : address);
   });
 
+const requiredIsirInteger = (
+  element: Record<string, unknown>,
+  field: string,
+): ParseResult<number> =>
+  requiredText(element, field).andThen((raw) => {
+    // XML Schema permits a leading plus before an otherwise unsigned token.
+    const parsed = raw.startsWith("+")
+      ? parseIntegerToken(raw.slice(1), {
+          sign: "unsigned",
+          max: MAX_ISIR_INTEGER,
+        })
+      : parseIntegerToken(raw, { min: 0, max: MAX_ISIR_INTEGER });
+    return parsed.mapError(() =>
+      malformed(`ISIR field ${field} is not a nonnegative XSD integer`),
+    );
+  });
+
 const parseRecord = (value: unknown): ParseResult<IsirRecord> =>
   Result.gen(function* () {
     if (!isRecord(value)) {
       return yield* malformed("ISIR data entry is not an element");
     }
-    const senate = yield* requiredText(value, "cisloSenatu");
+    const senate = yield* requiredIsirInteger(value, "cisloSenatu");
     const caseType = yield* requiredText(value, "druhVec");
-    const serial = yield* requiredText(value, "bcVec");
-    const year = yield* requiredText(value, "rocnik");
+    const serial = yield* requiredIsirInteger(value, "bcVec");
+    const year = yield* requiredIsirInteger(value, "rocnik");
     const fileNumber = `${senate} ${caseType} ${serial}/${year}`;
     const coDebtorFlag = yield* optionalText(value, "dalsiDluznikVRizeni");
     return Result.ok({
-      fileNumber,
+      senate,
+      caseType,
+      serial,
+      year,
       isCoDebtor: coDebtorFlag === "T",
       finding: {
         fileNumber,
@@ -186,16 +233,10 @@ const parseRecord = (value: unknown): ParseResult<IsirRecord> =>
     });
   });
 
-const parseCount = (status: Record<string, unknown>): ParseResult<number> =>
-  requiredText(status, "pocetVysledku").andThen((raw) =>
-    /^\d+$/u.test(raw)
-      ? Result.ok(Number(raw))
-      : Result.err(malformed("ISIR result count is not a number")),
-  );
-
 /** Interpret a getIsirWsCuzkData SOAP body. */
 const parseIsirAnswer = (
   body: Record<string, unknown>,
+  expectedRelevance: number,
 ): ParseResult<IsirAnswer> =>
   Result.gen(function* () {
     const response = body["getIsirWsCuzkDataResponse"];
@@ -214,9 +255,13 @@ const parseIsirAnswer = (
     }
 
     if (errorCode === EMPTY_RESULT_CODE) {
-      if (data.length > 0) {
+      const count =
+        status["pocetVysledku"] === undefined
+          ? 0
+          : yield* requiredIsirInteger(status, "pocetVysledku");
+      if (data.length > 0 || count !== 0) {
         return yield* malformed(
-          "ISIR reported an empty result alongside records",
+          "ISIR reported an empty result alongside records or a nonzero count",
         );
       }
       return Result.ok({ type: "empty", syncedAt } as const);
@@ -236,9 +281,8 @@ const parseIsirAnswer = (
       );
     }
 
-    const relevance = yield* requiredText(status, "relevanceVysledku");
-    const matchedBy = MATCH_BASIS_BY_RELEVANCE.get(relevance);
-    if (matchedBy === undefined) {
+    const relevance = yield* requiredIsirInteger(status, "relevanceVysledku");
+    if (relevance !== expectedRelevance) {
       // A weaker match basis than requested (for example a bare surname)
       // cannot be attributed to the subject.
       return yield* malformed(
@@ -249,38 +293,30 @@ const parseIsirAnswer = (
     for (const entry of data) {
       records.push(yield* parseRecord(entry));
     }
-    const count = yield* parseCount(status);
+    const count = yield* requiredIsirInteger(status, "pocetVysledku");
     return Result.ok({
       type: "records",
       syncedAt,
-      matchedBy,
-      totalMatches: Math.max(count, records.length),
+      totalMatches: count,
       records,
     } as const);
   });
 
-type IsirQuery = {
-  observer: RegistryRequestObservation;
-  subject: CheckedEntityCheckSubject;
-  pendingOnly: boolean;
-  signal: AbortSignal | undefined;
-};
-
-type SubjectCriteria = {
+type QueryCriteria<TBasis extends MatchBasis> = {
   identity: string;
   withoutDiacritics: boolean;
-  relevance: string;
+  matchedBy: TBasis;
 };
 
 const subjectCriteria = (
   subject: CheckedEntityCheckSubject,
-): SubjectCriteria => {
+): QueryCriteria<SubjectMatchBasis> => {
   switch (subject.type) {
     case "company-id": {
       return {
         identity: `<ic>${escapeXml(subject.value)}</ic>`,
         withoutDiacritics: false,
-        relevance: RELEVANCE.companyId,
+        matchedBy: "company-id",
       };
     }
     case "person": {
@@ -294,7 +330,7 @@ const subjectCriteria = (
           `<datumNarozeni>${escapeXml(subject.birthDate)}</datumNarozeni>`,
         ].join(""),
         withoutDiacritics: true,
-        relevance: RELEVANCE.nameAndBirthDate,
+        matchedBy: "name-and-birth-date",
       };
     }
     case "tax-id": {
@@ -309,8 +345,87 @@ const subjectCriteria = (
   }
 };
 
+const normalizeCourtName = (name: string | null): string | null =>
+  name === null
+    ? null
+    : normalizeUnicode(name, "NFC")
+        .toLowerCase()
+        .replaceAll(/[-–—]/gu, " – ")
+        .replaceAll(/\s+/gu, " ")
+        .trim();
+
+const KNOWN_COURT_NAMES = CZ_INSOLVENCY_COURT_NAMES.map(normalizeCourtName);
+
+// The request schema omits senate and court. The upstream count includes
+// every row for its broader query, so a truncated reply cannot tell us the
+// complete set of debtors for the requested file.
+const filterFileNumber = (
+  answer: IsirAnswer,
+  subject: CzInsolvencyFileNumber,
+): ParseResult<IsirAnswer> => {
+  if (answer.type === "empty") {
+    return Result.ok(answer);
+  }
+  if (answer.totalMatches > answer.records.length) {
+    return unavailable({
+      reason: "source-error",
+      message:
+        "ISIR truncated the file number search before the case could be verified",
+    });
+  }
+  if (answer.totalMatches < answer.records.length) {
+    return Result.err(
+      malformed("ISIR result count is smaller than the returned file records"),
+    );
+  }
+  if (
+    answer.records.some(
+      (row) =>
+        row.caseType !== CZ_INSOLVENCY_CASE_TYPE ||
+        row.serial !== subject.serial ||
+        row.year !== subject.year,
+    )
+  ) {
+    return Result.err(
+      malformed("ISIR returned a different case type, number or year"),
+    );
+  }
+  const sameSenate = answer.records.filter(
+    (row) => row.senate === subject.senate,
+  );
+  if (
+    sameSenate.some(
+      (row) =>
+        !KNOWN_COURT_NAMES.includes(normalizeCourtName(row.finding.court)),
+    )
+  ) {
+    return Result.err(
+      malformed(
+        "ISIR returned an unrecognized or missing court for a potentially matching file number",
+      ),
+    );
+  }
+  const court = normalizeCourtName(getAresCourtName(subject.courtCode));
+  const records = sameSenate.filter(
+    (row) => normalizeCourtName(row.finding.court) === court,
+  );
+  return records.length === 0
+    ? Result.ok({ type: "empty", syncedAt: answer.syncedAt })
+    : Result.ok({ ...answer, records, totalMatches: records.length });
+};
+
+type IsirLookup<TBasis extends MatchBasis> = {
+  criteria: QueryCriteria<TBasis>;
+  file: CzInsolvencyFileNumber | undefined;
+  observer: RegistryRequestObservation;
+  signal: AbortSignal | undefined;
+};
+
+type IsirQuery = IsirLookup<MatchBasis> & { pendingOnly: boolean };
+
 const queryIsir = async ({
-  subject,
+  criteria: { identity, withoutDiacritics, matchedBy },
+  file,
   pendingOnly,
   signal,
   observer,
@@ -318,7 +433,7 @@ const queryIsir = async ({
   // The service validates the request against its schema's element sequence
   // and rejects empty elements, so optional ones are omitted and the rest
   // follow the schema order.
-  const { identity, withoutDiacritics, relevance } = subjectCriteria(subject);
+  const relevance = RELEVANCE[matchedBy];
   const criteria = [
     identity,
     `<maxPocetVysledku>${MAX_RESULTS}</maxPocetVysledku>`,
@@ -335,12 +450,17 @@ const queryIsir = async ({
     repeatedElements: new Set(["data"]),
     signal,
   });
-  return body.andThen(parseIsirAnswer);
+  return body
+    .andThen((payload) => parseIsirAnswer(payload, relevance))
+    .andThen((answer) =>
+      file === undefined ? Result.ok(answer) : filterFileNumber(answer, file),
+    );
 };
 
 // File numbers are court-local, so a proceeding is its court and file number.
 const isSameProceeding = (a: IsirRecord, b: IsirRecord): boolean =>
-  a.fileNumber === b.fileNumber && a.finding.court === b.finding.court;
+  a.finding.fileNumber === b.finding.fileNumber &&
+  normalizeCourtName(a.finding.court) === normalizeCourtName(b.finding.court);
 
 const phaseOf = (
   record: IsirRecord,
@@ -361,54 +481,40 @@ const phaseOf = (
     : "ended";
 };
 
-/**
- * Ask ISIR whether the subject is a debtor in any recorded insolvency
- * proceeding, pending or ended. Anything but an explicit answer is an error.
- */
-export const checkCzInsolvency = async (
-  subject: CheckedEntityCheckSubject,
-  signal: AbortSignal | undefined,
-  observer: RegistryRequestObservation,
-): Promise<
-  Result<SourceAnswer<CzInsolvencyFinding, null>, EntityCheckSourceError>
-> =>
+const checkIsir = async <TBasis extends MatchBasis>(
+  lookup: IsirLookup<TBasis>,
+): Promise<Result<IsirLookupAnswer<TBasis>, EntityCheckSourceError>> =>
   await Result.gen(async function* () {
     const all = yield* Result.await(
-      queryIsir({ subject, pendingOnly: false, signal, observer }),
+      queryIsir({ ...lookup, pendingOnly: false }),
     );
     if (all.type === "empty") {
       return Result.ok({
         type: "clear",
         sourceDataAsOf: all.syncedAt,
-        record: null,
-      } satisfies SourceAnswer<CzInsolvencyFinding, null>);
+      } satisfies IsirLookupAnswer<TBasis>);
     }
     // Co-debtors (for example a spouse in a joint proceeding) are added by
     // the service without matching the criteria; they are not the subject.
-    const matched = all.records.filter((record) => !record.isCoDebtor);
+    const matched =
+      lookup.file === undefined
+        ? all.records.filter((record) => !record.isCoDebtor)
+        : all.records;
 
     // The service documents the pending-only filter as the reliable way to
     // tell pending from ended proceedings, so ask a second time with it. A
     // source failure here keeps the findings and marks the phase unverified;
     // cancellation still ends the check.
     const pendingQuery = await queryIsir({
-      subject,
+      ...lookup,
       pendingOnly: true,
-      observer,
-      signal,
     });
     const pending = yield* settlePending(pendingQuery);
 
-    const [first, ...rest] = matched.map((record): CzInsolvencyFinding => ({
-      fileNumber: record.fileNumber,
-      court: record.finding.court,
+    const [first, ...rest] = matched.map((record): IsirFinding<TBasis> => ({
+      ...record.finding,
       phase: phaseOf(record, pending),
-      stateCode: record.finding.stateCode,
-      matchedBy: all.matchedBy,
-      debtor: record.finding.debtor,
-      insolvencyDeclaredOn: record.finding.insolvencyDeclaredOn,
-      insolvencyEndedOn: record.finding.insolvencyEndedOn,
-      url: record.finding.url,
+      matchedBy: lookup.criteria.matchedBy,
     }));
     if (first === undefined) {
       return yield* malformed("ISIR returned only co-debtors of other debtors");
@@ -416,10 +522,9 @@ export const checkCzInsolvency = async (
     return Result.ok({
       type: "found",
       sourceDataAsOf: all.syncedAt,
-      totalMatches: all.totalMatches,
+      totalMatches: Math.max(all.totalMatches, all.records.length),
       findings: [first, ...rest],
-      record: null,
-    } satisfies SourceAnswer<CzInsolvencyFinding, null>);
+    } satisfies IsirLookupAnswer<TBasis>);
   });
 
 /** Keep a source failure as a value; let cancellation end the check. */
@@ -436,3 +541,56 @@ const settlePending = (
     ? Result.err(pending.error)
     : Result.ok(Result.err(pending.error));
 };
+
+/** Screen a debtor by company ID or name and full birth date. */
+export const checkCzInsolvency = async (
+  subject: CheckedEntityCheckSubject,
+  signal: AbortSignal | undefined,
+  observer: RegistryRequestObservation,
+): Promise<
+  Result<SourceAnswer<CzInsolvencyFinding, null>, EntityCheckSourceError>
+> =>
+  (
+    await checkIsir({
+      criteria: subjectCriteria(subject),
+      file: undefined,
+      observer,
+      signal,
+    })
+  ).map((answer) => ({ ...answer, record: null }));
+
+type LookupCzInsolvencyProceedingOptions = {
+  fileNumber: string;
+  courtCode?: string | undefined;
+  observer: RegistryRequestObservation;
+  signal?: AbortSignal | undefined;
+};
+
+/** Find one exact proceeding. The caller budgets for up to two ISIR requests. */
+export const lookupCzInsolvencyProceeding = async ({
+  fileNumber,
+  courtCode,
+  observer,
+  signal,
+}: LookupCzInsolvencyProceedingOptions): Promise<
+  Result<
+    CzInsolvencyProceedingLookupResult,
+    EntityCheckInputError | EntityCheckSourceError
+  >
+> =>
+  await Result.gen(async function* () {
+    const file = yield* parseCzInsolvencyFileNumber({ fileNumber, courtCode });
+    const answer = yield* Result.await(
+      checkIsir({
+        file,
+        observer,
+        signal,
+        criteria: {
+          identity: `<druhVec>${CZ_INSOLVENCY_CASE_TYPE}</druhVec><bcVec>${file.serial}</bcVec><rocnik>${file.year}</rocnik>`,
+          withoutDiacritics: false,
+          matchedBy: "file-number",
+        },
+      }),
+    );
+    return Result.ok({ ...answer, docket: file });
+  });

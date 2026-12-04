@@ -31,7 +31,7 @@ export const ControlSizesPlayground = () => (
       {CONTROL_SIZES.map((size) => (
         <div className="grid gap-2 rounded-md border p-3" key={size}>
           <code className="text-muted-foreground text-xs">{size}</code>
-          <div className="grid items-start gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
             <Input placeholder={`Input ${size}`} size={size} />
             <Textarea placeholder={`Textarea ${size}`} size={size} />
             <Select defaultValue="litigation">

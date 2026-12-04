@@ -398,11 +398,24 @@ async fn connect(gateway: &Gateway, resume: &[(&str, u32)], state: &str) -> Conn
   connection
 }
 
-/// The next `harness.status`, which must report Codex as `state`.
+/// The first `harness.status` that reports Codex as `state`. Reports of
+/// other states, left over from an earlier probe, are skipped; the whole
+/// wait is bounded by `WAIT`, and any other message fails the test.
 async fn status(connection: &mut Connection, state: &str) -> Value {
-  let status = connection.receive_type("harness.status").await;
-  assert_eq!(codex_state(&status["harness"]), Some(state), "{status}");
-  status
+  let mut last = Value::Null;
+  let found = tokio::time::timeout_at(tokio::time::Instant::now() + WAIT, async {
+    loop {
+      let status = connection.receive_type("harness.status").await;
+      if codex_state(&status["harness"]) == Some(state) {
+        return status;
+      }
+      last = status;
+    }
+  })
+  .await;
+  found.unwrap_or_else(|_| {
+    panic!("Codex never reported {state} within {WAIT:?}; last {last}")
+  })
 }
 
 /// The run's messages up to and including its `run.finished`.
@@ -749,28 +762,32 @@ fn runs_the_harness_cannot_take_are_refused_before_the_holder_sees_them() {
         json!({"type": "run.rejected", "runId": start["runId"], "reason": reason})
       );
     }
-    for (outcome, reason) in [
+    for (outcome, state, reason) in [
       (
         json!({ "type": "needs_login", "version": VERSION }),
+        "needs_login",
         "harness_needs_login",
       ),
       (
         json!({ "type": "limit_until", "version": VERSION, "resetsAt": "2026-10-28T14:00:00Z" }),
+        "limit_until",
         "harness_limited",
       ),
       (
         json!({ "type": "unsupported", "version": VERSION, "recommendedVersion": null }),
+        "unsupported",
         "harness_unsupported",
       ),
       (
         json!({ "type": "failed", "reason": "harness_unavailable", "message": "exited" }),
+        "unavailable",
         "harness_unavailable",
       ),
     ] {
       place.probe_answers(&outcome);
-      // The next probe changes the report, and the API hears of it.
-      let state = connection.receive_type("harness.status").await;
-      assert_ne!(state["harness"]["state"], "ready", "{state}");
+      // A later probe changes the report, and the API hears of it before
+      // the run arrives.
+      status(&mut connection, state).await;
       let start = run_start(&run_id(), "gpt-test");
       connection.send(start.clone()).await;
       assert_eq!(

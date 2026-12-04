@@ -41,6 +41,7 @@ export const AI_DRAFT_SENT_INPUTS = [
   "duration",
   "appNames",
   "titles",
+  "browserHosts",
   "instructions",
 ] as const;
 

@@ -1,0 +1,213 @@
+import { EventType } from "@tanstack/ai";
+import type { StreamChunk, StreamDurability } from "@tanstack/ai";
+import { panic } from "better-result";
+
+import type { ClientMessage } from "@/api/handlers/chat/message-page";
+import type { ChatMessageMetadata } from "@/api/handlers/chat/persisted-chat-types";
+
+// What a reader a thread is shared with sees of it, beside what its owner
+// sees: the same messages and the same answer as it forms, without anything
+// only the owner can act on (approval prompts, a run's resume state) or that
+// describes the owner's own session (provider state, usage, client tools).
+
+/**
+ * What a reader's stream does with each event of a running answer: `pass` it
+ * as the owner gets it, `strip` it to its identity, or `drop` it. Total over
+ * the SDK's events, so a new event needs a decision here.
+ */
+const READER_STREAM_EVENT = {
+  // The answer's text, its tool calls and their results, as stored messages
+  // show them to the reader too.
+  [EventType.TEXT_MESSAGE_START]: "pass",
+  [EventType.TEXT_MESSAGE_CONTENT]: "pass",
+  [EventType.TEXT_MESSAGE_END]: "pass",
+  [EventType.TEXT_MESSAGE_CHUNK]: "pass",
+  [EventType.TOOL_CALL_START]: "pass",
+  [EventType.TOOL_CALL_ARGS]: "pass",
+  [EventType.TOOL_CALL_END]: "pass",
+  [EventType.TOOL_CALL_CHUNK]: "pass",
+  [EventType.TOOL_CALL_RESULT]: "pass",
+  [EventType.REASONING_START]: "pass",
+  [EventType.REASONING_MESSAGE_START]: "pass",
+  [EventType.REASONING_MESSAGE_CONTENT]: "pass",
+  [EventType.REASONING_MESSAGE_END]: "pass",
+  [EventType.REASONING_MESSAGE_CHUNK]: "pass",
+  [EventType.REASONING_END]: "pass",
+  [EventType.STEP_STARTED]: "pass",
+  [EventType.STEP_FINISHED]: "pass",
+  [EventType.SUBAGENT_STARTED]: "pass",
+  [EventType.SUBAGENT_FINISHED]: "pass",
+  [EventType.SUBAGENT_ERROR]: "pass",
+  [EventType.RUN_STARTED]: "pass",
+  // A compacted prefix of the same content events.
+  [EventType.MESSAGES_SNAPSHOT]: "pass",
+  // The run's end and failure, without what rides on them: the outcome
+  // carries the owner's pending approvals, the rest usage and provider
+  // details of the owner's session.
+  [EventType.RUN_FINISHED]: "strip",
+  [EventType.RUN_ERROR]: "strip",
+  // Provider-encrypted state that continues the owner's run, not content.
+  [EventType.REASONING_ENCRYPTED_VALUE]: "drop",
+  // Application state and provider passthrough: nothing a reader renders.
+  [EventType.STATE_SNAPSHOT]: "drop",
+  [EventType.STATE_DELTA]: "drop",
+  [EventType.ACTIVITY_SNAPSHOT]: "drop",
+  [EventType.ACTIVITY_DELTA]: "drop",
+  [EventType.RAW]: "drop",
+  // Named events carry what the owner's session acts on: approval and
+  // client-tool requests, steering, secrets and connector prompts, turn
+  // handovers, and what the owner's computer reports. The reader's view of
+  // their content arrives with the stored messages once the turn settles.
+  [EventType.CUSTOM]: "drop",
+} as const satisfies Record<StreamChunk["type"], "pass" | "strip" | "drop">;
+
+/**
+ * One event of a running answer as a reader receives it, or null. The map
+ * above is an allow-list: a kind reaches a reader only when its entry passes
+ * or strips it, a new SDK kind fails to compile until it has an entry, and a
+ * kind the map does not hold at run time (a log written by a newer producer)
+ * is dropped.
+ */
+export const readerStreamChunk = (chunk: StreamChunk): StreamChunk | null => {
+  const kind: string = chunk.type;
+  if (!Object.hasOwn(READER_STREAM_EVENT, kind)) {
+    return null;
+  }
+  const decision = READER_STREAM_EVENT[chunk.type];
+  switch (decision) {
+    case "drop":
+      return null;
+    case "pass":
+      return chunk;
+    case "strip":
+      if (chunk.type === EventType.RUN_FINISHED) {
+        return {
+          type: chunk.type,
+          threadId: chunk.threadId,
+          runId: chunk.runId,
+          ...(chunk.timestamp === undefined
+            ? {}
+            : { timestamp: chunk.timestamp }),
+        };
+      }
+      if (chunk.type === EventType.RUN_ERROR) {
+        return {
+          type: chunk.type,
+          message: chunk.message,
+          ...(chunk.code === undefined ? {} : { code: chunk.code }),
+          ...(chunk.timestamp === undefined
+            ? {}
+            : { timestamp: chunk.timestamp }),
+        };
+      }
+      return panic(`A stripped stream event has no shape: ${chunk.type}`);
+    default:
+      decision satisfies never;
+      return panic("Unhandled reader stream decision");
+  }
+};
+
+/**
+ * A rejoined run's delivery as a reader receives it: the same offsets, so a
+ * reconnect resumes where it left off, with each event passed through
+ * {@link readerStreamChunk}. A viewer never produces, so append stays refused.
+ */
+export const readerRunReplay = (
+  replay: StreamDurability,
+): StreamDurability => ({
+  ...replay,
+  async *read(offset, signal) {
+    for await (const entry of replay.read(offset, signal)) {
+      const chunk = readerStreamChunk(entry.chunk);
+      if (chunk !== null) {
+        yield { offset: entry.offset, chunk };
+      }
+    }
+  },
+  snapshot: async () =>
+    (await replay.snapshot()).flatMap((entry) => {
+      const chunk = readerStreamChunk(entry.chunk);
+      return chunk === null ? [] : [{ offset: entry.offset, chunk }];
+    }),
+});
+
+/**
+ * The message metadata a reader sees, picked by name. What the answer says
+ * and how it was made is shown; what only the owner acts on or that describes
+ * the owner's own session or computer stays the owner's: the resume state of
+ * a turn awaiting them (the approvals it waits on), their draft binding and
+ * edit preferences, their spend and usage, and what their computer asked,
+ * noticed, kept back, filled or undid.
+ */
+const READER_SHOWN_METADATA = [
+  "answerQuotes",
+  "anonRestorations",
+  "contextNotice",
+  "localRunModel",
+  "mentions",
+  "refContext",
+  "refEncoding",
+  "serverProvenance",
+  "sourceDocuments",
+  "turnModel",
+  "turnOutcome",
+  "turnTiming",
+] as const satisfies readonly (keyof ChatMessageMetadata)[];
+
+const OWNER_ONLY_METADATA = [
+  "activeDraftContext",
+  "docxEditPreferences",
+  "localFilesUndone",
+  "localRunContext",
+  "localRunFilesNotShared",
+  "localRunNotices",
+  "localRunRequests",
+  "resumeSnapshot",
+  "turnSpend",
+  "usage",
+] as const satisfies readonly (keyof ChatMessageMetadata)[];
+
+// Every metadata key is decided: a new one fails to compile until it is
+// listed above, so nothing reaches a reader by default.
+type DecidedMetadata =
+  (typeof READER_SHOWN_METADATA)[number] | (typeof OWNER_ONLY_METADATA)[number];
+true satisfies Exclude<keyof ChatMessageMetadata, DecidedMetadata> extends never
+  ? true
+  : never;
+
+const copyMetadata = <K extends keyof ChatMessageMetadata>(
+  target: ChatMessageMetadata,
+  source: Pick<ChatMessageMetadata, K>,
+  key: K,
+): void => {
+  if (source[key] !== undefined) {
+    target[key] = source[key];
+  }
+};
+
+const readerMetadata = (source: ChatMessageMetadata): ChatMessageMetadata => {
+  const picked: ChatMessageMetadata = {};
+  for (const key of READER_SHOWN_METADATA) {
+    copyMetadata(picked, source, key);
+  }
+  return picked;
+};
+
+/**
+ * A page's messages as a reader sees them, each field picked: the message
+ * itself, and of its metadata only {@link READER_SHOWN_METADATA}.
+ */
+export const readerVisibleMessages = (
+  messages: readonly ClientMessage[],
+): ClientMessage[] =>
+  messages.map((message) => ({
+    createdAt: message.createdAt,
+    edited: message.edited,
+    id: message.id,
+    ...(message.metadata === undefined
+      ? {}
+      : { metadata: readerMetadata(message.metadata) }),
+    parts: message.parts,
+    revision: message.revision,
+    role: message.role,
+  }));

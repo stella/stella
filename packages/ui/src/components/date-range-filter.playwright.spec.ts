@@ -27,7 +27,7 @@ test("range labels keep the field spacing above both controls", async ({
     if (label === null || control === null) {
       throw new Error("Missing range label or control");
     }
-    expect(control.y - label.y - label.height).toBe(6);
+    expect(control.y - label.y - label.height).toBe(8);
     expect(control.x).toBe(label.x);
   }
 });

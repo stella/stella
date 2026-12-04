@@ -157,7 +157,7 @@ pub fn read(focus: Option<&FocusTarget>, sharing: Sharing) -> CleanupContext {
     return context;
   };
   if sharing.window_title {
-    context.window_title = window_title(target.process_id()).and_then(|title| {
+    context.window_title = window_title(target).and_then(|title| {
       bounded_title(&title, dictation_cleanup::context_limits().window_title)
     });
   }
@@ -177,33 +177,16 @@ pub fn read(focus: Option<&FocusTarget>, sharing: Sharing) -> CleanupContext {
 /// it cannot, the switch is not offered.
 pub const TEXT_BEFORE_CURSOR_SUPPORTED: bool = cfg!(target_os = "macos");
 
-/// The title of a private browser window is never shared: it is withheld
-/// the way the activity timeline withholds it.
-fn shareable_title(title: Option<String>) -> Option<String> {
-  let details = crate::activity_details::sanitized_details(title, None);
+/// The focused window's title as the activity timeline would keep it: a
+/// private browser window's title and a password manager's are never shared.
+fn window_title(target: &FocusTarget) -> Option<String> {
+  use crate::activity_details::{CapturedWindowPrivacy, WindowOwner, focused_window};
+  let owner = WindowOwner::of(target.identifier.as_deref().unwrap_or(""), &target.name);
+  let details = focused_window(owner, target.process_id());
   match details.privacy {
-    crate::activity_details::CapturedWindowPrivacy::Ordinary => details.window_title,
-    crate::activity_details::CapturedWindowPrivacy::Private => None,
+    CapturedWindowPrivacy::Ordinary => details.window_title,
+    CapturedWindowPrivacy::Private | CapturedWindowPrivacy::ScopedExclusion => None,
   }
-}
-
-#[cfg(target_os = "macos")]
-fn window_title(process_id: i64) -> Option<String> {
-  let process_id = i32::try_from(process_id).ok()?;
-  shareable_title(
-    stella_desktop_macos::focused_window_details(process_id)?.window_title,
-  )
-}
-
-#[cfg(target_os = "windows")]
-fn window_title(process_id: i64) -> Option<String> {
-  let process_id = u32::try_from(process_id).ok()?;
-  shareable_title(stella_desktop_macos::focused_window_title(process_id))
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn window_title(_process_id: i64) -> Option<String> {
-  None
 }
 
 #[cfg(target_os = "macos")]

@@ -83,6 +83,12 @@ export const queryPerfRequired = (
         file.startsWith("apps/api/drizzle/") ||
         file.startsWith("apps/api/src/db/") ||
         file.startsWith("apps/api/src/tests/query-perf/") ||
+        // The search scorecard (`search-score.test.ts`) gates every change
+        // to case-law search and the MCP tool that runs it.
+        file.startsWith("apps/api/src/lib/legal-search/") ||
+        file.startsWith("apps/api/src/handlers/case-law/") ||
+        file.startsWith("apps/api/src/mcp/stella-tools") ||
+        file === "apps/api/src/mcp/case-law-search-input.ts" ||
         file.startsWith("scripts/query-perf") ||
         file.startsWith("apps/api/src/lib/db/read-budget-entries/") ||
         file.startsWith("packages/") ||

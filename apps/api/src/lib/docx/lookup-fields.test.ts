@@ -1,14 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { parseResRecord } from "@stll/business-registries/ares";
-import { ARES_DEFAULT_FORMAT } from "@stll/business-registries/ares/default-format";
+import {
+  type AresTradeLicence,
+  parseResRecord,
+} from "@stll/business-registries/ares";
+import {
+  ARES_ACTIVE_TRADE_LICENCES_TOKEN,
+  ARES_DEFAULT_FORMAT,
+} from "@stll/business-registries/ares/default-format";
 import {
   BUSINESS_REGISTRY_FORMAT_CAPABILITIES,
   PREVIOUS_DEFAULT_FORMATS,
 } from "@stll/business-registries/default-formats";
 import type { EdgarCompany } from "@stll/business-registries/edgar";
 import { KrsValidationError } from "@stll/business-registries/krs";
-import type { OrsrCompany } from "@stll/business-registries/orsr";
+import {
+  type OrsrCompany,
+  OrsrSourceRefusedError,
+} from "@stll/business-registries/orsr";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { patchXmlPart } from "@stll/docx-engine/rich-patch";
 import { mergeManifestWithDiscovery } from "@stll/docx-engine/template-manifest";
@@ -409,6 +418,87 @@ describe("renderLookupOutput", () => {
       );
     },
   );
+  test("renders each active ARES licence once and leaves unavailable licences empty", () => {
+    const company = parseResRecord({
+      ico: "99000016",
+      obchodniJmeno: "Lomnická servisní, a. s.",
+      primarniZaznam: true,
+    });
+    const licence = (
+      subject: string | null,
+      status: AresTradeLicence["status"],
+    ): AresTradeLicence => ({
+      subject,
+      status,
+      kindCode: null,
+      startsOn: null,
+      endsOn: null,
+      validTo: null,
+      activities: [],
+      interruptions: [],
+      suspensions: [],
+      responsibleRepresentatives: [],
+      establishments: [],
+    });
+    const hit = {
+      registry: "ares",
+      id: company.ico,
+      name: company.name,
+      legalForm: company.legalForm,
+      address: null,
+      registryUrl: company.registryUrl,
+    } as const;
+    const template = `[company name] [${ARES_ACTIVE_TRADE_LICENCES_TOKEN}]`;
+    expect(
+      renderLookupTemplate(template, {
+        ...hit,
+        details: {
+          registry: "ares",
+          company: {
+            ...company,
+            rzp: {
+              status: "complete",
+              asOf: "2026-12-02",
+              licences: [
+                licence("Obráběčství", "active"),
+                licence("Masérské služby", "interrupted"),
+                licence("Obráběčství", "active"),
+                licence("Projektová činnost ve výstavbě", "active"),
+              ],
+            },
+          },
+        },
+      }),
+    ).toBe(
+      "Lomnická servisní, a. s. Obráběčství; Projektová činnost ve výstavbě",
+    );
+    expect(
+      renderLookupTemplate(template, {
+        ...hit,
+        details: {
+          registry: "ares",
+          company: { ...company, rzp: { status: "unavailable" } },
+        },
+      }),
+    ).toBe("Lomnická servisní, a. s.");
+    expect(
+      renderLookupTemplate(template, {
+        ...hit,
+        details: {
+          registry: "ares",
+          company: {
+            ...company,
+            rzp: {
+              status: "complete",
+              asOf: "2026-12-02",
+              licences: [licence(null, "active"), licence(null, "active")],
+            },
+          },
+        },
+      }),
+    ).toBe("Lomnická servisní, a. s. předmět podnikání neuveden");
+  });
+
   test.each([
     ["Městský soud v Praze", "B", "8573"],
     [null, "", ""],
@@ -1168,6 +1258,27 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
     expect(outcome).toEqual({
       type: "error",
       message: "KRS number must be 10 digits",
+    });
+  });
+
+  test("preserves typed ORSR refusal for an explicit format preview", async () => {
+    const resolver = createDispatchLookupResolver({
+      observer: "unobserved",
+      permit,
+      dispatch: {
+        ...BUSINESS_REGISTRY_DISPATCH,
+        orsr: {
+          ...BUSINESS_REGISTRY_DISPATCH.orsr,
+          lookup: () => {
+            throw new OrsrSourceRefusedError(403);
+          },
+        },
+      },
+    });
+    const outcome = await resolver({ registry: "orsr", query: "31333532" });
+    expect(outcome).toMatchObject({
+      type: "error",
+      upstreamFailure: { code: "upstream_unavailable", retryable: false },
     });
   });
 

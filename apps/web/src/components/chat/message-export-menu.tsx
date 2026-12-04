@@ -28,6 +28,7 @@ import { DocumentIcon } from "@/components/document-icon";
 import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { toBrowserApiUrl } from "@/lib/api-origins";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -132,7 +133,7 @@ export const MessageExportMenu = ({
               }),
         });
         const { downloadUrl, fileName } = unwrapApiResponse(response);
-        const file = await fetchWithTimeout(downloadUrl, {
+        const file = await fetchWithTimeout(toBrowserApiUrl(downloadUrl), {
           timeoutMs: DOWNLOAD_TIMEOUT_MS,
         });
         if (!file.ok) {

@@ -8,6 +8,7 @@ import {
 
 const updateTask = createSafeHandler(
   {
+    effect: "write",
     contract: "replace",
     precondition: {
       type: "deferred",

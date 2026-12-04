@@ -47,6 +47,13 @@ const tViewCalculationSchema = v.strictObject({
   kind: v.picklist([...CALCULATION_KINDS]),
 });
 
+/** The language a table view's answers are translated into, as a language tag. */
+const answerLanguageSchema = v.pipe(
+  v.string(),
+  v.regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/u),
+  v.maxLength(16),
+);
+
 const baseLayoutSchema = {
   // Bounded here as well as at the request boundary: a stored layout is
   // re-parsed on every read, and parseViewLayoutSafe recovers from an
@@ -83,6 +90,7 @@ const tableLayoutSchema = v.strictObject({
   columnPinning: v.array(v.string()),
   ...versionedBaseLayoutSchema,
   groupByPropertyId: v.optional(v.pipe(v.string(), v.minLength(1))),
+  answerLanguage: v.optional(answerLanguageSchema),
 });
 
 const filesystemLayoutSchema = v.strictObject({
@@ -317,6 +325,7 @@ export const tViewLayoutSchema = v.union([
     groupByPropertyId: v.optional(
       v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
     ),
+    answerLanguage: v.optional(answerLanguageSchema),
   }),
   v.strictObject({
     type: v.literal("filesystem"),
@@ -407,9 +416,11 @@ export type ViewTemplateProperty = v.InferOutput<
   typeof tViewTemplatePropertySchema
 >;
 
+const workspaceViewNameSchema = displayNameSchema({ allowEmpty: true });
+
 export const tCreateViewInputSchema = v.strictObject({
   id: resourceIdSchema("workspaceView"),
-  name: displayNameSchema(),
+  name: workspaceViewNameSchema,
   layout: tViewLayoutSchema,
   templateProperties: v.optional(
     v.pipe(v.array(tViewTemplatePropertySchema), v.maxLength(500)),
@@ -417,7 +428,7 @@ export const tCreateViewInputSchema = v.strictObject({
 });
 
 export const tUpdateViewBodySchema = v.strictObject({
-  name: v.optional(displayNameSchema()),
+  name: v.optional(workspaceViewNameSchema),
   layout: v.optional(tViewLayoutSchema),
   templateProperties: v.optional(
     v.pipe(v.array(tViewTemplatePropertySchema), v.maxLength(500)),

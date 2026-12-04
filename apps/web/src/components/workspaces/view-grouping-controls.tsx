@@ -8,9 +8,9 @@ import {
   SelectItem,
   SelectPopup,
   SelectSeparator,
-  SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { ViewToolbarSelectTrigger } from "@stll/ui/view-toolbar";
 
 import {
   getInternalPropertyId,
@@ -124,13 +124,12 @@ export const GroupByControl = ({
         }}
         value={resolvedId}
       >
-        <SelectTrigger
+        <ViewToolbarSelectTrigger
           aria-label={ariaLabel ?? label ?? t("workspaces.views.groupBy")}
-          className="h-7 min-h-0 w-28 sm:h-6 sm:w-auto sm:min-w-24"
-          size="sm"
+          className="w-28 sm:w-auto sm:min-w-24"
         >
           <SelectValue placeholder={resolvedLabel}>{resolvedLabel}</SelectValue>
-        </SelectTrigger>
+        </ViewToolbarSelectTrigger>
         <SelectPopup>
           {documentTypeProp && (
             <>
@@ -214,19 +213,8 @@ type KanbanGroupingSettingsProps = {
   allowAssigneeGrouping: boolean;
 };
 
-export const KanbanGroupingSettings = ({
-  additionalSubgroups,
-  groupByPropertyId,
-  subgroupByPropertyId,
-  onChange,
-  properties,
-  allowAssigneeGrouping,
-}: KanbanGroupingSettingsProps) => {
+export const KanbanGroupingSettings = (props: KanbanGroupingSettingsProps) => {
   const t = useTranslations();
-  const resolvedGroupBy = resolveKanbanGroupBy(
-    groupByPropertyId ?? "",
-    properties,
-  );
 
   return (
     <Popover>
@@ -246,50 +234,69 @@ export const KanbanGroupingSettings = ({
         <div className="px-2 py-1.5 text-sm font-medium">
           {t("workspaces.views.viewSettings")}
         </div>
-        <div className="space-y-1">
-          <div className="hover:bg-muted/60 flex min-h-11 items-center gap-3 rounded-lg px-2">
-            <Columns3Icon className="text-muted-foreground size-4 shrink-0" />
-            <span className="min-w-0 flex-1 text-sm">
-              {t("workspaces.views.group")}
-            </span>
-            <GroupByControl
-              ariaLabel={t("workspaces.views.group")}
-              groupByPropertyId={resolvedGroupBy}
-              onChange={(nextGroupBy) =>
-                onChange(
-                  nextGroupBy,
-                  nextGroupBy === subgroupByPropertyId
-                    ? undefined
-                    : subgroupByPropertyId,
-                )
-              }
-              properties={properties}
-              showLabel={false}
-            />
-          </div>
-          <div className="hover:bg-muted/60 flex min-h-11 items-center gap-3 rounded-lg px-2">
-            <Rows3Icon className="text-muted-foreground size-4 shrink-0" />
-            <span className="min-w-0 flex-1 text-sm">
-              {t("workspaces.views.subgroup")}
-            </span>
-            <GroupByControl
-              additionalGroups={additionalSubgroups}
-              allowNone
-              allowCreatedByGrouping
-              allowAssigneeGrouping={allowAssigneeGrouping}
-              allowPersonGrouping
-              ariaLabel={t("workspaces.views.subgroup")}
-              excludedPropertyId={resolvedGroupBy}
-              groupByPropertyId={subgroupByPropertyId}
-              onChange={(nextSubgroupBy) =>
-                onChange(resolvedGroupBy, nextSubgroupBy || undefined)
-              }
-              properties={properties}
-              showLabel={false}
-            />
-          </div>
-        </div>
+        <KanbanGroupingSettingsFields {...props} />
       </PopoverPopup>
     </Popover>
+  );
+};
+
+export const KanbanGroupingSettingsFields = ({
+  additionalSubgroups,
+  groupByPropertyId,
+  subgroupByPropertyId,
+  onChange,
+  properties,
+  allowAssigneeGrouping,
+}: KanbanGroupingSettingsProps) => {
+  const t = useTranslations();
+  const resolvedGroupBy = resolveKanbanGroupBy(
+    groupByPropertyId ?? "",
+    properties,
+  );
+
+  return (
+    <div className="w-full space-y-1">
+      <div className="hover:bg-muted/60 flex min-h-11 items-center gap-3 rounded-lg px-2">
+        <Columns3Icon className="text-muted-foreground size-4 shrink-0" />
+        <span className="min-w-0 flex-1 text-sm">
+          {t("workspaces.views.group")}
+        </span>
+        <GroupByControl
+          ariaLabel={t("workspaces.views.group")}
+          groupByPropertyId={resolvedGroupBy}
+          onChange={(nextGroupBy) =>
+            onChange(
+              nextGroupBy,
+              nextGroupBy === subgroupByPropertyId
+                ? undefined
+                : subgroupByPropertyId,
+            )
+          }
+          properties={properties}
+          showLabel={false}
+        />
+      </div>
+      <div className="hover:bg-muted/60 flex min-h-11 items-center gap-3 rounded-lg px-2">
+        <Rows3Icon className="text-muted-foreground size-4 shrink-0" />
+        <span className="min-w-0 flex-1 text-sm">
+          {t("workspaces.views.subgroup")}
+        </span>
+        <GroupByControl
+          additionalGroups={additionalSubgroups}
+          allowNone
+          allowCreatedByGrouping
+          allowAssigneeGrouping={allowAssigneeGrouping}
+          allowPersonGrouping
+          ariaLabel={t("workspaces.views.subgroup")}
+          excludedPropertyId={resolvedGroupBy}
+          groupByPropertyId={subgroupByPropertyId}
+          onChange={(nextSubgroupBy) =>
+            onChange(resolvedGroupBy, nextSubgroupBy || undefined)
+          }
+          properties={properties}
+          showLabel={false}
+        />
+      </div>
+    </div>
   );
 };

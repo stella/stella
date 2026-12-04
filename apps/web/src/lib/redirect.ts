@@ -4,6 +4,10 @@ import * as v from "valibot";
 
 import { canonicalRedirectPath } from "@stll/api-contract/redirect-path";
 
+import {
+  getOauthHashFragment,
+  getSignedOauthQueryFromHash,
+} from "@/lib/oauth-provider";
 import type { FileRoutesByFullPath, FileRouteTypes } from "@/routeTree.gen";
 
 type NavigateTo<TTo extends FileRouteTypes["to"]> = NavigateOptions<
@@ -40,6 +44,24 @@ export const returnPathOf = (location: {
   pathname: string;
   searchStr: string;
 }): string => normalizeRedirectTo(location.pathname + location.searchStr);
+
+/**
+ * The page a signed-in step interrupts, as its `redirectTo`: path and query
+ * and, when the page holds a signed OAuth request in its fragment, that
+ * request, so the authorization resumes once the step is done. Any other
+ * fragment stays behind.
+ */
+export const interruptedPathOf = (location: {
+  hash: string;
+  pathname: string;
+  searchStr: string;
+}): string => {
+  const returnPath = returnPathOf(location);
+  const bridgedQuery = getSignedOauthQueryFromHash(location.hash);
+  return bridgedQuery === null
+    ? returnPath
+    : `${returnPath}#${getOauthHashFragment(bridgedQuery)}`;
+};
 
 // Sign-in and onboarding pages are steps of the trip, never its end. Route
 // matching ignores case and decodes the path, so the check does too.

@@ -14,6 +14,7 @@ import {
 import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
+import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
@@ -125,6 +126,7 @@ const TaskFields = ({
   });
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [saving, startSaving] = useTransition();
+  const displayName = useTaskDisplayName(values.name);
 
   /** Shows `change` at once and saves it; one that does not save goes back. */
   const save = (change: TaskChange) => {
@@ -155,9 +157,7 @@ const TaskFields = ({
   const remove = () => {
     Alert.alert(
       t("deleteTitle"),
-      t("deleteMessage", {
-        name: values.name === "" ? t("untitled") : values.name,
-      }),
+      t("deleteMessage", { name: displayName.label }),
       [
         { style: "cancel", text: t("cancel") },
         {
@@ -192,7 +192,7 @@ const TaskFields = ({
   return (
     <View className="gap-5">
       <RoleFailureNotice />
-      <TaskName
+      <TaskNameInput
         // A saved or restored name starts the field afresh.
         key={values.name}
         disabled={!editable || saving}
@@ -283,8 +283,8 @@ const TaskFields = ({
   );
 };
 
-/** The task's name, saved when the field is left; an empty one is undone. */
-const TaskName = ({
+/** The task's name, saved when the field is left. */
+const TaskNameInput = ({
   disabled,
   name,
   onSave,
@@ -294,6 +294,7 @@ const TaskName = ({
   onSave: (name: string) => void;
 }) => {
   const t = useTranslations("tasks");
+  const placeholder = useTaskDisplayName("");
   const [typed, setTyped] = useState(name);
   return (
     <Input
@@ -303,13 +304,13 @@ const TaskName = ({
       onChangeText={setTyped}
       onEndEditing={() => {
         const next = typed.trim();
-        if (next === "" || next === name) {
+        if (next === name) {
           setTyped(name);
           return;
         }
         onSave(next);
       }}
-      placeholder={t("untitled")}
+      placeholder={placeholder.label}
       returnKeyType="done"
       submitBehavior="blurAndSubmit"
       value={typed}
@@ -488,13 +489,12 @@ const Subtasks = ({
                 ) : (
                   <CircleIcon color={ui.mutedForeground} size={18} />
                 )}
-                <Text className="flex-1" numberOfLines={2} variant="rowTitle">
-                  {child.name === null ||
-                  child.name === undefined ||
-                  child.name === ""
-                    ? t("untitled")
-                    : child.name}
-                </Text>
+                <TaskName
+                  className="flex-1"
+                  name={child.name}
+                  numberOfLines={2}
+                  variant="rowTitle"
+                />
               </View>
             </Button>
           );
@@ -526,11 +526,20 @@ const LinkedItems = ({ task }: { task: TaskDetail }) => {
             key={link.id}
           >
             <LinkIcon color={ui.mutedForeground} size={16} />
-            <Text className="flex-1" numberOfLines={2} variant="rowTitle">
-              {link.name === null || link.name === ""
-                ? matter("untitled")
-                : link.name}
-            </Text>
+            {link.kind === "task" ? (
+              <TaskName
+                className="flex-1"
+                name={link.name}
+                numberOfLines={2}
+                variant="rowTitle"
+              />
+            ) : (
+              <Text className="flex-1" numberOfLines={2} variant="rowTitle">
+                {link.name === null || link.name === ""
+                  ? matter("untitled")
+                  : link.name}
+              </Text>
+            )}
             {link.kind === "folder" ||
             link.kind === "document" ||
             link.kind === "task" ? (

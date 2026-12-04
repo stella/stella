@@ -1,10 +1,14 @@
+import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
 import { stellaToast } from "@stll/ui/toast";
 
+import {
+  SSO_MEMBER_REAUTH,
+  SSO_SEARCH_PARAM,
+} from "@/features/sso/sso-sign-in.logic";
 import { getTranslator } from "@/i18n/translator";
 import { APIError } from "@/lib/errors/api";
 import { isAuthFlowPathname, normalizeRedirectTo } from "@/lib/redirect";
 
-const SSO_SIGN_IN_REQUIRED_CODE = "sso_sign_in_required";
 const SSO_REQUIRED_TOAST_ID = "sso-sign-in-required";
 
 export const isSsoSignInRequiredError = (error: unknown): boolean =>
@@ -13,7 +17,10 @@ export const isSsoSignInRequiredError = (error: unknown): boolean =>
   error.code === SSO_SIGN_IN_REQUIRED_CODE;
 
 const buildSsoReauthUrl = (redirectPath: string): string =>
-  `/auth?sso=required&redirectTo=${encodeURIComponent(redirectPath)}`;
+  `/auth?${new URLSearchParams({
+    [SSO_SEARCH_PARAM]: SSO_MEMBER_REAUTH,
+    redirectTo: redirectPath,
+  }).toString()}`;
 
 /**
  * Surfaces one persistent notice when the active organization requires an
@@ -30,12 +37,12 @@ export const notifySsoSignInRequired = (error: unknown): boolean => {
   const t = getTranslator();
   stellaToast.add({
     id: SSO_REQUIRED_TOAST_ID,
-    title: t("auth.sso.signInRequiredTitle"),
-    description: t("auth.sso.signInRequiredDescription"),
+    title: t("session.sso.signInRequiredTitle"),
+    description: t("session.sso.signInRequiredDescription"),
     type: "warning",
     timeout: 0,
     action: {
-      label: t("auth.sso.continueWithSso"),
+      label: t("session.sso.continueWithSso"),
       onClick: () => {
         const redirectPath = normalizeRedirectTo(
           window.location.pathname + window.location.search,

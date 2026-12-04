@@ -25,6 +25,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 
@@ -160,10 +161,11 @@ export const ShortcutSetting = () => {
   );
 };
 
-function reportShortcutFailure() {
+function reportShortcutFailure(rejection?: unknown) {
   reportDesktopError({
     code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
     operation: DESKTOP_TELEMETRY_OPERATIONS.shortcutUpdate,
+    ...rejectionReason(rejection),
     window: DESKTOP_TELEMETRY_WINDOWS.main,
   });
 }

@@ -28,6 +28,10 @@ import {
   reconcileBufferIntents,
 } from "@/api/lib/scheduler/tasks/buffer-intent-reconciliation";
 import {
+  SEED_CASE_LAW_CALENDAR_COUNTS_TASK,
+  seedCaseLawCalendarCountsTask,
+} from "@/api/lib/scheduler/tasks/case-law-calendar-seed";
+import {
   RECONCILE_CASE_LAW_CORPUS_UPLOAD_INTENTS_TASK,
   reconcileCaseLawCorpusUploadIntentsTask,
 } from "@/api/lib/scheduler/tasks/case-law-corpus-upload-cleanup";
@@ -86,6 +90,10 @@ import {
   REFRESH_CASE_LAW_SOURCE_ARRIVALS_TASK,
   refreshCaseLawSourceArrivalsTask,
 } from "@/api/lib/scheduler/tasks/case-law-source-arrivals-refresh";
+import {
+  MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK,
+  mirrorCaseLawSourceRedistributionTask,
+} from "@/api/lib/scheduler/tasks/case-law-source-redistribution-mirror";
 import {
   SWEEP_CHAT_COMMAND_RECEIPTS_TASK,
   sweepChatCommandReceipts,
@@ -328,6 +336,9 @@ const SCHEDULER_TASKS = {
   [FOLD_CASE_LAW_POPULATION_COUNTS_TASK]: foldCaseLawPopulationCountsTask,
   [SWEEP_CORPUS_PROJECTION_REVISIONS_TASK]: sweepCorpusProjectionRevisionsTask,
   [SEED_CASE_LAW_POPULATION_COUNTS_TASK]: seedCaseLawPopulationCountsTask,
+  [MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK]:
+    mirrorCaseLawSourceRedistributionTask,
+  [SEED_CASE_LAW_CALENDAR_COUNTS_TASK]: seedCaseLawCalendarCountsTask,
   [REPORT_CASE_LAW_FRESHNESS_TASK]: reportCaseLawFreshnessTask,
   [RECONCILE_CASE_LAW_DECISION_IDENTIFIERS_TASK]:
     reconcileCaseLawDecisionIdentifiersTask,

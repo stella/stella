@@ -100,8 +100,11 @@ import type {
 } from "@/api/lib/chat/browser-site-notes/store";
 import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
+import type { createEntityFromBufferOnce } from "@/api/lib/entities/create-from-buffer";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
+import type { storeFileDelivery } from "@/api/lib/file-delivery/store";
 import type { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
+import type { lookupInfoSoudCase } from "@/api/lib/infosoud/client";
 import type { CorpusIndexQueryVariant } from "@/api/lib/legal-search/corpus-query-variant-policy";
 import type { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
 import type {
@@ -154,6 +157,7 @@ import type { CompatCorpusContinuation } from "@/api/mcp/compat-corpus";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import type { McpFeatureAccessBindings } from "@/api/mcp/feature-access";
 import type { LegislationContinuation } from "@/api/mcp/legislation-tools";
+import type { ReformatIntoTemplateDependencies } from "@/api/mcp/reformat-into-template-tool";
 import type { CaseLawContinuation } from "@/api/mcp/stella-tools";
 import type {
   claimTemplatePersistenceRequest,
@@ -221,6 +225,13 @@ export type McpRequestContext = {
     readBrowserSiteNotes?: typeof readBrowserSiteNotes;
     saveBrowserSiteNotes?: typeof saveBrowserSiteNotes;
     searchDecisionsHandler?: typeof searchDecisionsHandler;
+    /**
+     * The reader every public case-law read of a case-law search call goes
+     * through, uncached, so the request work harness measures each statement.
+     */
+    caseLawPublicReadDb?: Parameters<
+      typeof searchDecisionsHandler
+    >[0]["caseLawDb"];
     caseLawSearchContinuation?: CaseLawContinuation;
     publicReadResponseDeadlineMs?: number;
     /** The clock a continued run is timed on; the engine queue's in tests. */
@@ -285,6 +296,7 @@ export type McpRequestContext = {
     getSearchReader?: typeof getSearchReader;
     describeStoredTemplate?: typeof describeStoredTemplate;
     executeRegistryLookup?: typeof executeRegistryLookup;
+    infoSoudClient?: Parameters<typeof lookupInfoSoudCase>[1];
     runEntityCheck?: typeof runEntityCheck;
     runSanctionsCheck?: typeof runSanctionsCheck;
     searchConsolidatedLegislation?: typeof searchConsolidatedLegislation;
@@ -303,6 +315,9 @@ export type McpRequestContext = {
     writeStoredTemplate?: typeof writeStoredTemplate;
     safeOutboundFetchBytes?: typeof safeOutboundFetchBytes;
     recordTemplateFill?: typeof recordTemplateFill;
+    reformatIntoTemplateDownload?: ReformatIntoTemplateDependencies;
+    storeFileDelivery?: typeof storeFileDelivery;
+    createEntityFromBufferOnce?: typeof createEntityFromBufferOnce;
     recordTemplateUse?: typeof recordTemplateUse;
     claimTemplatePersistenceRequest?: typeof claimTemplatePersistenceRequest;
     fingerprintTemplatePersistenceRequest?: typeof fingerprintTemplatePersistenceRequest;

@@ -19,6 +19,7 @@ import {
 } from "./infosoud-common";
 
 const config = {
+  effect: "write",
   contract: "patch",
   body: infosoudLookupBodySchema,
   permissions: { entity: ["create"] },

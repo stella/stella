@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import path from "node:path";
+import { setImmediate } from "node:timers/promises";
 
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
@@ -58,6 +59,8 @@ const LOCAL_ONLY_GATES = new Set<string>([
   // Regenerates the reviewed role and policy censuses; CI runs the read-only comparison.
   // Physical statistics are a local comparison; CI reports the synthetic profile.
   "STELLA_QUERY_PLAN_SCALE_PROFILE",
+  // Search timing records wall-clock time, which varies with the machine; it is a local measurement, never a CI gate.
+  "SEARCH_TIMING",
 ]);
 
 // Live-API smoke suites not wired into a workflow. Remove an entry once its
@@ -199,7 +202,7 @@ const collectGates = async (): Promise<GateScanResult> => {
   return { declarations, unsupported };
 };
 
-type Workflow = { path: string; text: string };
+type WorkflowSource = { path: string; text: string };
 
 type CiGateTestRunner = {
   gate: string;
@@ -265,7 +268,7 @@ const readCiGateTestRunners = async (): Promise<CiGateTestRunner[]> => {
         );
       }
       const runnerPath = path.resolve(REPO_ROOT, packageRoot, runner);
-      if (!existsSync(runnerPath) || !statSync(runnerPath).isFile()) {
+      if (!(await stat(runnerPath)).isFile()) {
         throw new TypeError(
           `${relativePath}#ciGateTestRunners.${script}.runner must exist`,
         );
@@ -294,10 +297,13 @@ const readWorkflows = async (): Promise<Workflow[]> => {
   const workflows: Workflow[] = [];
   // `dot: true` so the scan descends into the hidden `.github` directory.
   for await (const relativePath of glob.scan({ cwd: REPO_ROOT, dot: true })) {
-    workflows.push({
-      path: relativePath,
-      text: await Bun.file(path.resolve(REPO_ROOT, relativePath)).text(),
-    });
+    workflows.push(
+      compileWorkflow({
+        path: relativePath,
+        text: await Bun.file(path.resolve(REPO_ROOT, relativePath)).text(),
+      }),
+    );
+    await setImmediate();
   }
   return workflows;
 };
@@ -310,21 +316,10 @@ type WorkflowStep = {
   workingDirectory: string;
 };
 
-// Every gated suite is checked against every workflow, so each workflow is
-// parsed, and its steps collected, once per run rather than per suite.
-const parsedWorkflows = new WeakMap<Workflow, Record<string, unknown>>();
-
-const parseWorkflow = (workflow: Workflow): Record<string, unknown> => {
-  const cached = parsedWorkflows.get(workflow);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const parsed: unknown = Bun.YAML.parse(workflow.text);
-  if (!isRecord(parsed)) {
-    throw new TypeError(`${workflow.path} must contain a YAML object`);
-  }
-  parsedWorkflows.set(workflow, parsed);
-  return parsed;
+type Workflow = {
+  text: string;
+  environments: unknown[];
+  steps: WorkflowStep[];
 };
 
 const isDisabledWorkflowCondition = (condition: unknown): boolean =>
@@ -333,68 +328,68 @@ const isDisabledWorkflowCondition = (condition: unknown): boolean =>
     (condition.trim() === "false" ||
       /^\$\{\{\s*false\s*\}\}$/u.test(condition.trim())));
 
-const collectUncachedWorkflowSteps = (workflow: Workflow): WorkflowStep[] => {
-  const parsed = parseWorkflow(workflow);
+// Expand YAML and pooled checks once per workflow. Every declaration then
+// checks the same in-memory data without reparsing or doing filesystem I/O.
+const compileWorkflow = ({
+  path: workflowPath,
+  text,
+}: WorkflowSource): Workflow => {
+  const parsed: unknown = Bun.YAML.parse(text);
+  if (!isRecord(parsed)) {
+    throw new TypeError(`${workflowPath} must contain a YAML object`);
+  }
+  const environments = [parsed["env"]];
+  const steps: WorkflowStep[] = [];
   const jobs = parsed["jobs"];
   if (!isRecord(jobs)) {
-    return [];
+    return { text, environments, steps };
   }
 
-  const workflowSteps: WorkflowStep[] = [];
   for (const job of Object.values(jobs)) {
     if (!isRecord(job)) {
       continue;
     }
+    environments.push(job["env"]);
     const jobContinueOnError = job["continue-on-error"];
     const jobAllowsFailure =
       jobContinueOnError !== undefined && jobContinueOnError !== false;
     const jobCondition = job["if"];
-    if (isDisabledWorkflowCondition(jobCondition)) {
-      continue;
-    }
+    const jobDisabled = isDisabledWorkflowCondition(jobCondition);
     const jobIsUnconditional =
       jobCondition === undefined || jobCondition === true;
-    const steps = job["steps"];
-    if (!Array.isArray(steps)) {
+    const jobSteps = job["steps"];
+    if (!Array.isArray(jobSteps)) {
       continue;
     }
-    for (const step of flattenWorkflowSteps(steps)) {
+    for (const step of flattenWorkflowSteps(jobSteps)) {
+      const env = step["env"];
+      environments.push(env);
       const run = step["run"];
       const workingDirectory = step["working-directory"];
-      if (typeof run === "string" && typeof workingDirectory === "string") {
-        const stepContinueOnError = step["continue-on-error"];
-        const stepCondition = step["if"];
-        if (isDisabledWorkflowCondition(stepCondition)) {
-          continue;
-        }
-        workflowSteps.push({
-          env: step["env"],
-          allowsFailure:
-            jobAllowsFailure ||
-            (stepContinueOnError !== undefined &&
-              stepContinueOnError !== false),
-          isUnconditional:
-            jobIsUnconditional &&
-            (stepCondition === undefined || stepCondition === true),
-          run,
-          workingDirectory,
-        });
+      const stepCondition = step["if"];
+      if (
+        typeof run !== "string" ||
+        typeof workingDirectory !== "string" ||
+        jobDisabled ||
+        isDisabledWorkflowCondition(stepCondition)
+      ) {
+        continue;
       }
+      const stepContinueOnError = step["continue-on-error"];
+      steps.push({
+        env,
+        allowsFailure:
+          jobAllowsFailure ||
+          (stepContinueOnError !== undefined && stepContinueOnError !== false),
+        isUnconditional:
+          jobIsUnconditional &&
+          (stepCondition === undefined || stepCondition === true),
+        run,
+        workingDirectory,
+      });
     }
   }
-  return workflowSteps;
-};
-
-const collectedWorkflowSteps = new WeakMap<Workflow, WorkflowStep[]>();
-
-const collectWorkflowSteps = (workflow: Workflow): WorkflowStep[] => {
-  const cached = collectedWorkflowSteps.get(workflow);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const steps = collectUncachedWorkflowSteps(workflow);
-  collectedWorkflowSteps.set(workflow, steps);
-  return steps;
+  return { text, environments, steps };
 };
 
 const environmentSetsGate = (
@@ -420,7 +415,7 @@ const workflowRunsPackageScript = (
   runner: CiGateTestRunner,
 ): boolean => {
   const invocation = `bun run ${runner.script}`;
-  return collectWorkflowSteps(workflow).some(
+  return workflow.steps.some(
     ({ allowsFailure, env, isUnconditional, run, workingDirectory }) =>
       !allowsFailure &&
       workingDirectory === runner.packageRoot &&
@@ -460,34 +455,8 @@ const runnerCovers = ({
 const workflowSetsGate = (
   workflow: Workflow,
   declaration: GateDeclaration,
-): boolean => {
-  const parsed = parseWorkflow(workflow);
-  if (environmentSetsGate(parsed["env"], declaration)) {
-    return true;
-  }
-  const jobs = parsed["jobs"];
-  if (!isRecord(jobs)) {
-    return false;
-  }
-  for (const job of Object.values(jobs)) {
-    if (!isRecord(job)) {
-      continue;
-    }
-    if (environmentSetsGate(job["env"], declaration)) {
-      return true;
-    }
-    const steps = job["steps"];
-    if (!Array.isArray(steps)) {
-      continue;
-    }
-    for (const step of flattenWorkflowSteps(steps)) {
-      if (environmentSetsGate(step["env"], declaration)) {
-        return true;
-      }
-    }
-  }
-  return false;
-};
+): boolean =>
+  workflow.environments.some((env) => environmentSetsGate(env, declaration));
 
 const grepDiscoveryCovers = (
   step: WorkflowStep,
@@ -586,9 +555,7 @@ const isWired = ({
   return (
     directlyWired ||
     workflows.some((workflow) =>
-      collectWorkflowSteps(workflow).some((step) =>
-        grepDiscoveryCovers(step, declaration),
-      ),
+      workflow.steps.some((step) => grepDiscoveryCovers(step, declaration)),
     ) ||
     runners.some((runner) => runnerCovers({ declaration, runner, workflows }))
   );
@@ -609,9 +576,10 @@ describe("ci-gate coverage convention", () => {
       runner: "scripts/run-postgres-tests.ts",
       testFileGlob: "src/**/*.test.ts",
     };
-    const workflow = (gate: string | undefined) => ({
-      path: ".github/workflows/ci.yml",
-      text: `jobs:
+    const workflow = (gate: string | undefined) =>
+      compileWorkflow({
+        path: ".github/workflows/ci.yml",
+        text: `jobs:
   postgres-suites:
     runs-on: ubuntu-latest
     steps:
@@ -620,7 +588,7 @@ describe("ci-gate coverage convention", () => {
             working-directory: apps/api
             env:${gate ? `\n              ${gate}` : ""}
             run: bun scripts/run-postgres-tests.ts`,
-    });
+      });
 
     expect(
       runnerCovers({
@@ -758,7 +726,7 @@ describe("ci-gate coverage convention", () => {
         runner: "scripts/run-corpus-engine-suites.ts",
         testFileGlob: "src/**/*.test.ts",
       };
-      const workflow = {
+      const workflow = compileWorkflow({
         path: ".github/workflows/ci.yml",
         text: `jobs:
   engine:
@@ -773,7 +741,7 @@ describe("ci-gate coverage convention", () => {
         env:
           ${env}
         run: ${run}`,
-      };
+      });
       expect(
         runnerCovers({
           declaration: { file, gate: runner.gate, gateValue: runner.gateValue },
@@ -823,7 +791,7 @@ describe("ci-gate coverage convention", () => {
   ])(
     "checks discovery execution: $run (if: $condition)",
     ({ run, condition, covered }) => {
-      const workflow = {
+      const workflow = compileWorkflow({
         path: ".github/workflows/ci.yml",
         text: `jobs:
   test:
@@ -835,7 +803,7 @@ describe("ci-gate coverage convention", () => {
           EXAMPLE_GATE: "true"
         run: |
           ${run}`,
-      };
+      });
       expect(
         isWired({
           declaration: {
@@ -901,7 +869,7 @@ describe("ci-gate coverage convention", () => {
       },
     ];
     for (const { file, env, grepGate, covered } of cases) {
-      const workflow = {
+      const workflow = compileWorkflow({
         path: ".github/workflows/ci.yml",
         text: `jobs:
   test:
@@ -917,7 +885,7 @@ describe("ci-gate coverage convention", () => {
         run: |
           mapfile -t engine_tests < <(grep -rl --include='*.test.ts' ${grepGate} src | sort)
           bun test "\${engine_tests[@]}"`,
-      };
+      });
       expect(
         isWired({
           declaration: { ...declaration, file },
@@ -943,7 +911,7 @@ describe("ci-gate coverage convention", () => {
       gate: "EXAMPLE_GATE",
       gateValue: "1",
     };
-    const workflowWithPrefix = {
+    const workflowWithPrefix = compileWorkflow({
       path: ".github/workflows/ci.yml",
       text: `jobs:
   test:
@@ -952,8 +920,8 @@ describe("ci-gate coverage convention", () => {
       - env:
           EXAMPLE_GATE: 10
         run: bun test apps/api/src/example.test.ts`,
-    };
-    const workflowWithExactValue = {
+    });
+    const workflowWithExactValue = compileWorkflow({
       path: ".github/workflows/ci.yml",
       text: `jobs:
   test:
@@ -962,7 +930,7 @@ describe("ci-gate coverage convention", () => {
       - env:
           EXAMPLE_GATE: "1"
         run: bun test apps/api/src/example.test.ts`,
-    };
+    });
 
     expect(workflowSetsGate(workflowWithPrefix, declaration)).toBe(false);
     expect(workflowSetsGate(workflowWithExactValue, declaration)).toBe(true);
@@ -1023,7 +991,7 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
       testFileGlob: "src/**/*.test.{ts,tsx}",
     };
     const workflows = [
-      {
+      compileWorkflow({
         path: ".github/workflows/ci.yml",
         text: `jobs:
   postgres-suites:
@@ -1032,7 +1000,7 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
       - name: Run gated tests
         working-directory: apps/api
         run: bun run test:postgres`,
-      },
+      }),
     ];
 
     expect(runnerCovers({ declaration, runner, workflows })).toBe(false);
@@ -1047,7 +1015,7 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
       runner: "scripts/run-postgres-tests.ts",
       testFileGlob: "src/**/*.test.{ts,tsx}",
     };
-    const workflow = {
+    const workflow = compileWorkflow({
       path: ".github/workflows/ci.yml",
       text: `jobs:
   postgres-suites:
@@ -1056,7 +1024,7 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
       - name: Run gated tests
         working-directory: apps/api
         run: bun run test:postgres-disabled`,
-    };
+    });
 
     expect(workflowRunsPackageScript(workflow, runner)).toBe(false);
   });
@@ -1070,7 +1038,7 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
       runner: "scripts/run-postgres-tests.ts",
       testFileGlob: "src/**/*.test.{ts,tsx}",
     };
-    const shellMasked = {
+    const shellMasked = compileWorkflow({
       path: ".github/workflows/ci.yml",
       text: `jobs:
   postgres-suites:
@@ -1078,8 +1046,8 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
     steps:
       - working-directory: apps/api
         run: bun run test:postgres || true`,
-    };
-    const continueOnError = {
+    });
+    const continueOnError = compileWorkflow({
       path: ".github/workflows/ci.yml",
       text: `jobs:
   postgres-suites:
@@ -1088,8 +1056,8 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
       - continue-on-error: true
         working-directory: apps/api
         run: bun run test:postgres`,
-    };
-    const disabled = {
+    });
+    const disabled = compileWorkflow({
       path: ".github/workflows/ci.yml",
       text: `jobs:
   postgres-suites:
@@ -1098,8 +1066,8 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
       - if: false
         working-directory: apps/api
         run: bun run test:postgres`,
-    };
-    const disabledJob = {
+    });
+    const disabledJob = compileWorkflow({
       path: ".github/workflows/ci.yml",
       text: `jobs:
   postgres-suites:
@@ -1108,7 +1076,7 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
     steps:
       - working-directory: apps/api
         run: bun run test:postgres`,
-    };
+    });
 
     expect(workflowRunsPackageScript(shellMasked, runner)).toBe(false);
     expect(workflowRunsPackageScript(continueOnError, runner)).toBe(false);
@@ -1125,7 +1093,7 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
       runner: "scripts/run-postgres-tests.ts",
       testFileGlob: "src/**/*.test.{ts,tsx}",
     };
-    const separateSteps = {
+    const separateSteps = compileWorkflow({
       path: ".github/workflows/ci.yml",
       text: `jobs:
   postgres-suites:
@@ -1134,8 +1102,8 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
       - working-directory: apps/api
         run: bun run src/db/migrate.ts
       - run: bun run test:postgres`,
-    };
-    const sameUnnamedStep = {
+    });
+    const sameUnnamedStep = compileWorkflow({
       path: ".github/workflows/ci.yml",
       text: `jobs:
   postgres-suites:
@@ -1143,13 +1111,13 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
     steps:
       - run: bun run test:postgres
         working-directory: apps/api`,
-    };
+    });
 
     expect(workflowRunsPackageScript(separateSteps, runner)).toBe(false);
     expect(workflowRunsPackageScript(sameUnnamedStep, runner)).toBe(true);
   });
 
-  // Measured p95: 14.4 s; this must scan all test gates, runners, and workflows.
+  // The repository-wide source scan needs headroom for filesystem contention.
   test("every env-gated test suite has a workflow that runs it with its gate set", async () => {
     const [gateScan, workflows, runners] = await Promise.all([
       collectGates(),
@@ -1177,14 +1145,17 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
       .toSorted();
     expect(staleExemptions).toEqual([]);
 
-    const uncovered = declarations
-      .filter(
-        (declaration) =>
-          !UNWIRED_TEST_FILES.has(declaration.file) &&
-          !isWired({ declaration, runners, workflows }),
-      )
-      .map(({ gate, file }) => `${gate} (declared in ${file})`)
-      .toSorted();
-    expect(uncovered).toEqual([]);
+    const uncovered: string[] = [];
+    for (const declaration of declarations) {
+      // Let the watchdog and the test deadline run between coverage checks.
+      await setImmediate();
+      if (
+        !UNWIRED_TEST_FILES.has(declaration.file) &&
+        !isWired({ declaration, runners, workflows })
+      ) {
+        uncovered.push(`${declaration.gate} (declared in ${declaration.file})`);
+      }
+    }
+    expect(uncovered.toSorted()).toEqual([]);
   }, 30_000);
 });

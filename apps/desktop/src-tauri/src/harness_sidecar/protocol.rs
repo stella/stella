@@ -18,7 +18,7 @@ use crate::runner_protocol::{
   RunPolicy, RunRef, RunSiteGrants, RunTokenRefresh,
 };
 
-pub(crate) const SIDECAR_PROTOCOL: u32 = 8;
+pub(crate) const SIDECAR_PROTOCOL: u32 = 9;
 /// Largest line either side writes or accepts, in UTF-8 bytes.
 pub(crate) const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 /// Runs one `hello` may resume or list.
@@ -232,6 +232,29 @@ pub(crate) struct SidecarRunStart {
   pub(crate) mcp: McpBinding,
 }
 
+/// A completion run: one tool-free turn over `messages` in a folder the holder
+/// makes and removes, with no MCP server, files or approvals. Its events and
+/// finish travel like a run's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SidecarCompletionStart {
+  pub(crate) run_id: String,
+  pub(crate) harness: Harness,
+  pub(crate) executable: String,
+  pub(crate) config_dir: String,
+  pub(crate) launch: HarnessLaunchSettings,
+  pub(crate) model: String,
+  pub(crate) reasoning_effort: Option<ReasoningEffort>,
+  pub(crate) instructions: String,
+  pub(crate) messages: Vec<JsonObject>,
+  /// Images and PDFs the holder copies into the completion's folder and
+  /// hands the model.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub(crate) attachments: Vec<RunAttachment>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) output_schema: Option<JsonObject>,
+}
+
 /// The native session a run's turn continues: none, the session whole, or a
 /// new session holding what it held through `boundary`, which leaves the
 /// session itself as it was.
@@ -270,6 +293,8 @@ pub(crate) enum HostMessage {
   HarnessProbe(HarnessProbe),
   #[serde(rename = "run.start")]
   RunStart(Box<SidecarRunStart>),
+  #[serde(rename = "completion.start")]
+  CompletionStart(Box<SidecarCompletionStart>),
   /// A user message for the run's running turn; the holder answers with a
   /// `stella.run-input` chunk on the run's stream.
   #[serde(rename = "run.input")]
@@ -307,6 +332,7 @@ impl HostMessage {
     "hello",
     "harness.probe",
     "run.start",
+    "completion.start",
     "run.input",
     "run.approval",
     "run.answer",

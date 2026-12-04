@@ -11,9 +11,15 @@ export const VIEW_FILTER_BUTTON = {
 /** The glyph on the "add a filter" button. */
 export const VIEW_FILTER_ICON_CLASS_NAME = "size-3.5";
 
-/** A filter's chip: its field, the operator and the value. */
-export const VIEW_FILTER_CHIP = {
-  className: "gap-1.5 font-normal",
+/** The primary action inside any toolbar chip. */
+export const VIEW_TOOLBAR_CHIP_ACTION = {
+  className: "justify-start gap-1.5",
   size: "xs",
-  variant: "secondary",
+  variant: "ghost",
+} as const;
+
+/** The secondary action on a split chip. */
+export const VIEW_TOOLBAR_CHIP_ICON_ACTION = {
+  size: "icon-xs",
+  variant: "ghost",
 } as const;

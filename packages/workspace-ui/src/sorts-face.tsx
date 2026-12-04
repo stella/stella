@@ -1,12 +1,6 @@
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { ArrowUpDownIcon, XIcon } from "@stll/ui/icons";
-
-import {
-  SORT_CHIP_CLASS,
-  SORT_CHIP_TOGGLE,
-  SORT_DIRECTION_CLASS,
-  SORT_ICON_BUTTON,
-} from "./sort-chip-classes";
+import { ViewToolbarChipFace } from "@stll/ui/view-toolbar-shell";
 
 /*
  * The faces of the sort chips (./sorts.tsx) a loading view draws before the
@@ -26,30 +20,14 @@ type SortChipsFaceProps = {
 export const SortChipsFace = ({ sorts }: SortChipsFaceProps) => (
   <>
     {sorts.map((sort) => (
-      <span
-        aria-hidden="true"
-        className={SORT_CHIP_CLASS}
-        data-slot="sort-chip-face"
-        key={sort.propertyId}
-      >
-        <ButtonFace
-          size={SORT_CHIP_TOGGLE.size}
-          variant={SORT_CHIP_TOGGLE.variant}
-        >
-          <FaceLabelPending className="w-14" />
-          <span className={SORT_DIRECTION_CLASS}>
-            <FaceLabelPending className="w-8" />
-          </span>
-        </ButtonFace>
-        <ButtonFace
-          size={SORT_ICON_BUTTON.size}
-          variant={SORT_ICON_BUTTON.variant}
-        >
-          <XIcon />
-        </ButtonFace>
-      </span>
+      <ViewToolbarChipFace endIcon={<XIcon />} key={sort.propertyId}>
+        <FaceLabelPending className="w-14" />
+        <span className="text-muted-foreground font-normal">
+          <FaceLabelPending className="w-8" />
+        </span>
+      </ViewToolbarChipFace>
     ))}
-    <ButtonFace size={SORT_ICON_BUTTON.size} variant={SORT_ICON_BUTTON.variant}>
+    <ButtonFace size="icon-xs" variant="ghost">
       <ArrowUpDownIcon />
     </ButtonFace>
   </>

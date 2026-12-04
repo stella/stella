@@ -96,6 +96,7 @@ const readVersionByIdHandler = async function* ({
 };
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Read one specific version of a document in a matter: its version " +

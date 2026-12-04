@@ -288,6 +288,55 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     resources: [RESOURCE_TYPE.WORKSPACE],
   },
+  // Whom the owner shares one of their chats with: a named colleague, or
+  // everyone in its matter.
+  changeChatThreadShares: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "POST",
+        route: "/chat/threads/:threadId/shares",
+      },
+      {
+        type: "handler-route",
+        method: "DELETE",
+        route: "/chat/threads/:threadId/shares/members/:userId",
+      },
+      {
+        type: "handler-route",
+        method: "PUT",
+        route: "/chat/threads/:threadId/shares/matter",
+      },
+      {
+        type: "handler-route",
+        method: "DELETE",
+        route: "/chat/threads/:threadId/shares/matter",
+      },
+    ],
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  // A private copy of a chat, whole or up to one message.
+  forkChatThread: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "POST",
+        route: "/chat/threads/:threadId/fork",
+      },
+    ],
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  // A reader leaving a chat shared with them by name.
+  leaveChatThread: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "DELETE",
+        route: "/chat/threads/:threadId/shares/me",
+      },
+    ],
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
   // The member's own reminder for when a chat's usage limit resets.
   changeChatLimitReminder: {
     writes: [
@@ -417,6 +466,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
+  importInfoSoudAgenda: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "POST",
+        route: "/workspaces/:workspaceId/infosoud/import-agenda",
+      },
+    ],
+    resources: [RESOURCE_TYPE.ENTITY],
+  },
   renameEntity: {
     writes: [
       {
@@ -532,6 +591,18 @@ export const RESOURCE_MUTATION_CONTRACTS = {
       },
     ],
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  // An administrator decides whether AI actions may run on members'
+  // computers; the organization settings read shows the switch.
+  updateDesktopAIActions: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "POST",
+        route: "/organization-settings/desktop-ai-actions",
+      },
+    ],
+    resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   // An administrator turns the decision model on or off for verification
   // verdicts; the organization's AI configuration read shows the switch.

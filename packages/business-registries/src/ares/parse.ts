@@ -1,5 +1,11 @@
 import { encodeRegistryComponent } from "../shared/encode-registry-component.js";
 import { getAresCourtName } from "./court-names.js";
+import {
+  type AresSource,
+  aresSourceStateKey,
+  isAresSourceState,
+  parseAresSource,
+} from "./sources.js";
 import type {
   AresAddress,
   AresBodyMember,
@@ -10,6 +16,7 @@ import type {
   AresSearchEntry,
   AresSearchResult,
   AresStatutoryBody,
+  AresSubjectRecord,
   AresVrBodyMember,
   AresVrPrimaryRecord,
   AresVrResponse,
@@ -61,16 +68,87 @@ export const parseResRecord = (record: AresResRecord): AresCompany => ({
   legalForm: record.pravniForma ?? null,
   address: record.sidlo ? parseAddress(record.sidlo) : null,
   dateEstablished: record.datumVzniku ?? null,
+  dateDissolved: null,
   dateRegistered: record.datumZapisu ?? null,
   czNace: record.czNace ?? [],
   registryUrl: `${ARES_RES_URL}${encodeRegistryComponent(record.ico)}`,
+  source: "res",
   status: null,
   courtFile: null,
   shareCapital: null,
   statutoryBodies: [],
   actingClause: null,
+  rzp: { status: "not_requested" },
   vrEnrichmentStatus: "not_requested",
 });
+
+// ---------------------------------------------------------------------------
+// Basic subject record → AresCompany (subjects outside RES)
+// ---------------------------------------------------------------------------
+
+const subjectLegalForm = (
+  record: AresSubjectRecord,
+  source: AresSource | null,
+): string | null => {
+  if (record.pravniForma) {
+    return record.pravniForma;
+  }
+  if (record.pravniFormaRos) {
+    return record.pravniFormaRos;
+  }
+  const details = record.dalsiUdaje ?? [];
+  const primary =
+    source === null
+      ? undefined
+      : details.find((entry) => parseAresSource(entry.datovyZdroj) === source);
+  for (const entry of primary ? [primary, ...details] : details) {
+    // An empty `pravniForma` must not hide the ROS code.
+    const code = entry.pravniForma || entry.pravniFormaRos;
+    if (code) {
+      return code;
+    }
+  }
+  return null;
+};
+
+const subjectSourceState = (
+  record: AresSubjectRecord,
+  source: AresSource | null,
+): string | null => {
+  if (source === null) {
+    return null;
+  }
+  const state = record.seznamRegistraci?.[aresSourceStateKey(source)];
+  return isAresSourceState(state) ? state : null;
+};
+
+/** IČO of a basic subject record (`ico`, or `icoId` when only that is set). */
+export const aresSubjectIco = (record: AresSubjectRecord): string =>
+  record.ico ?? record.icoId;
+
+export const parseSubjectRecord = (record: AresSubjectRecord): AresCompany => {
+  const source = parseAresSource(record.primarniZdroj);
+  const ico = aresSubjectIco(record);
+  return {
+    ico,
+    name: record.obchodniJmeno,
+    legalForm: subjectLegalForm(record, source),
+    address: record.sidlo ? parseAddress(record.sidlo) : null,
+    dateEstablished: record.datumVzniku ?? null,
+    dateDissolved: record.datumZaniku ?? null,
+    dateRegistered: null,
+    czNace: record.czNace ?? [],
+    registryUrl: `${ARES_RES_URL}${encodeRegistryComponent(ico)}`,
+    source,
+    status: subjectSourceState(record, source),
+    courtFile: null,
+    shareCapital: null,
+    statutoryBodies: [],
+    actingClause: null,
+    vrEnrichmentStatus: "not_requested",
+    rzp: { status: "not_requested" },
+  };
+};
 
 // ---------------------------------------------------------------------------
 // VR helpers

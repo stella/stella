@@ -119,6 +119,32 @@ const descendants = (node: PlanNode): PlanNode[] => {
   return found;
 };
 
+const INDEX_DESCENT_NODE_TYPES = new Set([
+  "Index Scan",
+  "Index Only Scan",
+  "Bitmap Index Scan",
+]);
+
+/**
+ * How many times an executed plan descended an index: every index scan node,
+ * once per loop it actually ran. Each descent reads the index's levels, so
+ * an index one level deeper costs each descent one page.
+ */
+export const indexDescents = (root: PlanNode): number => {
+  let descents = 0;
+  for (const node of [root, ...descendants(root)]) {
+    if (!INDEX_DESCENT_NODE_TYPES.has(field(node, "Node Type") ?? "")) {
+      continue;
+    }
+    const loops = node["Actual Loops"];
+    descents +=
+      typeof loops === "number"
+        ? loops
+        : panic("An executed index scan has no actual loops");
+  }
+  return descents;
+};
+
 const attachedDescendants = (node: PlanNode): PlanNode[] => {
   const found: PlanNode[] = [];
   for (const child of childPlans(node)) {

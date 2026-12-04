@@ -46,6 +46,8 @@ import { compareCodeUnit } from "@stll/collation";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { BASELINE_PATHS } from "./baseline-paths";
+import { readLockedPackages } from "./check-standalone-lockfiles";
+import { extendTemporaryExclude } from "./check-stll-quarantine-excludes";
 import {
   expiringAcceptances,
   type LapsedAcceptance,
@@ -404,13 +406,33 @@ const gatedAdvisoriesFromAuditResult = ({
       }
       const id = ghsaId(advisory);
       const key = `${id}\0${pkg}`;
-      if (!byAdvisory.has(key)) {
+      const vulnerableVersions = asText(advisory["vulnerable_versions"]);
+      const existing = byAdvisory.get(key);
+      // One advisory covering several release lines arrives as one entry per
+      // line. Every line stays in the range, so no copy drops out of the gate.
+      if (existing === undefined) {
         byAdvisory.set(key, {
           id,
           severity,
           package: pkg,
           title: asText(advisory["title"]),
-          vulnerableVersions: asText(advisory["vulnerable_versions"]),
+          vulnerableVersions,
+        });
+      } else {
+        // An entry without a range keeps the merged range empty, so the
+        // assessment still fails closed on it.
+        const ranges = [
+          ...existing.vulnerableVersions.split(" || "),
+          vulnerableVersions,
+        ];
+        byAdvisory.set(key, {
+          ...existing,
+          severity: [existing.severity, severity].includes("critical")
+            ? "critical"
+            : "high",
+          vulnerableVersions: ranges.includes("")
+            ? ""
+            : [...new Set(ranges)].join(" || "),
         });
       }
     }
@@ -565,15 +587,114 @@ const applyRemediationProposal = async (
 
   if (plan.quarantineExclusions.length > 0) {
     const bunfigPath = path.resolve(REPO_ROOT, "bunfig.toml");
-    let bunfig = await Bun.file(bunfigPath).text();
-    for (const exclusion of plan.quarantineExclusions) {
-      const entry = `  "${exclusion.package}", # quarantine-expires: ${exclusion.quarantineExpires}`;
-      if (!bunfig.includes(`"${exclusion.package}"`)) {
-        bunfig = addQuarantineExclusion(bunfig, entry);
+    const bunfig = await Bun.file(bunfigPath).text();
+    await Bun.write(
+      bunfigPath,
+      withQuarantineExclusions({
+        bunfig,
+        exclusions: plan.quarantineExclusions,
+      }),
+    );
+    // Bun reads only the bunfig.toml of the directory it installs in, so a
+    // standalone lockfile that resolves an excluded package needs the same
+    // exclusion (scripts/check-standalone-lockfiles.ts enforces the match).
+    for (const lockfile of await trackedStandaloneBunLockfiles()) {
+      const standaloneBunfigPath = path.resolve(
+        REPO_ROOT,
+        path.dirname(lockfile),
+        "bunfig.toml",
+      );
+      const standaloneBunfig = Bun.file(standaloneBunfigPath);
+      if (!(await standaloneBunfig.exists())) {
+        continue;
+      }
+      const source = await standaloneBunfig.text();
+      const updated = withQuarantineExclusions({
+        bunfig: source,
+        exclusions: plan.quarantineExclusions,
+        lockedPackages: readLockedPackages(
+          await Bun.file(path.resolve(REPO_ROOT, lockfile)).text(),
+        ),
+      });
+      if (updated !== source) {
+        await Bun.write(standaloneBunfigPath, updated);
       }
     }
-    await Bun.write(bunfigPath, bunfig);
   }
+};
+
+/**
+ * `bunfig` with a quarantine exclusion for each package it does not list yet,
+ * and an existing temporary exclusion extended to a later expiry. With
+ * `lockedPackages`, only the packages that lockfile resolves are touched.
+ */
+export const withQuarantineExclusions = ({
+  bunfig,
+  exclusions,
+  lockedPackages,
+}: {
+  bunfig: string;
+  exclusions: readonly { package: string; quarantineExpires: string }[];
+  lockedPackages?: ReadonlySet<string>;
+}): string => {
+  // One entry excludes the whole package, so it must last until the last of
+  // its selected releases (one per release line) leaves quarantine.
+  const latestExpiry = new Map<string, string>();
+  for (const { package: name, quarantineExpires } of exclusions) {
+    const known = latestExpiry.get(name);
+    if (
+      known === undefined ||
+      Date.parse(quarantineExpires) > Date.parse(known)
+    ) {
+      latestExpiry.set(name, quarantineExpires);
+    }
+  }
+  let current = bunfig;
+  for (const [name, quarantineExpires] of latestExpiry) {
+    if (lockedPackages !== undefined && !lockedPackages.has(name)) {
+      continue;
+    }
+    if (current.includes(`"${name}"`)) {
+      current = extendTemporaryExclude({
+        bunfig: current,
+        name,
+        expiresAt: quarantineExpires,
+      });
+      continue;
+    }
+    current = addQuarantineExclusion(
+      current,
+      `  "${name}", # quarantine-expires: ${quarantineExpires}`,
+    );
+  }
+  return current;
+};
+
+/** Tracked Bun lockfiles outside the root, as repository-relative paths. */
+const trackedStandaloneBunLockfiles = async (): Promise<string[]> => {
+  const proc = Bun.spawn(["git", "ls-files", "-z", "--", "*bun.lock"], {
+    cwd: REPO_ROOT,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (exitCode !== 0) {
+    throw new AuditCommandError(
+      `Unable to list tracked lockfiles: ${stderr.trim()}`,
+    );
+  }
+  return stdout
+    .split("\0")
+    .filter(
+      (file) =>
+        file !== "" &&
+        file !== "bun.lock" &&
+        path.basename(file) === "bun.lock",
+    );
 };
 
 const EXCLUDES_KEY = "minimumReleaseAgeExcludes";

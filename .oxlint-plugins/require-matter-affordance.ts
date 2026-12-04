@@ -11,9 +11,9 @@
 // that `to`) hides which one it is, so a new listing can silently ship
 // without the menu. This rule forbids the raw form and forces a choice:
 //   - listing  → wrap the trigger in `<MatterContextMenu>` (or wire it
-//                with `useMatterContextMenu` for elements that can't be
-//                wrapped, e.g. a table `<TableRow>`),
-//   - reference → use `<MatterRefLink workspaceId={...}>`.
+//                with `useMatterContextMenu`, e.g. a table `<TableRow>`).
+//   - matter link → use `<MatterRef matter={...} />` for the tile and name.
+//     A listing can keep a custom link only in the existing listing owner.
 //
 // Scope: JSX links only. Imperative `navigate({ to: ... })`, `redirect()`,
 // and `<Navigate>` are route control flow, not user-facing affordances,
@@ -21,43 +21,36 @@
 
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
-import { isAstNode, isFileIn, isStringLiteral, jsxName } from "./utils.ts";
+import { isAstNode, isFileIn, jsxName, staticStringValue } from "./utils.ts";
 
 const MATTER_ROUTE = "/workspaces/$workspaceId";
 
-// Files that legitimately render a raw matter link:
-//   - the two sanctioned primitives themselves,
-//   - the sidebar, whose bespoke row wires the shared menu via
-//     `useMatterActions` rather than the `<MatterContextMenu>` wrapper,
-//   - the active-matter breadcrumb, which carries its own in-place
-//     rename + context menu.
+// The sidebar and active breadcrumb own custom rows with the tile and
+// their inline rename, colour and context-menu controls.
 const SANCTIONED_FILES = [
-  "matter-ref-link.tsx",
-  "matter-context-menu.tsx",
-  "app-sidebar.tsx",
-  "workspace-breadcrumb.tsx",
+  "apps/web/src/components/matter-ref.tsx",
+  "apps/web/src/components/app-sidebar.tsx",
+  "apps/web/src/components/breadcrumbs/workspace-breadcrumb.tsx",
 ];
 
-// A matter link nested inside this element already carries the shared
-// menu, so its `to` is sanctioned wherever it appears.
+// This listing already renders its own tile and metadata in the link.
+// A context-menu wrapper alone cannot make arbitrary link content a matter label.
+const CUSTOM_LISTINGS = [
+  "apps/web/src/routes/_protected.chat/-components/chat-index.page.tsx",
+];
 const LISTING_WRAPPER = "MatterContextMenu";
+const CHAT_MATTER_PICKER =
+  "apps/web/src/components/chat/chat-matter-picker.tsx";
 
 // `<Navigate>` is a redirect, not a clickable affordance.
 const REDIRECT_ELEMENTS = new Set(["Navigate"]);
 
-const getStringAttrValue = (value: unknown): string | null => {
-  if (isStringLiteral(value)) {
-    return value.value;
-  }
-  if (
-    isAstNode(value) &&
-    value.type === "JSXExpressionContainer" &&
-    isStringLiteral(value.expression)
-  ) {
-    return value.expression.value;
-  }
-  return null;
-};
+const getStringAttrValue = (value: unknown): string | null =>
+  staticStringValue(
+    isAstNode(value) && value.type === "JSXExpressionContainer"
+      ? value.expression
+      : value,
+  );
 
 const hasListingWrapperAncestor = (node: unknown): boolean => {
   let current = isAstNode(node) ? node.parent : null;
@@ -84,12 +77,9 @@ export default eslintCompatPlugin({
         type: "problem",
         messages: {
           rawMatterLink:
-            `<{{tag}} to="${MATTER_ROUTE}"> hides whether this is a ` +
-            "browsable matter listing or an inline reference. For a " +
-            "listing, wrap the trigger in <MatterContextMenu> (or use " +
-            "useMatterContextMenu) so the shared right-click menu is " +
-            "present. For a reference, use <MatterRefLink workspaceId=" +
-            "{...}>.",
+            `Use <MatterRef matter={...} /> in place of <{{tag}} to="${MATTER_ROUTE}"> ` +
+            "to render the matter's tile and name. Wrap browsable listings " +
+            "in <MatterContextMenu> or wire them with useMatterContextMenu.",
         },
       },
       createOnce(context) {
@@ -113,7 +103,38 @@ export default eslintCompatPlugin({
             if (tag === null || REDIRECT_ELEMENTS.has(tag)) {
               return;
             }
-            if (hasListingWrapperAncestor(opening)) {
+            if (
+              isFileIn(context, CUSTOM_LISTINGS) &&
+              hasListingWrapperAncestor(opening)
+            ) {
+              return;
+            }
+
+            // The picker already displays the tile and name in its checkbox row.
+            // Its separate icon button opens the same matter in a new tab.
+            const element = opening.parent;
+            const expression = isAstNode(element) ? element.parent : null;
+            const render = isAstNode(expression) ? expression.parent : null;
+            const button = isAstNode(render) ? render.parent : null;
+            if (
+              tag === "Link" &&
+              opening.selfClosing &&
+              isFileIn(context, [CHAT_MATTER_PICKER]) &&
+              isAstNode(render) &&
+              render.type === "JSXAttribute" &&
+              jsxName(render.name) === "render" &&
+              isAstNode(button) &&
+              button.type === "JSXOpeningElement" &&
+              jsxName(button.name) === "Button" &&
+              Array.isArray(opening.attributes) &&
+              opening.attributes.some(
+                (attr: unknown) =>
+                  isAstNode(attr) &&
+                  attr.type === "JSXAttribute" &&
+                  jsxName(attr.name) === "target" &&
+                  getStringAttrValue(attr.value) === "_blank",
+              )
+            ) {
               return;
             }
 

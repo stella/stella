@@ -11,6 +11,7 @@ import type { WorkspaceSummary } from "@/types";
 
 const matter = (id: string, name: string): WorkspaceSummary => ({
   clientName: null,
+  color: null,
   id: toSafeId<"workspace">(id),
   lastActivityAt: null,
   name,

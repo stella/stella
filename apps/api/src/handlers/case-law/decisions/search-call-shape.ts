@@ -27,7 +27,7 @@ export const SEARCH_CALL_INTENT = {
   provision: "provision",
 } as const;
 
-type SearchCallIntent =
+export type SearchCallIntent =
   (typeof SEARCH_CALL_INTENT)[keyof typeof SEARCH_CALL_INTENT];
 
 export const SEARCH_CALL_FILTER = {
@@ -39,7 +39,7 @@ export const SEARCH_CALL_FILTER = {
   other: "other",
 } as const;
 
-type SearchCallFilter =
+export type SearchCallFilter =
   (typeof SEARCH_CALL_FILTER)[keyof typeof SEARCH_CALL_FILTER];
 
 export const SEARCH_CALL_PHRASINGS = {
@@ -48,7 +48,7 @@ export const SEARCH_CALL_PHRASINGS = {
   many: "4-5",
 } as const;
 
-type SearchCallPhrasings =
+export type SearchCallPhrasings =
   (typeof SEARCH_CALL_PHRASINGS)[keyof typeof SEARCH_CALL_PHRASINGS];
 
 export const SEARCH_CALL_PAGE = {
@@ -57,7 +57,8 @@ export const SEARCH_CALL_PAGE = {
   deep: "deep",
 } as const;
 
-type SearchCallPage = (typeof SEARCH_CALL_PAGE)[keyof typeof SEARCH_CALL_PAGE];
+export type SearchCallPage =
+  (typeof SEARCH_CALL_PAGE)[keyof typeof SEARCH_CALL_PAGE];
 
 export type SearchCallShape =
   | {
@@ -74,6 +75,34 @@ export type SearchCallShape =
       phrasings: typeof SEARCH_CALL_PHRASINGS.one;
       page: SearchCallPage;
     };
+
+type ShapeKeyOf<TShape> = TShape extends {
+  intent: infer TIntent extends string;
+  filter: infer TFilter extends string;
+  phrasings: infer TPhrasings extends string;
+  page: infer TPage extends string;
+}
+  ? `${TIntent}/${TFilter}/${TPhrasings}/${TPage}`
+  : never;
+
+/** One string per shape, the key a record and a scorecard group by. */
+export type SearchCallShapeKey = ShapeKeyOf<SearchCallShape>;
+
+export const searchCallShapeKey = (
+  shape: SearchCallShape,
+): SearchCallShapeKey => {
+  switch (shape.intent) {
+    case SEARCH_CALL_INTENT.provision:
+      return `${shape.intent}/${shape.filter}/${shape.phrasings}/${shape.page}`;
+    case SEARCH_CALL_INTENT.identifier:
+    case SEARCH_CALL_INTENT.term:
+    case SEARCH_CALL_INTENT.phrase:
+      return `${shape.intent}/${shape.filter}/${shape.phrasings}/${shape.page}`;
+    default:
+      shape satisfies never;
+      return panic("Unhandled search call intent");
+  }
+};
 
 /**
  * What one input parameter says about a call's shape. Every parameter of a
@@ -104,6 +133,7 @@ export type SearchInputRoles<TInput> = Record<keyof TInput, SearchInputRole>;
 export const SEARCH_DECISIONS_INPUT_ROLES = {
   query: SEARCH_INPUT_ROLE.query,
   facets: SEARCH_INPUT_ROLE.unshaped,
+  termDecisionCounts: SEARCH_INPUT_ROLE.unshaped,
   limit: SEARCH_INPUT_ROLE.unshaped,
   cursor: SEARCH_INPUT_ROLE.page,
   offset: SEARCH_INPUT_ROLE.page,
@@ -234,14 +264,69 @@ type SearchCallShapeOfOptions<TInput extends object> = {
   phrasingClasses: readonly DecisionQueryClass[] | null;
 };
 
+/** Which court filter a call carries, whatever else it filters by. */
+const SEARCH_CALL_COURT_FILTER = {
+  none: "none",
+  court: "court",
+  courts: "courts",
+} as const;
+
+type SearchCallCourtFilter =
+  (typeof SEARCH_CALL_COURT_FILTER)[keyof typeof SEARCH_CALL_COURT_FILTER];
+
+/**
+ * A call's shape and the counts the shape folds away: how many phrasings
+ * exactly, how many filter parameters, and the court filter, which `other`
+ * hides when it is combined with another filter.
+ */
+export type SearchCallProfile = {
+  shape: SearchCallShape;
+  phrasingCount: number;
+  filterCount: number;
+  courtFilter: SearchCallCourtFilter;
+};
+
+const courtFilterOf = (
+  filters: ReadonlySet<FilterRole>,
+): SearchCallCourtFilter => {
+  if (filters.has(SEARCH_INPUT_ROLE.courts)) {
+    return SEARCH_CALL_COURT_FILTER.courts;
+  }
+  return filters.has(SEARCH_INPUT_ROLE.court)
+    ? SEARCH_CALL_COURT_FILTER.court
+    : SEARCH_CALL_COURT_FILTER.none;
+};
+
+/** The one profile a validated search input has. */
+export const searchCallProfileOf = <TInput extends object>(
+  options: SearchCallShapeOfOptions<TInput>,
+): SearchCallProfile => {
+  const { shape, filters, filterCount } = classifySearchInput(options);
+  return {
+    shape,
+    phrasingCount: options.phrasingClasses?.length ?? 1,
+    filterCount,
+    courtFilter: courtFilterOf(filters),
+  };
+};
+
 /** The one shape a validated search input has. */
-export const searchCallShapeOf = <TInput extends object>({
+export const searchCallShapeOf = <TInput extends object>(
+  options: SearchCallShapeOfOptions<TInput>,
+): SearchCallShape => classifySearchInput(options).shape;
+
+const classifySearchInput = <TInput extends object>({
   input,
   roles,
   phrasingClasses,
-}: SearchCallShapeOfOptions<TInput>): SearchCallShape => {
+}: SearchCallShapeOfOptions<TInput>): {
+  shape: SearchCallShape;
+  filters: ReadonlySet<FilterRole>;
+  filterCount: number;
+} => {
   const roleByKey = new Map<string, SearchInputRole>(Object.entries(roles));
   const filters = new Set<FilterRole>();
+  let filterCount = 0;
   let page: SearchCallPage = SEARCH_CALL_PAGE.first;
   for (const [key, value] of Object.entries(input)) {
     const role =
@@ -254,10 +339,12 @@ export const searchCallShapeOf = <TInput extends object>({
       case SEARCH_INPUT_ROLE.courts:
       case SEARCH_INPUT_ROLE.filter:
         filters.add(role);
+        filterCount += 1;
         break;
       case SEARCH_INPUT_ROLE.provision:
         if (phrasingClasses !== null) {
           filters.add(role);
+          filterCount += 1;
         }
         break;
       case SEARCH_INPUT_ROLE.page:
@@ -277,19 +364,27 @@ export const searchCallShapeOf = <TInput extends object>({
   if (phrasingClasses === null) {
     const filter = filterOf(filters);
     return {
-      intent: SEARCH_CALL_INTENT.provision,
-      filter:
-        filter === SEARCH_CALL_FILTER.provision
-          ? panic("A provision list cannot be filtered by its own provision")
-          : filter,
-      phrasings: SEARCH_CALL_PHRASINGS.one,
-      page,
+      shape: {
+        intent: SEARCH_CALL_INTENT.provision,
+        filter:
+          filter === SEARCH_CALL_FILTER.provision
+            ? panic("A provision list cannot be filtered by its own provision")
+            : filter,
+        phrasings: SEARCH_CALL_PHRASINGS.one,
+        page,
+      },
+      filters,
+      filterCount,
     };
   }
   return {
-    intent: intentOf(phrasingClasses),
-    filter: filterOf(filters),
-    phrasings: phrasingsOf(phrasingClasses.length),
-    page,
+    shape: {
+      intent: intentOf(phrasingClasses),
+      filter: filterOf(filters),
+      phrasings: phrasingsOf(phrasingClasses.length),
+      page,
+    },
+    filters,
+    filterCount,
   };
 };

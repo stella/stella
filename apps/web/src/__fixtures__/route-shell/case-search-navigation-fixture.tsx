@@ -16,6 +16,9 @@ import type { PublicLawData } from "@/lib/public-law-api";
 import type { FixtureRuntime } from "./route-shell-provider-fixture";
 
 type SearchResponse = PublicLawData<typeof api.case.decisions.search.post>;
+type SearchDescriptionResponse = PublicLawData<
+  typeof api.case.decisions.search.facets.post
+>;
 const query = "odpovědnost za škodu";
 const searchBody = v.object({
   query: v.string(),
@@ -62,19 +65,10 @@ const response = (offset: number) =>
       decisionId: `00000000-0000-4000-8000-${String(offset + index + 1).padStart(12, "0")}`,
       caseNumber: `SYN ${offset + index + 1}/2026`,
     })),
-    facets:
-      offset > 0
-        ? null
-        : {
-            court: [],
-            courtYear: null,
-            year: [],
-            decisionType: [],
-            source: [],
-            language: [],
-          },
-    total:
-      offset > 0 ? SEARCH_TOTAL_NOT_COUNTED : { type: "estimate", count: 366 },
+    // The page carries no description: the count and the facets are the
+    // description request's (`/v1/case/decisions/search/facets`).
+    facets: null,
+    total: SEARCH_TOTAL_NOT_COUNTED,
     hitOrder: "all_words_first",
     relaxedHitCount: 0,
     termDecisionCounts: null,
@@ -90,6 +84,20 @@ const response = (offset: number) =>
       },
     ],
   }) satisfies SearchResponse;
+
+/** A search's description: its facets and its count over the result set. */
+const searchDescription = (count: number) =>
+  ({
+    facets: {
+      court: [],
+      courtYear: null,
+      year: [],
+      decisionType: [],
+      source: [],
+      language: [],
+    },
+    total: { type: "estimate", count },
+  }) satisfies SearchDescriptionResponse;
 
 export const declareCaseSearchNavigationCases = (fixture: FixtureRuntime) => {
   const audienceCases = [
@@ -340,18 +348,23 @@ export const declareCaseSearchNavigationCases = (fixture: FixtureRuntime) => {
   }
 
   test("case search uses the same requests for ten times as many matches at a fixed page size", async () => {
-    const measurements: { searches: number; facets: number }[] = [];
+    const measurements: {
+      searches: number;
+      descriptions: number;
+      facets: number;
+    }[] = [];
     for (const count of [366, 3660]) {
       fixture.state.audience = "anonymous";
       fixture.state.response = async (request) => {
-        if (new URL(request.url).pathname !== "/v1/case/decisions/search") {
+        const pathname = new URL(request.url).pathname;
+        if (pathname === "/v1/case/decisions/search/facets") {
+          return Response.json(searchDescription(count));
+        }
+        if (pathname !== "/v1/case/decisions/search") {
           return undefined;
         }
         const body = v.parse(searchBody, await request.json());
-        return Response.json({
-          ...response(body.offset),
-          ...(body.offset === 0 && { total: { type: "estimate", count } }),
-        } satisfies SearchResponse);
+        return Response.json(response(body.offset));
       };
       const requestStart = fixture.requests.length;
       const runtime = await mountCaseSearch(fixture);
@@ -375,6 +388,9 @@ export const declareCaseSearchNavigationCases = (fixture: FixtureRuntime) => {
           searches: requests.filter(
             (path) => path === "/v1/case/decisions/search",
           ).length,
+          descriptions: requests.filter(
+            (path) => path === "/v1/case/decisions/search/facets",
+          ).length,
           facets: requests.filter(
             (path) => path === "/v1/case/decisions/facets",
           ).length,
@@ -384,8 +400,8 @@ export const declareCaseSearchNavigationCases = (fixture: FixtureRuntime) => {
       }
     }
     expect(measurements).toEqual([
-      { searches: 3, facets: 1 },
-      { searches: 3, facets: 1 },
+      { searches: 3, descriptions: 1, facets: 1 },
+      { searches: 3, descriptions: 1, facets: 1 },
     ]);
   });
 

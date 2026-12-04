@@ -14,7 +14,7 @@ export const OverviewStatCardsPlayground = () => (
   <div className="flex flex-col gap-6 p-4" data-playground-section="overview">
     {[320, 960].map((width) => (
       <div className="@container" key={width} style={{ width }}>
-        <div className="grid gap-3 @sm:grid-cols-2 @3xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @3xl:grid-cols-4">
           <StatCard
             icon={<CalendarClockIcon className="size-4" />}
             label="workspaces.overview.nextDeadline"

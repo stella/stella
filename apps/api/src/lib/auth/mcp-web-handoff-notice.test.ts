@@ -12,9 +12,9 @@ test("a handoff session on a new device sends the account notice", async () => {
   const restoreRuntime = setRuntimeModeForTesting({
     mode: RUNTIME_MODE.strict,
   });
-  const notice = spyOn(email, "sendNewDeviceLoginEmail").mockResolvedValue(
-    undefined,
-  );
+  const notice = spyOn(email, "sendNewDeviceLoginEmail").mockResolvedValue({
+    type: "accepted_untracked",
+  });
   const previousSessions = spyOn(
     rootDb.query.session,
     "findMany",

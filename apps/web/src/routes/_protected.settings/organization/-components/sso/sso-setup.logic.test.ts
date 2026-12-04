@@ -10,10 +10,8 @@ import {
 } from "@stll/api-contract/sso";
 import { assertProperty } from "@stll/property-testing";
 
-import {
-  SSO_CONNECTION_ID_PATTERN,
-  SSO_SETUP_KIND,
-} from "@/routes/_protected.settings/-organization.sso-search.logic";
+import { SSO_SETUP_KIND } from "@/features/sso/sso-setup-kinds";
+import { SSO_CONNECTION_ID_PATTERN } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import {
   afterGuideSave,
@@ -23,6 +21,7 @@ import {
   INITIAL_SAML_METADATA_DRAFT,
   oidcDiscoveryTarget,
   parseSeatLimitInput,
+  parseSetupContinuation,
   providerPickerView,
   resolveGuideConnection,
   resolveGuideStep,
@@ -150,7 +149,11 @@ describe("provider logos", () => {
     ["https://firm.oktapreview.com", "okta"],
     ["https://idp.example.test/saml", null],
     ["https://notokta.com", null],
+    ["https://LOGIN.microsoftonline.com/tenant/v2.0", "microsoft"],
     ["https://accounts.google.com.example.test", null],
+    ["https://okta.com.example.test", null],
+    ["https://sts.windows.net.example.test", null],
+    ["urn:example:idp", null],
     ["not a url", null],
   ] as const)("%s is drawn as %p", (issuer, brand) => {
     expect(identifySsoBrand(issuer)).toBe(brand);
@@ -198,7 +201,6 @@ describe("seat limit input", () => {
         }
         expect(
           v.safeParse(updateOrganizationSsoPolicyBodySchema, {
-            requirement: "optional",
             seatLimit: parsed.seatLimit,
           }).success,
         ).toBe(true);
@@ -213,7 +215,6 @@ describe("seat limit input", () => {
         fc.integer({ min: -10, max: ORGANIZATION_SSO_SEAT_LIMIT_MAX + 10 }),
         (seatLimit) => {
           const accepted = v.safeParse(updateOrganizationSsoPolicyBodySchema, {
-            requirement: "optional",
             seatLimit,
           }).success;
           expect(
@@ -230,18 +231,24 @@ describe("seat limit input", () => {
 
 describe("domains a new connection covers", () => {
   test("a sole verified domain is covered even when it was unticked", () => {
-    expect(coveredSsoDomains(["a.example.test"], new Set())).toEqual([
-      "a.example.test",
-    ]);
+    expect(
+      coveredSsoDomains(["a.example.test"], new Set(["a.example.test"])),
+    ).toEqual(["a.example.test"]);
   });
 
-  test("with several verified domains, only the ticked ones", () => {
+  test("with several verified domains, every one not unticked", () => {
     expect(
       coveredSsoDomains(
         ["a.example.test", "b.example.test"],
         new Set(["b.example.test", "gone.example.test"]),
       ),
-    ).toEqual(["b.example.test"]);
+    ).toEqual(["a.example.test"]);
+  });
+
+  test("a domain verified after the guide opened is covered", () => {
+    expect(
+      coveredSsoDomains(["a.example.test", "late.example.test"], new Set()),
+    ).toEqual(["a.example.test", "late.example.test"]);
   });
 });
 
@@ -528,5 +535,42 @@ describe("after the connect step saved", () => {
         }),
       ).toBe("none");
     }
+  });
+});
+
+describe("continuing a setup another administrator sent", () => {
+  test("a whole setup link opens that provider's guide with its connection", () => {
+    expect(
+      parseSetupContinuation(
+        " https://app.example.test/settings/organization/sso?setup=entra&connection=sso_saml_ab12cd34&step=3 ",
+      ),
+    ).toEqual({ type: "link", kind: "entra", connection: "sso_saml_ab12cd34" });
+  });
+
+  test("a bare connection id, or a link without a guide, waits for the provider", () => {
+    expect(parseSetupContinuation("sso_saml_ab12cd34")).toEqual({
+      type: "id",
+      connection: "sso_saml_ab12cd34",
+    });
+    expect(
+      parseSetupContinuation(
+        "https://app.example.test/settings/organization/sso?connection=sso_saml_ab12cd34",
+      ),
+    ).toEqual({ type: "id", connection: "sso_saml_ab12cd34" });
+  });
+
+  test("anything else is refused rather than guessed", () => {
+    expect(parseSetupContinuation("")).toEqual({ type: "empty" });
+    expect(parseSetupContinuation("ab12cd34")).toEqual({ type: "invalid" });
+    expect(
+      parseSetupContinuation(
+        "https://app.example.test/settings/organization/sso?setup=entra",
+      ),
+    ).toEqual({ type: "invalid" });
+    expect(
+      parseSetupContinuation(
+        "https://app.example.test/?setup=entra&connection=../../x",
+      ),
+    ).toEqual({ type: "invalid" });
   });
 });

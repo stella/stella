@@ -42,6 +42,7 @@ type ParsedGenerationColumnDisposition =
 const PARSED_GENERATION_COLUMNS = {
   id: "bookkeeping",
   sourceId: "parse-input-or-output",
+  sourceRedistribution: "bookkeeping",
   caseNumber: "parse-input-or-output",
   caseNumberType: "parse-input-or-output",
   citationKey: "parse-input-or-output",

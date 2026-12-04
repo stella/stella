@@ -105,8 +105,10 @@ const CompanySpecificationEditor = ({
   });
   const { format } = library;
   const [debouncedFormat] = useDebounce(format, FORMAT_DEBOUNCE_MS);
-  const { data, error, isPending } = useResourceQuery({
-    enabled: library.saved.isSuccess && format === debouncedFormat,
+  const explicit = registry === "orsr";
+  const readyToPreview = library.saved.isSuccess && format === debouncedFormat;
+  const { data, error, isFetching, isPending, refetch } = useResourceQuery({
+    enabled: !explicit && readyToPreview,
     resourceReads: { type: "independent" },
     queryKey: companySpecificationQueryKey({
       activeOrganizationId,
@@ -121,6 +123,9 @@ const CompanySpecificationEditor = ({
             registry,
             number: companyId,
             format: debouncedFormat.trim() === "" ? null : debouncedFormat,
+            ...(registry === "orsr"
+              ? { purpose: "commercial-register-extract" }
+              : {}),
           },
           { fetch: { signal } },
         ),
@@ -189,7 +194,7 @@ const CompanySpecificationEditor = ({
         </div>
       </div>
       <div className="bg-muted/40 rounded-lg p-3 shadow-sm">
-        {isPending && !library.saved.isError ? (
+        {isPending && !library.saved.isError && (!explicit || isFetching) ? (
           <div className="space-y-2">
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-4/5" />
@@ -233,6 +238,19 @@ const CompanySpecificationEditor = ({
           </p>
         ) : null}
         <div className="mt-1 flex items-center justify-end gap-1">
+          {explicit ? (
+            <Button
+              disabled={!readyToPreview || isFetching}
+              disabledReason={t("common.loading")}
+              onClick={() =>
+                detached(refetch(), "company-specification.preview")
+              }
+              size="sm"
+              variant="outline"
+            >
+              {t("common.preview")}
+            </Button>
+          ) : null}
           <CompanyFormatPicker library={library} />
           <Button
             aria-label={t("templates.fieldLookupFormats")}

@@ -50,6 +50,7 @@ true satisfies MissingSavedTimeNarrativeColumn extends never ? true : never;
 true satisfies UnexpectedSavedTimeNarrativeColumn extends never ? true : never;
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "List the signed-in user's saved time narratives in the active organization, ordered by name with cursor pagination.",

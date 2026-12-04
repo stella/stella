@@ -1,4 +1,8 @@
+import { Result } from "better-result";
+
+import { isBrowserHost } from "@stll/api-contract/desktop-billing-drafts";
 import type { DesktopTimeEntryBatch } from "@stll/api-contract/desktop-time-entries";
+import { Temporal } from "@stll/time";
 
 import activityContract from "../../fixtures/activity-contract.json" with { type: "json" };
 import {
@@ -51,6 +55,7 @@ export type ActivitySegment = {
   matterId?: string | null;
   windowTitle?: string | null;
   document?: string | null;
+  browserHost?: string | null;
   /** Time on a call in this app, whatever was in front. */
   call?: boolean;
   /** RFC 3339 instants. */
@@ -61,6 +66,11 @@ export type ActivitySegment = {
 export type ActivityAppExclusion = {
   identifier: string;
   name: string;
+};
+
+export type ActivityScopedExclusion = {
+  app: ActivityAppExclusion;
+  keyword: string;
 };
 
 /** A range filed under a matter by id. The matter's name is read under the
@@ -120,28 +130,41 @@ export type ActivityCaptureSettings = {
   sourceAppVisuals: ClipboardSourceAppVisual[];
 };
 
+type ActivityPause =
+  | { type: "timed"; resumeAt: string }
+  | { type: "manual"; reason: ActivityStopReason };
+
+export type ActivityRecordingState = {
+  persistence: ActivityPersistenceStatus;
+  recordingStatus: ActivityRecordingStatus;
+  pause?: ActivityPause;
+  /** Set while Activity cannot record; the history is then read-only. */
+  stoppedReason: ActivityStopReason | null;
+};
+
 /**
  * What `activity_get_settings` returns to the Settings window: settings,
  * deletion state and the names of the apps recorded on `date`, never the
  * timeline.
  */
-export type ActivitySettingsSnapshot = ActivityCaptureSettings & {
-  /** Local calendar dates as `YYYY-MM-DD`. */
-  date: string;
-  today: string;
-  earliestDate: string;
-  latestDate: string;
-  deletionStatus: ActivityDeletionStatus;
-  persistence: ActivityPersistenceStatus;
-  retention: ActivityRetention;
-  excludedApps: ActivityAppExclusion[];
-  detectCalls: boolean;
-  calendarSource: ActivityCalendarSource;
-  otherAccountHistoryDays: number;
-  apps: ActivityAppExclusion[];
-};
+export type ActivitySettingsSnapshot = ActivityCaptureSettings &
+  ActivityRecordingState & {
+    /** Local calendar dates as `YYYY-MM-DD`. */
+    date: string;
+    today: string;
+    earliestDate: string;
+    latestDate: string;
+    deletionStatus: ActivityDeletionStatus;
+    retention: ActivityRetention;
+    excludedApps: ActivityAppExclusion[];
+    scopedExclusions: ActivityScopedExclusion[];
+    detectCalls: boolean;
+    calendarSource: ActivityCalendarSource;
+    otherAccountHistoryDays: number;
+    apps: ActivityAppExclusion[];
+  };
 
-export type ActivityDaySnapshot = {
+export type ActivityDaySnapshot = ActivityRecordingState & {
   /** Local calendar dates as `YYYY-MM-DD`. */
   date: string;
   deletionStatus: ActivityDeletionStatus;
@@ -166,8 +189,6 @@ export type ActivityDaySnapshot = {
   browserTitlesManaged: boolean;
   calendarSource: ActivityCalendarSource;
   otherAccountHistoryDays: number;
-  persistence: ActivityPersistenceStatus;
-  recordingStatus: ActivityRecordingStatus;
   retention: ActivityRetention;
   segments: ActivitySegment[];
   sourceAppVisuals: ClipboardSourceAppVisual[];
@@ -175,8 +196,6 @@ export type ActivityDaySnapshot = {
   unreadable: boolean;
   gaps: ActivityGap[];
   outages: ActivityDayOutages;
-  /** Set while Activity cannot record; the history is then read-only. */
-  stoppedReason: ActivityStopReason | null;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -265,6 +284,7 @@ const isSegment = (value: unknown): value is ActivitySegment => {
     end,
     windowTitle,
     document,
+    browserHost,
     matterId,
     call,
   } = value;
@@ -278,6 +298,9 @@ const isSegment = (value: unknown): value is ActivitySegment => {
       typeof matterId === "string") &&
     isOptionalMetadata(windowTitle) &&
     isOptionalMetadata(document) &&
+    (browserHost === undefined ||
+      browserHost === null ||
+      (typeof browserHost === "string" && isBrowserHost(browserHost))) &&
     (call === undefined || typeof call === "boolean")
   );
 };
@@ -289,6 +312,12 @@ const isExclusion = (value: unknown): value is ActivityAppExclusion => {
   const { identifier, name } = value;
   return typeof identifier === "string" && typeof name === "string";
 };
+
+const isScopedExclusion = (value: unknown): value is ActivityScopedExclusion =>
+  isRecord(value) &&
+  isExclusion(value["app"]) &&
+  typeof value["keyword"] === "string" &&
+  value["keyword"].trim().length > 0;
 
 const isDraftedEntry = (value: unknown) => {
   if (!isRecord(value)) {
@@ -405,31 +434,48 @@ const isGap = (value: unknown): value is ActivityGap => {
   );
 };
 
+const isActivityPause = (pause: unknown): boolean => {
+  if (!isRecord(pause)) {
+    return false;
+  }
+  const { type, reason, resumeAt } = pause;
+  if (type === "manual") {
+    return isActivityStopReason(reason);
+  }
+  return (
+    type === "timed" &&
+    typeof resumeAt === "string" &&
+    Result.isOk(Result.try(() => Temporal.Instant.from(resumeAt)))
+  );
+};
+
+const isRecordingState = (value: Record<string, unknown>): boolean => {
+  const { pause, recordingStatus, stoppedReason } = value;
+  return (
+    isOneOf(ACTIVITY_RECORDING_STATUSES, recordingStatus) &&
+    (stoppedReason === null || isActivityStopReason(stoppedReason)) &&
+    (pause === undefined ||
+      (recordingStatus === "paused" && isActivityPause(pause)))
+  );
+};
+
 export const isActivityDaySnapshot = (
   value: unknown,
 ): value is ActivityDaySnapshot => {
   if (!isRecord(value)) {
     return false;
   }
-  const {
-    unreadable,
-    recordingStatus,
-    segments,
-    gaps,
-    outages,
-    stoppedReason,
-  } = value;
+  const { unreadable, segments, gaps, outages } = value;
   return (
     isSettingsState(value) &&
     typeof unreadable === "boolean" &&
     isReviewState(value) &&
-    isOneOf(ACTIVITY_RECORDING_STATUSES, recordingStatus) &&
+    isRecordingState(value) &&
     Array.isArray(segments) &&
     segments.every(isSegment) &&
     Array.isArray(gaps) &&
     gaps.every(isGap) &&
-    isDayOutages(outages) &&
-    (stoppedReason === null || isActivityStopReason(stoppedReason))
+    isDayOutages(outages)
   );
 };
 
@@ -439,8 +485,13 @@ export const isActivitySettingsSnapshot = (
   if (!isRecord(value)) {
     return false;
   }
-  const { apps } = value;
+  const { apps, scopedExclusions } = value;
   return (
-    isSettingsState(value) && Array.isArray(apps) && apps.every(isExclusion)
+    isSettingsState(value) &&
+    isRecordingState(value) &&
+    Array.isArray(apps) &&
+    apps.every(isExclusion) &&
+    Array.isArray(scopedExclusions) &&
+    scopedExclusions.every(isScopedExclusion)
   );
 };

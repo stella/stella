@@ -38,6 +38,7 @@ import { callerDownloadSource } from "@/api/lib/s3-presign";
 
 export const readFileEndpoint = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     contentDelivery: { type: "audited" },
     permissions: { workspace: ["read"] },
@@ -92,6 +93,7 @@ export const readFileEndpoint = createSafeHandler(
 
 export const readEmailHtmlPreviewEndpoint = createSafeHandler(
   {
+    effect: "unverified",
     contract: "patch",
     contentDelivery: {
       type: "none",
@@ -160,6 +162,7 @@ export const readEmailHtmlPreviewEndpoint = createSafeHandler(
 
 export const printPdfEndpoint = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.standard,
     contentDelivery: { type: "audited" },
@@ -194,6 +197,7 @@ export const printPdfEndpoint = createSafeHandler(
 
 export const stampedDownloadEndpoint = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.standard,
     contentDelivery: { type: "audited" },
@@ -231,6 +235,7 @@ export const stampedDownloadEndpoint = createSafeHandler(
 
 export const readDocumentPropertiesEndpoint = createSafeHandler(
   {
+    effect: "unverified",
     contract: "patch",
     contentDelivery: {
       type: "none",
@@ -301,6 +306,7 @@ const AUTHORED_PROPERTY_BODY = {
 
 export const updateDocumentPropertiesEndpoint = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     contentDelivery: {
       type: "none",
@@ -346,6 +352,7 @@ export const updateDocumentPropertiesEndpoint = createSafeHandler(
 
 export const scrubbedDownloadEndpoint = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.standard,
     contentDelivery: { type: "audited" },
@@ -386,6 +393,7 @@ export const scrubbedDownloadEndpoint = createSafeHandler(
  */
 export const markedDownloadEndpoint = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     contentDelivery: { type: "audited" },
@@ -424,6 +432,7 @@ export const markedDownloadEndpoint = createSafeHandler(
 
 export const ocrExportEndpoint = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.standard,
     contentDelivery: { type: "audited" },

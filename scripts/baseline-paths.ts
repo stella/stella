@@ -50,6 +50,8 @@ export const BASELINE_PATHS = {
   transferRead: "scripts/transfer-read-guard-baseline.json",
   /** scripts/source-fingerprint-baseline.ts */
   sourceFingerprint: "scripts/source-fingerprint-baseline.json",
+  /** apps/api/src/tests/query-perf/search-score.test.ts */
+  searchScore: "apps/api/src/tests/query-perf/search-score.baseline.json",
   /** apps/api/scripts/mcp-surface-baseline.ts */
   mcpSurface: "apps/api/mcp-surface-baseline.json",
   /** apps/api/scripts/deployment-feature-guard.ts */
@@ -74,6 +76,8 @@ export const BASELINE_PATHS = {
     "apps/api/src/handlers/legislation/fixtures/statute-recall/baseline.json",
   /** apps/web/e2e/helpers/network.ts */
   webNetwork: "apps/web/e2e/network-baseline.json",
+  /** apps/web/e2e/helpers/phone-overflow.ts */
+  webPhoneOverflow: "apps/web/e2e/phone/phone-overflow-baseline.json",
   // The i18n baselines and source locks are produced by
   // `packages/scripts/src/i18n-*.ts` against the messages directory it is
   // given, so the package holds the file name and each catalog contributes the

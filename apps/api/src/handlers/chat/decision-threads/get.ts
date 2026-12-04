@@ -10,6 +10,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Find your own conversation about one case-law decision: the most " +

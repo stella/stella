@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { CorpusMemberTombstonedError } from "@/api/lib/errors/tagged-errors";
 import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-search-generation";
 import {
   buildCaseLawDecisionPreviewQuery,
   buildSearchPreviewQuery,
+  readCaseLawDecisionText,
   readSearchPreview,
 } from "@/api/lib/search/preview";
 import type { GlobalSearchResultType } from "@/api/lib/search/types";
@@ -336,6 +338,28 @@ describe("case-law preview without a search projection row", () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
       readCaseLawText: async () => await Promise.resolve(null),
+    });
+
+    expect(preview.unwrap()).toEqual({
+      type: "plain-text",
+      content: "25 Cdo 1234/2024 - Nejvyšší soud",
+    });
+  });
+
+  test("a stored member the store does not serve previews the title alone", async () => {
+    answering({ ...decisionRow, fulltext: "Synthetic row text." });
+    const preview = await readSearchPreview(query, scopedDb, {
+      readCaseLawText: async (source) =>
+        await readCaseLawDecisionText(source, {
+          storageMode: "dual-write",
+          readStoredText: async () =>
+            await Promise.reject(
+              new CorpusMemberTombstonedError({
+                message: "Fixture member is not served",
+                location: "pack:fixture:0:1",
+              }),
+            ),
+        }),
     });
 
     expect(preview.unwrap()).toEqual({

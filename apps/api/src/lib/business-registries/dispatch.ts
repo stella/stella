@@ -37,9 +37,15 @@ import {
   searchByName as searchBrregByName,
 } from "@stll/business-registries/brreg";
 import {
+  buildCompaniesHouseSectionRequest,
   CompaniesHouseAPIError,
   CompaniesHouseAuthError,
+  companiesHouseChargesPage,
   type CompaniesHouseCompany,
+  companiesHouseOfficersPage,
+  type CompaniesHousePage,
+  companiesHousePscPage,
+  companiesHousePscStatementsPage,
   CompaniesHouseRequestError,
   type CompaniesHouseSearchResult,
   CompaniesHouseValidationError,
@@ -79,9 +85,11 @@ import {
 import {
   KrsAPIError,
   type KrsEntity,
+  type KrsFullDetails,
   KrsRequestError,
   KrsValidationError,
   lookupByKrsNumber,
+  lookupFullByKrsNumber,
   normalizeKrsNumber,
 } from "@stll/business-registries/krs";
 import {
@@ -93,9 +101,9 @@ import {
   type OrsrCompany,
   type OrsrFullRecord,
   OrsrRequestError,
-  type OrsrSearchResult,
+  OrsrSourceRefusedError,
   OrsrValidationError,
-  searchByName as searchOrsrByName,
+  validateIco as validateOrsrIco,
 } from "@stll/business-registries/orsr";
 import {
   lookupByBusinessId,
@@ -123,6 +131,8 @@ import {
   entityUrl as rpoEntityUrl,
   isIcoShape as isRpoIcoShape,
   lookupByIco as lookupRpoByIco,
+  normalizeIco as normalizeRpoIco,
+  observeRegistryRequest,
   type RpoAddress,
   RpoAPIError,
   type RpoEntity,
@@ -141,14 +151,46 @@ import {
   type ViesValidation,
   ViesValidationError,
 } from "@stll/business-registries/vies";
+import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
+import { withTimeout } from "@stll/concurrency/with-timeout";
 import type { CountryCode } from "@stll/country-codes";
 import { classifyFailure } from "@stll/errors";
+import {
+  type GleifCompany,
+  isGleifLei,
+  lookupGleifCompany,
+  searchGleifCompanies,
+} from "@stll/registry-protocols/gleif";
+import type { RegistryFailure } from "@stll/registry-protocols/transport";
+import {
+  type FdicInstitution,
+  isFdicCertificate,
+  lookupFdicInstitution,
+  searchFdicInstitutions,
+} from "@stll/registry-protocols/us-fdic";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { captureError } from "@/api/lib/analytics/capture";
+import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { reserveAresRzpRequest } from "@/api/lib/business-registries/ares-rzp-budget";
 import { normalizeRegisteredCompanyName } from "@/api/lib/business-registries/company-name";
+import {
+  lookupNbsLicences,
+  type NbsLicenceSection,
+} from "@/api/lib/business-registries/nbs-licences";
+import { reserveOrsrRequest } from "@/api/lib/business-registries/orsr-lookup-budget";
+import { reserveKrsEnrichmentRequest } from "@/api/lib/business-registries/pl-request-budget";
+import { authorizedRegistryTransport } from "@/api/lib/business-registries/public-registry-transport";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+import {
+  abortableSleep,
+  createPublisherRequestSlot,
+  publisherGateReserves,
+} from "@/api/lib/rate-limit/publisher-request-gate";
 import { searchWeb } from "@/api/lib/web-search/search";
 import type { WebSearchRequestObserver } from "@/api/lib/web-search/search";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
@@ -156,18 +198,24 @@ import type { WebSearchProvider } from "@/api/lib/web-search/types";
 export { BUSINESS_REGISTRY_SLUGS } from "@stll/api-contract";
 export type { BusinessRegistrySlug } from "@stll/api-contract";
 
+/** Reuse the classified RPO adapter for exact company identity checks. */
+export { lookupRpoByIco };
+export const parseRpoIco = (input: string): string | null =>
+  isRpoIcoShape(input) ? normalizeRpoIco(input) : null;
+
 // ---------------------------------------------------------------------------
 // Jurisdiction codes
 //
-// VIES is an EU-wide pseudo-jurisdiction, not a real country. We widen
-// the registry jurisdiction type to `CountryCode | "EU"` so the unified
-// dispatch + chat tool can route to the VIES adapter without polluting
-// `CountryCode` (which is structurally the ISO 3166-1 alpha-2 set).
+// VIES and GLEIF use regional and global routing codes. Keep these out
+// of the ISO country-code vocabulary used elsewhere.
 // ---------------------------------------------------------------------------
 
 const EU_PSEUDO_JURISDICTION = "EU" as const;
+const WORLD_PSEUDO_JURISDICTION = "001" as const;
 export type RegistryJurisdictionCode =
-  CountryCode | typeof EU_PSEUDO_JURISDICTION;
+  | CountryCode
+  | typeof EU_PSEUDO_JURISDICTION
+  | typeof WORLD_PSEUDO_JURISDICTION;
 
 // ---------------------------------------------------------------------------
 // Normalised cross-registry shapes
@@ -220,16 +268,22 @@ type NameSearchCandidateFailure = {
 type BusinessRegistryHitDetails =
   | { registry: "ares"; company: AresCompany }
   | { registry: "brreg"; entity: BrregEntity }
-  | { registry: "companies-house"; company: CompaniesHouseCompany }
+  | {
+      registry: "companies-house";
+      company: CompaniesHouseCompany;
+      full?: Awaited<ReturnType<typeof readCompaniesHouseFull>>;
+    }
   | { registry: "denue"; establishment: DenueEstablishment }
   | { registry: "edgar"; company: EdgarCompany }
   | { registry: "gcis"; company: GcisCompany }
-  | { registry: "krs"; entity: KrsEntity }
+  | { registry: "gleif"; company: GleifCompany }
+  | { registry: "us-fdic"; institution: FdicInstitution }
+  | { registry: "krs"; entity: KrsEntity; full?: KrsFullDetails }
   | { registry: "orsr"; detail: "standard"; company: OrsrCompany }
   | ({ registry: "orsr"; detail: "full" } & OrsrFullRecord)
   | { registry: "prh"; company: PrhCompany }
   | { registry: "recherche-entreprises"; company: RechercheEntreprisesCompany }
-  | { registry: "rpo"; entity: RpoEntity }
+  | { registry: "rpo"; entity: RpoEntity; nbsLicences?: NbsLicenceSection }
   | { registry: "vies"; validation: ViesValidation };
 
 type MissingBusinessRegistryHitDetails = Exclude<
@@ -276,8 +330,47 @@ export type RegistryLookupResponse =
 
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
-  "full adds history, filings, and linked persons where the register " +
-  "keeps them (ORSR, RPO). Default: standard.";
+  "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator. Default: standard.";
+
+const RPO_REGISTRY_GUIDANCE = "Use rpo for ordinary Slovak company lookups.";
+const ORSR_REGISTRY_GUIDANCE =
+  "Select orsr only for full commercial-register history or filing metadata (IČO and detail full).";
+export const SLOVAK_REGISTRY_GUIDANCE = `${RPO_REGISTRY_GUIDANCE} ${ORSR_REGISTRY_GUIDANCE}`;
+const GLEIF_REGISTRY_GUIDANCE =
+  "Select gleif for an LEI or legal name worldwide.";
+const FDIC_REGISTRY_GUIDANCE = "Select us-fdic for FDIC-insured banks.";
+
+export const describeRegistrySelection = (
+  slugs: readonly BusinessRegistrySlug[],
+): string =>
+  [
+    "Business register to query.",
+    slugs.includes("rpo") ? RPO_REGISTRY_GUIDANCE : "",
+    slugs.includes("orsr") ? ORSR_REGISTRY_GUIDANCE : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** An ordinary Slovak lookup must use RPO. A current ORSR extract needs its own request. */
+export const validateRegistryLookupSelection = (
+  registry: BusinessRegistrySlug,
+  detail: BusinessRegistryLookupDetail | undefined,
+  query: string,
+  purpose?: "commercial-register-extract",
+): HandlerError | undefined =>
+  registry === "orsr" &&
+  ((detail !== "full" && purpose !== "commercial-register-extract") ||
+    !validateOrsrIco(normalizeOrsrIco(query)))
+    ? new HandlerError({
+        status: 400,
+        code: "validation_error",
+        message:
+          purpose === "commercial-register-extract"
+            ? "ORSR requires a valid Slovak IČO"
+            : "ORSR requires a Slovak IČO and full detail",
+        hint: SLOVAK_REGISTRY_GUIDANCE,
+      })
+    : undefined;
 
 type RegistryLookupOptions = {
   observer: RegistryRequestObservation;
@@ -291,9 +384,9 @@ type RegistryLookupOptions = {
 type RegistryJurisdictionRole =
   | { type: "primary" }
   | {
-      type: "supplementary";
-      /** What the register covers beyond the primary one, for agents. */
-      coverage: string;
+      type: "explicit-only";
+      /** When to select this registry explicitly. */
+      guidance: string;
     };
 
 type WebCandidateNameSearch = {
@@ -303,15 +396,21 @@ type WebCandidateNameSearch = {
   identifyingWords: string;
 };
 
+export type RegistryNameSearchFilters = {
+  legalJurisdiction?: string | undefined;
+  location?: string | undefined;
+};
+
 type RegistryNameSearch = (
   input: string,
   options: {
     observer: RegistryRequestObservation;
     permit: ThirdPartyOutboundPermit;
     limit?: number;
+    searchFilters?: RegistryNameSearchFilters;
     credential?: string;
   },
-) => Promise<BusinessRegistryHit[]>;
+) => Promise<BusinessRegistryHit[] | HandlerError>;
 
 type RegistryNameSearchMembers<Slug extends BusinessRegistrySlug> =
   (typeof BUSINESS_REGISTRY_SEARCH_CAPABILITIES)[Slug]["nameSearch"] extends "native"
@@ -336,17 +435,15 @@ type RegistryHandlerBase<Slug extends BusinessRegistrySlug> = {
    * route a user-supplied jurisdiction to the right adapter
    * (CZ → ares, NO → brreg, EU → vies, ...).
    *
-   * Normally an ISO 3166-1 alpha-2 country code. The special "EU"
-   * value is reserved for EU-wide pseudo-jurisdictions (currently
-   * just VIES, which validates VAT numbers across all member states
-   * from a single endpoint).
+   * Usually an ISO 3166-1 alpha-2 country code. EU and 001 identify
+   * the regional VIES and worldwide GLEIF sources.
    */
   country: RegistryJurisdictionCode;
   /**
    * Whether this is the jurisdiction's default register or an additional
    * one. Routing by jurisdiction alone (the chat tool without a `registry`,
-   * the desktop default) resolves to the primary register; a supplementary
-   * register is reached by its slug. Each jurisdiction has one primary.
+   * the desktop default) resolves to the primary register; an explicit-only
+   * register is reached by its slug. A jurisdiction has at most one primary.
    */
   jurisdictionRole: RegistryJurisdictionRole;
   /** Catalog slug used by `isNativeToolEnabledForOrg`. */
@@ -366,7 +463,7 @@ type RegistryHandlerBase<Slug extends BusinessRegistrySlug> = {
   lookup: (
     input: string,
     options: RegistryLookupOptions,
-  ) => Promise<BusinessRegistryHit | null>;
+  ) => Promise<BusinessRegistryHit | HandlerError | null>;
   /** Deployment-level gate for adapters that require server config. */
   isDeployAvailable: (credential?: string) => boolean;
   /**
@@ -402,6 +499,119 @@ export type RegistryHandler<Slug extends BusinessRegistrySlug = never> = [
     : never;
 
 const isAlwaysDeployAvailable = (): boolean => true;
+
+const publicRegistryHandlerError = (failure: RegistryFailure): HandlerError =>
+  failure.type === "validation"
+    ? new HandlerError({
+        status: 400,
+        code: "validation_error",
+        message: failure.message,
+      })
+    : new HandlerError({
+        status: 502,
+        code: "upstream_unavailable",
+        retryable: true,
+        ...(failure.type === "rate-limited" &&
+        failure.retryAfterMs !== undefined
+          ? { retryAfterMs: failure.retryAfterMs }
+          : {}),
+        message: failure.message,
+      });
+
+const mapPublicRegistryError = (error: unknown): HandlerError | null =>
+  HandlerError.is(error) ? error : null;
+
+const gleifCompanyToHit = (company: GleifCompany): BusinessRegistryHit => ({
+  registry: "gleif",
+  id: company.lei,
+  name: company.name,
+  legalForm: company.legalForm,
+  address: company.address,
+  registryUrl: company.registryUrl,
+  details: { registry: "gleif", company },
+});
+
+const GLEIF_HANDLER: RegistryHandler<"gleif"> = {
+  slug: "gleif",
+  displayName: "GLEIF",
+  country: WORLD_PSEUDO_JURISDICTION,
+  jurisdictionRole: {
+    type: "explicit-only",
+    guidance: GLEIF_REGISTRY_GUIDANCE,
+  },
+  nativeToolSlug: "gleif",
+  isCanonicalId: isGleifLei,
+  lookup: async (input, { detail, observer, permit }) => {
+    const result = await lookupGleifCompany(input, {
+      ...(detail === undefined ? {} : { detail }),
+      transport: authorizedRegistryTransport("gleif", permit, observer),
+    });
+    if (result.isErr()) {
+      return publicRegistryHandlerError(result.error);
+    }
+    return result.value === null ? null : gleifCompanyToHit(result.value);
+  },
+  search: async (input, { observer, searchFilters, limit, permit }) => {
+    const jurisdiction = searchFilters?.legalJurisdiction;
+    const result = await searchGleifCompanies(input, {
+      ...(jurisdiction === undefined ? {} : { jurisdiction }),
+      ...(limit === undefined ? {} : { limit }),
+      transport: authorizedRegistryTransport("gleif", permit, observer),
+    });
+    return result.isErr()
+      ? publicRegistryHandlerError(result.error)
+      : result.value.map(gleifCompanyToHit);
+  },
+  isDeployAvailable: isAlwaysDeployAvailable,
+  mapError: mapPublicRegistryError,
+};
+
+const fdicInstitutionToHit = (
+  institution: FdicInstitution,
+): BusinessRegistryHit => ({
+  registry: "us-fdic",
+  id: institution.certificate,
+  name: institution.name,
+  legalForm: institution.legalForm,
+  address: institution.address,
+  registryUrl: institution.registryUrl,
+  details: { registry: "us-fdic", institution },
+});
+
+const FDIC_HANDLER: RegistryHandler<"us-fdic"> = {
+  slug: "us-fdic",
+  displayName: "FDIC BankFind",
+  country: "US",
+  jurisdictionRole: {
+    type: "explicit-only",
+    guidance: FDIC_REGISTRY_GUIDANCE,
+  },
+  nativeToolSlug: "us-fdic",
+  isCanonicalId: isFdicCertificate,
+  lookup: async (input, { detail, observer, permit }) => {
+    const result = await lookupFdicInstitution(input, {
+      ...(detail === undefined ? {} : { detail }),
+      transport: authorizedRegistryTransport("us-fdic", permit, observer),
+    });
+    if (result.isErr()) {
+      return publicRegistryHandlerError(result.error);
+    }
+    return result.value === null ? null : fdicInstitutionToHit(result.value);
+  },
+  search: async (input, { observer, searchFilters, limit, permit }) => {
+    const location = searchFilters?.location;
+    const result = await searchFdicInstitutions(input, {
+      ...(location === undefined ? {} : { location }),
+      ...(limit === undefined ? {} : { limit }),
+      transport: authorizedRegistryTransport("us-fdic", permit, observer),
+    });
+    return result.isErr()
+      ? publicRegistryHandlerError(result.error)
+      : result.value.map(fdicInstitutionToHit);
+  },
+  isDeployAvailable: isAlwaysDeployAvailable,
+  mapError: mapPublicRegistryError,
+};
 
 // ---------------------------------------------------------------------------
 // ARES (Czech Republic)
@@ -452,10 +662,6 @@ const aresCompanyToHit = (company: AresCompany): BusinessRegistryHit => ({
   legalForm: company.legalForm,
   address: aresAddressToHit(company.address),
   registryUrl: company.registryUrl,
-  // Carry the VR-enriched payload (court file, statutory bodies,
-  // acting clause, NACE, …) so chat callers can answer questions the
-  // baseline shape cannot — the legacy `ares_lookup_company` tool
-  // exposed these directly and the dispatch path must not regress.
   details: { registry: "ares", company },
 });
 
@@ -509,6 +715,11 @@ const mapAresError = (error: unknown): HandlerError | null => {
   return null;
 };
 
+const ARES_RZP_FAILURE = failureSink({
+  event: "businessregistries.ares.rzp_lookup_failed",
+  expected: [],
+});
+
 const ARES_HANDLER: RegistryHandler<"ares"> = {
   slug: "ares",
   displayName: "ARES",
@@ -519,6 +730,21 @@ const ARES_HANDLER: RegistryHandler<"ares"> = {
   lookup: async (input, options) => {
     const company = await lookupByIco(input, {
       observer: options.observer,
+      ...(options.detail === "full"
+        ? {
+            rzp: {
+              reserveRequest: reserveAresRzpRequest,
+              onError: (httpStatus) =>
+                observeFailure(
+                  new AresAPIError({
+                    message: "ARES trade-register enrichment unavailable",
+                    httpStatus: httpStatus ?? 0,
+                  }),
+                  { sink: ARES_RZP_FAILURE },
+                ),
+            },
+          }
+        : {}),
       onVrError: (error) =>
         captureError(
           error,
@@ -638,6 +864,7 @@ const BRREG_HANDLER: RegistryHandler<"brreg"> = {
 
 const companiesHouseCompanyToHit = (
   company: CompaniesHouseCompany,
+  full?: Awaited<ReturnType<typeof readCompaniesHouseFull>>,
 ): BusinessRegistryHit => ({
   registry: "companies-house",
   id: company.companyNumber,
@@ -677,7 +904,7 @@ const companiesHouseCompanyToHit = (
   // Carry status discriminator, SIC codes, accounts / confirmation
   // statement timing, previous names, etc. so chat callers can answer
   // questions the baseline shape cannot.
-  details: { registry: "companies-house", company },
+  details: { registry: "companies-house", company, ...(full && { full }) },
 });
 
 const companiesHouseSearchResultToHit = (
@@ -758,6 +985,281 @@ const requireCompaniesHouseApiKey = (credential?: string): string => {
   return apiKey;
 };
 
+const COMPANIES_HOUSE_SECTION_TIMEOUT_MS = 4000;
+const COMPANIES_HOUSE_FULL_TIMEOUT_MS = 12_000;
+const COMPANIES_HOUSE_MAX_PAGE_BYTES = 1_048_576;
+const COMPANIES_HOUSE_MAX_PAGES_PER_SECTION = 4;
+
+const COMPANIES_HOUSE_ENRICHMENT_COOLDOWN_MS = 300_000;
+const COMPANIES_HOUSE_COOLDOWN_FAILURE = failureSink({
+  event: "businessregistries.companies_house.cooldown_failed",
+  expected: [],
+});
+type CompaniesHouseEnrichmentSlot = ReturnType<
+  typeof createPublisherRequestSlot
+>;
+// The map keeps the gate's dev-only local state between lookups, oldest
+// credential evicted first. Deployed workers share the keyed state in Redis.
+const COMPANIES_HOUSE_ENRICHMENT_SLOTS_MAX = 128;
+const companiesHouseEnrichmentSlots = new Map<
+  string,
+  CompaniesHouseEnrichmentSlot
+>();
+
+const companiesHouseEnrichmentSlot = (
+  apiKey: string,
+): CompaniesHouseEnrichmentSlot => {
+  // Companies House measures quota per key. A workspace using a different
+  // credential must neither see nor inherit this credential's cooldown.
+  const key = sha256Hex(`stella:companies-house:enrichment:v1:${apiKey}`);
+  const cached = companiesHouseEnrichmentSlots.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const oldest = companiesHouseEnrichmentSlots.keys().next();
+  if (
+    !oldest.done &&
+    companiesHouseEnrichmentSlots.size >= COMPANIES_HOUSE_ENRICHMENT_SLOTS_MAX
+  ) {
+    companiesHouseEnrichmentSlots.delete(oldest.value);
+  }
+  const slot = createPublisherRequestSlot({
+    ...PUBLISHER_GATES["gb-companies-house"],
+    key: `gb-companies-house-enrichment:${key}`,
+    publisherCode: "gb-companies-house",
+    cooldown: "shared",
+  });
+  companiesHouseEnrichmentSlots.set(key, slot);
+  return slot;
+};
+
+const reserveCompaniesHouseSection = async (
+  slot: CompaniesHouseEnrichmentSlot,
+  signal: AbortSignal,
+): Promise<boolean> => {
+  // A lookup can expire before a booked future slot, especially during a
+  // provider cooldown. Claim only a slot that can be used immediately.
+  while (!(await slot.tryReserve(signal))) {
+    const cooldown = await withTimeout(async () => await slot.readCooldown(), {
+      label: "Companies House enrichment cooldown",
+      signal,
+      timeoutMs: COMPANIES_HOUSE_SECTION_TIMEOUT_MS,
+    });
+    if (cooldown !== null) {
+      return false;
+    }
+    await abortableSleep(
+      PUBLISHER_GATES["gb-companies-house"].intervalMs,
+      signal,
+    );
+  }
+  return true;
+};
+
+type CompaniesHouseSectionResult<T> = { sourceUrl: string } & (
+  | { status: "ok"; items: T[] }
+  | { status: "not-covered" | "not-registered" }
+  | {
+      status: "unavailable";
+      reason:
+        "request-failed" | "invalid-response" | "page-limit" | "rate-limited";
+    }
+);
+
+type CompaniesHouseSectionPageRequest = {
+  path: Parameters<typeof buildCompaniesHouseSectionRequest>[0]["path"];
+  company: CompaniesHouseCompany;
+  apiKey: string;
+  options: RegistryLookupOptions;
+  signal: AbortSignal;
+  slot: CompaniesHouseEnrichmentSlot | null;
+  offset: number;
+};
+
+// Reserves the credential's enrichment slot, then fetches one section page.
+// Null means the slot is in a provider cooldown.
+const fetchCompaniesHouseSectionPage = async ({
+  path,
+  company,
+  apiKey,
+  options,
+  signal,
+  slot,
+  offset,
+}: CompaniesHouseSectionPageRequest) => {
+  if (slot && !(await reserveCompaniesHouseSection(slot, signal))) {
+    return null;
+  }
+  signal.throwIfAborted();
+  const request = buildCompaniesHouseSectionRequest({
+    companyNumber: company.companyNumber,
+    path,
+    offset,
+    apiKey,
+  });
+  if (options.observer !== "unobserved") {
+    options.observer.onRequest();
+  }
+  return await safeOutboundFetchBytes({
+    ...request,
+    permit: options.permit,
+    signal: AbortSignal.any([
+      signal,
+      AbortSignal.timeout(COMPANIES_HOUSE_SECTION_TIMEOUT_MS),
+    ]),
+    maxBytes: COMPANIES_HOUSE_MAX_PAGE_BYTES,
+    timeout: { type: "headers", ms: COMPANIES_HOUSE_SECTION_TIMEOUT_MS },
+  });
+};
+
+const readCompaniesHouseSection = async <T>({
+  resource,
+  company,
+  apiKey,
+  options,
+  signal,
+  sourceUrl,
+  slot,
+  distinctKey,
+}: {
+  resource: {
+    path: Parameters<typeof buildCompaniesHouseSectionRequest>[0]["path"];
+    parse: (value: unknown, offset: number) => CompaniesHousePage<T> | null;
+  };
+  company: CompaniesHouseCompany;
+  apiKey: string;
+  options: RegistryLookupOptions;
+  signal: AbortSignal;
+  sourceUrl: string;
+  slot: CompaniesHouseEnrichmentSlot | null;
+  distinctKey?: (item: T) => number;
+}): Promise<CompaniesHouseSectionResult<T>> => {
+  const items: T[] = [];
+  const keys = new Set<number>();
+  let total: number | undefined;
+  for (
+    let pageIndex = 0;
+    pageIndex < COMPANIES_HOUSE_MAX_PAGES_PER_SECTION;
+    pageIndex += 1
+  ) {
+    // Pages are read in sequence: each offset is the count the preceding
+    // pages returned, and the shared deadline and page cap bound the loop.
+    const response = await Result.tryPromise(
+      async () =>
+        await fetchCompaniesHouseSectionPage({
+          path: resource.path,
+          company,
+          apiKey,
+          options,
+          signal,
+          slot,
+          offset: items.length,
+        }),
+    );
+    if (response.isErr()) {
+      return { status: "unavailable", sourceUrl, reason: "request-failed" };
+    }
+    if (response.value === null) {
+      return { status: "unavailable", sourceUrl, reason: "rate-limited" };
+    }
+    if (response.value.isErr()) {
+      return { status: "unavailable", sourceUrl, reason: "request-failed" };
+    }
+    const { status, ok, body } = response.value.value;
+    if (status === 404 && pageIndex === 0) {
+      return { status: "not-covered", sourceUrl };
+    }
+    if (status === 429) {
+      if (slot) {
+        // The section is answered as rate-limited either way; a cooldown that
+        // fails to record is reported, and the next lookup probes again.
+        const deferred = await Result.tryPromise(
+          async () =>
+            await slot.defer(COMPANIES_HOUSE_ENRICHMENT_COOLDOWN_MS, signal),
+        );
+        if (deferred.isErr()) {
+          observeFailure(deferred.error, {
+            sink: COMPANIES_HOUSE_COOLDOWN_FAILURE,
+          });
+        }
+      }
+      return { status: "unavailable", sourceUrl, reason: "rate-limited" };
+    }
+    if (!ok) {
+      return { status: "unavailable", sourceUrl, reason: "request-failed" };
+    }
+    const parsed = Result.try(() => {
+      const payload: unknown = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(body),
+      );
+      return resource.parse(payload, items.length);
+    }).unwrapOr(null);
+    if (!parsed || (total !== undefined && parsed.total !== total)) {
+      return { status: "unavailable", sourceUrl, reason: "invalid-response" };
+    }
+    if (distinctKey) {
+      for (const item of parsed.items) {
+        const key = distinctKey(item);
+        if (keys.has(key)) {
+          return {
+            status: "unavailable",
+            sourceUrl,
+            reason: "invalid-response",
+          };
+        }
+        keys.add(key);
+      }
+    }
+    total = parsed.total;
+    items.push(...parsed.items);
+    if (items.length === total) {
+      return total === 0
+        ? { status: "not-registered", sourceUrl }
+        : { status: "ok", items, sourceUrl };
+    }
+  }
+  return { status: "unavailable", sourceUrl, reason: "page-limit" };
+};
+
+const readCompaniesHouseFull = async (
+  company: CompaniesHouseCompany,
+  apiKey: string,
+  options: RegistryLookupOptions,
+) => {
+  const shared = {
+    company,
+    apiKey,
+    options,
+    signal: AbortSignal.timeout(COMPANIES_HOUSE_FULL_TIMEOUT_MS),
+    slot: publisherGateReserves() ? companiesHouseEnrichmentSlot(apiKey) : null,
+  };
+  const registryUrl = company.registryUrl;
+  const [officers, psc, pscStatements, charges] = await Promise.all([
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHouseOfficersPage,
+      sourceUrl: `${registryUrl}/officers`,
+    }),
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHousePscPage,
+      sourceUrl: `${registryUrl}/persons-with-significant-control`,
+    }),
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHousePscStatementsPage,
+      sourceUrl: `${registryUrl}/persons-with-significant-control`,
+    }),
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHouseChargesPage,
+      sourceUrl: `${registryUrl}/charges`,
+      distinctKey: (charge) => charge.chargeNumber,
+    }),
+  ]);
+  return { officers, reportedControl: psc, pscStatements, charges };
+};
+
 const COMPANIES_HOUSE_HANDLER: RegistryHandler<"companies-house"> = {
   slug: "companies-house",
   displayName: "Companies House",
@@ -772,11 +1274,19 @@ const COMPANIES_HOUSE_HANDLER: RegistryHandler<"companies-house"> = {
   isCanonicalId: (input) =>
     /^(?:R0\d{6}|[A-Z]{2}\d{6}|\d{8})$/u.test(normalizeCompanyNumber(input)),
   lookup: async (input, options) => {
+    const apiKey = requireCompaniesHouseApiKey(options.credential);
     const company = await lookupByCompanyNumber(input, {
       observer: options.observer,
-      apiKey: requireCompaniesHouseApiKey(options.credential),
+      apiKey,
     });
-    return company ? companiesHouseCompanyToHit(company) : null;
+    if (!company) {
+      return null;
+    }
+    const full =
+      options.detail === "full"
+        ? await readCompaniesHouseFull(company, apiKey, options)
+        : undefined;
+    return companiesHouseCompanyToHit(company, full);
   },
   search: async (input, options) => {
     const results = await searchCompaniesHouseByName(
@@ -1183,57 +1693,30 @@ const lookupOrsrHit = async (
   options: RegistryLookupOptions,
 ): Promise<BusinessRegistryHit | null> => {
   const { detail } = options;
+  const guarded = { ...options, beforeRequest: reserveOrsrRequest };
   if (detail === "full") {
-    const record = await lookupOrsrFullRecordByIco(input, options);
+    const record = await lookupOrsrFullRecordByIco(input, guarded);
     return record ? orsrHit({ registry: "orsr", detail, ...record }) : null;
   }
-  const company = await lookupOrsrByIco(input, options);
+  const company = await lookupOrsrByIco(input, guarded);
   return company
     ? orsrHit({ registry: "orsr", detail: "standard", company })
     : null;
 };
 
-const orsrSearchResultToHit = (
-  result: OrsrSearchResult,
-): BusinessRegistryHit => ({
-  registry: "orsr",
-  id: result.ico,
-  name: result.name,
-  legalForm: null,
-  address: result.address
-    ? {
-        line1: null,
-        line2: null,
-        postalCode: null,
-        city: null,
-        region: null,
-        country: null,
-        textAddress: result.address,
-      }
-    : null,
-  // The search row omits the trade-register file reference needed to
-  // construct the canonical Subjekt deep link. Fall back to the
-  // public-search page keyed on the IČO so the user still has a
-  // verifiable link to the registry.
-  registryUrl: `https://sluzby.orsr.sk/vyhladavanie-podla-ico.aspx?lan=sk&ico=${encodeURIComponent(result.ico)}`,
-});
-
 const mapOrsrError = (error: unknown): HandlerError | null => {
   if (error instanceof OrsrValidationError) {
     return new HandlerError({ status: 400, message: error.message });
   }
-  if (error instanceof OrsrAPIError) {
-    return new HandlerError({
-      code: "upstream_unavailable",
-      status: 502,
-      message: `ORSR API error: ${error.message}`,
-    });
+  if (HandlerError.is(error)) {
+    return error;
   }
-  if (error instanceof OrsrRequestError) {
+  if (error instanceof OrsrAPIError || error instanceof OrsrRequestError) {
     return new HandlerError({
       code: "upstream_unavailable",
       status: 502,
-      message: `ORSR request failed: ${error.message}`,
+      message: "ORSR could not serve the requested record",
+      retryable: !(error instanceof OrsrSourceRefusedError),
     });
   }
   return null;
@@ -1243,7 +1726,10 @@ const ORSR_HANDLER: RegistryHandler<"orsr"> = {
   slug: "orsr",
   displayName: "ORSR",
   country: "SK",
-  jurisdictionRole: { type: "primary" },
+  jurisdictionRole: {
+    type: "explicit-only",
+    guidance: SLOVAK_REGISTRY_GUIDANCE,
+  },
   nativeToolSlug: "orsr",
   // Shape check only — full MOD-11 validation happens in lookupByIco
   // and surfaces as OrsrValidationError → HTTP 400 via mapOrsrError.
@@ -1251,10 +1737,8 @@ const ORSR_HANDLER: RegistryHandler<"orsr"> = {
   // into an empty name-search result.
   isCanonicalId: (input) => /^\d{8}$/u.test(normalizeOrsrIco(input)),
   lookup: async (input, options) => await lookupOrsrHit(input, options),
-  search: async (input, options) => {
-    const results = await searchOrsrByName(input, options);
-    return results.map(orsrSearchResultToHit);
-  },
+  // Company names belong in RPO. Explicit ORSR extracts require an IČO.
+  search: null,
   isDeployAvailable: isAlwaysDeployAvailable,
   mapError: mapOrsrError,
 };
@@ -1278,7 +1762,10 @@ const rpoAddressToHit = (
       }
     : null;
 
-const rpoEntityToHit = (entity: RpoEntity): BusinessRegistryHit => ({
+const rpoEntityToHit = (
+  entity: RpoEntity,
+  nbsLicences?: NbsLicenceSection,
+): BusinessRegistryHit => ({
   registry: "rpo",
   id: entity.ico,
   name: entity.name,
@@ -1288,7 +1775,7 @@ const rpoEntityToHit = (entity: RpoEntity): BusinessRegistryHit => ({
   // Sole traders, associations, foundations, and public bodies have no
   // commercial-register extract; the RPO record (source register and file
   // number, statutory body, activities, legal predecessors) is the detail.
-  details: { registry: "rpo", entity },
+  details: { registry: "rpo", entity, ...(nbsLicences && { nbsLicences }) },
 });
 
 const rpoSearchResultToHit = (
@@ -1333,34 +1820,46 @@ const mapRpoError = (error: unknown): HandlerError | null => {
   return null;
 };
 
-const RPO_HANDLER: RegistryHandler<"rpo"> = {
-  slug: "rpo",
-  displayName: "RPO",
-  country: "SK",
-  // ORSR stays the Slovak default for company lookups; RPO adds the legal
-  // persons and entrepreneurs outside the commercial register.
-  jurisdictionRole: {
-    type: "supplementary",
-    coverage:
-      "every Slovak legal person, entrepreneur, and public body, including " +
-      "sole traders, associations, foundations, and public institutions " +
-      "outside the commercial register",
-  },
-  nativeToolSlug: "rpo",
-  // Shape only: RPO holds bodies whose IČO predates the MOD-11 check digit.
-  isCanonicalId: isRpoIcoShape,
+export const createRpoLookup =
+  ({
+    lookupEntity = lookupRpoByIco,
+    lookupLicences = lookupNbsLicences,
+  }: {
+    lookupEntity?: typeof lookupRpoByIco;
+    lookupLicences?: typeof lookupNbsLicences;
+  } = {}): RegistryHandler<"rpo">["lookup"] =>
   // The client returns Results; the handler contract reports failures by
   // throwing into `mapError`.
-  lookup: async (input, options) => {
-    const entity = await lookupRpoByIco(input, {
+  async (input, options) => {
+    const entity = await lookupEntity(input, {
       observer: options.observer,
       view: options.detail === "full" ? "historical" : "current",
     });
     if (entity.isErr()) {
       throw entity.error;
     }
-    return entity.value ? rpoEntityToHit(entity.value) : null;
-  },
+    if (entity.value === null) {
+      return null;
+    }
+    const nbsLicences =
+      options.detail === "full"
+        ? await lookupLicences(entity.value.ico, {
+            permit: options.permit,
+            observeRequest: () => observeRegistryRequest(options.observer),
+          })
+        : undefined;
+    return rpoEntityToHit(entity.value, nbsLicences);
+  };
+
+const RPO_HANDLER: RegistryHandler<"rpo"> = {
+  slug: "rpo",
+  displayName: "RPO",
+  country: "SK",
+  jurisdictionRole: { type: "primary" },
+  nativeToolSlug: "rpo",
+  // Shape only: RPO holds bodies whose IČO predates the MOD-11 check digit.
+  isCanonicalId: isRpoIcoShape,
+  lookup: createRpoLookup(),
   search: async (input, options) => {
     const results = await searchRpoByName(input, options);
     if (results.isErr()) {
@@ -1376,7 +1875,10 @@ const RPO_HANDLER: RegistryHandler<"rpo"> = {
 // KRS (Poland)
 // ---------------------------------------------------------------------------
 
-const krsEntityToHit = (entity: KrsEntity): BusinessRegistryHit => ({
+const krsEntityToHit = (
+  entity: KrsEntity,
+  full?: KrsFullDetails,
+): BusinessRegistryHit => ({
   registry: "krs",
   id: entity.krsNumber,
   name: entity.name,
@@ -1401,7 +1903,7 @@ const krsEntityToHit = (entity: KrsEntity): BusinessRegistryHit => ({
   // Surface identifiers (NIP / REGON), registered seat, lifecycle
   // status, and contact channels — the chat tool needs more than
   // name + address to answer questions about Polish entities.
-  details: { registry: "krs", entity },
+  details: { registry: "krs", entity, ...(full === undefined ? {} : { full }) },
 });
 
 const mapKrsError = (error: unknown): HandlerError | null => {
@@ -1438,6 +1940,15 @@ const KRS_HANDLER: RegistryHandler<"krs"> = {
   // name endpoint), which is a worse error message for the user.
   isCanonicalId: (input) => /^\d{10}$/u.test(normalizeKrsNumber(input)),
   lookup: async (input, options) => {
+    if (options.detail === "full") {
+      const record = await lookupFullByKrsNumber(input, {
+        ...options,
+        reserveHistoryRequest: reserveKrsEnrichmentRequest,
+      });
+      return record === null
+        ? null
+        : krsEntityToHit(record.entity, record.full);
+    }
     const entity = await lookupByKrsNumber(input, options);
     return entity ? krsEntityToHit(entity) : null;
   },
@@ -1785,11 +2296,13 @@ export const BUSINESS_REGISTRY_DISPATCH: {
   denue: DENUE_HANDLER,
   edgar: EDGAR_HANDLER,
   gcis: GCIS_HANDLER,
+  gleif: GLEIF_HANDLER,
   krs: KRS_HANDLER,
   orsr: ORSR_HANDLER,
   prh: PRH_HANDLER,
   "recherche-entreprises": RECHERCHE_ENTREPRISES_HANDLER,
   rpo: RPO_HANDLER,
+  "us-fdic": FDIC_HANDLER,
   vies: VIES_HANDLER,
 };
 
@@ -1875,6 +2388,7 @@ export const executeRegistryLookup = async ({
   query,
   limit,
   detail,
+  searchFilters,
   observer,
   permit,
   loadWebSearch,
@@ -1893,6 +2407,7 @@ export const executeRegistryLookup = async ({
    * silently clamped to the adapter's max.
    */
   limit?: number;
+  searchFilters?: RegistryNameSearchFilters;
   loadWebSearch: LoadRegistryWebSearch;
 }): Promise<RegistryLookupResponse | HandlerError> => {
   const trimmed = query.trim();
@@ -1907,9 +2422,32 @@ export const executeRegistryLookup = async ({
   // `isCanonicalId` runs inside the guard: adapters validate through native
   // checksum bindings, and a binding failure must map like any adapter error.
   try {
-    if (handler.isCanonicalId(trimmed)) {
+    const canonicalId = handler.isCanonicalId(trimmed);
+    if (
+      searchFilters?.legalJurisdiction !== undefined &&
+      (handler.slug !== "gleif" || canonicalId)
+    ) {
+      return new HandlerError({
+        status: 400,
+        code: "validation_error",
+        message: "Use legal_jurisdiction with a GLEIF name search.",
+      });
+    }
+    if (
+      searchFilters?.location !== undefined &&
+      (handler.slug !== "us-fdic" || canonicalId)
+    ) {
+      return new HandlerError({
+        status: 400,
+        code: "validation_error",
+        message: "Use location with an FDIC BankFind name search.",
+      });
+    }
+    if (canonicalId) {
       const hit = await handler.lookup(trimmed, { detail, observer, permit });
-      return { type: "lookup", registry: handler.slug, hit };
+      return HandlerError.is(hit)
+        ? hit
+        : { type: "lookup", registry: handler.slug, hit };
     }
     if (!searchFn && handler.webCandidateNameSearch) {
       const availability = await loadWebSearch();
@@ -1949,8 +2487,11 @@ export const executeRegistryLookup = async ({
       observer,
       permit,
       ...(limit === undefined ? {} : { limit }),
+      ...(searchFilters === undefined ? {} : { searchFilters }),
     });
-    return { type: "search", registry: handler.slug, hits };
+    return HandlerError.is(hits)
+      ? hits
+      : { type: "search", registry: handler.slug, hits };
   } catch (error) {
     const mapped = handler.mapError(error);
     if (mapped) {
@@ -2037,6 +2578,9 @@ const searchRegistryByWebCandidates = async ({
   const candidates: NameSearchCandidateFailure[] = [];
   for (const id of candidateIds) {
     const hit = await handler.lookup(id, { observer, permit });
+    if (HandlerError.is(hit)) {
+      return hit;
+    }
     if (!hit) {
       candidates.push({ id, reason: "no-official-record" });
       continue;

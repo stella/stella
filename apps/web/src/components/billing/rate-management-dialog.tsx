@@ -785,7 +785,9 @@ export const CreateRateTableForm = ({
         currencyCodeSchema,
         t("billing.sellerProfiles.invalidCurrency"),
       ),
-      { abortPipeEarly: true },
+      {
+        abortPipeEarly: true,
+      },
     ),
     isDefault: v.boolean(),
   });
@@ -818,29 +820,47 @@ export const CreateRateTableForm = ({
   }));
 
   return (
-    <Form
-      dirty={dirty}
-      onDiscard={() => form.reset()}
-      className="flex flex-col gap-3 rounded-md border p-3"
-      errors={formErrors}
-      onSubmit={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        detached(form.handleSubmit(), "rate-management-dialog.submit");
-      }}
-    >
-      <div className="flex gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <form.Field name="name">
+    <div className="rounded-md border p-3">
+      <Form
+        dirty={dirty}
+        onDiscard={() => form.reset()}
+        density="snug"
+        errors={formErrors}
+        onSubmit={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          detached(form.handleSubmit(), "rate-management-dialog.submit");
+        }}
+      >
+        <div className="flex gap-3">
+          <div className="flex flex-1 flex-col gap-1.5">
+            <form.Field name="name">
+              {(field) => (
+                <Field className="w-full" name={field.name}>
+                  <FieldLabel>{t("common.name")}</FieldLabel>
+                  <Input
+                    autoFocus
+                    maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.currentTarget.value)}
+                    placeholder={t("billing.rates.tableNamePlaceholder")}
+                    value={field.state.value}
+                  />
+                  <FieldError />
+                </Field>
+              )}
+            </form.Field>
+          </div>
+          <form.Field name="currency">
             {(field) => (
-              <Field className="w-full gap-1.5" name={field.name}>
-                <FieldLabel>{t("common.name")}</FieldLabel>
+              <Field className="w-24" name={field.name}>
+                <FieldLabel>{t("common.currency")}</FieldLabel>
                 <Input
-                  autoFocus
-                  maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-                  onBlur={field.handleBlur}
-                  onChange={(e) => field.handleChange(e.currentTarget.value)}
-                  placeholder={t("billing.rates.tableNamePlaceholder")}
+                  dir="ltr"
+                  maxLength={CURRENCY_CODE_LENGTH}
+                  onChange={(e) =>
+                    field.handleChange(e.currentTarget.value.toUpperCase())
+                  }
                   value={field.state.value}
                 />
                 <FieldError />
@@ -848,56 +868,40 @@ export const CreateRateTableForm = ({
             )}
           </form.Field>
         </div>
-        <form.Field name="currency">
+
+        <form.Field name="isDefault">
           {(field) => (
-            <Field className="w-24 gap-1.5" name={field.name}>
-              <FieldLabel>{t("common.currency")}</FieldLabel>
-              <Input
-                dir="ltr"
-                maxLength={CURRENCY_CODE_LENGTH}
-                onChange={(e) =>
-                  field.handleChange(e.currentTarget.value.toUpperCase())
-                }
-                value={field.state.value}
-              />
-              <FieldError />
-            </Field>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  checked={!hasDefaultTable || field.state.value}
+                  disabled={!hasDefaultTable}
+                  id={`${field.name}-checkbox`}
+                  onCheckedChange={(checked) => field.handleChange(checked)}
+                />
+                <Label htmlFor={`${field.name}-checkbox`}>
+                  {t("billing.rates.setAsDefault")}
+                </Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                {hasDefaultTable
+                  ? t(labels.onlyDefaultApplies)
+                  : t(labels.firstIsDefault)}
+              </p>
+            </div>
           )}
         </form.Field>
-      </div>
 
-      <form.Field name="isDefault">
-        {(field) => (
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
-              <Checkbox
-                checked={!hasDefaultTable || field.state.value}
-                disabled={!hasDefaultTable}
-                id={`${field.name}-checkbox`}
-                onCheckedChange={(checked) => field.handleChange(checked)}
-              />
-              <Label htmlFor={`${field.name}-checkbox`}>
-                {t("billing.rates.setAsDefault")}
-              </Label>
-            </div>
-            <p className="text-muted-foreground text-xs">
-              {hasDefaultTable
-                ? t(labels.onlyDefaultApplies)
-                : t(labels.firstIsDefault)}
-            </p>
-          </div>
-        )}
-      </form.Field>
-
-      <div className="flex justify-end gap-2">
-        <Button onClick={onCancel} size="sm" type="button" variant="outline">
-          {t("common.cancel")}
-        </Button>
-        <Button size="sm" type="submit">
-          {t("common.save")}
-        </Button>
-      </div>
-    </Form>
+        <div className="flex justify-end gap-2">
+          <Button onClick={onCancel} size="sm" type="button" variant="outline">
+            {t("common.cancel")}
+          </Button>
+          <Button size="sm" type="submit">
+            {t("common.save")}
+          </Button>
+        </div>
+      </Form>
+    </div>
   );
 };
 
@@ -951,9 +955,7 @@ const RateEntriesView = ({
           {table?.name ?? t("billing.rates.rateEntries")}
         </h3>
         {table && (
-          <span className="text-muted-foreground text-xs">
-            {`(${table.currency})`}
-          </span>
+          <span className="text-muted-foreground text-xs">{`(${table.currency})`}</span>
         )}
       </div>
 
@@ -1116,124 +1118,126 @@ const CreateRateEntryForm = ({
   }));
 
   return (
-    <Form
-      dirty={dirty}
-      onDiscard={() => form.reset()}
-      className="flex flex-col gap-3 rounded-md border p-3"
-      errors={formErrors}
-      onSubmit={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        detached(form.handleSubmit(), "rate-management-dialog.submit");
-      }}
-    >
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={userFieldId}>{t("common.user")}</Label>
-        <form.Field name="userId">
+    <div className="rounded-md border p-3">
+      <Form
+        dirty={dirty}
+        onDiscard={() => form.reset()}
+        density="snug"
+        errors={formErrors}
+        onSubmit={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          detached(form.handleSubmit(), "rate-management-dialog.submit");
+        }}
+      >
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={userFieldId}>{t("common.user")}</Label>
+          <form.Field name="userId">
+            {(field) => (
+              <MemberCombobox
+                choice={{
+                  type: MEMBER_CHOICE.memberOrNone,
+                  noneLabel: t("billing.rates.defaultRate"),
+                }}
+                id={userFieldId}
+                label={t("common.user")}
+                members={memberOptions}
+                onValueChange={(userId) => {
+                  field.handleChange(userId ?? "");
+                  if (userId) {
+                    form.setFieldValue("role", null);
+                  }
+                }}
+                placeholder={t("billing.rates.defaultRate")}
+                value={field.state.value || null}
+              />
+            )}
+          </form.Field>
+        </div>
+
+        <form.Field name="role">
           {(field) => (
-            <MemberCombobox
-              choice={{
-                type: MEMBER_CHOICE.memberOrNone,
-                noneLabel: t("billing.rates.defaultRate"),
-              }}
-              id={userFieldId}
-              label={t("common.user")}
-              members={memberOptions}
-              onValueChange={(userId) => {
-                field.handleChange(userId ?? "");
-                if (userId) {
-                  form.setFieldValue("role", null);
+            <RateRoleSelect
+              value={field.state.value}
+              onChange={(role) => {
+                field.handleChange(role);
+                if (role) {
+                  form.setFieldValue("userId", "");
                 }
               }}
-              placeholder={t("billing.rates.defaultRate")}
-              value={field.state.value || null}
             />
           )}
         </form.Field>
-      </div>
-
-      <form.Field name="role">
-        {(field) => (
-          <RateRoleSelect
-            value={field.state.value}
-            onChange={(role) => {
-              field.handleChange(role);
-              if (role) {
-                form.setFieldValue("userId", "");
+        <QueryViewFeedback view={activityView} />
+        <form.Field name="activityCodeId">
+          {(field) => (
+            <RateActivitySelect
+              value={field.state.value}
+              onChange={field.handleChange}
+              codes={
+                activityView.type === "items" ? activityView.items : undefined
               }
-            }}
-          />
-        )}
-      </form.Field>
-      <QueryViewFeedback view={activityView} />
-      <form.Field name="activityCodeId">
-        {(field) => (
-          <RateActivitySelect
-            value={field.state.value}
-            onChange={field.handleChange}
-            codes={
-              activityView.type === "items" ? activityView.items : undefined
-            }
-          />
-        )}
-      </form.Field>
-      <div className="flex gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <form.Field name="hourlyRate">
-            {(field) => (
-              <Field className="w-full gap-1.5" name={field.name}>
-                <FieldLabel>{`${t("billing.rates.hourlyRate")} (${currency})`}</FieldLabel>
-                <Input
-                  dir="ltr"
-                  inputMode="decimal"
-                  onBlur={field.handleBlur}
-                  onChange={(e) =>
-                    field.handleChange(localeInputText(e.currentTarget))
-                  }
-                  placeholder="350.00"
+            />
+          )}
+        </form.Field>
+        <div className="flex gap-3">
+          <div className="flex flex-1 flex-col gap-1.5">
+            <form.Field name="hourlyRate">
+              {(field) => (
+                <Field className="w-full" name={field.name}>
+                  <FieldLabel>{`${t("billing.rates.hourlyRate")} (${currency})`}</FieldLabel>
+                  <Input
+                    dir="ltr"
+                    inputMode="decimal"
+                    onBlur={field.handleBlur}
+                    onChange={(e) =>
+                      field.handleChange(localeInputText(e.currentTarget))
+                    }
+                    placeholder="350.00"
+                    value={field.state.value}
+                  />
+                  <FieldError />
+                </Field>
+              )}
+            </form.Field>
+          </div>
+        </div>
+
+        <div className="flex gap-3">
+          <div className="flex flex-1 flex-col gap-1.5">
+            <Label>{t("billing.rates.effectiveFrom")}</Label>
+            <form.Field name="effectiveFrom">
+              {(field) => (
+                <DatePickerPopover
+                  onChange={(value) => field.handleChange(value ?? "")}
                   value={field.state.value}
                 />
-                <FieldError />
-              </Field>
-            )}
-          </form.Field>
+              )}
+            </form.Field>
+          </div>
+          <div className="flex flex-1 flex-col gap-1.5">
+            <Label>{t("billing.rates.effectiveTo")}</Label>
+            <form.Field name="effectiveTo">
+              {(field) => (
+                <DatePickerPopover
+                  onChange={(value) => field.handleChange(value ?? "")}
+                  value={field.state.value}
+                />
+              )}
+            </form.Field>
+          </div>
         </div>
-      </div>
 
-      <div className="flex gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <Label>{t("billing.rates.effectiveFrom")}</Label>
-          <form.Field name="effectiveFrom">
-            {(field) => (
-              <DatePickerPopover
-                onChange={(value) => field.handleChange(value ?? "")}
-                value={field.state.value}
-              />
-            )}
-          </form.Field>
+        <div className="flex justify-end gap-2">
+          <Button onClick={onCancel} size="sm" type="button" variant="outline">
+            {t("common.cancel")}
+          </Button>
+          <Button size="sm" type="submit">
+            {t("common.save")}
+          </Button>
         </div>
-        <div className="flex flex-1 flex-col gap-1.5">
-          <Label>{t("billing.rates.effectiveTo")}</Label>
-          <form.Field name="effectiveTo">
-            {(field) => (
-              <DatePickerPopover
-                onChange={(value) => field.handleChange(value ?? "")}
-                value={field.state.value}
-              />
-            )}
-          </form.Field>
-        </div>
-      </div>
-
-      <div className="flex justify-end gap-2">
-        <Button onClick={onCancel} size="sm" type="button" variant="outline">
-          {t("common.cancel")}
-        </Button>
-        <Button size="sm" type="submit">
-          {t("common.save")}
-        </Button>
-      </div>
-    </Form>
+      </Form>
+    </div>
   );
 };
 

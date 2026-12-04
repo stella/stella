@@ -141,7 +141,7 @@ const MemberStyleSetsPage = () => {
       );
       return;
     }
-    openIsolatedWindow(response.data.presignedUrl);
+    openIsolatedWindow(response.data.downloadUrl);
   };
 
   const downloadHandler = (styleSet: StyleSetItem) => () => {

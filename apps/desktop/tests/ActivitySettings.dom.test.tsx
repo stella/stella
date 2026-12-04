@@ -1,9 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import type { ActivityScopedExclusion } from "../src/activity/activity-types";
+
 GlobalRegistrator.register({ url: "http://localhost/" });
 
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { emit } = await import("@tauri-apps/api/event");
 const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
@@ -31,8 +33,11 @@ const SETTINGS = {
   latestDate: "2026-03-10",
   deletionStatus: "available",
   persistence: "encrypted",
+  recordingStatus: "recording",
+  stoppedReason: null,
   retention: "month",
   excludedApps: [],
+  scopedExclusions: [],
   otherAccountHistoryDays: 0,
   captureDetails: false,
   detectCalls: true,
@@ -55,9 +60,65 @@ const renderPane = async (native: {
   detailsAccess?: "disabled" | "managed" | "ready";
   draftPolicy?: "account" | "managedOff";
   browserTitlesManaged?: boolean;
+  rulePreviewDates?: string[];
+  reviewRuleIds?: string[];
+  apps?: { identifier: string; name: string }[];
+  scoped?: {
+    rule: ActivityScopedExclusion;
+    rules: ActivityScopedExclusion[];
+    writes: unknown[];
+    preview: (args: unknown) => number;
+  };
 }) => {
   mockIPC(
     (command, args) => {
+      if (native.rulePreviewDates !== undefined) {
+        const matterId = "2d0b882a-911b-404b-98b2-ff61c8dcec96";
+        if (command === "activity_get_matter_rules") {
+          return {
+            type: "stored",
+            revision: 1,
+            rules: [
+              {
+                id: "lease",
+                field: "title",
+                op: "contains",
+                value: "Renewal notes",
+                matterId,
+              },
+            ],
+            reviewRuleIds: native.reviewRuleIds ?? [],
+          };
+        }
+        if (command === "time_entry_resolve_rule_matters") {
+          return [
+            {
+              type: "accessible",
+              matter: { id: matterId, name: "Hartwell lease renewal" },
+            },
+          ];
+        }
+        if (
+          command === "activity_get_matter_rule_preview_day" &&
+          args &&
+          "date" in args &&
+          typeof args["date"] === "string"
+        ) {
+          native.rulePreviewDates.push(args["date"]);
+          return {
+            protectedMs: 120_000,
+            evidence: [
+              {
+                app: "Microsoft Word",
+                title: "Hartwell lease renewal",
+                documentPath: null,
+                browserHost: null,
+                durationMs: 600_000,
+              },
+            ],
+          };
+        }
+      }
       if (command === "activity_get_settings") {
         if (!native.readable) {
           throw new Error("activity account unavailable");
@@ -66,6 +127,8 @@ const renderPane = async (native: {
           ...SETTINGS,
           captureDetails: native.captureDetails ?? SETTINGS.captureDetails,
           detailsAccess: native.detailsAccess ?? SETTINGS.detailsAccess,
+          apps: native.apps ?? SETTINGS.apps,
+          scopedExclusions: native.scoped?.rules ?? SETTINGS.scopedExclusions,
           ...(native.browserTitlesManaged === undefined
             ? {}
             : {
@@ -74,6 +137,17 @@ const renderPane = async (native: {
                 browserTitlesManaged: native.browserTitlesManaged,
               }),
         };
+      }
+      if (command === "activity_preview_scoped_exclusion") {
+        return native.scoped?.preview(args);
+      }
+      if (command === "activity_set_scoped_exclusion" && native.scoped) {
+        native.scoped.writes.push(args);
+        native.scoped.rules =
+          args !== undefined && "enabled" in args && args["enabled"] === true
+            ? [native.scoped.rule]
+            : [];
+        void emit(ACTIVITY_CHANGED_EVENT);
       }
       if (
         command === "billing_draft_get_settings" &&
@@ -116,6 +190,38 @@ const renderPane = async (native: {
   });
   return view;
 };
+
+test("editing a rule previews the selected day before a save", async () => {
+  const rulePreviewDates: string[] = [];
+  const { findAllByText, findByRole, findByText, queryByText } =
+    await renderPane({
+      readable: true,
+      rulePreviewDates,
+    });
+  const input = await findByRole("textbox", { name: messages.matterRuleValue });
+  expect(rulePreviewDates).toEqual([]);
+  fireEvent.change(input, { target: { value: "Hartwell" } });
+  await findByText(messages.matterRulePreviewNew);
+  await findByText(messages.matterRulePreviewProtected);
+  expect(await findAllByText("10 min")).toHaveLength(2);
+  expect(rulePreviewDates).toEqual([SETTINGS.date]);
+  fireEvent.change(input, { target: { value: "Corrigan" } });
+  await findByText(messages.matterRulePreviewEmpty);
+  expect(queryByText(messages.matterRulePreviewNew)).toBeNull();
+  expect(rulePreviewDates).toEqual([SETTINGS.date]);
+  expect(queryByText(messages.matterRuleReview)).toBeNull();
+});
+
+test("a rule the native side flags asks for review and keeps its value", async () => {
+  const { findByRole, findByText } = await renderPane({
+    readable: true,
+    rulePreviewDates: [],
+    reviewRuleIds: ["lease"],
+  });
+  await findByText(messages.matterRuleReview);
+  const input = await findByRole("textbox", { name: messages.matterRuleValue });
+  expect(input).toHaveProperty("value", "Renewal notes");
+});
 
 test("a read that succeeds clears the error an earlier read left", async () => {
   const native = { readable: false };
@@ -187,7 +293,7 @@ test("where policy keeps details off, the row says so and offers nothing to turn
   ).toBe(false);
 });
 
-test("where policy keeps browser titles off, a browser offers no titles and the list says who decided", async () => {
+test("where policy keeps browser titles off, the browser recording choice is disabled and the list says who decided", async () => {
   const { findByRole, findByText } = await renderPane({
     readable: true,
     captureDetails: true,
@@ -200,12 +306,12 @@ test("where policy keeps browser titles off, a browser offers no titles and the 
   });
   expect(group.getAttribute("aria-describedby")).toBe(note.id);
   const titles = [...group.querySelectorAll("button")].find(
-    (button) => button.textContent === messages.captureModeTitles,
+    (button) => button.textContent === messages.captureModeBrowserTitles,
   );
   expect(titles?.disabled).toBe(true);
 });
 
-test("without the browser policy, a browser can still be chosen for titles", async () => {
+test("without the browser policy, a browser can still be chosen for tab titles and sites", async () => {
   const { findByRole, queryByText } = await renderPane({
     readable: true,
     captureDetails: true,
@@ -217,9 +323,37 @@ test("without the browser policy, a browser can still be chosen for titles", asy
   });
   expect(queryByText(messages.browserTitlesManaged)).toBeNull();
   const titles = [...group.querySelectorAll("button")].find(
-    (button) => button.textContent === messages.captureModeTitles,
+    (button) => button.textContent === messages.captureModeBrowserTitles,
   );
   expect(titles?.disabled).toBe(false);
+});
+
+test("a password manager offers no titles and its row says why, beside an app that keeps them", async () => {
+  const vault = { identifier: "1password.exe", name: "1Password" };
+  const word = { identifier: "winword.exe", name: "Microsoft Word" };
+  const { findByRole, findByText, getAllByText } = await renderPane({
+    readable: true,
+    captureDetails: true,
+    detailsAccess: "ready",
+    apps: [vault, word],
+  });
+  const note = await findByText(messages.passwordManagerNote);
+  expect(getAllByText(messages.captureModePasswordManager)).toHaveLength(1);
+  const titlesIn = async (name: string) => {
+    const group = await findByRole("group", {
+      name: messages.captureModeLabel.replace("{name}", () => name),
+    });
+    const titles = [...group.querySelectorAll("button")].find(
+      (button) => button.textContent === messages.captureModeTitles,
+    );
+    return { group, titles };
+  };
+  const manager = await titlesIn(vault.name);
+  expect(manager.group.getAttribute("aria-describedby")).toBe(note.id);
+  expect(manager.titles?.disabled).toBe(true);
+  const other = await titlesIn(word.name);
+  expect(other.group.getAttribute("aria-describedby")).toBeNull();
+  expect(other.titles?.disabled).toBe(false);
 });
 
 test("where policy turns drafts off, the drafts row says so and asks for no consent", async () => {
@@ -229,4 +363,67 @@ test("where policy turns drafts off, the drafts row says so and asks for no cons
   });
   await findByText(messages.billingDraftsManaged);
   expect(queryByRole("button", { name: messages.aiDraftAllow })).toBeNull();
+});
+
+test("a title rule previews a count before adding or removing it", async () => {
+  const app = {
+    identifier: "com.microsoft.outlook",
+    name: "Microsoft Outlook",
+  };
+  const previewed = Promise.withResolvers<null>();
+  const previews: unknown[] = [];
+  const savedRules: ActivityScopedExclusion[] = [];
+  const writes: unknown[] = [];
+  const rule = { app, keyword: "Osobní" };
+  const scoped = {
+    rule,
+    rules: savedRules,
+    writes,
+    preview: (args: unknown) => {
+      previews.push(args);
+      previewed.resolve(null);
+      return 2;
+    },
+  };
+  const { getByRole } = await renderPane({
+    apps: [app],
+    captureDetails: true,
+    detailsAccess: "ready",
+    readable: true,
+    scoped,
+  });
+  const rules = within(
+    getByRole("region", { name: messages.scopedExclusionsTitle }),
+  );
+  const input = rules.getByRole("textbox", {
+    name: messages.scopedExclusionKeyword,
+  });
+  expect(previews).toEqual([]);
+  fireEvent.change(input, { target: { value: "  Osobní  " } });
+  await act(async () => {
+    await previewed.promise;
+  });
+  expect(previews).toEqual([{ ...rule, date: SETTINGS.date }]);
+  expect(rules.getByRole("status").textContent).toBe(
+    "Matching activity segments on March 10, 2026 (2)",
+  );
+  expect(scoped.rules).toEqual([]);
+  const add = rules.getByRole("button", { name: messages.scopedExclusionAdd });
+  await act(async () => {
+    fireEvent.submit(add.closest("form") ?? add);
+  });
+  expect(rules.queryByText("Osobní")).not.toBeNull();
+  expect(scoped.rules).toEqual([rule]);
+
+  await act(async () => {
+    fireEvent.click(
+      rules.getByRole("button", { name: messages.scopedExclusionRemove }),
+    );
+  });
+  expect(rules.queryByText("Osobní")).toBeNull();
+  expect(scoped.rules).toEqual([]);
+  expect(writes).toEqual([
+    { ...rule, enabled: true },
+    { ...rule, enabled: false },
+  ]);
 });

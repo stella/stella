@@ -32,7 +32,7 @@ export type CapabilityReason =
   | "availabilityUnknown";
 const CAPABILITY_SETTINGS_ROUTES = {
   ai: "/settings/organization/ai",
-  desktop: "/settings/account/desktop",
+  desktop: "/settings/account/connections",
   features: "/settings/account/beta",
 } as const satisfies Record<string, NonNullable<LinkProps["to"]>>;
 export type CapabilitySettingsRoute =

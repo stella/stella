@@ -1352,6 +1352,7 @@ export const uploadEntityHandler = async function* ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",
@@ -1408,6 +1409,7 @@ const uploadEntity = createSafeHandler(
 );
 
 const generatedDocumentConfig = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

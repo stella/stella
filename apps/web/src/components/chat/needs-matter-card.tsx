@@ -58,11 +58,17 @@ export type NeedsMatterMatter = {
 
 type NeedsMatterCardProps = {
   part: CreateDocumentPart;
-  onResolve: (
-    toolCallId: string,
-    destination: CreateDocumentDestination,
-    input: CreateDocumentInput,
-  ) => Promise<void> | void;
+  /**
+   * Files the draft into a matter or downloads it. Omitted where the reader
+   * only reads the chat: the card then shows the draft without its choices.
+   */
+  onResolve?:
+    | ((
+        toolCallId: string,
+        destination: CreateDocumentDestination,
+        input: CreateDocumentInput,
+      ) => Promise<void> | void)
+    | undefined;
   onOpenCreated: (output: CreateDocumentMatterSuccess) => Promise<void> | void;
   onOpenDraft?: ((toolCallId: string) => void) | undefined;
 };
@@ -123,7 +129,7 @@ export const NeedsMatterCard = ({
   // Destination actions mutate an already completed draft. Waiting for the
   // draft settlement makes a second TanStack `addToolResult` structurally
   // impossible and avoids racing the automatic draft completion.
-  const isAwaitingMatter = readyDraftOutput !== null;
+  const isAwaitingMatter = readyDraftOutput !== null && onResolve !== undefined;
   const successfulOutput =
     completedOutput?.success === true && readyDraftOutput === null
       ? completedOutput
@@ -142,7 +148,7 @@ export const NeedsMatterCard = ({
   }
 
   const handleMatterContinue = async (matterId: string) => {
-    if (!partialInput?.source) {
+    if (!partialInput?.source || onResolve === undefined) {
       return;
     }
     const fullInput: CreateDocumentInput = {
@@ -153,7 +159,7 @@ export const NeedsMatterCard = ({
   };
 
   const handleDownload = async () => {
-    if (!partialInput?.source) {
+    if (!partialInput?.source || onResolve === undefined) {
       return;
     }
     const fullInput: CreateDocumentInput = {
@@ -464,10 +470,7 @@ const MatterPickerSection = ({
                     size="row"
                     variant="ghost"
                   >
-                    <MatterIcon
-                      className="size-3.5 shrink-0"
-                      matter={{ id: m.id, color: m.color }}
-                    />
+                    <MatterIcon className="size-3.5 shrink-0" matter={m} />
                     {/* Menu rows name their item in regular weight. */}
                     <TruncatedText
                       className="flex-1 font-normal"

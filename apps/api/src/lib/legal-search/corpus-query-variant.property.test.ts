@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { PROVISION_CITATION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
+import { PROFILED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { caseLawCorpusQueryFields } from "./corpus-index-read-contract";
@@ -104,7 +104,7 @@ test(
           ).toBe(baseline);
           const mentions = readCorpusProvisionMentions(
             tokenizeCorpusFreeText(text),
-            PROVISION_CITATION_PROFILES[jurisdiction],
+            PROFILED_PROVISION_PROFILES[jurisdiction],
           );
           if (mentions.length === 0) {
             expect(

@@ -6,6 +6,7 @@ import path from "node:path";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
+import { readLockedPackages } from "./check-standalone-lockfiles";
 import {
   addQuarantineExclusion,
   type Advisory,
@@ -21,6 +22,7 @@ import {
   remediationOutputs,
   runDependencyAuditCli,
   runReleaseCheck as executeReleaseAudit,
+  withQuarantineExclusions,
   writeBaseline,
 } from "./dependency-audit";
 import {
@@ -50,6 +52,28 @@ const currentAdvisory: Advisory = {
   package: "pkg",
   title: "test advisory",
 };
+// The patches an assessment of a single copy finds selectable for it.
+const patchesOf = (
+  disposition: AdvisoryAssessment["disposition"],
+): string[] => {
+  switch (disposition.status) {
+    case "fix_available":
+      return [
+        ...disposition.installableVersions,
+        ...disposition.quarantinedVersions.map(({ version }) => version),
+      ];
+    case "fix_in_quarantine":
+      return disposition.quarantinedVersions.map(({ version }) => version);
+    case "pinned_resolution_blocked":
+    case "upstream_blocked":
+      return disposition.patchedVersions;
+    case "accepted":
+      return [];
+    default:
+      disposition satisfies never;
+      throw new TypeError("Unhandled disposition");
+  }
+};
 
 test("remediation plans pins, quarantine exclusions, and dated blocker acceptances", () => {
   const assessment = (
@@ -61,6 +85,9 @@ test("remediation plans pins, quarantine exclusions, and dated blocker acceptanc
     acceptance: undefined,
     affectedPaths: [packageName],
     copies: [{ path: packageName, version: "1.4.0" }],
+    copyCandidates: [
+      { copyPath: packageName, versions: patchesOf(disposition) },
+    ],
     resolutionPaths: [],
     action: "test action",
   });
@@ -187,6 +214,7 @@ describe("remediation selects one complete package fix", () => {
     acceptance: undefined,
     affectedPaths: ["pkg"],
     copies: [{ path: "pkg", version: "1.4.0" }],
+    copyCandidates: [{ copyPath: "pkg", versions: patchesOf(disposition) }],
     resolutionPaths: [],
     action: "test action",
   });
@@ -353,8 +381,9 @@ describe("remediation verifies the resolver result", () => {
     affectedPaths: ["parent/example"],
     copies: [
       { path: "parent/example", version: "1.4.0" },
-      { path: "parent@2/example", version: "2.0.0" },
+      { path: "other/example", version: "2.0.0" },
     ],
+    copyCandidates: [{ copyPath: "parent/example", versions: ["1.4.1"] }],
     resolutionPaths: [
       {
         copyPath: "parent/example",
@@ -362,8 +391,8 @@ describe("remediation verifies the resolver result", () => {
         requirement: "^1.0.0",
       },
       {
-        copyPath: "parent@2/example",
-        resolution: "parent/example",
+        copyPath: "other/example",
+        resolution: "other/example",
         requirement: "^2.0.0",
       },
     ],
@@ -489,18 +518,14 @@ describe("remediation verifies the resolver result", () => {
     ]);
   });
 
-  test("rejects a shared resolution key that also changes a safe copy", async () => {
+  test("rejects a proposal that also moves a safe copy out of its range", async () => {
     let reverted = false;
     const beforeLockfile = JSON.stringify({
       packages: {
         parent: ["parent@1.0.0", "", { dependencies: { example: "^1.0.0" } }],
         "parent/example": ["example@1.4.0", "", {}],
-        "parent@2": [
-          "parent@2.0.0",
-          "",
-          { dependencies: { example: "^2.0.0" } },
-        ],
-        "parent@2/example": ["example@2.0.0", "", {}],
+        other: ["other@2.0.0", "", { dependencies: { example: "^2.0.0" } }],
+        "other/example": ["example@2.0.0", "", {}],
       },
     });
     const afterLockfile = beforeLockfile
@@ -529,7 +554,7 @@ describe("remediation verifies the resolver result", () => {
     const beforeLockfile = JSON.stringify({
       packages: {
         "parent/example": ["example@1.4.0", "", {}],
-        "parent@2/example": ["example@2.0.0", "", {}],
+        "other/example": ["example@2.0.0", "", {}],
       },
     });
     const plan = await verifyDependencyAuditRemediation({
@@ -561,6 +586,7 @@ describe("remediation verifies the resolver result", () => {
       advisory: { ...currentAdvisory, package: "pkg" },
       affectedPaths: ["pkg"],
       copies: [{ path: "pkg", version: "1.4.0" }],
+      copyCandidates: [{ copyPath: "pkg", versions: ["1.4.1"] }],
       resolutionPaths: [],
     } satisfies AdvisoryAssessment;
     const plan = await verifyDependencyAuditRemediation({
@@ -607,6 +633,7 @@ describe("remediation verifies the resolver result", () => {
       ...assessment,
       affectedPaths: ["pkg"],
       copies: [{ path: "pkg", version: "1.4.0" }],
+      copyCandidates: [{ copyPath: "pkg", versions: ["1.4.1"] }],
       resolutionPaths: [],
     } satisfies AdvisoryAssessment;
     const second = {
@@ -614,6 +641,7 @@ describe("remediation verifies the resolver result", () => {
       advisory: { ...first.advisory, package: "second" },
       affectedPaths: ["second"],
       copies: [{ path: "second", version: "1.4.0" }],
+      copyCandidates: [{ copyPath: "second", versions: ["1.4.1"] }],
       resolutionPaths: [],
     } satisfies AdvisoryAssessment;
     let firstReverted = false;
@@ -651,6 +679,7 @@ describe("remediation verifies the resolver result", () => {
         advisory: { ...assessment.advisory, package: name },
         affectedPaths: [name],
         copies: [{ path: name, version: "1.4.0" }],
+        copyCandidates: [{ copyPath: name, versions: ["1.4.1"] }],
         resolutionPaths: [],
       }) satisfies AdvisoryAssessment;
     const events: string[] = [];
@@ -697,6 +726,7 @@ test("a shared copy retains every parent-qualified resolution", () => {
     acceptance: undefined,
     affectedPaths: ["example"],
     copies: [{ path: "example", version: "1.4.0" }],
+    copyCandidates: [{ copyPath: "example", versions: ["1.4.1"] }],
     resolutionPaths: [
       {
         copyPath: "example",
@@ -745,6 +775,74 @@ test("a quarantine exclusion goes onto its own line of a multi-line array", () =
   ).toBe(`minimumReleaseAgeExcludes = [
   "example", # quarantine-expires: 2026-11-01T00:00:00.000Z
   "existing",
+]
+`);
+});
+
+test("a standalone bunfig gains only the exclusions its lockfile resolves", () => {
+  const exclusions = [
+    { package: "cross-spawn", quarantineExpires: "2026-12-03T00:00:00.000Z" },
+    { package: "unrelated", quarantineExpires: "2026-12-03T00:00:00.000Z" },
+  ];
+  const bunfig = "minimumReleaseAgeExcludes = [\n]\n";
+  expect(
+    withQuarantineExclusions({
+      bunfig,
+      exclusions,
+      lockedPackages: readLockedPackages(
+        '"cross-spawn": ["cross-spawn@7.0.6", "", {}, "sha512-x"],',
+      ),
+    }),
+  ).toBe(`minimumReleaseAgeExcludes = [
+  "cross-spawn", # quarantine-expires: 2026-12-03T00:00:00.000Z
+]
+`);
+  // The root takes every exclusion, and an existing entry is not repeated.
+  const root = withQuarantineExclusions({ bunfig, exclusions });
+  expect(root).toContain('"cross-spawn"');
+  expect(root).toContain('"unrelated"');
+  expect(withQuarantineExclusions({ bunfig: root, exclusions })).toBe(root);
+});
+
+test("a package excluded for several release lines lasts until its last release leaves quarantine", () => {
+  const bunfig = "minimumReleaseAgeExcludes = [\n]\n";
+  const lines = [
+    { package: "ws", quarantineExpires: "2026-12-03T00:00:00.000Z" },
+    { package: "ws", quarantineExpires: "2026-12-05T00:00:00.000Z" },
+    { package: "ws", quarantineExpires: "2026-12-04T00:00:00.000Z" },
+  ];
+  const expected = `minimumReleaseAgeExcludes = [
+  "ws", # quarantine-expires: 2026-12-05T00:00:00.000Z
+]
+`;
+  expect(withQuarantineExclusions({ bunfig, exclusions: lines })).toBe(
+    expected,
+  );
+  expect(
+    withQuarantineExclusions({ bunfig, exclusions: lines.toReversed() }),
+  ).toBe(expected);
+});
+
+test("a later proposal extends an existing temporary exclusion, never a permanent one", () => {
+  const bunfig = `minimumReleaseAgeExcludes = [
+  "permanent",
+  "ws", # quarantine-expires: 2026-12-03T00:00:00.000Z
+  "later", # quarantine-expires: 2026-12-09T00:00:00.000Z
+]
+`;
+  expect(
+    withQuarantineExclusions({
+      bunfig,
+      exclusions: [
+        { package: "permanent", quarantineExpires: "2026-12-05T00:00:00.000Z" },
+        { package: "ws", quarantineExpires: "2026-12-05T00:00:00.000Z" },
+        { package: "later", quarantineExpires: "2026-12-05T00:00:00.000Z" },
+      ],
+    }),
+  ).toBe(`minimumReleaseAgeExcludes = [
+  "permanent",
+  "ws", # quarantine-expires: 2026-12-05T00:00:00.000Z
+  "later", # quarantine-expires: 2026-12-09T00:00:00.000Z
 ]
 `);
 });
@@ -1661,4 +1759,36 @@ test("baseline regeneration preserves scoped terms for each advisory identity", 
   } finally {
     rmSync(temporary, { force: true, recursive: true });
   }
+});
+
+test("one advisory reported once per release line keeps every line's range", async () => {
+  const entry = (vulnerableVersions: string, severity: string) => ({
+    url: "https://github.com/advisories/GHSA-37g9-w4hg-h9qr",
+    severity,
+    title: "ws advisory",
+    vulnerable_versions: vulnerableVersions,
+  });
+  const stdout = JSON.stringify({
+    ws: [
+      entry(">=8.0.0 <8.23.0", "high"),
+      entry(">=7.0.0 <7.5.14", "critical"),
+      entry(">=8.0.0 <8.23.0", "high"),
+    ],
+  });
+  const advisories = await collectGatedAdvisories({
+    delay: async () => undefined,
+    run: async () => ({ exitCode: 1, stderr: "", stdout }),
+  });
+  expect(advisories).toEqual([
+    {
+      id: "GHSA-37g9-w4hg-h9qr",
+      severity: "critical",
+      package: "ws",
+      title: "ws advisory",
+      vulnerableVersions: ">=8.0.0 <8.23.0 || >=7.0.0 <7.5.14",
+    },
+  ]);
+  const range = advisories.at(0)?.vulnerableVersions ?? "";
+  expect(Bun.semver.satisfies("7.5.13", range)).toBe(true);
+  expect(Bun.semver.satisfies("7.5.14", range)).toBe(false);
 });

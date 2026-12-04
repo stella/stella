@@ -34,6 +34,7 @@ const createSkillResourceBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Add one text file to an agent skill at a path such as " +

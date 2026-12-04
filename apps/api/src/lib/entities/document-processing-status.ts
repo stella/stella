@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 
 import {
   documentProcessingRuns,
@@ -30,7 +30,14 @@ export const getCurrentVersionProcessingStatuses = async (
         eq(entities.currentVersionId, documentProcessingRuns.entityVersionId),
       ),
     )
-    .where(inArray(documentProcessingRuns.entityId, entityIds))
+    .where(
+      and(
+        inArray(documentProcessingRuns.entityId, entityIds),
+        // A structure run records what processing already read; it is not
+        // the document's processing state.
+        ne(documentProcessingRuns.kind, "structure"),
+      ),
+    )
     .orderBy(
       documentProcessingRuns.entityId,
       desc(documentProcessingRuns.createdAt),

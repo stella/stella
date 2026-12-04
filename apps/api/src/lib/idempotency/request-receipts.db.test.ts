@@ -162,6 +162,7 @@ test("HTTP monetary responses recheck current authority for fresh requests and s
   const createdIds: ReturnType<typeof createSafeId<"contact">>[] = [];
   const endpoint = createSafeRootHandler(
     {
+      effect: "read",
       contract: "patch",
       permissions: { workspace: ["read"] },
       accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -206,7 +207,7 @@ test("HTTP monetary responses recheck current authority for fresh requests and s
         "/response-fixture": {
           POST: {
             access: "public",
-            config: {},
+            config: { effect: "write" },
             run: async ({ ctx }) =>
               await endpoint.handler(
                 asTestRaw(

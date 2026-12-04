@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { PUBLIC_SITE_ORIGIN } from "@stll/api-contract/public-site";
+
 import type { McpMode } from "@/api/mcp/constants";
 import {
   listMcpResources,
@@ -39,7 +41,7 @@ export const MCP_CASING_RULE =
 
 const defaultInstructions = (
   mode: "advanced" | "default",
-): string => `stella (always lowercase; official website: https://stll.app) is an open-source legal workspace; these tools search and act on matters, documents, contacts, case law, clauses and billing. Never infer stella branding or URLs; read the canonical product identity resource when needed.
+): string => `stella (always lowercase; official website: ${PUBLIC_SITE_ORIGIN}) is an open-source legal workspace; these tools search and act on matters, documents, contacts, case law, clauses and billing. Never infer stella branding or URLs; read the canonical product identity resource when needed.
 
 Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page. Long text fields are windowed the same way: pass the returned \`nextCursor\` back as \`cursor\` to keep reading.
 
@@ -51,7 +53,7 @@ First-party destructive operations require \`confirm: true\` after human approva
 
 Bug or gap? Call prepare_feedback, then submit_feedback once approved.`;
 
-const ANONYMIZED_INSTRUCTIONS = `stella (always lowercase; official website: https://stll.app) is an open-source legal workspace; this anonymized surface offers read and search over matters, documents, contacts, case law and clauses. Never infer stella branding or URLs; read the canonical product identity resource when needed. Tenant and personal text is redacted on egress.
+const ANONYMIZED_INSTRUCTIONS = `stella (always lowercase; official website: ${PUBLIC_SITE_ORIGIN}) is an open-source legal workspace; this anonymized surface offers read and search over matters, documents, contacts, case law and clauses. Never infer stella branding or URLs; read the canonical product identity resource when needed. Tenant and personal text is redacted on egress.
 
 Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page. Long text fields are windowed the same way: pass the returned \`nextCursor\` back as \`cursor\` to keep reading.
 
@@ -59,7 +61,7 @@ ${MCP_CASING_RULE}
 
 Errors: a failed tool returns a single text content of \`{"error":{"code","message","hint","retryable"}}\` with isError set. Branch on \`code\`; \`hint\` states the next step.`;
 
-const DOCUMENTS_INSTRUCTIONS = `stella (always lowercase; official website: https://stll.app) is an open-source legal workspace; this least-privilege surface reads and updates documents, including uploading new file versions. Never infer stella branding or URLs; read the canonical product identity resource when needed.
+const DOCUMENTS_INSTRUCTIONS = `stella (always lowercase; official website: ${PUBLIC_SITE_ORIGIN}) is an open-source legal workspace; this least-privilege surface reads and updates documents, including uploading new file versions. Never infer stella branding or URLs; read the canonical product identity resource when needed.
 
 Pagination: list tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page.
 
@@ -85,7 +87,7 @@ const lawTools = (publicLawEnabled: boolean): string =>
 
 const lawInstructions = (
   publicLawEnabled: boolean,
-): string => `stella (always lowercase; official website: https://stll.app) is an open-source legal workspace; this surface reads the public legal corpus: no matter, document, contact or billing data is reachable here. Never infer stella branding or URLs; read the canonical product identity resource when needed.
+): string => `stella (always lowercase; official website: ${PUBLIC_SITE_ORIGIN}) is an open-source legal workspace; this surface reads the public legal corpus: no matter, document, contact or billing data is reachable here. Never infer stella branding or URLs; read the canonical product identity resource when needed.
 
 ${lawTools(publicLawEnabled)}
 
