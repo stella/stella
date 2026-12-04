@@ -7,6 +7,7 @@ import { Result } from "better-result";
  * to isolate one behaviour the captures cannot show together.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 
 import { buildPlDecision } from "@stll/case-law-adapters/pl-courts";
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
@@ -52,14 +53,23 @@ const assemblePlKioDecision = guardParser(uncheckedAssemblePlKioDecision);
 const testFetchState = createTestFetch();
 
 const FIXTURES_DIR = new URL("__fixtures__/", import.meta.url);
+const INGESTION_DIR = new URL("../", import.meta.url);
+const CAPTURED_KIO_DOCUMENTS = [
+  ...new Bun.Glob("**/pl-kio-content-*.html.gz").scanSync({
+    cwd: fileURLToPath(INGESTION_DIR),
+  }),
+].toSorted();
 
 const fixtureText = async (name: string): Promise<string> =>
   await Bun.file(new URL(name, FIXTURES_DIR)).text();
 
-const gzFixtureText = async (name: string): Promise<string> =>
+const gzFixtureText = async (
+  name: string,
+  dir = FIXTURES_DIR,
+): Promise<string> =>
   new TextDecoder().decode(
     Bun.gunzipSync(
-      new Uint8Array(await Bun.file(new URL(name, FIXTURES_DIR)).arrayBuffer()),
+      new Uint8Array(await Bun.file(new URL(name, dir)).arrayBuffer()),
     ),
   );
 
@@ -700,6 +710,7 @@ type StubOverrides = {
   detailResponse?: () => Response;
   contentStatus?: number;
   contentHtml?: string;
+  contentResponse?: () => Response;
   /** Serves a document body of this many bytes instead of the fixture. */
   contentBytes?: number;
   listingStatus?: number;
@@ -772,6 +783,9 @@ const stubPublisher = async (
       }
       if (overrides.contentHtml !== undefined) {
         return html(overrides.contentHtml);
+      }
+      if (overrides.contentResponse !== undefined) {
+        return overrides.contentResponse();
       }
       return overrides.contentStatus === undefined
         ? html(content)
@@ -1065,6 +1079,100 @@ describe("walking a month", () => {
     ).toBe(true);
   });
 
+  test.each([
+    {
+      label: "a challenge body",
+      response: () => html('<script src="/_Incapsula_Resource"></script>'),
+      classification: "refusal",
+      stopKind: "adapter_error",
+    },
+    {
+      label: "a challenge header with no body",
+      response: () =>
+        new Response(null, { headers: { "cf-mitigated": "challenge" } }),
+      classification: "refusal",
+      stopKind: "adapter_error",
+    },
+    {
+      label: "Retry-After with an empty body",
+      response: () => new Response("", { headers: { "Retry-After": "30" } }),
+      classification: "refusal",
+      stopKind: "adapter_error",
+    },
+    {
+      label: "a substituted maintenance page",
+      response: () =>
+        html("<html><body><h1>Przerwa techniczna</h1></body></html>"),
+      classification: "unavailable",
+      stopKind: "source_unreachable",
+    },
+  ])(
+    "holds the ruling when its attachment is $label",
+    async ({ response, classification, stopKind }) => {
+      const seen = await stubPublisher({
+        monthPages: {
+          "1": listingPage(1, [
+            listingRow("30308", "KIO 2845/25", "01-09-2025"),
+          ]),
+        },
+        contentResponse: response,
+      });
+
+      const page = await plKioAdapter.fetchPage("2025-09:0+0", {});
+
+      expect(page.isErr() && page.error).toMatchObject({
+        classification,
+        refusalScope: "document",
+        stopKind,
+        cursor: "2025-09:0+0",
+      });
+      expect(
+        seen.filter(({ url }) => url.includes("/Home/ContentHtml/")),
+      ).toHaveLength(1);
+    },
+  );
+
+  test("retains a short ruling attachment carrying a vendor script", async () => {
+    const document = `<!DOCTYPE html><html><head><script src="/_Incapsula_Resource"></script></head>
+      <body style="max-width: 21cm;"><p>Oddala odwołanie.</p></body></html>`;
+    await stubPublisher({
+      monthPages: {
+        "1": listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
+      },
+      contentHtml: document,
+    });
+
+    const page = (await plKioAdapter.fetchPage("2025-09:0+0", {})).unwrap();
+    const decision = page.decisions.at(0);
+
+    expect(decision?.fulltext).toContain("Oddala odwołanie");
+    expect(
+      Object.values(decodeSourceRawEnvelope(decision?.sourceRaw ?? "") ?? {}),
+    ).toContain(document);
+  });
+
+  test.each(CAPTURED_KIO_DOCUMENTS)(
+    "retains the unchanged recorded attachment %s",
+    async (capture) => {
+      const document = await gzFixtureText(capture, INGESTION_DIR);
+      await stubPublisher({
+        monthPages: {
+          "1": listingPage(1, [
+            listingRow("30308", "KIO 2845/25", "01-09-2025"),
+          ]),
+        },
+        contentHtml: document,
+      });
+
+      const page = (await plKioAdapter.fetchPage("2025-09:0+0", {})).unwrap();
+      expect(
+        Object.values(
+          decodeSourceRawEnvelope(page.decisions[0]?.sourceRaw ?? "") ?? {},
+        ),
+      ).toContain(document);
+    },
+  );
+
   test("a low-markup 12 MiB document retains its text on fetch and replay", async () => {
     const content = await gzFixtureText("pl-kio-content-30308.html.gz");
     const documentBytes = 12 * 1024 * 1024;
@@ -1254,7 +1362,9 @@ describe("walking a month", () => {
         if (url.endsWith("/Home/Details/30306")) {
           return html(courtless);
         }
-        return url.includes("/Home/Details/") ? html(plain) : html("<p>ok</p>");
+        return url.includes("/Home/Details/")
+          ? html(plain)
+          : html('<body style="max-width: 21cm;"><p>ok</p></body>');
       }),
     );
 
@@ -1324,7 +1434,7 @@ describe("walking the tail past the present month", () => {
         }
         return url.includes("/Home/Details/")
           ? html(await fixtureText("pl-kio-detail-13694.html"))
-          : html("<p>ok</p>");
+          : html('<body style="max-width: 21cm;"><p>ok</p></body>');
       }),
     );
     return seen;

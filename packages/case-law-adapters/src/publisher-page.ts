@@ -90,18 +90,29 @@ type ValidatorFailure =
 type PageInspectionFailure =
   PublisherPageEvidence | (PageEvidenceDetails & { type: ValidatorFailure });
 
+type PublisherPageFailureOptions = PublisherPageContext & {
+  reason: PublisherPageReason;
+  message?: string | undefined;
+  httpStatus?: number | undefined;
+  diagnostic?: PageDiagnostic | undefined;
+};
+
+let pageFailure: (options: PublisherPageFailureOptions) => PublisherPageError;
+
 export class PublisherPageError extends AdapterFetchError {
   static {
     declareFingerprintFields(this, ["reason"]);
+    pageFailure = (options) => new PublisherPageError(PAGE_CLASSIFIER, options);
   }
 
   override readonly name = "PublisherPageError";
+  override readonly stopKind: IngestionStopKind;
   readonly reason: PublisherPageReason;
   readonly #classification: (typeof PUBLISHER_PAGE_CLASSIFICATION)[PublisherPageReason];
   readonly refusalScope: ReadRefusalScope;
   readonly diagnostic: PageDiagnostic | undefined;
 
-  constructor(
+  private constructor(
     owner: typeof PAGE_CLASSIFIER,
     {
       adapterKey,
@@ -112,12 +123,7 @@ export class PublisherPageError extends AdapterFetchError {
       message,
       httpStatus,
       diagnostic,
-    }: PublisherPageContext & {
-      reason: PublisherPageReason;
-      message?: string | undefined;
-      httpStatus?: number | undefined;
-      diagnostic?: PageDiagnostic | undefined;
-    },
+    }: PublisherPageFailureOptions,
   ) {
     if (owner !== PAGE_CLASSIFIER) {
       panic("Publisher page failures require the shared classifier");
@@ -134,11 +140,11 @@ export class PublisherPageError extends AdapterFetchError {
       message: message ?? `Publisher page rejected: ${reason}`,
       ...(failedStatus === undefined ? {} : { httpStatus: failedStatus }),
       ...(retryAfter === undefined ? {} : { retryAfter }),
-      stopKind:
-        classification === "refusal" && refusalScope !== "source"
-          ? INGESTION_STOP_KIND.ADAPTER_ERROR
-          : PUBLISHER_PAGE_STOP_KIND[classification],
     });
+    this.stopKind =
+      classification === "refusal" && refusalScope !== "source"
+        ? INGESTION_STOP_KIND.ADAPTER_ERROR
+        : PUBLISHER_PAGE_STOP_KIND[classification];
     this.reason = reason;
     this.#classification = classification;
     this.refusalScope = refusalScope;
@@ -149,6 +155,22 @@ export class PublisherPageError extends AdapterFetchError {
     return this.#classification;
   }
 }
+
+/** A publisher gate still records a refusal from an earlier session read. */
+export const publisherSessionCooldownError = ({
+  cooldownUntilEpochMs,
+  ...context
+}: {
+  adapterKey: string;
+  cursor: string | null;
+  message: string;
+  cooldownUntilEpochMs: number;
+}): PublisherPageError => {
+  if (!Number.isFinite(cooldownUntilEpochMs) || cooldownUntilEpochMs <= 0) {
+    return panic("Publisher session cooldown has no expiry");
+  }
+  return pageFailure({ ...context, reason: "interstitial" });
+};
 
 /**
  * The bot-management products a publisher can put in front of its site.
@@ -291,7 +313,7 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
 ): Result<TValue, PublisherPageError> => {
   const refusal = (challenge: BotChallengeVendor | null) =>
     Result.err(
-      new PublisherPageError(PAGE_CLASSIFIER, {
+      pageFailure({
         ...context,
         reason: "interstitial",
         message:
@@ -331,7 +353,7 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
   }
   const { message, httpStatus } = inspected.error;
   return Result.err(
-    new PublisherPageError(PAGE_CLASSIFIER, {
+    pageFailure({
       ...context,
       reason: inspectedFailureReason(inspected.error, body),
       message,

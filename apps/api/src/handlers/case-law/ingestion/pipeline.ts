@@ -409,16 +409,17 @@ const runScopedIngestionPipeline = async ({
                 pageSignal,
                 onDocumentObservation,
               ),
-            catch: (cause) =>
-              new AdapterFetchError({
+            catch: (cause) => ({
+              error: new AdapterFetchError({
                 message: cause instanceof Error ? cause.message : String(cause),
                 adapterKey: adapter.key,
                 cursor: fetchCursor,
                 cause,
-                stopKind: pageSignal.aborted
-                  ? INGESTION_STOP_KIND.DEADLINE
-                  : ingestionStopKindOf(cause, "adapter"),
               }),
+              stopKind: pageSignal.aborted
+                ? INGESTION_STOP_KIND.DEADLINE
+                : ingestionStopKindOf(cause, "adapter"),
+            }),
           });
           // A failed fetch is graded when it settles. One that settled before
           // our page or cycle signal fired is the publisher's (or the
@@ -427,8 +428,7 @@ const runScopedIngestionPipeline = async ({
           // Only a fetch that settled after the signal is a deadline.
           if (Result.isError(fetched)) {
             return {
-              error: fetched.error,
-              stopKind: fetched.error.stopKind,
+              ...fetched.error,
               type: "fetch-error",
             } as const;
           }

@@ -1,4 +1,5 @@
 // parser-output-unchanged: Typed dump validation keeps the same items and item parser.
+// parser-output-unchanged: [pl-courts] Checked SAOS search pages preserve accepted listing payloads and counts.
 // parser-output-unchanged: [pl-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -77,13 +78,9 @@ import type { SourceRecordPaths } from "@stll/case-law-ingestion-core/source-rec
 import { parsePlCommonCourtDecision } from "@stll/case-law-parsers/pl-courts";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { classifyFailure } from "@stll/errors";
-import {
-  readBodyJsonWithIdleDeadline,
-  readBodyTextWithIdleDeadline,
-} from "@stll/fetch/body-reader";
+import { readBodyTextWithIdleDeadline } from "@stll/fetch/body-reader";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifier } from "@stll/legal-ast/decision-identifier";
-import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
@@ -100,6 +97,10 @@ import type { WalkKind } from "./pagination";
 import { PL_COURTS_METADATA_URL_SCHEMA } from "./pl-courts.metadata-urls";
 import { plSupremeCourtRulingKeys } from "./pl-sn-ruling-keys";
 import { plConstitutionalTribunalRulingKeys } from "./pl-tk-ruling-keys";
+import {
+  type PublisherPageEvidence,
+  readPublisherTextPage,
+} from "./publisher-page";
 // parser-output-unchanged: publisher reads now route through typed readPublisher; served payloads and parsed decisions are unchanged.
 import {
   PUBLISHER_BODY_MAX_BYTES,
@@ -1894,6 +1895,62 @@ const isSaosSliceResponse = (value: unknown): value is SaosSliceResponse =>
   isNullishArrayOf(value["items"], isRecord) &&
   isSaosSearchResponse(value);
 
+type ReadSaosSearchPageOptions<TValue> = {
+  response: Response;
+  cursor: string | null;
+  idleMs: number;
+  signal: AbortSignal | undefined;
+  requireJsonMediaType?: true;
+  inspect: (value: unknown) => Result<TValue, PublisherPageEvidence>;
+  isEmpty: (value: TValue) => boolean;
+};
+
+const readSaosSearchPage = async <TValue>({
+  response,
+  cursor,
+  idleMs,
+  signal,
+  requireJsonMediaType,
+  inspect,
+  isEmpty,
+}: ReadSaosSearchPageOptions<TValue>) => {
+  const body = await readBodyTextWithIdleDeadline(response, {
+    maxBytes: PUBLISHER_BODY_MAX_BYTES,
+    idleMs,
+    signal,
+  });
+  const { headers, status } = response;
+  const mediaType = mediaTypeOf(headers.get("content-type") ?? "");
+  const wrongMediaType =
+    requireJsonMediaType === true && mediaType !== JSON_MEDIA_TYPE;
+  const formatMessage = `SAOS search API answered ${mediaType.length === 0 ? "no content type" : mediaType} rather than ${JSON_MEDIA_TYPE}`;
+
+  return readPublisherTextPage<TValue>({
+    body,
+    headers,
+    httpStatus: status,
+    adapterKey: ADAPTER_KEYS.PL_COURTS,
+    cursor,
+    inspect: (text) => {
+      const parsed = Result.try((): unknown => JSON.parse(text));
+      if (parsed.isErr()) {
+        return Result.err({
+          type: "body-did-not-parse",
+          ...(wrongMediaType ? { message: formatMessage } : {}),
+        });
+      }
+      if (wrongMediaType) {
+        return Result.err({
+          type: "expected-content-missing",
+          message: formatMessage,
+        });
+      }
+      return inspect(parsed.value);
+    },
+    isEmpty,
+  });
+};
+
 type ListPlCourtsDayPageOptions = {
   /** Judgment date, `YYYY-MM-DD`. */
   date: string;
@@ -1964,68 +2021,45 @@ export const listPlCourtsDayPage = async ({
       }),
     );
   }
-  const response = outcome.value;
-
-  // The publisher answers a 200 carrying an HTML maintenance page when the
-  // search is under load, and `response.json()` meets that with a raw
-  // SyntaxError: no adapter, no cursor, nothing naming the publisher as the
-  // cause. Refused here instead, as the tagged failure every other answer
-  // this function will not read is, and as the publisher being unavailable
-  // rather than this adapter misreading it.
-  const mediaType = mediaTypeOf(response.headers.get("content-type") ?? "");
-  if (mediaType !== JSON_MEDIA_TYPE) {
-    throw new AdapterFetchError({
-      message: `SAOS search API answered ${mediaType.length === 0 ? "no content type" : mediaType} rather than ${JSON_MEDIA_TYPE}`,
-      adapterKey: ADAPTER_KEYS.PL_COURTS,
-      cursor: date,
-      httpStatus: response.status,
-      stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-    });
-  }
-
-  const json = await readBodyJsonWithIdleDeadline(response, {
-    maxBytes: PUBLISHER_BODY_MAX_BYTES,
+  const checked = await readSaosSearchPage<PlCourtsDayPage>({
+    response: outcome.value,
+    cursor: date,
     idleMs: SLICE_LIST_TIMEOUT_MS,
     signal,
+    requireJsonMediaType: true,
+    inspect: (value) => {
+      if (!isSaosSliceResponse(value)) {
+        return Result.err({
+          type: "expected-content-invalid",
+          message: "SAOS search API returned an invalid payload",
+        });
+      }
+      const totalResults = toOptionalValue(value.info?.totalResults);
+      if (totalResults === undefined) {
+        return Result.err({
+          type: "expected-content-invalid",
+          message: "SAOS search API stated no result total for the slice",
+        });
+      }
+
+      const records = normalizeOptionalArray(value.items);
+      const totalPages = Math.ceil(totalResults / PL_COURTS_SLICE_PAGE_SIZE);
+      // An omitted or empty items array cannot settle a page the count still covers.
+      if (records.length === 0 && page < totalPages) {
+        return Result.err({
+          type: "expected-content-invalid",
+          message: `SAOS search API returned no judgments on page ${page} of ${totalPages} for the slice`,
+        });
+      }
+      return Result.ok({ records, totalPages, publisherCount: totalResults });
+    },
+    isEmpty: ({ records, publisherCount }) =>
+      records.length === 0 || publisherCount === 0,
   });
-  if (!isSaosSliceResponse(json)) {
-    throw new AdapterFetchError({
-      message: "SAOS search API returned an invalid payload",
-      adapterKey: ADAPTER_KEYS.PL_COURTS,
-      cursor: date,
-    });
+  if (checked.isErr()) {
+    throw checked.error;
   }
-
-  const totalResults = json.info?.totalResults;
-  if (totalResults === undefined || totalResults === null) {
-    throw new AdapterFetchError({
-      message: "SAOS search API stated no result total for the slice",
-      adapterKey: ADAPTER_KEYS.PL_COURTS,
-      cursor: date,
-    });
-  }
-
-  const records = normalizeOptionalArray(json.items);
-  const totalPages = Math.ceil(totalResults / PL_COURTS_SLICE_PAGE_SIZE);
-
-  // A page the publisher's own total says holds judgments has to return them.
-  // Checked against the total rather than against the key's presence, because
-  // an omitted `items` and an empty one do the same damage and only this
-  // catches both: the walk would read the page as a date with nothing on it,
-  // record `reported` from the identities it saw instead of the ones the
-  // publisher counted, and leave a historical slice looking fully collected
-  // and never worth re-selecting. Refused rather than truncated, exactly as an
-  // over-long listing is: the slice keeps its previous ledger row and the
-  // failure surfaces in the loop's tally.
-  if (records.length === 0 && page < totalPages) {
-    throw new AdapterFetchError({
-      message: `SAOS search API returned no judgments on page ${page} of ${totalPages} for the slice`,
-      adapterKey: ADAPTER_KEYS.PL_COURTS,
-      cursor: date,
-    });
-  }
-
-  return { records, totalPages, publisherCount: totalResults };
+  return checked.value;
 };
 
 const listPlCourtsSlicePage = async ({
@@ -2694,23 +2728,29 @@ export const plCourtsAdapter = defineSourceAdapter({
           ? { type: "probe-failed", errorTag: errorTag(outcome.cause.error) }
           : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
       }
-      const response = outcome.value;
-
-      const json = await readBodyJsonWithIdleDeadline(response, {
-        maxBytes: PUBLISHER_BODY_MAX_BYTES,
+      const checked = await readSaosSearchPage<number>({
+        response: outcome.value,
+        cursor: null,
         idleMs: ADAPTER_TIMEOUT.LIST,
         signal,
+        inspect: (value) => {
+          const total = isSaosSearchResponse(value)
+            ? toOptionalValue(value.info?.totalResults)
+            : undefined;
+          return total === undefined
+            ? Result.err({ type: "expected-content-invalid" })
+            : Result.ok(total);
+        },
+        isEmpty: (total) => total === 0,
       });
-      if (!isSaosSearchResponse(json)) {
+      if (checked.isErr()) {
         return sourceTotalProbeFailed(
-          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          checked.error.classification === "refusal"
+            ? SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS
+            : SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
         );
       }
-
-      const total = toOptionalValue(json.info?.totalResults);
-      return total === undefined
-        ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
-        : sourceTotalRead(total);
+      return sourceTotalRead(checked.value);
     } catch (error) {
       return { type: "probe-failed", errorTag: errorTag(error) };
     }

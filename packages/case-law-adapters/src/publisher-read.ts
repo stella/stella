@@ -54,7 +54,6 @@ import {
   type ReadUnavailableCause,
 } from "@stll/case-law-ingestion-core/read-outcome";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
-import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { readCappedBytes } from "@stll/skills/streaming";
 
 import { PUBLISHER_BODY_MAX_BYTES } from "./publisher-response-limit";
@@ -424,12 +423,6 @@ export const unreadPublisherError = ({
           ? {}
           : { retryAfter: outcome.cause.retryAfter }),
         cause: outcome,
-        // A refused document or part is that one address; only a refusal of
-        // the source stops the crawl.
-        stopKind:
-          outcome.scope === "source"
-            ? INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-            : INGESTION_STOP_KIND.ADAPTER_ERROR,
       });
     case "unavailable":
       return unavailableReadError({ ...context, cause: outcome.cause });

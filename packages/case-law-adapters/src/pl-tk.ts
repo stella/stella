@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-tk] Checked session and page reads retain the publisher's accepted listing rows and case HTML.
 // parser-output-unchanged: [pl-tk] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -8,7 +9,10 @@
 import { panic, Result } from "better-result";
 
 import { isPolishConstitutionalDocket } from "@stll/api-contract/decision-docket-grammar";
-import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
+  AdapterFetchError,
+  relayAdapterFetchError,
+} from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
@@ -144,8 +148,15 @@ import {
 } from "./pl-tk-ruling-keys";
 import { PL_TK_METADATA_URL_SCHEMA } from "./pl-tk.metadata-urls";
 import {
+  type PublisherPageError,
+  type PublisherPageEvidence,
+  publisherSessionCooldownError,
+  readPublisherTextPage,
+} from "./publisher-page";
+import {
   ADAPTER_PUBLISHER_GATES,
   createPublisherGateSlot,
+  PublisherGateOperationError,
   publisherRequestIntervalMs,
 } from "./publisher-policy";
 import {
@@ -238,16 +249,30 @@ const isPlTkStage = (value: unknown): value is PlTkStage =>
 
 // ── Requests ─────────────────────────────────────────────
 
-const tkError = (
+const tkStatusError = (
   cursor: string,
   message: string,
-  httpStatus?: number,
+  status: number,
 ): AdapterFetchError =>
-  new AdapterFetchError({
+  unreadPublisherError({
+    outcome: { type: "unavailable", cause: { kind: "status", status } },
     message: `ipo.trybunal.gov.pl: ${message}`,
     adapterKey: ADAPTER_KEYS.PL_TK,
     cursor,
-    ...(httpStatus === undefined ? {} : { httpStatus }),
+  });
+
+const invalidTkListing = (cursor: string, message: string) =>
+  readPublisherTextPage<never>({
+    adapterKey: ADAPTER_KEYS.PL_TK,
+    cursor,
+    body: "",
+    emptyBody: "inspect",
+    isEmpty: () => false,
+    inspect: () =>
+      Result.err({
+        type: "expected-content-invalid",
+        message: `ipo.trybunal.gov.pl: ${message}`,
+      }),
   });
 
 type TkResponse = {
@@ -255,6 +280,7 @@ type TkResponse = {
   body: string;
   url: string;
   setCookies: string[];
+  headers: Headers;
 };
 
 /**
@@ -309,27 +335,19 @@ const requestTk = async ({
     const { error } = requested;
     if (error instanceof AdapterFetchError) {
       return Result.err(
-        new AdapterFetchError({
+        relayAdapterFetchError(error, {
           message: `ipo.trybunal.gov.pl: ${path} failed`,
           adapterKey: ADAPTER_KEYS.PL_TK,
           cursor,
-          cause: error,
-          ...(error.retryAfter === undefined
-            ? {}
-            : { retryAfter: error.retryAfter }),
-          ...(error.httpStatus === undefined
-            ? {}
-            : { httpStatus: error.httpStatus }),
-          stopKind: error.stopKind,
         }),
       );
     }
     return Result.err(
-      new AdapterFetchError({
+      unreadPublisherError({
+        outcome: { type: "unavailable", cause: { kind: "thrown", error } },
         message: `ipo.trybunal.gov.pl: ${path} failed`,
         adapterKey: ADAPTER_KEYS.PL_TK,
         cursor,
-        cause: error,
       }),
     );
   }
@@ -344,6 +362,7 @@ const requestTk = async ({
       body: "",
       url,
       setCookies: [],
+      headers: new Headers(),
     });
   }
   if (
@@ -356,6 +375,7 @@ const requestTk = async ({
       body: "",
       url,
       setCookies: [],
+      headers: new Headers(),
     });
   }
   if (outcome.type !== "present") {
@@ -370,14 +390,13 @@ const requestTk = async ({
   }
   const { body, headers, status } = outcome.value;
   if (body === null) {
-    return Result.err(
-      unreadPublisherError({
-        outcome: { type: "unavailable", cause: { kind: "empty-body", status } },
-        message: `ipo.trybunal.gov.pl: ${path} failed`,
-        adapterKey: ADAPTER_KEYS.PL_TK,
-        cursor,
-      }),
-    );
+    return Result.ok({
+      status,
+      body: "",
+      url,
+      setCookies: headers.getSetCookie(),
+      headers,
+    });
   }
   const read = await Result.tryPromise({
     try: async () => await readCappedBytes(body, MAX_RESPONSE_BYTES),
@@ -407,13 +426,11 @@ const requestTk = async ({
   }
   if (read.value === null) {
     return Result.err(
-      tkError(cursor, `the page ${path} exceeded ${MAX_RESPONSE_BYTES} bytes`),
-    );
-  }
-  if (read.value.length === 0) {
-    return Result.err(
       unreadPublisherError({
-        outcome: { type: "unavailable", cause: { kind: "empty-body", status } },
+        outcome: {
+          type: "unavailable",
+          cause: { kind: "too-large", maxBytes: MAX_RESPONSE_BYTES },
+        },
         message: `ipo.trybunal.gov.pl: ${path} failed`,
         adapterKey: ADAPTER_KEYS.PL_TK,
         cursor,
@@ -425,6 +442,7 @@ const requestTk = async ({
     body: new TextDecoder().decode(read.value),
     url,
     setCookies: headers.getSetCookie(),
+    headers,
   });
 };
 
@@ -458,6 +476,30 @@ const cookieValue = (
   return undefined;
 };
 
+const checkTkPage = <TValue>(
+  response: TkResponse,
+  cursor: string,
+  {
+    inspect,
+    isEmpty,
+    refusalScope = "source",
+  }: {
+    inspect: (body: string) => Result<TValue, PublisherPageEvidence>;
+    isEmpty: (value: TValue) => boolean;
+    refusalScope?: "source" | "document";
+  },
+): Result<TValue, PublisherPageError> =>
+  readPublisherTextPage({
+    body: response.body,
+    headers: response.headers,
+    httpStatus: response.status,
+    adapterKey: ADAPTER_KEYS.PL_TK,
+    cursor,
+    refusalScope,
+    inspect,
+    isEmpty,
+  });
+
 /** Mutable: a walk that loses its session opens another in place. */
 type Session = { sessionId: string };
 
@@ -489,24 +531,22 @@ export const createPlTkSessionCooldown = (
     await Result.tryPromise({
       try: operations.read,
       catch: (cause) =>
-        new AdapterFetchError({
+        new PublisherGateOperationError({
           message: "Publisher session cooldown could not be read",
           adapterKey: ADAPTER_KEYS.PL_TK,
           cursor,
           cause,
-          stopKind: INGESTION_STOP_KIND.INTERNAL_ERROR,
         }),
     }),
   park: async (cursor: string, retryAfter?: string) =>
     await Result.tryPromise({
       try: async () => await operations.defer(sessionRefusalDelay(retryAfter)),
       catch: (cause) =>
-        new AdapterFetchError({
+        new PublisherGateOperationError({
           message: "Publisher session cooldown could not be persisted",
           adapterKey: ADAPTER_KEYS.PL_TK,
           cursor,
           cause,
-          stopKind: INGESTION_STOP_KIND.INTERNAL_ERROR,
         }),
     }),
 });
@@ -525,6 +565,14 @@ export const createPlTkPublisherSessionCooldown = (
 
 export const plTkSessionCooldown = createPlTkPublisherSessionCooldown();
 
+const parkSessionRefusal = async (
+  cursor: string,
+  failure: AdapterFetchError,
+): Promise<Result<never, AdapterFetchError>> => {
+  const parked = await plTkSessionCooldown.park(cursor, failure.retryAfter);
+  return parked.isErr() ? parked : Result.err(failure);
+};
+
 /** A fresh portal session; everything else the portal serves needs one. */
 const openSession = async (
   cursor: string,
@@ -538,11 +586,11 @@ const openSession = async (
   }
   if (cooldownUntil.value !== null) {
     return Result.err(
-      new AdapterFetchError({
+      publisherSessionCooldownError({
         message: "Publisher session entry remains paused after a refusal",
         adapterKey: ADAPTER_KEYS.PL_TK,
         cursor,
-        stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+        cooldownUntilEpochMs: cooldownUntil.value,
       }),
     );
   }
@@ -555,14 +603,7 @@ const openSession = async (
   });
   if (Result.isError(landed)) {
     if (landed.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL) {
-      const parked = await plTkSessionCooldown.park(
-        cursor,
-        landed.error.retryAfter,
-      );
-      if (Result.isError(parked)) {
-        return parked;
-      }
-      return landed;
+      return await parkSessionRefusal(cursor, landed.error);
     }
     const status =
       landed.error.httpStatus ??
@@ -570,35 +611,43 @@ const openSession = async (
         ? landed.error.cause.httpStatus
         : undefined);
     if (status !== undefined) {
-      return Result.err(
-        new AdapterFetchError({
-          adapterKey: ADAPTER_KEYS.PL_TK,
-          cursor,
-          message: `ipo.trybunal.gov.pl: the portal opened no session (${status})`,
-          httpStatus: status,
-          stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-          cause: landed.error,
-        }),
-      );
+      return readPublisherTextPage<Session>({
+        adapterKey: ADAPTER_KEYS.PL_TK,
+        cursor,
+        body: "",
+        emptyBody: "inspect",
+        isEmpty: () => false,
+        inspect: () =>
+          Result.err({
+            type: "expected-content-missing",
+            message: `ipo.trybunal.gov.pl: the portal opened no session (${status})`,
+            httpStatus: status,
+          }),
+      });
     }
     return landed;
   }
   const landing = landed.value;
-  const sessionId = cookieValue(landing.setCookies, "JSESSIONID");
-  if (landing.status !== 200 || sessionId === undefined) {
+  if (landing.status !== 200) {
     return Result.err(
-      new AdapterFetchError({
-        adapterKey: ADAPTER_KEYS.PL_TK,
-        cursor,
-        message: `ipo.trybunal.gov.pl: the portal opened no session (${landing.status})`,
-        httpStatus: landing.status,
-        ...(landing.status === 200
-          ? { stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR }
-          : {}),
-      }),
+      tkStatusError(cursor, "the portal opened no session", landing.status),
     );
   }
-  return Result.ok({ sessionId });
+  const checked = checkTkPage<Session>(landing, cursor, {
+    inspect: () => {
+      const sessionId = cookieValue(landing.setCookies, "JSESSIONID");
+      return sessionId === undefined
+        ? Result.err({
+            type: "expected-content-missing",
+            message: "ipo.trybunal.gov.pl: the portal opened no session",
+          })
+        : Result.ok({ sessionId });
+    },
+    isEmpty: () => false,
+  });
+  return checked.isErr() && checked.error.classification === "refusal"
+    ? await parkSessionRefusal(cursor, checked.error)
+    : checked;
 };
 
 const sessionCookie = (session: Session, stage?: PlTkStage): string =>
@@ -630,24 +679,36 @@ const selectStage = async (
   const search = searched.value;
   if (search.status !== 200) {
     return Result.err(
-      tkError(
-        cursor,
-        `the ${stage} search answered ${search.status}`,
-        search.status,
-      ),
+      tkStatusError(cursor, `the ${stage} search failed`, search.status),
     );
   }
-  const period = cookieValue(search.setCookies, "Okres");
-  const code = cookieValue(search.setCookies, "RodzajRozstrzygniecia");
-  if (
-    (period !== undefined && period !== PERIOD_ALL) ||
-    (code !== undefined && code !== PL_TK_STAGES[stage])
-  ) {
-    return Result.err(
-      tkError(cursor, `the portal replaced the ${stage} filter`),
-    );
-  }
-  return Result.ok(undefined);
+  return checkTkPage<undefined>(search, cursor, {
+    inspect: (body) => {
+      const period = cookieValue(search.setCookies, "Okres");
+      const code = cookieValue(search.setCookies, "RodzajRozstrzygniecia");
+      if (
+        (period !== undefined && period !== PERIOD_ALL) ||
+        (code !== undefined && code !== PL_TK_STAGES[stage])
+      ) {
+        return Result.err({
+          type: "expected-content-invalid",
+          message: `ipo.trybunal.gov.pl: the portal replaced the ${stage} filter`,
+        });
+      }
+      if (
+        period === undefined &&
+        code === undefined &&
+        !body.includes('id="wyszukiwanie')
+      ) {
+        return Result.err({
+          type: "expected-content-missing",
+          message: `ipo.trybunal.gov.pl: the ${stage} search answered without a search view`,
+        });
+      }
+      return Result.ok(undefined);
+    },
+    isEmpty: () => false,
+  });
 };
 
 // ── Listing ──────────────────────────────────────────────
@@ -875,30 +936,42 @@ const readListingPage = async (
     return requested;
   }
   const response = requested.value;
-  const page =
-    response.status === 200
-      ? parsePlTkListingPage(response.body, listing.stage)
-      : null;
-  if (page === null) {
+  if (response.status !== 200) {
     return Result.err(
-      tkError(
+      tkStatusError(
         listing.cursor,
-        `the ${listing.stage} listing page ${index} is unreadable (${response.status})`,
+        `the ${listing.stage} listing page ${index} is unreadable`,
         response.status,
       ),
     );
   }
-  // Every page but the last is full; anything else means the page size this
-  // walk counts in is no longer the portal's.
-  if (page.page < page.totalPages && page.rows.length !== PL_TK_PAGE_SIZE) {
-    return Result.err(
-      tkError(
-        listing.cursor,
-        `the ${listing.stage} listing page ${index} holds ${page.rows.length} rows`,
-      ),
-    );
+  const checked = checkTkPage<PlTkListingPage>(response, listing.cursor, {
+    inspect: (body) => {
+      const page = parsePlTkListingPage(body, listing.stage);
+      if (page === null) {
+        return Result.err({
+          type:
+            load(body)('[id="wyszukiwanie:dataTable_data"]').length > 0
+              ? "expected-content-invalid"
+              : "expected-content-missing",
+          message: `ipo.trybunal.gov.pl: the ${listing.stage} listing page ${index} is unreadable`,
+        });
+      }
+      // The walk counts in the portal's full page size.
+      if (page.page < page.totalPages && page.rows.length !== PL_TK_PAGE_SIZE) {
+        return Result.err({
+          type: "expected-content-invalid",
+          message: `ipo.trybunal.gov.pl: the ${listing.stage} listing page ${index} holds ${page.rows.length} rows`,
+        });
+      }
+      return Result.ok(page);
+    },
+    isEmpty: (page) => page.rows.length === 0,
+  });
+  if (checked.isErr()) {
+    return checked;
   }
-  const read = { page, url: response.url };
+  const read = { page: checked.value, url: response.url };
   listing.pages.set(index, read);
   return Result.ok(read);
 };
@@ -1442,21 +1515,30 @@ export const buildPlTkDecision = async ({
     }
     if (response.status !== 200) {
       return Result.err(
-        tkError(
+        tkStatusError(
           cursor,
-          `the case page for ${docket} answered ${response.status}`,
+          `the case page for ${docket} failed`,
           response.status,
         ),
       );
     }
-    parsedPage = pageCache.parse(row.caseId ?? row.documentId, response.body);
-    if (readPlTkCasePage(parsedPage) === null) {
-      // A 200 that is not a case page is the portal's shell for a session
-      // it no longer holds: the ruling was not refused, it was not served.
-      return Result.err(
-        tkError(cursor, `the case page for ${docket} is not a case`),
-      );
+    const checked = checkTkPage<ParsedPlTkPage>(response, cursor, {
+      inspect: (body) => {
+        const parsed = pageCache.parse(row.caseId ?? row.documentId, body);
+        return readPlTkCasePage(parsed) === null
+          ? Result.err({
+              type: "expected-content-missing",
+              message: `ipo.trybunal.gov.pl: the case page for ${docket} is not a case`,
+            })
+          : Result.ok(parsed);
+      },
+      isEmpty: () => false,
+      refusalScope: "document",
+    });
+    if (checked.isErr()) {
+      return checked;
     }
+    parsedPage = checked.value;
     casePage = response.body;
     if (row.caseId !== undefined) {
       pageCache.html.set(row.caseId, casePage);
@@ -1760,11 +1842,9 @@ const plTkFetchPage = async (
     }
     const row = listed.value.page.rows[offset];
     if (row === undefined) {
-      return Result.err(
-        tkError(
-          label,
-          `the ${stage} listing has no row ${offset} on page ${window.page}`,
-        ),
+      return invalidTkListing(
+        label,
+        `the ${stage} listing has no row ${offset} on page ${window.page}`,
       );
     }
     const captured = await buildPlainTextItem({
@@ -1917,8 +1997,9 @@ const listStageYear = async (
     }
     const span = pageSpan(read.value.page);
     return span === null
-      ? Result.err(
-          tkError(label, `the ${stage} listing page ${index} dates no row`),
+      ? invalidTkListing(
+          label,
+          `the ${stage} listing page ${index} dates no row`,
         )
       : Result.ok(span);
   };

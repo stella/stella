@@ -1,4 +1,5 @@
 // parser-output-unchanged: classify missing page structure and invalid counts without changing accepted publisher records.
+// parser-output-unchanged: [pl-kio] Attachment validation supplies the same bounded DOM to the ruling parser.
 // parser-output-unchanged: [pl-kio] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -18,7 +19,10 @@ import { Buffer } from "node:buffer";
 import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day-slice-walk";
 import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
-import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
+import {
+  type PublisherPageEvidence,
+  readPublisherTextPage,
+} from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisher,
@@ -905,12 +909,20 @@ type PlKioBuildResult =
    */
   | { type: "detail-unavailable"; decision: IngestionResult };
 
+type LoadedPlKioHtml = ReturnType<typeof loadPlKioHtml>;
+
+type PlKioDocumentHtml = {
+  type: "read";
+  html: string;
+  loaded?: LoadedPlKioHtml;
+};
+
 type AssemblePlKioDecisionOptions = {
   item: PlKioListingItem;
   /** The record page verbatim, where one was served. */
   detailHtml: string | undefined;
   document:
-    | { type: "read"; html: string }
+    | PlKioDocumentHtml
     | { type: "unavailable" }
     | { type: typeof PL_KIO_DOCUMENT_REJECTION.OVERSIZED };
   /** A replay can retain its decoded envelope without serializing it again. */
@@ -932,10 +944,10 @@ const plKioParseError = (error: unknown, state: PlKioDocumentReadState) => {
   return errorTag(error);
 };
 
-const loadPlKioHtmlForParser = (html: string) => {
-  const loaded = loadPlKioHtml(html, {
-    maxBytes: PL_KIO_RESPONSE_BYTE_CAP.document,
-  });
+const loadPlKioHtmlForParser = (html: string, document?: LoadedPlKioHtml) => {
+  const loaded =
+    document ??
+    loadPlKioHtml(html, { maxBytes: PL_KIO_RESPONSE_BYTE_CAP.document });
   if (Result.isError(loaded)) {
     // oxlint-disable-next-line result-boundary/no-throw-outside-boundary -- the shared parser's callback contract returns a CheerioAPI; the enclosing Result.try in assemblePlKioDecision records the rejection via plKioParseError
     throw loaded.error;
@@ -951,11 +963,18 @@ const loadPlKioHtmlForParser = (html: string) => {
  * the layout reader, with `<sup>` and the small-type indices it lifts kept
  * raised.
  */
-const PL_KIO_PARSER_OPTIONS = {
-  loadHtml: loadPlKioHtmlForParser,
-  htmlExpansionBudget: PL_KIO_HTML_BUDGET,
-  superscripts: true,
-} as const;
+const plKioParserOptions = (
+  document: AssemblePlKioDecisionOptions["document"],
+) =>
+  ({
+    htmlExpansionBudget: PL_KIO_HTML_BUDGET,
+    superscripts: true,
+    loadHtml: (html: string) =>
+      loadPlKioHtmlForParser(
+        html,
+        document.type === "read" ? document.loaded : undefined,
+      ),
+  }) as const;
 
 const plKioDocumentOf = (
   document: AssemblePlKioDecisionOptions["document"],
@@ -1185,7 +1204,7 @@ export const assemblePlKioDecision = ({
               documentUrl:
                 id === undefined ? undefined : documentUrlOf(id, kind),
               content,
-              ...PL_KIO_PARSER_OPTIONS,
+              ...plKioParserOptions(documentRead),
               keywords: itemsOf(
                 detail,
                 "Zagadnienia merytoryczne w odwołaniu z Indeksu tematycznego",
@@ -1374,14 +1393,11 @@ const receive = async ({
   const { body, headers, status } = responseOutcome.value;
   if (body === null) {
     return {
-      outcome:
-        responseKind === "document"
-          ? readUnavailable({ kind: "empty-body", status })
-          : readPresent({
-              bytes: new Uint8Array(),
-              headers,
-              httpStatus: status,
-            }),
+      outcome: readPresent({
+        bytes: new Uint8Array(),
+        headers,
+        httpStatus: status,
+      }),
       url,
     };
   }
@@ -1409,12 +1425,6 @@ const receive = async ({
   if (read.value === null) {
     return {
       outcome: readUnavailable({ kind: "too-large", maxBytes: cap }),
-      url,
-    };
-  }
-  if (read.value.length === 0 && responseKind === "document") {
-    return {
-      outcome: readUnavailable({ kind: "empty-body", status }),
       url,
     };
   }
@@ -1559,6 +1569,26 @@ type FetchRulingOptions = {
   signal?: AbortSignal | undefined;
 };
 
+const DOCUMENT_WIDTH = /(?:^|;)\s*max-width\s*:\s*21cm\s*(?:;|$)/iu;
+
+const inspectPlKioDocument = (
+  html: string,
+): Result<Required<PlKioDocumentHtml>, PublisherPageEvidence> => {
+  const loaded = loadPlKioHtml(html, {
+    maxBytes: PL_KIO_RESPONSE_BYTE_CAP.document,
+  });
+  // The publisher's converter sets this page width on the body across its
+  // historical layouts. A ruling can be short and need not start with a docket.
+  if (
+    loaded.isOk() &&
+    !DOCUMENT_WIDTH.test(loaded.value("body").attr("style") ?? "")
+  ) {
+    return Result.err({ type: "expected-content-missing" });
+  }
+  // Keep the existing raw document rejection for bounded parser failures.
+  return Result.ok({ type: "read", html, loaded });
+};
+
 /**
  * Fetch the record and the document of a listed ruling, then assemble it. A
  * refused request is the item's failure, never its absence; only the
@@ -1670,14 +1700,25 @@ export const fetchPlKioDecision = async ({
       }),
     );
   }
+  const { bytes, headers, httpStatus } = content.outcome.value;
+  const document = readPublisherTextPage<Required<PlKioDocumentHtml>>({
+    body: new TextDecoder().decode(bytes),
+    headers,
+    httpStatus,
+    adapterKey: ADAPTER_KEYS.PL_KIO,
+    cursor,
+    refusalScope: "document",
+    isEmpty: (page) => page.loaded.isErr(),
+    inspect: inspectPlKioDocument,
+  });
+  if (document.isErr()) {
+    return document;
+  }
   return Result.ok(
     assemblePlKioDecision({
       item,
       detailHtml: detailBody,
-      document: {
-        type: "read",
-        html: new TextDecoder().decode(content.outcome.value.bytes),
-      },
+      document: document.value,
     }),
   );
 };

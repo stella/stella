@@ -1,3 +1,4 @@
+// parser-output-unchanged: Gate operation failures keep their existing disposition without changing read payloads.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
 // parser-output-unchanged: the cz-isir adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -29,6 +30,7 @@
 import { panic, Result } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import {
   ADAPTER_KEYS,
   type AdapterKey,
@@ -43,7 +45,14 @@ import {
   type PublisherRequestGateDependencies,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS } from "@stll/time";
+
+/** Reading or updating the local publisher gate failed. */
+export class PublisherGateOperationError extends AdapterFetchError {
+  override readonly name = "PublisherGateOperationError";
+  override readonly stopKind = INGESTION_STOP_KIND.INTERNAL_ERROR;
+}
 
 export {
   NALUS_DAILY_REQUEST_LIMIT,

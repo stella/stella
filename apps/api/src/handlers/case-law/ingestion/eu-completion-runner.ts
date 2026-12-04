@@ -481,7 +481,10 @@ const fetchCompletionCandidate = async (
       case "formex-refused":
         return Result.err(
           new CompletionStageFailure({
-            message: `Publisher refused the Formex part (${String(refreshed.status)})`,
+            message:
+              refreshed.status === undefined
+                ? "Publisher refused the Formex part"
+                : `Publisher refused the Formex part (${String(refreshed.status)})`,
             code: "publisher",
             scope: "row",
             cause: null,

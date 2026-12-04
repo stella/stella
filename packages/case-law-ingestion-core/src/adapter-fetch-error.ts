@@ -1,3 +1,4 @@
+// parser-output-unchanged: Read errors derive their existing stop kinds from transport evidence.
 // parser-output-unchanged: AdapterFetchError extracted unchanged into @stll/case-law-ingestion-core; stop kinds and parsed records are identical.
 import { panic, TaggedError } from "better-result";
 
@@ -13,6 +14,8 @@ import {
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
 
+import { isReadRefusal } from "./read-outcome";
+
 type AdapterFetchErrorOptions = {
   message: string;
   adapterKey: string;
@@ -20,7 +23,6 @@ type AdapterFetchErrorOptions = {
   httpStatus?: number;
   retryAfter?: string;
   cause?: unknown;
-  stopKind?: IngestionStopKind;
 };
 
 type IngestionFailure =
@@ -81,13 +83,33 @@ export class AdapterFetchError extends TaggedError(
     );
   }
 
-  override readonly stopKind: IngestionStopKind;
+  readonly stopKind: IngestionStopKind;
 
   constructor(options: AdapterFetchErrorOptions) {
     super(options);
-    this.stopKind = options.stopKind ?? adapterFetchStopKind(options);
+    this.stopKind = adapterFetchStopKind(options);
   }
 }
+
+/** Add request context without replacing an earlier classified failure. */
+export const relayAdapterFetchError = (
+  cause: AdapterFetchError,
+  {
+    adapterKey = cause.adapterKey,
+    cursor = cause.cursor,
+    message = cause.message,
+  }: Partial<
+    Pick<AdapterFetchErrorOptions, "adapterKey" | "cursor" | "message">
+  > = {},
+): AdapterFetchError =>
+  new AdapterFetchError({
+    adapterKey,
+    cursor,
+    message,
+    cause,
+    ...(cause.httpStatus === undefined ? {} : { httpStatus: cause.httpStatus }),
+    ...(cause.retryAfter === undefined ? {} : { retryAfter: cause.retryAfter }),
+  });
 
 const ingestionFailureOf = (
   cause: unknown,
@@ -136,9 +158,18 @@ export const ingestionStopKindOf = (
 const adapterFetchStopKind = ({
   httpStatus,
   cause,
-}: AdapterFetchErrorOptions): IngestionStopKind =>
-  ingestionFailureStopKind(
+}: AdapterFetchErrorOptions): IngestionStopKind => {
+  if (cause instanceof AdapterFetchError) {
+    return cause.stopKind;
+  }
+  if (isReadRefusal(cause)) {
+    return cause.scope === "source"
+      ? INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+      : INGESTION_STOP_KIND.ADAPTER_ERROR;
+  }
+  return ingestionFailureStopKind(
     httpStatus === undefined
       ? ingestionFailureOf(cause, "adapter")
       : { type: "publisher-response", httpStatus },
   );
+};

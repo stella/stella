@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
+import type { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
+import { PublisherGateOperationError } from "@stll/case-law-adapters/publisher-policy";
+import { relayAdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { FetchBoundaryError } from "@stll/errors";
 import type { FailureGrade, FailureReason } from "@stll/errors";
 import {
@@ -45,16 +48,47 @@ const expectGrading = (error: AdapterFetchError) => {
 };
 
 describe("ingestion failure kinds", () => {
+  test("the generic constructor has no explicit stop-kind parameter", () => {
+    const acceptsStopKind: "stopKind" extends keyof ConstructorParameters<
+      typeof AdapterFetchError
+    >[0]
+      ? true
+      : false = false;
+    expect(acceptsStopKind).toBe(false);
+  });
+
+  test("publisher page errors have no public constructor", () => {
+    type PublicConstructor = abstract new (...args: never[]) => Error;
+    const constructible: typeof PublisherPageError extends PublicConstructor
+      ? true
+      : false = false;
+    expect(constructible).toBe(false);
+  });
+
+  const examples = {
+    source_unreachable: adapterError(
+      new DOMException("Timeout", "TimeoutError"),
+    ),
+    publisher_refusal: new AdapterFetchError({
+      adapterKey: "pl-tk",
+      cursor: null,
+      message: "Publisher refused entry",
+      httpStatus: 429,
+    }),
+    adapter_error: adapterError(new SyntaxError("Invalid source row")),
+    deadline: adapterError(new DOMException("Canceled", "AbortError")),
+    internal_error: new PublisherGateOperationError({
+      adapterKey: "pl-tk",
+      cursor: null,
+      message: "Gate operation failed",
+    }),
+  } satisfies Record<IngestionStopKind, AdapterFetchError>;
+
   for (const stopKind of Object.values(INGESTION_STOP_KIND)) {
     test(`grades declared ${stopKind} outcomes through the real grader`, () => {
-      expectGrading(
-        new AdapterFetchError({
-          adapterKey: "pl-tk",
-          cursor: null,
-          message: "Page failed",
-          stopKind,
-        }),
-      );
+      const error = examples[stopKind];
+      expect(error.stopKind).toBe(stopKind);
+      expectGrading(error);
     });
   }
 
@@ -172,13 +206,18 @@ describe("ingestion failure kinds", () => {
     );
   });
 
-  test("preserves an explicit kind through another adapter wrapper", () => {
-    const cause = new AdapterFetchError({
-      adapterKey: "pl-tk",
+  test("relays a typed cause through the CJEU SPARQL request context", () => {
+    const cause = new PublisherGateOperationError({
+      adapterKey: "eu-ecj",
       cursor: null,
-      message: "Write failed",
-      stopKind: "internal_error",
+      message: "Gate operation failed",
     });
-    expect(adapterError(cause).stopKind).toBe("internal_error");
+    const relayed = relayAdapterFetchError(cause, {
+      cursor: "2026-06-11",
+      message: `CJEU SPARQL error: ${cause.message}`,
+    });
+    expect(relayed.cause).toBe(cause);
+    expect(relayed.cursor).toBe("2026-06-11");
+    expect(relayed.stopKind).toBe("internal_error");
   });
 });

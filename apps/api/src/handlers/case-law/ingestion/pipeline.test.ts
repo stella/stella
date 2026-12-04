@@ -1582,10 +1582,10 @@ describe("runIngestionPipeline — cycle deadline", () => {
     });
   });
 
-  for (const stopKind of [
-    "source_unreachable",
-    "publisher_refusal",
-    "adapter_error",
+  for (const [stopKind, httpStatus] of [
+    ["source_unreachable", 503],
+    ["publisher_refusal", 429],
+    ["adapter_error", 422],
   ] as const) {
     test(`propagates ${stopKind} and holds the last cursor`, async () => {
       const source = caseLawSourceRow({ name: "Stopped source" });
@@ -1595,7 +1595,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
             message: "Page unavailable",
             adapterKey: "cz-ns",
             cursor: source.syncCursor,
-            stopKind,
+            httpStatus,
           }),
         );
       let persistedCursor: string | null | undefined;

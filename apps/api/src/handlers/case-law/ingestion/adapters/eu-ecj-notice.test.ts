@@ -378,6 +378,56 @@ describe("notice publication outcomes", () => {
     },
   );
 
+  test.each([
+    {
+      name: "HTML instead of XML",
+      body: '<html><script src="/_Incapsula_Resource"></script></html>',
+      headers: new Headers({ "Content-Type": "application/xml" }),
+    },
+    {
+      name: "HTML instead of ZIP",
+      body: '<html><script src="/_Incapsula_Resource"></script></html>',
+      headers: new Headers({ "Content-Type": "application/zip" }),
+    },
+    {
+      name: "challenge header without a body",
+      body: null,
+      headers: new Headers({
+        "Content-Type": "application/xml",
+        "cf-mitigated": "challenge",
+      }),
+    },
+  ])("holds only the Formex part for $name", async ({ body, headers }) => {
+    let formexRequests = 0;
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.includes("/resource/celex/")) {
+          return new Response(noticeEn, {
+            headers: { "Content-Type": "application/xml" },
+          });
+        }
+        if (url.endsWith("/DOC_1")) {
+          formexRequests += 1;
+          return new Response(body, { status: 200, headers });
+        }
+        return new Response(documentEn, {
+          headers: { "Content-Type": "application/xhtml+xml" },
+        });
+      }),
+    );
+
+    const decision = await buildDecision(binding, AbortSignal.timeout(5000));
+    const parts = decodeSourceRawEnvelope(decision?.sourceRaw ?? "");
+
+    expect(formexRequests).toBe(1);
+    expect(decision?.observationDetail).toBe("secondary-refused");
+    expect(parts?.["document"]).toBe(documentEn);
+    expect(parts?.["notice"]).toBe(noticeEn);
+    expect(parts?.["formex"]).toBeUndefined();
+    expect(parts?.["formex-state"]).toBe("formex:refused:publisher-page");
+  });
+
   const storedDecision = (result: IngestionResult) =>
     ({
       id: createSafeId<"caseLawDecision">(),

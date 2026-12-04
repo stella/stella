@@ -102,6 +102,12 @@ const isStopStatus = (
 ): boolean =>
   STOP_STATUSES[mode ?? "return-response"].some((stop) => stop === status);
 
+/** A refusal proved by the publisher's transport policy. */
+class PublisherTransportRefusalError extends AdapterFetchError {
+  override readonly name: string = "PublisherTransportRefusalError";
+  override readonly stopKind = INGESTION_STOP_KIND.PUBLISHER_REFUSAL;
+}
+
 export type PublisherFetchInit = FetchWithTimeoutInit & {
   /** Whose publisher budget this request spends. */
   adapterKey: AdapterKey;
@@ -142,9 +148,8 @@ export const fetchPublisher = async (
         catch: (cause: unknown) => cause,
       })
     ).unwrapOr(undefined);
-    throw new AdapterFetchError({
+    throw new PublisherTransportRefusalError({
       message: `Publisher request refused: ${response.status}`,
-      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
       adapterKey: init.adapterKey,
       cursor: null,
       httpStatus: response.status,
@@ -164,7 +169,8 @@ type PublisherRateLimitRefusalErrorOptions = {
 };
 
 /** A terminal refusal for this cycle; its shared cooldown uses the Redis TIME clock. */
-export class PublisherRateLimitRefusalError extends AdapterFetchError {
+export class PublisherRateLimitRefusalError extends PublisherTransportRefusalError {
+  override readonly name = "PublisherRateLimitRefusalError";
   readonly publisherKey: PublisherGateId;
   readonly status: number;
   readonly cooldownUntilEpochMs: number;
@@ -183,9 +189,7 @@ export class PublisherRateLimitRefusalError extends AdapterFetchError {
       cursor,
       httpStatus: status,
       ...(typeof retryAfter === "string" ? { retryAfter } : {}),
-      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
     });
-    this.name = "PublisherRateLimitRefusalError";
     this.publisherKey = publisherKey;
     this.status = status;
     this.cooldownUntilEpochMs = cooldownUntilEpochMs;

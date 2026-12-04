@@ -2398,7 +2398,7 @@ const AT_FINDOK_DOCUMENT_ID = "ffa6f670-dc36-42cc-ae37-52683327a048";
 const AT_FINDOK_CASE_NUMBER = "RV/2100968/2026";
 
 /** The manifest, as the ministry serves one, holding this decision's row. */
-const AT_FINDOK_MANIFEST = JSON.stringify({
+export const AT_FINDOK_MANIFEST = JSON.stringify({
   generierungsdatum: "18.09.2026 06:17",
   data: [
     {

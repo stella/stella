@@ -14,7 +14,10 @@ import { panic, Result } from "better-result";
  */
 import * as v from "valibot";
 
-import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
+  AdapterFetchError,
+  relayAdapterFetchError,
+} from "@stll/case-law-ingestion-core/adapter-fetch-error";
 // parser-output-unchanged: listing reads use readPublisher with identical status, retry, and error classification; parsed decisions are unchanged.
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -842,21 +845,7 @@ export const createPagePaginatedFetch = <TResponse>(
             const thrown = unread.cause.error;
             if (thrown instanceof AdapterFetchError) {
               return thrown.cursor === null && cursor !== null
-                ? new AdapterFetchError({
-                    message: thrown.message,
-                    adapterKey: thrown.adapterKey,
-                    cursor,
-                    stopKind: thrown.stopKind,
-                    ...(thrown.httpStatus === undefined
-                      ? {}
-                      : { httpStatus: thrown.httpStatus }),
-                    ...(thrown.retryAfter === undefined
-                      ? {}
-                      : { retryAfter: thrown.retryAfter }),
-                    ...(thrown.cause === undefined
-                      ? {}
-                      : { cause: thrown.cause }),
-                  })
+                ? relayAdapterFetchError(thrown, { cursor })
                 : thrown;
             }
             return adapterCatch(opts.adapterKey, cursor)(thrown);

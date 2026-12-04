@@ -18,6 +18,7 @@
 // parser-output-unchanged: fetch-stage telemetry and publisher retries only; parser decision fields are unchanged.
 // parser-output-unchanged: Reconciliation revision projections classify listing inputs without changing parsed decision output.
 // parser-output-unchanged: [eu-ecj] Quarantine recovers missing metadata and passes the shared stored decoder's parts to the existing parser. Ordinary replay and scheduled parsing are unchanged.
+// parser-output-unchanged: [eu-ecj] Checked publisher responses retain the same document, XML and archive bytes.
 import { panic, Result } from "better-result";
 
 import {
@@ -25,6 +26,11 @@ import {
   type CaseLawWorkExpression,
 } from "@stll/api-contract/case-law-source-languages";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
+import {
+  type PublisherPageError,
+  readPublisherTextPage,
+  validatePublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
 // parser-output-unchanged: publisher reads now route through typed readPublisher/readPublisherText; served payloads and parsed decisions are unchanged.
 import {
   type PublisherReadInit,
@@ -41,6 +47,7 @@ import {
   rethrowCycleStop,
 } from "@stll/case-law-adapters/retry";
 import { adapterCatch, stripHtml } from "@stll/case-law-adapters/utils";
+import { relayAdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
@@ -91,6 +98,7 @@ import type { ParseEcjDecisionInput } from "@stll/case-law-parsers/eu-ecj";
 import {
   ecjConverterVersion,
   ecjDocumentHtml,
+  ecjDocumentRoot,
   ecjKeywordSpacingNeedsVerbatim,
   ecjStatesKeywordChain,
   parseEcjDecisionHtml,
@@ -109,9 +117,11 @@ import type {
   EcjNoticeManifestation,
 } from "@stll/case-law-parsers/eu-ecj-notice";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
+import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
 // parser-output-unchanged: [eu-ecj] the Formex archive reader keeps the same file entries in the same order.
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sanitizeErrorForOutput } from "@stll/errors";
+import { load } from "@stll/html";
 // parser-output-unchanged: error output projection only; parsed decision fields are unchanged.
 // parser-output-unchanged: imports the document AST from its package owner
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
@@ -685,12 +695,10 @@ const queryDecisions = async ({
       outcome.cause.error instanceof AdapterFetchError
     ) {
       return await Promise.reject(
-        new AdapterFetchError({
+        relayAdapterFetchError(outcome.cause.error, {
           message: `CJEU SPARQL error: ${outcome.cause.error.message}`,
           adapterKey: ADAPTER_KEYS.EU_ECJ,
           cursor: dateFrom,
-          cause: outcome.cause.error.cause ?? outcome.cause.error,
-          stopKind: outcome.cause.error.stopKind,
         }),
       );
     }
@@ -930,6 +938,19 @@ const MIN_DOCUMENT_LENGTH = 100;
 const XHTML_MEDIA_TYPE = "application/xhtml+xml";
 const DOCUMENT_MEDIA_TYPES = [XHTML_MEDIA_TYPE, "text/html"] as const;
 
+const hasManifestationContent = (html: string): boolean => {
+  const { boundary, root } = ecjDocumentRoot(load(html));
+  if (boundary === "converter") {
+    return visibleHtmlText(root).trim().length > 0;
+  }
+  // Simplified items can lack converter markup. The paragraphs then carry
+  // the decision directly, rather than the surrounding publication page.
+  return (
+    boundary === "document" &&
+    visibleHtmlText(root.find("p, pre")).trim().length > MIN_DOCUMENT_LENGTH
+  );
+};
+
 /**
  * How many of a manifestation's items to try once negotiation has failed.
  *
@@ -1066,8 +1087,42 @@ const readDocumentResponse = async ({
 
   const response = outcome.value;
   const mediaType = mediaTypeOf(response.headers.get("content-type") ?? "");
-  if (!DOCUMENT_MEDIA_TYPES.some((type) => type === mediaType)) {
-    await response.body?.cancel();
+  const matchesDocumentMedia = DOCUMENT_MEDIA_TYPES.some(
+    (type) => type === mediaType,
+  );
+  const body = await readBodyText(outcome, signal);
+  if (
+    body.type !== "present" &&
+    !(body.type === "unavailable" && body.cause.kind === "empty-body")
+  ) {
+    return { type: "fetch-failed", outcome: body };
+  }
+  const html = body.type === "present" ? body.value : "";
+  const checked = readPublisherTextPage<string>({
+    adapterKey: ADAPTER_KEYS.EU_ECJ,
+    cursor: null,
+    refusalScope: "document",
+    body: html,
+    headers: response.headers,
+    httpStatus: response.status,
+    isEmpty: () => false,
+    inspect: (page) =>
+      matchesDocumentMedia &&
+      page.length > MIN_DOCUMENT_LENGTH &&
+      hasManifestationContent(page)
+        ? Result.ok(page)
+        : Result.err({
+            type: "expected-content-missing",
+            message: "Cellar did not serve a decision manifestation",
+          }),
+  });
+  if (checked.isOk()) {
+    return { type: "document", html: checked.value, url };
+  }
+  if (checked.error.classification === "refusal") {
+    throw checked.error;
+  }
+  if (!matchesDocumentMedia) {
     getIngestionDiagnosticsSink().warn(
       "case_law.ingestion.manifestation_not_a_document",
       {
@@ -1080,14 +1135,13 @@ const readDocumentResponse = async ({
     );
     return { type: "address-exhausted", status: response.status };
   }
-
-  const body = await readBodyText(outcome, signal);
   if (body.type !== "present") {
     return { type: "fetch-failed", outcome: body };
   }
-  return body.value.length > MIN_DOCUMENT_LENGTH
-    ? { type: "document", html: body.value, url }
-    : { type: "address-exhausted", status: response.status };
+  if (html.length <= MIN_DOCUMENT_LENGTH) {
+    return { type: "address-exhausted", status: response.status };
+  }
+  throw checked.error;
 };
 
 type ManifestationAddress = { resource: string; accept: string | undefined };
@@ -2307,7 +2361,7 @@ type EcjFormexRefreshOutcome =
   | { type: "notice-missing" }
   | { type: "formex-not-located" }
   | { type: "formex-gone" }
-  | { type: "formex-refused"; status: number }
+  | { type: "formex-refused"; status?: number | undefined }
   | { type: "retryable-exhausted" }
   | ({ type: "rate-limited" } & Pick<
       PublisherRateLimitRefusalError,
@@ -2388,7 +2442,10 @@ export const refreshEcjStoredFormex = async ({
     return { type: "formex-gone" };
   }
   if (fetched.type === "refused") {
-    return { type: "formex-refused", status: fetched.status };
+    return {
+      type: "formex-refused",
+      ...(fetched.status === undefined ? {} : { status: fetched.status }),
+    };
   }
 
   const nextRaw = encodeSourceRawEnvelope({
@@ -2553,8 +2610,15 @@ type EcjFormexRead =
       formexOriginalZip: string | undefined;
     }
   | { type: "gone" }
-  | { type: "refused"; status: number }
+  | { type: "refused"; status: number | undefined }
   | { type: "not-located" };
+
+const formexPageFailure = (
+  error: PublisherPageError,
+): Result<EcjFormexRead, AdapterFetchError> =>
+  error.classification === "refusal"
+    ? Result.ok({ type: "refused", status: error.httpStatus })
+    : Result.err(error);
 
 /**
  * The Formex manifestation of this expression, addressed from the notice.
@@ -2654,7 +2718,10 @@ const fetchFormex = async (
     mediaTypeOf(response.headers.get("content-type") ?? "") !== ZIP_MEDIA_TYPE
   ) {
     const body = await readBodyText(outcome, signal);
-    if (body.type !== "present") {
+    if (
+      body.type !== "present" &&
+      !(body.type === "unavailable" && body.cause.kind === "empty-body")
+    ) {
       return Result.err(
         unreadPublisherError({
           outcome: body,
@@ -2664,31 +2731,50 @@ const fetchFormex = async (
         }),
       );
     }
+    const checked = validatePublisherPage({
+      adapterKey: ADAPTER_KEYS.EU_ECJ,
+      cursor: null,
+      refusalScope: "part",
+      body: body.type === "present" ? body.value : "",
+      headers: response.headers,
+      httpStatus: response.status,
+      isEmpty: () => false,
+      expectation: { kind: "xml", contentType: "advisory" },
+    });
+    if (checked.isErr()) {
+      return formexPageFailure(checked.error);
+    }
+    if (typeof checked.value !== "string") {
+      return panic("Expected XML text after Formex validation");
+    }
     return Result.ok({
       type: "fetched",
-      formex: body.value,
+      formex: checked.value,
       formexOriginalZip: undefined,
     });
   }
   const bytes = await readEcjResponseBytes(response, "Formex ZIP");
-  if (bytes.length === 0) {
-    return Result.err(
-      unreadPublisherError({
-        outcome: {
-          type: "unavailable",
-          cause: { kind: "empty-body", status: response.status },
-        },
-        message: "Cellar Formex ZIP unread",
-        adapterKey: ADAPTER_KEYS.EU_ECJ,
-        cursor: null,
-      }),
-    );
+  const checked = validatePublisherPage({
+    adapterKey: ADAPTER_KEYS.EU_ECJ,
+    cursor: null,
+    refusalScope: "part",
+    body: bytes,
+    headers: response.headers,
+    httpStatus: response.status,
+    isEmpty: () => false,
+    expectation: { kind: "zip" },
+  });
+  if (checked.isErr()) {
+    return formexPageFailure(checked.error);
   }
-  const buffer = new Uint8Array(bytes).buffer;
+  if (!(checked.value instanceof Uint8Array)) {
+    return panic("Expected archive bytes after Formex validation");
+  }
+  const archive = checked.value;
   return Result.ok({
     type: "fetched",
-    formex: await readEcjFormexArchive(buffer),
-    formexOriginalZip: Buffer.from(bytes).toBase64(),
+    formex: await readEcjFormexArchive(new Uint8Array(archive).buffer),
+    formexOriginalZip: Buffer.from(archive).toBase64(),
   });
 };
 
@@ -2820,7 +2906,7 @@ export const buildDecision = async (
       ? {
           [RAW_PART.FORMEX_STATE]:
             formexResult.type === "refused"
-              ? `formex:refused:${formexResult.status}`
+              ? `formex:refused:${formexResult.status ?? "publisher-page"}`
               : `formex:${formexResult.type}`,
         }
       : {}),

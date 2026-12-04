@@ -1379,7 +1379,13 @@ describe("euEcjAdapter.reconciliation.listSlicePage", () => {
     );
 
     expect(rejection).toBeInstanceOf(AdapterFetchError);
-    expect(rejection).toMatchObject({ cause: expect.any(DOMException) });
+    expect(rejection).toMatchObject({
+      stopKind: "source_unreachable",
+      cause: {
+        stopKind: "source_unreachable",
+        cause: expect.any(DOMException),
+      },
+    });
   });
 
   test("keys the documents that settle one docket as separate rows", async () => {
@@ -1798,6 +1804,53 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
     expect(fetches).toHaveLength(4);
   });
 
+  test.each([
+    {
+      name: "challenge under HTML MIME",
+      body: '<html><body><p>Please wait</p><script src="/_Incapsula_Resource"></script></body></html>',
+      headers: new Headers({ "Content-Type": "text/html" }),
+    },
+    {
+      name: "challenge under RDF MIME",
+      body: '<html><script src="/_Incapsula_Resource"></script></html>',
+      headers: new Headers({ "Content-Type": "application/rdf+xml" }),
+    },
+    {
+      name: "challenge header without a body",
+      body: null,
+      headers: new Headers({
+        "Content-Type": "text/html",
+        "cf-mitigated": "challenge",
+      }),
+    },
+  ])(
+    "holds a $name without trying more addresses",
+    async ({ body, headers }) => {
+      const fetches: string[] = [];
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = requestUrl(input);
+          if (url.includes("sparql")) {
+            return Response.json({ results: { bindings: [enBinding] } });
+          }
+          fetches.push(url);
+          return new Response(body, { status: 200, headers });
+        }),
+      );
+
+      const rejection = await rejectionOf(
+        reconciliation.buildDecision({ celex: "62021CJ0128", language: "EN" }),
+      );
+      expect(rejection).toMatchObject({
+        classification: "refusal",
+        refusalScope: "document",
+      });
+      expect(fetches).toEqual([
+        `https://publications.europa.eu/resource/cellar/${EN_MANIFESTATION_ID}`,
+      ]);
+    },
+  );
+
   test("records the address that served the document, not the one it is named by", async () => {
     // An item-only manifestation answers 404 at its own URL, so persisting
     // that as `documentUrl` would publish a link that does not resolve.
@@ -1881,6 +1934,20 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
     // Rejecting it would park and eventually retire a document Cellar serves,
     // which is the failure this whole change removes.
     installTypedDocumentMock(shortDocumentHtml, "Application/XHTML+XML");
+
+    const outcome = await reconciliation.buildDecision({
+      celex: "62021CJ0128",
+      language: "EN",
+    });
+
+    expect(outcome.type).toBe("built");
+  });
+
+  test("accepts simplified paragraphs without converter classes", async () => {
+    installTypedDocumentMock(
+      shortDocumentHtml.replace(' class="coj-normal"', ""),
+      "text/html;type=simplified",
+    );
 
     const outcome = await reconciliation.buildDecision({
       celex: "62021CJ0128",

@@ -27,9 +27,9 @@ type FingerprintField<
 export type FingerprintFields<TInstance> =
   readonly FingerprintField<TInstance>[];
 
-type ErrorClass<TInstance extends object> = abstract new (
-  ...args: never
-) => TInstance;
+type ErrorClass<TInstance extends object> = {
+  readonly prototype: TInstance;
+};
 
 const declarations = new WeakMap<object, readonly string[]>();
 

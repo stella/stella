@@ -112,7 +112,7 @@ type SeenRequest = {
 
 type PortalOptions = {
   /** The print view's page for a 0-based index, or undefined past the end. */
-  listingPage: (index: number) => string | undefined;
+  listingPage: (index: number) => string | Response | undefined;
   /** The case page for a request's `dokument`, or the portal's own answer. */
   casePage?: (documentId: string, cookie: string | null) => string | Response;
   /** The filter the search answers with; defaults to echoing the request. */
@@ -192,9 +192,12 @@ const installPortal = (options: PortalOptions): SeenRequest[] => {
       }
       if (url.pathname === "/ipo/SzukajDrukuj") {
         const page = options.listingPage(Number(url.searchParams.get("page")));
-        return await Promise.resolve(
-          page === undefined ? new Response("", { status: 500 }) : html(page),
-        );
+        if (page instanceof Response) {
+          return page;
+        }
+        return page === undefined
+          ? new Response("", { status: 500 })
+          : html(page);
       }
       if (url.pathname === "/ipo/Sprawa" && options.casePage !== undefined) {
         const page = options.casePage(
@@ -231,6 +234,59 @@ afterEach(() => {
 });
 
 describe("portal session outcomes", () => {
+  test.each([
+    ["a challenge body", '<script src="/_Incapsula_Resource"></script>', {}],
+    ["a challenge header", null, { "cf-mitigated": "challenge" }],
+    ["Retry-After on an empty body", null, { "retry-after": "3" }],
+  ] as const)(
+    "holds and parks a session entry with %s",
+    async (_label, body, suppliedHeaders) => {
+      const cursor = "merits:1645,0,0";
+      const requests: string[] = [];
+      const headers = new Headers(suppliedHeaders);
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          requests.push(new URL(requestUrl(input)).pathname);
+          return new Response(body, { headers });
+        }),
+      );
+
+      const first = await plTkAdapter.fetchPage(cursor, {});
+      const held = await plTkAdapter.fetchPage(cursor, {});
+
+      expect(first.isErr() && first.error).toMatchObject({
+        name: "PublisherPageError",
+        classification: "refusal",
+        stopKind: "publisher_refusal",
+        cursor,
+      });
+      expect(first.isErr() ? first.error.retryAfter : undefined).toBe(
+        headers.get("Retry-After") ?? undefined,
+      );
+      expect(held.isErr() && held.error.stopKind).toBe("publisher_refusal");
+      expect(requests).toEqual(["/ipo/"]);
+    },
+  );
+
+  test("a maintenance page leaves session entry unavailable after one request", async () => {
+    let requests = 0;
+    testFetchState.set(
+      asFetchMock(async () => {
+        requests++;
+        return html("<html><h1>Przerwa techniczna</h1></html>");
+      }),
+    );
+    const cursor = "merits:1645,0,0";
+    const page = await plTkAdapter.fetchPage(cursor, {});
+    expect(page.isErr() && page.error).toMatchObject({
+      name: "PublisherPageError",
+      stopKind: "source_unreachable",
+      cursor,
+    });
+    expect((await plTkSessionCooldown.read(cursor)).unwrap()).toBeNull();
+    expect(requests).toBe(1);
+  });
+
   test.each([401, 429])(
     "%i entry refusal preserves Retry-After and parks later cycles",
     async (entryStatus) => {
@@ -856,6 +912,25 @@ describe("a crawl page against the portal", () => {
     const result = await plTkAdapter.fetchPage("preliminary:0,0,0", {});
 
     expect(Result.isError(result)).toBe(true);
+  });
+
+  test("a header-only listing refusal holds before reopening a session", async () => {
+    const seen = installPortal({
+      listingPage: () =>
+        new Response(null, { headers: { "cf-mitigated": "challenge" } }),
+    });
+    const cursor = "preliminary:0,0,0";
+    const page = await plTkAdapter.fetchPage(cursor, {});
+    expect(page.isErr() && page.error).toMatchObject({
+      name: "PublisherPageError",
+      stopKind: "publisher_refusal",
+      cursor,
+    });
+    expect(seen.map(({ url }) => url.pathname)).toEqual([
+      "/ipo/",
+      "/ipo/Szukaj",
+      "/ipo/SzukajDrukuj",
+    ]);
   });
 });
 

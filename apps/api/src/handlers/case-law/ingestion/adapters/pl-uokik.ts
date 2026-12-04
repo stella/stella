@@ -25,6 +25,7 @@ import {
 } from "@stll/case-law-adapters/publisher-read";
 import { rethrowCycleStop } from "@stll/case-law-adapters/retry";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
+import { relayAdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
@@ -365,18 +366,9 @@ const request = async ({
     const { error } = requested;
     if (error instanceof AdapterFetchError) {
       return Result.err(
-        new AdapterFetchError({
-          message: error.message,
+        relayAdapterFetchError(error, {
           adapterKey: ADAPTER_KEYS.PL_UOKIK,
           cursor,
-          cause: error,
-          ...(error.retryAfter === undefined
-            ? {}
-            : { retryAfter: error.retryAfter }),
-          ...(error.httpStatus === undefined
-            ? {}
-            : { httpStatus: error.httpStatus }),
-          stopKind: error.stopKind,
         }),
       );
     }
