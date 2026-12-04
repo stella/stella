@@ -518,23 +518,24 @@ describe("MCP deprecated aliases", () => {
     );
   });
 
-  test("a disagreement inside a list names the item", () => {
+  test("a disagreement inside a list stays with its item", () => {
+    // A batch answers each item on its own: the item keeps both names, so its
+    // own validation refuses it while the sibling is read.
     expect(
       resolveDeprecatedInputAliases("read_statute_provisions", {
         items: [
-          { eli: "e", consolidation_id: "a" },
+          { eli: "e", document_id: "a" },
           { eli: "f", consolidation_id: "a", document_id: "b" },
         ],
       }),
     ).toEqual({
-      ok: false,
-      issues: [
-        {
-          path: "items[1].document_id",
-          message:
-            "document_id is a deprecated alias of consolidation_id and the two disagree; send consolidation_id only.",
-        },
-      ],
+      ok: true,
+      value: {
+        items: [
+          { eli: "e", consolidation_id: "a" },
+          { eli: "f", consolidation_id: "a", document_id: "b" },
+        ],
+      },
     });
   });
 

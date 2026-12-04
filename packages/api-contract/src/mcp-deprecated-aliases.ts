@@ -202,7 +202,8 @@ const locatedRecordsAt = (
 /**
  * Arguments with every deprecated input name moved to the name that replaced
  * it. A call carrying both names of one input with different values is
- * refused: choosing one would hide which the caller meant.
+ * refused: choosing one would hide which the caller meant. Inside an array
+ * item the refusal is that item's alone (see below).
  */
 export const resolveDeprecatedInputAliases = (
   toolName: string,
@@ -231,6 +232,14 @@ export const resolveDeprecatedInputAliases = (
         continue;
       }
       if (alias.new in record && !isUnset(current) && !agree(current, old)) {
+        if (alias.within.includes(MCP_ALIAS_ARRAY_ITEMS)) {
+          // A batch answers each item on its own, so a disagreement inside
+          // one item stays with it: the item keeps both names as sent and
+          // its own validation refuses the extra key, while its siblings
+          // are still read.
+          record[alias.old] = old;
+          continue;
+        }
         issues.push({
           path: path === "" ? alias.old : `${path}.${alias.old}`,
           message: `${alias.old} is a deprecated alias of ${alias.new} and the two disagree; send ${alias.new} only.`,

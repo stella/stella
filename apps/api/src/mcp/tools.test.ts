@@ -7052,6 +7052,36 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(chunks.join("")).toBe(`§ 1729\n${LONG_PROVISION_BODY}`);
   });
 
+  test("read_statute_provisions keeps an entry's disagreeing names within that entry", async () => {
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    const entry = { anchor: PROVISION_ANCHOR, eli: STATUTE_ELI };
+    const result = await handleMcpToolCall({
+      args: {
+        items: [
+          entry,
+          {
+            ...entry,
+            consolidation_id: "00000000-0000-4000-8000-0000000000c1",
+            document_id: "00000000-0000-4000-8000-0000000000c2",
+          },
+        ],
+      },
+      context: createContext(),
+      toolName: "read_statute_provisions",
+    });
+    expect(result.isError).not.toBe(true);
+    expect(parseToolPayload(result)).toMatchObject({
+      items: [{ status: "found" }, { index: 1, status: "invalid" }],
+    });
+  });
+
   test("read_statute_provisions keeps cursor failures within their entries on MCP and CLI", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
