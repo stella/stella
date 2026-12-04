@@ -1,3 +1,4 @@
+// parser-output-unchanged: Cycle deadline classification at fetch settlement leaves parsed decisions unchanged.
 import { panic, Result } from "better-result";
 
 import {

@@ -233,6 +233,31 @@ describe("euEcjAdapter.fetchPage", () => {
     Bun.sleep = originalSleep;
   });
 
+  test("a manifestation transport refusal records the document and advances the crawl", async () => {
+    let documentRequests = 0;
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.includes("sparql")) {
+          return Response.json({ results: { bindings: [enBinding] } });
+        }
+        documentRequests += 1;
+        return new Response(null, { status: 403 });
+      }),
+    );
+
+    const page = (await ecjAdapter.fetchPage("2024-01-18", {})).unwrap();
+    expect(documentRequests).toBe(1);
+    expect(page.decisions).toEqual([]);
+    expect(page.unreadItems).toMatchObject([
+      {
+        listing: { sourceDocumentId: "62021CJ0128:en", isListingOnly: true },
+        outcome: { type: "refused", status: 403, scope: "document" },
+      },
+    ]);
+    expect(page.nextCursor).toBe("2024-01-19");
+  });
+
   test.each([400, 401, 403, 408, 429, 500])(
     "a branch notice HTTP %s holds the page only when retryable",
     async (status) => {
@@ -1803,53 +1828,6 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
 
     expect(fetches).toHaveLength(4);
   });
-
-  test.each([
-    {
-      name: "challenge under HTML MIME",
-      body: '<html><body><p>Please wait</p><script src="/_Incapsula_Resource"></script></body></html>',
-      headers: new Headers({ "Content-Type": "text/html" }),
-    },
-    {
-      name: "challenge under RDF MIME",
-      body: '<html><script src="/_Incapsula_Resource"></script></html>',
-      headers: new Headers({ "Content-Type": "application/rdf+xml" }),
-    },
-    {
-      name: "challenge header without a body",
-      body: null,
-      headers: new Headers({
-        "Content-Type": "text/html",
-        "cf-mitigated": "challenge",
-      }),
-    },
-  ])(
-    "holds a $name without trying more addresses",
-    async ({ body, headers }) => {
-      const fetches: string[] = [];
-      testFetchState.set(
-        asFetchMock(async (input: string | URL | Request) => {
-          const url = requestUrl(input);
-          if (url.includes("sparql")) {
-            return Response.json({ results: { bindings: [enBinding] } });
-          }
-          fetches.push(url);
-          return new Response(body, { status: 200, headers });
-        }),
-      );
-
-      const rejection = await rejectionOf(
-        reconciliation.buildDecision({ celex: "62021CJ0128", language: "EN" }),
-      );
-      expect(rejection).toMatchObject({
-        classification: "refusal",
-        refusalScope: "document",
-      });
-      expect(fetches).toEqual([
-        `https://publications.europa.eu/resource/cellar/${EN_MANIFESTATION_ID}`,
-      ]);
-    },
-  );
 
   test("records the address that served the document, not the one it is named by", async () => {
     // An item-only manifestation answers 404 at its own URL, so persisting

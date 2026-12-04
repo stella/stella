@@ -1,3 +1,4 @@
+// parser-output-unchanged: The class prototype constraint accepts an owner-only constructor and keeps fingerprint data unchanged.
 import { Result } from "better-result";
 
 import { MAX_EXCEPTION_CAUSE_DEPTH } from "./exception-cause-chain";

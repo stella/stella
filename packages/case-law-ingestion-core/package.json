@@ -111,6 +111,10 @@
       "types": "./src/publisher-gates.ts",
       "import": "./src/publisher-gates.ts"
     },
+    "./publisher-page": {
+      "types": "./src/publisher-page.ts",
+      "import": "./src/publisher-page.ts"
+    },
     "./publisher-request-gate-hook": {
       "types": "./src/publisher-request-gate-hook.ts",
       "import": "./src/publisher-request-gate-hook.ts"
@@ -167,12 +171,15 @@
     "@stll/concurrency": "workspace:*",
     "@stll/errors": "workspace:*",
     "@stll/fetch": "workspace:*",
+    "@stll/html": "workspace:*",
     "@stll/legal-ast": "workspace:*",
     "@stll/legal-atlas": "workspace:*",
+    "@stll/mojibake": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/time": "0.4.3",
     "better-result": "catalog:",
     "entities": "^9.0.0",
+    "slimdom": "^4.3.5",
     "valibot": "catalog:"
   },
   "devDependencies": {

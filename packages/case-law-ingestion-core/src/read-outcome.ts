@@ -1,3 +1,4 @@
+// parser-output-unchanged: Live refusal provenance does not change successful reads or the stored marker representation.
 // parser-output-unchanged: moved pure ReadOutcome contract into @stll/case-law-ingestion-core; runtime behavior unchanged.
 /**
  * What one read of an external source established.
@@ -82,11 +83,21 @@ export const readAbsent = <T>(evidence: AbsenceEvidence): ReadOutcome<T> => ({
   evidence,
 });
 
+const liveRefusals = new WeakSet<object>();
+
 export const readRefused = <T>(refusal: {
   status: ReadRefusalStatus;
   scope: ReadRefusalScope;
   cause: ReadRefusalCause;
-}): ReadOutcome<T> => ({ type: "refused", ...refusal });
+}): ReadOutcome<T> => {
+  const outcome: ReadRefusal = Object.freeze({ type: "refused", ...refusal });
+  liveRefusals.add(outcome);
+  return outcome;
+};
+
+/** Live transport evidence can classify a fetch error. Stored markers are data. */
+export const isLiveReadRefusal = (value: unknown): value is ReadRefusal =>
+  typeof value === "object" && value !== null && liveRefusals.has(value);
 
 export const readUnavailable = <T>(
   cause: ReadUnavailableCause,

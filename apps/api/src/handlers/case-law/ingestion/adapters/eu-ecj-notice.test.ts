@@ -75,6 +75,7 @@ import {
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
 import { isRecord } from "@/api/lib/type-guards";
+import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -261,17 +262,24 @@ describe("notice publication outcomes", () => {
     async (status) => {
       let noticeStatus: number = status;
       testFetchState.set(
-        asFetchMock(async (input: string | URL | Request) => {
-          const url = input instanceof Request ? input.url : String(input);
-          if (url.includes("/resource/celex/")) {
-            return new Response(noticeStatus === 200 ? noticeEn : null, {
-              status: noticeStatus,
+        asFetchMock(
+          async (input: string | URL | Request, init?: RequestInit) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (url.includes("/resource/celex/")) {
+              return new Response(noticeStatus === 200 ? noticeEn : null, {
+                status: noticeStatus,
+              });
+            }
+            if (new Headers(init?.headers).get("Accept")?.includes("fmx4")) {
+              return new Response(formexEn, {
+                headers: { "Content-Type": "application/xml" },
+              });
+            }
+            return new Response(documentEn, {
+              headers: { "Content-Type": "application/xhtml+xml" },
             });
-          }
-          return new Response(documentEn, {
-            headers: { "Content-Type": "application/xhtml+xml" },
-          });
-        }),
+          },
+        ),
       );
       const refused = await buildDecision(binding, AbortSignal.timeout(5000));
       expect(refused?.fulltext?.length).toBeGreaterThan(100);
@@ -426,6 +434,38 @@ describe("notice publication outcomes", () => {
     expect(parts?.["notice"]).toBe(noticeEn);
     expect(parts?.["formex"]).toBeUndefined();
     expect(parts?.["formex-state"]).toBe("formex:refused:publisher-page");
+  });
+
+  test("rejects well-formed XML whose root is not Formex", async () => {
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.includes("/resource/celex/")) {
+          return new Response(noticeEn, {
+            headers: { "Content-Type": "application/xml" },
+          });
+        }
+        if (url.endsWith("/DOC_1")) {
+          return new Response(
+            "<service><message>Unavailable</message></service>",
+            {
+              headers: { "Content-Type": "application/xml" },
+            },
+          );
+        }
+        return new Response(documentEn, {
+          headers: { "Content-Type": "application/xhtml+xml" },
+        });
+      }),
+    );
+
+    expect(
+      await rejectionOf(buildDecision(binding, AbortSignal.timeout(5000))),
+    ).toMatchObject({
+      classification: "unusable",
+      reason: "invalid-shape",
+      refusalScope: "part",
+    });
   });
 
   const storedDecision = (result: IngestionResult) =>
@@ -944,7 +984,7 @@ describe("stored Formex refresh", () => {
     const outcome = await refreshEcjStoredFormex({
       stored: refreshStored(before),
       signal,
-      fetchFormex: async () => response("<new-formex />"),
+      fetchFormex: async () => response("<JUDGMENT />"),
     });
 
     expect(outcome.type).toBe("refreshed");
@@ -953,11 +993,11 @@ describe("stored Formex refresh", () => {
     }
     expect(outcome.formexShape).toBe("xml");
     expect(outcome.bytes).toBe(
-      new TextEncoder().encode("<new-formex />").byteLength,
+      new TextEncoder().encode("<JUDGMENT />").byteLength,
     );
     const after = decodeSourceRawEnvelope(outcome.decision.sourceRaw ?? "");
     expect(after).not.toBeNull();
-    expect(after?.["formex"]).toBe("<new-formex />");
+    expect(after?.["formex"]).toBe("<JUDGMENT />");
     expect(after?.["future-part"]).toBe(before["future-part"]);
     for (const [key, value] of Object.entries(before)) {
       if (key !== "formex") {
@@ -1034,7 +1074,7 @@ describe("stored Formex refresh", () => {
         sourceDocumentId: `${CELEX}:fr`,
       },
       signal,
-      fetchFormex: async () => response("<new-formex />"),
+      fetchFormex: async () => response("<JUDGMENT />"),
     });
     expect(mismatched).toEqual({
       type: "write-rejected",

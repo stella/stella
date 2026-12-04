@@ -4,6 +4,7 @@ import path from "node:path";
 
 import {
   assessMeasurements,
+  countUncheckedPublisherReaders,
   RATCHET_METRICS,
   type RatchetMetric,
 } from "./ratchet";
@@ -20,6 +21,33 @@ const metric = {
 const snapshot = (files: Record<string, number>) => ({
   count: Object.values(files).reduce((total, count) => total + count, 0),
   files,
+});
+
+test("counts uncovered publisher paths and their distinct fault allowances", () => {
+  const file =
+    "apps/api/src/handlers/case-law/ingestion/adapters/checked-publisher-page-census.test.ts";
+  const source = `
+const APPROVED_RIS_KEYS = ["at-courts", "at-vfgh"] as const satisfies readonly string[];
+const UNCHECKED_PUBLISHER_PAGES = [
+  ...allowedRead(APPROVED_RIS_KEYS, "RIS", [], "crawl", "count"),
+  ...allowedRead("pl-kis", "Listing", [], "crawl"),
+] satisfies readonly unknown[];
+const UNCHECKED_PAGE_FAULTS = [{ path: "at-findok/crawl", fault: "challenge-header" }];
+`;
+  expect(countUncheckedPublisherReaders(source, { file })).toBe(6);
+  expect(countUncheckedPublisherReaders("", { file })).toBe(0);
+  expect(() =>
+    countUncheckedPublisherReaders(
+      source.replace("UNCHECKED_PUBLISHER_PAGES", "OTHER_NAME"),
+      { file },
+    ),
+  ).toThrow("Keep both publisher allowance arrays visible to the ratchet");
+  expect(() =>
+    countUncheckedPublisherReaders(
+      source.replace("...allowedRead", "...other"),
+      { file },
+    ),
+  ).toThrow("Publisher read allowances must use allowedRead");
 });
 
 test("per-file ceilings reject relocated violations even when totals decrease", () => {

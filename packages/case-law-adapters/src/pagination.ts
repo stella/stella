@@ -1,3 +1,4 @@
+// parser-output-unchanged: Relaying a typed fetch failure preserves the accepted listing and its item decoder.
 // parser-output-unchanged: The checked page reader preserves accepted listing items and their ordering.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.

@@ -1,6 +1,6 @@
 // parser-output-unchanged: Read errors derive their existing stop kinds from transport evidence.
 // parser-output-unchanged: AdapterFetchError extracted unchanged into @stll/case-law-ingestion-core; stop kinds and parsed records are identical.
-import { panic, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import { TimeoutError } from "@stll/concurrency/with-timeout";
 import {
@@ -14,7 +14,10 @@ import {
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
 
-import { isReadRefusal } from "./read-outcome";
+import type { AdapterKey } from "./ingestion-constants";
+import { OWNER_STOP_KIND } from "./owned-adapter-failure";
+import type { PublisherGateId } from "./publisher-gates";
+import { isLiveReadRefusal } from "./read-outcome";
 
 type AdapterFetchErrorOptions = {
   message: string;
@@ -24,6 +27,12 @@ type AdapterFetchErrorOptions = {
   retryAfter?: string;
   cause?: unknown;
 };
+
+type OwnedAdapterFetchErrorOptions = AdapterFetchErrorOptions & {
+  [OWNER_STOP_KIND]?: IngestionStopKind;
+};
+
+const ownedStopKinds = new WeakMap<object, IngestionStopKind>();
 
 type IngestionFailure =
   | { type: "classified"; stopKind: IngestionStopKind }
@@ -85,9 +94,115 @@ export class AdapterFetchError extends TaggedError(
 
   readonly stopKind: IngestionStopKind;
 
-  constructor(options: AdapterFetchErrorOptions) {
+  constructor({
+    [OWNER_STOP_KIND]: ownedKind,
+    ...options
+  }: OwnedAdapterFetchErrorOptions) {
     super(options);
-    this.stopKind = adapterFetchStopKind(options);
+    this.stopKind = ownedKind ?? adapterFetchStopKind(options);
+    Object.defineProperty(this, "stopKind", {
+      configurable: false,
+      writable: false,
+    });
+    ownedStopKinds.set(this, this.stopKind);
+  }
+}
+
+/** Gate failures describe an operation on our own pacing infrastructure. */
+export const runPublisherGateOperation = async <TValue>(
+  operation: () => Promise<TValue>,
+  context: Omit<
+    AdapterFetchErrorOptions,
+    "cause" | "httpStatus" | "retryAfter"
+  >,
+): Promise<Result<TValue, AdapterFetchError>> =>
+  await Result.tryPromise({
+    try: operation,
+    catch: (cause) =>
+      new AdapterFetchError({
+        ...context,
+        cause,
+        [OWNER_STOP_KIND]: INGESTION_STOP_KIND.INTERNAL_ERROR,
+      }),
+  });
+
+const STOP_STATUSES = {
+  "return-response": [],
+  "stop-rate-limit": [429],
+  "stop-refusal": [401, 403, 429],
+} as const satisfies Record<string, readonly number[]>;
+
+export type PublisherRefusalMode = keyof typeof STOP_STATUSES;
+
+/** Classify a transport refusal from its actual response and request policy. */
+export const publisherTransportRefusalOf = (
+  response: Response,
+  {
+    adapterKey,
+    refusalMode = "return-response",
+    isRateLimitRedirect,
+  }: {
+    adapterKey: AdapterKey;
+    refusalMode?: PublisherRefusalMode | undefined;
+    isRateLimitRedirect?: ((response: Response) => boolean) | undefined;
+  },
+): AdapterFetchError | undefined => {
+  if (
+    !STOP_STATUSES[refusalMode].some((status) => status === response.status) &&
+    !(
+      response.status >= 300 &&
+      response.status < 400 &&
+      isRateLimitRedirect?.(response)
+    )
+  ) {
+    return undefined;
+  }
+  const retryAfter = response.headers.get("Retry-After");
+  return new AdapterFetchError({
+    message: `Publisher request refused: ${response.status}`,
+    adapterKey,
+    cursor: null,
+    httpStatus: response.status,
+    ...(retryAfter === null ? {} : { retryAfter }),
+    [OWNER_STOP_KIND]: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+  });
+};
+
+type PublisherRateLimitRefusalErrorOptions = {
+  cursor: string | null;
+  publisherKey: PublisherGateId;
+  status: number;
+  cooldownUntilEpochMs: number;
+  retryAfter?: string | null;
+  adapterKey: AdapterKey;
+};
+
+/** The publisher gate recorded a shared retry deadline. */
+export class PublisherRateLimitRefusalError extends AdapterFetchError {
+  override readonly name = "PublisherRateLimitRefusalError";
+  readonly publisherKey: PublisherGateId;
+  readonly status: number;
+  readonly cooldownUntilEpochMs: number;
+
+  constructor({
+    publisherKey,
+    status,
+    cooldownUntilEpochMs,
+    retryAfter,
+    adapterKey,
+    cursor,
+  }: PublisherRateLimitRefusalErrorOptions) {
+    super({
+      message: `Publisher rate limit refused: ${status}`,
+      adapterKey,
+      cursor,
+      httpStatus: status,
+      ...(typeof retryAfter === "string" ? { retryAfter } : {}),
+      [OWNER_STOP_KIND]: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    });
+    this.publisherKey = publisherKey;
+    this.status = status;
+    this.cooldownUntilEpochMs = cooldownUntilEpochMs;
   }
 }
 
@@ -120,8 +235,9 @@ const ingestionFailureOf = (
   let current = cause;
   while (current instanceof Error && !visited.has(current)) {
     visited.add(current);
-    if (current instanceof AdapterFetchError) {
-      return { type: "classified", stopKind: current.stopKind };
+    const stopKind = ownedStopKinds.get(current);
+    if (stopKind !== undefined) {
+      return { type: "classified", stopKind };
     }
     if (current instanceof TimeoutError) {
       return { type: "internal" };
@@ -159,17 +275,25 @@ const adapterFetchStopKind = ({
   httpStatus,
   cause,
 }: AdapterFetchErrorOptions): IngestionStopKind => {
-  if (cause instanceof AdapterFetchError) {
-    return cause.stopKind;
+  const inherited =
+    cause instanceof Error ? ownedStopKinds.get(cause) : undefined;
+  if (inherited !== undefined) {
+    return inherited;
   }
-  if (isReadRefusal(cause)) {
+  if (isLiveReadRefusal(cause)) {
     return cause.scope === "source"
       ? INGESTION_STOP_KIND.PUBLISHER_REFUSAL
       : INGESTION_STOP_KIND.ADAPTER_ERROR;
   }
-  return ingestionFailureStopKind(
-    httpStatus === undefined
-      ? ingestionFailureOf(cause, "adapter")
-      : { type: "publisher-response", httpStatus },
-  );
+  const failure = ingestionFailureOf(cause, "adapter");
+  if (failure.type !== "adapter" || httpStatus === undefined) {
+    return ingestionFailureStopKind(failure);
+  }
+  const statusKind = ingestionFailureStopKind({
+    type: "publisher-response",
+    httpStatus,
+  });
+  return statusKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+    ? INGESTION_STOP_KIND.ADAPTER_ERROR
+    : statusKind;
 };

@@ -12,10 +12,6 @@ import {
   listAdapters,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { CZ_NSS_FIRST_PAGE_ROWS } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
-import {
-  buildDecision as buildEcjDecision,
-  type EcjSparqlBinding,
-} from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk-fcl-removal";
 import {
   AT_FINDOK_MANIFEST,
@@ -28,6 +24,7 @@ import {
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import {
   type CheckedPageFixture,
+  isPublisherRefusalFault,
   type PageRequest,
   PUBLISHER_PAGE_FAULTS,
   type PublisherPageFault,
@@ -172,30 +169,11 @@ const tkPrerequisite = (request: PageRequest): Response | undefined => {
   return undefined;
 };
 
-const ecjManifestation = "cc021804-9350-11ee-8aa6-01aa75ed71a1.0011.05";
-const ecjBinding = {
-  ecli: { type: "literal", value: "ECLI:EU:C:2023:951" },
-  date: { type: "literal", value: "2023-12-05" },
-  celex: { type: "literal", value: "62022CJ0128" },
-  type: {
-    type: "uri",
-    value: "http://publications.europa.eu/ontology/cdm#judgement",
-  },
-  language: {
-    type: "uri",
-    value: "http://publications.europa.eu/resource/authority/language/ENG",
-  },
-  manifestation: {
-    type: "uri",
-    value: `http://publications.europa.eu/resource/cellar/${ecjManifestation}`,
-  },
-} satisfies EcjSparqlBinding;
-
 const expectFormexOutcome = (
   value: unknown,
   fault: PublisherPageFault,
 ): void => {
-  if (fault === "unavailable") {
+  if (!isPublisherRefusalFault(fault)) {
     expectPageFailure(value, fault);
     return;
   }
@@ -313,6 +291,15 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     matches: endpoint(/\/ipo\/Sprawa\?/u),
     enrolled: true,
     run: plTkFixture().buildDecision,
+    expectOutcome: (value, fault) => {
+      expectPageFailure(value, fault);
+      if (isPublisherRefusalFault(fault)) {
+        expect(value).toMatchObject({
+          refusalScope: "document",
+          stopKind: "publisher_refusal",
+        });
+      }
+    },
   },
   crawl("at-findok", findokManifest),
   reconciliation("at-findok", findokManifest),
@@ -337,26 +324,10 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     run: async () =>
       outcomeOf(await probeUkFclRemoval("uksc/2024/1", signal())),
     expectOutcome: (value, fault) => {
-      if (fault === "unavailable") {
+      if (!isPublisherRefusalFault(fault)) {
         expect(value).toMatchObject({ type: "unavailable" });
       } else {
         expectPageFailure(value, fault);
-      }
-    },
-  },
-  {
-    path: "eu-ecj/manifestation",
-    matches: ({ url }) =>
-      url.pathname.startsWith(`/resource/cellar/${ecjManifestation}`),
-    mime: "application/xhtml+xml",
-    run: async () => await buildEcjDecision(ecjBinding, signal()),
-    requests: (fault) => (fault === "unavailable" ? 4 : 1),
-    expectOutcome: (value, fault) => {
-      if (fault === "unavailable") {
-        expect(value).toBeUndefined();
-      } else {
-        expectPageFailure(value, fault);
-        expect(value).toMatchObject({ refusalScope: "document" });
       }
     },
   },
@@ -366,8 +337,15 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
 
 const expectPageFailure = (value: unknown, fault: PublisherPageFault): void => {
   expect(value).toBeInstanceOf(PublisherPageError);
+  if (fault === "truncated-json") {
+    expect(value).toMatchObject({
+      classification: "unusable",
+      reason: "invalid-syntax",
+    });
+    return;
+  }
   expect(value).toMatchObject({
-    classification: fault === "unavailable" ? "unavailable" : "refusal",
+    classification: isPublisherRefusalFault(fault) ? "refusal" : "unavailable",
   });
 };
 
@@ -402,16 +380,18 @@ type FullPageAllowance = {
 };
 
 const allowedRead = (
-  key: AdapterKey,
+  key: AdapterKey | readonly AdapterKey[],
   reason: string,
   readers: readonly SourceReader[],
   ...surfaces: readonly Surface[]
 ): FullPageAllowance[] =>
-  surfaces.map((surface) => ({
-    path: `${key}/${surface}`,
-    reason,
-    readers,
-  }));
+  (typeof key === "string" ? [key] : key).flatMap((adapterKey) =>
+    surfaces.map((surface): FullPageAllowance => ({
+      path: `${adapterKey}/${surface}`,
+      reason,
+      readers,
+    })),
+  );
 
 // Name each alias so a newly registered RIS source gets no implicit exception.
 const APPROVED_RIS_KEYS = [
@@ -474,18 +454,16 @@ const UNCHECKED_PUBLISHER_PAGES = [
     "detail",
     "document",
   ),
-  ...APPROVED_RIS_KEYS.flatMap((key) =>
-    allowedRead(
-      key,
-      "Shared RIS listing JSON",
-      [
-        sharedReader("at-courts", "fetchListing", "dependencies.readText"),
-        sharedReader("at-ris-throttle", "readAtRisText", "readPublisherText"),
-      ],
-      "crawl",
-      "reconciliation",
-      "count",
-    ),
+  ...allowedRead(
+    APPROVED_RIS_KEYS,
+    "Shared RIS listing JSON",
+    [
+      sharedReader("at-courts", "fetchListing", "dependencies.readText"),
+      sharedReader("at-ris-throttle", "readAtRisText", "readPublisherText"),
+    ],
+    "crawl",
+    "reconciliation",
+    "count",
   ),
   ...allowedRead(
     "hu-bhgy",
@@ -494,6 +472,12 @@ const UNCHECKED_PUBLISHER_PAGES = [
     "crawl",
     "reconciliation",
     "count",
+  ),
+  ...allowedRead(
+    "hu-bhgy",
+    "BHGY document download",
+    [apiReader("hu-bhgy", "fetchDocument", "readPublisherBytes")],
+    "document",
   ),
   ...allowedRead(
     "br-tjdft",
@@ -579,6 +563,12 @@ const UNCHECKED_PUBLISHER_PAGES = [
     "branch-notice",
   ),
   ...allowedRead(
+    "eu-ecj",
+    "Cellar manifestation challenge and stand-in-as-absence paths need recorded responses for genuinely missing language versions",
+    [apiReader("eu-ecj", "readDocumentResponse", "readBodyText")],
+    "manifestation",
+  ),
+  ...allowedRead(
     "cz-isir",
     "ISIR SOAP event feed",
     [apiReader("cz-isir", "feedRead", "readPublisherText")],
@@ -607,6 +597,15 @@ const UNCHECKED_PUBLISHER_PAGES = [
     "docket-search",
   ),
   ...allowedRead(
+    "cz-ns",
+    "CZ Supreme Court detail and print HTML",
+    [
+      apiReader("cz-ns", "buildCzNsDecision/readDetail", "readPublisherText"),
+      apiReader("cz-ns", "buildCzNsDecision/readPrint", "readPublisherText"),
+    ],
+    "document",
+  ),
+  ...allowedRead(
     "cz-regional",
     "CZ Regional count probe",
     [
@@ -623,6 +622,12 @@ const UNCHECKED_PUBLISHER_PAGES = [
     "NSS full-date-range count",
     [apiReader("cz-nss", "czNssAdapter/getTotalCount", "readBodyText")],
     "count",
+  ),
+  ...allowedRead(
+    "cz-nss",
+    "NSS original rich document",
+    [apiReader("cz-nss", "fetchRichDocument", "readPublisherBytes")],
+    "document",
   ),
   ...allowedRead(
     "cz-us",
@@ -694,7 +699,6 @@ const CHECKED_SCOPES_IN_ALLOWANCE_MODULES: Readonly<
   [`${ADAPTER_SOURCE_ROOT}eu-ecj.ts`]: [
     "fetchFormex/checked",
     "fetchFormex/checked",
-    "readDocumentResponse/checked",
   ],
 };
 
@@ -796,6 +800,12 @@ const UNCHECKED_PAGE_FAULTS: readonly PartialPageAllowance[] = [
     fault: "challenge-header",
     reason: "Archive returns the empty-body read before forwarding headers",
   },
+  {
+    path: "at-findok/crawl",
+    fault: "retry-after-empty",
+    reason:
+      "Manifest returns the empty-body read before forwarding Retry-After",
+  },
 ];
 
 const REGISTERED_ENTRYPOINTS = [
@@ -847,8 +857,22 @@ afterEach(() => {
   setSystemTime();
 });
 
+const EXTRA_FAULTS: Partial<Record<PagePath, readonly PublisherPageFault[]>> = {
+  "at-findok/crawl": ["retry-after-empty"],
+  "cz-nss/listing": ["empty-shell"],
+  "eu-ecj/formex-xml": ["retry-after-empty"],
+  "pl-courts/reconciliation": ["truncated-json"],
+  "pl-kio/attachment": ["retry-after-empty", "empty-shell"],
+  "pl-tk/listing": ["retry-after-empty", "empty-shell"],
+  "pl-uokik/crawl": ["truncated-json"],
+  "uk-fcl/removal": ["empty-shell"],
+};
+
 for (const fixture of CHECKED_PUBLISHER_PAGES) {
-  for (const fault of PUBLISHER_PAGE_FAULTS) {
+  for (const fault of [
+    ...PUBLISHER_PAGE_FAULTS,
+    ...(EXTRA_FAULTS[fixture.path] ?? []),
+  ]) {
     const allowance = UNCHECKED_PAGE_FAULTS.find(
       (entry) => entry.path === fixture.path && entry.fault === fault,
     );

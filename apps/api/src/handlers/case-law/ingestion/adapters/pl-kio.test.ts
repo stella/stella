@@ -23,6 +23,7 @@ import { sha256Hex as hashContent } from "@stll/sha256/node";
 import {
   assemblePlKioDecision as uncheckedAssemblePlKioDecision,
   encodePlKioCursor,
+  fetchPlKioDecision,
   normalizeProcurementDocket,
   parsePlKioCursor,
   plKioAdapter,
@@ -704,6 +705,14 @@ describe("the same ruling in both sources", () => {
 
 type Seen = { url: string; body: string };
 
+const listedKioRuling = {
+  id: "30308",
+  signature: "KIO 2845/25",
+  court: "Krajowa Izba Odwoławcza",
+  documentType: "wyrok",
+  issueDate: "01-09-2025",
+};
+
 type StubOverrides = {
   detailStatus?: number;
   detailHtml?: string;
@@ -941,12 +950,16 @@ describe("walking a month", () => {
           headers: { "cf-mitigated": "challenge" },
         }),
     });
-    const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+    const result = await fetchPlKioDecision({
+      cursor: "2025-09:0+0",
+      item: listedKioRuling,
+    });
     const error = result.isErr() ? result.error : undefined;
     expect(error).toBeInstanceOf(PublisherPageError);
     expect(error).toMatchObject({
       classification: "refusal",
       refusalScope: "document",
+      stopKind: "publisher_refusal",
     });
     expect(
       seen.filter(({ url }) => url.includes("/Home/Details/")),
@@ -996,7 +1009,10 @@ describe("walking a month", () => {
           }),
       });
 
-      const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+      const result = await fetchPlKioDecision({
+        cursor: "2025-09:0+0",
+        item: listedKioRuling,
+      });
 
       expect(result.isErr() && result.error).toMatchObject({
         classification,
@@ -1084,20 +1100,20 @@ describe("walking a month", () => {
       label: "a challenge body",
       response: () => html('<script src="/_Incapsula_Resource"></script>'),
       classification: "refusal",
-      stopKind: "adapter_error",
+      stopKind: "publisher_refusal",
     },
     {
       label: "a challenge header with no body",
       response: () =>
         new Response(null, { headers: { "cf-mitigated": "challenge" } }),
       classification: "refusal",
-      stopKind: "adapter_error",
+      stopKind: "publisher_refusal",
     },
     {
       label: "Retry-After with an empty body",
       response: () => new Response("", { headers: { "Retry-After": "30" } }),
       classification: "refusal",
-      stopKind: "adapter_error",
+      stopKind: "publisher_refusal",
     },
     {
       label: "a substituted maintenance page",
@@ -1107,7 +1123,7 @@ describe("walking a month", () => {
       stopKind: "source_unreachable",
     },
   ])(
-    "holds the ruling when its attachment is $label",
+    "records a document-scoped failure and keeps walking for $label",
     async ({ response, classification, stopKind }) => {
       const seen = await stubPublisher({
         monthPages: {
@@ -1118,17 +1134,50 @@ describe("walking a month", () => {
         contentResponse: response,
       });
 
-      const page = await plKioAdapter.fetchPage("2025-09:0+0", {});
-
-      expect(page.isErr() && page.error).toMatchObject({
-        classification,
-        refusalScope: "document",
-        stopKind,
-        cursor: "2025-09:0+0",
+      const cursor = "2025-09:0+0";
+      const document = await fetchPlKioDecision({
+        cursor,
+        item: listedKioRuling,
+      });
+      expect(document.unwrap()).toMatchObject({
+        type: "document-unavailable",
+        error: { classification, refusalScope: "document", stopKind, cursor },
       });
       expect(
         seen.filter(({ url }) => url.includes("/Home/ContentHtml/")),
       ).toHaveLength(1);
+      const page = (await plKioAdapter.fetchPage(cursor, {})).unwrap();
+      expect(page.nextCursor).not.toBe(cursor);
+      expect(page.decisions[0]).toMatchObject({
+        sourceDocumentId: "30308",
+        isListingOnly: true,
+        metadata: {
+          presiding: "Ewa Sikorska",
+          documentStatus:
+            classification === "refusal"
+              ? "publisher-refused"
+              : "publisher-unavailable",
+        },
+      });
+      const decision = page.decisions[0];
+      if (decision === undefined) {
+        throw new TypeError("Expected the retained listing and detail");
+      }
+      const replayed = await plKioAdapter.reparseStoredRaw?.({
+        raw: new TextEncoder().encode(decision.sourceRaw ?? ""),
+        contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+        caseNumber: decision.caseNumber,
+        sourceDocumentId: "30308",
+        language: "pl",
+        court: decision.court,
+        ecli: null,
+        decisionDate: decision.decisionDate ?? null,
+        decisionType: decision.decisionType ?? null,
+        sourceUrl: decision.sourceUrl ?? null,
+        documentUrl: decision.documentUrl ?? null,
+        metadata: {},
+      });
+      expect(replayed).toEqual({ type: "parsed", result: decision });
     },
   );
 

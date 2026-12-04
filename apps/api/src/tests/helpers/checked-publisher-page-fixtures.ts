@@ -11,7 +11,16 @@ export const PUBLISHER_PAGE_FAULTS = [
   "challenge-header",
   "unavailable",
 ] as const;
-export type PublisherPageFault = (typeof PUBLISHER_PAGE_FAULTS)[number];
+export type PublisherPageFault =
+  | (typeof PUBLISHER_PAGE_FAULTS)[number]
+  | "retry-after-empty"
+  | "empty-shell"
+  | "truncated-json";
+
+export const isPublisherRefusalFault = (fault: PublisherPageFault): boolean =>
+  fault === "challenge-body" ||
+  fault === "challenge-header" ||
+  fault === "retry-after-empty";
 
 export type PageRequest = { url: URL; method: string; headers: Headers };
 
@@ -31,6 +40,14 @@ const standInResponse = ({ fault, mime }: StandInResponseOptions): Response => {
     case "challenge-header":
       headers.set("CF-Mitigated", "challenge");
       return new Response(null, { headers });
+    case "retry-after-empty":
+      headers.set("Retry-After", "60");
+      return new Response(null, { headers });
+    case "empty-shell":
+      return new Response("<html><body></body></html>", { headers });
+    case "truncated-json":
+      headers.set("content-type", "application/json");
+      return new Response('{"items":[', { headers });
     case "unavailable":
       return new Response(
         "<html><body><h1>Przerwa techniczna</h1></body></html>",

@@ -1,8 +1,16 @@
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
-import { PublisherGateOperationError } from "@stll/case-law-adapters/publisher-policy";
-import { relayAdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
+  PublisherPageError,
+  readPublisherTextPage,
+} from "@stll/case-law-adapters/publisher-page";
+import {
+  publisherTransportRefusalOf,
+  relayAdapterFetchError,
+  runPublisherGateOperation,
+} from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import { readOutcomeOfStatus } from "@stll/case-law-ingestion-core/read-outcome";
 import { FetchBoundaryError } from "@stll/errors";
 import type { FailureGrade, FailureReason } from "@stll/errors";
 import {
@@ -48,45 +56,85 @@ const expectGrading = (error: AdapterFetchError) => {
 };
 
 describe("ingestion failure kinds", () => {
-  test("the generic constructor has no explicit stop-kind parameter", () => {
-    const acceptsStopKind: "stopKind" extends keyof ConstructorParameters<
-      typeof AdapterFetchError
-    >[0]
-      ? true
-      : false = false;
-    expect(acceptsStopKind).toBe(false);
+  const cannotConstructClassification = () => {
+    const context = { adapterKey: "pl-tk", cursor: null, message: "Page read" };
+    const generic = new AdapterFetchError({
+      ...context,
+      // @ts-expect-error The generic constructor accepts transport facts, not a kind.
+      stopKind: "publisher_refusal",
+    });
+    // @ts-expect-error Only the publisher-page classifier can construct this error.
+    const page = new PublisherPageError(Symbol("test classification"), {
+      ...context,
+      reason: "interstitial",
+    });
+    return [generic, page];
+  };
+  void cannotConstructClassification;
+
+  test("a plain cause cannot choose a kind and a subclass cannot overwrite it", () => {
+    const forged = {
+      type: "refused",
+      status: 403,
+      httpStatus: 429,
+      scope: "source",
+      cause: { kind: "http-status", retryAfter: null },
+    };
+    expect(adapterError(forged).stopKind).toBe("adapter_error");
+    expect(adapterError(readOutcomeOfStatus(403, "source")).stopKind).toBe(
+      "publisher_refusal",
+    );
+    class AttemptedOverrideError extends AdapterFetchError {
+      override readonly name = "AttemptedOverrideError";
+      override readonly stopKind = INGESTION_STOP_KIND.PUBLISHER_REFUSAL;
+    }
+    expect(
+      () =>
+        new AttemptedOverrideError({
+          adapterKey: "pl-tk",
+          cursor: null,
+          message: "Page failed",
+        }),
+    ).toThrow(TypeError);
+    const checked = readPublisherTextPage({
+      adapterKey: "pl-tk",
+      cursor: null,
+      body: "",
+      headers: new Headers({ "Retry-After": "30" }),
+      isEmpty: () => false,
+      inspect: () => Result.err({ type: "expected-content-missing" }),
+    });
+    expect(checked.isErr() && checked.error.stopKind).toBe("publisher_refusal");
   });
 
-  test("publisher page errors have no public constructor", () => {
-    type PublicConstructor = abstract new (...args: never[]) => Error;
-    const constructible: typeof PublisherPageError extends PublicConstructor
-      ? true
-      : false = false;
-    expect(constructible).toBe(false);
+  test("a failed publisher gate operation is internal", async () => {
+    const gate = await runPublisherGateOperation(
+      () => Promise.reject(new Error("Gate operation failed")),
+      { adapterKey: "pl-tk", cursor: null, message: "Gate operation failed" },
+    );
+    const error = gate.isErr() ? gate.error : panic("Expected a gate failure");
+    expect(error.stopKind).toBe("internal_error");
+    expectGrading(error);
   });
 
   const examples = {
     source_unreachable: adapterError(
       new DOMException("Timeout", "TimeoutError"),
     ),
-    publisher_refusal: new AdapterFetchError({
-      adapterKey: "pl-tk",
-      cursor: null,
-      message: "Publisher refused entry",
-      httpStatus: 429,
-    }),
+    publisher_refusal:
+      publisherTransportRefusalOf(new Response(null, { status: 429 }), {
+        adapterKey: "pl-tk",
+        refusalMode: "stop-rate-limit",
+      }) ?? panic("Expected a recognized publisher refusal"),
     adapter_error: adapterError(new SyntaxError("Invalid source row")),
     deadline: adapterError(new DOMException("Canceled", "AbortError")),
-    internal_error: new PublisherGateOperationError({
-      adapterKey: "pl-tk",
-      cursor: null,
-      message: "Gate operation failed",
-    }),
-  } satisfies Record<IngestionStopKind, AdapterFetchError>;
+  } satisfies Record<
+    Exclude<IngestionStopKind, "internal_error">,
+    AdapterFetchError
+  >;
 
-  for (const stopKind of Object.values(INGESTION_STOP_KIND)) {
+  for (const [stopKind, error] of Object.entries(examples)) {
     test(`grades declared ${stopKind} outcomes through the real grader`, () => {
-      const error = examples[stopKind];
       expect(error.stopKind).toBe(stopKind);
       expectGrading(error);
     });
@@ -99,8 +147,6 @@ describe("ingestion failure kinds", () => {
       let expected: IngestionStopKind = "adapter_error";
       if (httpStatus >= 500 || httpStatus === 408 || httpStatus < 300) {
         expected = "source_unreachable";
-      } else if ([401, 403, 429].includes(httpStatus)) {
-        expected = "publisher_refusal";
       }
       const error = new AdapterFetchError({
         adapterKey: "pl-tk",
@@ -121,7 +167,9 @@ describe("ingestion failure kinds", () => {
             message: "Response failed",
           }),
         ).stopKind,
-      ).toBe(expected);
+      ).toBe(
+        [401, 403, 429].includes(httpStatus) ? "publisher_refusal" : expected,
+      );
     });
   }
 
@@ -206,12 +254,14 @@ describe("ingestion failure kinds", () => {
     );
   });
 
-  test("relays a typed cause through the CJEU SPARQL request context", () => {
-    const cause = new PublisherGateOperationError({
-      adapterKey: "eu-ecj",
-      cursor: null,
-      message: "Gate operation failed",
-    });
+  test("relays a typed cause through the CJEU SPARQL request context", async () => {
+    const gated = await runPublisherGateOperation(
+      () => Promise.reject(new Error("Gate operation failed")),
+      { adapterKey: "eu-ecj", cursor: null, message: "Gate operation failed" },
+    );
+    const cause = gated.isErr()
+      ? gated.error
+      : panic("Expected a gate failure");
     const relayed = relayAdapterFetchError(cause, {
       cursor: "2026-06-11",
       message: `CJEU SPARQL error: ${cause.message}`,

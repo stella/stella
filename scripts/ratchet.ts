@@ -1475,6 +1475,96 @@ export const countAIProvidersWithoutRuntime: FileCounter = (
   return 0;
 };
 
+/** Count each uncovered publisher path and each separately allowed fault. */
+export const countUncheckedPublisherReaders: FileCounter = (
+  content,
+  { file },
+) => {
+  const { program } = parseSyntax({ fileName: file, text: content });
+  const arrays = new Map<string, Extract<Node, { type: "ArrayExpression" }>>();
+  const listNames = new Set([
+    "APPROVED_RIS_KEYS",
+    "UNCHECKED_PUBLISHER_PAGES",
+    "UNCHECKED_PAGE_FAULTS",
+  ]);
+  let hasAllowanceBuilder = false;
+  for (const statement of program.body) {
+    if (statement.type !== "VariableDeclaration") {
+      continue;
+    }
+    for (const { id, init } of statement.declarations) {
+      hasAllowanceBuilder ||= isIdentifierNamed(id, "allowedRead");
+      if (id.type !== "Identifier" || !listNames.has(id.name)) {
+        continue;
+      }
+      let initializer = init;
+      while (
+        initializer?.type === "TSSatisfiesExpression" ||
+        initializer?.type === "TSAsExpression"
+      ) {
+        initializer = initializer.expression;
+      }
+      if (initializer?.type !== "ArrayExpression") {
+        panic(`${id.name} must be an explicit array literal`);
+      }
+      arrays.set(id.name, initializer);
+    }
+  }
+  const full = arrays.get("UNCHECKED_PUBLISHER_PAGES");
+  const partial = arrays.get("UNCHECKED_PAGE_FAULTS");
+  const ris = arrays.get("APPROVED_RIS_KEYS");
+  if (
+    (hasAllowanceBuilder || full !== undefined || partial !== undefined) &&
+    (full === undefined || partial === undefined)
+  ) {
+    return panic("Keep both publisher allowance arrays visible to the ratchet");
+  }
+  if (
+    [...(partial?.elements ?? [])].some(
+      (entry) => entry?.type !== "ObjectExpression",
+    ) ||
+    [...(ris?.elements ?? [])].some(
+      (entry) => entry === null || stringLiteralValue(entry) === null,
+    )
+  ) {
+    panic(
+      "Publisher fault allowances and RIS aliases must be explicit literals",
+    );
+  }
+  let count = partial?.elements.length ?? 0;
+  for (const entry of full?.elements ?? []) {
+    const call = entry?.type === "SpreadElement" ? entry.argument : undefined;
+    if (
+      call?.type !== "CallExpression" ||
+      !isIdentifierNamed(call.callee, "allowedRead")
+    ) {
+      return panic("Publisher read allowances must use allowedRead");
+    }
+    const key = call.arguments[0];
+    const surfaces = call.arguments.slice(3);
+    if (
+      key === undefined ||
+      surfaces.length === 0 ||
+      surfaces.some((surface) => stringLiteralValue(surface) === null)
+    ) {
+      return panic(
+        "Publisher read allowances must name their source and surfaces",
+      );
+    }
+    if (stringLiteralValue(key) !== null) {
+      count += surfaces.length;
+    } else if (
+      isIdentifierNamed(key, "APPROVED_RIS_KEYS") &&
+      ris !== undefined
+    ) {
+      count += ris.elements.length * surfaces.length;
+    } else {
+      return panic("Unknown publisher source in read allowance");
+    }
+  }
+  return count;
+};
+
 const countAuditSkipDirectives: FileCounter = (content, { file }) =>
   countMatches(content, AUDIT_SKIP_DIRECTIVE) -
   countCodeMatches({
@@ -3796,6 +3886,17 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     include: ["packages/ai-catalog/src/index.ts"],
     exclude: () => false,
     count: countAIProvidersWithoutRuntime,
+  },
+  {
+    scope: "file",
+    id: "case-law-unchecked-publisher-readers",
+    description:
+      "Uncovered publisher reader paths and faults, each requiring a reviewed allowance to add",
+    include: [
+      "apps/api/src/handlers/case-law/ingestion/adapters/checked-publisher-page-census.test.ts",
+    ],
+    exclude: () => false,
+    count: countUncheckedPublisherReaders,
   },
   {
     scope: "file",

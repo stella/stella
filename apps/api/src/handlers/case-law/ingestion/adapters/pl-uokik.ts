@@ -1,3 +1,4 @@
+// parser-output-unchanged: The transport relay keeps the existing cause and stop kind and does not change accepted listings.
 // parser-output-unchanged: validate the publisher's listing evidence while preserving accepted Domino records.
 // parser-output-unchanged: [pl-uokik] a view answer that is not JSON is typed as the source being unavailable; parsed decisions are unchanged.
 // parser-output-unchanged: [pl-uokik] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.

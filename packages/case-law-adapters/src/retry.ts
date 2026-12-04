@@ -1,3 +1,4 @@
+// parser-output-unchanged: Sealed transport failures and publisher holds leave successful response bytes unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
@@ -52,7 +53,12 @@ import { panic, Result } from "better-result";
  * `publisher-policy.ts` never saw, and neither can forget to.
  */
 
-import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
+  AdapterFetchError,
+  PublisherRateLimitRefusalError,
+  type PublisherRefusalMode,
+  publisherTransportRefusalOf,
+} from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/case-law-consts";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
 import {
@@ -62,6 +68,10 @@ import {
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import { withPublisherReadIo } from "@stll/case-law-ingestion-core/public-read-io-hook";
 import { abortableSleep } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import {
+  isLiveReadRefusal,
+  type ReadRefusal,
+} from "@stll/case-law-ingestion-core/read-outcome";
 // parser-output-unchanged: retry delays use the shared arithmetic owner; parsed content is unchanged.
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import type { FetchWithTimeoutInit } from "@stll/fetch";
@@ -69,6 +79,7 @@ import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagno
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { Temporal } from "@stll/time";
 
+import { PublisherPageError } from "./publisher-page";
 import {
   ADAPTER_PUBLISHER_GATES,
   deferPublisherGate,
@@ -88,26 +99,6 @@ const MAX_DATE_EPOCH_MS = 8_640_000_000_000_000;
  * workflow, where a 401/403/429 on any request means the source refuses the
  * crawl).
  */
-const STOP_STATUSES = {
-  "return-response": [],
-  "stop-rate-limit": [429],
-  "stop-refusal": [401, 403, 429],
-} as const satisfies Record<string, readonly number[]>;
-
-type PublisherRefusalMode = keyof typeof STOP_STATUSES;
-
-const isStopStatus = (
-  mode: PublisherRefusalMode | undefined,
-  status: number,
-): boolean =>
-  STOP_STATUSES[mode ?? "return-response"].some((stop) => stop === status);
-
-/** A refusal proved by the publisher's transport policy. */
-class PublisherTransportRefusalError extends AdapterFetchError {
-  override readonly name: string = "PublisherTransportRefusalError";
-  override readonly stopKind = INGESTION_STOP_KIND.PUBLISHER_REFUSAL;
-}
-
 export type PublisherFetchInit = FetchWithTimeoutInit & {
   /** Whose publisher budget this request spends. */
   adapterKey: AdapterKey;
@@ -136,11 +127,8 @@ export const fetchPublisher = async (
     retryPolicy === "publisher-backoff"
       ? await retryPublisherRequest(url, init)
       : await fetchPublisherRequest(url, init);
-  if (
-    isStopStatus(init.refusalMode, response.status) ||
-    init.isRateLimitRedirect?.(response)
-  ) {
-    const retryAfter = response.headers.get("Retry-After");
+  const refusal = publisherTransportRefusalOf(response, init);
+  if (refusal !== undefined) {
     // parser-output-unchanged: ignore body cancel errors on refused responses so the HTTP refusal status still surfaces; served responses and parsed decisions are unchanged.
     (
       await Result.tryPromise({
@@ -148,53 +136,12 @@ export const fetchPublisher = async (
         catch: (cause: unknown) => cause,
       })
     ).unwrapOr(undefined);
-    throw new PublisherTransportRefusalError({
-      message: `Publisher request refused: ${response.status}`,
-      adapterKey: init.adapterKey,
-      cursor: null,
-      httpStatus: response.status,
-      ...(retryAfter === null ? {} : { retryAfter }),
-    });
+    throw refusal;
   }
   return limitPublisherResponse(response);
 };
 
-type PublisherRateLimitRefusalErrorOptions = {
-  cursor: string | null;
-  publisherKey: PublisherGateId;
-  status: number;
-  cooldownUntilEpochMs: number;
-  retryAfter?: string | null;
-  adapterKey: AdapterKey;
-};
-
-/** A terminal refusal for this cycle; its shared cooldown uses the Redis TIME clock. */
-export class PublisherRateLimitRefusalError extends PublisherTransportRefusalError {
-  override readonly name = "PublisherRateLimitRefusalError";
-  readonly publisherKey: PublisherGateId;
-  readonly status: number;
-  readonly cooldownUntilEpochMs: number;
-
-  constructor({
-    publisherKey,
-    status,
-    cooldownUntilEpochMs,
-    retryAfter,
-    adapterKey,
-    cursor,
-  }: PublisherRateLimitRefusalErrorOptions) {
-    super({
-      message: `Publisher rate limit refused: ${status}`,
-      adapterKey,
-      cursor,
-      httpStatus: status,
-      ...(typeof retryAfter === "string" ? { retryAfter } : {}),
-    });
-    this.publisherKey = publisherKey;
-    this.status = status;
-    this.cooldownUntilEpochMs = cooldownUntilEpochMs;
-  }
-}
+export { PublisherRateLimitRefusalError };
 
 const PUBLISHER_MAX_ATTEMPTS = 6;
 const PUBLISHER_BASE_DELAY_MS = 2000;
@@ -253,6 +200,42 @@ export const publisherRetryDelay = ({
     return jitter;
   }
   return Math.max(jitter, Math.min(Math.max(0, parsed), retryAfterMaxMs));
+};
+
+/** Use the durable run's publisher hold when a checked read detects refusal. */
+export const deferPublisherReadRefusal = async (
+  gateId: PublisherGateId,
+  refusal: PublisherPageError | ReadRefusal,
+  signal: AbortSignal,
+): Promise<boolean> => {
+  const controls = publisherRunControls(gateId);
+  if (
+    controls === undefined ||
+    !(
+      isLiveReadRefusal(refusal) ||
+      (refusal instanceof PublisherPageError &&
+        refusal.classification === "refusal")
+    )
+  ) {
+    return false;
+  }
+  const retryAfter =
+    refusal instanceof PublisherPageError
+      ? (refusal.retryAfter ?? null)
+      : refusal.cause.retryAfter;
+  const now = Temporal.Now.instant().epochMilliseconds;
+  const delay = Math.ceil(
+    publisherRetryDelay({
+      attempt: 0,
+      retryAfter,
+      now,
+      random: Math.random(),
+      retryAfterMaxMs: MAX_DATE_EPOCH_MS - now,
+    }),
+  );
+  controls.onRefusal?.(now + delay);
+  await deferPublisherGate(gateId, Math.min(delay, RETRY_AFTER_MAX_MS), signal);
+  return true;
 };
 
 const fetchPublisherRequest = async (
@@ -632,15 +615,12 @@ const rejectStoppedPublisherAuthentication = async (
   if (response.status !== 401 && response.status !== 403) {
     return;
   }
-  const retryAfter = response.headers.get("Retry-After");
+  const refusal = publisherTransportRefusalOf(response, init);
+  if (refusal === undefined) {
+    return;
+  }
   await response.body?.cancel();
-  throw new AdapterFetchError({
-    message: `Publisher request refused: ${response.status}`,
-    adapterKey: init.adapterKey,
-    cursor: null,
-    httpStatus: response.status,
-    ...(retryAfter === null ? {} : { retryAfter }),
-  });
+  throw refusal;
 };
 
 /** Opt-in retry policy; existing publishers retain their request semantics. */
@@ -771,7 +751,9 @@ export const rethrowCycleStop = (
   if (
     signal?.aborted === true ||
     (error instanceof AdapterFetchError &&
-      error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL)
+      error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
+      (!(error instanceof PublisherPageError) ||
+        error.refusalScope === "source"))
   ) {
     throw error;
   }

@@ -1,4 +1,5 @@
 // parser-output-unchanged: registers the host publisher request gate before throttling requests; parsed output is unchanged.
+// parser-output-unchanged: The rate-limit relay retains transport evidence and leaves successful responses unchanged.
 import "./publisher-request-gate";
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -14,6 +15,7 @@ import {
 } from "@stll/case-law-adapters/publisher-policy";
 import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
 import { limitPublisherResponse } from "@stll/case-law-adapters/publisher-response-limit";
+import { publisherTransportRefusalOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/case-law-consts";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -67,6 +69,7 @@ export class NalusRateLimitedError extends TaggedError(
 )<{
   message: string;
   httpStatus: number;
+  cause: AdapterFetchError;
 }> {}
 
 const isRedirect = (status: number): boolean => status >= 300 && status < 400;
@@ -177,11 +180,17 @@ export const createNalusFetch = (
         }),
       );
     }
-    if (isRateLimitRefusal(response)) {
+    const refusal = publisherTransportRefusalOf(response, {
+      adapterKey: ADAPTER_KEYS.CZ_US,
+      refusalMode: "stop-rate-limit",
+      isRateLimitRedirect: isRateLimitRefusal,
+    });
+    if (refusal !== undefined) {
       return Result.err(
         new NalusRateLimitedError({
           message: `NALUS rate limit reached: the court allows automated clients ${NALUS_DAILY_REQUEST_LIMIT} requests per day`,
           httpStatus: response.status,
+          cause: refusal,
         }),
       );
     }

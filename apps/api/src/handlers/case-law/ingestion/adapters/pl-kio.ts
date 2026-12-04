@@ -1,3 +1,4 @@
+// parser-output-unchanged: The attachment check retains original recorded ruling HTML and classifies stand-in responses separately.
 // parser-output-unchanged: classify missing page structure and invalid counts without changing accepted publisher records.
 // parser-output-unchanged: [pl-kio] Attachment validation supplies the same bounded DOM to the ruling parser.
 // parser-output-unchanged: [pl-kio] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -20,6 +21,7 @@ import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day
 import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
+  PublisherPageError,
   type PublisherPageEvidence,
   readPublisherTextPage,
 } from "@stll/case-law-adapters/publisher-page";
@@ -98,9 +100,11 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import {
+  READ_OUTCOME_METADATA_KEY,
   type ReadOutcome,
   readPresent,
   readUnavailable,
+  storedReadUnavailable,
 } from "@/api/lib/errors/read-outcome";
 import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
@@ -750,6 +754,7 @@ const RAW_PART = {
   DETAIL: "detail",
   DOCUMENT: "document",
   DOCUMENT_REJECTION: "document-rejection",
+  DOCUMENT_READ_STATE: "document-read-state",
 } as const;
 
 const listPlKioSourceFields = (parts: SourceRawParts): readonly string[] => {
@@ -909,6 +914,14 @@ type PlKioBuildResult =
    */
   | { type: "detail-unavailable"; decision: IngestionResult };
 
+type PlKioFetchResult =
+  | PlKioBuildResult
+  | {
+      type: "document-unavailable";
+      decision: IngestionResult;
+      error: PublisherPageError;
+    };
+
 type LoadedPlKioHtml = ReturnType<typeof loadPlKioHtml>;
 
 type PlKioDocumentHtml = {
@@ -927,6 +940,7 @@ type AssemblePlKioDecisionOptions = {
     | { type: typeof PL_KIO_DOCUMENT_REJECTION.OVERSIZED };
   /** A replay can retain its decoded envelope without serializing it again. */
   sourceRaw?: string;
+  documentReadState?: "publisher-unavailable" | "publisher-refused" | undefined;
 };
 
 type PlKioDocumentReadState = {
@@ -1098,6 +1112,37 @@ const plKioSourceRawOf = ({
     ...documentParts,
   });
 
+const plKioDecisionDate = (
+  publishedDate: string | undefined,
+  fulltext: string | undefined,
+) => {
+  if (publishedDate !== undefined) {
+    return { decisionDate: publishedDate, decisionDateSource: "publisher" };
+  }
+  const headerDate =
+    fulltext === undefined ? undefined : plKioHeaderDate(fulltext);
+  return {
+    decisionDate: headerDate,
+    decisionDateSource: headerDate === undefined ? undefined : "document",
+  };
+};
+
+const plKioReadOutcomeMetadata = (
+  checkedRead: AssemblePlKioDecisionOptions["documentReadState"],
+  rejection: PlKioDocumentReadState["rejection"],
+) => ({
+  documentStatus: checkedRead ?? rejection,
+  ...(checkedRead === "publisher-unavailable"
+    ? {
+        [READ_OUTCOME_METADATA_KEY]: storedReadUnavailable({
+          scope: "document",
+          cause: { kind: "thrown", error: undefined },
+          consecutiveCycles: 1,
+        }),
+      }
+    : {}),
+});
+
 const plKioIdentifiersOf = (dockets: readonly string[]) =>
   dockets.map((value) => ({
     type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
@@ -1112,6 +1157,7 @@ const plKioIdentifiersOf = (dockets: readonly string[]) =>
 export const assemblePlKioDecision = ({
   detailHtml,
   document: documentRead,
+  documentReadState: checkedRead,
   item,
   sourceRaw: replaySourceRaw,
 }: AssemblePlKioDecisionOptions): PlKioBuildResult => {
@@ -1171,7 +1217,8 @@ export const assemblePlKioDecision = ({
       decisionType,
       sourceDocumentId,
     });
-  const listingOnly = detail === null || unavailableCourt;
+  const listingOnly =
+    detail === null || unavailableCourt || checkedRead !== undefined;
   const publishedDate =
     plKioIsoDate(fieldOf(detail, "Data wydania rozstrzygnięcia")) ??
     plKioIsoDate(item.issueDate);
@@ -1229,17 +1276,10 @@ export const assemblePlKioDecision = ({
 
   // The database lists some rulings with no issue date; their own header
   // states one, and the row says which of the two it carries.
-  const headerDate =
-    publishedDate === undefined && fulltext !== undefined
-      ? plKioHeaderDate(fulltext)
-      : undefined;
-  const decisionDate = publishedDate ?? headerDate;
-  let decisionDateSource: "publisher" | "document" | undefined;
-  if (publishedDate !== undefined) {
-    decisionDateSource = "publisher";
-  } else if (headerDate !== undefined) {
-    decisionDateSource = "document";
-  }
+  const { decisionDate, decisionDateSource } = plKioDecisionDate(
+    publishedDate,
+    fulltext,
+  );
 
   const presiding = fieldOf(detail, "Przewodniczący");
   const judges: DecisionJudgeInput[] | undefined =
@@ -1254,7 +1294,12 @@ export const assemblePlKioDecision = ({
     replaySourceRaw ??
     plKioSourceRawOf({
       detailHtml,
-      documentParts: documentReadState.rawParts,
+      documentParts: {
+        ...documentReadState.rawParts,
+        ...(checkedRead === undefined
+          ? {}
+          : { [RAW_PART.DOCUMENT_READ_STATE]: checkedRead }),
+      },
       item,
     });
 
@@ -1297,7 +1342,7 @@ export const assemblePlKioDecision = ({
       decisionDate,
       decisionType,
       decisionForm,
-      documentStatus: documentReadState.rejection,
+      ...plKioReadOutcomeMetadata(checkedRead, documentReadState.rejection),
       documentId: id,
       quarantineReason,
       ...(courtTooLong ? { courtAsStated: statedCourt } : {}),
@@ -1599,7 +1644,7 @@ export const fetchPlKioDecision = async ({
   item,
   signal,
 }: FetchRulingOptions): Promise<
-  Result<PlKioBuildResult, AdapterFetchError>
+  Result<PlKioFetchResult, AdapterFetchError>
 > => {
   const id = publisherIdOf(item);
   if (id === undefined) {
@@ -1712,7 +1757,13 @@ export const fetchPlKioDecision = async ({
     inspect: inspectPlKioDocument,
   });
   if (document.isErr()) {
-    return document;
+    return document.error.classification === "unusable"
+      ? document
+      : Result.ok({
+          type: "document-unavailable",
+          decision: withheldKioDocument(item, detailBody, document.error),
+          error: document.error,
+        });
   }
   return Result.ok(
     assemblePlKioDecision({
@@ -1749,8 +1800,16 @@ const reparsePlKioStoredRaw = (
   } else {
     document = { type: "unavailable" };
   }
+  const checkedRead = read.parts[RAW_PART.DOCUMENT_READ_STATE];
+  const documentReadState =
+    storedDocument === undefined &&
+    (checkedRead === "publisher-refused" ||
+      checkedRead === "publisher-unavailable")
+      ? checkedRead
+      : undefined;
   const built = assemblePlKioDecision({
     item: normalizePlKioListingItem(read.listing),
+    documentReadState,
     detailHtml: read.parts[RAW_PART.DETAIL],
     document,
     sourceRaw: read.sourceRaw,
@@ -1867,6 +1926,28 @@ type Built = {
   aborted: boolean;
 };
 
+const isCheckedKioDetailRefusal = (
+  error: AdapterFetchError,
+): error is PublisherPageError =>
+  error instanceof PublisherPageError &&
+  error.refusalScope === "document" &&
+  error.classification === "refusal";
+
+const withheldKioDocument = (
+  item: PlKioListingItem,
+  detailHtml: string | undefined,
+  error: PublisherPageError,
+): IngestionResult =>
+  assemblePlKioDecision({
+    item,
+    detailHtml,
+    document: { type: "unavailable" },
+    documentReadState:
+      error.classification === "unavailable"
+        ? "publisher-unavailable"
+        : "publisher-refused",
+  }).decision;
+
 const buildRows = async (
   rows: readonly PlKioListingItem[],
   cursor: string,
@@ -1893,10 +1974,15 @@ const buildRows = async (
     }
     const attempted = captured.value;
     if (Result.isError(attempted)) {
+      if (isCheckedKioDetailRefusal(attempted.error)) {
+        decisions.push(withheldKioDocument(item, undefined, attempted.error));
+        continue;
+      }
       return attempted;
     }
     const built = attempted.value;
     switch (built.type) {
+      case "document-unavailable":
       case "detail-unavailable":
       case "built":
         decisions.push(built.decision);
@@ -2093,6 +2179,9 @@ const buildPlKioFromPayload = async (
     signal,
   });
   if (Result.isError(attempted)) {
+    if (isCheckedKioDetailRefusal(attempted.error)) {
+      return { type: "detail-unavailable" };
+    }
     return await Promise.reject(attempted.error);
   }
   const built = attempted.value;
@@ -2100,6 +2189,7 @@ const buildPlKioFromPayload = async (
     case "built":
       return { type: "built", decision: built.decision };
     case "detail-unavailable":
+    case "document-unavailable":
       return { type: "detail-unavailable" };
     default: {
       built satisfies never;

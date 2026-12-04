@@ -1,3 +1,4 @@
+// parser-output-unchanged: Checked portal reads leave parsed rulings unchanged and park refused search or listing responses.
 // parser-output-unchanged: [pl-tk] Checked session and page reads retain the publisher's accepted listing rows and case HTML.
 // parser-output-unchanged: [pl-tk] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -12,6 +13,7 @@ import { isPolishConstitutionalDocket } from "@stll/api-contract/decision-docket
 import {
   AdapterFetchError,
   relayAdapterFetchError,
+  runPublisherGateOperation,
 } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
@@ -148,15 +150,15 @@ import {
 } from "./pl-tk-ruling-keys";
 import { PL_TK_METADATA_URL_SCHEMA } from "./pl-tk.metadata-urls";
 import {
-  type PublisherPageError,
+  PublisherPageError,
   type PublisherPageEvidence,
   publisherSessionCooldownError,
+  publisherSessionLandingFailure,
   readPublisherTextPage,
 } from "./publisher-page";
 import {
   ADAPTER_PUBLISHER_GATES,
   createPublisherGateSlot,
-  PublisherGateOperationError,
   publisherRequestIntervalMs,
 } from "./publisher-policy";
 import {
@@ -262,18 +264,12 @@ const tkStatusError = (
   });
 
 const invalidTkListing = (cursor: string, message: string) =>
-  readPublisherTextPage<never>({
-    adapterKey: ADAPTER_KEYS.PL_TK,
-    cursor,
-    body: "",
-    emptyBody: "inspect",
-    isEmpty: () => false,
-    inspect: () =>
-      Result.err({
-        type: "expected-content-invalid",
-        message: `ipo.trybunal.gov.pl: ${message}`,
-      }),
-  });
+  Result.err(
+    adapterCatch(
+      ADAPTER_KEYS.PL_TK,
+      cursor,
+    )(new Error(`ipo.trybunal.gov.pl: ${message}`)),
+  );
 
 type TkResponse = {
   status: number;
@@ -320,6 +316,7 @@ const requestTk = async ({
       ...(cookie === undefined ? {} : { Cookie: cookie }),
     },
     fetchStage,
+    refusalScope: fetchStage === "listing" ? "source" : "document",
     adapterKey: ADAPTER_KEYS.PL_TK,
     refusalMode: "stop-refusal",
     retryPolicy: "publisher-backoff",
@@ -379,13 +376,21 @@ const requestTk = async ({
     });
   }
   if (outcome.type !== "present") {
+    const landingFailure =
+      path === "/"
+        ? publisherSessionLandingFailure(outcome, {
+            adapterKey: ADAPTER_KEYS.PL_TK,
+            cursor,
+          })
+        : undefined;
     return Result.err(
-      unreadPublisherError({
-        outcome,
-        message: `ipo.trybunal.gov.pl: ${path} failed`,
-        adapterKey: ADAPTER_KEYS.PL_TK,
-        cursor,
-      }),
+      landingFailure ??
+        unreadPublisherError({
+          outcome,
+          message: `ipo.trybunal.gov.pl: ${path} failed`,
+          adapterKey: ADAPTER_KEYS.PL_TK,
+          cursor,
+        }),
     );
   }
   const { body, headers, status } = outcome.value;
@@ -528,27 +533,20 @@ export const createPlTkSessionCooldown = (
   operations: PlTkSessionCooldownOperations,
 ) => ({
   read: async (cursor: string) =>
-    await Result.tryPromise({
-      try: operations.read,
-      catch: (cause) =>
-        new PublisherGateOperationError({
-          message: "Publisher session cooldown could not be read",
-          adapterKey: ADAPTER_KEYS.PL_TK,
-          cursor,
-          cause,
-        }),
+    await runPublisherGateOperation(operations.read, {
+      message: "Publisher session cooldown could not be read",
+      adapterKey: ADAPTER_KEYS.PL_TK,
+      cursor,
     }),
   park: async (cursor: string, retryAfter?: string) =>
-    await Result.tryPromise({
-      try: async () => await operations.defer(sessionRefusalDelay(retryAfter)),
-      catch: (cause) =>
-        new PublisherGateOperationError({
-          message: "Publisher session cooldown could not be persisted",
-          adapterKey: ADAPTER_KEYS.PL_TK,
-          cursor,
-          cause,
-        }),
-    }),
+    await runPublisherGateOperation(
+      async () => await operations.defer(sessionRefusalDelay(retryAfter)),
+      {
+        message: "Publisher session cooldown could not be persisted",
+        adapterKey: ADAPTER_KEYS.PL_TK,
+        cursor,
+      },
+    ),
 });
 
 /** Use the production gate command path with an injectable Redis client. */
@@ -572,6 +570,19 @@ const parkSessionRefusal = async (
   const parked = await plTkSessionCooldown.park(cursor, failure.retryAfter);
   return parked.isErr() ? parked : Result.err(failure);
 };
+
+const parkTkFailure = async (
+  error: AdapterFetchError,
+  cursor: string,
+): Promise<Result<never, AdapterFetchError>> =>
+  error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+    ? await parkSessionRefusal(cursor, error)
+    : Result.err(error);
+
+const isTkCaseRefusal = (error: AdapterFetchError): boolean =>
+  error instanceof PublisherPageError &&
+  error.refusalScope === "document" &&
+  error.classification === "refusal";
 
 /** A fresh portal session; everything else the portal serves needs one. */
 const openSession = async (
@@ -605,26 +616,6 @@ const openSession = async (
     if (landed.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL) {
       return await parkSessionRefusal(cursor, landed.error);
     }
-    const status =
-      landed.error.httpStatus ??
-      (landed.error.cause instanceof AdapterFetchError
-        ? landed.error.cause.httpStatus
-        : undefined);
-    if (status !== undefined) {
-      return readPublisherTextPage<Session>({
-        adapterKey: ADAPTER_KEYS.PL_TK,
-        cursor,
-        body: "",
-        emptyBody: "inspect",
-        isEmpty: () => false,
-        inspect: () =>
-          Result.err({
-            type: "expected-content-missing",
-            message: `ipo.trybunal.gov.pl: the portal opened no session (${status})`,
-            httpStatus: status,
-          }),
-      });
-    }
     return landed;
   }
   const landing = landed.value;
@@ -645,9 +636,7 @@ const openSession = async (
     },
     isEmpty: () => false,
   });
-  return checked.isErr() && checked.error.classification === "refusal"
-    ? await parkSessionRefusal(cursor, checked.error)
-    : checked;
+  return checked.isErr() ? await parkTkFailure(checked.error, cursor) : checked;
 };
 
 const sessionCookie = (session: Session, stage?: PlTkStage): string =>
@@ -674,7 +663,7 @@ const selectStage = async (
     signal,
   });
   if (Result.isError(searched)) {
-    return searched;
+    return await parkTkFailure(searched.error, cursor);
   }
   const search = searched.value;
   if (search.status !== 200) {
@@ -682,7 +671,7 @@ const selectStage = async (
       tkStatusError(cursor, `the ${stage} search failed`, search.status),
     );
   }
-  return checkTkPage<undefined>(search, cursor, {
+  const checked = checkTkPage<undefined>(search, cursor, {
     inspect: (body) => {
       const period = cookieValue(search.setCookies, "Okres");
       const code = cookieValue(search.setCookies, "RodzajRozstrzygniecia");
@@ -698,7 +687,8 @@ const selectStage = async (
       if (
         period === undefined &&
         code === undefined &&
-        !body.includes('id="wyszukiwanie')
+        // The recorded print view and search share this JSF form.
+        load(body)('form[id="wyszukiwanie"]').length === 0
       ) {
         return Result.err({
           type: "expected-content-missing",
@@ -709,6 +699,7 @@ const selectStage = async (
     },
     isEmpty: () => false,
   });
+  return checked.isErr() ? await parkTkFailure(checked.error, cursor) : checked;
 };
 
 // ── Listing ──────────────────────────────────────────────
@@ -933,7 +924,7 @@ const readListingPage = async (
     signal: listing.signal,
   });
   if (Result.isError(requested)) {
-    return requested;
+    return await parkTkFailure(requested.error, listing.cursor);
   }
   const response = requested.value;
   if (response.status !== 200) {
@@ -969,7 +960,7 @@ const readListingPage = async (
     isEmpty: (page) => page.rows.length === 0,
   });
   if (checked.isErr()) {
-    return checked;
+    return await parkTkFailure(checked.error, listing.cursor);
   }
   const read = { page: checked.value, url: response.url };
   listing.pages.set(index, read);
@@ -1215,6 +1206,7 @@ const definedEntries = (
 export const PL_TK_RAW_PART = {
   LISTING: "listing",
   CASE_PAGE: "case-page",
+  CASE_READ_STATE: "case-read-state",
 } as const;
 
 export type PlTkBuildResult =
@@ -1348,6 +1340,10 @@ export const assemblePlTkDecision = ({
               caseId: row.caseId,
               stage: row.stage,
               listingDefect: row.defect,
+              documentStatus:
+                rawParts[PL_TK_RAW_PART.CASE_READ_STATE] === "publisher-refused"
+                  ? "publisher-refused"
+                  : undefined,
               ...(deciding.type === "unknown"
                 ? {
                     quarantineReason: "court-not-stated",
@@ -1884,6 +1880,21 @@ const plTkFetchPage = async (
     }
     const built = captured.value;
     if (Result.isError(built)) {
+      if (isTkCaseRefusal(built.error)) {
+        const held = assemblePlTkDecision({
+          row,
+          casePage: undefined,
+          rawParts: {
+            ...plTkRawPartsOf(row, undefined),
+            [PL_TK_RAW_PART.CASE_READ_STATE]: "publisher-refused",
+          },
+        });
+        if (held.type !== "unkeyable") {
+          decisions.push(held.decision);
+        }
+        consumed += 1;
+        continue;
+      }
       return built;
     }
     const outcome = built.value;
@@ -2088,6 +2099,9 @@ const buildPlTkFromPayload = async (
     signal,
   });
   if (Result.isError(attempted)) {
+    if (isTkCaseRefusal(attempted.error)) {
+      return { type: "detail-unavailable" };
+    }
     return await Promise.reject(attempted.error);
   }
   const built = attempted.value;

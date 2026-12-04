@@ -117,6 +117,7 @@ type PortalOptions = {
   casePage?: (documentId: string, cookie: string | null) => string | Response;
   /** The filter the search answers with; defaults to echoing the request. */
   appliedFilter?: (requested: string | null) => string[];
+  searchResponse?: () => Response;
 };
 
 const html = (body: string, cookies: string[] = []): Response => {
@@ -182,6 +183,9 @@ const installPortal = (options: PortalOptions): SeenRequest[] => {
         );
       }
       if (url.pathname === "/ipo/Szukaj") {
+        if (options.searchResponse !== undefined) {
+          return options.searchResponse();
+        }
         const applied = (options.appliedFilter ?? requestedFilter)(cookie);
         return await Promise.resolve(
           html(
@@ -286,6 +290,25 @@ describe("portal session outcomes", () => {
     expect((await plTkSessionCooldown.read(cursor)).unwrap()).toBeNull();
     expect(requests).toBe(1);
   });
+
+  test.each([400, 404, 410])(
+    "a portal-entry HTTP %s is unavailable",
+    async (status) => {
+      let requests = 0;
+      testFetchState.set(
+        asFetchMock(async () => {
+          requests++;
+          return new Response(null, { status });
+        }),
+      );
+      const observed = await plTkAdapter.fetchPage("merits:1645,0,0", {});
+      expect(observed.isErr() && observed.error).toMatchObject({
+        httpStatus: status,
+        stopKind: "source_unreachable",
+      });
+      expect(requests).toBe(1);
+    },
+  );
 
   test.each([401, 429])(
     "%i entry refusal preserves Retry-After and parks later cycles",
@@ -522,12 +545,12 @@ describe("portal session outcomes", () => {
     expect(result.error.httpStatus).toBe(403);
     expect(result.error.cursor).toBe("merits:1645,0,0");
     expect(seen).toEqual(["/ipo/", "/ipo/Szukaj"]);
-    // Assert before moving the fixture clock: a search refusal is not an entry refusal.
+    // A search refusal parks the same gate as an entry refusal.
     expect(await plTkSessionCooldown.read("merits:1645,0,0")).toMatchObject({
-      value: null,
+      value: fixtureClock + PL_TK_SESSION_REFUSAL_COOLDOWN_MS,
     });
     await plTkAdapter.fetchPage("merits:1645,0,0", {});
-    expect(seen).toEqual(["/ipo/", "/ipo/Szukaj", "/ipo/", "/ipo/Szukaj"]);
+    expect(seen).toEqual(["/ipo/", "/ipo/Szukaj"]);
   });
 
   test("an entry transport failure is source unreachable and makes one request", async () => {
@@ -914,23 +937,95 @@ describe("a crawl page against the portal", () => {
     expect(Result.isError(result)).toBe(true);
   });
 
-  test("a header-only listing refusal holds before reopening a session", async () => {
+  test.each([
+    ["search", 200],
+    ["listing", 200],
+    ["search", 451],
+    ["listing", 451],
+  ] as const)(
+    "a %s refusal served with HTTP %s parks before reopening a session",
+    async (surface, status) => {
+      const refused = () =>
+        new Response(null, {
+          status,
+          headers: status === 200 ? { "cf-mitigated": "challenge" } : {},
+        });
+      const seen = installPortal(
+        surface === "search"
+          ? { listingPage: () => undefined, searchResponse: refused }
+          : { listingPage: refused },
+      );
+      const cursor = "preliminary:0,0,0";
+      const page = await plTkAdapter.fetchPage(cursor, {});
+      expect(page.isErr() && page.error).toMatchObject({
+        stopKind: "publisher_refusal",
+        cursor,
+      });
+      if (status === 451 && page.isErr()) {
+        expect(page.error.httpStatus).toBe(451);
+      }
+      const next = await plTkAdapter.fetchPage(cursor, {});
+      expect(next.isErr() && next.error.stopKind).toBe("publisher_refusal");
+      expect(seen.map(({ url }) => url.pathname)).toEqual([
+        "/ipo/",
+        "/ipo/Szukaj",
+        ...(surface === "listing" ? ["/ipo/SzukajDrukuj"] : []),
+      ]);
+    },
+  );
+
+  test("the recorded Tribunal form is search evidence when no cookies are echoed", async () => {
+    const recorded = await listingFixture(
+      "pl-tk-listing-merits-page-0.html.gz",
+    );
+    const seen = installPortal({
+      searchResponse: () => html(recorded),
+      listingPage: () => printViewPage([], 1, 0),
+    });
+    expect((await plTkAdapter.fetchPage("merits:0,0,0", {})).isOk()).toBe(true);
+    expect(seen.some(({ url }) => url.pathname === "/ipo/SzukajDrukuj")).toBe(
+      true,
+    );
+  });
+
+  test("a case refusal advances the listing and retains its state on replay", async () => {
     const seen = installPortal({
       listingPage: () =>
+        printViewPage([{ id: "16940", date: "2026-03-01" }], 1, 1),
+      casePage: () =>
         new Response(null, { headers: { "cf-mitigated": "challenge" } }),
     });
     const cursor = "preliminary:0,0,0";
-    const page = await plTkAdapter.fetchPage(cursor, {});
-    expect(page.isErr() && page.error).toMatchObject({
-      name: "PublisherPageError",
-      stopKind: "publisher_refusal",
-      cursor,
+    const page = (await plTkAdapter.fetchPage(cursor, {})).unwrap();
+    const decision = page.decisions[0];
+    if (decision === undefined) {
+      throw new TypeError("Expected the retained case listing");
+    }
+    expect(page.nextCursor).not.toBe(cursor);
+    expect(decision).toMatchObject({
+      sourceDocumentId: "16940",
+      isListingOnly: true,
+      metadata: { documentStatus: "publisher-refused" },
     });
-    expect(seen.map(({ url }) => url.pathname)).toEqual([
-      "/ipo/",
-      "/ipo/Szukaj",
-      "/ipo/SzukajDrukuj",
-    ]);
+    expect(
+      seen.filter(({ url }) => url.pathname === "/ipo/Sprawa"),
+    ).toHaveLength(1);
+    expect((await plTkSessionCooldown.read(cursor)).unwrap()).toBeNull();
+    const replayed = await plTkAdapter.reparseStoredRaw?.({
+      raw: new TextEncoder().encode(decision.sourceRaw ?? ""),
+      contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+      caseNumber: decision.caseNumber,
+      sourceDocumentId: "16940",
+      language: "pl",
+      court: decision.court,
+      ecli: null,
+      decisionDate: decision.decisionDate ?? null,
+      decisionType: decision.decisionType ?? null,
+      sourceUrl: decision.sourceUrl ?? null,
+      documentUrl: decision.documentUrl ?? null,
+      metadata: {},
+    });
+    expect(replayed).toEqual({ type: "parsed", result: decision });
   });
 });
 

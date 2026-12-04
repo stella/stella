@@ -1,3 +1,4 @@
+// parser-output-unchanged: The shared SAOS search check returns the same valid JSON records and counts.
 // parser-output-unchanged: Typed dump validation keeps the same items and item parser.
 // parser-output-unchanged: [pl-courts] Checked SAOS search pages preserve accepted listing payloads and counts.
 // parser-output-unchanged: [pl-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.

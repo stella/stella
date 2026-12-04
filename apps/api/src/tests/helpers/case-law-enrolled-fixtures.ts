@@ -1110,7 +1110,7 @@ ${plKioList("Zagadnienia merytoryczne w odwołaniu z Indeksu tematycznego", ["ra
 </div></div></div>
 </section></body></html>`;
 
-const PL_KIO_DOCUMENT = `<!DOCTYPE html><html><head><title>2845_2846_25.docx</title></head><body>
+const PL_KIO_DOCUMENT = `<!DOCTYPE html><html><head><title>2845_2846_25.docx</title></head><body style="max-width: 21cm;">
 <p>Sygn. akt: KIO 2845/25 KIO 2846/25</p><p>WYROK</p>
 <p>Warszawa, dnia 1 września 2025 roku</p>
 <p>Krajowa Izba Odwoławcza - w składzie: Przewodnicząca: Ewa Sikorska</p>
@@ -1153,6 +1153,9 @@ export const plKioFixture = (): EnrolledAdapterFixture => ({
         });
         if (Result.isError(fetched)) {
           return await Promise.reject(fetched.error);
+        }
+        if (fetched.value.type === "document-unavailable") {
+          return await Promise.reject(fetched.value.error);
         }
         return fetched.value.type === "built"
           ? fetched.value.decision

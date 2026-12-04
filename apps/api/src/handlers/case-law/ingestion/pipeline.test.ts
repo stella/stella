@@ -28,6 +28,7 @@ import type {
   RawIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { FetchBoundaryError } from "@stll/errors";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -1596,6 +1597,11 @@ describe("runIngestionPipeline — cycle deadline", () => {
             adapterKey: "cz-ns",
             cursor: source.syncCursor,
             httpStatus,
+            cause: new FetchBoundaryError({
+              url: "https://example.com",
+              status: httpStatus,
+              message: "Publisher response",
+            }),
           }),
         );
       let persistedCursor: string | null | undefined;

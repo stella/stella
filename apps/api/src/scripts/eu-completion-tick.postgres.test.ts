@@ -682,13 +682,15 @@ if (!databaseUrl || !enabled) {
     );
 
     test.each([
-      { surface: "notice", status: 403 },
-      { surface: "notice", status: 503 },
-      { surface: "formex", status: 403 },
-      { surface: "formex", status: 503 },
+      { surface: "notice", status: 403, evidence: "status" },
+      { surface: "notice", status: 503, evidence: "status" },
+      { surface: "formex", status: 403, evidence: "status" },
+      { surface: "formex", status: 200, evidence: "challenge" },
+      { surface: "formex", status: 200, evidence: "retry-after" },
+      { surface: "formex", status: 503, evidence: "status" },
     ] as const)(
-      "HTTP $status at the final $surface response stops before the adjacent document",
-      async ({ surface, status }) => {
+      "HTTP $status $evidence at the final $surface response stops before the adjacent document",
+      async ({ surface, status, evidence }) => {
         await withSource(async (sourceId) => {
           const { row, store, receipt } = await fetchedApprovedFixture(
             sourceId,
@@ -748,9 +750,19 @@ if (!databaseUrl || !enabled) {
           await withPublisher({
             respond: async (url, init) => {
               if (url === stoppedUrl) {
-                return new Response(null, {
+                const body =
+                  evidence === "challenge"
+                    ? '<html><script src="/_Incapsula_Resource"></script></html>'
+                    : null;
+                return new Response(body, {
                   status,
-                  headers: { "Retry-After": "60" },
+                  headers:
+                    evidence === "challenge"
+                      ? {}
+                      : {
+                          "Retry-After":
+                            evidence === "retry-after" ? "7200" : "60",
+                        },
                 });
               }
               if (surface === "formex" && url.includes("/resource/celex/")) {
@@ -770,7 +782,7 @@ if (!databaseUrl || !enabled) {
                   ),
               );
               expect(report).toMatchObject({
-                status: status === 403 ? "publisher-refused" : "failed",
+                status: status === 503 ? "failed" : "publisher-refused",
                 attempted: 1,
                 applied: 0,
               });
@@ -781,13 +793,22 @@ if (!databaseUrl || !enabled) {
               expect(
                 (await store.loadSourceGateState(sourceId)).holdUntil,
               ).toBeGreaterThan(Temporal.Now.instant().epochMilliseconds);
-              if (status === 403) {
+              if (status !== 503) {
                 expect((await store.getReceipt(receipt.id)).status).toBe(
                   "publisher-refused",
                 );
                 expect(gate.cooldownUntil()).toBeGreaterThan(
                   Temporal.Now.instant().epochMilliseconds,
                 );
+                if (evidence === "retry-after") {
+                  const hold = (await store.getReceipt(receipt.id))
+                    .refusalHoldUntil;
+                  const remaining =
+                    (hold?.getTime() ?? 0) -
+                    Temporal.Now.instant().epochMilliseconds;
+                  expect(remaining).toBeGreaterThan(7_180_000);
+                  expect(remaining).toBeLessThanOrEqual(7_200_000);
+                }
               }
               expect(
                 (

@@ -1,3 +1,4 @@
+// parser-output-unchanged: Manifestation reads match main and accepted Formex documents retain their original bytes.
 // parser-output-unchanged: [eu-ecj] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -28,7 +29,6 @@ import {
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   type PublisherPageError,
-  readPublisherTextPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 // parser-output-unchanged: publisher reads now route through typed readPublisher/readPublisherText; served payloads and parsed decisions are unchanged.
@@ -43,6 +43,7 @@ import {
 import { PUBLISHER_BODY_MAX_BYTES } from "@stll/case-law-adapters/publisher-response-limit";
 import { publisherTarget } from "@stll/case-law-adapters/publisher-target";
 import {
+  deferPublisherReadRefusal,
   PublisherRateLimitRefusalError,
   rethrowCycleStop,
 } from "@stll/case-law-adapters/retry";
@@ -98,7 +99,6 @@ import type { ParseEcjDecisionInput } from "@stll/case-law-parsers/eu-ecj";
 import {
   ecjConverterVersion,
   ecjDocumentHtml,
-  ecjDocumentRoot,
   ecjKeywordSpacingNeedsVerbatim,
   ecjStatesKeywordChain,
   parseEcjDecisionHtml,
@@ -117,11 +117,9 @@ import type {
   EcjNoticeManifestation,
 } from "@stll/case-law-parsers/eu-ecj-notice";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
-import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
 // parser-output-unchanged: [eu-ecj] the Formex archive reader keeps the same file entries in the same order.
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sanitizeErrorForOutput } from "@stll/errors";
-import { load } from "@stll/html";
 // parser-output-unchanged: error output projection only; parsed decision fields are unchanged.
 // parser-output-unchanged: imports the document AST from its package owner
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
@@ -938,19 +936,6 @@ const MIN_DOCUMENT_LENGTH = 100;
 const XHTML_MEDIA_TYPE = "application/xhtml+xml";
 const DOCUMENT_MEDIA_TYPES = [XHTML_MEDIA_TYPE, "text/html"] as const;
 
-const hasManifestationContent = (html: string): boolean => {
-  const { boundary, root } = ecjDocumentRoot(load(html));
-  if (boundary === "converter") {
-    return visibleHtmlText(root).trim().length > 0;
-  }
-  // Simplified items can lack converter markup. The paragraphs then carry
-  // the decision directly, rather than the surrounding publication page.
-  return (
-    boundary === "document" &&
-    visibleHtmlText(root.find("p, pre")).trim().length > MIN_DOCUMENT_LENGTH
-  );
-};
-
 /**
  * How many of a manifestation's items to try once negotiation has failed.
  *
@@ -1087,42 +1072,8 @@ const readDocumentResponse = async ({
 
   const response = outcome.value;
   const mediaType = mediaTypeOf(response.headers.get("content-type") ?? "");
-  const matchesDocumentMedia = DOCUMENT_MEDIA_TYPES.some(
-    (type) => type === mediaType,
-  );
-  const body = await readBodyText(outcome, signal);
-  if (
-    body.type !== "present" &&
-    !(body.type === "unavailable" && body.cause.kind === "empty-body")
-  ) {
-    return { type: "fetch-failed", outcome: body };
-  }
-  const html = body.type === "present" ? body.value : "";
-  const checked = readPublisherTextPage<string>({
-    adapterKey: ADAPTER_KEYS.EU_ECJ,
-    cursor: null,
-    refusalScope: "document",
-    body: html,
-    headers: response.headers,
-    httpStatus: response.status,
-    isEmpty: () => false,
-    inspect: (page) =>
-      matchesDocumentMedia &&
-      page.length > MIN_DOCUMENT_LENGTH &&
-      hasManifestationContent(page)
-        ? Result.ok(page)
-        : Result.err({
-            type: "expected-content-missing",
-            message: "Cellar did not serve a decision manifestation",
-          }),
-  });
-  if (checked.isOk()) {
-    return { type: "document", html: checked.value, url };
-  }
-  if (checked.error.classification === "refusal") {
-    throw checked.error;
-  }
-  if (!matchesDocumentMedia) {
+  if (!DOCUMENT_MEDIA_TYPES.some((type) => type === mediaType)) {
+    await response.body?.cancel();
     getIngestionDiagnosticsSink().warn(
       "case_law.ingestion.manifestation_not_a_document",
       {
@@ -1135,13 +1086,14 @@ const readDocumentResponse = async ({
     );
     return { type: "address-exhausted", status: response.status };
   }
+
+  const body = await readBodyText(outcome, signal);
   if (body.type !== "present") {
     return { type: "fetch-failed", outcome: body };
   }
-  if (html.length <= MIN_DOCUMENT_LENGTH) {
-    return { type: "address-exhausted", status: response.status };
-  }
-  throw checked.error;
+  return body.value.length > MIN_DOCUMENT_LENGTH
+    ? { type: "document", html: body.value, url }
+    : { type: "address-exhausted", status: response.status };
 };
 
 type ManifestationAddress = { resource: string; accept: string | undefined };
@@ -2613,12 +2565,20 @@ type EcjFormexRead =
   | { type: "refused"; status: number | undefined }
   | { type: "not-located" };
 
-const formexPageFailure = (
+const FORMEX_XML_ROOTS = new Set(["JUDGMENT", "ORDER", "CONCLUSION"]);
+
+const formexPageFailure = async (
   error: PublisherPageError,
-): Result<EcjFormexRead, AdapterFetchError> =>
-  error.classification === "refusal"
-    ? Result.ok({ type: "refused", status: error.httpStatus })
-    : Result.err(error);
+  signal: AbortSignal,
+): Promise<Result<EcjFormexRead, AdapterFetchError>> => {
+  if (
+    error.classification !== "refusal" ||
+    (await deferPublisherReadRefusal("cellar-eu", error, signal))
+  ) {
+    return Result.err(error);
+  }
+  return Result.ok({ type: "refused", status: error.httpStatus });
+};
 
 /**
  * The Formex manifestation of this expression, addressed from the notice.
@@ -2683,6 +2643,16 @@ const fetchFormex = async (
           url: contentUrl.value,
         },
       );
+      if (await deferPublisherReadRefusal("cellar-eu", outcome, signal)) {
+        return Result.err(
+          unreadPublisherError({
+            outcome,
+            message: "Cellar Formex refused",
+            adapterKey: ADAPTER_KEYS.EU_ECJ,
+            cursor: null,
+          }),
+        );
+      }
       return Result.ok({ type: "refused", status: outcome.status });
     case "unavailable":
       if (
@@ -2739,10 +2709,14 @@ const fetchFormex = async (
       headers: response.headers,
       httpStatus: response.status,
       isEmpty: () => false,
-      expectation: { kind: "xml", contentType: "advisory" },
+      expectation: {
+        kind: "xml",
+        contentType: "advisory",
+        xmlRootNames: FORMEX_XML_ROOTS,
+      },
     });
     if (checked.isErr()) {
-      return formexPageFailure(checked.error);
+      return await formexPageFailure(checked.error, signal);
     }
     if (typeof checked.value !== "string") {
       return panic("Expected XML text after Formex validation");
@@ -2765,7 +2739,7 @@ const fetchFormex = async (
     expectation: { kind: "zip" },
   });
   if (checked.isErr()) {
-    return formexPageFailure(checked.error);
+    return await formexPageFailure(checked.error, signal);
   }
   if (!(checked.value instanceof Uint8Array)) {
     return panic("Expected archive bytes after Formex validation");
