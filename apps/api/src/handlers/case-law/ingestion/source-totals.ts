@@ -7,6 +7,7 @@ import * as v from "valibot";
 import { SOURCE_TOTAL_BASIS } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceTotalBasis } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { HealthConfig, Signal } from "@stll/db-load-gate/health";
+import { classifyFailure } from "@stll/errors";
 import { rejectionCause } from "@stll/errors/rejection-cause";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Bytes } from "@stll/sha256/bun";
@@ -51,7 +52,7 @@ import type { CycleDeadline } from "@/api/lib/legal-search/cycle-deadline";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import { pgErrorFields } from "@/api/lib/pg-error";
+import { isPgStatementTimeout, pgErrorFields } from "@/api/lib/pg-error";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 import {
@@ -597,6 +598,36 @@ const sourceStoredTotalOutcomeFailure = failureSink({
   expected: [],
 });
 
+class SourceStoredTotalOutcomeUnrecorded extends TaggedError(
+  "SourceStoredTotalOutcomeUnrecorded",
+)<{
+  message: string;
+  cause: unknown;
+}> {}
+
+/**
+ * Observe an outcome write that did not land. The write's own statement
+ * budget running out is a designed ending; any other cause, a cancel by
+ * request included, stays a defect. A cycle's end never reaches an outcome
+ * write: the corpus schema lane reads the cycle's signal only before its
+ * transaction, and the writes after a cycle run without it.
+ */
+const observeOutcomeUnrecorded = (
+  cause: unknown,
+  { step, outcome }: { step: string; outcome: StoredTotalRefreshOutcome },
+) => {
+  const error = new SourceStoredTotalOutcomeUnrecorded({
+    message: "The stored-total refresh outcome was not recorded",
+    cause,
+  });
+  observeFailure(
+    isPgStatementTimeout(cause)
+      ? classifyFailure(error, "pg_statement_budget_exhausted")
+      : error,
+    { sink: sourceStoredTotalOutcomeFailure, ctx: { step, outcome } },
+  );
+};
+
 /** The row only changes with the outcome, so a repeated outcome costs no write. */
 const storedTotalOutcomeValues = (
   outcome: StoredTotalRefreshOutcome,
@@ -670,9 +701,9 @@ const recordSourceStoredTotalOutcome = async ({
       ),
   );
   if (Result.isError(recorded)) {
-    observeFailure(recorded.error, {
-      sink: sourceStoredTotalOutcomeFailure,
-      ctx: { step: "recordSourceStoredTotalOutcome", outcome },
+    observeOutcomeUnrecorded(recorded.error, {
+      step: "recordSourceStoredTotalOutcome",
+      outcome,
     });
   }
 };
@@ -1073,9 +1104,9 @@ const selectMostOverdueSourceTx = async ({
       ),
   );
   if (Result.isError(recorded)) {
-    observeFailure(recorded.error, {
-      sink: sourceStoredTotalOutcomeFailure,
-      ctx: { step: "selectMostOverdueSourceTx", outcome },
+    observeOutcomeUnrecorded(recorded.error, {
+      step: "selectMostOverdueSourceTx",
+      outcome,
     });
   }
   return due;
@@ -1205,12 +1236,9 @@ export const recordSourceStoredTotalWithoutBudget = async ({
     );
   });
   if (Result.isError(recorded)) {
-    observeFailure(recorded.error, {
-      sink: sourceStoredTotalOutcomeFailure,
-      ctx: {
-        step: "recordSourceStoredTotalWithoutBudget",
-        outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
-      },
+    observeOutcomeUnrecorded(recorded.error, {
+      step: "recordSourceStoredTotalWithoutBudget",
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
     });
   }
 };

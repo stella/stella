@@ -554,6 +554,7 @@ export const TAGGED_FAILURE_REASON = {
   SoftLawPageCapacityError: "tagged_failure",
   SourceReportedTotalError: "tagged_failure",
   SourceStoredTotalAdmissionExpired: "tagged_failure",
+  SourceStoredTotalOutcomeUnrecorded: "tagged_failure",
   SsrDocumentAssertionError: "tagged_failure",
   StaleCorrespondenceAttachmentError: "tagged_failure",
   StartRuntimeError: "tagged_failure",

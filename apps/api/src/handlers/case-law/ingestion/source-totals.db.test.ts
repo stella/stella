@@ -2434,14 +2434,8 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
-  test("a spaced outcome that fails to write leaves the scheduling and the selection standing", async () => {
-    const overdue = await seedCountedSource(1, new Date(NOW.getTime() - 1000));
-    const unscheduled = await seedCountedSource(0);
-    await db
-      .update(caseLawSources)
-      .set({ storedTotalNextRefreshAt: null })
-      .where(eq(caseLawSources.id, unscheduled));
-    // Another source's refresh started within the global spacing.
+  /** Another source's refresh started within the global spacing. */
+  const closeGlobalSpacing = async () => {
     const recent = await seedCountedSource(
       0,
       new Date(NOW.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS),
@@ -2450,57 +2444,116 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       .update(caseLawSources)
       .set({ storedTotalAttemptedAt: new Date(NOW.getTime() - 1000) })
       .where(eq(caseLawSources.id, recent));
-    // The database refuses the spaced outcome itself.
-    await db.execute(
-      sql`ALTER TABLE case_law_sources ADD CONSTRAINT test_spaced_outcome_refused CHECK (stored_total_last_outcome IS DISTINCT FROM 'spaced') NOT VALID`,
-    );
-    try {
-      expect(
-        await refreshNextSourceStoredTotal({
-          scopedDb,
-          deadline: roomyDeadline(),
-          readDatabaseNow: async () => NOW,
-          acquireAdmission: async () =>
-            panic("A spaced source must not request admission"),
-          countSource: async () => panic("A spaced source must not count"),
-        }),
-      ).toBe("fresh");
-    } finally {
-      await db.execute(
-        sql`ALTER TABLE case_law_sources DROP CONSTRAINT test_spaced_outcome_refused`,
+  };
+
+  /** A refresh pass that finds its source due and the spacing closed. */
+  const spacedRefreshPass = async (passDb: ScopedDb, now: Date) =>
+    await refreshNextSourceStoredTotal({
+      scopedDb: passDb,
+      deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
+      readDatabaseNow: async () => now,
+      acquireAdmission: async () =>
+        panic("A spaced source must not request admission"),
+      countSource: async () => panic("A spaced source must not count"),
+    });
+
+  test.each([
+    {
+      ending: "a refused write",
+      sqlState: "23514",
+      diagnostic: "spaced outcome refused",
+      severity: "error",
+      grade: "defect",
+      reason: "tagged_failure",
+    },
+    {
+      ending: "the write's statement timeout",
+      sqlState: "57014",
+      diagnostic: "canceling statement due to statement timeout",
+      severity: "warn",
+      grade: "transient",
+      reason: "pg_statement_budget_exhausted",
+    },
+    {
+      ending: "a cancel by request",
+      sqlState: "57014",
+      diagnostic: "canceling statement due to user request",
+      severity: "error",
+      grade: "defect",
+      reason: "pg_query_canceled",
+    },
+  ] as const)(
+    "a spaced outcome lost to $ending is graded $grade, and the scheduling and the selection stand",
+    async (refusal) => {
+      const overdue = await seedCountedSource(
+        1,
+        new Date(NOW.getTime() - 1000),
       );
-    }
-    expect(await readOutcome(overdue)).toEqual({ outcome: null, since: null });
-    // The first slot set in the same transaction stays.
-    expect((await readScheduledDue(unscheduled)).getTime()).toBeGreaterThan(0);
-  });
+      const unscheduled = await seedCountedSource(0);
+      await db
+        .update(caseLawSources)
+        .set({ storedTotalNextRefreshAt: null })
+        .where(eq(caseLawSources.id, unscheduled));
+      await closeGlobalSpacing();
+      // The database refuses the spaced outcome itself, with the SQLSTATE
+      // and the server diagnostic under test.
+      await db.execute(
+        sql.raw(
+          `CREATE FUNCTION test_refuse_spaced_outcome() RETURNS trigger LANGUAGE plpgsql AS $fn$ BEGIN IF NEW.stored_total_last_outcome = 'spaced' THEN RAISE EXCEPTION USING ERRCODE = TG_ARGV[0], MESSAGE = TG_ARGV[1]; END IF; RETURN NEW; END $fn$`,
+        ),
+      );
+      await db.execute(
+        sql.raw(
+          `CREATE TRIGGER test_refuse_spaced_outcome BEFORE UPDATE ON case_law_sources FOR EACH ROW EXECUTE FUNCTION test_refuse_spaced_outcome('${refusal.sqlState}', '${refusal.diagnostic}')`,
+        ),
+      );
+      const warn = spyOn(logger, "warn").mockImplementation(() => {});
+      const error = spyOn(logger, "error").mockImplementation(() => {});
+      const unrecorded = (spy: typeof warn) =>
+        spy.mock.calls.filter(
+          ([event]) =>
+            event === "case_law.source_stored_total.outcome_unrecorded",
+        );
+      try {
+        expect(await spacedRefreshPass(scopedDb, NOW)).toBe("fresh");
+        const [observed, quiet] =
+          refusal.severity === "error" ? [error, warn] : [warn, error];
+        expect(unrecorded(observed)).toHaveLength(1);
+        expect(unrecorded(observed)[0]?.[1]).toMatchObject({
+          "failure.grade": refusal.grade,
+          "failure.reason": refusal.reason,
+        });
+        expect(unrecorded(quiet)).toHaveLength(0);
+      } finally {
+        warn.mockRestore();
+        error.mockRestore();
+        await db.execute(
+          sql`DROP TRIGGER test_refuse_spaced_outcome ON case_law_sources`,
+        );
+        await db.execute(sql`DROP FUNCTION test_refuse_spaced_outcome()`);
+      }
+      expect(await readOutcome(overdue)).toEqual({
+        outcome: null,
+        since: null,
+      });
+      // The first slot set in the same transaction stays.
+      expect((await readScheduledDue(unscheduled)).getTime()).toBeGreaterThan(
+        0,
+      );
+    },
+  );
 
   test("the selection records spaced for the most overdue source while the spacing is closed", async () => {
-    const future = new Date(
-      NOW.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS,
-    );
     const overdue = await seedCountedSource(1, new Date(NOW.getTime() - 2000));
     const alsoDue = await seedCountedSource(1, new Date(NOW.getTime() - 1000));
-    const recent = await seedCountedSource(0, future);
-    // Another source's refresh started within the global spacing.
-    await db
-      .update(caseLawSources)
-      .set({ storedTotalAttemptedAt: new Date(NOW.getTime() - 1000) })
-      .where(eq(caseLawSources.id, recent));
+    await closeGlobalSpacing();
     let transactions = 0;
     const counted: ScopedDb = async (callback) => {
       transactions += 1;
       return await scopedDb(callback);
     };
     const spacedPass = async (now: Date) =>
-      await refreshNextSourceStoredTotal({
-        scopedDb: counted,
-        deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
-        readDatabaseNow: async () => now,
-        acquireAdmission: async () =>
-          panic("A spaced source must not request admission"),
-        countSource: async () => panic("A spaced source must not count"),
-      });
+      await spacedRefreshPass(counted, now);
     const rowVersion = async () =>
       (
         await db.execute(
