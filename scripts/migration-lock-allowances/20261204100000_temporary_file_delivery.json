@@ -1,0 +1,3 @@
+{
+  "add-constraint": "The replacement CHECK is added NOT VALID in the same ALTER as the drop. The previous CHECK already excludes every value disallowed by the new CHECK, so the migration takes the catalog lock without scanning existing rows. Lock acquisition is bounded by the 2s lock_timeout and execution by the 10s statement_timeout."
+}

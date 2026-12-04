@@ -1,5 +1,5 @@
-import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { panic, Result } from "better-result";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import {
   AresAPIError,
@@ -35,10 +35,12 @@ import { ViesAPIError, ViesRequestError } from "@stll/business-registries/vies";
 import { readFailureBrand } from "@stll/errors";
 import { createTestState } from "@stll/test-state";
 
+import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
   BUSINESS_REGISTRY_DISPATCH,
   BUSINESS_REGISTRY_SLUGS,
+  type BusinessRegistryHit,
   type BusinessRegistrySlug,
   executeRegistryLookup,
   getRegistryHandlerByCountry,
@@ -48,6 +50,7 @@ import {
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { outboundRequests } from "@/api/lib/safe-outbound-fetch";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
@@ -56,6 +59,11 @@ const testState = createTestState({ file: import.meta.path, config: {} });
 const testFetchState = createTestFetch();
 
 const permit = grantThirdPartyOutboundPermit();
+
+const registryHit = (
+  hit: BusinessRegistryHit | HandlerError | null,
+): BusinessRegistryHit | null =>
+  HandlerError.is(hit) ? panic(`Registry lookup failed: ${hit.message}`) : hit;
 
 const ARES_COMPANY_FIXTURE: AresCompany = {
   ico: "27082440",
@@ -377,14 +385,16 @@ describe("ORSR lookup detail", () => {
 });
 
 describe("jurisdiction routing", () => {
-  test("every jurisdiction has exactly one primary register", () => {
+  test("jurisdictions with implicit routing have one primary register", () => {
     const primaries = new Map<string, string[]>();
     for (const handler of Object.values(BUSINESS_REGISTRY_DISPATCH)) {
-      const slugs = primaries.get(handler.country) ?? [];
-      if (handler.jurisdictionRole.type === "primary") {
-        slugs.push(handler.slug);
+      if (handler.jurisdictionRole.type === "explicit-only") {
+        continue;
       }
-      primaries.set(handler.country, slugs);
+      primaries.set(handler.country, [
+        ...(primaries.get(handler.country) ?? []),
+        handler.slug,
+      ]);
     }
     for (const [country, slugs] of primaries) {
       expect({ country, primaries: slugs.length }).toEqual({
@@ -392,6 +402,13 @@ describe("jurisdiction routing", () => {
         primaries: 1,
       });
     }
+  });
+
+  test("the worldwide GLEIF register requires explicit selection", () => {
+    expect(getRegistryHandlerByCountry("001")).toBeUndefined();
+    expect(BUSINESS_REGISTRY_DISPATCH.gleif.jurisdictionRole.type).toBe(
+      "explicit-only",
+    );
   });
 
   test("Slovakia resolves to RPO and ORSR is explicit-only", () => {
@@ -550,15 +567,208 @@ describe("Companies House hit address", () => {
     });
     try {
       const handler = BUSINESS_REGISTRY_DISPATCH["companies-house"];
-      const hit = await handler.lookup("12345678", {
-        observer: "unobserved",
-        permit,
-      });
+      const hit = registryHit(
+        await handler.lookup("12345678", {
+          observer: "unobserved",
+          permit,
+        }),
+      );
       expect(hit?.address?.line1).toBe(
         "c/o Acme Secretaries Limited PO Box 5000 1 Imaginary Street",
       );
     } finally {
       restore();
+    }
+  });
+});
+
+describe("Companies House full lookup", () => {
+  test("keeps the profile when individual sections are empty, unavailable or outside coverage", async () => {
+    testState.setEnv("COMPANIES_HOUSE_API_KEY", "instance-key");
+    const companyNumber = "00445790";
+    const original = globalThis.fetch;
+    const profileRequests: (string | null)[] = [];
+    const profileFetch = async (
+      _input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      profileRequests.push(new Headers(init?.headers).get("Authorization"));
+      return Response.json({
+        company_name: "TESCO PLC",
+        company_number: companyNumber,
+        company_status: "active",
+        type: "plc",
+      });
+    };
+    testFetchState.set(
+      Object.assign(profileFetch, { preconnect: original.preconnect }),
+    );
+    const sections = spyOn(outboundRequests, "bytes").mockImplementation(
+      async ({ url }) => {
+        const path = new URL(url).pathname;
+        const cases = {
+          officers: {
+            status: 200,
+            payload: { start_index: 0, total_results: 0 },
+          },
+          "persons-with-significant-control": { status: 429, payload: {} },
+          "persons-with-significant-control-statements": {
+            status: 404,
+            payload: {},
+          },
+          charges: {
+            status: 200,
+            payload: {
+              total_count: 1,
+              items: [{ charge_number: 1, status: "satisfied" }],
+            },
+          },
+        };
+        const resource = Object.entries(cases).find(([name]) =>
+          path.endsWith(`/${name}`),
+        )?.[1];
+        if (!resource) {
+          throw new Error("Unexpected Companies House request");
+        }
+        return Result.ok({
+          body: new TextEncoder().encode(JSON.stringify(resource.payload))
+            .buffer,
+          headers: new Headers(),
+          status: resource.status,
+          ok: resource.status === 200,
+        });
+      },
+    );
+    try {
+      const handler = BUSINESS_REGISTRY_DISPATCH["companies-house"];
+      const options = {
+        observer: "unobserved",
+        permit,
+        credential: "organization-key",
+      } as const;
+      const standard = registryHit(
+        await handler.lookup(companyNumber, options),
+      );
+      expect(standard?.details).not.toHaveProperty("full");
+      expect(sections).not.toHaveBeenCalled();
+
+      const full = registryHit(
+        await handler.lookup(companyNumber, {
+          ...options,
+          detail: "full",
+        }),
+      );
+      expect(full?.name).toBe("TESCO PLC");
+      expect(full?.details).toMatchObject({
+        full: {
+          officers: { status: "not-registered" },
+          reportedControl: { status: "unavailable", reason: "rate-limited" },
+          pscStatements: { status: "not-covered" },
+          charges: {
+            status: "ok",
+            items: [{ chargeNumber: 1, status: "satisfied" }],
+          },
+        },
+      });
+      const auth = `Basic ${btoa("organization-key:")}`;
+      expect(profileRequests).toEqual([auth, auth]);
+      expect(sections).toHaveBeenCalledTimes(4);
+      for (const [request] of sections.mock.calls) {
+        expect(new Headers(request.headers).get("Authorization")).toBe(auth);
+        expect(new URL(request.url).origin).toBe(
+          "https://api.company-information.service.gov.uk",
+        );
+      }
+      const cooledKeys = new Set<string>();
+      let futureReservations = 0;
+      sections.mockClear();
+      sections.mockImplementation(async ({ headers, url }) => {
+        const limited =
+          new Headers(headers).get("Authorization") ===
+          `Basic ${btoa("limited-key:")}`;
+        const payload = new URL(url).pathname.endsWith("/charges")
+          ? { total_count: 0 }
+          : { total_results: 0 };
+        return Result.ok({
+          body: new TextEncoder().encode(JSON.stringify(payload)).buffer,
+          headers: new Headers(),
+          status: limited ? 429 : 200,
+          ok: !limited,
+        });
+      });
+      await withPublisherGateFixture(
+        {
+          redis: () => ({
+            send: (_command, args) => {
+              const key = args[2];
+              if (!key) {
+                throw new Error("Missing publisher slot key");
+              }
+              if (key.endsWith(":cooldown")) {
+                if (args.length === 4) {
+                  cooledKeys.add(key);
+                }
+                return cooledKeys.has(key) ? 300_000 : 0;
+              }
+              const cooling = cooledKeys.has(args[3] ?? key);
+              if (args[0]?.includes("if math.max(reserved, cooldown) > now")) {
+                return cooling ? 0 : 1;
+              }
+              futureReservations += 1;
+              return cooling ? 300_000 : 0;
+            },
+          }),
+          sleep: async (durationMs) => {
+            if (durationMs !== 0) {
+              throw new Error("The publisher slot is deferred");
+            }
+          },
+        },
+        async () => {
+          const limitedLookup = async () =>
+            registryHit(
+              await handler.lookup(companyNumber, {
+                ...options,
+                detail: "full",
+                credential: "limited-key",
+              }),
+            );
+
+          expect((await limitedLookup())?.details).toMatchObject({
+            full: {
+              officers: { status: "unavailable", reason: "rate-limited" },
+            },
+          });
+          expect(cooledKeys.size).toBe(1);
+          sections.mockClear();
+          expect((await limitedLookup())?.details).toMatchObject({
+            full: {
+              officers: { status: "unavailable", reason: "rate-limited" },
+            },
+          });
+          expect(sections).not.toHaveBeenCalled();
+
+          const other = registryHit(
+            await handler.lookup(companyNumber, {
+              ...options,
+              detail: "full",
+            }),
+          );
+          expect(other?.details).toMatchObject({
+            full: {
+              officers: { status: "not-registered" },
+              reportedControl: { status: "not-registered" },
+              pscStatements: { status: "not-registered" },
+              charges: { status: "not-registered" },
+            },
+          });
+          expect(sections).toHaveBeenCalledTimes(4);
+          expect(futureReservations).toBe(0);
+        },
+      );
+    } finally {
+      sections.mockRestore();
+      testFetchState.restore();
     }
   });
 });
@@ -610,10 +820,12 @@ describe("DENUE deployment gating", () => {
       }),
     );
     try {
-      const hit = await BUSINESS_REGISTRY_DISPATCH.denue.lookup("6281106", {
-        observer: "unobserved",
-        permit,
-      });
+      const hit = registryHit(
+        await BUSINESS_REGISTRY_DISPATCH.denue.lookup("6281106", {
+          observer: "unobserved",
+          permit,
+        }),
+      );
       expect(hit?.registry).toBe("denue");
       expect(hit?.legalForm).toBeNull();
       expect(hit?.address?.city).toBe("MUNICIPIO");
@@ -1012,6 +1224,30 @@ const UPSTREAM_FAILURES = {
       "https://gcis.example.invalid",
       "request failed",
     ),
+  },
+  gleif: {
+    api: new HandlerError({
+      status: 502,
+      code: "upstream_unavailable",
+      message: "GLEIF unavailable",
+    }),
+    request: new HandlerError({
+      status: 502,
+      code: "upstream_unavailable",
+      message: "GLEIF request failed",
+    }),
+  },
+  "us-fdic": {
+    api: new HandlerError({
+      status: 502,
+      code: "upstream_unavailable",
+      message: "BankFind unavailable",
+    }),
+    request: new HandlerError({
+      status: 502,
+      code: "upstream_unavailable",
+      message: "BankFind request failed",
+    }),
   },
   krs: {
     api: new KrsAPIError({ message: "KRS 503", httpStatus: 503 }),

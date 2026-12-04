@@ -148,7 +148,7 @@ const mount = async () => {
       </IntlProvider>
     </QueryClientProvider>,
   );
-  await ui.findByRole("heading", { name: messages.auth.signIn });
+  await ui.findByRole("heading", { name: messages.session.signIn });
   return { ui, requests, appRouter };
 };
 
@@ -160,7 +160,7 @@ test("single sign-on is the first option and opens a work email step that replac
 
   const buttons = ui.getAllByRole("button");
   const entry = ui.getByRole("button", {
-    name: messages.auth.sso.continueWithSso,
+    name: messages.session.sso.continueWithSso,
   });
   expect(buttons.at(0)).toBe(entry);
   expect(
@@ -175,7 +175,7 @@ test("single sign-on is the first option and opens a work email step that replac
   expect(document.activeElement).toBe(workEmail);
   // One task on screen: no entry button, providers, divider or second field.
   expect(
-    ui.queryByRole("button", { name: messages.auth.sso.continueWithSso }),
+    ui.queryByRole("button", { name: messages.session.sso.continueWithSso }),
   ).toBeNull();
   expect(
     ui.queryByRole("button", { name: messages.auth.continueWithGoogle }),
@@ -200,7 +200,7 @@ test("single sign-on is the first option and opens a work email step that replac
     ui.getByRole("button", { name: messages.auth.sso.allSignInOptions }),
   );
   const restored = await ui.findByRole("button", {
-    name: messages.auth.sso.continueWithSso,
+    name: messages.session.sso.continueWithSso,
   });
   expect(document.activeElement).toBe(restored);
   expect(mainEmailField(ui)).toBeTruthy();

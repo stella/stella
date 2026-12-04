@@ -99,6 +99,7 @@ import {
   CITATION_READ_DIRECTIONS,
   CITATION_TREATMENTS,
 } from "@/api/lib/case-law/citation-vocabulary";
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import type { readDecisionReviews } from "@/api/lib/case-law/decision-reviews";
 import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
 import { functionWordsWarning } from "@/api/lib/case-law/search-warnings";
@@ -111,6 +112,8 @@ import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { activeStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { readPresent } from "@/api/lib/errors/read-outcome";
 import { DatabaseError, TimeoutError } from "@/api/lib/errors/tagged-errors";
+import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { createFileKey } from "@/api/lib/file-key";
 import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
 import type { ServingCorpusIndexTarget } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
@@ -2170,6 +2173,56 @@ describe("OpenAI-compatible MCP tools", () => {
         detail: "full",
       });
     });
+
+    test.each([
+      {
+        args: {
+          registry: "gleif",
+          query: "Apple Inc.",
+          legal_jurisdiction: "US-CA",
+        },
+        filters: { legalJurisdiction: "US-CA" },
+      },
+      {
+        args: {
+          registry: "us-fdic",
+          query: "Wells Fargo",
+          location: "Sioux Falls, SD",
+        },
+        filters: { location: "Sioux Falls, SD" },
+      },
+    ])(
+      "accepts the source's name-search filter for $args.registry",
+      async ({ args, filters }) => {
+        const baseContext = createContext();
+        const executeRegistryLookupMock = mock(
+          async ({ handler }: Parameters<typeof executeRegistryLookup>[0]) => ({
+            type: "search" as const,
+            registry: handler.slug,
+            hits: [],
+          }),
+        );
+        const result = await handleMcpToolCall({
+          args,
+          context: {
+            ...baseContext,
+            testDependencies: {
+              ...baseContext.testDependencies,
+              executeRegistryLookup: executeRegistryLookupMock,
+            },
+          },
+          toolName: "lookup_business_registry",
+        });
+        expect(result.isError).toBeUndefined();
+        expect(executeRegistryLookupMock.mock.calls.at(0)?.at(0)).toMatchObject(
+          {
+            handler: { slug: args.registry },
+            query: args.query,
+            searchFilters: filters,
+          },
+        );
+      },
+    );
   });
 
   test("looks up an InfoSoud proceeding through the registered tool", async () => {
@@ -9462,6 +9515,28 @@ describe("OpenAI-compatible MCP tools", () => {
     }
   });
 
+  test("read_case_law_decision omits the reserved date observation while keeping publisher metadata", async () => {
+    readDecisionHandlerMock.mockResolvedValue({
+      ...createReadDecisionResult(),
+      ...readDecisionTextMetadata({
+        panel: "29 Cdo",
+        [DECISION_DATE_OBSERVATION_METADATA_KEY]: {
+          type: "stored-date-disagrees",
+          candidateDate: "2024-02-02",
+        },
+        _stellaPartialObservation: { listingOnly: false },
+      }),
+    });
+    const entry = await readOne({ include: ["metadata"] });
+    expect(entry.decision?.["metadata"]).toEqual({
+      panel: "29 Cdo",
+      _stellaPartialObservation: { listingOnly: false },
+    });
+    expect(JSON.stringify(entry)).not.toContain(
+      DECISION_DATE_OBSERVATION_METADATA_KEY,
+    );
+  });
+
   test("read_case_law_decision drops metadata the answer already states", async () => {
     readDecisionHandlerMock.mockResolvedValue({
       ...createReadDecisionResult(),
@@ -14217,6 +14292,7 @@ describe("undeclared-argument backstop", () => {
 const OUTPUT_CHECK_PENDING: readonly string[] = [
   "add_matter_member",
   "compare_documents",
+  "compare_documents_download",
   "configure_template_fields",
   "create_organization",
   "create_reader_annotation",
@@ -14256,6 +14332,7 @@ const OUTPUT_CHECK_PENDING: readonly string[] = [
   "read_contact",
   "read_guidance",
   "reformat_into_template",
+  "reformat_into_template_download",
   "remove_matter_member",
   "resolve_case_law_decision",
   "resolve_law_citation",
@@ -14284,6 +14361,36 @@ const OUTPUT_CHECK_PENDING: readonly string[] = [
  * leaves the census out too.
  */
 let outputCensusRequested = false;
+
+const OWNED_DELIVERY_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
+
+test("reports the text size limit for an owned file delivery", async () => {
+  const context = createContext();
+  const delivery = describeFileDelivery({
+    fileName: "agreement.pdf",
+    contentType: "application/pdf",
+    sizeBytes: FILE_DELIVERY_TEXT_MAX_BYTES + 1,
+    sha256: "a".repeat(64),
+    downloadUrl: "https://files.example.test/agreement",
+    expiresAt: OWNED_DELIVERY_FIXTURE_EXPIRY,
+    owner: {
+      organizationId: context.organizationId,
+      userId: context.userId,
+      source: {
+        type: "temporary",
+        uploadId: toSafeId<"fileComparisonUpload">(
+          "00000000-0000-4000-8000-000000000001",
+        ),
+      },
+    },
+  });
+  const result = await handleMcpToolCall({
+    args: { download_url: delivery.downloadUrl, text_cursor: 0 },
+    context,
+    toolName: "read_file_delivery_text",
+  });
+  expect(result.structuredContent).toEqual({ text: { status: "too_large" } });
+});
 
 // Tests may run in any order (a seeded shuffle runs them out of order), so
 // the census test only asks for the census, which is read once every test of

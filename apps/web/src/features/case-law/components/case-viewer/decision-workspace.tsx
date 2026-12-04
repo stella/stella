@@ -1494,7 +1494,7 @@ const NarrowGatedAnalysisInvitation = ({
         {t("caseLaw.analysis.invitation")}
       </p>
       <Button onClick={onRequest} size="sm" variant="muted">
-        {t("auth.signIn")}
+        {t("session.signIn")}
       </Button>
     </div>
   );

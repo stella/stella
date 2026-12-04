@@ -66,6 +66,8 @@ import {
   isOutboundProductionModule,
   LOCAL_MODULE_CAPABILITIES,
   outboundTransportReferences,
+  readTransportFreeSubpaths,
+  repositoryReader,
 } from "./outbound-transport-ownership";
 import {
   ROOT_CONNECTION_DOORS,
@@ -2951,7 +2953,27 @@ const countReviewOnlyInstructionRules: FileCounter = (content) => {
 
 type CachedOutboundRefs = {
   readonly content: string;
+  /** The tree's transport-free package subpaths the refs were read with. */
+  readonly freeSubpaths: string;
   readonly refs: readonly string[];
+};
+
+// A package subpath's classification follows its module graph, so each tree
+// reads its own.
+const TRANSPORT_FREE_SUBPATHS = new WeakMap<
+  ScanContext,
+  { readonly set: ReadonlySet<string>; readonly key: string }
+>();
+
+const transportFreeSubpathsOf = (context: ScanContext) => {
+  const known = TRANSPORT_FREE_SUBPATHS.get(context);
+  if (known !== undefined) {
+    return known;
+  }
+  const set = readTransportFreeSubpaths(repositoryReader(context.root));
+  const read = { set, key: [...set].toSorted().join("\n") };
+  TRANSPORT_FREE_SUBPATHS.set(context, read);
+  return read;
 };
 
 const OUTBOUND_TRANSPORT_REFS_CACHE = new WeakMap<
@@ -2978,15 +3000,17 @@ const cachedOutboundTransportReferences = (
     return cached.refs;
   }
   const content = readSource(context, file);
+  const free = transportFreeSubpathsOf(context);
   const earlier = PREVIOUS_OUTBOUND_REFS.get(context)?.get(file);
   const refs =
-    earlier?.content === content
+    earlier?.content === content && earlier.freeSubpaths === free.key
       ? earlier.refs
       : outboundTransportReferences({
           file,
           text: content,
+          transportFreeSubpaths: free.set,
         });
-  byFile.set(file, { content, refs });
+  byFile.set(file, { content, freeSubpaths: free.key, refs });
   return refs;
 };
 

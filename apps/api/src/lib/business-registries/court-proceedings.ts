@@ -17,12 +17,12 @@ import { INFO_SOUD_LOOKUP_OUTPUT } from "@/api/lib/infosoud/result";
 export const COURT_PROCEEDING_TOOL = "lookup_court_proceeding";
 
 const INFO_SOUD_LOOKUP_DESCRIPTION =
-  "Look up a specific Czech court proceeding by file number. " +
-  "Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Give the court code or full Czech court name.";
+  "Look up a Czech court proceeding by file number. " +
+  "Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases.";
 
 export const COURT_PROCEEDING_DESCRIPTION =
   `${INFO_SOUD_LOOKUP_DESCRIPTION} ` +
-  "Use cz-isir for a specific insolvency proceeding. Include the court prefix in the file number or supply its court code separately. " +
+  "Use cz-isir for a specific insolvency proceeding. " +
   "For published decision texts use search_case_law. To screen a person or company use check_counterparty.";
 
 export const CASE_LAW_COURT_PROCEEDING_DESCRIPTION = `${INFO_SOUD_LOOKUP_DESCRIPTION} For published decision texts use search_case_law.`;
