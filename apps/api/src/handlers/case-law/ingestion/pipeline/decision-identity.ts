@@ -1130,7 +1130,6 @@ export const resolveDecisionIdentityTx = async (
   };
 };
 
-/** What identity resolution decided for an observation. */
 /**
  * The publisher document id a write stores for a decision: the observed one
  * when it supersedes the row's own, otherwise the row's own.
@@ -1168,6 +1167,7 @@ export const persistedSourceDocumentIdOf = ({
   };
 };
 
+/** What identity resolution decided for an observation. */
 type DecisionIdentityResolution = Awaited<
   ReturnType<typeof resolveDecisionIdentityTx>
 >;

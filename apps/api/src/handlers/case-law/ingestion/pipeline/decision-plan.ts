@@ -278,16 +278,21 @@ type ReportStoredDocumentQualityOptions = {
  * reports nothing: it did not store an empty decision, it left a full
  * one alone, and these errors are what an operator sweeps for.
  */
-const reportStoredDocumentQuality = ({
+const storedDocumentQuality = ({
   result,
   payload: { text: fulltext, ast: documentAst },
   sourceId,
   preserveStoredDocument,
   pendingMirrorPayload,
-}: ReportStoredDocumentQualityOptions): ExtractionWarnings | undefined => {
+}: ReportStoredDocumentQualityOptions): {
+  warnings: ExtractionWarnings | undefined;
+  /** Log what the stored document's quality says; the write calls it. */
+  report: () => void;
+} => {
   if (preserveStoredDocument || pendingMirrorPayload !== null) {
-    return undefined;
+    return { warnings: undefined, report: () => undefined };
   }
+  const reports: (() => void)[] = [];
   const warnings = markupResidueWarnings(fulltext ?? "");
   const astBlocks = hasPreparedUsableAst(documentAst)
     ? documentAst.blocks.length
@@ -309,11 +314,13 @@ const reportStoredDocumentQuality = ({
       url: result.sourceUrl ?? result.documentUrl ?? "",
       fulltextLength: fulltext?.length ?? 0,
     };
-    if (signal.level === "error") {
-      logger.error(signal.event, subject);
-    } else {
-      logger.warn(signal.event, subject);
-    }
+    reports.push(() => {
+      if (signal.level === "error") {
+        logger.error(signal.event, subject);
+      } else {
+        logger.warn(signal.event, subject);
+      }
+    });
   }
 
   // Same reasoning for markup that survived into the text: the retention
@@ -324,14 +331,16 @@ const reportStoredDocumentQuality = ({
   const storedResidue =
     astBlocks > 0 || !fulltext ? undefined : markupResidueIn(fulltext);
   if (storedResidue) {
-    logger.error(AST_MARKUP_RESIDUE, {
-      sourceId,
-      caseNumber: result.caseNumber,
-      language: result.language,
-      url: result.sourceUrl ?? result.documentUrl ?? "",
-      residueRule: storedResidue.rule,
-      residueAnchorId: "fulltext",
-      residueExcerpt: storedResidue.excerpt,
+    reports.push(() => {
+      logger.error(AST_MARKUP_RESIDUE, {
+        sourceId,
+        caseNumber: result.caseNumber,
+        language: result.language,
+        url: result.sourceUrl ?? result.documentUrl ?? "",
+        residueRule: storedResidue.rule,
+        residueAnchorId: "fulltext",
+        residueExcerpt: storedResidue.excerpt,
+      });
     });
   }
 
@@ -353,17 +362,32 @@ const reportStoredDocumentQuality = ({
   switch (encoding?.type) {
     case undefined:
       break;
-    case "misdecoded":
-      logger.error(TEXT_MISDECODED, { ...subject, ...encoding.fields });
+    case "misdecoded": {
+      const { fields } = encoding;
+      reports.push(() => {
+        logger.error(TEXT_MISDECODED, { ...subject, ...fields });
+      });
       break;
-    case "incomplete":
-      logger.warn(TEXT_ENCODING_INCOMPLETE, { ...subject, ...encoding.fields });
+    }
+    case "incomplete": {
+      const { fields } = encoding;
+      reports.push(() => {
+        logger.warn(TEXT_ENCODING_INCOMPLETE, { ...subject, ...fields });
+      });
       break;
+    }
     default:
       encoding satisfies never;
       panic("Unhandled text encoding report");
   }
-  return warnings;
+  return {
+    warnings,
+    report: () => {
+      for (const report of reports) {
+        report();
+      }
+    },
+  };
 };
 
 type ReportCitationRecallOptions = {
@@ -416,6 +440,39 @@ const reportCitationRecall = ({
       missed: recall.missed.slice(0, 10).join("; "),
     });
   }
+};
+
+/**
+ * The payload a write stores and the row columns that record it, the
+ * extraction warnings among them: the one owner of that projection. The
+ * write stores it and reports its quality; replay compares it.
+ */
+export const planDecisionPayload = ({
+  sourceId,
+  ...options
+}: PlanCorpusPayloadOptions & { sourceId: SafeId<"caseLawSource"> }) => {
+  const planned = planCorpusPayload(options);
+  if (planned.isErr()) {
+    return planned;
+  }
+  const quality = storedDocumentQuality({
+    result: options.result,
+    payload: planned.value.corpusPayload,
+    sourceId,
+    preserveStoredDocument: options.preserveStoredDocument,
+    pendingMirrorPayload: options.pendingMirrorPayload,
+  });
+  const { warnings } = quality;
+  return Result.ok({
+    ...planned.value,
+    /** Recorded among the payload columns whenever the write states any. */
+    extractionWarnings: warnings,
+    payloadColumns:
+      warnings === undefined
+        ? planned.value.payloadColumns
+        : { ...planned.value.payloadColumns, extractionWarnings: warnings },
+    reportQuality: quality.report,
+  });
 };
 
 type PlanCorpusPayloadOptions = {
@@ -646,6 +703,8 @@ export const prepareDecisionResult = ({
     /** The metadata before it is made plain text, as the write keys it. */
     metadata: ReturnType<typeof preparedCitationMetadata>;
     result: IngestionResult;
+    /** The observation's sections, as citations were read from them. */
+    sections: ReturnType<typeof decisionSections>;
   },
   DecisionCitationRejection | PlainTextError
 > => {
@@ -658,10 +717,11 @@ export const prepareDecisionResult = ({
       }),
     );
   }
+  const sections = decisionSections(result);
   const extraction = extractDecisionCitations({
     country: result.country,
     language: result.language,
-    sections: decisionSections(result).map(({ index, text }) => ({
+    sections: sections.map(({ index, text }) => ({
       index,
       text,
     })),
@@ -683,6 +743,7 @@ export const prepareDecisionResult = ({
     citations: extraction.value.citations,
     metadata,
     result: { ...result, documentAst: finalAst, metadata: plainMetadata.value },
+    sections,
   });
 };
 
@@ -714,6 +775,7 @@ export const planDecisionProjection = ({
     languageGroupKey: ReturnType<typeof decisionLanguageGroupKey>;
     preparedMetadata: ReturnType<typeof preparedCitationMetadata>;
     preparedResult: IngestionResult;
+    sections: ReturnType<typeof decisionSections>;
   },
   DecisionCitationRejection | PlainTextError | UnpersistableDecisionFieldError
 > => {
@@ -725,6 +787,7 @@ export const planDecisionProjection = ({
     citations: extractedCitations,
     metadata: preparedMetadata,
     result: preparedResult,
+    sections,
   } = prepared.value;
   const caseNumberType = parsePrimaryReferenceType(result.caseNumberType);
   const { decisionIdentifiers, identifierRows } = plannedIdentifiers(
@@ -773,6 +836,7 @@ export const planDecisionProjection = ({
     languageGroupKey,
     preparedMetadata,
     preparedResult,
+    sections,
   });
 };
 
@@ -823,8 +887,6 @@ export const planDecisionWrite = async ({
   signal,
   s3Policy,
 }: PlanDecisionWriteOptions) => {
-  const sections = decisionSections(result);
-
   // A metadata-first source keeps refreshing a decision it has no
   // document for: the list endpoint's fields change, the hash moves, and
   // the adapter returns the same empty AST it returned at first sight.
@@ -890,6 +952,7 @@ export const planDecisionWrite = async ({
     languageGroupKey,
     preparedMetadata,
     preparedResult,
+    sections,
   } = projected.value;
 
   // The publisher's own statement of the case's procedural history, where
@@ -899,13 +962,14 @@ export const planDecisionWrite = async ({
     (caseNumber) => bareCitationKey(caseNumber),
   );
 
-  const payloadPlan = planCorpusPayload({
+  const payloadPlan = planDecisionPayload({
     result: preparedResult,
     existing,
     decisionId,
     corpus,
     preserveStoredDocument,
     pendingMirrorPayload,
+    sourceId,
   });
   if (payloadPlan.isErr()) {
     return payloadPlan;
@@ -915,16 +979,10 @@ export const planDecisionWrite = async ({
     corpusPlan,
     mirrorCarriesDocument,
     payloadColumns,
+    reportQuality,
     storedPayloadUnchanged,
   } = payloadPlan.value;
-
-  const extractionWarnings = reportStoredDocumentQuality({
-    result: preparedResult,
-    payload: corpusPayload,
-    sourceId,
-    preserveStoredDocument,
-    pendingMirrorPayload,
-  });
+  reportQuality();
 
   const incomingCitationKey = docketColumns.citationKey;
   // Built here, outside the write transaction: classifying a citation
@@ -964,10 +1022,7 @@ export const planDecisionWrite = async ({
     incomingCitationKey,
     languageGroupKey,
     mirrorCarriesDocument,
-    payloadColumns:
-      extractionWarnings === undefined
-        ? payloadColumns
-        : { ...payloadColumns, extractionWarnings },
+    payloadColumns,
     pendingMirrorPayload,
     replacedBlockAnchors: await readReplacedBlockAnchors({
       existing,

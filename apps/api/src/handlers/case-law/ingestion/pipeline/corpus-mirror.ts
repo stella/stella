@@ -182,7 +182,9 @@ const REFRESH_COMPARED_COLUMN_TYPES = {
 
 export type RefreshComparedColumn = keyof typeof REFRESH_COMPARED_COLUMN_TYPES;
 
-const isRefreshComparedColumn = (key: string): key is RefreshComparedColumn =>
+export const isRefreshComparedColumn = (
+  key: string,
+): key is RefreshComparedColumn =>
   Object.hasOwn(REFRESH_COMPARED_COLUMN_TYPES, key);
 
 /**

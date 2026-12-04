@@ -239,8 +239,9 @@ export const createBackgroundReplayRunner = ({
         readStoredRaw: readRaw,
         expectedRawS3Key,
         rejectionPolicy: REPLAY_REJECTION_POLICY.REPORT,
-        // Only a source in dry-run reads what a write would change: the
-        // inspection before an enrolled write, and the write, pay nothing.
+        // Only a source in dry-run reads the preview's parts back: the
+        // inspection before an enrolled write, and the write, read whether
+        // the row would change and stop at the first reason.
         fieldPreview: !apply,
         onRow: ({ report: rowReport }) => {
           reports.set(reportKey(batch), rowReport);

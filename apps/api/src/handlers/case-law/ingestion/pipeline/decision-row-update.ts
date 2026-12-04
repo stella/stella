@@ -399,8 +399,9 @@ export const describeDecisionRow = ({
   });
 
   // The row's stated identity and description, as this observation
-  // reads them. Compared against the stored row so that `updated_at`
-  // moves only when one of them, or the payload, does.
+  // reads them. Compared against the stored row, with the parser stamp, so
+  // that `updated_at` moves only when one of them, the parser stamp or the
+  // payload does.
   // The file key is derived, never stated: filling it on a row keyed before
   // it existed is not a change to what the decision says.
   const { docketFamilyKey, ...statedDocketColumns } = docketColumns;

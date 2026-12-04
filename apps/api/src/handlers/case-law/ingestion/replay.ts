@@ -61,17 +61,22 @@ import type { Transaction } from "@/api/db/types";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import {
   caseLawCanonicalPayload,
+  isRefreshComparedColumn,
   storedColumnsDiffer,
 } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import type { RefreshComparedColumn } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import {
+  classifyObservation,
+  partialObservationMetadata,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
   findIdentityRowTx,
   persistedSourceDocumentIdOf,
   readObservedDecision,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import {
+  planDecisionPayload,
   planDecisionProjection,
   readPreservedPayload,
   reusedCitationScopeEnvelopeOf,
@@ -211,8 +216,6 @@ export type ReplayDecisionRow = {
   sourceRawS3Key: string;
   sourceRawContentType: string | null;
   corpusMirrorStatus: (typeof CASE_LAW_CORPUS_MIRROR_STATUS)[keyof typeof CASE_LAW_CORPUS_MIRROR_STATUS];
-  sheetNumber: string | null;
-  courtId: string | null;
   /** The identifier rows it holds, read once for its whole page. */
   identifiers: HeldIdentifier[];
 };
@@ -686,8 +689,6 @@ export const buildReplayPageQuery = (
       sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
       sourceRawContentType: caseLawDecisions.sourceRawContentType,
       corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
-      sheetNumber: caseLawDecisions.sheetNumber,
-      courtId: caseLawDecisions.courtId,
     })
     .from(caseLawDecisions)
     .where(
@@ -1499,13 +1500,16 @@ const textFieldChanges = ({
  * (`readObservedDecision`: the court and docket as stored, the date rule),
  * composed with the row's supplements as the writer composes it, and shaped
  * by the writer's `classifyObservation`. An observation less detailed than
- * the row writes none of its described columns, metadata or source hash; one
- * that carries no document over a row that holds one keeps that document.
+ * the row writes none of its described columns or source hash, only the read
+ * outcome it carries into the metadata; one that carries no document over a
+ * row that holds one keeps that document.
  *
  * - every column the write describes, and the metadata it stores, from the
  *   writer's own projection (`planDecisionProjection`, `describeDecisionRow`)
  *   compared with the stored row by the writer's own comparison; the parser
- *   stamp is provenance, which the input proof answers for;
+ *   stamp is provenance, which the input proof answers for (a row the writer
+ *   only moves the watermark of is never proved, so it is read again on each
+ *   run and reads unchanged);
  * - the identifier rows the write would rewrite;
  * - the source-side refresh check the pipeline itself applies, which covers
  *   the publisher's hash and the refresh markers in the metadata;
@@ -1517,6 +1521,7 @@ const textFieldChanges = ({
  * and only a dry run's preview names them all.
  */
 const readReplayRowChange = async ({
+  corpus,
   explain,
   metadataUrlSchema,
   reparsed,
@@ -1524,6 +1529,7 @@ const readReplayRowChange = async ({
   scopedDb,
   sourceId,
 }: {
+  corpus: CaseLawCorpusDependencies;
   explain: boolean;
   metadataUrlSchema?: unknown;
   reparsed: IngestionResult;
@@ -1560,27 +1566,85 @@ const readReplayRowChange = async ({
   }
   const projection = projected.value;
   const result = projection.preparedResult;
-  const canonical = caseLawCanonicalPayload(result);
-  if (canonical.isErr()) {
-    return canonical;
-  }
-  const payload = canonical.value;
-  // The row as the writer reads it, without the lock its write takes. A row
-  // removed since the page was read has nothing left a write could change.
+  // The row as the writer reads it, without the lock its write takes.
   const existing = await scopedDb(
     async (tx) => await findIdentityRowTx(tx, row.id),
   );
-  if (existing === undefined) {
-    return Result.ok({ change: unchangedRow(), result, payload });
-  }
-  const shape = classifyObservation({ result: composed, existing });
-  const keepsExistingDetail = shape.preservesExistingDetail;
   const mirrorPending =
     row.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING;
+  const shape =
+    existing === undefined
+      ? undefined
+      : classifyObservation({ result: composed, existing });
+  // A row removed since the page was read has nothing left a write could
+  // change; a less detailed observation of a settled row only moves its
+  // watermark and writes the partial observation's own metadata. Either
+  // way the write leaves the document as it is.
+  if (
+    existing === undefined ||
+    shape === undefined ||
+    (shape.preservesExistingDetail && !mirrorPending)
+  ) {
+    const canonical = caseLawCanonicalPayload(result);
+    if (canonical.isErr()) {
+      return canonical;
+    }
+    const partialMetadata =
+      existing === undefined ? undefined : partialObservationMetadata(composed);
+    return Result.ok({
+      change: {
+        ...unchangedRow(),
+        keepsExistingDetail: existing !== undefined,
+        keepsStoredDocument: true,
+        metadataChanged:
+          partialMetadata !== undefined &&
+          (await storedMetadataDiffers({
+            id: row.id,
+            metadata: partialMetadata,
+            scopedDb,
+          })),
+      },
+      result,
+      payload: canonical.value,
+    });
+  }
+  const keepsExistingDetail = shape.preservesExistingDetail;
+  const preserved = await readPreservedPayload({
+    existing,
+    incomingCarriesDocument: shape.incomingCarriesDocument,
+    scopedDb,
+  });
+  if (preserved.isErr()) {
+    return preserved;
+  }
+  const { preserveStoredDocument, pendingMirrorPayload } = preserved.value;
+  // The payload the write stores, and its recording columns, by the
+  // writer's own payload projection: a pending mirror's own payload, as
+  // repaired, and the extraction warnings among them.
+  const planned = planDecisionPayload({
+    result,
+    existing,
+    decisionId: row.id,
+    corpus,
+    preserveStoredDocument,
+    pendingMirrorPayload,
+    sourceId,
+  });
+  if (planned.isErr()) {
+    return planned;
+  }
+  const { corpusPayload, extractionWarnings } = planned.value;
+  const payload: CorpusPayload = {
+    text: corpusPayload.text,
+    sections: corpusPayload.sections,
+    ast: corpusPayload.ast,
+  };
   const change: ReplayRowChange = {
     mirrorPending,
     keepsExistingDetail,
-    keepsStoredDocument: false,
+    // The write's own condition for leaving the held document in place.
+    keepsStoredDocument:
+      preserveStoredDocument && pendingMirrorPayload === null,
     columns: [],
     metadataChanged: false,
     // A less detailed observation leaves the identity as it is.
@@ -1602,23 +1666,9 @@ const readReplayRowChange = async ({
     }).changed,
     payloadChanged: false,
   };
-  // A less detailed observation of a settled row only moves its source
-  // watermark: the write leaves its payload, as everything else, alone.
-  if (
-    (keepsExistingDetail && !mirrorPending) ||
-    (!explain && rowChangeApplies(change))
-  ) {
+  if (!explain && rowChangeApplies(change)) {
     return Result.ok({ change, result, payload });
   }
-  const preserved = await readPreservedPayload({
-    existing,
-    incomingCarriesDocument: shape.incomingCarriesDocument,
-    scopedDb,
-  });
-  if (preserved.isErr()) {
-    return preserved;
-  }
-  const { preserveStoredDocument, pendingMirrorPayload } = preserved.value;
   const described = describeDecisionRow({
     write: {
       result,
@@ -1650,7 +1700,12 @@ const readReplayRowChange = async ({
     },
   });
   const differences = await describedRowDifferences({
-    described,
+    columns: {
+      ...described.columns,
+      // Recorded with the payload, and written whatever else the write does.
+      ...(extractionWarnings === undefined ? {} : { extractionWarnings }),
+    },
+    comparedMetadata: described.comparedMetadata,
     id: row.id,
     scopedDb,
   });
@@ -1659,7 +1714,6 @@ const readReplayRowChange = async ({
   if (!explain && rowChangeApplies(change)) {
     return Result.ok({ change, result, payload });
   }
-  change.keepsStoredDocument = preserveStoredDocument;
   // The stored hash answers what reading the stored payload back would.
   change.payloadChanged =
     !change.keepsStoredDocument &&
@@ -1674,34 +1728,69 @@ const readReplayRowChange = async ({
  * from the stored row: the writer's own comparison, asked in one read.
  */
 const describedRowDifferences = async ({
-  described,
+  columns,
+  comparedMetadata,
   id,
   scopedDb,
 }: {
-  described: ReturnType<typeof describeDecisionRow>;
+  columns: Record<string, unknown>;
+  comparedMetadata: SQL;
   id: SafeId<"caseLawDecision">;
   scopedDb: ScopedDb;
 }): Promise<{ columns: ReplayChangedColumn[]; metadata: boolean }> => {
-  const columns = storedColumnsDiffer(described.columns);
+  const differs = storedColumnsDiffer(columns);
   const [stored] = await scopedDb(
     async (tx) =>
       await tx
         .select({
-          columns: sql<ReplayChangedColumn[]>`array_remove(array[${sql.join(
-            Object.entries(columns).map(
-              ([column, differs]) =>
-                sql`case when ${differs} then ${column} end`,
-            ),
-            sql`, `,
-          )}]::text[], null)`,
-          metadata: sql<boolean>`${caseLawDecisions.metadata} IS DISTINCT FROM ${described.comparedMetadata}`,
+          // One answer per described column, under the column's own name.
+          ...differs,
+          [METADATA_DIFFERS]: sql<boolean>`${caseLawDecisions.metadata} IS DISTINCT FROM ${comparedMetadata}`,
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, id))
         .limit(1),
   );
   // A row removed meanwhile has nothing left a write could change.
-  return stored ?? { columns: [], metadata: false };
+  if (stored === undefined) {
+    return { columns: [], metadata: false };
+  }
+  const answers: Record<string, unknown> = stored;
+  return {
+    columns: Object.keys(differs).flatMap((column) => {
+      if (!isRefreshComparedColumn(column)) {
+        return panic(`Replay cannot name column ${column}`);
+      }
+      return answers[column] === true ? [column] : [];
+    }),
+    metadata: answers[METADATA_DIFFERS] === true,
+  };
+};
+
+/** The diff read's metadata answer: a name no column of the row has. */
+const METADATA_DIFFERS = "metadata differs";
+
+/** Whether the stored metadata differs from this value, as SQL over the row. */
+const storedMetadataDiffers = async ({
+  id,
+  metadata,
+  scopedDb,
+}: {
+  id: SafeId<"caseLawDecision">;
+  metadata: SQL;
+  scopedDb: ScopedDb;
+}): Promise<boolean> => {
+  const [stored] = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({
+          differs: sql<boolean>`${caseLawDecisions.metadata} IS DISTINCT FROM ${metadata}`,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, id))
+        .limit(1),
+  );
+  return stored?.differs === true;
 };
 
 /** A part of the held document: its value, or that it could not be read. */
@@ -2059,6 +2148,7 @@ const replayRow = async ({
   // reason to write.
   const previews = fieldPreview && sourceLease === null;
   const reading = await readReplayRowChange({
+    corpus,
     explain: previews,
     metadataUrlSchema,
     reparsed: reparsed.result,

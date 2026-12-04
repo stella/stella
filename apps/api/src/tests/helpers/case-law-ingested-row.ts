@@ -12,18 +12,21 @@ import {
   readObservedDecision,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import {
+  planDecisionPayload,
   planDecisionProjection,
   reusedCitationScopeEnvelopeOf,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { insertedIdentifierRows } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
 import { describeDecisionRow } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
+import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { SafeId } from "@/api/lib/branded-types";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 
 /**
  * Store, on a row a test inserted by hand, what a write of `result` stores
- * beside the columns the test chose: its identifier rows, and the columns and
- * metadata the writer's own projection describes. Never a copy of either, so
+ * beside the columns the test chose: its identifier rows, the columns and
+ * metadata the writer's own projection describes, and the extraction
+ * warnings its payload projection records. Never a copy of either, so
  * a fixture that stands for an ingested row stays one as the writer changes.
  * The row's parser stamp, source hash and payload stay as the test set them.
  */
@@ -92,11 +95,27 @@ export const storeIngestedProjection = async ({
     existing,
     replacedState: { metadata: existing.metadata, holdsDocument },
   });
+  const payload = planDecisionPayload({
+    result: projection.preparedResult,
+    existing,
+    decisionId: id,
+    corpus: CASE_LAW_CORPUS_DEPENDENCIES,
+    preserveStoredDocument: !shape.incomingCarriesDocument && holdsDocument,
+    pendingMirrorPayload: null,
+    sourceId,
+  });
+  if (payload.isErr()) {
+    return panic("A fixture's payload must be one the writer plans", {
+      cause: payload.error,
+    });
+  }
+  const { extractionWarnings } = payload.value;
   await scopedDb(async (tx) => {
     await tx
       .update(caseLawDecisions)
       .set({
         ...described.columns,
+        ...(extractionWarnings === undefined ? {} : { extractionWarnings }),
         docketFamilyKey: described.docketFamilyKey,
         ...(described.writtenMetadata === undefined
           ? {}

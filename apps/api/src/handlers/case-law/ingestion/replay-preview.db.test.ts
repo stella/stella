@@ -23,6 +23,7 @@ import type {
   SourceAdapter,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { READ_OUTCOME_METADATA_KEY } from "@stll/case-law-ingestion-core/read-outcome";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
@@ -31,6 +32,7 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
@@ -397,7 +399,7 @@ const NOT_DESCRIBED_COLUMNS = {
   languageGroupKey: false,
   decisionDate: false,
   decisionType: false,
-  extractionWarnings: true,
+  extractionWarnings: false,
   fulltext: true,
   textlessDetailRecheckedAt: false,
   sections: true,
@@ -751,9 +753,72 @@ const STATES: readonly {
     row: { fulltext: null, sections: null },
     reparse: { rawHash: "hash-after-the-tree-only-row" },
     shows: {
+      sourceChanged: true,
       document: {
         before: { text: { type: "none" }, tree: { type: "read" } },
       },
+    },
+  },
+  {
+    name: "an extraction warning the write no longer finds",
+    afterSettle: async ({ id }) => {
+      await db
+        .update(caseLawDecisions)
+        .set({
+          extractionWarnings: [
+            { rule: "ast-missing", count: 1, firstOffsets: [] },
+          ],
+        })
+        .where(eq(caseLawDecisions.id, id));
+    },
+    reparse: { rawHash: "hash-after-the-warning" },
+    otherColumns: ["extractionWarnings"],
+    shows: {
+      metadataChanged: false,
+      identifiersChanged: false,
+      payloadChanged: false,
+    },
+  },
+  {
+    name: "a pending mirror whose held tree the write repairs, re-parsed with no document",
+    afterSettle: async ({ id }) => {
+      // Text the reader keeps, beside a tree its schema refuses.
+      await db
+        .update(caseLawDecisions)
+        .set({
+          corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
+          documentAst: sql`${JSON.stringify({ blocks: "not a list of blocks" })}::text::jsonb`,
+        })
+        .where(eq(caseLawDecisions.id, id));
+    },
+    reparse: { fulltext: "", sections: [], documentAst: EMPTY_AST },
+    shows: {
+      mirrorPending: true,
+      payloadChanged: true,
+      document: { keptByWrite: false, textChanged: false },
+    },
+  },
+  {
+    name: "a less detailed observation that records an unread outcome",
+    reparse: {
+      rawHash: "hash-of-an-unread-observation",
+      caseNumberIsPlaceholder: true,
+      metadata: {
+        celex: "62026CJ0011",
+        [READ_OUTCOME_METADATA_KEY]: {
+          type: "unavailable",
+          scope: "document",
+          cause: { kind: "no-content", status: 204 },
+          consecutiveCycles: 3,
+        },
+      },
+    },
+    otherColumns: [],
+    shows: {
+      keepsExistingDetail: true,
+      metadataChanged: true,
+      payloadChanged: false,
+      document: { keptByWrite: true, textChanged: false, treeLost: false },
     },
   },
 ];
@@ -904,6 +969,22 @@ describe("a dry run's preview equals what the write then changes", () => {
     expect(preview.document.before.tree).toEqual({ type: "unreadable" });
     expect(preview.document.treeLost).toBeNull();
   });
+});
+
+test("a row that holds no document, re-parsed with none, is unchanged", async () => {
+  const NO_DOCUMENT: Reparse = {
+    fulltext: "",
+    sections: [],
+    documentAst: EMPTY_AST,
+  };
+  const seeded = await seedRow({
+    row: { fulltext: null, sections: null, documentAst: EMPTY_AST },
+    settle: NO_DOCUMENT,
+  });
+  // The write marked the row as listing-only; the same observation again
+  // would store exactly that.
+  const report = await replay({ seeded, reparse: NO_DOCUMENT, write: false });
+  expect(report.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
 });
 
 describe("what a preview costs, and when it is given", () => {
