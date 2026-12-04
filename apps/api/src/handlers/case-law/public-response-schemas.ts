@@ -463,6 +463,7 @@ const countryCoverage = {
           }),
           v.object({
             type: v.literal("reconciled"),
+            basis: v.optional(v.literal("publication-month")),
             summary: v.object({
               missing: v.number(),
               shortSlices: v.number(),
@@ -484,6 +485,7 @@ const countryCoverage = {
                     missing: v.number(),
                     shortSlices: v.number(),
                     unlistedSlices: v.number(),
+                    cannotFitSlices: v.optional(v.number()),
                   }),
                 ]),
               ),

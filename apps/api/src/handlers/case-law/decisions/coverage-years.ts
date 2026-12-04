@@ -8,10 +8,22 @@ import {
   CASE_LAW_SOURCE_ROWS_BOUND,
   CZ_NS_SBIRKA_VAZNY_SLICE,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { Temporal } from "@stll/time";
 
 import { caseLawCoverageSlices } from "@/api/db/schema";
+import { readPublicationCoverageRows } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import {
+  CZ_US_FIRST_PUBLICATION_SLICE,
+  latestClosedPublicationMonth,
+  PUBLICATION_COVERAGE_BASIS,
+  PUBLICATION_RANGE_PREFIX,
+  publicationCoverageLeaves,
+  type PublicationCoverageRow,
+  publicationMonthKey,
+  publicationMonths,
+} from "@/api/lib/case-law/publication-ranges";
 import { readBounded } from "@/api/lib/db/read-bounded";
 
 type CaseLawCoverageYear =
@@ -23,11 +35,13 @@ type CaseLawCoverageYear =
       missing: number;
       shortSlices: number;
       unlistedSlices: number;
+      cannotFitSlices?: number | undefined;
     };
 
 export type CaseLawKnownGaps =
   | {
       type: "reconciled";
+      basis?: typeof PUBLICATION_COVERAGE_BASIS | undefined;
       summary: {
         missing: number;
         shortSlices: number;
@@ -125,6 +139,7 @@ type CoverageYearAggregate = {
   missing: number;
   shortSlices: number;
   unlistedSlices: number;
+  cannotFitSlices?: number;
 };
 
 export const summarizeCaseLawCoverageYears = (
@@ -149,6 +164,9 @@ export const summarizeCaseLawCoverageYears = (
         missing: row.missing,
         shortSlices: row.shortSlices,
         unlistedSlices: row.unlistedSlices,
+        ...(row.cannotFitSlices
+          ? { cannotFitSlices: row.cannotFitSlices }
+          : {}),
       });
       continue;
     }
@@ -176,16 +194,83 @@ type CoverageSource = {
   adapterKey: string;
 };
 
+export const summarizePublicationCoverage = (
+  rows: readonly PublicationCoverageRow[],
+  now: Date,
+): CaseLawKnownGaps => {
+  const years = new Map<number, CoverageYearAggregate>();
+  const roots = publicationMonths(
+    CZ_US_FIRST_PUBLICATION_SLICE,
+    publicationMonthKey(latestClosedPublicationMonth(now)),
+  );
+  const ledger = new Map(rows.map((row) => [row.slice, row]));
+  for (const { slice, row, cannotFit } of publicationCoverageLeaves(
+    roots,
+    ledger,
+  )) {
+    const start = PUBLICATION_RANGE_PREFIX.length;
+    const year = Temporal.PlainYearMonth.from(
+      slice.slice(start, start + 7),
+    ).year;
+    const counts: CoverageYearAggregate = years.get(year) ?? {
+      year,
+      missing: 0,
+      shortSlices: 0,
+      unlistedSlices: 0,
+    };
+    if (row === undefined || row.reported === null || row.collected === null) {
+      counts.unlistedSlices += 1;
+      if (cannotFit) {
+        counts.cannotFitSlices = (counts.cannotFitSlices ?? 0) + 1;
+      }
+    } else if (row.reported > row.collected) {
+      counts.missing += row.reported - row.collected;
+      counts.shortSlices += 1;
+    }
+    years.set(year, counts);
+  }
+  return {
+    ...summarizeCaseLawCoverageYears([...years.values()].toReversed()),
+    basis: PUBLICATION_COVERAGE_BASIS,
+  };
+};
+
 /** One grouped, bounded ledger read for all requested sources. */
 export const readCaseLawCoverageYearsQuery = async (
   tx: CaseLawPublicReadTransaction,
   sources: readonly CoverageSource[],
+  now: Date = new Date(),
 ): Promise<ReadonlyMap<string, CaseLawKnownGaps>> => {
   const result = new Map<string, CaseLawKnownGaps>();
   const reconciledSourceIds: SafeId<"caseLawSource">[] = [];
   const undatedSlices: SQL[] = [];
 
+  const publicationSources = sources.filter(
+    ({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_US,
+  );
+  const publicationReads = await Promise.all(
+    publicationSources.map(async ({ id }) => ({
+      id,
+      read: await readPublicationCoverageRows(tx, id),
+    })),
+  );
+  for (const { id, read } of publicationReads) {
+    result.set(
+      String(id),
+      read.type === "overflow"
+        ? {
+            type: "not_reconciled",
+            reason:
+              "The publication range ledger exceeds the coverage read bound.",
+          }
+        : summarizePublicationCoverage(read.rows, now),
+    );
+  }
+
   for (const source of sources) {
+    if (source.adapterKey === ADAPTER_KEYS.CZ_US) {
+      continue;
+    }
     const grammar = COVERAGE_SLICE_GRAMMAR_BY_KEY.get(source.adapterKey);
     if (grammar === undefined) {
       result.set(String(source.id), {

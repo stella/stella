@@ -48,7 +48,6 @@ import {
 } from "@/api/db/schema";
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
-import { reserveWholeSourceDocumentRequests } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
@@ -70,6 +69,7 @@ import {
   checkedDecisionMetadata,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { reserveWholeSourceDocumentRequests } from "@/api/lib/case-law/whole-source-request-ledger";
 import { addUtcDays, toUtcDateString } from "@/api/lib/dates";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";

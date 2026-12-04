@@ -7,10 +7,16 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import {
   assembleCaseLawCoverageAnswer,
   type CaseLawCoveragePart,
+  readCaseLawCoverageHandler,
 } from "@/api/handlers/case-law/decisions/coverage";
 import { createSafeId } from "@/api/lib/branded-types";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
 import { unmeasuredSourceCensus } from "@/api/lib/case-law/completeness-census";
 import { CASE_LAW_COVERAGE_PARTS } from "@/api/lib/case-law/coverage-parts";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 type Assembly = Parameters<typeof assembleCaseLawCoverageAnswer>[0];
 
@@ -111,6 +117,77 @@ const failing = (part: CaseLawCoveragePart): Assembly => {
 const PARTS = CASE_LAW_COVERAGE_PARTS;
 
 describe("coverage summary publication eligibility", () => {
+  test.each([false, true])(
+    "the stored coverage answer respects the publication basis %s",
+    async (pilot) => {
+      const readers = answeringReaders();
+      const computation = await assembleCaseLawCoverageAnswer({
+        ...readers,
+        load: {
+          ...readers.load,
+          readSources: async () =>
+            (await readers.load.readSources()).map((source) => ({
+              ...source,
+              adapterKey: ADAPTER_KEYS.CZ_US,
+            })),
+          readYearCompleteness: async (sources) =>
+            new Map(
+              sources.map(({ id }) => [
+                String(id),
+                {
+                  type: "reconciled" as const,
+                  summary: {
+                    missing: 0,
+                    shortSlices: 0,
+                    unlistedSlices: pilot ? 1 : 0,
+                  },
+                  ...(pilot ? { basis: "publication-month" as const } : {}),
+                  years: pilot
+                    ? [
+                        {
+                          year: 2026,
+                          type: "unlisted" as const,
+                          missing: 0,
+                          shortSlices: 0,
+                          unlistedSlices: 1,
+                          cannotFitSlices: 1,
+                        },
+                      ]
+                    : [{ year: 2026, type: "complete" as const }],
+                },
+              ]),
+            ),
+        },
+      });
+      const summary = { answer: computation.answer, policyCurrent: true };
+      const readDb = asTestRaw<CaseLawPublicReadDb>(
+        async (read: Parameters<CaseLawPublicReadDb>[0]) =>
+          await read(
+            asTestRaw<CaseLawPublicReadTransaction>({
+              execute: async () => [{ summary }],
+            }),
+          ),
+      );
+      const answer = await readCaseLawCoverageHandler(readDb, readers.load.now);
+      if ("message" in answer) {
+        return panic("Expected the stored coverage answer");
+      }
+      const gaps = answer.countries.at(0)?.sources.at(0)?.knownGaps;
+      expect(gaps).toMatchObject(
+        pilot
+          ? {
+              type: "reconciled",
+              basis: "publication-month",
+              years: [{ cannotFitSlices: 1 }],
+            }
+          : {
+              type: "not_reconciled",
+              reason: "Publication-range coverage has not been measured yet.",
+            },
+      );
+    },
+  );
+
   test("a complete answer can replace the stored summary", async () => {
     const computation = await assembleCaseLawCoverageAnswer(answeringReaders());
 

@@ -1,7 +1,21 @@
 import { panic, Result } from "better-result";
-import { and, count, desc, eq, gte, inArray, lte, max, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  like,
+  lte,
+  max,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import {
+  ADAPTER_KEYS,
   CASE_LAW_SOURCE_ROWS_BOUND,
   CASE_LAW_SOURCE_ROWS_INVARIANT,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -26,7 +40,9 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
+import { PUBLICATION_RANGE_PREFIX } from "@/api/lib/case-law/publication-ranges";
 import { boundedAll } from "@/api/lib/db/bounded-all";
+import { escapeLike } from "@/api/lib/escape-like";
 import { removalReconciliationCountsQuery } from "@/api/lib/legal-search/removal-reconciliation-store";
 import {
   createUnrecognizedSourceReporter,
@@ -304,11 +320,13 @@ const readSourceAggregates = async ({
   oneDayAgo,
   oneHourAgo,
   sourceIds,
+  publicationSourceIds,
 }: {
   db: Transaction;
   oneDayAgo: Date;
   oneHourAgo: Date;
   sourceIds: SafeId<"caseLawSource">[];
+  publicationSourceIds: SafeId<"caseLawSource">[];
 }): Promise<SourceAggregates> => {
   if (sourceIds.length === 0) {
     return new Map();
@@ -398,7 +416,20 @@ const readSourceAggregates = async ({
       lastCheckedAt: max(caseLawCoverageSlices.checkedAt),
     })
     .from(caseLawCoverageSlices)
-    .where(inArray(caseLawCoverageSlices.sourceId, sourceIds))
+    .where(
+      and(
+        inArray(caseLawCoverageSlices.sourceId, sourceIds),
+        publicationSourceIds.length === 0
+          ? undefined
+          : or(
+              notInArray(caseLawCoverageSlices.sourceId, publicationSourceIds),
+              like(
+                caseLawCoverageSlices.slice,
+                `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+              ),
+            ),
+      ),
+    )
     .groupBy(caseLawCoverageSlices.sourceId);
 
   const reconciliationCounts = await reconciliationCountsQuery(db, sourceIds);
@@ -489,6 +520,9 @@ export const getIngestionStatus = async (
       oneDayAgo,
       oneHourAgo,
       sourceIds: sources.map((source) => source.id),
+      publicationSourceIds: sources
+        .filter(({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_US)
+        .map(({ id }) => id),
     });
     await readSourceParks(db, aggregates, now);
 

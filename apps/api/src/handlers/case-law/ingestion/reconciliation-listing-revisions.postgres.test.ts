@@ -30,7 +30,10 @@ import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/rec
 import { createSafeId } from "@/api/lib/branded-types";
 import { toUtcDateString } from "@/api/lib/dates";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { resolveReconciliationItem } from "@/api/lib/legal-search/reconciliation-store";
+import {
+  pruneUnlistedReconciliationItems,
+  resolveReconciliationItem,
+} from "@/api/lib/legal-search/reconciliation-store";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -233,6 +236,56 @@ const publisher = (
 describe.skipIf(!enabled)(
   "reconciliation listing revisions on PostgreSQL",
   () => {
+    test("a publication proof only prunes rows last seen before it started", async () => {
+      await withFixture(
+        async ({ db, scopedDb, sourceId, now, slice, seed, row }) => {
+          await seed("older", "parked");
+          await seed("equal", "parked");
+          await seed("newer", "parked");
+          await seed("legacy", "parked");
+          await db
+            .update(caseLawReconciliationItems)
+            .set({
+              listingObservedAt: sql`CASE ${caseLawReconciliationItems.identityKey}
+            WHEN 'document:older' THEN ${new Date(now.getTime() - 1)}::timestamptz
+            WHEN 'document:equal' THEN ${now}::timestamptz
+            WHEN 'document:newer' THEN ${new Date(now.getTime() + 1)}::timestamptz
+            ELSE NULL END`,
+            })
+            .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+          const lease = await acquireCaseLawSourceIngestionLease({
+            scopedDb,
+            sourceId,
+          });
+          if (lease === null) {
+            return panic(
+              "The publication prune fixture did not acquire its lease",
+            );
+          }
+          try {
+            expect(
+              await pruneUnlistedReconciliationItems(scopedDb, {
+                sourceId,
+                leaseToken: lease.leaseToken,
+                slice,
+                listedIdentityKeys: [],
+                limit: 10,
+                proofObservedAt: now,
+              }),
+            ).toEqual({ outcome: "pruned", removed: 1 });
+            expect(await row("older")).toBeUndefined();
+            expect((await row("equal"))?.listingObservedAt).toEqual(now);
+            expect((await row("newer"))?.listingObservedAt?.getTime()).toBe(
+              now.getTime() + 1,
+            );
+            expect((await row("legacy"))?.listingObservedAt).toBeNull();
+          } finally {
+            await lease.release();
+          }
+        },
+      );
+    });
+
     for (const adapter of ["pl-nsa", "pl-uokik"] as const) {
       for (const status of ["parked", "terminal"] as const) {
         test(`${adapter} coordinate changes refresh retry inputs without changing the ${status} schedule`, async () => {

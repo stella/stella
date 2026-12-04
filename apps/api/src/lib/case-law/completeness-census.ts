@@ -1,10 +1,16 @@
 import { panic } from "better-result";
-import { and, count, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, lte, notExists, sql } from "drizzle-orm";
 
-import { CASE_LAW_SOURCE_ROWS_BOUND } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  ADAPTER_KEYS,
+  CASE_LAW_SOURCE_ROWS_BOUND,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { SourceSliceWalk } from "@stll/case-law-ingestion-core/ingestion-types";
 
-import { caseLawCompletenessCensus as censusTable } from "@/api/db/schema";
+import {
+  caseLawCompletenessCensus as censusTable,
+  caseLawCoverageSlices,
+} from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { censusCapabilityFor } from "@/api/lib/case-law/completeness-census-capabilities";
@@ -18,6 +24,11 @@ import {
   CENSUS_AGGREGATE_UNIT,
   CENSUS_MEASURED_OUTCOMES,
 } from "@/api/lib/case-law/completeness-census-values";
+import {
+  CZ_US_PUBLICATION_WALK,
+  PUBLICATION_RANGE_FAILURE,
+  PUBLICATION_RANGE_PREFIX,
+} from "@/api/lib/case-law/publication-ranges";
 import { readBounded } from "@/api/lib/db/read-bounded";
 
 const CENSUS_SCOPE_SLICE_LIMIT = 100_000;
@@ -82,7 +93,12 @@ export const currentCensusSourceScopes = async ({
         scope:
           adapter === undefined
             ? null
-            : censusScope(adapter.reconciliation, now),
+            : censusScope(
+                adapterKey === ADAPTER_KEYS.CZ_US
+                  ? CZ_US_PUBLICATION_WALK
+                  : adapter.reconciliation,
+                now,
+              ),
       };
     }),
   );
@@ -160,6 +176,25 @@ export const readCompletenessCensusQuery = async (
               eq(censusTable.sourceId, id),
               gte(censusTable.slice, scope.first),
               lte(censusTable.slice, scope.last),
+              scope.first.startsWith(PUBLICATION_RANGE_PREFIX)
+                ? notExists(
+                    tx
+                      .select({ slice: caseLawCoverageSlices.slice })
+                      .from(caseLawCoverageSlices)
+                      .where(
+                        and(
+                          eq(
+                            caseLawCoverageSlices.sourceId,
+                            censusTable.sourceId,
+                          ),
+                          eq(
+                            caseLawCoverageSlices.slice,
+                            sql`${censusTable.slice} || ${`:${PUBLICATION_RANGE_FAILURE.split}`}`,
+                          ),
+                        ),
+                      ),
+                  )
+                : undefined,
             ),
       ),
   );

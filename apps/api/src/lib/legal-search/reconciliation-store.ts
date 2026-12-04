@@ -117,6 +117,7 @@ export type ParkReconciliationItemInput = ReconciliationLease &
     /** An `errorTag`, never a raw message. */
     errorTag: string;
     now: Date;
+    listingObservedAt?: Date | undefined;
   };
 
 export type ParkReconciliationItemResult =
@@ -148,6 +149,7 @@ export const parkReconciliationItem = async (
     revisionOf,
     errorTag,
     now,
+    listingObservedAt,
   }: ParkReconciliationItemInput,
 ): Promise<ParkReconciliationItemResult> => {
   const payloadHash = fingerprintReconciliationPayload(revisionOf(payload));
@@ -210,6 +212,7 @@ export const parkReconciliationItem = async (
         nextAttemptAt,
         lastError: errorTag,
         lastAttemptAt: now,
+        listingObservedAt,
       })
       .onConflictDoUpdate({
         target: [
@@ -228,6 +231,10 @@ export const parkReconciliationItem = async (
           nextAttemptAt,
           lastError: errorTag,
           lastAttemptAt: now,
+          listingObservedAt:
+            listingObservedAt === undefined
+              ? undefined
+              : sql`greatest(${caseLawReconciliationItems.listingObservedAt}, ${listingObservedAt}::timestamptz)`,
         },
       })
       .returning({ id: caseLawReconciliationItems.id });
@@ -263,6 +270,7 @@ export type RetireReconciliationItemInput = ReconciliationLease &
       { type: "unkeyable" }
     >["type"];
     now: Date;
+    listingObservedAt?: Date | undefined;
   };
 
 /**
@@ -283,6 +291,7 @@ export const retireReconciliationItem = async (
     revisionOf,
     errorTag,
     now,
+    listingObservedAt,
   }: RetireReconciliationItemInput,
 ): Promise<ReconciliationMutationOutcome> => {
   const payloadHash = fingerprintReconciliationPayload(revisionOf(payload));
@@ -335,6 +344,7 @@ export const retireReconciliationItem = async (
         nextAttemptAt: null,
         lastError: errorTag,
         lastAttemptAt: now,
+        listingObservedAt,
       })
       .onConflictDoUpdate({
         target: [
@@ -351,6 +361,10 @@ export const retireReconciliationItem = async (
           nextAttemptAt: null,
           lastError: errorTag,
           lastAttemptAt: now,
+          listingObservedAt:
+            listingObservedAt === undefined
+              ? undefined
+              : sql`greatest(${caseLawReconciliationItems.listingObservedAt}, ${listingObservedAt}::timestamptz)`,
         },
       })
       .returning({
@@ -558,6 +572,7 @@ type RefreshTrackedReconciliationItemsOptions = ReconciliationLease &
   ReconciliationRevision & {
     items: readonly { identityKey: string; slice: string; payload: unknown }[];
     now: Date;
+    listingObservedAt?: Date | undefined;
   };
 
 type RefreshTrackedReconciliationItemsResult =
@@ -577,6 +592,7 @@ export const refreshTrackedReconciliationItems = async (
     items,
     revisionOf,
     now,
+    listingObservedAt,
   }: RefreshTrackedReconciliationItemsOptions,
 ): Promise<RefreshTrackedReconciliationItemsResult> => {
   const trackedIdentityKeys = new Set<string>();
@@ -636,6 +652,7 @@ export const refreshTrackedReconciliationItems = async (
           refreshed.push(row.identityKey);
         }
         if (
+          listingObservedAt !== undefined ||
           changed ||
           row.rawPayloadChanged ||
           row.payloadHash === null ||
@@ -656,6 +673,7 @@ export const refreshTrackedReconciliationItems = async (
           await tx.execute(sql`
         UPDATE ${caseLawReconciliationItems} AS tracked
         SET slice = incoming.slice, payload = incoming.payload, payload_hash = incoming.payload_hash,
+          listing_observed_at = greatest(tracked.listing_observed_at, ${listingObservedAt ?? null}::timestamptz),
           status = CASE WHEN incoming.disposition = 'revived' THEN 'parked' ELSE tracked.status END,
           revival_count = CASE WHEN incoming.disposition = 'revived' AND tracked.status = 'terminal' THEN tracked.revival_count + 1 ELSE tracked.revival_count END,
           next_attempt_at = CASE WHEN incoming.disposition = 'revived' THEN ${now}::timestamptz ELSE tracked.next_attempt_at END,
@@ -699,6 +717,8 @@ export type PruneUnlistedReconciliationItemsInput = ReconciliationLease & {
   listedIdentityKeys: readonly string[];
   /** Rows removed per prune; bounds the mutation on a pathological slice. */
   limit: number;
+  /** Publication proofs cannot remove rows observed at or after their first page. */
+  proofObservedAt?: Date | undefined;
 };
 
 /**
@@ -720,6 +740,7 @@ export const pruneUnlistedReconciliationItems = async (
     slice,
     listedIdentityKeys,
     limit,
+    proofObservedAt,
   }: PruneUnlistedReconciliationItemsInput,
 ): Promise<PruneUnlistedReconciliationItemsResult> =>
   await scopedDb(async (tx) => {
@@ -729,6 +750,9 @@ export const pruneUnlistedReconciliationItems = async (
     const unlistedInSlice = and(
       eq(caseLawReconciliationItems.sourceId, sourceId),
       eq(caseLawReconciliationItems.slice, slice),
+      proofObservedAt === undefined
+        ? undefined
+        : sql`${caseLawReconciliationItems.listingObservedAt} < ${proofObservedAt.toISOString()}::timestamptz`,
       sql`${caseLawReconciliationItems.identityKey} NOT IN (
         SELECT jsonb_array_elements_text(${JSON.stringify(listedIdentityKeys)}::text::jsonb)
       )`,

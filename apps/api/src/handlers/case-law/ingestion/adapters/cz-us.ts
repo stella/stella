@@ -114,6 +114,10 @@ import {
   type TextField,
 } from "@/api/lib/case-law/decision-text";
 import {
+  PUBLICATION_RANGE_PREFIX,
+  publicationRange,
+} from "@/api/lib/case-law/publication-ranges";
+import {
   READ_OUTCOME_METADATA_KEY,
   type ReadOutcome,
   readOutcomeOfStatus,
@@ -2859,8 +2863,8 @@ const czUsPreviousSlice = (slice: string): string | null => {
 const CZ_US_TIP_WINDOW_SLICES = 2;
 
 /**
- * One page of the publisher's own listing for a decision year, with no text or
- * abstract fetches.
+ * One page of a closed publication range or a decision-year census slice,
+ * with no text or abstract fetches.
  *
  * The availability filter is pinned to the latest closed publication day, the
  * same bound the crawl uses: NALUS keeps the current day's result set live, so
@@ -2880,15 +2884,29 @@ const listCzUsSlicePage = async ({
   page,
   signal,
 }: ReconciliationSlicePageOptions): Promise<ReconciliationSlicePage> => {
+  const range = slice.startsWith(PUBLICATION_RANGE_PREFIX)
+    ? publicationRange(slice)
+    : undefined;
+  const cursor = {
+    pass: CRAWL_PASS.COLLECT,
+    page,
+    digest: DIGEST_SEED,
+  } as const;
   const listing = await fetchSearchPage({
-    state: {
-      phase: SWEEP_PHASE.HISTORICAL,
-      availableTo: latestClosedAvailabilityDay(new Date()),
-      year: parseSlice(slice),
-      pass: CRAWL_PASS.COLLECT,
-      page,
-      digest: DIGEST_SEED,
-    },
+    state:
+      range === undefined
+        ? {
+            ...cursor,
+            phase: SWEEP_PHASE.HISTORICAL,
+            availableTo: latestClosedAvailabilityDay(new Date()),
+            year: parseSlice(slice),
+          }
+        : {
+            ...cursor,
+            phase: SWEEP_PHASE.RECENT,
+            verifiedThrough: addUtcDays(range.from, -1),
+            availableTo: range.to,
+          },
     pageSize: LISTING_PAGE_SIZE,
     signal,
   });
@@ -3313,10 +3331,8 @@ export const czUsAdapter = defineSourceAdapter({
   },
 
   /**
-   * The search form answers a decision-date range on its own, so what a year
-   * holds is answerable without the crawl cursor ever reaching it: list the
-   * year, key each record the way the ingest would, and compare against what
-   * is held. This loop is the only writer of coverage for this source.
+   * Closed publication months include decisions released late across decision
+   * years. Their coverage is independent of the ordinary crawl cursor.
    */
   reconciliation: {
     // Publisher identity and content fields exclude listing position, query decoration, and repair aliases.

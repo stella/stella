@@ -226,6 +226,15 @@ export const REPLAY_WRITER_REGISTRY = [
     kind: "pending",
   },
   {
+    file: "apps/api/src/lib/case-law/whole-source-request-ledger.ts",
+    line: 39,
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.db.test.ts",
+      test: "a build aborted after its requests ran past UTC midnight still counts on the new day",
+    },
+  },
+  {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
     line: 112,
     kind: "pending",
@@ -317,7 +326,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 70,
+    line: 71,
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
@@ -326,12 +335,12 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 107,
+    line: 108,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 147,
+    line: 148,
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",

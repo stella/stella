@@ -1,5 +1,4 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, sql } from "drizzle-orm";
 /**
  * Crawl-coverage ledger.
  *
@@ -18,24 +17,56 @@ import type { SliceCoverage } from "@stll/case-law-ingestion-core/ingestion-type
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCoverageSlices } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { PUBLICATION_RANGE_PREFIX } from "@/api/lib/case-law/publication-ranges";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { readBounded } from "@/api/lib/db/read-bounded";
+import { escapeLike } from "@/api/lib/escape-like";
+
+/** Includes split and deadline markers, using only public coverage columns. */
+export const readPublicationCoverageRows = async (
+  tx: Pick<Transaction, "select">,
+  sourceId: SafeId<"caseLawSource">,
+) =>
+  await readBounded(
+    tx
+      .select({
+        slice: caseLawCoverageSlices.slice,
+        reported: caseLawCoverageSlices.reported,
+        collected: caseLawCoverageSlices.collected,
+        checkedAt: caseLawCoverageSlices.checkedAt,
+      })
+      .from(caseLawCoverageSlices)
+      .where(
+        and(
+          eq(caseLawCoverageSlices.sourceId, sourceId),
+          like(
+            caseLawCoverageSlices.slice,
+            `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+          ),
+        ),
+      ),
+    50_000,
+  );
 
 export type RecordSliceCoverageInput = {
   sourceId: SafeId<"caseLawSource">;
   coverage: SliceCoverage;
+  proofObservedAt?: Date | undefined;
 };
 
 export const recordSliceCoverage = async (
   scopedDb: ScopedDb,
-  { sourceId, coverage }: RecordSliceCoverageInput,
+  { sourceId, coverage, proofObservedAt }: RecordSliceCoverageInput,
 ): Promise<void> => {
   await scopedDb(async (tx) => {
     // audit: skip — crawl bookkeeping, not a user action
     const write = replayWrite(caseLawCoverageSlices, {
       reported: coverage.reported,
       collected: coverage.collected,
+      proofObservedAt,
       checkedAt: sql`now()`,
       // A slice that lists again is no longer failed, whatever it was.
       walkError: null,
@@ -48,6 +79,7 @@ export const recordSliceCoverage = async (
         slice: coverage.slice,
         reported: coverage.reported,
         collected: coverage.collected,
+        proofObservedAt,
       })
       .onConflictDoUpdate({
         target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
@@ -102,6 +134,7 @@ export type RecordSliceWalkFailureInput = {
   slice: string;
   /** Why the walk failed, as the retry arm and an operator will read it. */
   walkError: string;
+  invalidateProof?: boolean | undefined;
 };
 
 /**
@@ -116,13 +149,16 @@ export type RecordSliceWalkFailureInput = {
  */
 export const recordSliceWalkFailure = async (
   scopedDb: ScopedDb,
-  { slice, sourceId, walkError }: RecordSliceWalkFailureInput,
+  { slice, sourceId, walkError, invalidateProof }: RecordSliceWalkFailureInput,
 ): Promise<void> => {
   await scopedDb(async (tx) => {
     // audit: skip — crawl bookkeeping, not a user action
     const write = replayWrite(caseLawCoverageSlices, {
       walkError,
       checkedAt: sql`now()`,
+      ...(invalidateProof
+        ? { reported: null, collected: null, proofObservedAt: null }
+        : {}),
     });
     await tx
       .insert(caseLawCoverageSlices)
@@ -141,15 +177,6 @@ export const recordSliceWalkFailure = async (
   });
 };
 
-type WholeSourceRequestDay = {
-  sourceId: SafeId<"caseLawSource">;
-  slice: string;
-  /** The UTC day, `YYYY-MM-DD`. */
-  day: string;
-  /** The source's declared daily ceiling. */
-  ceiling: number;
-};
-
 /** What is left of the day's document requests for a whole-source slice. */
 export const documentRequestsLeft = ({
   ceiling,
@@ -162,97 +189,3 @@ export const documentRequestsLeft = ({
   spentDay: string | null;
   spent: number | null;
 }): number => Math.max(0, ceiling - (spentDay === day ? (spent ?? 0) : 0));
-
-const spentOn = (day: string) =>
-  sql`(CASE WHEN ${caseLawCoverageSlices.documentRequestDay} = ${day}::date THEN coalesce(${caseLawCoverageSlices.documentRequests}, 0) ELSE 0 END)`;
-
-/**
- * The one write of a slice's daily request count: `requests` for `day`, on
- * the slice's ledger row, where `guard` holds. True when the row was written.
- */
-const writeDayRequests = async (
-  scopedDb: ScopedDb,
-  {
-    day,
-    guard,
-    requests,
-    slice,
-    sourceId,
-  }: Omit<WholeSourceRequestDay, "ceiling"> & {
-    requests: SQL;
-    guard?: SQL | undefined;
-  },
-): Promise<boolean> => {
-  const written = await scopedDb(
-    async (tx) =>
-      // audit: skip — crawl bookkeeping, not a user action
-      await tx
-        .update(caseLawCoverageSlices)
-        .set({ documentRequestDay: day, documentRequests: requests })
-        .where(
-          and(
-            eq(caseLawCoverageSlices.sourceId, sourceId),
-            eq(caseLawCoverageSlices.slice, slice),
-            guard,
-          ),
-        )
-        .returning({ slice: caseLawCoverageSlices.slice }),
-  );
-  return written.length === 1;
-};
-
-/**
- * Reserve `cost` document requests on the slice's ledger row for `day`,
- * before they are made. One statement, so two walks can never both take the
- * last of the allowance. False when the day's remainder cannot cover it, or
- * when the slice has no ledger row yet: its first walk records the row, and
- * the next one spends.
- *
- * An item that alone needs more than the ceiling is charged the whole of an
- * untouched day: refused for good, it would keep its slice owed forever.
- */
-export const reserveWholeSourceDocumentRequests = async (
-  scopedDb: ScopedDb,
-  { ceiling, cost, ...request }: WholeSourceRequestDay & { cost: number },
-): Promise<boolean> => {
-  const charge = Math.min(cost, ceiling);
-  const spentToday = spentOn(request.day);
-  return await writeDayRequests(scopedDb, {
-    ...request,
-    requests: sql`${spentToday} + ${charge}`,
-    guard: sql`${spentToday} + ${charge} <= ${ceiling}`,
-  });
-};
-
-/**
- * Charge requests already made to `day`, whatever is left of it. A build that
- * started before UTC midnight and asked across it counts on both days, so
- * neither day is under-counted.
- */
-export const chargeWholeSourceDocumentRequests = async (
-  scopedDb: ScopedDb,
-  {
-    cost,
-    ...request
-  }: Omit<WholeSourceRequestDay, "ceiling"> & { cost: number },
-): Promise<void> => {
-  await writeDayRequests(scopedDb, {
-    ...request,
-    requests: sql`${spentOn(request.day)} + ${cost}`,
-  });
-};
-
-/**
- * Spend the rest of the day's allowance. Once the day cannot cover the next
- * item, or a backlog walk stored nothing, the slice asks for no document and
- * takes no turn to ask before the next UTC day.
- */
-export const closeWholeSourceRequestDay = async (
-  scopedDb: ScopedDb,
-  { ceiling, ...request }: WholeSourceRequestDay,
-): Promise<void> => {
-  await writeDayRequests(scopedDb, {
-    ...request,
-    requests: sql`greatest(${spentOn(request.day)}, ${ceiling})`,
-  });
-};

@@ -84,6 +84,7 @@ import {
   unavailableProvisionPendingCounts,
 } from "@/api/lib/case-law/provision-pending";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
+import { PUBLICATION_COVERAGE_BASIS } from "@/api/lib/case-law/publication-ranges";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readPgFtsBrowseFacets } from "@/api/lib/legal-search/pg-fts-browse-facets";
@@ -978,11 +979,10 @@ type StoredCaseLawCoverage =
   v.InferOutput<typeof storedCoverageSchema> | CaseLawCoverageUnavailable;
 
 /**
- * A summary stored before the publisher census existed carries neither a
- * country verdict nor per-source census. It is read as not measured yet,
- * the same answer a source without observations gives, rather than refused.
+ * Preserve other coverage in a stored snapshot while retiring any old
+ * decision-year claims for the publication-month pilot.
  */
-const withUnmeasuredCensusDefaults = (summary: unknown): unknown => {
+const withCurrentCoverageBasis = (summary: unknown): unknown => {
   if (!isRecord(summary) || !isRecord(summary["answer"])) {
     return summary;
   }
@@ -999,27 +999,51 @@ const withUnmeasuredCensusDefaults = (summary: unknown): unknown => {
           return country;
         }
         const sources = country["sources"];
-        return {
-          ...country,
-          censusVerdict: country["censusVerdict"] ?? "unmeasured",
-          sources: Array.isArray(sources)
-            ? sources.map((source: unknown) => {
-                if (
-                  !isRecord(source) ||
-                  source["publisherCensus"] !== undefined ||
-                  typeof source["adapterKey"] !== "string" ||
-                  censusCapabilityFor(source["adapterKey"]) === undefined
-                ) {
-                  return source;
-                }
+        let retiredYearCoverage = false;
+        const updatedSources = Array.isArray(sources)
+          ? sources.map((source: unknown) => {
+              if (
+                !isRecord(source) ||
+                typeof source["adapterKey"] !== "string"
+              ) {
+                return source;
+              }
+              const gaps = source["knownGaps"];
+              if (
+                source["adapterKey"] === ADAPTER_KEYS.CZ_US &&
+                (!isRecord(gaps) ||
+                  gaps["basis"] !== PUBLICATION_COVERAGE_BASIS)
+              ) {
+                retiredYearCoverage = true;
                 return {
                   ...source,
+                  knownGaps: {
+                    type: "not_reconciled",
+                    reason:
+                      "Publication-range coverage has not been measured yet.",
+                  },
                   publisherCensus: publisherCensusOf(
-                    unmeasuredSourceCensus(source["adapterKey"]),
+                    unmeasuredSourceCensus(ADAPTER_KEYS.CZ_US),
                   ),
                 };
-              })
-            : sources,
+              }
+              return source["publisherCensus"] === undefined &&
+                censusCapabilityFor(source["adapterKey"]) !== undefined
+                ? {
+                    ...source,
+                    publisherCensus: publisherCensusOf(
+                      unmeasuredSourceCensus(source["adapterKey"]),
+                    ),
+                  }
+                : source;
+            })
+          : sources;
+        return {
+          ...country,
+          censusVerdict: retiredYearCoverage
+            ? "unmeasured"
+            : (country["censusVerdict"] ?? "unmeasured"),
+          sources: updatedSources,
         };
       }),
     },
@@ -1056,7 +1080,7 @@ export const readCaseLawCoverageSummaryQuery = definePublicLawSharedQuery(
     }
     const parsed = v.safeParse(
       storedCoverageSchema,
-      withUnmeasuredCensusDefaults(row["summary"]),
+      withCurrentCoverageBasis(row["summary"]),
     );
     if (!parsed.success) {
       logger.warn("case_law.coverage.summary_invalid");
@@ -1215,7 +1239,7 @@ export const computeCaseLawCoverageAnswer = async (
       },
       readYearCompleteness: async (sources) =>
         await caseLawDb(
-          async (tx) => await readCaseLawCoverageYearsQuery(tx, sources),
+          async (tx) => await readCaseLawCoverageYearsQuery(tx, sources, now),
         ),
       readArrivals: async (sourceIds) => {
         // One stored count per source, recounted by the scheduler: the week's

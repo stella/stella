@@ -1585,6 +1585,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
               projectionBranch(
                 v.strictObject({
                   type: v.literal("reconciled"),
+                  basis: v.optional(v.literal("publication-month")),
                   summary: v.strictObject({
                     missing: v.number(),
                     shortSlices: v.number(),
@@ -1613,6 +1614,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
                           missing: v.number(),
                           shortSlices: v.number(),
                           unlistedSlices: v.number(),
+                          cannotFitSlices: v.optional(v.number()),
                         }),
                       ),
                     ]),

@@ -1,0 +1,126 @@
+import { panic } from "better-result";
+
+import type { SourceReconciliation } from "@stll/case-law-ingestion-core/ingestion-types";
+
+import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  isPublicationMonth,
+  publicationCoverageLeaves,
+  publicationMonthKey,
+  publicationMonths,
+} from "@/api/lib/case-law/publication-ranges";
+import { countTerminalReconciliationItemsBySlice } from "@/api/lib/legal-search/reconciliation-store";
+import { isRecord } from "@/api/lib/type-guards";
+
+import { readPublicationCoverageRows } from "./coverage-ledger";
+import {
+  RECONCILIATION_FAILED_SLICE_RETRY_MS,
+  RECONCILIATION_SETTLED_RECHECK_MS,
+  RECONCILIATION_SLICE_STALE_MS,
+  selectReconciliationWorkUnit,
+  tipWindowSlices,
+} from "./reconciliation-plan";
+
+/** An existing year floor requires an explicit translation by the operator. */
+export const publicationFloorConfig = (config: unknown): unknown => {
+  if (!isRecord(config) || !isRecord(config["reconciliation"])) {
+    return config;
+  }
+  const reconciliation = config["reconciliation"];
+  const month = reconciliation["publicationFirstMonth"];
+  return month === undefined
+    ? config
+    : {
+        ...config,
+        reconciliation: {
+          ...reconciliation,
+          firstSlice:
+            typeof month === "string" && isPublicationMonth(month)
+              ? publicationMonthKey(month)
+              : "invalid publication month",
+        },
+      };
+};
+
+export const planPublicationUnit = async ({
+  scopedDb,
+  sourceId,
+  walk,
+  now,
+  heldSlices,
+  hasDueParkedItems,
+}: {
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  walk: SourceReconciliation;
+  now: Date;
+  heldSlices: ReadonlySet<string>;
+  hasDueParkedItems: boolean;
+}) => {
+  if (hasDueParkedItems) {
+    return { type: "parked-retries" } as const;
+  }
+  const read = await scopedDb(
+    async (tx) => await readPublicationCoverageRows(tx, sourceId),
+  );
+  if (read.type === "overflow") {
+    return panic("Publication range ledger exceeds its bound");
+  }
+  const rows = new Map(read.rows.map((row) => [row.slice, row]));
+  const months = publicationMonths(walk.firstSlice, walk.sliceOf(now));
+  const leaves = publicationCoverageLeaves(months, rows);
+  const tips = publicationCoverageLeaves(tipWindowSlices(walk, now), rows);
+  const tipSlices = new Set(tips.map(({ slice }) => slice));
+  const attempted = leaves.flatMap(({ row, slice }) =>
+    row === undefined ? [] : [{ ...row, slice }],
+  );
+  const oldest = attempted
+    .filter(({ slice }) => !heldSlices.has(slice))
+    .toSorted(
+      (left, right) => left.checkedAt.getTime() - right.checkedAt.getTime(),
+    );
+  const failed = oldest.find(({ reported }) => reported === null);
+  const counted = oldest.flatMap(({ slice, checkedAt, reported, collected }) =>
+    reported === null || collected === null
+      ? []
+      : [{ slice, checkedAt, reported, collected }],
+  );
+  const staleBefore = now.getTime() - RECONCILIATION_SLICE_STALE_MS;
+  const shorts = counted.filter(
+    ({ reported, collected, checkedAt }) =>
+      collected < reported && checkedAt.getTime() < staleBefore,
+  );
+  const terminal = await countTerminalReconciliationItemsBySlice(scopedDb, {
+    sourceId,
+    slices: shorts.map(({ slice }) => slice),
+  });
+  return selectReconciliationWorkUnit({
+    now,
+    hasDueParkedItems: false,
+    tipSlices: [...tipSlices],
+    tipCheckedAt: new Map(
+      attempted.map(({ slice, checkedAt }) => [slice, checkedAt]),
+    ),
+    unsettledShortSlices: shorts.flatMap((row) => {
+      const retired = terminal.get(row.slice) ?? 0;
+      return row.collected + retired < row.reported
+        ? [{ ...row, terminal: retired }]
+        : [];
+    }),
+    failedCandidate: failed ?? null,
+    sweepSlice:
+      leaves.find(
+        ({ row, slice }) => row === undefined && !heldSlices.has(slice),
+      )?.slice ?? null,
+    recheckCandidate:
+      counted.find(
+        ({ slice, reported, collected }) =>
+          !tipSlices.has(slice) && collected >= reported,
+      ) ?? null,
+    slicesHeldForRetry: heldSlices,
+    staleAfterMs: RECONCILIATION_SLICE_STALE_MS,
+    failedRetryAfterMs: RECONCILIATION_FAILED_SLICE_RETRY_MS,
+    recheckAfterMs: RECONCILIATION_SETTLED_RECHECK_MS,
+  });
+};

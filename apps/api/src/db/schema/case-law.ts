@@ -2516,6 +2516,8 @@ export const caseLawCoverageSlices = p.pgTable(
     /** What the crawl produced for it; null with `reported`. */
     collected: p.integer(),
     checkedAt: timestamptz("checked_at").defaultNow().notNull(),
+    /** When the first page of a verified publication range was requested. */
+    proofObservedAt: timestamptz("proof_observed_at"),
     /**
      * Why the last listing walk of this slice failed, null when it listed.
      * A row is either counted or failed, never neither: a slice the publisher
@@ -2697,6 +2699,8 @@ export const caseLawReconciliationItems = p.pgTable(
     lastError: p.text("last_error"),
     firstSeenAt: timestamptz("first_seen_at").defaultNow().notNull(),
     lastAttemptAt: timestamptz("last_attempt_at"),
+    /** Latest verified publication listing observation, nullable for legacy rows. */
+    listingObservedAt: timestamptz("listing_observed_at"),
   },
   (t) => [
     p
