@@ -1161,6 +1161,46 @@ describe("registry package subpaths", () => {
     ).toBe(false);
   });
 
+  test("a manifest or tsconfig that does not parse is a transport, not a throw", () => {
+    const tree = workspacePackage("codes", "@stll/codes", {
+      "pure.ts": "export const value = 1;",
+    });
+    expect(isFree(entry("@stll/codes/pure"), {}, tree)).toBe(true);
+    expect(
+      isFree(
+        entry("@stll/codes/pure"),
+        {},
+        {
+          ...tree,
+          "packages/codes/package.json": "invalid JSON",
+        },
+      ),
+    ).toBe(false);
+    expect(
+      isFree(
+        entry("@stll/codes/pure"),
+        {},
+        {
+          ...tree,
+          "apps/api/tsconfig.json": "{ invalid",
+        },
+      ),
+    ).toBe(false);
+    expect(
+      free(
+        { "src/entry.ts": "export const x = 1;" },
+        subpaths(["entry"]),
+        {},
+        {},
+      ).size,
+    ).toBe(1);
+    expect(
+      readTransportFreeSubpaths(
+        treeReader({ [`${PACKAGE}/package.json`]: "invalid JSON" }),
+      ).size,
+    ).toBe(0);
+  });
+
   test("an import counts by the subpath it names", () => {
     const text = [
       `import { form } from "${NAME}/legal-forms";`,

@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -1166,8 +1167,13 @@ const packageOfSpecifier = (specifier: string): string =>
     .join("/");
 
 // Manifests are JSON and tsconfigs JSON with comments; one reader takes both.
+// Text that does not parse reads as absent, so what it would have stated
+// cannot be followed and counts as a transport; the scan goes on to report
+// the file through whichever check owns it.
 const readJson = (text: string | undefined): unknown =>
-  text === undefined ? undefined : Bun.JSONC.parse(text);
+  text === undefined
+    ? undefined
+    : Result.try((): unknown => Bun.JSONC.parse(text)).unwrapOr(undefined);
 
 const recordField = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -1320,8 +1326,9 @@ const extendedConfigs = (
 // `paths` with the directory of the config stating them, and the `baseUrl`
 // as a directory. Undefined when a config in the chain cannot be read.
 type ChainOptions = {
-  readonly paths?: { readonly paths: object; readonly directory: string };
-  readonly baseUrl?: string;
+  readonly paths:
+    { readonly paths: object; readonly directory: string } | undefined;
+  readonly baseUrl: string | undefined;
 };
 
 const chainOptions = (
@@ -1334,7 +1341,7 @@ const chainOptions = (
   if (config === undefined || visiting.has(tsconfig)) {
     return undefined;
   }
-  let settled: ChainOptions = {};
+  let settled: ChainOptions = { paths: undefined, baseUrl: undefined };
   for (const parent of extendedConfigs(tsconfig, config, workspaces, reader)) {
     const options =
       parent === undefined
