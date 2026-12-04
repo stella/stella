@@ -1,11 +1,11 @@
 /**
  * Feature catalogs: a feature's own strings, per locale, loaded with the
- * feature's chunk instead of with the app's English bundle.
+ * feature's chunk instead of with the app's catalog.
  *
- * The app's catalog (`namespaces/<locale>/<domain>.json`) loads by domain
- * before the root renders, so every string in it is paid for on every cold
- * visit. A feature that loads
- * lazily keeps its strings beside its code instead, under
+ * The root loads every domain of the app's catalog
+ * (`namespaces/<locale>/<domain>.json`) before it renders, so every string in
+ * it is paid for on every cold visit. A feature that loads lazily keeps its
+ * strings beside its code instead, under
  * `<feature>/i18n/langs/<locale>.json`, with one top-level namespace that no
  * app catalog uses. `scripts/i18n-feature-catalogs.ts` runs the same checks
  * over every such root as over the app's catalog (source lock, unused keys,
