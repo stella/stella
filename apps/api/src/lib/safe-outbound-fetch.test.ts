@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import type { RequestListener } from "node:http";
 
@@ -18,6 +19,7 @@ import {
   OUTBOUND_IPV6_POLICY,
   OUTBOUND_USER_AGENT,
   parseSafeOutboundUrl,
+  responseBodyToReadableStream,
   validateOutboundFetchTarget,
 } from "@/api/lib/safe-outbound-fetch";
 import { outboundPermitContract } from "@/api/lib/safe-outbound-fetch.type-test";
@@ -617,6 +619,55 @@ describe("fetchWithResolvedAddress", () => {
         );
       },
     );
+  });
+});
+
+describe("responseBodyToReadableStream", () => {
+  const streamOver = (maxBytes: number) => {
+    // oxlint-disable-next-line unicorn/prefer-event-target -- stands in for node:http IncomingMessage, which is an EventEmitter
+    const response = Object.assign(new EventEmitter(), {
+      destroy: () => response,
+    });
+    const body = responseBodyToReadableStream({
+      maxBytes,
+      request: { destroy: () => undefined },
+      response,
+    });
+    return { body, response };
+  };
+
+  test("ignores response events that arrive after the reader cancels", async () => {
+    const { body, response } = streamOver(1024);
+    const reader = body.getReader();
+    response.emit("data", new Uint8Array([1]));
+    expect(await reader.read()).toEqual({
+      done: false,
+      value: new Uint8Array([1]),
+    });
+    await reader.cancel();
+
+    expect(() => response.emit("data", new Uint8Array([2]))).not.toThrow();
+    expect(() => response.emit("end")).not.toThrow();
+    expect(() => response.emit("error", new Error("late"))).not.toThrow();
+  });
+
+  test("ignores an end event after the response errored", async () => {
+    const { body, response } = streamOver(1024);
+    const reader = body.getReader();
+    response.emit("error", new Error("reset"));
+
+    expect(() => response.emit("end")).not.toThrow();
+    expect(await rejectionOf(reader.read())).toBeInstanceOf(Error);
+  });
+
+  test("ignores events after the body exceeds its size limit", async () => {
+    const { body, response } = streamOver(1);
+    const reader = body.getReader();
+    response.emit("data", new Uint8Array([1, 2]));
+
+    expect(() => response.emit("data", new Uint8Array([3]))).not.toThrow();
+    expect(() => response.emit("end")).not.toThrow();
+    expect(await rejectionOf(reader.read())).toBeInstanceOf(Error);
   });
 });
 

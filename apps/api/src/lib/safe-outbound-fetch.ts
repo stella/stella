@@ -1,7 +1,8 @@
 import { panic, Result, TaggedError } from "better-result";
 import { lookup, Resolver } from "node:dns/promises";
+import type { EventEmitter } from "node:events";
 import { request as requestHttp } from "node:http";
-import type { ClientRequest, IncomingMessage } from "node:http";
+import type { ClientRequest } from "node:http";
 import { request as requestHttps } from "node:https";
 import { isIP } from "node:net";
 import type { LookupFunction, TcpSocketConnectOpts } from "node:net";
@@ -521,25 +522,36 @@ const concatChunks = (
   return merged.buffer;
 };
 
-const responseBodyToReadableStream = ({
+type ResponseBodySource = Pick<EventEmitter, "on"> & {
+  destroy: (error?: Error) => unknown;
+};
+
+export const responseBodyToReadableStream = ({
   maxBytes,
   request,
   response,
 }: {
   maxBytes: number;
-  request: ReturnType<typeof requestHttp>;
-  response: IncomingMessage;
+  request: { destroy: () => unknown };
+  response: ResponseBodySource;
 }): ReadableStream<Uint8Array> => {
   let total = 0;
+  // Once the stream is closed, errored or cancelled, later response events
+  // are ignored: the controller rejects every call after that point.
+  let settled = false;
 
   return new ReadableStream<Uint8Array>({
     start(controller) {
       response.on("data", (chunk: Uint8Array) => {
+        if (settled) {
+          return;
+        }
         total += chunk.byteLength;
         if (total > maxBytes) {
           const error = new SafeOutboundFetchError({
             message: "Response body exceeded size limit",
           });
+          settled = true;
           response.destroy(error);
           controller.error(error);
           return;
@@ -548,13 +560,22 @@ const responseBodyToReadableStream = ({
         controller.enqueue(chunk);
       });
       response.on("error", (cause) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
         controller.error(cause);
       });
       response.on("end", () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
         controller.close();
       });
     },
     cancel() {
+      settled = true;
       response.destroy();
       request.destroy();
     },
