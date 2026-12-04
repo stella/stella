@@ -795,6 +795,8 @@
   "session": {
     "expired": "Sua sessão expirou",
     "expiredDescription": "Entre em uma nova aba. O que você digitou continua nesta página.",
+    "rateLimitExceeded": "Muitas tentativas. Por favor, tente novamente mais tarde.",
+    "reauthenticationRequired": "Entre novamente para continuar com esta ação.",
     "signIn": "Faça login",
     "sso": {
       "continueWithSso": "Continuar com SSO",

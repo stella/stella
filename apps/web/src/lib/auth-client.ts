@@ -23,7 +23,7 @@ import {
   resolveRequestMethod,
   takeBootPrefetch,
 } from "@/boot-prefetch";
-import { getTranslator, selectLang, useI18nStore } from "@/i18n/i18n-store";
+import { getCoreTranslator, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { reportUnhandledAuthClientError } from "@/lib/account/auth-code-report";
 import { requireBrowserStorage } from "@/lib/account/browser-storage";
 import { notifyStepUp } from "@/lib/account/mcp-step-up";
@@ -258,8 +258,8 @@ const createStellaAuthClient = (redirectMode: "automatic" | "manual") =>
           return;
         }
         if (context.response.status === HTTP_TOO_MANY_REQUESTS) {
-          const t = getTranslator();
-          notifyUserError(context.error, t("auth.rateLimitExceeded"));
+          const t = getCoreTranslator();
+          notifyUserError(context.error, t("session.rateLimitExceeded"));
           return;
         }
         reportUnhandledAuthClientError(

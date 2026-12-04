@@ -244,7 +244,7 @@ export const OTPPanelBody = ({
   // server response.
   const verifyErrorTitle = (error: VerifyOtpError, cause: unknown): string => {
     if (error.status === HTTP_TOO_MANY_REQUESTS) {
-      return t("auth.rateLimitExceeded");
+      return t("session.rateLimitExceeded");
     }
     if (error.message === OTP_EXPIRED_MESSAGE) {
       return t("auth.oneTimeCodeExpired");
@@ -281,7 +281,7 @@ export const OTPPanelBody = ({
         notifyUserError(
           toAuthClientError(error),
           error.status === HTTP_TOO_MANY_REQUESTS
-            ? t("auth.rateLimitExceeded")
+            ? t("session.rateLimitExceeded")
             : userErrorFromThrown(
                 toAuthClientError(error),
                 t("errors.actionFailed"),

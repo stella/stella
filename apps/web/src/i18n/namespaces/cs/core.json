@@ -795,6 +795,8 @@
   "session": {
     "expired": "Vaše přihlášení vypršelo",
     "expiredDescription": "Přihlaste se na nové kartě. To, co jste napsali, na této stránce zůstane.",
+    "rateLimitExceeded": "Příliš mnoho pokusů. Zkuste to prosím později.",
+    "reauthenticationRequired": "Pro pokračování v této akci se znovu přihlaste.",
     "signIn": "Přihlásit se",
     "sso": {
       "continueWithSso": "Pokračovat přes SSO",

@@ -795,6 +795,8 @@
   "session": {
     "expired": "Ihre Sitzung ist abgelaufen",
     "expiredDescription": "Melden Sie sich in einem neuen Tab an. Ihre Eingaben bleiben auf dieser Seite erhalten.",
+    "rateLimitExceeded": "Zu viele Versuche. Bitte versuchen Sie es später erneut.",
+    "reauthenticationRequired": "Melden Sie sich erneut an, um diese Aktion fortzusetzen.",
     "signIn": "Anmelden",
     "sso": {
       "continueWithSso": "Mit SSO fortfahren",

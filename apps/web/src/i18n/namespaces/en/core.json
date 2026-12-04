@@ -795,6 +795,8 @@
   "session": {
     "expired": "Session expired",
     "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
+    "rateLimitExceeded": "Too many attempts. Please try again later.",
+    "reauthenticationRequired": "Sign in again to continue with this action.",
     "signIn": "Sign in",
     "sso": {
       "continueWithSso": "Continue with SSO",
