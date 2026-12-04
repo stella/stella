@@ -179,6 +179,14 @@ const RETENTION_CHECK_MODULE_FILE =
 
 const SETTINGS_ROUTES = "apps/web/src/routes/_protected.settings";
 
+// The web app's merged catalogs (`langs/<locale>.json`) and its domain
+// catalogs (`namespaces/<locale>/<domain>.json`), except the English shell.
+const WEB_SHELL_CATALOG = "apps/web/src/i18n/namespaces/en/core.json";
+const WEB_MESSAGE_CATALOG =
+  /^apps\/web\/src\/i18n\/(?:langs\/[^/]+|namespaces\/[^/]+\/[^/]+)\.json$/u;
+const isLazyWebMessageCatalog = (moduleId: string): boolean =>
+  WEB_MESSAGE_CATALOG.test(moduleId) && moduleId !== WEB_SHELL_CATALOG;
+
 const LUCIDE = packageWithSubpaths("lucide-react");
 // Every icon reaches the app through one module, so a glyph restricted to an
 // owner component is restricted there too.
@@ -401,6 +409,27 @@ const RESTRICTED_IMPORT_RULES = {
         // dates and number patterns across columns.
         `${SETTINGS_ROUTES}/organization/-components/organization/billing-settings-table.pending.tsx`,
       ],
+    },
+  ],
+  // apps/web loads its message catalogs one domain at a time through the
+  // generated loaders; only the English shell domain is bundled eagerly. The
+  // scope (production modules) is set by the rule's override in
+  // oxlint.config.ts, and the startup bundle gate checks the built result.
+  "no-eager-message-catalog": [
+    {
+      messageId: "eagerMessageCatalog",
+      message:
+        "Do not import '{{name}}' here: message catalogs load by domain " +
+        "through the generated loaders (src/i18n/langs/loaders.gen.ts); use " +
+        "loadLocaleMessages from '@/i18n/i18n-store'. Only " +
+        `${WEB_SHELL_CATALOG} is in the startup bundle.`,
+      modules: [isLazyWebMessageCatalog],
+      restriction: {
+        type: "module",
+        typeOnlyImports: TYPE_ONLY_IMPORTS.allowed,
+        dynamicImports: DYNAMIC_IMPORTS.restricted,
+      },
+      owners: ["apps/web/src/i18n/langs/loaders.gen.ts"],
     },
   ],
   // nanoid is a removed dependency: IDs come from Bun.randomUUIDv7() and

@@ -19,7 +19,8 @@ const { DocxEditor } = await import("./app-docx-editor");
 const { useDocxComments } = await import("./use-docx-comments");
 const { releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
-const { bundledEnglishMessages } = await import("@/i18n/i18n-store");
+const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+const englishMessages = await loadLocaleMessages("en");
 
 afterEach(() => {
   cleanup();
@@ -67,11 +68,7 @@ test("published editor echoes agent comments and saves applied operations for re
       [docxComments, handleAiDocxCommentsChange],
     );
     return (
-      <IntlProvider
-        locale="en"
-        messages={bundledEnglishMessages}
-        timeZone="UTC"
-      >
+      <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <DocxEditor
           accessibleName="Test document"
           comments={docxComments}

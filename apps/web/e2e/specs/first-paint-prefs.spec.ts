@@ -342,7 +342,7 @@ for (const { language, sundayBasedWeekStart } of [
       // The sidebar offers sign-in once the browser knows nobody is signed
       // in; the providers above the page have then settled.
       await expect(
-        page.getByRole("button", { name: ar.auth.signIn, exact: true }),
+        page.getByRole("button", { name: ar.session.signIn, exact: true }),
       ).toBeVisible();
       // Opening the filters and calendar requires hydrated event handlers. A
       // press that lands while the list is still hydrating is not replayed

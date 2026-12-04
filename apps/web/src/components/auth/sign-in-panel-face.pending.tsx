@@ -202,7 +202,7 @@ export const SignInPanelPending = ({
       heading={
         showHeading && (
           <SignInHeading
-            title={<PendingText id="auth.signIn" barClassName="w-24" />}
+            title={<PendingText id="session.signIn" barClassName="w-24" />}
             invitationState={
               reserveInvitationHint ? "hidden-reserved" : "visible"
             }

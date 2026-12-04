@@ -184,6 +184,7 @@
     "@stll/recording-wasm": "workspace:*",
     "@stll/redis-config": "workspace:*",
     "@stll/regex-set": "catalog:",
+    "@stll/registry-protocols": "workspace:*",
     "@stll/runtime-mode": "workspace:*",
     "@stll/sanctions": "workspace:*",
     "@stll/scripts": "workspace:*",

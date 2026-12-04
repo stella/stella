@@ -90,7 +90,7 @@ describe("gated chat composer", () => {
 
     expect(markup).toContain(en.chat.signInToChatAbout);
     expect(markup).toContain("21 Cdo 1234/2024");
-    expect(markup).toContain(en.auth.signIn);
+    expect(markup).toContain(en.session.signIn);
     // Neither half of the member's bar: no attachment menu, no send.
     expect(markup).not.toContain("lucide-plus");
     expect(markup).not.toContain("lucide-arrow-up");

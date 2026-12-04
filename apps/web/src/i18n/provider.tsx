@@ -15,6 +15,7 @@ import {
   synchronizeFormattingPreferences,
   useI18nStore,
 } from "@/i18n/i18n-store";
+import { intlErrorHandlers } from "@/i18n/intl-errors";
 import { useHydrationSafeTimeZone } from "@/i18n/time-zone";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 
@@ -80,6 +81,7 @@ export const I18nProvider = ({ children }: PropsWithChildren) => {
       locale={messageLocale}
       messages={messages}
       timeZone={timeZone}
+      {...intlErrorHandlers(locale)}
     >
       <MatterIconLocaleProvider locale={locale}>
         <FormattingProvider locale={formattingLocale} timeZone={timeZone}>

@@ -2,8 +2,9 @@
  * Feature catalogs: a feature's own strings, per locale, loaded with the
  * feature's chunk instead of with the app's English bundle.
  *
- * The app's catalog (`langs/*.json`) is imported statically for English, so
- * every string in it is paid for on every cold visit. A feature that loads
+ * The app's catalog (`namespaces/<locale>/<domain>.json`) loads by domain
+ * before the root renders, so every string in it is paid for on every cold
+ * visit. A feature that loads
  * lazily keeps its strings beside its code instead, under
  * `<feature>/i18n/langs/<locale>.json`, with one top-level namespace that no
  * app catalog uses. `scripts/i18n-feature-catalogs.ts` runs the same checks
@@ -20,6 +21,7 @@ import { createTranslator } from "use-intl/core";
 
 import { useI18nStore } from "@/i18n/i18n-store";
 import type { SupportedLanguage } from "@/i18n/i18n-store";
+import { intlErrorHandlers } from "@/i18n/intl-errors";
 import { useRenderedMessageLocale } from "@/i18n/rendered-message-locale";
 import { detached } from "@/lib/detached";
 
@@ -105,6 +107,7 @@ export const defineFeatureCatalog = <TMessages extends CatalogMessages>(
           locale={locale}
           messages={mergeFeatureMessages(appMessages, messages)}
           {...(timeZone === undefined ? {} : { timeZone })}
+          {...intlErrorHandlers(locale)}
         >
           {children}
         </IntlProvider>
@@ -133,6 +136,7 @@ export const defineFeatureCatalog = <TMessages extends CatalogMessages>(
       locale,
       messages,
       ...(timeZone === undefined ? {} : { timeZone }),
+      ...intlErrorHandlers(locale),
     });
   };
 
