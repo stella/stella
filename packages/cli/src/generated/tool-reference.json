@@ -113,6 +113,13 @@
   },
   {
     "access": "read",
+    "command": ["document", "read-delivery-text"],
+    "description": "Read a PDF or DOCX text page from a live file delivery you own. Pass the original downloadUrl as download_url and its text.nextCursor as text_cursor. This reads the original bytes without re-running the tool that made the file. To file the document, call save_document.",
+    "name": "read_file_delivery_text",
+    "title": "Read delivered file text"
+  },
+  {
+    "access": "read",
     "command": ["document", "list"],
     "description": "List the documents and folders in a matter. Use 'flat' mode to enumerate every document and folder in the matter, or 'children' mode to walk the folder tree one level at a time (pass parent_id to list a folder's direct children, or omit it for the matter root). Returns each entity's id, name, kind (document or folder), and parentId. Read a document's metadata, fields, or versions with read_document.",
     "name": "list_documents",
@@ -128,16 +135,23 @@
   {
     "access": "destructive",
     "command": ["document", "save"],
-    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty entity; file content is a separate upload. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
+    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
     "name": "save_document",
     "title": "Save document"
   },
   {
     "access": "write",
     "command": ["document", "compare"],
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. output_mode 'preview' does not write, 'download' returns an expiring link, and 'version' saves a derived version from a stored source. Show every openUrl or download link.",
+    "description": "Deprecated DOCX comparison. Use compare_documents_download and save_document. Existing callers can still preview changes, download a redline, or save it as a new document version.",
     "name": "compare_documents",
     "title": "Compare document versions"
+  },
+  {
+    "access": "read",
+    "command": ["document", "compare-download"],
+    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. To file a redline into a matter, call save_document with its downloadUrl.",
+    "name": "compare_documents_download",
+    "title": "Download document comparison"
   },
   {
     "access": "write",
@@ -303,21 +317,21 @@
   {
     "access": "write",
     "command": ["template", "fill"],
-    "description": "Fill a template and return the rendered text; pass output_mode='docx' for base64 bytes. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. Output includes completionStatus.",
+    "description": "Fill a template and return the rendered text; pass output_mode='docx' for an expiring download. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. Use read_file_delivery_text for more text pages. To file the DOCX, pass download.downloadUrl as download_url to save_document.",
     "name": "fill_template",
     "title": "Fill template"
   },
   {
     "access": "destructive",
     "command": ["template", "save-filled", "new-document"],
-    "description": "Fill a template from values and save the DOCX to a matter in one call; it takes values, not a fill_template result. Use create_document (optionally with parent_id) or create_version with document_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics.",
+    "description": "Fill a template from values and save the DOCX to a matter in one call; it takes values, not a fill_template result. Use create_document (optionally with parent_id) or create_version with document_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics. Deprecated. Use fill_template with output_mode docx, then save_document with download_url from download.downloadUrl.",
     "name": "save_filled_template",
     "title": "Save filled template"
   },
   {
     "access": "destructive",
     "command": ["template", "save-filled", "new-version"],
-    "description": "Fill a template from values and save the DOCX to a matter in one call; it takes values, not a fill_template result. Use create_document (optionally with parent_id) or create_version with document_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics.",
+    "description": "Fill a template from values and save the DOCX to a matter in one call; it takes values, not a fill_template result. Use create_document (optionally with parent_id) or create_version with document_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics. Deprecated. Use fill_template with output_mode docx, then save_document with download_url from download.downloadUrl.",
     "name": "save_filled_template",
     "title": "Save filled template"
   },
@@ -343,9 +357,16 @@
     "title": "Preview template conditions"
   },
   {
+    "access": "read",
+    "command": ["template", "reformat-download"],
+    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
+    "name": "reformat_into_template_download",
+    "title": "Download reformatted document"
+  },
+  {
     "access": "write",
     "command": ["template", "reformat"],
-    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings.",
+    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings. Deprecated. Use reformat_into_template_download then save_document.",
     "name": "reformat_into_template",
     "title": "Reformat into template"
   },
@@ -548,7 +569,7 @@
   {
     "access": "read",
     "command": ["capability", "account-exports", "download-get"],
-    "description": "Get an expiring authenticated download URL for your ready personal data export. Returns downloadUrl and expiresAt, never archive bytes. Open the URL in a browser signed in to the same account, or fetch it with an OAuth token that has stella:account_export_read consent. Poll account-exports.status.get while building; call account-exports.create for an expired or failed export.",
+    "description": "Get the file delivery for your ready personal data export. Open its expiring URL in a browser signed in to the same account, or fetch it with an OAuth token that has stella:account_export_read consent. Poll account-exports.status.get while building; call account-exports.create for an expired or failed export.",
     "name": "capability:account-exports.download.get",
     "title": "account-exports.download.get"
   },
@@ -695,7 +716,7 @@
   {
     "access": "write",
     "command": ["capability", "chat", "export-create"],
-    "description": "Export one assistant chat message as a DOCX document with the selected citation style. Returns a short-lived download URL.",
+    "description": "Export one assistant chat message as a DOCX document with the selected citation style. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
     "name": "capability:chat.export.create",
     "title": "chat.export.create"
   },
@@ -1570,7 +1591,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "export"],
-    "description": "Export a matter's issued invoices, advance invoices and credit notes (drafts and void invoices excluded) as a spreadsheet, an accounting import file (POHODA, Money S3, ABRA Flexi, ESO9), ISDOC, UBL (EN 16931), Peppol BIS Billing 3.0 for Slovak sellers or Polish KSeF FA(3) e-invoices, or a LEDES 1998B e-billing file. Pass invoiceIds to export a selection; one export holds at most 500 invoices. Refused when a format cannot hold the data. Returns a short-lived downloadUrl, fileName and expiresAt; hand the URL to the user without reading the file bytes.",
+    "description": "Export a matter's issued invoices, advance invoices and credit notes (drafts and void invoices excluded) as a spreadsheet, an accounting import file (POHODA, Money S3, ABRA Flexi, ESO9), ISDOC, UBL (EN 16931), Peppol BIS Billing 3.0 for Slovak sellers or Polish KSeF FA(3) e-invoices, or a LEDES 1998B e-billing file. Pass invoiceIds to export a selection; one export holds at most 500 invoices. Refused when a format cannot hold the data. Returns file metadata and a short-lived download URL.",
     "name": "capability:invoices.export",
     "title": "invoices.export"
   },
@@ -1633,7 +1654,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "pdf-export"],
-    "description": "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns a short-lived downloadUrl, fileName and expiresAt; hand the URL to the user without reading the file bytes.",
+    "description": "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
     "name": "capability:invoices.pdf.export",
     "title": "invoices.pdf.export"
   },
@@ -3283,7 +3304,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "export"],
-    "description": "Export one agent skill the caller can read as a portable skill package: a folder named after the skill's slug holding SKILL.md (frontmatter with its settings, then the instructions), every file of the skill (an uploaded or imported file byte for byte as it was stored, text kept from a PDF or DOCX without its original as .md), and .stella/manifest.json (format version, display name, slash command, and a SHA-256 per file). `format` is `zip` or `skill`: the same archive under a .zip or .skill file name, which skills.upload imports again. A skill bound to a matter or client exports without that binding. Returns a short-lived downloadUrl, fileName and expiresAt; hand the URL to the user without reading the archive bytes.",
+    "description": "Export one agent skill the caller can read as a portable skill package: a folder named after the skill's slug holding SKILL.md (frontmatter with its settings, then the instructions), every file of the skill (an uploaded or imported file byte for byte as it was stored, text kept from a PDF or DOCX without its original as .md), and .stella/manifest.json (format version, display name, slash command, and a SHA-256 per file). `format` is `zip` or `skill`: the same archive under a .zip or .skill file name, which skills.upload imports again. A skill bound to a matter or client exports without that binding. Returns a download with file metadata and a short-lived URL.",
     "name": "capability:skills.export",
     "title": "skills.export"
   },
@@ -3773,6 +3794,13 @@
     "description": "Fill a stored template and save the result as a new document in a matter rather than returning bytes. Same values and clauseOverrides contract as templates.fills.download, plus an optional document name (the .docx extension is appended when missing) and a parent folder; the created entity is returned.",
     "name": "capability:templates.fills.create",
     "title": "templates.fills.create"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "templates", "fills-download"],
+    "description": "Fill a stored template and return an expiring download for the finished DOCX (the default) or PDF, plus fill diagnostics. values maps each field path to its value; clauseOverrides replaces a clause slot's body for this fill only. Registry lookups, formulas, composite fields, AI-drafted fields, and conditional sections resolve server-side. Use templates.fills.create to save the same fill into a matter instead of downloading it, and templates.fills.preview to see the text without producing a file.",
+    "name": "capability:templates.fills.download",
+    "title": "templates.fills.download"
   },
   {
     "access": "read",

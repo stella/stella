@@ -31,9 +31,9 @@ export default {
           "Signs the working copy of a desktop edit session or collaboration room, audited when it opens.",
       },
       {
-        path: "apps/api/src/lib/uploads/file-comparison/deliver-redline.ts",
+        path: "apps/api/src/lib/file-delivery/store.ts",
         reason:
-          "Signs a temporary redline produced by an audited comparison run.",
+          "Signs a temporary file produced by an authorized and audited render or comparison.",
       },
     ],
   },

@@ -30,6 +30,7 @@ import { captureError } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { authorizeHandlerUsage } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
+import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -50,6 +51,18 @@ import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
 import type { DocxValidationFailure } from "@/api/lib/entity-versions/validate-docx-buffer";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  fileDeliverySchema,
+  fileDeliveryTextInput,
+} from "@/api/lib/file-delivery/delivery";
+import {
+  FILE_DELIVERY_LEGACY_PATHS,
+  fileDeliveryOutputAliases,
+} from "@/api/lib/file-delivery/output-aliases";
+import {
+  FileDeliveryCapacityError,
+  storeFileDelivery,
+} from "@/api/lib/file-delivery/store";
 import {
   FileScanRejectedError,
   scanUpload,
@@ -107,6 +120,7 @@ import {
 import type {
   AiFillAdmission,
   AiFillCollaborators,
+  FilledTemplateWithText,
   MissingRequiredField,
 } from "@/api/lib/templates/template-fill-service";
 import {
@@ -129,7 +143,10 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
+  handleReformatIntoTemplateDownloadTool,
   handleReformatIntoTemplateTool,
+  REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_CONTRACT,
+  REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION,
   REFORMAT_INTO_TEMPLATE_OUTPUT_CONTRACT,
   REFORMAT_INTO_TEMPLATE_TOOL_DEFINITION,
 } from "@/api/mcp/reformat-into-template-tool";
@@ -165,6 +182,7 @@ import {
 } from "@/api/mcp/text-field-spec";
 import type {
   InternalToolErrorResult,
+  InternalToolSuccess,
   McpToolDefinition,
   McpToolHandler,
   TypedMcpToolHandler,
@@ -520,11 +538,12 @@ const fillTemplateArgsSchema = nullAsAbsent(
       ),
     ),
     completion_mode: templateFillCompletionModeSchema,
+    include_text: fileDeliveryTextInput.include_text,
     output_mode: v.optional(
       v.pipe(
         v.picklist(TEMPLATE_FILL_OUTPUT_MODES),
         v.description(
-          "text returns the rendered paragraphs and cells; docx adds the base64 archive, which is large.",
+          "text returns the rendered paragraphs and cells. docx returns an expiring download.",
         ),
       ),
       DEFAULT_TEMPLATE_FILL_OUTPUT_MODE,
@@ -536,12 +555,12 @@ const FILL_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
   consumesServices: true,
   description:
     "Fill a template and return the rendered text; pass output_mode='docx' " +
-    "for base64 bytes. Call list_templates first, then pass its field paths " +
+    "for an expiring download. Call list_templates first, then pass its field paths " +
     "in values. Registry, composite, formula, and AI fields resolve " +
     "automatically. Unknown keys fail unless allow_unused_values is true. " +
     "Missing required values always fail. Unfilled placeholders or failed AI " +
     "drafts fail unless completion_mode is allow_partial. Errors name exact " +
-    "paths; never guess required values. Output includes completionStatus.",
+    "paths; never guess required values. Use read_file_delivery_text for more text pages. To file the DOCX, pass download.downloadUrl as download_url to save_document.",
   inputSchema: fillTemplateArgsSchema,
   // openWorldHint: true because a manifest with a registry-lookup field
   // (see lookup-fields.ts) sends the fill through the shared business-
@@ -623,7 +642,9 @@ const SAVE_FILLED_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
     "document_id. Call list_templates for field paths; never guess required " +
     "values. Missing required values always fail. Unfilled placeholders or " +
     "failed AI drafts stop writes unless completion_mode is allow_partial. " +
-    "Returns document/version ids and fill diagnostics.",
+    "Returns document/version ids and fill diagnostics. Deprecated. Use " +
+    "fill_template with output_mode docx, then " +
+    `${FILE_DELIVERY_LEGACY_PATHS.saveFilledTemplate.replacement} with download_url from download.downloadUrl.`,
   inputSchema: saveFilledTemplateArgsSchema,
   annotations: {
     title: "Save filled template",
@@ -656,6 +677,7 @@ const TEMPLATE_TOOL_DEFINITIONS = [
   CREATE_TEMPLATE_TOOL_DEFINITION,
   CONFIGURE_TEMPLATE_FIELDS_TOOL_DEFINITION,
   PREVIEW_TEMPLATE_CONDITIONS_TOOL_DEFINITION,
+  REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION,
   REFORMAT_INTO_TEMPLATE_TOOL_DEFINITION,
 ] as const satisfies readonly McpToolDefinition[];
 
@@ -858,10 +880,8 @@ const FILL_TEMPLATE_OUTPUT_SCHEMA = v.union([
   v.strictObject({
     completionStatus: v.picklist(["complete", "partial"]),
     templateName: v.string(),
-    fileName: v.string(),
-    text: v.string(),
-    truncated: v.boolean(),
-    docxBase64: v.string(),
+    download: fileDeliverySchema,
+    ...fileDeliveryOutputAliases.filledDocx.entries,
     unmatchedPlaceholders: v.array(v.string()),
     unusedValues: v.array(v.string()),
     clauseWarnings: v.array(clauseDirectiveWarningSchema),
@@ -1119,6 +1139,76 @@ const admitTemplateFillAi = ({
     });
 };
 
+const deliverFilledTemplateDocx = async ({
+  context,
+  filled,
+  completionStatus,
+  includeText,
+}: {
+  context: AuthorizedMcpRequestContext;
+  filled: FilledTemplateWithText;
+  completionStatus: "complete" | "partial";
+  includeText: boolean | undefined;
+}): Promise<
+  | InternalToolErrorResult
+  | InternalToolSuccess<
+      v.InferInput<(typeof FILL_TEMPLATE_OUTPUT_SCHEMA.options)[0]>
+    >
+> => {
+  const stored = await (
+    context.testDependencies?.storeFileDelivery ?? storeFileDelivery
+  )({
+    bytes: new Uint8Array(filled.file.bytes),
+    contentType: DOCX_MIME_TYPE,
+    fileName: filled.fileName,
+    kind: "delivery",
+    organizationId: context.organizationId,
+    readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+    scopedDb: context.scopedDb,
+    signal: context.request?.signal ?? AbortSignal.any([]),
+    source: { kind: "background", reason: "MCP template fill" },
+    userId: context.userId,
+    includeText,
+  });
+  if (Result.isError(stored)) {
+    if (stored.error.cause instanceof FileDeliveryCapacityError) {
+      return structuredErrorResult({
+        code: "rate_limited",
+        message: stored.error.cause.message,
+        hint: "Wait for an earlier download to expire, then try again.",
+        retryable: true,
+      });
+    }
+    return internalFailureResult(
+      stored.error.cause,
+      "mcp.handleFillTemplateTool.storeFileDelivery",
+    );
+  }
+  return toolDataResult(
+    projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA.options[0], {
+      completionStatus,
+      templateName: filled.templateName,
+      download: stored.value.delivery,
+      ...fileDeliveryOutputAliases.filledDocx.project({
+        file: stored.value.delivery,
+        bytes: filled.file.bytes,
+        text: filled.text,
+        maxChars: TEMPLATE_FILL_TEXT_MAX_CHARS,
+      }),
+      unmatchedPlaceholders: filled.unmatchedPlaceholders,
+      unusedValues: filled.unusedValues,
+      clauseWarnings: filled.clauseWarnings,
+      structureErrors: filled.structureErrors,
+      aiFieldErrors: filled.aiFieldErrors.map((error) => ({
+        field: error.valuePath,
+        reason: error.reason,
+        message: error.message,
+      })),
+      decisions: filled.conditionDecisions.map(toFillConditionDecision),
+    }),
+  );
+};
+
 const handleFillTemplateTool: McpToolHandler<
   v.InferInput<typeof FILL_TEMPLATE_OUTPUT_SCHEMA>
 > = async (options) => {
@@ -1269,29 +1359,12 @@ const handleFillTemplateTool: McpToolHandler<
   }
 
   if (parsed.output.output_mode === "docx") {
-    const truncated = filled.text.length > TEMPLATE_FILL_TEXT_MAX_CHARS;
-    return toolDataResult(
-      projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA, {
-        completionStatus: completion.completionStatus,
-        templateName: filled.templateName,
-        fileName: filled.fileName,
-        text: truncated
-          ? filled.text.slice(0, TEMPLATE_FILL_TEXT_MAX_CHARS)
-          : filled.text,
-        truncated,
-        docxBase64: Buffer.from(filled.file.bytes).toBase64(),
-        unmatchedPlaceholders: filled.unmatchedPlaceholders,
-        unusedValues: filled.unusedValues,
-        clauseWarnings: filled.clauseWarnings,
-        structureErrors: filled.structureErrors,
-        aiFieldErrors: filled.aiFieldErrors.map((error) => ({
-          field: error.valuePath,
-          reason: error.reason,
-          message: error.message,
-        })),
-        decisions: filled.conditionDecisions.map(toFillConditionDecision),
-      }),
-    );
+    return await deliverFilledTemplateDocx({
+      context,
+      filled,
+      completionStatus: completion.completionStatus,
+      includeText: parsed.output.include_text,
+    });
   }
 
   // The shared preview reader the template preview routes use: it flattens
@@ -1318,7 +1391,7 @@ const handleFillTemplateTool: McpToolHandler<
   }
 
   return toolDataResult(
-    projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA, {
+    projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA.options[1], {
       completionStatus: completion.completionStatus,
       templateName: filled.templateName,
       fileName: filled.fileName,
@@ -2941,6 +3014,7 @@ export const TEMPLATE_TOOL_HANDLERS = {
   list_templates: handleListTemplatesTool,
   preview_template_conditions: handlePreviewTemplateConditionsTool,
   reformat_into_template: handleReformatIntoTemplateTool,
+  reformat_into_template_download: handleReformatIntoTemplateDownloadTool,
   save_filled_template: handleSaveFilledTemplateTool,
 } satisfies Record<
   (typeof TEMPLATE_TOOL_DEFINITIONS)[number]["name"],
@@ -2965,6 +3039,8 @@ export const TEMPLATE_TOOL_SET = defineMcpToolSet(
       PREVIEW_TEMPLATE_CONDITIONS_OUTPUT_SCHEMA,
     ),
     reformat_into_template: REFORMAT_INTO_TEMPLATE_OUTPUT_CONTRACT,
+    reformat_into_template_download:
+      REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_CONTRACT,
     save_filled_template: defineMcpToolOutput(
       SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA,
     ),

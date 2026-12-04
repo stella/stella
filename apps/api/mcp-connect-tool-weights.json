@@ -32,10 +32,18 @@
     {
       "name": "compare_documents",
       "nameChars": 17,
-      "descriptionChars": 506,
-      "inputSchemaChars": 3326,
-      "totalChars": 3849,
-      "estimatedTokens": 1561
+      "descriptionChars": 179,
+      "inputSchemaChars": 3489,
+      "totalChars": 3685,
+      "estimatedTokens": 1520
+    },
+    {
+      "name": "compare_documents_download",
+      "nameChars": 26,
+      "descriptionChars": 519,
+      "inputSchemaChars": 3205,
+      "totalChars": 3750,
+      "estimatedTokens": 1518
     },
     {
       "name": "configure_template_fields",
@@ -144,10 +152,10 @@
     {
       "name": "fill_template",
       "nameChars": 13,
-      "descriptionChars": 485,
-      "inputSchemaChars": 970,
-      "totalChars": 1468,
-      "estimatedTokens": 571
+      "descriptionChars": 586,
+      "inputSchemaChars": 1142,
+      "totalChars": 1741,
+      "estimatedTokens": 676
     },
     {
       "name": "get_usage",
@@ -422,6 +430,14 @@
       "estimatedTokens": 506
     },
     {
+      "name": "read_file_delivery_text",
+      "nameChars": 23,
+      "descriptionChars": 269,
+      "inputSchemaChars": 422,
+      "totalChars": 714,
+      "estimatedTokens": 274
+    },
+    {
       "name": "read_guidance",
       "nameChars": 13,
       "descriptionChars": 555,
@@ -464,10 +480,18 @@
     {
       "name": "reformat_into_template",
       "nameChars": 22,
-      "descriptionChars": 665,
+      "descriptionChars": 733,
       "inputSchemaChars": 1856,
-      "totalChars": 2543,
-      "estimatedTokens": 1003
+      "totalChars": 2611,
+      "estimatedTokens": 1025
+    },
+    {
+      "name": "reformat_into_template_download",
+      "nameChars": 31,
+      "descriptionChars": 736,
+      "inputSchemaChars": 2039,
+      "totalChars": 2806,
+      "estimatedTokens": 1106
     },
     {
       "name": "remove_matter_member",
@@ -528,18 +552,18 @@
     {
       "name": "save_document",
       "nameChars": 13,
-      "descriptionChars": 536,
-      "inputSchemaChars": 1450,
-      "totalChars": 1999,
-      "estimatedTokens": 788
+      "descriptionChars": 631,
+      "inputSchemaChars": 1604,
+      "totalChars": 2248,
+      "estimatedTokens": 883
     },
     {
       "name": "save_filled_template",
       "nameChars": 20,
-      "descriptionChars": 448,
+      "descriptionChars": 565,
       "inputSchemaChars": 1432,
-      "totalChars": 1900,
-      "estimatedTokens": 753
+      "totalChars": 2017,
+      "estimatedTokens": 792
     },
     {
       "name": "save_matter",
@@ -695,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 149032,
-    "estimatedTokens": 59188
+    "characters": 156845,
+    "estimatedTokens": 62306
   }
 }

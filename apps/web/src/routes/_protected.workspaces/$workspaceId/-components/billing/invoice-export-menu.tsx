@@ -18,6 +18,7 @@ import { useMessageLocale } from "@/i18n/message-locale";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { toBrowserApiUrl } from "@/lib/api-origins";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
@@ -105,10 +106,10 @@ export const InvoiceExportMenu = ({
           },
           { headers: { "Accept-Language": messageLocale } },
         );
-      // The presigned URL answers as an attachment under its file name.
+      // The download URL serves the file as an attachment.
       const { downloadUrl } = unwrapApiResponse(response);
       const link = document.createElement("a");
-      link.href = downloadUrl;
+      link.href = toBrowserApiUrl(downloadUrl);
       link.rel = "noopener";
       document.body.append(link);
       link.click();

@@ -2520,9 +2520,10 @@ if (!databaseUrl || !runPostgres) {
             >(contextOverrides),
           ),
           pdf: await pdfExport.handler(
-            createTestHandlerContext<Parameters<typeof pdfExport.handler>[0]>(
-              contextOverrides,
-            ),
+            createTestHandlerContext<Parameters<typeof pdfExport.handler>[0]>({
+              ...contextOverrides,
+              query: {},
+            }),
           ),
           renderedMatters,
           accounting: await scopedDb(async (tx) =>
