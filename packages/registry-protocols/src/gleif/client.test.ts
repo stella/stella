@@ -28,9 +28,9 @@ const stubTransport = (
   response: (url: URL) => Result<RegistryHttpResponse, RegistryFailure>,
 ) => {
   const calls: string[] = [];
-  const transport: RegistryTransport = (url) => {
+  const transport: RegistryTransport = async (url) => {
     calls.push(url.href);
-    return Promise.resolve(response(url));
+    return response(url);
   };
   return { calls, transport };
 };
@@ -127,7 +127,7 @@ describe("GLEIF accounting consolidation parents", () => {
     child.data.relationships["ultimate-parent"].links["lei-record"] =
       "https://outside.invalid/ultimate-parent";
     const { calls, transport } = stubTransport((url) => {
-      switch (url.pathname.split("/").at(-1)) {
+      switch (url.pathname.split("/").at(-1) ?? "") {
         case APPLE_SUBSIDIARY_LEI:
           return http(child);
         case "ultimate-parent":

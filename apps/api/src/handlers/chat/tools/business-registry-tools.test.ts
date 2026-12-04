@@ -81,16 +81,14 @@ describe("createBusinessRegistryTools", () => {
       enabledHandlers: [
         {
           ...BUSINESS_REGISTRY_DISPATCH["us-fdic"],
-          lookup: () =>
-            Promise.resolve(
-              new HandlerError({
-                status: 502,
-                code: "upstream_unavailable",
-                message: "The public registry has reached its request limit.",
-                retryable: true,
-                retryAfterMs: 30_000,
-              }),
-            ),
+          lookup: async () =>
+            new HandlerError({
+              status: 502,
+              code: "upstream_unavailable",
+              message: "The public registry has reached its request limit.",
+              retryable: true,
+              retryAfterMs: 30_000,
+            }),
         },
       ],
     })[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME];

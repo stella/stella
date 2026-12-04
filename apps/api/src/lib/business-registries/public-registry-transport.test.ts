@@ -28,17 +28,15 @@ test("honors Retry-After even when the response body stalls", async () => {
   });
   const transport = authorizedRegistryTransport("gleif", permit, "unobserved", {
     budget: localControls(),
-    fetchStream: (options) => {
+    fetchStream: async (options) => {
       expect(options.permit).toBe(permit);
       requests += 1;
-      return Promise.resolve(
-        Result.ok({
-          body,
-          headers: new Headers({ "retry-after": "15" }),
-          ok: false,
-          status: 429,
-        }),
-      );
+      return Result.ok({
+        body,
+        headers: new Headers({ "retry-after": "15" }),
+        ok: false,
+        status: 429,
+      });
     },
   });
 
@@ -62,15 +60,13 @@ test("rejects malformed UTF-8 before parsing registry JSON", async () => {
     "unobserved",
     {
       budget: localControls(),
-      fetchStream: () =>
-        Promise.resolve(
-          Result.ok({
-            body,
-            headers: new Headers(),
-            ok: true,
-            status: 200,
-          }),
-        ),
+      fetchStream: async () =>
+        Result.ok({
+          body,
+          headers: new Headers(),
+          ok: true,
+          status: 200,
+        }),
     },
   );
   expect(await transport(gleifUrl)).toMatchObject({
