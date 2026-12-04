@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import type { Mock } from "bun:test";
 import { eq } from "drizzle-orm";
@@ -8,6 +8,7 @@ import * as v from "valibot";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { readAdapterActivation } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { unreadPublisherError } from "@stll/case-law-ingestion-core/publisher-response";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import { caseLawSources, SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
@@ -23,10 +24,21 @@ import * as maintenanceLane from "@/api/lib/case-law/maintenance-lane";
 import { getSourceTotal } from "@/api/scripts/adapter-health-publisher";
 import { updateAdapter } from "@/api/tests/case-law/update-adapter-fixtures";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { readPublisherFixture } from "@/api/tests/helpers/publisher-read";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
 } from "@/api/tests/pglite-test-db";
+
+/** A publisher refusal as the real transport reports it. */
+const publisherRefusal = async (
+  options: Parameters<typeof readPublisherFixture>[0],
+) => {
+  const outcome = await readPublisherFixture(options);
+  return outcome.type === "refused"
+    ? outcome
+    : panic(`Expected a refused read, got ${outcome.type}`);
+};
 
 const key = ADAPTER_KEYS.COE_ECHR;
 const activation = readAdapterActivation({ OPT_IN_ADAPTERS: key });
@@ -333,12 +345,13 @@ test("a refusal returned by fleet health prevents the next fixture refresh from 
     .update(caseLawSources)
     .set({ config: {} })
     .where(eq(caseLawSources.id, source.id));
-  const refusal = new AdapterFetchError({
-    message: "Publisher rate limit",
+  const refusal = unreadPublisherError({
+    message: "Publisher refused the probe",
     adapterKey: key,
     cursor: null,
-    stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    outcome: await publisherRefusal({ status: 403, adapterKey: key }),
   });
+  expect(refusal.stopKind).toBe(INGESTION_STOP_KIND.PUBLISHER_REFUSAL);
   const fetchPage = spyOn(coeEchrAdapter, "fetchPage").mockImplementation(
     async () => Result.err(refusal),
   );

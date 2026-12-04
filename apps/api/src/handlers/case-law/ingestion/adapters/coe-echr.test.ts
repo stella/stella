@@ -285,7 +285,8 @@ test("a challenge served in an HTTP 200 response halts the entire crawl after on
     asFetchMock(async () => {
       requests++;
       return new Response(
-        '<html><title>Just a moment...</title><form id="challenge-form"></form></html>',
+        '<html><head><title>Just a moment...</title></head><body><script src="/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1"></script></body></html>',
+        { headers: { "Content-Type": "text/html" } },
       );
     }),
   );
@@ -317,7 +318,6 @@ test("a document challenge aborts the page before requesting later listed docume
         });
       }
       return new Response("publisher interstitial", {
-        status: 503,
         headers: { "cf-mitigated": "challenge" },
       });
     }),

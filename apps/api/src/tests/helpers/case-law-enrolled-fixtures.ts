@@ -1115,7 +1115,7 @@ ${plKioList("Zagadnienia merytoryczne w odwołaniu z Indeksu tematycznego", ["ra
 </div></div></div>
 </section></body></html>`;
 
-const PL_KIO_DOCUMENT = `<!DOCTYPE html><html><head><title>2845_2846_25.docx</title></head><body>
+const PL_KIO_DOCUMENT = `<!DOCTYPE html><html><head><title>2845_2846_25.docx</title></head><body style="max-width: 21cm;">
 <p>Sygn. akt: KIO 2845/25 KIO 2846/25</p><p>WYROK</p>
 <p>Warszawa, dnia 1 września 2025 roku</p>
 <p>Krajowa Izba Odwoławcza - w składzie: Przewodnicząca: Ewa Sikorska</p>
@@ -1158,6 +1158,9 @@ export const plKioFixture = (): EnrolledAdapterFixture => ({
         });
         if (Result.isError(fetched)) {
           return await Promise.reject(fetched.error);
+        }
+        if (fetched.value.type === "document-unavailable") {
+          return await Promise.reject(fetched.value.error);
         }
         return fetched.value.type === "built"
           ? fetched.value.decision
@@ -2403,7 +2406,7 @@ const AT_FINDOK_DOCUMENT_ID = "ffa6f670-dc36-42cc-ae37-52683327a048";
 const AT_FINDOK_CASE_NUMBER = "RV/2100968/2026";
 
 /** The manifest, as the ministry serves one, holding this decision's row. */
-const AT_FINDOK_MANIFEST = JSON.stringify({
+export const AT_FINDOK_MANIFEST = JSON.stringify({
   generierungsdatum: "18.09.2026 06:17",
   data: [
     {
@@ -2800,6 +2803,9 @@ export const plTkFixture = (): EnrolledAdapterFixture => ({
         });
         if (Result.isError(built)) {
           return await Promise.reject(built.error);
+        }
+        if (built.value.type === "document-unavailable") {
+          return await Promise.reject(built.value.error);
         }
         return built.value.type === "unkeyable"
           ? panic("pl-tk fixture did not build")

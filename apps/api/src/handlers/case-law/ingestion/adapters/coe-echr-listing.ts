@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
-  decodePublisherUtf8,
+  type PublisherPageEvidence,
+  readPublisherBytesPage,
+} from "@stll/case-law-adapters/publisher-page";
+import {
   readBodyBytes,
   readPublisher,
   unreadPublisherError,
@@ -10,10 +13,9 @@ import {
 import { adapterCatch } from "@stll/case-law-adapters/utils";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import type { ReadOutcome } from "@stll/case-law-ingestion-core/read-outcome";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { ZipArchive } from "@stll/docx-core/zip";
-import { load } from "@stll/html";
-import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { decodeBytes } from "@stll/mojibake/charsets";
 import type { Temporal } from "@stll/time";
 
@@ -41,7 +43,6 @@ const HUDOC_SCOPE = `contentsitename:ECHR AND (((doctype=HEJUD OR doctype=HFJUD)
 const HUDOC_RESULT_CAP = 10_000;
 export const HUDOC_LIST_PAGE_SIZE = 200;
 const HUDOC_TIMEOUT_MS = 30_000;
-const CHALLENGE_PREFIX_BYTES = 64 * 1024;
 
 export const hudocFailure = (message: string, cursor: string | null = null) =>
   new AdapterFetchError({ message, adapterKey: ECHR_KEY, cursor });
@@ -52,39 +53,29 @@ class HudocDailyResultCapError extends AdapterFetchError {
       message: `HUDOC day and language exceed the publisher result cap: ${window.from.toString()}, ${window.language}, ${count}`,
       adapterKey: ECHR_KEY,
       cursor: null,
-      stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
     });
     this.name = "HudocDailyResultCapError";
   }
 }
 
-const isChallengeHtml = (raw: string): boolean => {
-  if (!raw.trimStart().startsWith("<")) {
-    return false;
-  }
-  const $ = load(raw);
-  return (
-    $(
-      "#challenge-form, #cf-challenge-running, #cf-error-details, #cf-please-wait",
-    ).length > 0 ||
-    (raw.includes("_cf_chl_opt") &&
-      /<title>\s*Just a moment\.\.\.\s*<\/title>/iu.test(raw))
-  );
+/** A refusal is this read's typed failure, never a read outcome. */
+type HudocRead<TValue> = Exclude<ReadOutcome<TValue>, { type: "refused" }>;
+
+type HudocPage<TValue> = {
+  inspect: (body: Uint8Array) => Result<TValue, PublisherPageEvidence>;
+  /** Whether a valid answer would settle the request without content. */
+  isEmpty: (value: TValue) => boolean;
 };
 
-const interstitial = (response: Response) => {
-  const retryAfter = response.headers.get("Retry-After");
-  return new AdapterFetchError({
-    message: "HUDOC returned an interstitial instead of the publisher payload",
-    adapterKey: ECHR_KEY,
-    cursor: null,
-    httpStatus: response.status,
-    stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-    ...(retryAfter === null ? {} : { retryAfter }),
-  });
-};
-
-export const readHudoc = async (url: URL, signal?: AbortSignal) => {
+/**
+ * Read one HUDOC response through the shared page check, which owns challenge
+ * and refusal classification.
+ */
+export const readHudoc = async <TValue>(
+  url: URL,
+  { inspect, isEmpty }: HudocPage<TValue>,
+  signal?: AbortSignal,
+): Promise<Result<HudocRead<TValue>, AdapterFetchError>> => {
   const target = restrictOutboundUrl({
     rawUrl: url.toString(),
     hostPolicy: {
@@ -95,18 +86,16 @@ export const readHudoc = async (url: URL, signal?: AbortSignal) => {
   if (target === null) {
     return panic("HUDOC URL is outside the publisher origin");
   }
-  const isDocument = url.pathname === HUDOC_DOCUMENT_PATH;
   // A stopping refusal is thrown by the publisher read; it is this read's
   // typed failure, not an exception its callers must catch.
   const read = await Result.tryPromise({
     try: async () => {
       const outcome = await readPublisher(target, {
         adapterKey: ECHR_KEY,
-        fetchStage: isDocument ? "document" : "listing",
+        fetchStage:
+          url.pathname === HUDOC_DOCUMENT_PATH ? "document" : "listing",
         refusalMode: "stop-refusal",
         refusalScope: "source",
-        isRateLimitRedirect: (response) =>
-          response.headers.get("cf-mitigated") === "challenge",
         redirect: "error",
         timeoutMs: HUDOC_TIMEOUT_MS,
         signal,
@@ -120,35 +109,65 @@ export const readHudoc = async (url: URL, signal?: AbortSignal) => {
     return Result.err(read.error);
   }
   const { outcome, bytes } = read.value;
-  if (bytes.type === "refused") {
-    return Result.err(
-      unreadPublisherError({
-        message: "HUDOC refused the publisher request",
-        adapterKey: ECHR_KEY,
-        cursor: null,
-        outcome: bytes,
-      }),
-    );
-  }
-  if (outcome.type === "present" && bytes.type === "present") {
-    if (isDocument && outcome.value.status === 200) {
-      const directory = ZipArchive.readDirectory(bytes.value);
-      // A structurally recognized ZIP may still be unreadable by the DOCX parser.
-      if (directory.isErr() && directory.error.reason === "malformed") {
-        return Result.err(interstitial(outcome.value));
-      }
-    } else {
-      // Replacement decoding preserves challenge markers in a damaged prefix.
-      const prefix = decodePublisherUtf8(
-        bytes.value.subarray(0, CHALLENGE_PREFIX_BYTES),
+  switch (bytes.type) {
+    case "refused":
+      return Result.err(
+        unreadPublisherError({
+          message: "HUDOC refused the publisher request",
+          adapterKey: ECHR_KEY,
+          cursor: null,
+          outcome: bytes,
+        }),
       );
-      if (isChallengeHtml(prefix)) {
-        return Result.err(interstitial(outcome.value));
+    case "absent":
+      return Result.ok(bytes);
+    case "unavailable":
+      if (bytes.cause.kind !== "empty-body" || outcome.type !== "present") {
+        return Result.ok(bytes);
       }
-    }
+      break;
+    case "present":
+      break;
+    default:
+      bytes satisfies never;
+      return panic("Unhandled HUDOC body read");
   }
-  return Result.ok(bytes);
+  if (outcome.type !== "present") {
+    return panic("A HUDOC body was read without a response");
+  }
+  const checked = readPublisherBytesPage({
+    adapterKey: ECHR_KEY,
+    cursor: null,
+    headers: outcome.value.headers,
+    httpStatus: outcome.value.status,
+    body: bytes.type === "present" ? bytes.value : new Uint8Array(),
+    inspect,
+    isEmpty,
+  });
+  if (checked.isOk()) {
+    return Result.ok({ type: "present", value: checked.value });
+  }
+  // An empty body is checked for refusal evidence only; without it, it stays
+  // the transport's unavailable outcome.
+  return bytes.type === "unavailable" &&
+    checked.error.classification !== "refusal"
+    ? Result.ok(bytes)
+    : Result.err(checked.error);
 };
+
+/** The conversion route answers a DOCX; a ZIP the parser cannot read is still one. */
+export const HUDOC_DOCUMENT_PAGE = {
+  inspect: (body) => {
+    const directory = ZipArchive.readDirectory(body);
+    return directory.isErr() && directory.error.reason === "malformed"
+      ? Result.err({
+          type: "expected-content-missing",
+          message: "HUDOC answered the conversion route without a ZIP archive",
+        })
+      : Result.ok(body);
+  },
+  isEmpty: () => false,
+} satisfies HudocPage<Uint8Array>;
 
 type HudocWindow = {
   from: Temporal.PlainDate;
@@ -180,6 +199,35 @@ const HUDOC_LISTING = v.object({
   resultcount: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
   results: v.array(v.unknown()),
 });
+
+const HUDOC_LISTING_PAGE = {
+  inspect: (body) => {
+    const contents = decodeBytes(body, "utf-8");
+    if (contents === null) {
+      return Result.err({
+        type: "body-did-not-parse",
+        message: "HUDOC listing response is not valid UTF-8",
+      });
+    }
+    const json = Result.try((): unknown =>
+      JSON.parse(contents.replace(/^\uFEFF/u, "")),
+    );
+    if (json.isErr()) {
+      return Result.err({
+        type: "body-did-not-parse",
+        message: "HUDOC listing response is not JSON",
+      });
+    }
+    const parsed = v.safeParse(HUDOC_LISTING, json.value);
+    return parsed.success
+      ? Result.ok(parsed.output)
+      : Result.err({
+          type: "expected-content-invalid",
+          message: "HUDOC listing response has an invalid shape",
+        });
+  },
+  isEmpty: ({ results }) => results.length === 0,
+} satisfies HudocPage<v.InferOutput<typeof HUDOC_LISTING>>;
 
 type HudocListedRow =
   | {
@@ -267,7 +315,7 @@ const listHudoc = async (
   signal?: AbortSignal,
 ): Promise<Result<HudocListing, AdapterFetchError>> => {
   const url = queryUrl(coordinates);
-  const response = await readHudoc(url, signal);
+  const response = await readHudoc(url, HUDOC_LISTING_PAGE, signal);
   if (response.isErr()) {
     return Result.err(response.error);
   }
@@ -282,25 +330,7 @@ const listHudoc = async (
       }),
     );
   }
-  const contents = decodeBytes(outcome.value, "utf-8");
-  if (contents === null) {
-    return Result.err(
-      hudocFailure("HUDOC listing response is not valid UTF-8"),
-    );
-  }
-  const json = Result.try((): unknown =>
-    JSON.parse(contents.replace(/^\uFEFF/u, "")),
-  );
-  if (json.isErr()) {
-    return Result.err(hudocFailure("HUDOC listing response is not JSON"));
-  }
-  const parsed = v.safeParse(HUDOC_LISTING, json.value);
-  if (!parsed.success) {
-    return Result.err(
-      hudocFailure("HUDOC listing response has an invalid shape"),
-    );
-  }
-  const { resultcount, results } = parsed.output;
+  const { resultcount, results } = outcome.value;
   const expected = Math.min(
     coordinates.length,
     Math.max(0, resultcount - coordinates.start),

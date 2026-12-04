@@ -22,6 +22,12 @@ import {
   splitStoredDecisionTextMetadata,
   TEXT_FIELD_TYPE,
 } from "@/api/lib/case-law/decision-text";
+import {
+  isStoredReadUnavailable,
+  READ_OUTCOME_METADATA_KEY,
+} from "@/api/lib/errors/read-outcome";
+import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
+import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import { sortDeep } from "@/api/lib/sort-deep";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -151,6 +157,31 @@ const preserveStoredStatements = ({
   ...(existing.sections !== null ? { sections: existing.sections } : {}),
 });
 
+const metadataBeforeCompletion = (
+  stored: Record<string, unknown>,
+  candidate: IngestionResult,
+): Record<string, unknown> => {
+  const pending = stored[READ_OUTCOME_METADATA_KEY];
+  if (
+    partialObservationFromMetadata(stored).detail !==
+      OBSERVATION_DETAIL.SECONDARY_PENDING ||
+    !isStoredReadUnavailable(pending) ||
+    pending.scope !== "part"
+  ) {
+    return stored;
+  }
+  const completed = decodeSourceRawEnvelope(candidate.sourceRaw ?? "");
+  if (
+    completed?.["formex-state"] !== "formex:completed" ||
+    completed["formex"] === undefined
+  ) {
+    return stored;
+  }
+  return Object.fromEntries(
+    Object.entries(stored).filter(([key]) => key !== READ_OUTCOME_METADATA_KEY),
+  );
+};
+
 /** Completion may add a statement; it cannot revise or remove one. */
 export const protectEcjCompletion = ({
   existing,
@@ -199,7 +230,7 @@ export const protectEcjCompletion = ({
   const storedText = splitStoredDecisionTextMetadata(existing.metadata ?? {});
   const incomingText = splitStoredDecisionTextMetadata(candidate.metadata);
   const metadata = mergeMetadata({
-    existing: storedText.metadata,
+    existing: metadataBeforeCompletion(storedText.metadata, candidate),
     candidate: incomingText.metadata,
     path: "metadata",
     conflicts: fields,
@@ -328,11 +359,21 @@ export const protectEcjFormexParts = ({
   if (stored === null || incoming === null || after === undefined) {
     return { type: "review-required", fields: ["sourceRaw"] };
   }
+  const resolvesPending =
+    stored["formex-state"] === "formex:pending" &&
+    incoming["formex"] !== undefined &&
+    incoming["formex-state"] === "formex:completed";
   const fields: string[] = [];
   for (const key of new Set([
     ...Object.keys(stored),
     ...Object.keys(incoming),
   ])) {
+    if (
+      resolvesPending &&
+      (key === "formex-state" || key === "formex-original-zip")
+    ) {
+      continue;
+    }
     if (key !== "formex" && stored[key] !== incoming[key]) {
       fields.push(`sourceRaw.parts.${key}`);
     }

@@ -25,6 +25,8 @@ if (listed?.success !== true) {
 }
 const english = listed.output;
 const fetchState = createTestFetch();
+const CLOUDFLARE_CHALLENGE =
+  '<html><head><title>Just a moment...</title></head><body><script src="/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1"></script></body></html>';
 afterEach(() => fetchState.restore());
 
 test("the bounded HUDOC recheck can recover a stored placeholder without a listing revision", async () => {
@@ -98,7 +100,7 @@ test.each([
   { body: "%PDF-1.7", contentType: "application/pdf" },
   { body: "PK\x03\x04truncated", contentType: "application/octet-stream" },
 ])(
-  "the conversion route refuses a non-ZIP success response ($contentType)",
+  "the conversion route reports a non-ZIP success response as unavailable ($contentType)",
   async ({ body, contentType }) => {
     let requests = 0;
     fetchState.set(
@@ -117,14 +119,41 @@ test.each([
       status: "error",
       error: {
         cause: {
-          stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-          httpStatus: 200,
+          reason: "unexpected-format",
+          stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+          responseStatus: 200,
         },
       },
     });
     expect(requests).toBe(1);
   },
 );
+
+test("a bot challenge on the conversion route fails the build as a publisher refusal", async () => {
+  let requests = 0;
+  fetchState.set(
+    asFetchMock(async () => {
+      requests++;
+      return new Response(CLOUDFLARE_CHALLENGE, {
+        headers: { "Content-Type": "text/html" },
+      });
+    }),
+  );
+  const built = await Result.tryPromise(
+    async () => await coeEchrAdapter.reconciliation.buildDecision(english),
+  );
+  expect(built).toMatchObject({
+    status: "error",
+    error: {
+      cause: {
+        reason: "interstitial",
+        stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+        responseStatus: 200,
+      },
+    },
+  });
+  expect(requests).toBe(1);
+});
 
 test("the conversion route reads an intact DOCX despite its content type", async () => {
   fetchState.set(
@@ -208,7 +237,7 @@ test("the publisher total rejects invalid UTF-8 before interpreting JSON", async
 
 test("the publisher total classifies a challenge with an invalid UTF-8 byte as a refusal", async () => {
   const body = new TextEncoder().encode(
-    '<html><p>X</p><form id="challenge-form"></form></html>',
+    CLOUDFLARE_CHALLENGE.replace("<body>", "<body><p>X</p>"),
   );
   const marker = body.indexOf(0x58);
   expect(marker).toBeGreaterThan(0);
@@ -222,7 +251,7 @@ test("the publisher total classifies a challenge with an invalid UTF-8 byte as a
     error: {
       cause: {
         stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-        httpStatus: 200,
+        responseStatus: 200,
       },
     },
   });

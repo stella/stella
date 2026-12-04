@@ -24,6 +24,7 @@ import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import {
   ECHR_KEY,
+  HUDOC_DOCUMENT_PAGE,
   HUDOC_LIST_PAGE_SIZE,
   hudocFailure,
   listHudocWindowPage,
@@ -193,7 +194,7 @@ const readDocument = async (
       resolveHudocItemId(row) ??
       panic("Validated HUDOC row must have a document identity");
     const outcome = yield* Result.await(
-      readHudoc(hudocDocumentUrl(itemId), signal),
+      readHudoc(hudocDocumentUrl(itemId), HUDOC_DOCUMENT_PAGE, signal),
     );
     switch (outcome.type) {
       case "present": {

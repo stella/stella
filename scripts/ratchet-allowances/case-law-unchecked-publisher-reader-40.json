@@ -1,0 +1,6 @@
+{
+  "metric": "case-law-unchecked-publisher-readers",
+  "file": "packages/case-law-adapters/src/at-courts.ts#fetchListing/dependencies.readText",
+  "delta": 1,
+  "reason": "Register this publisher reader or response case awaiting fixture coverage."
+}

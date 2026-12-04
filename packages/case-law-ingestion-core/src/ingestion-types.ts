@@ -1,23 +1,4 @@
-// parser-output-unchanged: held checkpoint bookkeeping does not change parsed decisions.
-// parser-output-unchanged: adds a stored-document constructor; standing crawl and stored replay outputs are unchanged.
-// parser-output-unchanged: a decision type spelled as an address is refused at this boundary; every registered adapter emits printed labels, so their output is unchanged.
-// parser-output-unchanged: Removes migration-only field exclusions after all producers migrate.
-// parser-output-unchanged: Adds nested inventory addresses without changing result construction.
-// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
-// parser-output-unchanged: The optional reconciliation publisherCount field carries census observations; decision parser inputs and output are unchanged.
-// parser-output-unchanged: adapter callback normalization preserves successful parsing and translates typed read failures at its protocol boundary.
-// parser-output-unchanged: Stored-object readers and metadata-only replay outcomes leave ingestion parsing unchanged.
-// parser-output-unchanged: scopes adapter callbacks for telemetry while preserving their arguments, returned values and rejection behavior.
-// parser-output-unchanged: raw-envelope codecs move unchanged into their pure owner; bytes and validation are identical.
-// parser-output-unchanged: classifies thrown page-fetch failures at the shared adapter boundary.
-// parser-output-unchanged: document scheduling is checked against the source manifest; parsed output is unchanged.
-// parser-output-unchanged: Adds an optional observation-quality discriminator; publisher fields and document parsing are unchanged.
-// parser-output-unchanged: observer wiring returns the adapter’s same normalized SyncPage.
-// parser-output-unchanged: replay outcome type gains an optional legacy docket; no parser output changes.
-// parser-output-unchanged: The required reconciliation revision projection changes retry bookkeeping, not parsed decision output.
-// parser-output-unchanged: preserves explicit URL declarations; ordinary metadata strings are projected as before
-// parser-output-unchanged: a page may also report listed items whose read did not produce them; built decisions are unchanged.
-// parser-output-unchanged: adapter definitions keep their declared reconciliation types; parsed output is unchanged.
+// parser-output-unchanged: Preserve the accepted document projection and existing read-outcome hash while replaying held listing metadata.
 import { panic, Result, TaggedError } from "better-result";
 
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
@@ -47,6 +28,27 @@ import type {
   DocumentStageObserver,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
 import type { IngestionStopKind } from "@stll/legal-atlas/ingestion-cycle";
+// parser-output-unchanged: held checkpoint bookkeeping does not change parsed decisions.
+// parser-output-unchanged: adds a stored-document constructor; standing crawl and stored replay outputs are unchanged.
+// parser-output-unchanged: a decision type spelled as an address is refused at this boundary; every registered adapter emits printed labels, so their output is unchanged.
+// parser-output-unchanged: Removes migration-only field exclusions after all producers migrate.
+// parser-output-unchanged: Adds nested inventory addresses without changing result construction.
+// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
+// parser-output-unchanged: The optional reconciliation publisherCount field carries census observations; decision parser inputs and output are unchanged.
+// parser-output-unchanged: adapter callback normalization preserves successful parsing and translates typed read failures at its protocol boundary.
+// parser-output-unchanged: Stored-object readers and metadata-only replay outcomes leave ingestion parsing unchanged.
+// parser-output-unchanged: scopes adapter callbacks for telemetry while preserving their arguments, returned values and rejection behavior.
+// parser-output-unchanged: raw-envelope codecs move unchanged into their pure owner; bytes and validation are identical.
+// parser-output-unchanged: classifies thrown page-fetch failures at the shared adapter boundary.
+// parser-output-unchanged: document scheduling is checked against the source manifest; parsed output is unchanged.
+// parser-output-unchanged: Adds an optional observation-quality discriminator; publisher fields and document parsing are unchanged.
+// parser-output-unchanged: observer wiring returns the adapter’s same normalized SyncPage.
+// parser-output-unchanged: replay outcome type gains an optional legacy docket; no parser output changes.
+// parser-output-unchanged: The required reconciliation revision projection changes retry bookkeeping, not parsed decision output.
+// parser-output-unchanged: preserves explicit URL declarations; ordinary metadata strings are projected as before
+// parser-output-unchanged: a page may also report listed items whose read did not produce them; built decisions are unchanged.
+// parser-output-unchanged: adapter definitions keep their declared reconciliation types; parsed output is unchanged.
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { AdapterFetchError } from "./adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "./adapter-manifest";
@@ -57,6 +59,7 @@ import {
 } from "./document-stage-observation";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { isIngestionRecord } from "./internal-helpers";
+import type { OrderedDocumentHoldState } from "./ordered-document-hold-state";
 import type { ObservationDetail } from "./partial-observation";
 import {
   type PlainText,
@@ -65,6 +68,15 @@ import {
   toPlainText,
   toPlainTextMetadataObject,
 } from "./plain-text";
+import {
+  type HeldDocumentMarker,
+  isStoredReadUnavailable,
+  READ_OUTCOME_METADATA_KEY,
+  readHeldDocumentMarker,
+  type StoredReadOutcome,
+  storedReadUnavailable,
+  type UnavailablePublisherPageCause,
+} from "./read-outcome";
 import type { SkCollectionConnector } from "./sk-collection-enrichment";
 import {
   decodeSourceRawEnvelope,
@@ -647,6 +659,13 @@ export type SliceCoverage = {
 };
 
 /** A page of ingestion results with an optional cursor. */
+export type OrderedDocumentHold = {
+  state: OrderedDocumentHoldState;
+  listing: IngestionResult;
+  /** Adapter position immediately after the held row. */
+  resumeCursor?: string;
+};
+
 export type SyncPage = {
   decisions: IngestionResult[];
   /**
@@ -665,9 +684,19 @@ export type SyncPage = {
    * adapter, decides what each costs the page: see {@link UnreadListedItem}.
    */
   unreadItems?: readonly UnreadListedItem[] | undefined;
+  /** Position before the unread row once the prefix has been applied. */
+  unreadItemsHoldCursor?: string | undefined;
+  /** One held listing position awaiting a complete document or a canary read. */
+  orderedDocumentHold?: OrderedDocumentHold | undefined;
   nextCursor: string | null;
   /** Persist retry bookkeeping for this held page and end the cycle. */
-  holdCheckpoint?: { stopKind: IngestionStopKind } | undefined;
+  holdCheckpoint?:
+    | {
+        stopKind: IngestionStopKind;
+        reason?: string | undefined;
+        cooldownUntil?: string | undefined;
+      }
+    | undefined;
   /**
    * The listing request whose response these decisions were read from.
    *
@@ -715,6 +744,7 @@ export type UnreadOutcome =
   | {
       readonly type: "unavailable";
       readonly cause:
+        | UnavailablePublisherPageCause
         | { readonly kind: "status"; readonly status: number }
         | { readonly kind: "no-content"; readonly status: number }
         | { readonly kind: "empty-body"; readonly status: number }
@@ -738,6 +768,50 @@ export type UnreadListedItem = {
     isListingOnly: true;
   };
   outcome: UnreadOutcome;
+};
+
+/** The stored read marker participates in the listing's observation hash. */
+export const withStoredReadOutcome = (
+  listing: IngestionResult,
+  outcome: StoredReadOutcome | HeldDocumentMarker,
+): IngestionResult => {
+  // JSONB can return fields in a different order than the original read.
+  const stored =
+    outcome.type === "unavailable" ? storedReadUnavailable(outcome) : outcome;
+  const metadata = toPlainTextMetadataObject({
+    [READ_OUTCOME_METADATA_KEY]: stored,
+  });
+  if (metadata.isErr()) {
+    return panic(
+      `Unread outcome is not plain metadata: ${metadata.error.message}`,
+    );
+  }
+  return {
+    ...listing,
+    metadata: { ...listing.metadata, ...metadata.value },
+    isListingOnly: true,
+    rawHash: sha256Hex(`${listing.rawHash}|${JSON.stringify(stored)}`),
+  };
+};
+
+/** Replay a listing kept by the unread-item policy with its stored observation. */
+export const replayUnavailableListing = (
+  decision: IngestionResult,
+  stored: StoredRawReparseInput,
+  { hasDocument }: { hasDocument: boolean },
+): IngestionResult => {
+  const outcome = stored.metadata[READ_OUTCOME_METADATA_KEY];
+  if (!hasDocument) {
+    const ordered = readHeldDocumentMarker(outcome);
+    if (ordered !== undefined) {
+      return withStoredReadOutcome(decision, ordered);
+    }
+  }
+  return !hasDocument &&
+    isStoredReadUnavailable(outcome) &&
+    outcome.scope === "document"
+    ? withStoredReadOutcome(decision, outcome)
+    : decision;
 };
 
 export {
@@ -1228,6 +1302,8 @@ export type ReconciliationBuildOutcome =
   | {
       type: "built";
       decision: IngestionResult;
+      /** The listed record still exists, but the publisher withdrew its document. */
+      permanentlyUnavailable?: true;
       /**
        * Rows of their own the publisher states on the same page (the court
        * rulings attached to a decision), written after the decision.
@@ -1236,7 +1312,7 @@ export type ReconciliationBuildOutcome =
     }
   | { type: "built-supplement"; supplement: DecisionSupplement }
   | { type: "unkeyable" }
-  | { type: "detail-unavailable" };
+  | { type: "detail-unavailable"; permanentlyUnavailable?: true };
 
 /**
  * How a source's history divides into addressable slices.
@@ -1481,6 +1557,9 @@ export type SourceReconciliation = SourceSliceWalk & {
   listSlicePage: (
     options: ReconciliationSlicePageOptions,
   ) => Promise<ReconciliationSlicePage>;
+  /** Identifies a stored listing before publisher recovery makes a request. */
+  identityOfStoredListing?:
+    ((listing: Record<string, unknown>) => string | undefined) | undefined;
   buildDecision: (
     payload: unknown,
     signal?: AbortSignal,
@@ -2140,6 +2219,9 @@ export const defineSourceAdapter = <
               await inspectRecord(supplement.document);
             }
           }
+          if (page.value.orderedDocumentHold !== undefined) {
+            await inspectRecord(page.value.orderedDocumentHold.listing);
+          }
           if (page.value.unreadItems !== undefined) {
             for (const unread of page.value.unreadItems) {
               await inspectRecord(unread.listing);
@@ -2161,6 +2243,10 @@ export const defineSourceAdapter = <
     nextSlice: scoped(reconciliation.nextSlice),
     previousSlice: scoped(reconciliation.previousSlice),
     listSlicePage: scoped(reconciliation.listSlicePage),
+    identityOfStoredListing:
+      reconciliation.identityOfStoredListing === undefined
+        ? undefined
+        : scoped(reconciliation.identityOfStoredListing),
     buildDecision: inspectBuild(reconciliation.buildDecision),
     heldWithoutDetail:
       reconciliation.heldWithoutDetail === undefined

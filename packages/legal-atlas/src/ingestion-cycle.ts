@@ -77,6 +77,8 @@ type IngestionPipelineCounts = {
   searchVectorFailures: number;
   s3UploadFailures: number;
   pagesProcessed: number;
+  /** The cycle advanced only by escalating a listing with a failed document read. */
+  escalatedListingStopKind?: IngestionStopKind | undefined;
   nextCursor: string | null;
 };
 

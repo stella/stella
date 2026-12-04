@@ -132,7 +132,7 @@ const NSS_NO_RESULTS_PAGE =
   "<html><body><p>Počet nalezených záznamů: 0</p><table></table></body></html>";
 
 /** The Tribunal portal's print view, holding one ruling on its only page. */
-const TK_ONE_ROW_LISTING = `<html><body>
+const TK_ONE_ROW_LISTING = `<html><body><form id="wyszukiwanie">
   <span>Strona wyników: 1 z 1</span>
   <table><tbody id="wyszukiwanie:dataTable_data"><tr data-ri="0"><td>
     <div id="wyszukiwanie:dataTable:0:dokument_:dokument">
@@ -141,7 +141,7 @@ const TK_ONE_ROW_LISTING = `<html><body>
       <br />
     </div>
   </td></tr></tbody></table>
-</body></html>`;
+</form></body></html>`;
 
 /** A case page whose record states nothing and which holds no ruling tab. */
 const TK_EMPTY_CASE_PAGE =
