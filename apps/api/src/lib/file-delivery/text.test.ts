@@ -1,14 +1,20 @@
 import { PDF } from "@libpdf/core";
 import {
+  afterEach,
+  beforeEach,
   describe,
   expect,
-  onTestFinished,
   setDefaultTimeout,
   test,
 } from "bun:test";
 import * as v from "valibot";
 
-import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
+import {
+  admitWork,
+  readWorkPoolMetrics,
+  resetWorkAdmissionForTesting,
+} from "@/api/lib/load/work-admission";
+import { WORK_POOL_LIMITS } from "@/api/lib/load/work-pools";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 
@@ -23,6 +29,15 @@ import {
 setDefaultTimeout(30_000);
 
 describe("file delivery text", () => {
+  // Admission reads the process's real memory; these reads must not depend on
+  // what other suites in the same process hold. Tests that refuse set their own.
+  beforeEach(() => {
+    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+  });
+  afterEach(() => {
+    resetWorkAdmissionForTesting();
+  });
+
   test("gates opt-in, format and byte limits before reading a document", () => {
     const sizeBytes = FILE_DELIVERY_TEXT_MAX_BYTES + 1;
     expect(
@@ -112,8 +127,45 @@ describe("file delivery text", () => {
     ).toMatchObject({ status: "invalid_cursor" });
   });
 
+  test("puts the read off while every file-scan slot and waiter is taken", async () => {
+    const { slots, maxWaiters } = WORK_POOL_LIMITS["file-scan"];
+    const release = Promise.withResolvers<undefined>();
+    const held = Array.from(
+      { length: slots + maxWaiters },
+      async () =>
+        await admitWork({
+          pool: "file-scan",
+          kind: "test-hold",
+          run: async () => await release.promise,
+        }),
+    );
+    try {
+      expect(readWorkPoolMetrics()["file-scan"]).toMatchObject({
+        inFlight: slots,
+        queued: maxWaiters,
+      });
+      const refused = await extractFileDeliveryText({
+        bytes: await minimalDocx("<w:p><w:r><w:t>Terms</w:t></w:r></w:p>"),
+        contentType: DOCX_MIME_TYPE,
+        includeText: true,
+      });
+      expect(
+        v.safeParse(fileDeliveryTextSchema, refused).issues,
+      ).toBeUndefined();
+      expect(refused).toEqual({
+        status: "deferred",
+        hint: expect.stringContaining("read_file_delivery_text"),
+        retryAfterMs: expect.any(Number),
+      });
+      expect(readWorkPoolMetrics()["file-scan"].refusedBusy).toBe(1);
+      expect(readWorkPoolMetrics()["heavy-sidecar"].inFlight).toBe(0);
+    } finally {
+      release.resolve(undefined);
+      await Promise.all(held);
+    }
+  });
+
   test("puts the read off while admission refuses it, and reads it once admitted", async () => {
-    onTestFinished(() => resetWorkAdmissionForTesting());
     const args = {
       bytes: await minimalDocx("<w:p><w:r><w:t>Terms</w:t></w:r></w:p>"),
       contentType: DOCX_MIME_TYPE,

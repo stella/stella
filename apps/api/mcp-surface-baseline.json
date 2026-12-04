@@ -258,9 +258,9 @@
       "documents": {"title": 13, "description": 520, "inputSchema": 727, "outputSchema": 2791, "annotations": 91, "payloadUtf8Bytes": 4285}
     },
     "read_file_delivery_text": {
-      "advanced": {"title": 24, "description": 269, "inputSchema": 422, "outputSchema": 485, "annotations": 102, "payloadUtf8Bytes": 1455},
-      "default": {"title": 24, "description": 269, "inputSchema": 422, "outputSchema": 485, "annotations": 102, "payloadUtf8Bytes": 1455},
-      "documents": {"title": 24, "description": 269, "inputSchema": 422, "outputSchema": 485, "annotations": 102, "payloadUtf8Bytes": 1455}
+      "advanced": {"title": 24, "description": 269, "inputSchema": 422, "outputSchema": 401, "annotations": 102, "payloadUtf8Bytes": 1371},
+      "default": {"title": 24, "description": 269, "inputSchema": 422, "outputSchema": 401, "annotations": 102, "payloadUtf8Bytes": 1371},
+      "documents": {"title": 24, "description": 269, "inputSchema": 422, "outputSchema": 401, "annotations": 102, "payloadUtf8Bytes": 1371}
     },
     "read_guidance": {
       "advanced": {"title": 23, "description": 555, "inputSchema": 363, "outputSchema": 1666, "annotations": 101, "payloadUtf8Bytes": 2851},

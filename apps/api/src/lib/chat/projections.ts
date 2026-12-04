@@ -3202,7 +3202,7 @@ const [
   invalidFileTextCursor,
   deferredFileText,
 ] = fileDeliveryTextSchema.options;
-const CHAT_FILE_DELIVERY_TEXT_PROJECTION = v.variant("status", [
+const READ_FILE_DELIVERY_TEXT_BRANCHES = [
   projectionBranch(
     v.strictObject({
       ...availableFileText.entries,
@@ -3215,11 +3215,17 @@ const CHAT_FILE_DELIVERY_TEXT_PROJECTION = v.variant("status", [
   projectionBranch(v.strictObject(unrequestedFileText.entries)),
   projectionBranch(v.strictObject(failedFileText.entries)),
   projectionBranch(v.strictObject(invalidFileTextCursor.entries)),
+] as const;
+
+// read_file_delivery_text answers a busy read with the retryable admission
+// error, so only inline text on a delivery can say it is not read yet.
+const CHAT_FILE_DELIVERY_TEXT_PROJECTION = v.variant("status", [
+  ...READ_FILE_DELIVERY_TEXT_BRANCHES,
   projectionBranch(v.strictObject(deferredFileText.entries)),
 ]);
 
 export const READ_FILE_DELIVERY_TEXT_PROJECTION = v.strictObject({
-  text: CHAT_FILE_DELIVERY_TEXT_PROJECTION,
+  text: v.variant("status", READ_FILE_DELIVERY_TEXT_BRANCHES),
 });
 
 const CHAT_FILE_DELIVERY_PROJECTION = v.strictObject({
