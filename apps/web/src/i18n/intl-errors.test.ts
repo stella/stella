@@ -1,9 +1,15 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { createTranslator, IntlError, IntlErrorCode } from "use-intl/core";
 
-import { intlErrorHandlers, messageDomainOf } from "@/i18n/intl-errors";
+import {
+  intlErrorHandlers,
+  messageDomainOf,
+  MissingMessageError,
+  reportMissingMessage,
+} from "@/i18n/intl-errors";
 import enBilling from "@/i18n/namespaces/en/billing.json";
 import enCore from "@/i18n/namespaces/en/core.json";
+import { getAnalytics } from "@/lib/analytics/provider";
 
 test("a key resolves to the domain namespaces.json files it under", () => {
   expect(messageDomainOf("common.accept")).toBe("core");
@@ -43,4 +49,34 @@ test("other intl errors keep the key path as their fallback", () => {
       namespace: "billing",
     }),
   ).toBe("billing.amount");
+});
+
+test("a missing message is reported once per locale and key", () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  const missing = (locale: string, key: string) =>
+    new MissingMessageError({
+      message: `Message "${key}" is not loaded for locale "${locale}".`,
+      key,
+      domain: messageDomainOf(key),
+      locale,
+    });
+  try {
+    for (let render = 0; render < 3; render += 1) {
+      reportMissingMessage(missing("de", "billing.amount"));
+    }
+    reportMissingMessage(missing("fr", "billing.amount"));
+    reportMissingMessage(missing("de", "billing.rate"));
+
+    expect(
+      capture.mock.calls.map(([error]) =>
+        error instanceof MissingMessageError
+          ? `${error.locale} ${error.key}`
+          : "other",
+      ),
+    ).toEqual(["de billing.amount", "fr billing.amount", "de billing.rate"]);
+  } finally {
+    capture.mockRestore();
+  }
 });

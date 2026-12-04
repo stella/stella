@@ -23,6 +23,23 @@ const FAILS_LOUDLY = import.meta.env.DEV || import.meta.env.NODE_ENV === "test";
 export const messageDomainOf = (key: string): MessageDomain | "unmapped" =>
   DOMAIN_OF_TOP_KEY[key.split(".", 1).at(0) ?? ""] ?? "unmapped";
 
+// One report per locale and key for the page's lifetime: a missing key
+// misses on every render.
+const reportedMissing = new Set<string>();
+
+/** Reports a missing message to telemetry, once per locale and key. */
+export const reportMissingMessage = (missing: MissingMessageError): void => {
+  const id = `${missing.locale}\u0000${missing.key}`;
+  if (reportedMissing.has(id)) {
+    return;
+  }
+  reportedMissing.add(id);
+  getAnalytics().captureError(missing, {
+    fingerprintKey: `intlMissingMessage:${encodeURIComponent(missing.key)}`,
+    scope: { type: "handler", handlerId: "intl:missingMessage" },
+  });
+};
+
 type IntlErrorHandlers = Required<
   Pick<IntlConfig, "onError" | "getMessageFallback">
 >;
@@ -61,10 +78,7 @@ export const intlErrorHandlers = (locale: string): IntlErrorHandlers => ({
     if (FAILS_LOUDLY) {
       return panic(missing.message, missing);
     }
-    getAnalytics().captureError(missing, {
-      fingerprintKey: `intlMissingMessage:${encodeURIComponent(path)}`,
-      scope: { type: "handler", handlerId: "intl:missingMessage" },
-    });
+    reportMissingMessage(missing);
     return "";
   },
 });
