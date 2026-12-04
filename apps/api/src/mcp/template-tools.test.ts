@@ -31,12 +31,14 @@ import type { templateDecideConditionsLogic } from "@/api/lib/templates/template
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { MCP_MAX_REQUEST_BODY_BYTES } from "@/api/mcp/constants";
 import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
+import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
 import { TEMPLATE_FIELD_REFERENCE_URI } from "@/api/mcp/template-field-reference";
 import { TEMPLATE_MARKER_REFERENCE_URI } from "@/api/mcp/template-marker-reference";
 import { TEMPLATE_TOOL_SET } from "@/api/mcp/template-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -138,6 +140,25 @@ const roleDenied = (toolName: string) => [
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** What `detail: "full"` adds to the one template a list_templates page holds. */
+const listedTemplateDetail = (
+  result: Awaited<ReturnType<typeof handleMcpToolCall>>,
+): Record<string, unknown> => {
+  const payload = parseToolPayload(result);
+  const templates: unknown = isRecord(payload)
+    ? payload["templates"]
+    : undefined;
+  const listed: unknown =
+    Array.isArray(templates) && templates.length === 1
+      ? templates.at(0)
+      : undefined;
+  const detail = isRecord(listed) ? listed["detail"] : undefined;
+  if (!isRecord(detail)) {
+    throw new TypeError("Expected one listed template with its detail");
+  }
+  return detail;
+};
 
 /** One property of the advertised `fields` overlay item schema. */
 const fieldOverlayProperty = (schema: unknown, property: string): unknown => {
@@ -895,7 +916,7 @@ describe("MCP template tools", () => {
     } satisfies DescribeTemplateResult);
 
     const result = await handleMcpToolCall({
-      args: { template_id: TEMPLATE_ID },
+      args: { ids: [TEMPLATE_ID], detail: "full" },
       context: listedTemplateContext(),
       toolName: "list_templates",
     });
@@ -903,7 +924,8 @@ describe("MCP template tools", () => {
     expect(describeStoredTemplateMock).toHaveBeenCalledWith(
       expect.objectContaining({ templateId: TEMPLATE_ID }),
     );
-    expect(parseToolPayload(result)).toMatchObject({
+    const detail = listedTemplateDetail(result);
+    expect(detail).toMatchObject({
       name: "Company POA",
       fields: [
         expect.objectContaining({
@@ -955,20 +977,18 @@ describe("MCP template tools", () => {
         },
       ],
     });
-    const payload = parseToolPayload(result);
     if (
-      !isRecord(payload) ||
-      !isRecord(payload["configure"]) ||
-      !Array.isArray(payload["configure"]["fields"])
+      !isRecord(detail["configure"]) ||
+      !Array.isArray(detail["configure"]["fields"])
     ) {
       throw new TypeError("Expected a configure field skeleton");
     }
-    for (const field of payload["configure"]["fields"]) {
+    for (const field of detail["configure"]["fields"]) {
       expect(field).not.toHaveProperty("visible_when");
       expect(field).not.toHaveProperty("visibleWhen");
       expect(field).not.toHaveProperty("itemAliases");
     }
-    expect(payload["configure"]).not.toHaveProperty("arrays");
+    expect(detail["configure"]).not.toHaveProperty("arrays");
   });
 
   test("list_templates (detail) anonymizes nested field option text", async () => {
@@ -1028,13 +1048,13 @@ describe("MCP template tools", () => {
     );
 
     const result = await handleMcpToolCall({
-      args: { template_id: TEMPLATE_ID },
+      args: { ids: [TEMPLATE_ID], detail: "full" },
       context: listedTemplateContext(),
       mode: "anonymized",
       toolName: "list_templates",
     });
 
-    expect(parseToolPayload(result)).toMatchObject({
+    expect(listedTemplateDetail(result)).toMatchObject({
       name: "[PERSON_1] POA",
       fields: [
         {
@@ -1184,7 +1204,10 @@ describe("MCP template tools", () => {
       await handleMcpToolCall({
         args: { template_id: TEMPLATE_ID },
         context: listedTemplateContext(),
-        toolName: "list_templates",
+        toolName: uncheckedMcpToolName(
+          "list_templates",
+          "checks the retired template_id alias",
+        ),
       }),
     );
     const current = recordPayload(
@@ -1226,7 +1249,7 @@ describe("MCP template tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { template_id: MISSING_TEMPLATE_ID },
+      args: { ids: [MISSING_TEMPLATE_ID], detail: "full" },
       context: createContext(),
       toolName: "list_templates",
     });
@@ -1252,7 +1275,7 @@ describe("MCP template tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { template_id: TEMPLATE_ID },
+      args: { ids: [TEMPLATE_ID], detail: "full" },
       context: listedTemplateContext(),
       toolName: "list_templates",
     });
@@ -2832,7 +2855,7 @@ describe("MCP template tools", () => {
       },
     );
     const args = {
-      action: "create_document",
+      action: "create_document" as const,
       template_id: TEMPLATE_ID,
       matter_id: WORKSPACE_ID,
       idempotency_key: "undecided-condition",
@@ -4328,7 +4351,10 @@ describe("MCP template tools", () => {
     const result = await handleMcpToolCall({
       args: { template_id: TEMPLATE_ID, fields },
       context: createContext(),
-      toolName: "configure_template_fields",
+      toolName: uncheckedMcpToolName(
+        "configure_template_fields",
+        "sends entries the schema refuses",
+      ),
     });
     expect(result.isError).toBeFalsy();
     const payload = asTestRaw<{
@@ -4563,7 +4589,10 @@ describe("MCP template tools", () => {
         ],
       },
       context: createContext(),
-      toolName: "configure_template_fields",
+      toolName: uncheckedMcpToolName(
+        "configure_template_fields",
+        "sends null for optional entry properties",
+      ),
     });
 
     expect(result.isError).not.toBe(true);
@@ -4708,9 +4737,7 @@ describe("MCP template tools", () => {
       dateFormat: null,
     });
 
-    const configureConditions = async (
-      fields: readonly Record<string, unknown>[],
-    ) => {
+    const describeConditionedTemplate = () => {
       configureTemplateFieldsMock.mockImplementation(async function* () {
         yield* [];
         return Result.ok({ issues: [], manifest: { version: 1, fields: [] } });
@@ -4723,6 +4750,12 @@ describe("MCP template tools", () => {
           ],
         }),
       );
+    };
+
+    const configureConditions = async (
+      fields: RegisteredMcpToolInput<"configure_template_fields">["fields"],
+    ) => {
+      describeConditionedTemplate();
       return await handleMcpToolCall({
         args: { template_id: TEMPLATE_ID, fields },
         context: createContext(),
@@ -4749,15 +4782,30 @@ describe("MCP template tools", () => {
     });
 
     test("a described field sent back under the previous release's key is applied", async () => {
-      const result = await configureConditions([
-        { path: "company", label: "Company", visibleWhen: "type == 'corp'" },
-        {
-          path: "signed_on",
-          label: "Signed on",
-          visible_when: null,
-          visibleWhen: null,
+      describeConditionedTemplate();
+      const result = await handleMcpToolCall({
+        args: {
+          template_id: TEMPLATE_ID,
+          fields: [
+            {
+              path: "company",
+              label: "Company",
+              visibleWhen: "type == 'corp'",
+            },
+            {
+              path: "signed_on",
+              label: "Signed on",
+              visible_when: null,
+              visibleWhen: null,
+            },
+          ],
         },
-      ]);
+        context: createContext(),
+        toolName: uncheckedMcpToolName(
+          "configure_template_fields",
+          "checks the retired visibleWhen alias",
+        ),
+      });
 
       expect(result.isError).toBeFalsy();
       expect(configuredPaths()).toEqual(["company", "signed_on"]);
@@ -4861,7 +4909,10 @@ describe("MCP template tools", () => {
         ],
       },
       context: createContext(),
-      toolName: "configure_template_fields",
+      toolName: uncheckedMcpToolName(
+        "configure_template_fields",
+        "sends a strict client's nulls for unset properties",
+      ),
     });
 
     expect(result.isError).toBeFalsy();
@@ -4896,7 +4947,10 @@ describe("MCP template tools", () => {
         file: null,
       },
       context: createContext(),
-      toolName: "create_template",
+      toolName: uncheckedMcpToolName(
+        "create_template",
+        "sends a strict client's null for the unused file source",
+      ),
     });
 
     expect(result.isError).toBeFalsy();
@@ -4985,7 +5039,10 @@ describe("MCP template tools", () => {
         ],
       },
       context: createContext(),
-      toolName: "configure_template_fields",
+      toolName: uncheckedMcpToolName(
+        "configure_template_fields",
+        "sends parts, a property the schema drops",
+      ),
     });
 
     expect(parseToolPayload(result)).toMatchObject({
@@ -5118,7 +5175,10 @@ describe("MCP template tools", () => {
         ],
       },
       context: createContext(),
-      toolName: "configure_template_fields",
+      toolName: uncheckedMcpToolName(
+        "configure_template_fields",
+        "sends a model's placeholder-filled entries with retired keys",
+      ),
     });
 
     expect(result.isError).toBeFalsy();
@@ -5269,7 +5329,10 @@ describe("MCP template tools", () => {
         ],
       },
       context: createContext(),
-      toolName: "configure_template_fields",
+      toolName: uncheckedMcpToolName(
+        "configure_template_fields",
+        "sends date formats as strings the schema refuses",
+      ),
     });
 
     expect(result.isError).toBeFalsy();
@@ -5307,7 +5370,10 @@ describe("MCP template tools", () => {
       // the contradiction with the full read is what the call is refused for.
       args: { ...read, cursor: "YWJj" },
       context: createContext(),
-      toolName: "list_templates",
+      toolName: uncheckedMcpToolName(
+        "list_templates",
+        "one row checks the retired template_id alias",
+      ),
     });
 
     expect(result.isError).toBe(true);
