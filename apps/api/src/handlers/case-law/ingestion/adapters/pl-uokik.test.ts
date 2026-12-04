@@ -1024,6 +1024,26 @@ describe("the year census", () => {
     });
   });
 
+  test("a valid empty slice is read with a Retry-After header", async () => {
+    testFetchState.set(
+      asFetchMock(async () =>
+        Response.json(
+          { "@toplevelentries": "0", viewentry: [] },
+          { headers: { "Retry-After": "30" } },
+        ),
+      ),
+    );
+    expect(
+      await plUokikAdapter.reconciliation.listSlicePage({
+        slice: "0000",
+        page: 0,
+      }),
+    ).toEqual({
+      items: [],
+      totalPages: 0,
+    });
+  });
+
   test("a row whose page failed is not counted held", async () => {
     const entries = await capturedEntries();
     const model = await registerOverFixtures([entryOf(entries, FILELESS)]);

@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 
 import {
   PublisherPageError,
-  type PublisherPageEvidence,
   readPublisherBytesPage,
   readPublisherTextPage,
   validatePublisherPage,
@@ -43,17 +42,52 @@ describe("publisher response failure grading inputs", () => {
     publisher_refusal: "anticipated",
     adapter_error: "defect",
   } as const;
+  const missingContent = () =>
+    Result.err({ type: "expected-content-missing" } as const);
   const evidence = {
-    "too-small": "too-small",
-    "content-type": "content-type",
-    interstitial: "invalid-shape",
-    "relayed-refusal": "relayed-error",
-    "unexpected-format": "unexpected-format",
-    "invalid-syntax": "invalid-syntax",
-    "invalid-shape": "invalid-shape",
-  } as const satisfies Record<
+    "too-small": () =>
+      readPublisherTextPage({ ...context, body: "", inspect: missingContent }),
+    "content-type": () =>
+      validatePublisherPage({
+        ...context,
+        body: "<html></html>",
+        expectation: { kind: "json" },
+      }),
+    interstitial: () =>
+      readPublisherTextPage({
+        ...context,
+        body: "{}",
+        headers: new Headers({ "retry-after": "5" }),
+        inspect: missingContent,
+      }),
+    "relayed-refusal": () =>
+      readPublisherTextPage({
+        ...context,
+        body: "{}",
+        inspect: () =>
+          Result.err({ type: "relay-envelope", refusalEvidence: "documented" }),
+      }),
+    "unexpected-format": () =>
+      readPublisherTextPage({
+        ...context,
+        body: "<h1>Maintenance</h1>",
+        inspect: missingContent,
+      }),
+    "invalid-syntax": () =>
+      validatePublisherPage({
+        ...context,
+        body: "{",
+        expectation: { kind: "json" },
+      }),
+    "invalid-shape": () =>
+      readPublisherTextPage({
+        ...context,
+        body: "{}",
+        inspect: missingContent,
+      }),
+  } satisfies Record<
     PublisherPageError["reason"],
-    PublisherPageEvidence["type"]
+    () => Result<unknown, PublisherPageError>
   >;
 
   test("covers every publisher response rejection", () => {
@@ -62,17 +96,7 @@ describe("publisher response failure grading inputs", () => {
 
   for (const reason of reasons) {
     test(`classifies ${reason} without losing the publisher outcome`, () => {
-      const error = pageError(
-        readPublisherTextPage({
-          ...context,
-          body: "{}",
-          headers:
-            reason === "interstitial"
-              ? new Headers({ "retry-after": "5" })
-              : undefined,
-          inspect: () => Result.err({ type: evidence[reason] }),
-        }),
-      );
+      const error = pageError(evidence[reason]());
       expect(error.stopKind).toBe(expected[reason]);
       expect(
         gradeFailure(
@@ -132,8 +156,9 @@ describe("publisher response contracts", () => {
     },
     {
       name: "rate limit header",
-      body: "{}",
+      body: '{"error":"temporarily withheld"}',
       kind: "json",
+      shape: (value: unknown) => Array.isArray(value),
       headers: new Headers({ "retry-after": "5" }),
       reason: "interstitial",
     },
@@ -322,8 +347,8 @@ test("inherited publisher failures preserve their finite rejection reason", () =
     const error = pageError(
       readPublisherTextPage({
         ...context,
-        body: "{}",
-        inspect: () => Result.err({ type: reason }),
+        body: reason === "too-small" ? "" : "{}",
+        inspect: () => Result.err({ type: "expected-content-missing" }),
       }),
     );
     expect(readEvidence(error).nodes.at(0)?.discriminators).toEqual({
@@ -419,7 +444,7 @@ describe("a bot-management challenge in place of the publisher", () => {
         readPublisherTextPage({
           ...context,
           body,
-          inspect: Result.ok,
+          inspect: () => Result.err({ type: "expected-content-missing" }),
         }),
       ),
     ).toMatchObject({
@@ -438,6 +463,43 @@ describe("a bot-management challenge in place of the publisher", () => {
         expectation: { kind: "html" },
       }).isOk(),
     ).toBe(true);
+  });
+
+  test("an expected page is retained with a vendor marker, login and refresh hints", () => {
+    const body =
+      '<html><head><meta http-equiv="refresh" content="30"><script src="/_Incapsula_Resource"></script></head><body><form><input type="password"></form><article>Published decision</article></body></html>';
+    expect(
+      readPublisherTextPage({
+        ...context,
+        body,
+        headers: new Headers({ "retry-after": "30" }),
+        httpStatus: 200,
+        inspect: () => Result.ok({ title: "Published decision" }),
+      }).unwrap(),
+    ).toEqual({ title: "Published decision" });
+  });
+
+  test("Retry-After does not override a valid JSON listing", () => {
+    expect(
+      validatePublisherPage({
+        ...context,
+        body: "[]",
+        headers: new Headers({ "retry-after": "30" }),
+        httpStatus: 200,
+        expectation: { kind: "json", shape: Array.isArray },
+      }).unwrap(),
+    ).toEqual([]);
+  });
+
+  test("a header-only challenge takes precedence over an empty-body fallback", () => {
+    const result = readPublisherTextPage({
+      ...context,
+      body: "",
+      emptyBody: "inspect",
+      headers: new Headers({ "cf-mitigated": "challenge" }),
+      inspect: () => Result.ok([]),
+    });
+    expect(pageError(result).classification).toBe("refusal");
   });
 
   test("the publisher's own answers carry no challenge", () => {

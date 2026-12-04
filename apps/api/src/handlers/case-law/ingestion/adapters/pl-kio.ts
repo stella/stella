@@ -1290,7 +1290,11 @@ type RequestOptions = {
 
 /** A response read up to the cap, typed by what the publisher established. */
 type Received = {
-  outcome: ReadOutcome<{ bytes: Uint8Array; headers: Headers }>;
+  outcome: ReadOutcome<{
+    bytes: Uint8Array;
+    headers: Headers;
+    httpStatus: number;
+  }>;
   url: string;
 };
 
@@ -1337,7 +1341,11 @@ const receive = async ({
       outcome:
         responseKind === "document"
           ? readUnavailable({ kind: "empty-body", status })
-          : readPresent({ bytes: new Uint8Array(), headers }),
+          : readPresent({
+              bytes: new Uint8Array(),
+              headers,
+              httpStatus: status,
+            }),
       url,
     };
   }
@@ -1374,13 +1382,16 @@ const receive = async ({
       url,
     };
   }
-  return { outcome: readPresent({ bytes: read.value, headers }), url };
+  return {
+    outcome: readPresent({ bytes: read.value, headers, httpStatus: status }),
+    url,
+  };
 };
 
 const request = async (
   options: RequestOptions,
 ): Promise<{
-  outcome: ReadOutcome<{ body: string; headers: Headers }>;
+  outcome: ReadOutcome<{ body: string; headers: Headers; httpStatus: number }>;
   url: string;
 }> => {
   const { outcome, url } = await receive(options);
@@ -1389,6 +1400,7 @@ const request = async (
         outcome: readPresent({
           body: new TextDecoder().decode(outcome.value.bytes),
           headers: outcome.value.headers,
+          httpStatus: outcome.value.httpStatus,
         }),
         url,
       }
@@ -1468,7 +1480,7 @@ const listPage = async ({
       const listing = readPlKioListing(body);
       if (listing === null) {
         return Result.err({
-          type: "invalid-shape",
+          type: "expected-content-missing",
           message:
             "orzeczenia.uzp.gov.pl: listing answered a page with no result count",
         });
@@ -1478,7 +1490,7 @@ const listPage = async ({
       if (listing.rows.length !== expected) {
         // A short answer cannot checkpoint past the rows its count promises.
         return Result.err({
-          type: "invalid-shape",
+          type: "expected-content-invalid",
           message: `orzeczenia.uzp.gov.pl: listing page ${page} held ${listing.rows.length} rows where its count of ${total} promises ${expected}`,
         });
       }
@@ -1568,9 +1580,8 @@ export const fetchPlKioDecision = async ({
       const record = readPlKioDetail(body);
       return record === null
         ? Result.err({
-            type: "invalid-shape",
+            type: "expected-content-missing",
             message: `orzeczenia.uzp.gov.pl: record ${id} answered unreadable detail`,
-            httpStatus: 200,
           })
         : Result.ok({ record, body });
     },

@@ -11,7 +11,7 @@
 // parser-output-unchanged: a bot-management challenge fails the request as a publisher refusal; parsed decisions are unchanged.
 import { panic, Result } from "better-result";
 
-import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import type { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
@@ -322,18 +322,13 @@ export const readPlSnEnvelope = (value: unknown): unknown => {
   return isRecord(inner) && "data" in inner ? inner["data"] : null;
 };
 
-type PlSnRefusal = { error: string; status: number | undefined };
+type PlSnRelayError = { error: string; status: number | undefined };
 
 /**
- * The upstream's refusal, which the proxy also relays inside the envelopes,
- * where a payload belongs: `{"error":"Brak tokenu","debug":{"json_status":429}}`
- * is its rate limit.
- *
- * Every task has to ask, not only the listing. Read as a payload, a refused
- * detail is a detail with no fields and a refused document is a decision with
- * no file, and the row is stored empty while the cursor moves on.
+ * The proxy puts upstream errors where a payload belongs. Preserve its error
+ * text and optional upstream status for classification.
  */
-export const readPlSnRefusal = (payload: unknown): PlSnRefusal | null => {
+const readPlSnRelayError = (payload: unknown): PlSnRelayError | null => {
   if (!isRecord(payload) || typeof payload["error"] !== "string") {
     return null;
   }
@@ -364,17 +359,10 @@ type ProxyRequestOptions = {
   timeoutMs: number;
 };
 
-const proxyError = (cursor: string, message: string): AdapterFetchError =>
-  new AdapterFetchError({
-    message: `sn.pl: ${message}`,
-    adapterKey: ADAPTER_KEYS.PL_SN,
-    cursor,
-  });
-
 type ProxyResponse = {
   /** The response body verbatim, for the stored raw envelope. */
   raw: string;
-  /** The value inside the proxy's two envelopes. */
+  /** The value inside the envelopes, or null for a documented missing record. */
   payload: unknown;
   /** The URL that answered, for a recorded fixture's provenance. */
   url: string;
@@ -391,22 +379,40 @@ const inspectProxyBody = (
   });
   const message = `sn.pl: ${task} answered no readable envelope`;
   if (parsed.isErr()) {
-    return Result.err({ type: "invalid-syntax", message });
+    return Result.err({ type: "body-did-not-parse", message });
   }
-  const payload = readPlSnEnvelope(parsed.value);
-  const refused = readPlSnRefusal(
-    payload ?? (isRecord(parsed.value) ? parsed.value["data"] : null),
-  );
-  if (refused !== null) {
+  const outer = isRecord(parsed.value) ? parsed.value : null;
+  const payload = readPlSnEnvelope(outer);
+  const relay = readPlSnRelayError(payload ?? outer?.["data"]);
+  if (relay !== null) {
+    if (
+      task !== PROXY_TASK.SEARCH &&
+      relay.status === undefined &&
+      /^(?:no such record|nie znaleziono orzeczenia)\.?$/iu.test(
+        relay.error.trim(),
+      )
+    ) {
+      return Result.ok({ raw, payload: null, url });
+    }
+    // The documented token refusal occurs in the nested envelope or in the
+    // proxy's object-shaped response with message 401.
+    const documentedRefusal =
+      relay.error === "Brak tokenu" &&
+      (payload !== null || outer?.["message"] === 401);
     return Result.err({
-      type: "relayed-error",
-      message: `sn.pl: ${task} was refused: ${refused.error}`,
-      httpStatus: refused.status,
+      type: "relay-envelope",
+      message: `sn.pl: ${task} answered an upstream error: ${relay.error}`,
+      httpStatus: relay.status,
+      ...(documentedRefusal ? { refusalEvidence: "documented" } : {}),
     });
   }
-  return payload === null
-    ? Result.err({ type: "invalid-shape", message })
-    : Result.ok({ raw, payload, url });
+  const expectedContent =
+    task === PROXY_TASK.SEARCH
+      ? Array.isArray(payload)
+      : isRecord(payload) || (Array.isArray(payload) && payload.length === 0);
+  return expectedContent
+    ? Result.ok({ raw, payload, url })
+    : Result.err({ type: "expected-content-missing", message });
 };
 
 /**
@@ -550,15 +556,8 @@ const listWindow = async ({
   }
   const { payload, url } = requested.value;
 
-  // An array is the publisher's only statement about what a window holds; the
-  // error object it answers past its 10,000-record window is not an empty one.
   if (!Array.isArray(payload)) {
-    return Result.err(
-      proxyError(
-        cursor,
-        `${PROXY_TASK.SEARCH} answered ${JSON.stringify(payload).slice(0, 200)} for ${from}..${to} at ${offset}`,
-      ),
-    );
+    return panic("Checked PL-SN listing has no rows array");
   }
   const page: unknown[] = payload;
   const fresh = page.slice(offset % pageSize);

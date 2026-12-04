@@ -27,6 +27,7 @@ import type { StoredRawReparseInput } from "@stll/case-law-ingestion-core/ingest
 import {
   decodeSourceRawEnvelope,
   listingIdentityKey,
+  PUBLISHER_REQUEST,
   SOURCE_DOCUMENT_ID_MAX_LENGTH,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
@@ -1238,7 +1239,7 @@ describe("cz-nss fetchPage", () => {
     setSystemTime();
   });
 
-  test("an uncounted search fails the saved page and refreshes the session", async () => {
+  test("an uncounted search checkpoints a retry at the saved page and refreshes the session", async () => {
     const { requests } = installStub({
       search: [
         htmlResponse(SESSION_PAGE),
@@ -1248,12 +1249,20 @@ describe("cz-nss fetchPage", () => {
       ],
     });
     const cursor = `${SLICE}:0`;
-    const failed = await czNssAdapter.fetchPage(cursor, {});
-    expect(Result.isError(failed)).toBe(true);
+    const retry = (await czNssAdapter.fetchPage(cursor, {})).unwrap();
+    expect(retry).toEqual({
+      decisions: [],
+      publisherRequest: PUBLISHER_REQUEST.FAILED,
+      nextCursor: JSON.stringify({
+        date: SLICE,
+        page: 0,
+        missingCountAttempts: 1,
+      }),
+    });
     const sessionReads = requests.filter(
       ({ method }) => method === "GET",
     ).length;
-    const retried = await czNssAdapter.fetchPage(cursor, {});
+    const retried = await czNssAdapter.fetchPage(retry.nextCursor, {});
     expect(Result.isError(retried)).toBe(false);
     expect(Result.isError(retried) ? null : retried.value.nextCursor).toBe(
       "2026-06-11:0",
@@ -1263,34 +1272,82 @@ describe("cz-nss fetchPage", () => {
     );
   });
 
-  test.each([
-    ["uncounted answer", SESSION_PAGE, "adapter_error"],
-    [
-      "publisher challenge",
-      '<script src="/_Incapsula_Resource"></script>',
-      "publisher_refusal",
-    ],
-  ])("holds a saved day after %s", async (_label, html, stopKind) => {
-    installStub({
+  test("after the count budget an uncounted day fails visibly and stays at the same page", async () => {
+    const { requests } = installStub({
       search: [
-        htmlResponse(html),
+        htmlResponse(SESSION_PAGE),
+        htmlResponse(SESSION_PAGE),
+        htmlResponse(SESSION_PAGE),
+        htmlResponse(SESSION_PAGE),
         htmlResponse(
           searchPage({ statedCount: 0, rows: [], withScript: false }),
         ),
       ],
     });
-    const cursor = JSON.stringify({
-      date: SLICE,
-      page: 0,
-      missingCountAttempts: 2,
-    });
-    const result = await czNssAdapter.fetchPage(cursor, {});
-    expect(
-      Result.isError(result) ? result.error.stopKind : result.value.nextCursor,
-    ).toBe(stopKind);
-    const recovered = (await czNssAdapter.fetchPage(cursor, {})).unwrap();
+    const start = `${SLICE}:1`;
+    const first = (await czNssAdapter.fetchPage(start, {})).unwrap();
+    expect(first.nextCursor).toBe(
+      JSON.stringify({ date: SLICE, page: 1, missingCountAttempts: 1 }),
+    );
+    const second = (
+      await czNssAdapter.fetchPage(first.nextCursor, {})
+    ).unwrap();
+    expect(second.nextCursor).toBe(
+      JSON.stringify({ date: SLICE, page: 1, missingCountAttempts: 2 }),
+    );
+    for (const searchCount of [3, 4]) {
+      const held = await czNssAdapter.fetchPage(second.nextCursor, {});
+      expect(held.isErr() && held.error).toMatchObject({
+        name: "CzNssUnsettledDayError",
+        message: expect.stringContaining(`${SLICE} (page 1)`),
+        cursor: start,
+        stopKind: "adapter_error",
+      });
+      expect(requests.filter(({ method }) => method === "POST")).toHaveLength(
+        searchCount,
+      );
+    }
+
+    const recovered = (
+      await czNssAdapter.fetchPage(second.nextCursor, {})
+    ).unwrap();
     expect(recovered.nextCursor).toBe("2026-06-11:0");
   });
+
+  test.each([
+    ["uncounted answer", SESSION_PAGE, "adapter_error", 2],
+    [
+      "publisher challenge",
+      '<script src="/_Incapsula_Resource"></script>',
+      "publisher_refusal",
+      0,
+    ],
+  ])(
+    "holds a saved day after %s",
+    async (_label, html, stopKind, missingCountAttempts) => {
+      installStub({
+        search: [
+          htmlResponse(html),
+          htmlResponse(
+            searchPage({ statedCount: 0, rows: [], withScript: false }),
+          ),
+        ],
+      });
+      const cursor = JSON.stringify({
+        date: SLICE,
+        page: 0,
+        missingCountAttempts,
+      });
+      const result = await czNssAdapter.fetchPage(cursor, {});
+      expect(
+        Result.isError(result)
+          ? result.error.stopKind
+          : result.value.nextCursor,
+      ).toBe(stopKind);
+      const recovered = (await czNssAdapter.fetchPage(cursor, {})).unwrap();
+      expect(recovered.nextCursor).toBe("2026-06-11:0");
+    },
+  );
 
   test("holds the cursor when a counted listing supplies no readable rows", async () => {
     installStub({
@@ -1315,7 +1372,7 @@ describe("cz-nss fetchPage", () => {
     });
 
     const result = await czNssAdapter.fetchPage(`${SLICE}:1`, {});
-    expect(result.isErr() && result.error.stopKind).toBe("adapter_error");
+    expect(result.isErr() && result.error.stopKind).toBe("source_unreachable");
   });
 
   test("short parsed pages account for their gaps and advance across the whole stated day", async () => {

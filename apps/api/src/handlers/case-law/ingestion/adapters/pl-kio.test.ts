@@ -100,6 +100,8 @@ const listingRow = (id: string, signature: string, date: string): string =>
 const listingPage = (total: number, rows: readonly string[]): string =>
   `<input type="hidden" value="${total},${total},0,0,0" id="resultCounts" />${rows.join("")}`;
 
+const protectionScript = '<script src="/_Incapsula_Resource"></script>';
+
 // ── The listing ──────────────────────────────────────────
 
 describe("reading a listing page", () => {
@@ -849,10 +851,7 @@ describe("walking a month", () => {
   });
 
   test.each([
-    [
-      "challenge page",
-      () => html('<script src="/_Incapsula_Resource"></script>'),
-    ],
+    ["challenge page", () => html(protectionScript)],
     [
       "challenge header with no body",
       () =>
@@ -871,6 +870,21 @@ describe("walking a month", () => {
       expect(listingRequests(seen)).toHaveLength(1);
     },
   );
+
+  test("a maintenance page is unavailable and leaves the listing checkpoint untouched", async () => {
+    const seen = await stubPublisher({
+      listingResponse: () =>
+        html(
+          "<html><head><title>Maintenance</title></head><body>Try again later.</body></html>",
+        ),
+    });
+
+    const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+    expect(result.isErr() ? result.error.stopKind : null).toBe(
+      INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+    );
+    expect(listingRequests(seen)).toHaveLength(1);
+  });
 
   test("a detail challenge records a document refusal and skips the content request", async () => {
     const seen = await stubPublisher({
@@ -897,6 +911,23 @@ describe("walking a month", () => {
     );
   });
 
+  test("a short detail carrying the protection script still reaches the document", async () => {
+    const seen = await stubPublisher({
+      monthPages: {
+        "1": listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
+      },
+      detailHtml: `<div class="details-metrics"><p><label>Przewodniczący</label>A. Testowa</p></div>${protectionScript}`,
+    });
+
+    const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+    expect(result.isOk() ? result.value.decisions : []).toMatchObject([
+      { metadata: { presiding: "A. Testowa" } },
+    ]);
+    expect(seen.some(({ url }) => url.includes("/Home/ContentHtml/"))).toBe(
+      true,
+    );
+  });
+
   test("a page yielding fewer rows than its count promises fails rather than advancing", async () => {
     const full = await fixtureText("pl-kio-listing-2025-09-01-p1.html");
     // The count still says twenty; one row's markup is gone.
@@ -917,6 +948,18 @@ describe("walking a month", () => {
     expect(
       Result.isError(await plKioAdapter.fetchPage("2025-09:0+0", {})),
     ).toBe(true);
+  });
+
+  test("a count with missing rows remains a shape failure when the page carries a protection script", async () => {
+    const seen = await stubPublisher({
+      listingResponse: () => html(`${protectionScript}${listingPage(1, [])}`),
+    });
+
+    const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
+    expect(result.isErr() ? result.error.stopKind : null).toBe(
+      INGESTION_STOP_KIND.ADAPTER_ERROR,
+    );
+    expect(listingRequests(seen)).toHaveLength(1);
   });
 
   test("a record answering 404 is stored listing-only; any other refusal fails the page", async () => {
@@ -1267,6 +1310,29 @@ describe("walking the tail past the present month", () => {
 // ── Reconciliation and counts ────────────────────────────
 
 describe("listing one issue date for reconciliation", () => {
+  test.each([
+    ["a protection script", protectionScript, {}],
+    ["a login field", '<form><input type="password"></form>', {}],
+    ["a refresh element", '<meta http-equiv="refresh" content="30">', {}],
+    ["a Retry-After header", "", { "Retry-After": "30" }],
+  ] as const)(
+    "a zero-result listing can carry %s",
+    async (_, markup, headers) => {
+      const seen = await stubPublisher({
+        listingResponse: () =>
+          new Response(`${markup}${listingPage(0, [])}`, {
+            headers: { "Content-Type": "text/html", ...headers },
+          }),
+      });
+      const page = await plKioAdapter.reconciliation.listSlicePage({
+        slice: "2025-09-01",
+        page: 0,
+      });
+      expect(page).toEqual({ items: [], totalPages: 0, publisherCount: 0 });
+      expect(listingRequests(seen)).toHaveLength(1);
+    },
+  );
+
   test("pages come from the stated count, and a page past it lists nothing", async () => {
     const seen = await stubPublisher();
     // The stub keys its answer on the month; a day slice asks for one day.

@@ -314,7 +314,13 @@ type RequestOptions = {
 
 /** One request, answered by its status and body, or refused at the boundary. */
 type Answer =
-  | { type: "body"; bytes: Uint8Array; url: string; headers: Headers }
+  | {
+      type: "body";
+      bytes: Uint8Array;
+      url: string;
+      headers: Headers;
+      status: number;
+    }
   | { type: "status"; status: number }
   | { type: "redirected" }
   | { type: "too-large" };
@@ -408,6 +414,7 @@ const request = async ({
         bytes: new Uint8Array(),
         url: address,
         headers,
+        status,
       });
     }
     return Result.err(
@@ -458,6 +465,7 @@ const request = async ({
     bytes: read.value,
     url: address,
     headers,
+    status,
   });
 };
 
@@ -718,8 +726,10 @@ const readView = async ({
   return readPublisherTextPage({
     body: new TextDecoder().decode(answer.bytes),
     headers: answer.headers,
+    httpStatus: answer.status,
     adapterKey: ADAPTER_KEYS.PL_UOKIK,
     cursor,
+    expectedFormat: "domino-json",
     inspect: (text) => {
       const parsed = Result.try({
         try: (): unknown => JSON.parse(text),
@@ -727,7 +737,7 @@ const readView = async ({
       });
       if (Result.isError(parsed)) {
         return Result.err({
-          type: "unexpected-format",
+          type: "body-did-not-parse",
           message: unexpectedViewFormatMessage(
             text,
             answer.headers.get("content-type"),
@@ -737,7 +747,7 @@ const readView = async ({
       const view = readPlUokikView(parsed.value);
       if (view === null) {
         return Result.err({
-          type: "invalid-shape",
+          type: "expected-content-missing",
           message:
             "decyzje.uokik.gov.pl: view answered JSON that is not a view",
         });
@@ -751,7 +761,7 @@ const readView = async ({
         view.rows.length !== rowsInRange(start, count, reverse, view.total)
       ) {
         return Result.err({
-          type: "invalid-shape",
+          type: "expected-content-invalid",
           message:
             "decyzje.uokik.gov.pl: view answered other rows than the positions asked hold",
         });

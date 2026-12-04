@@ -587,6 +587,18 @@ describe("walking decision-date months oldest first", () => {
       "adapter_error",
       422,
     ],
+    [
+      "undocumented statusless error",
+      envelope({ error: "Invalid request" }),
+      "adapter_error",
+      undefined,
+    ],
+    [
+      "statusless missing record during a listing request",
+      envelope({ error: "No such record" }),
+      "adapter_error",
+      undefined,
+    ],
   ])(
     "holds the crawl on a relayed %s",
     async (_label, body, stopKind, status) => {
@@ -690,6 +702,50 @@ describe("walking decision-date months oldest first", () => {
     expect(decision?.isListingOnly).toBe(true);
     expect(decision?.sourceDocumentId).toBe("x");
   });
+
+  test.each(["detailsOrzeczenie", "OrzeczeniePlikPdf"])(
+    "keeps a statusless missing record scoped to %s",
+    async (missingTask) => {
+      const tasks: (string | null)[] = [];
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          const task = url.searchParams.get("task");
+          tasks.push(task);
+          if (task === missingTask) {
+            return await Promise.resolve(
+              jsonResponse(envelope({ error: "No such record" })),
+            );
+          }
+          const rows = [
+            {
+              id: "x",
+              sygnatura_sprawy: "I CSK 1/94",
+              forma_orzeczenia: "wyrok SN",
+            },
+          ];
+          return await Promise.resolve(
+            jsonResponse(envelope(task === "searchOrzeczenia" ? rows : [])),
+          );
+        }),
+      );
+
+      const page = await walk("1994-03:0");
+      expect(page.decisions).toHaveLength(1);
+      expect(page.decisions.at(0)).toMatchObject({
+        isListingOnly: true,
+        sourceDocumentId: "x",
+      });
+      expect(page.nextCursor).toBe("1994-04:0");
+      expect(tasks).toEqual([
+        "searchOrzeczenia",
+        "detailsOrzeczenie",
+        "OrzeczeniePlikPdf",
+      ]);
+    },
+  );
 });
 
 // ── Replay ───────────────────────────────────────────────
