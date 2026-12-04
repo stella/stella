@@ -1,3 +1,4 @@
+// parser-output-unchanged: Archive classification leaves the same XML entry in use for accepted documents.
 // parser-output-unchanged: [at-findok] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -17,6 +18,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   PublisherPageError,
+  readPublisherBytesPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
@@ -338,6 +340,9 @@ const decompressGzipIfNeeded = async (
   );
 };
 
+const isInactiveManifestRow = (row: unknown): boolean =>
+  isRecord(row) && row["gueltig"] === false;
+
 export const parseFindokManifest = (
   collection: FindokCollection,
   text: string,
@@ -367,7 +372,7 @@ export const parseFindokManifest = (
   for (const raw of rows) {
     // Rows the publisher explicitly marks invalid are outside its active
     // inventory, even when their optional document fields are incomplete.
-    if (isRecord(raw) && raw["gueltig"] === false) {
+    if (isInactiveManifestRow(raw)) {
       continue;
     }
     const item = manifestItem(raw);
@@ -505,6 +510,10 @@ const createManifestLoader = (
       headers: pageHeaders,
       adapterKey: ADAPTER_KEYS.AT_FINDOK,
       cursor: null,
+      isEmpty: (value) =>
+        isRecord(value) &&
+        Array.isArray(value["data"]) &&
+        value["data"].every(isInactiveManifestRow),
       expectation: {
         kind: "json",
         minBytes: 2,
@@ -891,6 +900,7 @@ const buildDecision = async ({
     headers: response.headers,
     adapterKey: ADAPTER_KEYS.AT_FINDOK,
     cursor,
+    isEmpty: () => false,
     expectation: { kind: "zip", minBytes: 22 },
   });
   if (validatedPage.isErr()) {
@@ -904,16 +914,25 @@ const buildDecision = async ({
   const entryPath = `Gesamt/${item.stammNr}.Entscheidungstext.xml`;
   const xml = await archive.readEntryString(entryPath);
   if (xml === null) {
-    throw new PublisherPageError({
-      reason: "invalid-shape",
+    const invalidArchive = readPublisherBytesPage({
+      body: compressed,
+      headers: response.headers,
+      httpStatus: response.status,
       adapterKey: ADAPTER_KEYS.AT_FINDOK,
       cursor,
+      isEmpty: () => false,
+      inspect: () => Result.err({ type: "expected-content-invalid" }),
     });
+    if (invalidArchive.isErr()) {
+      throw invalidArchive.error;
+    }
+    return panic("Findok archive validation accepted an absent decision entry");
   }
   const validatedXml = validatePublisherPage({
     body: xml,
     adapterKey: ADAPTER_KEYS.AT_FINDOK,
     cursor,
+    isEmpty: () => false,
     expectation: {
       kind: "xml",
       minBytes: 3,
