@@ -234,7 +234,7 @@ describe("streaming list downloads", () => {
           transportUrl.port = String(server.port);
           return await fetchStreamWithResolvedAddress({
             ...options,
-            timeoutMs: streamTimeoutMs(options),
+            timeoutMs: streamTimeoutMs(options), // timeout: forwarded from the caller
             url: transportUrl,
             addresses: [{ address: "127.0.0.1", family: 4 }],
           });
@@ -294,7 +294,7 @@ describe("streaming list downloads", () => {
             transportUrl.port = String(server.port);
             return await fetchStreamWithResolvedAddress({
               ...options,
-              timeoutMs: streamTimeoutMs(options),
+              timeoutMs: streamTimeoutMs(options), // timeout: forwarded from the caller
               url: transportUrl,
               addresses: [{ address: "127.0.0.1", family: 4 }],
             });
@@ -368,7 +368,7 @@ describe("streaming list downloads", () => {
             transportUrl.port = String(server.port);
             return await fetchStreamWithResolvedAddress({
               ...options,
-              timeoutMs: streamTimeoutMs(options),
+              timeoutMs: streamTimeoutMs(options), // timeout: forwarded from the caller
               url: transportUrl,
               addresses: [{ address: "127.0.0.1", family: 4 }],
             });
@@ -559,7 +559,7 @@ describe("EU list refresh", () => {
       fetchStreamRequest: (async (request) =>
         await fetchStreamWithResolvedAddress({
           ...request,
-          timeoutMs: streamTimeoutMs(request),
+          timeoutMs: streamTimeoutMs(request), // timeout: forwarded from the caller
           url: toServer(request.url),
           addresses,
         })) satisfies typeof safeOutboundFetchStream,
