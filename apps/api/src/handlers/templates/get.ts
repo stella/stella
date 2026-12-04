@@ -13,7 +13,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { storedKeyForOrganization } from "@/api/lib/file-key";
-import { readExistingFileMetadata } from "@/api/lib/files/existing-object";
+import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
@@ -116,16 +116,11 @@ const getTemplate = createSafeRootHandler(
     }
 
     const metadata = yield* Result.await(
-      Result.mapError(
-        await readExistingFileMetadata(result.s3Key, request.signal),
-        (cause) =>
-          new HandlerError({
-            status: 503,
-            code: "upstream_unavailable",
-            message: "Failed to verify the template file.",
-            cause,
-          }),
-      ),
+      readDownloadFileMetadata({
+        key: result.s3Key,
+        signal: request.signal,
+        message: "Failed to verify the template file.",
+      }),
     );
     if (metadata === null) {
       return Result.err(

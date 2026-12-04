@@ -1,18 +1,39 @@
 import { Result } from "better-result";
 
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   hashS3ObjectSha256WithSignal,
   isMissingS3ObjectError,
 } from "@/api/lib/s3";
-import { headObject, S3ObjectMissingError } from "@/api/lib/s3-presign";
+import {
+  headObject,
+  S3ObjectMissingError,
+  type S3PresignError,
+} from "@/api/lib/s3-presign";
 
 const STORED_FILE_HASH_TIMEOUT_MS = 60_000;
 
-/** Read metadata after the caller has authorized access to the stored object. */
+/** The identity a download answer states for a stored file. */
+type StoredFileMetadata = { sha256: string; sizeBytes: number };
+
+type StoredFileHashError =
+  Awaited<ReturnType<typeof hashS3ObjectSha256WithSignal>> extends Result<
+    unknown,
+    infer E
+  >
+    ? E
+    : never;
+
+/**
+ * Read metadata after the caller has authorized access to the stored object;
+ * null when the object is gone.
+ */
 export const readExistingFileMetadata = async (
   key: string,
   signal: AbortSignal,
-) => {
+): Promise<
+  Result<StoredFileMetadata | null, S3PresignError | StoredFileHashError>
+> => {
   const head = await headObject(key, signal);
   if (Result.isError(head)) {
     return head.error instanceof S3ObjectMissingError
@@ -38,3 +59,27 @@ export const readExistingFileMetadata = async (
   }
   return digest.map((sha256) => ({ sha256, sizeBytes: contentLength }));
 };
+
+/**
+ * The stored file's metadata for a download answer. A storage failure is the
+ * retryable 503 every download handler answers with, under `message`.
+ */
+export const readDownloadFileMetadata = async ({
+  key,
+  signal,
+  message,
+}: {
+  key: string;
+  signal: AbortSignal;
+  message: string;
+}): Promise<Result<StoredFileMetadata | null, HandlerError>> =>
+  Result.mapError(
+    await readExistingFileMetadata(key, signal),
+    (cause) =>
+      new HandlerError({
+        status: 503,
+        code: "upstream_unavailable",
+        message,
+        cause,
+      }),
+  );

@@ -24,7 +24,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import type { FileDelivery } from "@/api/lib/file-delivery/delivery";
 import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
-import { readExistingFileMetadata } from "@/api/lib/files/existing-object";
+import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import {
   callerDownloadSource,
   isS3KeyInSigningScope,
@@ -126,16 +126,11 @@ const readReportExport = createSafeHandler(
         );
       }
       const metadata = yield* Result.await(
-        Result.mapError(
-          await readExistingFileMetadata(resultS3Key, request.signal),
-          (cause) =>
-            new HandlerError({
-              status: 503,
-              code: "upstream_unavailable",
-              message: "Failed to verify the report export.",
-              cause,
-            }),
-        ),
+        readDownloadFileMetadata({
+          key: resultS3Key,
+          signal: request.signal,
+          message: "Failed to verify the report export.",
+        }),
       );
       if (metadata === null) {
         yield* Result.await(

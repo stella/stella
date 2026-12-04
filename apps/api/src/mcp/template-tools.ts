@@ -182,6 +182,7 @@ import {
 } from "@/api/mcp/text-field-spec";
 import type {
   InternalToolErrorResult,
+  InternalToolSuccess,
   McpToolDefinition,
   McpToolHandler,
   TypedMcpToolHandler,
@@ -1150,7 +1151,12 @@ const deliverFilledTemplateDocx = async ({
   filled: FilledTemplateWithText;
   completionStatus: "complete" | "partial";
   includeText: boolean | undefined;
-}) => {
+}): Promise<
+  | InternalToolErrorResult
+  | InternalToolSuccess<
+      v.InferInput<(typeof FILL_TEMPLATE_OUTPUT_SCHEMA.options)[0]>
+    >
+> => {
   const stored = await (
     context.testDependencies?.storeFileDelivery ?? storeFileDelivery
   )({

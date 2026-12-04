@@ -25,11 +25,11 @@ type DeliverTemporaryRedlineOptions = Omit<
   "contentType" | "kind"
 >;
 
-export const stageTemporaryRedline = (
+export const stageTemporaryRedline = async (
   options: DeliverTemporaryRedlineOptions,
   dependencies?: DeliverTemporaryRedlineDependencies,
 ) =>
-  storeFileDelivery(
+  await storeFileDelivery(
     { ...options, kind: "redline", contentType: DOCX_MIME_TYPE },
     dependencies,
   );

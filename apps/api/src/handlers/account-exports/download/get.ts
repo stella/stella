@@ -13,7 +13,7 @@ import {
 } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
-import { readExistingFileMetadata } from "@/api/lib/files/existing-object";
+import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import { getMcpBaseUrl } from "@/api/mcp/constants";
 
 const personalDataExportDownloadLink = createSafeSessionHandler(
@@ -57,16 +57,11 @@ const personalDataExportDownloadLink = createSafeSessionHandler(
       );
     }
     const metadata = yield* Result.await(
-      Result.mapError(
-        await readExistingFileMetadata(row.objectKey, request.signal),
-        (cause) =>
-          new HandlerError({
-            status: 503,
-            code: "upstream_unavailable",
-            message: "Failed to verify the account export.",
-            cause,
-          }),
-      ),
+      readDownloadFileMetadata({
+        key: row.objectKey,
+        signal: request.signal,
+        message: "Failed to verify the account export.",
+      }),
     );
     if (metadata === null) {
       return Result.err(
