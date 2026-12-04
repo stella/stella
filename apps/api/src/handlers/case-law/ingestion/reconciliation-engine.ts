@@ -1714,8 +1714,7 @@ const ingestWithinRequestDay = async ({
   if (reservation.type === "reserved" && day !== reservation.day) {
     const charged = await Result.tryPromise({
       try: async () => {
-        await lease.beforeDatabaseMark();
-        await chargeWholeSourceDocumentRequests(lease.fencedDb, {
+        await chargeWholeSourceDocumentRequests(lease.settlementDb, {
           cost: reservation.cost,
           day,
           slice: reservation.slice,

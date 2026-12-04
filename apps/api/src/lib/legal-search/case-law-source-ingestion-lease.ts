@@ -208,7 +208,12 @@ type RenewingSourceLeaseOptions = AcquireCaseLawSourceIngestionLeaseOptions & {
 export type RenewingCaseLawSourceIngestionLease = Pick<
   CaseLawSourceIngestionLease,
   "beforeDatabaseMark" | "leaseToken"
-> & { beforePublisherRequest: () => Promise<void>; fencedDb: ScopedDb };
+> & {
+  beforePublisherRequest: () => Promise<void>;
+  fencedDb: ScopedDb;
+  /** Settle effects already performed, even if the caller cancelled. */
+  settlementDb: ScopedDb;
+};
 
 type RenewingSourceLease = {
   lease: RenewingCaseLawSourceIngestionLease;
@@ -339,27 +344,30 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
       }
       assertLeaseTime();
     };
-    const fencedDb: ScopedDb = async (write) =>
-      await options.scopedDb(async (tx) => {
-        signal.throwIfAborted();
-        if (
-          !(await lockCaseLawSourceIngestionLease({
-            tx,
-            sourceId: options.sourceId,
-            leaseToken: claimed.leaseToken,
-          }))
-        ) {
-          lose("rejected");
-        }
-        signal.throwIfAborted();
-        const result = await write(tx);
-        signal.throwIfAborted();
-        return result;
-      });
+    const fenceWrites =
+      (writeSignal: AbortSignal): ScopedDb =>
+      async (write) =>
+        await options.scopedDb(async (tx) => {
+          writeSignal.throwIfAborted();
+          if (
+            !(await lockCaseLawSourceIngestionLease({
+              tx,
+              sourceId: options.sourceId,
+              leaseToken: claimed.leaseToken,
+            }))
+          ) {
+            lose("rejected");
+          }
+          writeSignal.throwIfAborted();
+          const result = await write(tx);
+          writeSignal.throwIfAborted();
+          return result;
+        });
     const lease = {
       beforeDatabaseMark,
       beforePublisherRequest,
-      fencedDb,
+      fencedDb: fenceWrites(signal),
+      settlementDb: fenceWrites(ownership.signal),
       leaseToken: claimed.leaseToken,
     };
 

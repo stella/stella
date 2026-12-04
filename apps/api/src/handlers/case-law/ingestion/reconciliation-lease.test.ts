@@ -11,10 +11,7 @@ import { caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
-import {
-  acquireCaseLawSourceIngestionLease,
-  withRenewingCaseLawSourceIngestionLease,
-} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { withRenewingCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { runReconciliationWorkUnit } from "./reconciliation-engine";
@@ -188,13 +185,10 @@ const leaseFixture = () => {
       waitForLeaseTimer,
       signal,
     });
-  const contender = async () =>
-    await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId });
   return {
     advance,
     buildDecision,
     clock,
-    contender,
     events,
     ledgerWrites,
     run,
@@ -208,12 +202,14 @@ const leaseFixture = () => {
 test("a listing keeps its source lease through both passes", async () => {
   const fixture = leaseFixture();
   const pages: number[] = [];
+  const secondListing = mock(async () => ({ items: [], totalPages: 1 }));
   try {
     const outcome = await fixture.run(async ({ page }) => {
       pages.push(page);
       await fixture.advance(4);
       if (pages.length === 16) {
-        expect(await fixture.contender()).toBeNull();
+        expect(await fixture.run(secondListing)).toEqual({ type: "leased" });
+        expect(secondListing).not.toHaveBeenCalled();
       }
       return { items: [], totalPages: 8 };
     });
@@ -223,9 +219,8 @@ test("a listing keeps its source lease through both passes", async () => {
     });
     expect(pages).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7]);
     expect(fixture.ledgerWrites).toContain(SLICE);
-    const next = await fixture.contender();
-    expect(next).not.toBeNull();
-    await next?.release();
+    expect(await fixture.run(secondListing)).toMatchObject({ type: "worked" });
+    expect(secondListing).toHaveBeenCalledTimes(1);
   } finally {
     fixture.clock.mockRestore();
   }
@@ -531,3 +526,41 @@ test("a renewal settling during cleanup preserves completed work", async () => {
     fixture.clock.mockRestore();
   }
 });
+
+test.each(["held", "expired"])(
+  "after cancellation settlement checks the %s lease",
+  async (ownership) => {
+    const fixture = leaseFixture();
+    const stop = new AbortController();
+    const charge = mock(async () => "charged");
+    try {
+      const outcome = await withRenewingCaseLawSourceIngestionLease(
+        {
+          scopedDb: fixture.scopedDb,
+          sourceId: fixture.sourceId,
+          waitForTimer: fixture.waitForLeaseTimer,
+          signal: stop.signal,
+        },
+        async ({ lease }) => {
+          stop.abort();
+          if (ownership === "expired") {
+            fixture.state.leaseExpiresAtMs = 0;
+          }
+          return await lease.settlementDb(charge);
+        },
+      );
+      if (ownership === "held") {
+        expect(outcome).toEqual({ type: "finished", value: "charged" });
+        expect(charge).toHaveBeenCalledTimes(1);
+      } else {
+        expect(outcome).toMatchObject({
+          type: "lease-lost",
+          reason: "rejected",
+        });
+        expect(charge).not.toHaveBeenCalled();
+      }
+    } finally {
+      fixture.clock.mockRestore();
+    }
+  },
+);
