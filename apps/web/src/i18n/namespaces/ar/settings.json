@@ -430,7 +430,7 @@
             "twoFactorEnabled": "تم تفعيل المصادقة الثنائية"
           },
           "outcome": {
-            "accepted": "تم التسليم للمرسل",
+            "accepted": "تم الإرسال",
             "acceptedUntracked": "تم الإرسال (غير متتبَّع)",
             "failed": "فشل الإرسال",
             "skipped": "لم يُرسل"

@@ -8,6 +8,7 @@ import {
   type SecurityEmailOutcome,
 } from "@stll/api-contract/security-email-log";
 import { Badge, type BadgeTone } from "@stll/ui/badge";
+import { ListEmpty } from "@stll/ui/list";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
 import { SettingsSection } from "@stll/ui/settings";
 
@@ -60,6 +61,14 @@ export const SecurityEmailsCard = () => {
   });
   useQueryViewError(view, "SecurityEmailsCard:list");
 
+  const emptyRow = (
+    <ListEmpty>
+      {t("settings.account.security.emails.empty", {
+        days: String(SECURITY_EMAIL_LOG_RETENTION_DAYS),
+      })}
+    </ListEmpty>
+  );
+
   const renderContent = () => {
     switch (view.type) {
       case "pending":
@@ -67,18 +76,19 @@ export const SecurityEmailsCard = () => {
           <ListItemSkeleton index={index} key={row.key} />
         ));
       case "error":
-        return <QueryViewFeedback view={view} />;
-      case "empty":
         return (
-          <p className="text-muted-foreground text-sm">
-            {t("settings.account.security.emails.empty", {
-              days: String(SECURITY_EMAIL_LOG_RETENTION_DAYS),
-            })}
-          </p>
+          <ListEmpty>
+            <QueryViewFeedback view={view} />
+          </ListEmpty>
         );
+      case "empty":
+        return emptyRow;
       case "items":
+        // A failed refresh keeps the cached rows (possibly none) and adds
+        // its retry row beneath them.
         return (
-          <ul className="divide-y rounded-2xl border">
+          <>
+            {view.items.items.length === 0 && emptyRow}
             {view.items.items.map((item) => (
               <li
                 className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
@@ -100,7 +110,12 @@ export const SecurityEmailsCard = () => {
                 </Badge>
               </li>
             ))}
-          </ul>
+            {view.refetchError !== undefined && (
+              <ListEmpty>
+                <QueryViewFeedback view={view} />
+              </ListEmpty>
+            )}
+          </>
         );
       default:
         view satisfies never;
