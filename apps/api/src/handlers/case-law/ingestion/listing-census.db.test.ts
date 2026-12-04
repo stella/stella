@@ -520,14 +520,16 @@ describe("runListingCensus", () => {
     expect((await readSource(adapterKey)).reportedTotalAsOf).toEqual(TO);
   });
 
+  // The clock reads one minute per publisher request so far, so the read time
+  // a census records shows which request it followed.
   test.each([
-    ["after", 2 * 60_000, true],
-    ["before", 0, false],
+    ["after its first request", 30_000, true],
+    ["a day after it", DAY_MS, false],
   ] as const)(
-    "a census whose last slice is read %s a poll orders against it by that read",
-    async (_, lastReadAfterMs, censusStands) => {
+    "a poll read %s orders against the census by its last answer",
+    async (_, polledAfterMs, censusStands) => {
       const adapterKey = await seedSource();
-      const polledAt = new Date(NOW.getTime() + 60_000);
+      const polledAt = new Date(NOW.getTime() + polledAfterMs);
       await setSourceReportedTotal({
         scopedDb,
         adapterKey,
@@ -537,20 +539,32 @@ describe("runListingCensus", () => {
         readAt: polledAt,
       });
       const publisher = fakePublisher({ key: adapterKey });
+      const afterRequests = () =>
+        new Date(NOW.getTime() + publisher.requests.length * 60_000);
 
       const outcome = unwrap(
         await run({
           publisher,
           maxSlices: MAX_LISTING_CENSUS_SLICES_PER_RUN,
-          clock: () => new Date(NOW.getTime() + lastReadAfterMs),
+          clock: afterRequests,
         }),
       );
       const total =
         outcome.type === "completed"
           ? outcome.checkpoint.total
           : panic(`census did not complete: ${outcome.type}`);
-      const row = await readSource(adapterKey);
-      expect(row.reportedTotal).toBe(censusStands ? total : 999);
+      const [row] = await db
+        .select({
+          reportedTotal: caseLawSources.reportedTotal,
+          readAt: caseLawSources.reportedTotalReadAt,
+        })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.adapterKey, adapterKey));
+      expect(row).toEqual(
+        censusStands
+          ? { reportedTotal: total, readAt: afterRequests() }
+          : { reportedTotal: 999, readAt: polledAt },
+      );
     },
   );
 
