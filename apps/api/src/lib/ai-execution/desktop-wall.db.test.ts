@@ -555,11 +555,13 @@ const OWNED_KIND_DRIVERS: Record<
     });
     const description = record?.description;
     if (description?.state !== "ready") {
-      return { text: "", ranOn: null };
+      throw new Error(
+        `the run recorded no description: ${JSON.stringify(description)}`,
+      );
     }
     const { execution, summary } = description.content;
     if (execution === null) {
-      return { text: summary, ranOn: null };
+      throw new Error("the description records no model run");
     }
     return {
       text: summary,
@@ -660,6 +662,9 @@ const OWNED_KIND_ANSWERS: Record<
   "documents.describe": (nonce) =>
     JSON.stringify({ summary: nonce, sections: [], documentTypeKey: null }),
   "time-entries.polish-narrative": (nonce) => nonce,
+  "email.summarize": (nonce) => nonce,
+  "email.draft-reply": (nonce) => nonce,
+  "email.ask": (nonce) => nonce,
 };
 
 /**
@@ -672,6 +677,9 @@ const OWNED_KIND_ANSWER_TURNS: Record<
 > = {
   "documents.describe": 2,
   "time-entries.polish-narrative": 1,
+  "email.summarize": 1,
+  "email.draft-reply": 1,
+  "email.ask": 1,
 };
 
 /** The member the proof acts as. */
