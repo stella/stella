@@ -1,10 +1,10 @@
 import { Result } from "better-result";
-import { expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 
 import {
-  createLocalRegistryBudget,
+  createPublicRegistrySlot,
   publicRegistryRequestControls,
 } from "./public-registry-budget";
 import { authorizedRegistryTransport } from "./public-registry-transport";
@@ -12,12 +12,14 @@ import { authorizedRegistryTransport } from "./public-registry-transport";
 const gleifUrl = new URL("https://api.gleif.org/api/v1/lei-records");
 
 const localControls = () =>
-  publicRegistryRequestControls(
-    "gleif",
-    createLocalRegistryBudget(() => 0),
-  );
+  publicRegistryRequestControls("gleif", createPublicRegistrySlot("gleif"));
+
+afterEach(() => {
+  setSystemTime();
+});
 
 test("honors Retry-After even when the response body stalls", async () => {
+  setSystemTime(0);
   const permit = grantThirdPartyOutboundPermit();
   let requests = 0;
   let cancelled = false;

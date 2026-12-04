@@ -1,168 +1,131 @@
 import { Result } from "better-result";
 
+import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
 import {
   type RegistryFailure,
   registryUnavailable,
 } from "@stll/registry-protocols/transport";
 import { Temporal } from "@stll/time";
 
-import { createAdmissionRedis } from "@/api/lib/admission-redis";
-import { coordinationKey } from "@/api/lib/redis-keys";
-import { withTimeout } from "@/api/lib/with-timeout";
-import { isLocalDevOpen } from "@/api/runtime-mode";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+import {
+  abortableSleep,
+  createPublisherRequestSlot,
+  publisherGateReserves,
+} from "@/api/lib/rate-limit/publisher-request-gate";
 
-const RATE_WINDOW_MS = 60_000;
-const COORDINATION_TIMEOUT_MS = 500;
-const REQUESTS_PER_MINUTE = {
-  gleif: 30,
-  "us-fdic": 20,
-} as const;
+// A 429 without a usable Retry-After pauses the publisher for this long.
+const DEFAULT_COOLDOWN_MS = 60_000;
+// Bounds the wait for a paced slot; the request keeps its own timeout.
+const RESERVATION_WAIT_MS = 10_000;
 
-type PublicRegistrySource = keyof typeof REQUESTS_PER_MINUTE;
-type RegistryBudget = (
-  source: PublicRegistrySource,
-  cooldownMs?: number,
-) => Result<number, RegistryFailure> | Promise<Result<number, RegistryFailure>>;
+type PublicRegistrySource = "gleif" | "us-fdic";
+type RegistrySlot = Pick<
+  ReturnType<typeof createPublisherRequestSlot>,
+  "tryReserve" | "readCooldown" | "defer"
+>;
 
-// Return the earliest retry delay, or zero when a request may proceed.
-// A publisher's Retry-After can only extend an existing cooldown.
-const RESERVE_REQUEST_SCRIPT = `
-local cooldown = redis.call("PTTL", KEYS[2])
-local defer = tonumber(ARGV[3])
-if defer then
-  if defer > math.max(0, cooldown) then
-    redis.call("PSETEX", KEYS[2], defer, "1")
-  end
-  return math.max(0, cooldown, defer)
-end
-if cooldown > 0 then return cooldown end
-local used = tonumber(redis.call("GET", KEYS[1])) or 0
-if used >= tonumber(ARGV[1]) then
-  return math.max(1, redis.call("PTTL", KEYS[1]))
-end
-if used == 0 then
-  redis.call("PSETEX", KEYS[1], ARGV[2], "1")
-else
-  redis.call("INCR", KEYS[1])
-end
-return 0
-`;
+const BUDGET_FAILURE = failureSink({
+  event: "businessregistries.public_registry.budget_unavailable",
+  expected: [],
+});
 
-export const createLocalRegistryBudget = (
-  now: () => number,
-): RegistryBudget => {
-  const sources = new Map<
-    PublicRegistrySource,
-    { used: number; resetsAt: number; cooldownUntil: number }
-  >();
-  return (source, cooldownMs) => {
-    const time = now();
-    const entry = sources.get(source) ?? {
-      used: 0,
-      resetsAt: time,
-      cooldownUntil: time,
-    };
-    sources.set(source, entry);
-    if (cooldownMs !== undefined) {
-      entry.cooldownUntil = Math.max(entry.cooldownUntil, time + cooldownMs);
-      return Result.ok(entry.cooldownUntil - time);
-    }
-    if (entry.cooldownUntil > time) {
-      return Result.ok(entry.cooldownUntil - time);
-    }
-    if (entry.resetsAt <= time) {
-      entry.resetsAt = time + RATE_WINDOW_MS;
-      entry.used = 0;
-    }
-    if (entry.used >= REQUESTS_PER_MINUTE[source]) {
-      return Result.ok(entry.resetsAt - time);
-    }
-    entry.used += 1;
-    return Result.ok(0);
-  };
-};
-
-let redis: ReturnType<typeof createAdmissionRedis> | undefined;
-const sharedBudget: RegistryBudget = async (source, cooldownMs) => {
-  const slot = `business-registry:${source}`;
-  const result = await Result.tryPromise({
-    try: async () =>
-      await withTimeout(
-        async () => {
-          redis ??= createAdmissionRedis();
-          const client = await redis.ready();
-          if (client.isErr()) {
-            return Result.err(client.error);
-          }
-          return await client.value.send("EVAL", [
-            RESERVE_REQUEST_SCRIPT,
-            "2",
-            coordinationKey({
-              scope: "api-ratelimit",
-              slot,
-              suffix: "requests",
-            }),
-            coordinationKey({
-              scope: "api-ratelimit",
-              slot,
-              suffix: "cooldown",
-            }),
-            String(REQUESTS_PER_MINUTE[source]),
-            String(RATE_WINDOW_MS),
-            ...(cooldownMs === undefined ? [] : [String(cooldownMs)]),
-          ]);
-        },
-        {
-          label: "public registry request budget",
-          timeoutMs: COORDINATION_TIMEOUT_MS,
-        },
-      ),
-    catch: (cause) => cause,
+export const createPublicRegistrySlot = (source: PublicRegistrySource) =>
+  createPublisherRequestSlot({
+    ...PUBLISHER_GATES[source],
+    key: source,
+    publisherCode: source,
+    cooldown: "shared",
   });
-  const delay =
-    result.isOk() && result.value.isOk() ? result.value.value : undefined;
-  if (typeof delay !== "number" || !Number.isSafeInteger(delay) || delay < 0) {
-    return Result.err(
-      registryUnavailable(
-        "Registry request capacity is temporarily unavailable.",
-      ),
-    );
-  }
-  return Result.ok(delay);
+
+const SLOTS = {
+  gleif: createPublicRegistrySlot("gleif"),
+  "us-fdic": createPublicRegistrySlot("us-fdic"),
+} as const satisfies Record<PublicRegistrySource, RegistrySlot>;
+
+const remainingMs = (deadline: number) =>
+  Math.max(0, deadline - Temporal.Now.instant().epochMilliseconds);
+
+const exhausted = (retryAfterMs: number): RegistryFailure => ({
+  type: "rate-limited",
+  message: "Registry request budget is exhausted. Try again shortly.",
+  retryAfterMs,
+});
+
+const budgetUnavailable = (cause: unknown): RegistryFailure => {
+  observeFailure(cause, { sink: BUDGET_FAILURE });
+  return registryUnavailable(
+    "Registry request capacity is temporarily unavailable.",
+  );
 };
 
-let localBudget: RegistryBudget | undefined;
-const getBudget = (): RegistryBudget =>
-  isLocalDevOpen()
-    ? (localBudget ??= createLocalRegistryBudget(
-        () => Temporal.Now.instant().epochMilliseconds,
-      ))
-    : sharedBudget;
+/**
+ * Wait for a slot that can be used now; a publisher cooldown fails fast with
+ * its remaining time. Resolves to that remaining time, or zero once reserved.
+ */
+const reserveRegistryRequest = async (
+  source: PublicRegistrySource,
+  slot: RegistrySlot,
+  signal: AbortSignal,
+): Promise<number> => {
+  while (!(await slot.tryReserve(signal))) {
+    const cooldown = await slot.readCooldown();
+    if (cooldown !== null) {
+      return Math.max(1, remainingMs(cooldown));
+    }
+    await abortableSleep(PUBLISHER_GATES[source].intervalMs, signal);
+  }
+  return 0;
+};
 
+/**
+ * Paces requests through the shared publisher gate, so a coordination
+ * failure is the gate's store-unavailable outcome. Local test runs skip the
+ * default gate, as for the other registry slots.
+ */
 export const publicRegistryRequestControls = (
   source: PublicRegistrySource,
-  budget = getBudget(),
+  slot: RegistrySlot | "unpaced" = publisherGateReserves()
+    ? SLOTS[source]
+    : "unpaced",
 ) => ({
   beforeRequest: async (): Promise<Result<void, RegistryFailure>> => {
-    const reservation = await budget(source);
-    if (reservation.isErr()) {
-      return Result.err(reservation.error);
+    if (slot === "unpaced") {
+      return Result.ok(undefined);
     }
-    const delay = reservation.value;
-    return delay > 0
-      ? Result.err({
-          type: "rate-limited",
-          message: "Registry request budget is exhausted. Try again shortly.",
-          retryAfterMs: delay,
-        })
+    const signal = AbortSignal.timeout(RESERVATION_WAIT_MS);
+    const reserved = await Result.tryPromise({
+      try: async () => await reserveRegistryRequest(source, slot, signal),
+      catch: (cause) => cause,
+    });
+    if (reserved.isErr()) {
+      return Result.err(
+        signal.aborted
+          ? exhausted(PUBLISHER_GATES[source].intervalMs)
+          : budgetUnavailable(reserved.error),
+      );
+    }
+    return reserved.value > 0
+      ? Result.err(exhausted(reserved.value))
       : Result.ok(undefined);
   },
+  // A publisher's Retry-After can only extend an existing cooldown.
   onRateLimit: async (
     retryAfterMs: number | null,
   ): Promise<Result<number, RegistryFailure>> => {
-    const delay = retryAfterMs ?? RATE_WINDOW_MS;
-    const validDelay =
-      Number.isSafeInteger(delay) && delay >= 0 ? delay : RATE_WINDOW_MS;
-    return await budget(source, validDelay);
+    const delay = retryAfterMs ?? DEFAULT_COOLDOWN_MS;
+    const cooldownMs =
+      Number.isSafeInteger(delay) && delay >= 0 ? delay : DEFAULT_COOLDOWN_MS;
+    if (slot === "unpaced") {
+      return Result.ok(cooldownMs);
+    }
+    const deferred = await Result.tryPromise({
+      try: async () => await slot.defer(cooldownMs),
+      catch: (cause) => cause,
+    });
+    return deferred.isErr()
+      ? Result.err(budgetUnavailable(deferred.error))
+      : Result.ok(remainingMs(deferred.value));
   },
 });

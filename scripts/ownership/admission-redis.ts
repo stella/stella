@@ -14,11 +14,6 @@ export default {
     specifiers: ["@/api/lib/admission-redis"],
     allowed: [
       {
-        path: "apps/api/src/lib/business-registries/public-registry-budget.ts",
-        reason:
-          "Shared public registry request quotas and publisher cooldowns.",
-      },
-      {
         path: "apps/api/src/lib/business-registries/sk-tax-check.ts",
         reason:
           "Shared request pacing for Slovak tax exports and RPO screening.",
