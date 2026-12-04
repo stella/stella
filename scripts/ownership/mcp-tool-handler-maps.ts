@@ -11,8 +11,9 @@ export default {
     "still sends it. A call that sends what the schema refuses goes through " +
     "`uncheckedMcpToolHandler` with its reason. The raw handler maps carry " +
     "no input type, so only the runtime modules that dispatch through them " +
-    "import them. `confine-owner` does not lint tests yet, so today the " +
-    "rule holds every non-test module.",
+    "import them. This row covers source files, `.type-test.ts` included; " +
+    "apps/api/src/tests/helpers/mcp-tool-args.census.test.ts " +
+    "covers `*.test.ts` and `tests/**`, which `confine-owner` skips.",
   enforcement: {
     kind: "import",
     specifiers: [
@@ -69,7 +70,7 @@ export default {
       {
         path: "apps/api/src/handlers/chat/tools/registry-adapter/registry-output-contract.type-test.ts",
         reason:
-          "Checks at compile time that each registry handler's result matches its output contract.",
+          "Type-imports the chat registry maps to check each handler's result against its chat projection; the registry maps pick handlers across tool sets, so no single set holds them.",
       },
       {
         path: "apps/api/src/mcp/document-file-upload.ts",

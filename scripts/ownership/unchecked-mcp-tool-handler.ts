@@ -8,42 +8,15 @@ export default {
     "`mcpToolHandler` types a direct handler call by the input that tool " +
     "advertises. `uncheckedMcpToolHandler` takes any arguments, still checks " +
     "the name against the set, and carries its reason at the call, so a test " +
-    "can send what the schema refuses. Each file that takes this exemption " +
-    "is listed here. " +
-    "`confine-owner` does not lint tests yet, so today the rule holds " +
-    "every non-test module and the list records the tests that take it.",
+    "can send what the schema refuses. " +
+    "This row covers source files, which may not call it; the tests " +
+    "that may, each with its reason, are listed in " +
+    "apps/api/src/tests/helpers/mcp-tool-args.census.test.ts, " +
+    "since `confine-owner` skips tests.",
   enforcement: {
     kind: "function-call",
     name: "uncheckedMcpToolHandler",
     within: ["apps/api/src/"],
-    allowed: [
-      {
-        path: "apps/api/src/handlers/chat/tools/registry-adapter/registry-projection-contract.test.ts",
-        reason: "Sends the citation fixture's arguments, built at run time.",
-      },
-      {
-        path: "apps/api/src/mcp/document-file-upload.test.ts",
-        reason:
-          "Sends a tool input its schema refuses, with the reason at the call.",
-      },
-      {
-        path: "apps/api/src/mcp/feedback-tools.test.ts",
-        reason: "Sends reports the approval binding refuses.",
-      },
-      {
-        path: "apps/api/src/mcp/legal-resolve-tools.test.ts",
-        reason:
-          "Sends refused inputs and boundary-normalized input typed at run time.",
-      },
-      {
-        path: "apps/api/src/mcp/research-admin-tools.test.ts",
-        reason:
-          "Sends a tool input its schema refuses, with the reason at the call.",
-      },
-      {
-        path: "apps/api/src/tests/helpers/mcp-tool-args.test.ts",
-        reason: "Tests the unchecked accessor itself.",
-      },
-    ],
+    allowed: [],
   },
 } as const satisfies OwnershipEntry;
