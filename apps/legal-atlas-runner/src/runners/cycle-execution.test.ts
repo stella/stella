@@ -247,12 +247,18 @@ describe("the adapter loop's wait after failed cycles", () => {
 
   test("an answer the adapter cannot use backs off until it waits an hour", async () => {
     const waits = await waitsAfterFailures(unusableAnswer(), 14);
-    expect(waits.slice(0, 3)).toEqual([5000, 10_000, 20_000]);
-    expect(waits.indexOf(HOUR_MS)).toBe(10);
-    expect(waits.slice(10)).toEqual([HOUR_MS, HOUR_MS, HOUR_MS, HOUR_MS]);
+    expect(waits.slice(0, 3)).toEqual([10_000, 20_000, 40_000]);
+    expect(waits.indexOf(HOUR_MS)).toBe(9);
+    expect(waits.slice(9)).toEqual([
+      HOUR_MS,
+      HOUR_MS,
+      HOUR_MS,
+      HOUR_MS,
+      HOUR_MS,
+    ]);
     // About 85 minutes of doubling before the hourly wait holds.
-    const elapsed = waits.slice(0, 10).reduce((sum, wait) => sum + wait, 0);
-    expect(elapsed).toBe(5115 * 1000);
+    const elapsed = waits.slice(0, 9).reduce((sum, wait) => sum + wait, 0);
+    expect(elapsed).toBe(5110 * 1000);
   });
 
   test("an unreachable publisher keeps being asked within a minute", async () => {

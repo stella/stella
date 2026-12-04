@@ -657,7 +657,7 @@ describe("failure backoff by stop kind", () => {
       failureBackoffMs({ failures: index + 1, stopKind }),
     );
 
-  test("a transient stop asks again at 5, 10, 20, 40 seconds and then every minute", () => {
+  test("a transient stop asks again at 10, 20, 40 seconds and then every minute", () => {
     for (const stopKind of [
       INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
       INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
@@ -666,19 +666,19 @@ describe("failure backoff by stop kind", () => {
       null,
     ]) {
       expect(ladder(stopKind, 8)).toEqual(
-        [5, 10, 20, 40, 60, 60, 60, 60].map((seconds) => seconds * SECOND),
+        [10, 20, 40, 60, 60, 60, 60, 60].map((seconds) => seconds * SECOND),
       );
     }
   });
 
   test("an answer the adapter could not use doubles up to an hour and stays there", () => {
     const delays = ladder(INGESTION_STOP_KIND.ADAPTER_ERROR, 40);
-    expect(delays.slice(0, 11)).toEqual(
-      [5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560, 3600].map(
+    expect(delays.slice(0, 10)).toEqual(
+      [10, 20, 40, 80, 160, 320, 640, 1280, 2560, 3600].map(
         (seconds) => seconds * SECOND,
       ),
     );
-    expect(delays.slice(10).every((delayMs) => delayMs === HOUR)).toBe(true);
+    expect(delays.slice(9).every((delayMs) => delayMs === HOUR)).toBe(true);
     // Never shorter than the transient ladder at the same count.
     const transient = ladder(INGESTION_STOP_KIND.SOURCE_UNREACHABLE, 40);
     for (const [index, delayMs] of delays.entries()) {

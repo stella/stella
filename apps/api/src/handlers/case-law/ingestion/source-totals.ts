@@ -650,6 +650,45 @@ const readSourceRefreshCandidate = async ({
   return { now, slot: row.due ?? new Date(0), spacingOpen: row.spacingOpen };
 };
 
+/**
+ * Take the source's refresh claim under the global claim lock: the claim's
+ * time, a hold when admission no longer stands, `spaced` when the source is
+ * still due but another source's claim closed the spacing, or nothing when
+ * another worker claimed this source and records its own outcome.
+ */
+const claimSourceRefreshTx = async ({
+  tx,
+  sourceId,
+  readDatabaseNow,
+  validStart,
+}: {
+  tx: Transaction;
+  sourceId: SafeId<"caseLawSource">;
+  readDatabaseNow: (tx: Transaction) => Promise<Date>;
+  validStart: () => Promise<"granted" | "held" | "unknown">;
+}) => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${SOURCE_STORED_TOTAL_CLAIM_LOCK_KEY}, 0))`,
+  );
+  const startAdmission = await validStart();
+  if (startAdmission !== "granted") {
+    return { type: "held", admission: startAdmission } as const;
+  }
+  const now = await readDatabaseNow(tx);
+  const rows = await sourceStoredTotalRefreshClaim({ tx, sourceId, now });
+  if (rows.length > 0) {
+    return now;
+  }
+  const after = await readSourceRefreshCandidate({
+    tx,
+    sourceId,
+    readDatabaseNow,
+  });
+  return after !== undefined && !after.spacingOpen
+    ? ({ type: "spaced" } as const)
+    : undefined;
+};
+
 /** Admission precedes the durable claim; failed counts retain the claimed backoff. */
 export const refreshSourceStoredTotal = async ({
   scopedDb,
@@ -742,18 +781,18 @@ export const refreshSourceStoredTotal = async ({
           tx,
           Math.max(1, Math.min(STORED_TOTAL_LOCK_TIMEOUT_MS, startWaitMs())),
         );
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtextextended(${SOURCE_STORED_TOTAL_CLAIM_LOCK_KEY}, 0))`,
-        );
-        const startAdmission = await validStart();
-        if (startAdmission !== "granted") {
-          return { type: "held", admission: startAdmission } as const;
-        }
-        const now = await readDatabaseNow(tx);
-        const rows = await sourceStoredTotalRefreshClaim({ tx, sourceId, now });
-        return rows.length === 0 ? undefined : now;
+        return await claimSourceRefreshTx({
+          tx,
+          sourceId,
+          readDatabaseNow,
+          validStart,
+        });
       });
       if (claimed === undefined) {
+        return "fresh" as const;
+      }
+      if (!(claimed instanceof Date) && claimed.type === "spaced") {
+        await recordOutcome(STORED_TOTAL_REFRESH_OUTCOME.SPACED);
         return "fresh" as const;
       }
       if (!(claimed instanceof Date)) {

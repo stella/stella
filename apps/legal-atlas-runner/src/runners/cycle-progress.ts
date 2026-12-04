@@ -202,7 +202,8 @@ export const failureBackoffMs = ({
   if (!Number.isSafeInteger(failures) || failures < 1) {
     return panic("A failure backoff needs at least one failed cycle");
   }
-  return backoffDelay(failures - 1, {
+  // The first failure already waits twice the base, as the loop always has.
+  return backoffDelay(failures, {
     baseMs: FAST_DELAY_MS,
     maxMs: failureBackoffCeilingMs(stopKind),
   });

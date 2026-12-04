@@ -2089,6 +2089,61 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
+  test("a claim lost to another source's claim records spaced", async () => {
+    const sourceId = await seedCountedSource(1);
+    const other = await seedCountedSource(0, new Date(NOW.getTime() + 60_000));
+    let reads = 0;
+    expect(
+      await refreshSourceStoredTotal({
+        scopedDb,
+        sourceId,
+        acquireAdmission: async () => "granted",
+        countSource: countInTest,
+        // The second read is the claim's: another source's claim lands first.
+        readDatabaseNow: async (tx) => {
+          reads += 1;
+          if (reads === 2) {
+            await tx
+              .update(caseLawSources)
+              .set({ storedTotalAttemptedAt: new Date(NOW.getTime() - 1000) })
+              .where(eq(caseLawSources.id, other));
+          }
+          return NOW;
+        },
+      }),
+    ).toBe("fresh");
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.SPACED,
+      since: NOW,
+    });
+    expect((await readStoredPair(sourceId))?.storedTotal).toBeNull();
+  });
+
+  test("a claim lost to another worker on the same source records nothing", async () => {
+    const sourceId = await seedCountedSource(1);
+    let reads = 0;
+    expect(
+      await refreshSourceStoredTotal({
+        scopedDb,
+        sourceId,
+        acquireAdmission: async () => "granted",
+        countSource: countInTest,
+        // The second read is the claim's: another worker claims this source first.
+        readDatabaseNow: async (tx) => {
+          reads += 1;
+          if (reads === 2) {
+            await sourceStoredTotalRefreshClaim({ tx, sourceId, now: NOW });
+          }
+          return NOW;
+        },
+      }),
+    ).toBe("fresh");
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: null,
+      since: null,
+    });
+  });
+
   test("a gate refusal with time to spare records held by the gate", async () => {
     const sourceId = await seedCountedSource(1);
     expect(
