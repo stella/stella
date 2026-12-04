@@ -9,6 +9,7 @@ import {
   isEntryOverlayIssue,
   scoreAuthoringRun,
   scoreSyntaxQuiz,
+  summarizeSyntaxQuizzes,
 } from "./template-authoring-score";
 
 const paragraph = (text: string): AuthoredBlock => ({
@@ -536,5 +537,24 @@ describe("scoreSyntaxQuiz", () => {
       ).wrong,
     ).toEqual(["this_prefix_supported"]);
     expect(scoreSyntaxQuiz(null, expected).correct).toBe(0);
+  });
+});
+
+describe("summarizeSyntaxQuizzes", () => {
+  const passing = { correct: 8, total: 8 };
+  const failing = { correct: 0, total: 8 };
+
+  test.each([
+    [passing, failing],
+    [failing, passing],
+  ])("sums the repeats whatever their order", (first, second) => {
+    expect(summarizeSyntaxQuizzes([first, null, second])).toBe(
+      "syntax quiz 8/16",
+    );
+  });
+
+  test("is absent when no run was a quiz", () => {
+    expect(summarizeSyntaxQuizzes([null, null])).toBeNull();
+    expect(summarizeSyntaxQuizzes([])).toBeNull();
   });
 });

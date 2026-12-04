@@ -59,13 +59,15 @@ const comparableCitation = (cited: string): string | null => {
   return `${court}-${ordinal.replace(/^0+(?=\d)/u, "")}/${year.slice(2)}`;
 };
 
+type PublisherCitationGap = { publisherCitedCount: number; missed: string[] };
+
 export const publisherCitationGap = ({
   extracted,
   publisherCited,
 }: {
   extracted: readonly string[];
   publisherCited: readonly string[];
-}): { publisherCitedCount: number; missed: string[] } => {
+}): PublisherCitationGap => {
   const have = new Set(extracted.map(bareCitationKey));
   // Publisher lists repeat the same decision under spelling variants
   // ("U 1/86" vs "U 1 /86"); the canonical key deduplicates them so the
@@ -86,3 +88,17 @@ export const publisherCitationGap = ({
     .map(([, spelling]) => spelling);
   return { publisherCitedCount: canonical.size, missed };
 };
+
+/**
+ * The share of the publisher's comparable list that extraction found, from 0
+ * to 1. Null when nothing on the list is comparable (an EU list of
+ * legislation only): an empty list is no evidence, and averaging it as a
+ * perfect one would hide a real drop.
+ */
+export const publisherListRecall = ({
+  publisherCitedCount,
+  missed,
+}: PublisherCitationGap): number | null =>
+  publisherCitedCount === 0
+    ? null
+    : (publisherCitedCount - missed.length) / publisherCitedCount;
