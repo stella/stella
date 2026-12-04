@@ -864,7 +864,7 @@ export const SignInPanel = (props: SignInPanelProps) => {
   const reserveInvitationHint = props.reserveInvitationHint ?? false;
   const heading = (props.showHeading ?? true) && (
     <SignInHeading
-      title={t("auth.signIn")}
+      title={t("session.signIn")}
       invitationState={reserveInvitationHint ? invitationState : "visible"}
       invitation={
         showInvitationHint || reserveInvitationHint

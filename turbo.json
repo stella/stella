@@ -80,6 +80,7 @@
       ],
       "outputs": [
         "src/i18n/langs/messages.gen.ts",
+        "src/i18n/langs/loaders.gen.ts",
         "src/i18n/langs/ar.json",
         "src/i18n/langs/cs.json",
         "src/i18n/langs/de.json",

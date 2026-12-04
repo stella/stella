@@ -163,7 +163,7 @@ test("a fresh reader shows specific copy when the API refuses its first chat que
   // Not sent: the question is back in the composer, not in the thread, and
   // the notice is the expired session's, never the server's own wording.
   await expect(
-    page.getByText(messages.auth.sessionExpired, { exact: true }),
+    page.getByText(messages.session.expired, { exact: true }),
   ).toBeVisible();
   await expect(composer.getByRole("textbox")).toContainText(QUESTION);
   await expect(
