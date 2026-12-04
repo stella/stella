@@ -678,7 +678,7 @@ export const refreshSourceStoredTotal = async ({
   // as due, dated by that read, and a failure after the committed claim is
   // the count's.
   let dueAt: Date | undefined;
-  let claimedSlot = false;
+  const progress: { claimed: boolean } = { claimed: false };
   const recordOutcome = async (outcome: StoredTotalRefreshOutcome) => {
     if (dueAt !== undefined) {
       await recordSourceStoredTotalOutcome({
@@ -767,7 +767,7 @@ export const refreshSourceStoredTotal = async ({
         await recordOutcome(STORED_TOTAL_REFRESH_OUTCOME.HELD_CLAIM);
         return "held" as const;
       }
-      claimedSlot = true;
+      progress.claimed = true;
       if ((await validStart()) !== "granted") {
         await recordOutcome(STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED);
         return "held" as const;
@@ -829,7 +829,7 @@ export const refreshSourceStoredTotal = async ({
   if (Result.isError(attempt)) {
     if (signal?.aborted) {
       await recordOutcome(
-        claimedSlot
+        progress.claimed
           ? STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED
           : STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
       );
@@ -846,7 +846,7 @@ export const refreshSourceStoredTotal = async ({
       ...pgErrorFields(attempt.error),
     });
     await recordOutcome(
-      claimedSlot
+      progress.claimed
         ? STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED
         : STORED_TOTAL_REFRESH_OUTCOME.UNAVAILABLE,
     );
