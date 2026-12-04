@@ -19,7 +19,7 @@ import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { storedKeyForOrganization } from "@/api/lib/file-key";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import { readExistingFileMetadata } from "@/api/lib/files/existing-object";
+import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import {
   createCursorPage,
   decodePaginationCursor,
@@ -240,14 +240,19 @@ export const getTemplateVersionHandler = async ({
 
   switch (result.type) {
     case "found": {
-      const metadata = (
-        await readExistingFileMetadata(result.s3Key, signal)
-      ).unwrap();
-      if (metadata === null) {
+      const metadata = await readDownloadFileMetadata({
+        key: result.s3Key,
+        signal,
+        message: "Failed to verify the template version file.",
+      });
+      if (Result.isError(metadata)) {
+        return metadata.error;
+      }
+      if (metadata.value === null) {
         return status(404, { message: "Version file not found" });
       }
       const download = describeFileDelivery({
-        ...metadata,
+        ...metadata.value,
         fileName: result.fileName,
         contentType: DOCX_MIME_TYPE,
         downloadUrl: result.signedUrl,

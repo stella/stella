@@ -7,6 +7,7 @@ import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { redeemFileDeliveryLink } from "@/api/lib/file-delivery/grant";
 import {
   resetAwsS3ClientForTesting,
@@ -174,6 +175,36 @@ describe("template version download", () => {
     expect(grant.searchParams.get("X-Amz-Expires")).toBe(
       String(audited.metadata?.["expiresInSeconds"]),
     );
+  });
+
+  test("answers a storage failure with the retryable 503", async () => {
+    store.put(envBase.S3_BUCKET, s3Key, "agreement");
+    store.failNext({
+      method: "HEAD",
+      status: 500,
+      code: "InternalError",
+      key: s3Key,
+      times: 10,
+    });
+    const { scopedDb } = makeScopedDb();
+
+    const result = await getTemplateVersionHandler({
+      signal: AbortSignal.timeout(10_000),
+      scopedDb,
+      userId,
+      source: { kind: "request", sessionId: "fixture-session" },
+      organizationId,
+      templateId,
+      versionId,
+      recordAuditEvent: async () => undefined,
+    });
+
+    expect(HandlerError.is(result)).toBe(true);
+    expect(result).toMatchObject({
+      status: 503,
+      code: "upstream_unavailable",
+      message: "Failed to verify the template version file.",
+    });
   });
 
   test("returns 404 without auditing when the template is missing", async () => {

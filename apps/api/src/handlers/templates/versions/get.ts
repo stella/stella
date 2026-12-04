@@ -65,7 +65,8 @@ const getTemplateVersion = createSafeRootHandler(
           }),
       }),
     );
-    return Result.ok(result);
+    // A storage failure is the retryable 503 every download answers with.
+    return HandlerError.is(result) ? Result.err(result) : Result.ok(result);
   },
 );
 

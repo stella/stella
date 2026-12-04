@@ -1185,6 +1185,8 @@ export type HeadObjectResult = {
   checksumSHA256: string | null;
   checksumType?: "COMPOSITE" | "FULL_OBJECT";
   lastModified: Date | null;
+  /** The object's validator; a `-N` suffix marks an N-part upload. */
+  etag?: string;
 };
 
 /**
@@ -1224,6 +1226,7 @@ export const headObject = async (
           ? {}
           : { checksumType: response.ChecksumType }),
         lastModified: response.LastModified ?? null,
+        ...(response.ETag === undefined ? {} : { etag: response.ETag }),
       };
     },
     catch: (cause) =>

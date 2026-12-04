@@ -8,6 +8,7 @@ import {
 } from "@/api/lib/s3";
 import {
   headObject,
+  type HeadObjectResult,
   S3ObjectMissingError,
   type S3PresignError,
 } from "@/api/lib/s3-presign";
@@ -24,6 +25,37 @@ type StoredFileHashError =
   >
     ? E
     : never;
+
+const MULTIPART_ETAG = /-\d+"?$/u;
+
+/**
+ * The hex SHA-256 of the whole object, when its head states one: a
+ * `FULL_OBJECT` checksum, or, from a store that omits the checksum type, a
+ * plain 32-byte checksum on an object whose validator shows a single-part
+ * upload. A composite checksum covers parts, not the bytes, so it is null.
+ */
+export const fullObjectSha256Hex = ({
+  checksumSHA256,
+  checksumType,
+  etag,
+}: Pick<HeadObjectResult, "checksumSHA256" | "checksumType" | "etag">):
+  string | null => {
+  if (checksumSHA256 === null) {
+    return null;
+  }
+  const singlePart =
+    checksumType === "FULL_OBJECT" ||
+    (checksumType === undefined &&
+      etag !== undefined &&
+      !MULTIPART_ETAG.test(etag));
+  const digest = Buffer.from(checksumSHA256, "base64");
+  // Re-encoding rejects a part-count suffix and any other non-base64 text.
+  return singlePart &&
+    digest.byteLength === 32 &&
+    digest.toString("base64") === checksumSHA256
+    ? digest.toString("hex")
+    : null;
+};
 
 /**
  * Read metadata after the caller has authorized access to the stored object;
@@ -44,15 +76,10 @@ export const readExistingFileMetadata = async (
       ? Result.ok(null)
       : Result.err(head.error);
   }
-  const { checksumSHA256, checksumType, contentLength } = head.value;
-  if (checksumType === "FULL_OBJECT" && checksumSHA256 !== null) {
-    const digest = Buffer.from(checksumSHA256, "base64");
-    if (digest.byteLength === 32) {
-      return Result.ok({
-        sha256: digest.toString("hex"),
-        sizeBytes: contentLength,
-      });
-    }
+  const { checksumType, contentLength } = head.value;
+  const stored = fullObjectSha256Hex(head.value);
+  if (stored !== null) {
+    return Result.ok({ sha256: stored, sizeBytes: contentLength });
   }
   logger.warn("stored_file.digest_missing", {
     checksumType: checksumType ?? "none",

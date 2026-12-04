@@ -7,7 +7,10 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { expectDigestFromHead } from "@/api/tests/helpers/stored-file-digest";
 
-import { readExistingFileMetadata } from "./existing-object";
+import {
+  fullObjectSha256Hex,
+  readExistingFileMetadata,
+} from "./existing-object";
 
 const ABC_SHA256 =
   "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -77,4 +80,41 @@ test("a stored file gone before or during the read is reported missing", async (
   } finally {
     warnings.mockRestore();
   }
+});
+
+test("only a whole-object checksum states the digest", () => {
+  const checksumSHA256 = Buffer.from(ABC_SHA256, "hex").toString("base64");
+  const singlePartEtag = '"900150983cd24fb0d6963f7d28e17f72"';
+  expect(
+    fullObjectSha256Hex({ checksumSHA256, checksumType: "FULL_OBJECT" }),
+  ).toBe(ABC_SHA256);
+  expect(
+    fullObjectSha256Hex({ checksumSHA256, checksumType: "COMPOSITE" }),
+  ).toBeNull();
+  // A store that omits the type: trusted only for a single-part upload.
+  expect(fullObjectSha256Hex({ checksumSHA256, etag: singlePartEtag })).toBe(
+    ABC_SHA256,
+  );
+  expect(
+    fullObjectSha256Hex({
+      checksumSHA256,
+      etag: '"900150983cd24fb0d6963f7d28e17f72-3"',
+    }),
+  ).toBeNull();
+  expect(fullObjectSha256Hex({ checksumSHA256 })).toBeNull();
+  expect(
+    fullObjectSha256Hex({
+      checksumSHA256: `${checksumSHA256}-3`,
+      etag: singlePartEtag,
+    }),
+  ).toBeNull();
+  expect(
+    fullObjectSha256Hex({
+      checksumSHA256: Buffer.alloc(16).toString("base64"),
+      checksumType: "FULL_OBJECT",
+    }),
+  ).toBeNull();
+  expect(
+    fullObjectSha256Hex({ checksumSHA256: null, checksumType: "FULL_OBJECT" }),
+  ).toBeNull();
 });
