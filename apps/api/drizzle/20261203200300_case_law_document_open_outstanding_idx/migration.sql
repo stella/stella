@@ -1,4 +1,4 @@
--- requires: 20261203200100_case_law_decision_text_withdrawal
+-- requires: 20261203200200_case_law_decision_text_withdrawal
 SET lock_timeout = '1s';--> statement-breakpoint
 SET statement_timeout = '5s';--> statement-breakpoint
 -- The online phase builds the open outstanding-document indexes, whose
