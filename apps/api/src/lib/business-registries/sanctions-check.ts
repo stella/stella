@@ -102,10 +102,18 @@ type PublisherLinkedMatch = Omit<SanctionsPossibleMatch, "sourceUrl"> & {
   source_url: string;
 };
 
+/** A list's matches with each publisher link under `source_url`: a list
+ * with no match keeps its empty tuple, a possible match its first entry. */
+type PublisherLinkedMatches<TMatches> = TMatches extends []
+  ? []
+  : [PublisherLinkedMatch, ...PublisherLinkedMatch[]];
+
 /** One list's answer with each match's publisher link under `source_url`. */
-type PublisherLinkedList<TList> = TList extends unknown
+type PublisherLinkedList<TList> = TList extends {
+  possibleMatches: infer TMatches;
+}
   ? Omit<TList, "possibleMatches"> & {
-      possibleMatches: PublisherLinkedMatch[];
+      possibleMatches: PublisherLinkedMatches<TMatches>;
     }
   : never;
 
@@ -118,6 +126,27 @@ type PublisherLinkedScreening = Omit<SignedInSanctionsScreening, "lists"> & {
   lists: SanctionsCheckListOutcome[];
 };
 
+const withLinkedMatch = ({
+  sourceUrl,
+  ...match
+}: SanctionsPossibleMatch): PublisherLinkedMatch => ({
+  ...match,
+  source_url: sourceUrl,
+});
+
+const withLinkedMatches = (
+  list: SignedInSanctionsScreening["lists"][number],
+): SanctionsCheckListOutcome => {
+  if (list.status !== "possible-match") {
+    return { ...list, possibleMatches: [] };
+  }
+  const [first, ...rest] = list.possibleMatches;
+  return {
+    ...list,
+    possibleMatches: [withLinkedMatch(first), ...rest.map(withLinkedMatch)],
+  };
+};
+
 /**
  * A screening as the counterparty check states it: a payload names a
  * publisher link `source_url`, here as beside a register finding.
@@ -126,13 +155,7 @@ export const withPublisherLinkKeys = (
   screening: SignedInSanctionsScreening,
 ): PublisherLinkedScreening => ({
   ...screening,
-  lists: screening.lists.map((list) => ({
-    ...list,
-    possibleMatches: list.possibleMatches.map(({ sourceUrl, ...match }) => ({
-      ...match,
-      source_url: sourceUrl,
-    })),
-  })),
+  lists: screening.lists.map(withLinkedMatches),
 });
 
 export type SanctionsCheckResult = PublisherLinkedScreening & {
