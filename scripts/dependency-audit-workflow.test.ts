@@ -176,14 +176,15 @@ test("remediation commits use the shared signed action and app identity", () => 
   // disarms it; the decision compares exactly the paths the commit carries.
   expect(decision.id).toBe("decision");
   expect(decision.if).toBe("steps.remediation.outputs.changed == 'true'");
-  const pathspecs = (commit.with?.["paths"] ?? "")
+  const pathspecs = v
+    .parse(v.string(), commit.with?.["paths"])
     .trim()
     .split("\n")
     .map((pathspec) => (pathspec.includes(":") ? `'${pathspec}'` : pathspec));
   expect(decision.run).toBe(
     [
       "bash scripts/refresh-pr-decision.sh",
-      prepare.env?.["FIX_BRANCH"],
+      v.parse(v.string(), prepare.env?.["FIX_BRANCH"]),
       ...pathspecs,
     ].join(" "),
   );
