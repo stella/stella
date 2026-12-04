@@ -1469,7 +1469,7 @@ export const caseLawDecisions = p.pgTable(
     // Date-led drain: exclude corpus-served rows from the ordered backlog,
     // using the same outstanding predicate as every document queue read.
     p
-      .index("case_law_decisions_document_outstanding_date_idx")
+      .index("case_law_decisions_document_open_outstanding_date_idx")
       .on(t.sourceId, t.decisionDate.desc().nullsLast(), t.id)
       .where(pendingDeferredDocumentSql(t)),
     // Presence probe for every unfilled deferred document, including rows
@@ -1477,7 +1477,7 @@ export const caseLawDecisions = p.pgTable(
     // trimmed rows, so an empty probe ranges over this index rather than the
     // decisions table.
     p
-      .index("case_law_decisions_document_outstanding_idx")
+      .index("case_law_decisions_document_open_outstanding_idx")
       .on(t.sourceId, t.id)
       .where(pendingDeferredDocumentSql(t)),
     // Deferred-document queue, parked decisions: the pending rows that used

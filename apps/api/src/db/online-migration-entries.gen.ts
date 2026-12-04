@@ -133,8 +133,7 @@ export { default as indexes_corpus_projection_unserved_gauge } from "./online-mi
 export { default as indexes_corpus_projection_withdrawn_census } from "./online-migration-entries/indexes-corpus-projection-withdrawn-census";
 export { default as indexes_correspondence_attachments_ws_entity_idx } from "./online-migration-entries/indexes-correspondence-attachments-ws-entity-idx";
 export { default as indexes_correspondence_ws_source_entity_uidx } from "./online-migration-entries/indexes-correspondence-ws-source-entity-uidx";
-export { default as indexes_document_outstanding_date_index } from "./online-migration-entries/indexes-document-outstanding-date-index";
-export { default as indexes_document_outstanding_index } from "./online-migration-entries/indexes-document-outstanding-index";
+export { default as indexes_document_open_outstanding_indexes } from "./online-migration-entries/indexes-document-open-outstanding-indexes";
 export { default as indexes_entity_versions_entity_number_uidx } from "./online-migration-entries/indexes-entity-versions-entity-number-uidx";
 export { default as indexes_entity_versions_id_entity_ws_uidx } from "./online-migration-entries/indexes-entity-versions-id-entity-ws-uidx";
 export { default as indexes_fallback_decision_indexes } from "./online-migration-entries/indexes-fallback-decision-indexes";
@@ -274,6 +273,7 @@ export { default as replacements_account_issuer_account_id_uidx } from "./online
 export { default as replacements_case_law_citations_polarity_null_idx } from "./online-migration-entries/replacements-case-law-citations-polarity-null-idx";
 export { default as replacements_case_law_decisions_citation_match_key_idx } from "./online-migration-entries/replacements-case-law-decisions-citation-match-key-idx";
 export { default as replacements_case_law_decisions_country_date_idx } from "./online-migration-entries/replacements-case-law-decisions-country-date-idx";
+export { default as replacements_case_law_decisions_document_outstanding_indexes } from "./online-migration-entries/replacements-case-law-decisions-document-outstanding-indexes";
 export { default as replacements_case_law_decisions_document_pending_date_idx } from "./online-migration-entries/replacements-case-law-decisions-document-pending-date-idx";
 export { default as replacements_case_law_decisions_search_candidate_idx } from "./online-migration-entries/replacements-case-law-decisions-search-candidate-idx";
 export { default as replacements_case_law_decisions_sitemap_shard_idx } from "./online-migration-entries/replacements-case-law-decisions-sitemap-shard-idx";

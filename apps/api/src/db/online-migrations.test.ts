@@ -175,7 +175,8 @@ const [
   { name: FALLBACK_CONTENT_INDEX_NAME },
 ] = FALLBACK_DECISION_UNIQUE_INDEXES;
 const LEGACY_SOURCE_CASE_INDEX = "case_law_decisions_source_case_lang_idx";
-const DOCUMENT_DATE_INDEX = "case_law_decisions_document_outstanding_date_idx";
+const DOCUMENT_DATE_INDEX =
+  "case_law_decisions_document_open_outstanding_date_idx";
 const LEGACY_DOCUMENT_DATE_INDEX =
   "case_law_decisions_document_pending_date_idx";
 const ACCOUNT_INDEX = "account_provider_account_id_uidx";
