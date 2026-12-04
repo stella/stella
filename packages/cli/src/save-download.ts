@@ -48,6 +48,28 @@ export type SaveDownloadOptions = {
   write?: (path: string, bytes: Uint8Array) => Promise<void>;
 };
 
+/**
+ * The fetcher for a download a stella server issued. Its own account export
+ * route answers only to the caller's token, so that token goes to that route
+ * on that origin and nowhere else; every other link is fetched as given.
+ */
+export const serverDownloadFetcher =
+  (serverUrl: string, token: string) =>
+  async (url: URL): Promise<Response> => {
+    const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+    if (
+      url.origin === new URL(serverUrl).origin &&
+      /^\/v1\/me\/data-exports\/[^/]+\/download$/u.test(url.pathname)
+    ) {
+      return await fetch(url, {
+        signal,
+        redirect: "manual",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    }
+    return await fetch(url, { signal });
+  };
+
 /** Fetch the result's download and write it to `path`; the byte count saved. */
 export const saveDownload = async ({
   fetcher = async (url) =>

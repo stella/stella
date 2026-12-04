@@ -34,6 +34,7 @@ import {
   writeInputSchema,
   writersFor,
 } from "./run-leaf-command.js";
+import { serverDownloadFetcher } from "./save-download.js";
 import { timingEnd } from "./timing.js";
 import { commandUnavailableMessage } from "./unavailable-command.js";
 
@@ -294,24 +295,6 @@ export const runCapabilityCommand = async ({
     flags,
     result: call.value,
     writers,
-    fetcher: fetchResultDownload(serverUrl, token),
+    fetcher: serverDownloadFetcher(serverUrl, token),
   });
-};
-
-const fetchResultDownload = (serverUrl: string, token: string) => {
-  const serverOrigin = new URL(serverUrl).origin;
-  return async (url: URL): Promise<Response> => {
-    const signal = AbortSignal.timeout(120_000);
-    if (
-      url.origin === serverOrigin &&
-      /^\/v1\/me\/data-exports\/[^/]+\/download$/u.test(url.pathname)
-    ) {
-      return await fetch(url, {
-        signal,
-        redirect: "manual",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-    }
-    return await fetch(url, { signal });
-  };
 };
