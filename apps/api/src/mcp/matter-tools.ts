@@ -1250,7 +1250,7 @@ const checkCounterpartySubjectSchema = v.variant("type", [
     ),
     country: v.optional(
       countryInputSchema(
-        "ID country: CZ (default), SK or PL. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening.",
+        "ID country: CZ (default), SK, PL or GB. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening.",
       ),
     ),
   }),
@@ -1362,7 +1362,7 @@ export const toCounterpartyCheckSubject = (
           })
         : invalidCounterpartySubject(
             `Company IDs from ${country} are not read`,
-            "Send a CZ, SK or PL company ID, or the company's name as an organization subject.",
+            "Send a CZ, SK, PL or GB company ID, or the company's name as an organization subject.",
           );
     }
     case "tax-id": {
