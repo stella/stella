@@ -64,10 +64,10 @@
     {
       "name": "create_template",
       "nameChars": 15,
-      "descriptionChars": 808,
+      "descriptionChars": 730,
       "inputSchemaChars": 1252,
-      "totalChars": 2075,
-      "estimatedTokens": 796
+      "totalChars": 1997,
+      "estimatedTokens": 771
     },
     {
       "name": "delete_clause",
@@ -695,7 +695,7 @@
     }
   ],
   "totals": {
-    "characters": 149110,
-    "estimatedTokens": 59213
+    "characters": 149032,
+    "estimatedTokens": 59188
   }
 }

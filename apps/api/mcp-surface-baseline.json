@@ -38,8 +38,8 @@
       "default": {"title": 24, "description": 327, "inputSchema": 2216, "outputSchema": 524, "annotations": 125, "payloadUtf8Bytes": 3370}
     },
     "create_template": {
-      "advanced": {"title": 15, "description": 808, "inputSchema": 1252, "outputSchema": 2392, "annotations": 116, "payloadUtf8Bytes": 4757},
-      "default": {"title": 15, "description": 808, "inputSchema": 1252, "outputSchema": 2392, "annotations": 116, "payloadUtf8Bytes": 4757}
+      "advanced": {"title": 15, "description": 730, "inputSchema": 1252, "outputSchema": 2392, "annotations": 116, "payloadUtf8Bytes": 4679},
+      "default": {"title": 15, "description": 730, "inputSchema": 1252, "outputSchema": 2392, "annotations": 116, "payloadUtf8Bytes": 4679}
     },
     "delete_clause": {
       "advanced": {"title": 13, "description": 123, "inputSchema": 331, "outputSchema": 370, "annotations": 113, "payloadUtf8Bytes": 1093},

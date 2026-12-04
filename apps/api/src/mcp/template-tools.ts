@@ -118,7 +118,6 @@ import {
 import { runAdmittedAiFill } from "@/api/lib/templates/template-fill-usage";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { MCP_MAX_REQUEST_BODY_BYTES } from "@/api/mcp/constants";
 import { withEarlierInputNames } from "@/api/mcp/deprecated-aliases";
 import { OPENAI_FILE_REFERENCE_SCHEMA } from "@/api/mcp/document-file-upload";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
@@ -329,12 +328,11 @@ export const CREATE_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
     "Create a template from a DOCX, or publish a new version of one. To " +
     "create, pass a name and the document. To publish over an existing " +
     "template, pass its template_id with the document; template_id with only " +
-    "a name renames it. Same-name templates are never merged: only " +
-    "template_id matches an existing one. For the document, pass " +
+    "a name renames it. A name never matches an existing template. " +
+    "For the document, pass " +
     "file (preferred, " +
     `up to ${MAX_DOCX_MEGABYTES} MB) or the original bytes as docx_base64 ` +
-    `(max ${MAX_INLINE_DOCX_BYTES} bytes decoded within the ` +
-    `${MCP_MAX_REQUEST_BODY_BYTES}-byte MCP request frame); never retype the ` +
+    `(max ${MAX_INLINE_DOCX_BYTES} decoded bytes); never retype the ` +
     `file or strip parts out to fit. Read ${TEMPLATE_MARKER_REFERENCE_URI} ` +
     "before authoring: markers are the docxtpl dialect of Jinja, and a value " +
     "marker's filters ARE its field's configuration. Returns the template " +

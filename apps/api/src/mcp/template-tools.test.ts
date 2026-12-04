@@ -596,7 +596,7 @@ describe("MCP template tools", () => {
       `up to ${enforcedMegabytes} MB`,
     );
     expect(createTemplate?.description).toContain(
-      `max ${inlineDocxBytes} bytes decoded within the ${MCP_MAX_REQUEST_BODY_BYTES}-byte MCP request frame`,
+      `max ${inlineDocxBytes} decoded bytes`,
     );
     expect(createTemplate?.description).toContain(
       "never retype the file or strip parts out to fit",
