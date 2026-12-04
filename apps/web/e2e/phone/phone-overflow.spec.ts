@@ -110,6 +110,23 @@ test("an absolute box escapes a clip below its containing block", async ({
   expect(overflow.widest?.right).toBe(400);
 });
 
+test("an individual transform holds an absolute box inside its clip", async ({
+  page,
+}) => {
+  // safe-html: static fixture markup.
+  await setPhoneContent(
+    page,
+    `${RESET}<div style="overflow: hidden; height: 20px"><div style="translate: 0px"><span style="position: absolute; left: 0; top: 0; width: 600px; height: 10px"></span></div></div><div data-testid="wide" style="width: 370px; height: 10px"></div>`,
+  );
+  const overflow = await measureSidewaysOverflowAt(
+    page,
+    PHONE_OVERFLOW_WIDTH_PX,
+  );
+  expect(overflows(overflow)).toBe(true);
+  expect(overflow.widest?.element).toBe('[data-testid="wide"]');
+  expect(overflow.widest?.right).toBe(370);
+});
+
 test("text running straight out of the body names the body", async ({
   page,
 }) => {

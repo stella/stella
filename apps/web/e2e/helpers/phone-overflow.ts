@@ -112,7 +112,13 @@ const measureSidewaysOverflow = (): SidewaysOverflow => {
       current = current.parentElement
     ) {
       const style = getComputedStyle(current);
-      if (style.position !== "static" || style.transform !== "none") {
+      if (
+        style.position !== "static" ||
+        style.transform !== "none" ||
+        style.translate !== "none" ||
+        style.rotate !== "none" ||
+        style.scale !== "none"
+      ) {
         return current;
       }
     }
