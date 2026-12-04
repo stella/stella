@@ -150,6 +150,16 @@ fn main() {
   use objc2_foundation::{NSPoint, NSRect, NSSize};
   use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 
+  // A GUI test that blocks (a modal tracking loop, a window server that never
+  // answers) would otherwise hold its CI job until the job's own timeout and
+  // report only a cancellation.
+  const WATCHDOG: std::time::Duration = std::time::Duration::from_secs(300);
+  std::thread::spawn(|| {
+    std::thread::sleep(WATCHDOG);
+    eprintln!("panel_lifecycle did not finish within {WATCHDOG:?}; aborting");
+    std::process::exit(1);
+  });
+
   autoreleasepool(|_| {
     let main_thread = MainThreadMarker::new().expect("AppKit requires the main thread");
     let application = NSApplication::sharedApplication(main_thread);
@@ -428,8 +438,13 @@ fn main() {
         &configuration,
       )
     };
-    editor.setContentView(Some(&editor_webview));
-    assert!(editor.makeFirstResponder(Some(&editor_webview)));
+    // A mouse-down goes to a plain view: a right mouse-down in a webview opens
+    // its context menu, whose tracking loop waits for a person and never
+    // returns on a CI runner.
+    let editor_plain_view = objc2_app_kit::NSView::initWithFrame(
+      objc2_app_kit::NSView::alloc(main_thread),
+      frame,
+    );
     use activation::{EditingWindow, InputActivation, InputActivationMonitor};
     assert_eq!(
       activation::install_input_activation(),
@@ -449,6 +464,12 @@ fn main() {
       objc2_app_kit::NSEventType::RightMouseDown,
       objc2_app_kit::NSEventType::KeyDown,
     ] {
+      if kind == objc2_app_kit::NSEventType::KeyDown {
+        editor.setContentView(Some(&editor_webview));
+        assert!(editor.makeFirstResponder(Some(&editor_webview)));
+      } else {
+        editor.setContentView(Some(&editor_plain_view));
+      }
       editor.makeKeyAndOrderFront(None);
       application.deactivate();
       assert!(pump_until(&application, || !application.isActive()));
