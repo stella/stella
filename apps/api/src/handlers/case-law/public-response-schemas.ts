@@ -227,7 +227,7 @@ const courts = v.pipe(
   v.maxLength(LIMITS.caseLawFacetLimit + 1),
 );
 const instant = boundedString(128);
-/** A country's headline never reads failing or parked. */
+/** A country's headline never reads failing, parked or not run. */
 const countryHealth = v.picklist([
   CASE_LAW_COVERAGE_HEALTH.CURRENT,
   CASE_LAW_COVERAGE_HEALTH.DELAYED,
@@ -248,13 +248,18 @@ const sourceHealth = v.variant("state", [
   v.object({
     state: v.literal(CASE_LAW_COVERAGE_HEALTH.FAILING),
     since: instant,
-    sameFailureCycles: v.number(),
+    failedAttempts: v.number(),
     lastSyncAt: v.nullable(instant),
   }),
   v.object({
     state: v.literal(CASE_LAW_COVERAGE_HEALTH.PARKED),
     since: instant,
     nextAttemptAt: instant,
+    lastSyncAt: v.nullable(instant),
+  }),
+  v.object({
+    state: v.literal(CASE_LAW_COVERAGE_HEALTH.NOT_RUN),
+    lastAttemptAt: v.nullable(instant),
     lastSyncAt: v.nullable(instant),
   }),
   v.object({
@@ -451,6 +456,15 @@ const measurement = {
   reported: v.number(),
   reportedAsOf: boundedString(128),
   reportedBy: v.enum(CASE_LAW_TOTAL_REPORTER),
+  publisherStatement: v.nullable(
+    v.variant("type", [
+      v.object({ type: v.picklist(["stated-total", "search-results"]) }),
+      v.object({
+        type: v.literal("derived"),
+        arithmetic: v.picklist(["sum", "difference"]),
+      }),
+    ]),
+  ),
 };
 const publishedCountUnreadable = v.object({
   type: v.literal(CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE),
@@ -465,6 +479,7 @@ const completenessReason = v.variant("type", [
       CASE_LAW_COMPLETENESS_REASON.WINDOW_SUSPECT,
       CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED,
       CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER,
+      CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT,
     ]),
   }),
   v.object({

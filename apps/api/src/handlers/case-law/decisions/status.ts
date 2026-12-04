@@ -13,6 +13,7 @@ import { CASE_LAW_SOURCE_ROWS_BOUND } from "@stll/case-law-ingestion-core/ingest
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import {
   caseLawSourcePlacement,
+  coverageAttemptTimesOf,
   coverageFailureRunOf,
   coverageSourceAttempts,
 } from "@/api/handlers/case-law/decisions/coverage";
@@ -26,7 +27,7 @@ import {
   caseLawSourceHealth,
 } from "@/api/handlers/case-law/decisions/coverage-health";
 import { readBrowseFacetsUnderPolicy } from "@/api/handlers/case-law/decisions/facets";
-import type { AdapterFailureRun } from "@/api/handlers/case-law/ingestion/adapter-park";
+import type { SourceFailureRuns } from "@/api/handlers/case-law/ingestion/adapter-park";
 import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
@@ -170,7 +171,9 @@ type CaseLawSourceHealthRow = {
   importSnapshotDate: string | null;
   /** Searchable decisions, as the coverage page counts them: the source's weight. */
   publishedDecisions: number;
-  failureRun: AdapterFailureRun | null;
+  failureRun: SourceFailureRuns | null;
+  /** When this source last recorded a cycle, whatever its outcome. */
+  lastAttemptAt: Date | null;
   /** When any shown source last recorded a cycle; the same on every row. */
   lastEventAt: Date | null;
 };
@@ -217,10 +220,7 @@ export const readCaseLawSourceHealthQuery = definePublicLawSharedQuery(
           rows: read.rows.map(({ attempts, ...row }) => ({
             ...row,
             failureRun: coverageFailureRunOf(attempts, row.id),
-            lastEventAt:
-              attempts.lastEventAt === null
-                ? null
-                : new Date(attempts.lastEventAt),
+            ...coverageAttemptTimesOf(attempts, row.id),
           })),
         };
   },
@@ -259,6 +259,7 @@ export type CaseLawCorpusSnapshot = Omit<
     | "adapterKey"
     | "enabled"
     | "failureRun"
+    | "lastAttemptAt"
     | "lastSyncAt"
     | "publishedDecisions"
   > &
@@ -351,6 +352,7 @@ export const loadCaseLawCorpusSnapshot = async ({
         failureRun,
         id,
         importSnapshotDate,
+        lastAttemptAt,
         lastSyncAt,
         publishedDecisions,
       }) => {
@@ -370,6 +372,7 @@ export const loadCaseLawCorpusSnapshot = async ({
                 edition: placement.edition,
                 enabled,
                 failureRun,
+                lastAttemptAt,
                 lastSyncAt,
                 name: placement.publisher,
                 publicHomeUrl: placement.publicHomeUrl,
@@ -397,7 +400,7 @@ export const caseLawCorpusStatusAt = (
       adapterKey,
       name,
       publicHomeUrl,
-      health: caseLawSourceHealth({ ...source, now }),
+      health: caseLawSourceHealth({ ...source, lastEventAt, now }),
       lastSyncAt: source.lastSyncAt?.toISOString() ?? null,
       publishedDecisions,
     }),

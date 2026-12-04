@@ -63,6 +63,8 @@ export const CASE_LAW_HEALTH_TONES = {
   // success; a paused one waits for its daily attempt.
   failing: "destructive",
   parked: "warning",
+  // Nothing asks it while the rest run: not broken, not scheduled.
+  "not-run": "warning",
 } as const satisfies Record<CaseLawSourceHealth["state"], ReviewStatusTone>;
 
 /** An instant as the calendar day a state is dated by; unreadable, as given. */
@@ -97,6 +99,12 @@ export const CaseLawSourceHealthLabel = ({
       return t("caseLaw.coverage.healthParked", {
         date: day(health.nextAttemptAt),
       });
+    case "not-run":
+      return health.lastAttemptAt === null
+        ? t("caseLaw.coverage.healthNotRunYet")
+        : t("caseLaw.coverage.healthNotRun", {
+            date: day(health.lastAttemptAt),
+          });
     default:
       health satisfies never;
       return panic("Unhandled case-law source health");

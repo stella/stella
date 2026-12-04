@@ -19,12 +19,14 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
+import { COVERAGE_COUNT_FRESH_WITHIN_MS } from "@/api/handlers/case-law/decisions/coverage-health";
 import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
 
 import {
   type RecordSourceTotalOptions,
   type RecordUnreadableTotalOptions,
   runSourceTotalPoll,
+  SOURCE_TOTAL_POLL_TIMING,
   type SourceTotalPollSummary,
   type SourceTotalPollTiming,
 } from "./source-total-poll";
@@ -155,6 +157,20 @@ const runHarness = async ({
 
   return { reports, slept, written, unreadable };
 };
+
+test("a healthy poll refreshes a total before coverage reads it stale", () => {
+  // The oldest a total gets while every ask succeeds: it falls due, the
+  // next wake finds it, and the probe takes its whole budget.
+  const worstAgeMs =
+    SOURCE_TOTAL_POLL_TIMING.staleAfterMs +
+    SOURCE_TOTAL_POLL_TIMING.wakeIntervalMs +
+    SOURCE_TOTAL_POLL_TIMING.probeTimeoutMs;
+  expect(worstAgeMs).toBeLessThan(COVERAGE_COUNT_FRESH_WITHIN_MS);
+  // Room for a failed ask to be retried on later wakes before then.
+  expect(COVERAGE_COUNT_FRESH_WITHIN_MS - worstAgeMs).toBeGreaterThanOrEqual(
+    2 * SOURCE_TOTAL_POLL_TIMING.wakeIntervalMs,
+  );
+});
 
 describe("runSourceTotalPoll", () => {
   test("a read that fails records since when, and leaves the total as it is", async () => {

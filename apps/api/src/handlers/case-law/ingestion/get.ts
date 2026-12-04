@@ -287,7 +287,7 @@ const readSourceParks = async (
     .map(([sourceId]) => sourceId);
   const runs = await readAdapterFailureRunsIn(db, failing);
   for (const [sourceId, run] of runs) {
-    const park = adapterParkOf(run, now.getTime());
+    const park = adapterParkOf(run.park, now.getTime());
     requireAggregate(aggregates, sourceId).park =
       park === null
         ? null

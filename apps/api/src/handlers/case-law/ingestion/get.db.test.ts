@@ -3,7 +3,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  ADAPTER_KEYS,
+  type AdapterKey,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   CYCLE_OUTCOME,
   INGESTION_PAUSE_REASON,
@@ -22,6 +25,10 @@ import {
   RECONCILIATION_ITEM_STATUS,
   relations,
 } from "@/api/db/schema";
+import {
+  coverageAttemptTimesOf,
+  coverageSourceAttempts,
+} from "@/api/handlers/case-law/decisions/coverage";
 import { readAdapterFailureRunsIn } from "@/api/handlers/case-law/ingestion/adapter-park";
 import {
   getIngestionStatus,
@@ -505,8 +512,152 @@ test("a failure that shares its finish time with the success before it still sta
     async (tx) => await readAdapterFailureRunsIn(tx, [sourceId]),
   );
   expect(runs.get(sourceId)).toEqual({
-    cycles: 1,
-    startedAtMs: tied.getTime(),
+    failedCycles: 1,
+    failingSinceMs: tied.getTime(),
     lastAtMs: tied.getTime(),
+    park: { cycles: 1, startedAtMs: tied.getTime(), lastAtMs: tied.getTime() },
+  });
+});
+
+/**
+ * One source with these events, oldest first, a minute apart. Sources stay
+ * between tests, so each test seeds its own adapter key.
+ */
+const seedEvents = async (
+  adapterKey: AdapterKey,
+  events: readonly {
+    status: "completed" | "failed";
+    pagesProcessed?: number;
+    errorMessage?: string;
+  }[],
+  endMinutesAgo = 1,
+) => {
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey,
+    name: "failure run source",
+  });
+  const at = (index: number) =>
+    minutesAgo(endMinutesAgo + events.length - 1 - index);
+  // One statement for any length; Postgres takes at most 65535 parameters.
+  for (let start = 0; start < events.length; start += 2000) {
+    await db.insert(caseLawIngestionEvents).values(
+      events.slice(start, start + 2000).map((event, offset) => ({
+        id: createSafeId<"caseLawIngestionEvent">(),
+        sourceId,
+        status: event.status,
+        pagesProcessed: event.pagesProcessed ?? 0,
+        durationMs: 1,
+        errorMessage: event.errorMessage ?? null,
+        startedAt: at(start + offset),
+        finishedAt: at(start + offset),
+      })),
+    );
+  }
+  const runs = await scopedDb(
+    async (tx) => await readAdapterFailureRunsIn(tx, [sourceId]),
+  );
+  return { runs: runs.get(sourceId), at, sourceId };
+};
+
+test("the coverage read states a source's last attempt, whatever its status", async () => {
+  const { at, sourceId } = await seedEvents(ADAPTER_KEYS.AT_ASYLGH, [
+    completed,
+    { status: "failed", pagesProcessed: 0 },
+  ]);
+  const [row] = await db
+    .select({ attempts: coverageSourceAttempts })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.id, sourceId));
+  const times = coverageAttemptTimesOf(
+    row?.attempts ?? panic("the seeded source is read"),
+    sourceId,
+  );
+  expect(times.lastAttemptAt?.getTime()).toBe(at(1).getTime());
+  expect(times.lastEventAt?.getTime()).toBeGreaterThanOrEqual(at(1).getTime());
+  // A source with no events has no last attempt.
+  const silentId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: silentId,
+    adapterKey: ADAPTER_KEYS.AT_UBAS,
+    name: "silent source",
+  });
+  expect(
+    coverageAttemptTimesOf(
+      row?.attempts ?? panic("the seeded source is read"),
+      silentId,
+    ).lastAttemptAt,
+  ).toBeNull();
+});
+
+const failed = (errorMessage: string, pagesProcessed = 0) =>
+  ({ status: "failed", errorMessage, pagesProcessed }) as const;
+const completed = { status: "completed", pagesProcessed: 1 } as const;
+
+test("a cycle that stores page one and then fails is in the failing run, and parks nothing", async () => {
+  const { runs, at } = await seedEvents(ADAPTER_KEYS.AT_VFGH, [
+    completed,
+    failed("[x] page two refused", 1),
+    failed("[x] page two refused", 1),
+    failed("[x] page two refused", 1),
+  ]);
+  expect(runs).toEqual({
+    failedCycles: 3,
+    failingSinceMs: at(1).getTime(),
+    lastAtMs: at(3).getTime(),
+    park: null,
+  });
+});
+
+test("an error text that varies does not end the failing run; the park run is the identical tail", async () => {
+  const { runs, at } = await seedEvents(ADAPTER_KEYS.AT_VWGH, [
+    completed,
+    failed("[x] request 1 refused"),
+    failed("[x] request 2 refused"),
+    failed("[x] the same refusal"),
+    failed("[x] the same refusal"),
+  ]);
+  expect(runs).toEqual({
+    failedCycles: 4,
+    failingSinceMs: at(1).getTime(),
+    lastAtMs: at(4).getTime(),
+    park: {
+      cycles: 2,
+      startedAtMs: at(3).getTime(),
+      lastAtMs: at(4).getTime(),
+    },
+  });
+});
+
+test("a failure with no message is in the failing run, and parks nothing", async () => {
+  const { runs, at } = await seedEvents(ADAPTER_KEYS.AT_BVWG, [
+    completed,
+    { status: "failed" },
+    { status: "failed" },
+    { status: "failed" },
+  ]);
+  expect(runs).toEqual({
+    failedCycles: 3,
+    failingSinceMs: at(1).getTime(),
+    lastAtMs: at(3).getTime(),
+    park: null,
+  });
+});
+
+test("a source that never succeeded dates its run from its first attempt and counts it up to the bound", async () => {
+  const { runs, at } = await seedEvents(
+    ADAPTER_KEYS.AT_LVWG,
+    Array.from({ length: 1002 }, () => failed("[x] the same refusal")),
+  );
+  expect(runs).toEqual({
+    failedCycles: 1000,
+    failingSinceMs: at(0).getTime(),
+    lastAtMs: at(1001).getTime(),
+    park: {
+      cycles: 1000,
+      startedAtMs: at(2).getTime(),
+      lastAtMs: at(1001).getTime(),
+    },
   });
 });

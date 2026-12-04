@@ -584,11 +584,11 @@ export const ukFclAdapter = defineSourceAdapter({
     const counted = await Result.gen(async function* () {
       const raw = yield* Result.await(
         request(
-          `${ORIGIN}/atom.xml?per_page=10&court=uksc&court=ewca%2Fciv&court=ewca%2Fcrim&${UK_FCL_COURTS.filter(
-            (court) => court.startsWith("ewhc/"),
-          )
-            .map((court) => `court=${encodeURIComponent(court)}`)
-            .join("&")}`,
+          // The courts the sweep and the tip feed ingest, so the count and
+          // the crawl describe one list.
+          `${ORIGIN}/atom.xml?per_page=10&${UK_FCL_COURTS.map(
+            (court) => `court=${encodeURIComponent(court)}`,
+          ).join("&")}`,
           signal,
         ),
       );

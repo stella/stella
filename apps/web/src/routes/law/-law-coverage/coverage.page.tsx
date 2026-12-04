@@ -567,8 +567,12 @@ const CountryFreshness = ({
 }) => {
   const t = useTranslations();
   const relativeTime = useRelativeTime();
-  // A fixed release states its own date in the row; sync freshness applies to live sources.
-  const sources = allSources.filter((source) => source.edition.type === "live");
+  // The sources expected to update: a fixed release and a source switched
+  // off state their own state in the row, and are no exception here.
+  const sources = allSources.filter(
+    (source) =>
+      source.edition.type === "live" && source.health.state !== "disabled",
+  );
   if (sources.length === 0) {
     return null;
   }
@@ -934,6 +938,7 @@ const COMPLETENESS_REASON_KEYS = {
   "window-suspect": "caseLaw.coverage.reasonRoundFigure",
   "held-exceeds-published": "caseLaw.coverage.reasonHeldExceedsPublished",
   "units-differ": "caseLaw.coverage.reasonUnitsDiffer",
+  "updates-not-current": "caseLaw.coverage.reasonUpdatesNotCurrent",
 } as const satisfies Record<
   Exclude<
     CaseLawCompletenessReason,
@@ -957,6 +962,7 @@ const CompletenessReasonLabel = ({
     case "window-suspect":
     case "held-exceeds-published":
     case "units-differ":
+    case "updates-not-current":
       return t(COMPLETENESS_REASON_KEYS[reason.type]);
     case "held-count-stale":
       return t("caseLaw.coverage.reasonHeldCountStale", {

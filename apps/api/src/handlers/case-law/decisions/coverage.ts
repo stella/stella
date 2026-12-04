@@ -47,7 +47,10 @@ import {
   caseLawCourtStatusRows,
   readCaseLawCourtActivityQuery,
 } from "@/api/handlers/case-law/decisions/status-courts";
-import type { AdapterFailureRun } from "@/api/handlers/case-law/ingestion/adapter-park";
+import {
+  type SourceFailureRuns,
+  sourceFailureRunsOf,
+} from "@/api/handlers/case-law/ingestion/adapter-park";
 import { loadAdapterByKey } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
 import { coverageSnapshotSchema } from "@/api/handlers/case-law/public-response-schemas";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -312,31 +315,50 @@ const observeCourtsReadFailure = (error: CoverageError, country: string) => {
 
 /**
  * Each source's attempts as the public coverage read may state them: when
- * any source last recorded a cycle, and the run of identical failed cycles
- * a source's latest attempt ends. The error text stays operator-only.
+ * any source last recorded a cycle, when each source last did, and the
+ * failure runs a source's latest attempt ends. The error text stays
+ * operator-only.
  */
 export type CoverageSourceAttempts = {
   lastEventAt: string | null;
+  /** A source's latest event, by source id; absent when it has none. */
+  lastAttempts: Partial<Record<string, string>>;
   failureRuns: Partial<
-    Record<string, { cycles: number; startedAt: string; lastAt: string }>
+    Record<
+      string,
+      {
+        failedCycles: number;
+        failingSince: string;
+        parkCycles: number;
+        parkStartedAt: string | null;
+        lastAt: string;
+      }
+    >
   >;
 };
 
 /** Uncorrelated, so it runs once for the statement it is selected in. */
 export const coverageSourceAttempts = sql<CoverageSourceAttempts>`(SELECT public.read_case_law_coverage_source_attempts())`;
 
+/** The read's instants for one source row: its last attempt and any source's. */
+export const coverageAttemptTimesOf = (
+  attempts: CoverageSourceAttempts,
+  sourceId: SafeId<"caseLawSource">,
+): { lastAttemptAt: Date | null; lastEventAt: Date | null } => {
+  const lastAttempt = attempts.lastAttempts[sourceId];
+  return {
+    lastAttemptAt: lastAttempt === undefined ? null : new Date(lastAttempt),
+    lastEventAt:
+      attempts.lastEventAt === null ? null : new Date(attempts.lastEventAt),
+  };
+};
+
 export const coverageFailureRunOf = (
   attempts: CoverageSourceAttempts,
   sourceId: SafeId<"caseLawSource">,
-): AdapterFailureRun | null => {
+): SourceFailureRuns | null => {
   const run = attempts.failureRuns[sourceId];
-  return run === undefined
-    ? null
-    : {
-        cycles: run.cycles,
-        startedAtMs: new Date(run.startedAt).getTime(),
-        lastAtMs: new Date(run.lastAt).getTime(),
-      };
+  return run === undefined ? null : sourceFailureRunsOf(run);
 };
 
 /**
@@ -444,7 +466,9 @@ type CaseLawCoverageSourceRow = {
   pendingTextCount: number;
   courts: readonly CoverageCourt[];
   publishedDecisions: number;
-  failureRun: AdapterFailureRun | null;
+  failureRun: SourceFailureRuns | null;
+  /** When this source last recorded a cycle, whatever its outcome. */
+  lastAttemptAt: Date | null;
   /** When any shown source last recorded a cycle; the same on every row. */
   lastEventAt: Date | null;
 };
@@ -537,10 +561,7 @@ export const readCaseLawCoverageSourcesQuery = definePublicLawSharedQuery(
             0,
           ),
           failureRun: coverageFailureRunOf(attempts, source.id),
-          lastEventAt:
-            attempts.lastEventAt === null
-              ? null
-              : new Date(attempts.lastEventAt),
+          ...coverageAttemptTimesOf(attempts, source.id),
         }) satisfies CaseLawCoverageSourceRow,
     );
   },
@@ -755,26 +776,32 @@ const coverageSourceVerdicts = ({
   edition: Parameters<typeof caseLawSourceHealth>[0]["edition"];
   publisherTotal: PublisherTotalDeclaration;
   now: Date;
-}) => ({
-  health: caseLawSourceHealth({
+}) => {
+  const health = caseLawSourceHealth({
     edition,
     enabled: source.enabled,
     failureRun: source.failureRun,
+    lastAttemptAt: source.lastAttemptAt,
+    lastEventAt: source.lastEventAt,
     lastSyncAt: source.lastSyncAt,
     now,
-  }),
-  completeness: caseLawSourceCompleteness({
-    edition,
-    publisherTotal,
-    reportedTotal: source.reportedTotal,
-    reportedTotalAsOf: source.reportedTotalAsOf,
-    reportedTotalOrigin: source.reportedTotalOrigin,
-    publishedTotalRead: caseLawPublishedTotalReadOf(source),
-    storedTotal: source.storedTotal,
-    storedTotalAsOf: source.storedTotalAsOf,
-    now,
-  }),
-});
+  });
+  return {
+    health,
+    completeness: caseLawSourceCompleteness({
+      edition,
+      health,
+      publisherTotal,
+      reportedTotal: source.reportedTotal,
+      reportedTotalAsOf: source.reportedTotalAsOf,
+      reportedTotalOrigin: source.reportedTotalOrigin,
+      publishedTotalRead: caseLawPublishedTotalReadOf(source),
+      storedTotal: source.storedTotal,
+      storedTotalAsOf: source.storedTotalAsOf,
+      now,
+    }),
+  };
+};
 
 /**
  * The whole page, assembled from the source catalogue outward.

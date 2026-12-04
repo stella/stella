@@ -78,23 +78,64 @@ export type PublisherTotalUnit =
   | { readonly type: "other"; readonly counts: string };
 
 /**
+ * How a publisher states the number we read:
+ * - `stated-total`: the publisher states how many items it holds;
+ * - `search-results`: the hit count of a search or listing query, which a
+ *   query window may cap;
+ * - `derived`: our arithmetic over several numbers the publisher states.
+ */
+export type PublisherTotalStatement =
+  | { readonly type: "stated-total" }
+  | { readonly type: "search-results" }
+  | { readonly type: "derived"; readonly arithmetic: "sum" | "difference" };
+
+/**
  * Where an adapter's total comes from, declared beside the adapter so every
- * new source states it: a count the publisher states, the length of the
- * source's own listing, or no count at all. The total poll refuses a count
- * whose basis is not the declared one.
+ * new source states it: a count the publisher states (and how it states
+ * it), the length of the source's own listing, or no count at all. The total
+ * poll refuses a count whose basis is not the declared one.
  */
 export type PublisherTotalDeclaration =
   | { readonly type: "none" }
   | {
       readonly type: "count";
-      readonly basis: SourceTotalBasis;
+      readonly basis: Extract<SourceTotalBasis, "own-listing">;
+      readonly unit: PublisherTotalUnit;
+    }
+  | {
+      readonly type: "count";
+      readonly basis: Extract<SourceTotalBasis, "publisher-stated">;
+      readonly statement: PublisherTotalStatement;
       readonly unit: PublisherTotalUnit;
     };
 
 const STORED_ROW = { type: "stored-row" } as const satisfies PublisherTotalUnit;
-const PUBLISHER_STATED_ROWS = {
+/** The publisher states its holding. */
+const STATED_TOTAL_ROWS = {
   type: "count",
   basis: "publisher-stated",
+  statement: { type: "stated-total" },
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+/** The hit count of a search or listing query the publisher answers. */
+const SEARCH_RESULT_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  statement: { type: "search-results" },
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+/** Our sum of several counts the publisher states. */
+const DERIVED_SUM_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  statement: { type: "derived", arithmetic: "sum" },
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+/** Our difference of counts the publisher states. */
+const DERIVED_DIFFERENCE_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  statement: { type: "derived", arithmetic: "difference" },
   unit: STORED_ROW,
 } as const satisfies PublisherTotalDeclaration;
 const OWN_LISTING_ROWS = {
@@ -263,6 +304,7 @@ export const ADAPTER_MANIFESTS = {
     publisherTotal: {
       type: "count",
       basis: "publisher-stated",
+      statement: { type: "derived", arithmetic: "sum" },
       unit: {
         type: "other",
         counts:
@@ -286,7 +328,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: STATED_TOTAL_ROWS,
     dateRange: {
       type: "publication-date",
       fromInclusive: "2010-01-01",
@@ -309,7 +351,7 @@ export const ADAPTER_MANIFESTS = {
       { type: "exact", text: "−" },
     ],
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2003-02-04",
@@ -330,7 +372,7 @@ export const ADAPTER_MANIFESTS = {
       { type: "exact", text: "Právní věta není k dispozici." },
     ],
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1993-01-01",
@@ -350,7 +392,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.DECISION,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1965-07-11",
@@ -368,7 +410,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1993-01-01",
@@ -387,7 +429,7 @@ export const ADAPTER_MANIFESTS = {
     // SAOS copies the courts' thesis into its summary, markers and all.
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1986-05-28",
@@ -430,7 +472,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       // The oldest issue date the search answers with. Rulings the database
@@ -495,7 +537,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       // The oldest judgment date the listing answers with, sorted by date.
@@ -514,7 +556,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: DERIVED_DIFFERENCE_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1925-04-01",
@@ -532,7 +574,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1919-03-01",
@@ -550,7 +592,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1876-10-01",
@@ -568,7 +610,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2014-01-01",
@@ -586,7 +628,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2002-03-01",
@@ -604,7 +646,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2008-07-01",
@@ -622,7 +664,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1998-01-01",
@@ -640,7 +682,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1991-02-01",
@@ -658,7 +700,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1994-04-01",
@@ -676,7 +718,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1995-10-01",
@@ -694,7 +736,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2001-10-01",
@@ -730,7 +772,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2001-01-01",
@@ -754,6 +796,7 @@ export const ADAPTER_MANIFESTS = {
     publisherTotal: {
       type: "count",
       basis: "publisher-stated",
+      statement: { type: "derived", arithmetic: "sum" },
       unit: {
         type: "other",
         counts:
@@ -780,7 +823,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       // One general interpretation of 2004 predates the individual ones, which
       // open in July 2007.
@@ -826,6 +869,7 @@ export const ADAPTER_MANIFESTS = {
     publisherTotal: {
       type: "count",
       basis: "publisher-stated",
+      statement: { type: "stated-total" },
       unit: {
         type: "other",
         counts:
@@ -918,7 +962,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: DERIVED_DIFFERENCE_ROWS,
     dateRange: {
       // Sliced by publication date. The court sits since 1960, but the
       // search dates 21 acórdãos between 1900 and 1957 (data-entry dates,
@@ -940,7 +984,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "publication-date",
       fromInclusive: "1985-01-01",
@@ -958,7 +1002,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
-    publisherTotal: PUBLISHER_STATED_ROWS,
+    publisherTotal: DERIVED_SUM_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1952-01-01",

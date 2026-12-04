@@ -58,6 +58,7 @@ export const NEARLY_COMPLETE: CaseLawCoverageSource = {
     reported: 1000,
     reportedAsOf: OBSERVED_AT,
     reportedBy: "publisher",
+    publisherStatement: { type: "stated-total" },
   },
 };
 

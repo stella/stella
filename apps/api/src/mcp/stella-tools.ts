@@ -42,6 +42,7 @@ import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/de
 import {
   caseLawCompletenessReasonSentence,
   caseLawIngestionRunSentence,
+  caseLawPublisherStatementSentence,
   caseLawSourceCompletenessSentence,
   caseLawSourceHealthSentence,
 } from "@/api/handlers/case-law/decisions/coverage-verdict-sentences";
@@ -3250,29 +3251,38 @@ const caseLawCoverageToolCompleteness = (
  * One source as the agent tool states it: every typed state with its English
  * sentence beside it, the verdict first and then one sentence per reason.
  */
-const caseLawCoverageToolSource = (source: CaseLawCoverageToolSource) => ({
-  adapterKey: source.adapterKey,
-  name: source.name,
-  edition: source.edition,
-  lastSyncAt: source.lastSyncAt,
-  health: source.health,
-  healthSentence: caseLawSourceHealthSentence(source.health),
-  completeness: caseLawCoverageToolCompleteness(source.completeness),
-  completenessSentences: [
-    caseLawSourceCompletenessSentence(source.completeness),
-    ...("reasons" in source.completeness
-      ? source.completeness.reasons.map(caseLawCompletenessReasonSentence)
-      : []),
-  ],
-  decisionYearFrom: source.decisionYearFrom,
-  decisionYearTo: source.decisionYearTo,
-  pendingTextCount: source.pendingTextCount,
-  publisherCensus: source.publisherCensus,
-  knownGaps:
-    source.knownGaps.type === "reconciled"
-      ? { ...source.knownGaps, years: [...source.knownGaps.years] }
-      : source.knownGaps,
-});
+const caseLawCoverageToolSource = (source: CaseLawCoverageToolSource) => {
+  const statementSentence =
+    "publisherStatement" in source.completeness
+      ? caseLawPublisherStatementSentence(
+          source.completeness.publisherStatement,
+        )
+      : null;
+  return {
+    adapterKey: source.adapterKey,
+    name: source.name,
+    edition: source.edition,
+    lastSyncAt: source.lastSyncAt,
+    health: source.health,
+    healthSentence: caseLawSourceHealthSentence(source.health),
+    completeness: caseLawCoverageToolCompleteness(source.completeness),
+    completenessSentences: [
+      caseLawSourceCompletenessSentence(source.completeness),
+      ...("reasons" in source.completeness
+        ? source.completeness.reasons.map(caseLawCompletenessReasonSentence)
+        : []),
+      ...(statementSentence === null ? [] : [statementSentence]),
+    ],
+    decisionYearFrom: source.decisionYearFrom,
+    decisionYearTo: source.decisionYearTo,
+    pendingTextCount: source.pendingTextCount,
+    publisherCensus: source.publisherCensus,
+    knownGaps:
+      source.knownGaps.type === "reconciled"
+        ? { ...source.knownGaps, years: [...source.knownGaps.years] }
+        : source.knownGaps,
+  };
+};
 
 const handleCaseLawCoverageTool: TypedMcpToolHandler<
   v.InferInput<typeof CASE_LAW_COVERAGE_PROJECTION>

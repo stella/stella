@@ -11,8 +11,8 @@
  *
  * Nothing here decides why a cycle failed. The same error, with no page
  * stored, over many cycles and many hours is the whole evidence, so a short
- * outage never parks a source and an error whose text varies never does
- * either.
+ * outage never parks a source. Whether a source is failing at all is read
+ * apart, by status alone ({@link SourceFailureRuns}).
  *
  * One definition serves the runner, which acts on a park, and the ingestion
  * report, which states it: a parked source ingests nothing for a day at a
@@ -72,25 +72,43 @@ export const adapterParkOf = (
 };
 
 /**
- * The unbroken run of identical failed cycles each source's latest event
- * ends, for every source whose latest event failed, stored no page and
- * carries a message; any other source is absent from the map. The run is
- * defined once, in `case_law_source_failure_runs`, which the public coverage
- * read shares; the boundary is compared there, at the column's microsecond
- * precision, never as a millisecond JS Date.
+ * The failed attempts a source's latest event ends, as two runs: every
+ * failed attempt, counted by status alone (whether the source is failing),
+ * and the identical failures with no page stored at its end (whether it is
+ * parked).
+ */
+export type SourceFailureRuns = {
+  /** Failed attempts in a row, counted up to 1000. */
+  failedCycles: number;
+  /** The first failed attempt of the run. */
+  failingSinceMs: number;
+  /** The latest attempt. */
+  lastAtMs: number;
+  /** Null when the latest failure stored a page or carries no message. */
+  park: AdapterFailureRun | null;
+};
+
+/**
+ * The failure runs of every source whose latest event failed; any other
+ * source is absent from the map. Defined once, in
+ * `case_law_source_failure_runs`, which the public coverage read shares;
+ * the boundaries are compared there, at the column's microsecond precision,
+ * never as a millisecond JS Date.
  */
 export const readAdapterFailureRunsIn = async (
   tx: Transaction,
   sourceIds: readonly SafeId<"caseLawSource">[],
-): Promise<Map<SafeId<"caseLawSource">, AdapterFailureRun>> => {
+): Promise<Map<SafeId<"caseLawSource">, SourceFailureRuns>> => {
   if (sourceIds.length === 0) {
     return new Map();
   }
   const rows = await tx
     .select({
       sourceId: sql<SafeId<"caseLawSource">>`run.source_id`,
-      cycles: sql<number>`run.cycles`,
-      startedAt: sql<string>`run.started_at`,
+      failedCycles: sql<number>`run.failed_cycles`,
+      failingSince: sql<string>`run.failing_since`,
+      parkCycles: sql<number>`run.park_cycles`,
+      parkStartedAt: sql<string | null>`run.park_started_at`,
       lastAt: sql<string>`run.last_at`,
     })
     .from(
@@ -99,11 +117,37 @@ export const readAdapterFailureRunsIn = async (
   return new Map(
     rows.map((row) => [
       row.sourceId,
-      {
-        cycles: row.cycles,
-        startedAtMs: new Date(row.startedAt).getTime(),
-        lastAtMs: new Date(row.lastAt).getTime(),
-      },
+      sourceFailureRunsOf({
+        failedCycles: row.failedCycles,
+        failingSince: row.failingSince,
+        parkCycles: row.parkCycles,
+        parkStartedAt: row.parkStartedAt,
+        lastAt: row.lastAt,
+      }),
     ]),
   );
+};
+
+/** One function row, as the readers of either shape receive it. */
+export const sourceFailureRunsOf = (row: {
+  failedCycles: number;
+  failingSince: string;
+  parkCycles: number;
+  parkStartedAt: string | null;
+  lastAt: string;
+}): SourceFailureRuns => {
+  const lastAtMs = new Date(row.lastAt).getTime();
+  return {
+    failedCycles: row.failedCycles,
+    failingSinceMs: new Date(row.failingSince).getTime(),
+    lastAtMs,
+    park:
+      row.parkCycles > 0 && row.parkStartedAt !== null
+        ? {
+            cycles: row.parkCycles,
+            startedAtMs: new Date(row.parkStartedAt).getTime(),
+            lastAtMs,
+          }
+        : null,
+  };
 };

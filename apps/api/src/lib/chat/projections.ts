@@ -1553,7 +1553,7 @@ const caseLawSourceHealthProjection = v.variant("state", [
     v.strictObject({
       state: v.literal("failing"),
       since: v.string(),
-      sameFailureCycles: v.number(),
+      failedAttempts: v.number(),
       lastSyncAt: v.nullable(v.string()),
     }),
   ),
@@ -1562,6 +1562,13 @@ const caseLawSourceHealthProjection = v.variant("state", [
       state: v.literal("parked"),
       since: v.string(),
       nextAttemptAt: v.string(),
+      lastSyncAt: v.nullable(v.string()),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("not-run"),
+      lastAttemptAt: v.nullable(v.string()),
       lastSyncAt: v.nullable(v.string()),
     }),
   ),
@@ -1585,6 +1592,7 @@ const caseLawCompletenessReasonProjection = v.variant("type", [
         "window-suspect",
         "held-exceeds-published",
         "units-differ",
+        "updates-not-current",
       ]),
     }),
   ),
@@ -1603,6 +1611,21 @@ const caseLawCompletenessMeasurementProjection = {
   reported: v.number(),
   reportedAsOf: v.string(),
   reportedBy: v.picklist(["publisher", "listing", "operator"]),
+  publisherStatement: v.nullable(
+    v.variant("type", [
+      projectionBranch(
+        v.strictObject({
+          type: v.picklist(["stated-total", "search-results"]),
+        }),
+      ),
+      projectionBranch(
+        v.strictObject({
+          type: v.literal("derived"),
+          arithmetic: v.picklist(["sum", "difference"]),
+        }),
+      ),
+    ]),
+  ),
 };
 
 /** Complete, how many are missing, or not verified with every reason. */

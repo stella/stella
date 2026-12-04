@@ -247,7 +247,7 @@ describe("the case-law freshness badge", () => {
           health: {
             state: "failing",
             since: daysAgo(3),
-            sameFailureCycles: 6,
+            failedAttempts: 6,
             lastSyncAt: daysAgo(4),
           },
         },
@@ -260,6 +260,36 @@ describe("the case-law freshness badge", () => {
     const list = screen.getByRole("list", { name: "Sources not up to date" });
     expect(list.querySelector("li")?.textContent).toBe(
       "Ústavní soudUpdates failing since Nov 26, 2026",
+    );
+  });
+
+  test("a source nothing asks says since when it last ran", async () => {
+    mount({
+      ...PAUSED,
+      sources: [
+        {
+          ...source(
+            "cz-us",
+            "Ústavní soud",
+            "https://nalus.usoud.cz",
+            "stalled",
+            daysAgo(60),
+          ),
+          health: {
+            state: "not-run",
+            lastAttemptAt: daysAgo(60),
+            lastSyncAt: daysAgo(60),
+          },
+        },
+      ],
+    });
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+
+    const list = screen.getByRole("list", { name: "Sources not up to date" });
+    expect(list.querySelector("li")?.textContent).toBe(
+      "Ústavní soudNot run since Sep 30, 2026",
     );
   });
 

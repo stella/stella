@@ -10,6 +10,7 @@ import {
   caseLawCorpusStatusAt,
   loadCaseLawCorpusSnapshot,
 } from "@/api/handlers/case-law/decisions/status";
+import type { SourceFailureRuns } from "@/api/handlers/case-law/ingestion/adapter-park";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
 import type { LegalBrowseFacets } from "@/api/lib/legal-search/types";
@@ -36,7 +37,8 @@ type SourceRow = {
   lastSyncAt: Date | null;
   importSnapshotDate: string | null;
   publishedDecisions: number;
-  failureRun: { cycles: number; startedAtMs: number; lastAtMs: number } | null;
+  failureRun: SourceFailureRuns | null;
+  lastAttemptAt: Date | null;
   lastEventAt: Date | null;
 };
 
@@ -60,6 +62,8 @@ const sourceOf = (
   importSnapshotDate: null,
   publishedDecisions: decisions,
   failureRun,
+  // Asked today, so its sync age alone decides its state.
+  lastAttemptAt: NOW,
   // Some source recorded a cycle at the time of its sync.
   lastEventAt: new Date(NOW.getTime() - syncedDaysAgo * DAY_IN_MS),
 });
@@ -219,7 +223,8 @@ test("the country reads as the sources holding most of its decisions", async () 
       sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 3, { decisions: 1000 }),
     ]),
   ).toBe("delayed");
-  // A small source behind is listed with its sync, not made the headline.
+  // A small source behind is listed with its sync; the headline's time is
+  // the oldest sync among the sources expected to update.
   const { result } = await loadWith({
     readSources: async () =>
       complete([
@@ -232,7 +237,7 @@ test("the country reads as the sources holding most of its decisions", async () 
   }
   expect(result.value.health).toBe("delayed");
   expect(result.value.syncedAt).toBe(
-    new Date(NOW.getTime() - 4 * DAY_IN_MS).toISOString(),
+    new Date(NOW.getTime() - 10 * DAY_IN_MS).toISOString(),
   );
   expect(
     result.value.sources.map(({ adapterKey, health }) => [
@@ -301,10 +306,11 @@ test("a cached snapshot is judged at the instant it is served", async () => {
 
 test("a source whose latest cycles fail is failing on the badge, never current", async () => {
   const run = {
-    cycles: 2,
-    startedAtMs: NOW.getTime() - 3 * 60 * 60 * 1000,
+    failedCycles: 3,
+    failingSinceMs: NOW.getTime() - 3 * 60 * 60 * 1000,
     lastAtMs: NOW.getTime() - 60 * 60 * 1000,
-  };
+    park: null,
+  } satisfies SourceFailureRuns;
   const { result } = await loadWith({
     readSources: async () =>
       complete([sourceOf(ADAPTER_KEYS.CZ_NS, 0, { failureRun: run })]),
@@ -314,8 +320,8 @@ test("a source whose latest cycles fail is failing on the badge, never current",
   }
   expect(result.value.sources[0]?.health).toEqual({
     state: "failing",
-    since: new Date(run.startedAtMs).toISOString(),
-    sameFailureCycles: 2,
+    since: new Date(run.failingSinceMs).toISOString(),
+    failedAttempts: 3,
     lastSyncAt: NOW.toISOString(),
   });
   expect(result.value.health).toBe("delayed");

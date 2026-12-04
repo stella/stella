@@ -24,19 +24,33 @@ GRANT SELECT (reported_total_read_at, reported_total_unreadable_since)
   TO stella_public_law_reader;
 --> statement-breakpoint
 
--- The unbroken run of identical failed cycles each listed source's latest
--- event ends, for every listed source whose latest event failed, stored no
--- page and carries a message. One definition for the ingestion report and
--- the public coverage read; each source reads its latest event, its latest
--- event outside the run, and the run between them, on the latest-first index
--- on source and finish time. The message only bounds the run; it is not
--- returned.
+-- The run of failed attempts each listed source's latest event ends, for
+-- every listed source whose latest event failed; one definition for the
+-- ingestion report and the public coverage read.
+-- - The failing run counts attempts by status alone: a page stored before the
+--   failure, or an error text that varies, does not end it. It starts after
+--   the source's latest attempt that did not fail, an indexed first row, so
+--   its start is exact however long it is; `failed_cycles` is counted up to
+--   1000, which every threshold read from it is far below.
+-- - The park run is the identical failures that stored no page at the run's
+--   end, the evidence for asking the publisher once a day; it is read within
+--   the failing run's latest 1000 attempts, and is empty when the latest
+--   failure stored a page or carries no message.
+-- Every boundary is compared as (finished_at, id), the order the reads use.
 CREATE FUNCTION public.case_law_source_failure_runs(source_ids uuid[])
-RETURNS TABLE (source_id uuid, cycles integer, started_at timestamptz, last_at timestamptz)
+RETURNS TABLE (
+  source_id uuid,
+  failed_cycles integer,
+  failing_since timestamptz,
+  park_cycles integer,
+  park_started_at timestamptz,
+  last_at timestamptz
+)
 LANGUAGE sql STABLE
 SET search_path = pg_catalog, pg_temp
 AS $function$
-  SELECT s.id, run.cycles, run.started_at, latest.finished_at
+  SELECT s.id, failing.cycles, first_failed.finished_at,
+    park.cycles, park.started_at, latest.finished_at
   FROM public.case_law_sources AS s
   CROSS JOIN LATERAL (
     SELECT e.status, e.pages_processed, e.error_message, e.finished_at
@@ -45,29 +59,63 @@ AS $function$
     ORDER BY e.finished_at DESC, e.id DESC
     LIMIT 1
   ) AS latest
-  LEFT JOIN LATERAL (
-    SELECT e.finished_at, e.id
-    FROM public.case_law_ingestion_events AS e
-    WHERE e.source_id = s.id
-      AND NOT (e.status = 'failed'
-        AND e.pages_processed = 0
-        AND e.error_message IS NOT DISTINCT FROM latest.error_message)
-    ORDER BY e.finished_at DESC, e.id DESC
-    LIMIT 1
-  ) AS last_other ON true
   CROSS JOIN LATERAL (
-    SELECT count(*)::integer AS cycles, min(e.finished_at) AS started_at
+    SELECT
+      coalesce(max(e.finished_at), '-infinity'::timestamptz) AS finished_at,
+      coalesce(
+        (array_agg(e.id))[1],
+        '00000000-0000-0000-0000-000000000000'::uuid
+      ) AS id
+    FROM (
+      SELECT e.finished_at, e.id
+      FROM public.case_law_ingestion_events AS e
+      WHERE e.source_id = s.id AND e.status <> 'failed'
+      ORDER BY e.finished_at DESC, e.id DESC
+      LIMIT 1
+    ) AS e
+  ) AS last_other
+  CROSS JOIN LATERAL (
+    SELECT e.finished_at
     FROM public.case_law_ingestion_events AS e
     WHERE e.source_id = s.id
-      -- The same order as the reads above, so an event that shares its
-      -- finish time with the one before the run still falls on its side.
-      AND (last_other.id IS NULL
-        OR (e.finished_at, e.id) > (last_other.finished_at, last_other.id))
-  ) AS run
+      AND (e.finished_at, e.id) > (last_other.finished_at, last_other.id)
+    ORDER BY e.finished_at ASC, e.id ASC
+    LIMIT 1
+  ) AS first_failed
+  CROSS JOIN LATERAL (
+    SELECT count(*)::integer AS cycles
+    FROM (
+      SELECT 1
+      FROM public.case_law_ingestion_events AS e
+      WHERE e.source_id = s.id
+        AND (e.finished_at, e.id) > (last_other.finished_at, last_other.id)
+      ORDER BY e.finished_at DESC, e.id DESC
+      LIMIT 1000
+    ) AS counted
+  ) AS failing
+  CROSS JOIN LATERAL (
+    SELECT count(*)::integer AS cycles, min(run.finished_at) AS started_at
+    FROM (
+      SELECT
+        e.finished_at,
+        bool_and(e.pages_processed = 0
+          AND e.error_message IS NOT DISTINCT FROM latest.error_message)
+          OVER (ORDER BY e.finished_at DESC, e.id DESC) AS unbroken
+      FROM (
+        SELECT e.finished_at, e.id, e.pages_processed, e.error_message
+        FROM public.case_law_ingestion_events AS e
+        WHERE e.source_id = s.id
+          AND (e.finished_at, e.id) > (last_other.finished_at, last_other.id)
+        ORDER BY e.finished_at DESC, e.id DESC
+        LIMIT 1000
+      ) AS e
+    ) AS run
+    WHERE run.unbroken
+      AND latest.pages_processed = 0
+      AND latest.error_message IS NOT NULL
+  ) AS park
   WHERE s.id = ANY (source_ids)
     AND latest.status = 'failed'
-    AND latest.pages_processed = 0
-    AND latest.error_message IS NOT NULL
 $function$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.case_law_source_failure_runs(uuid[]) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.case_law_source_failure_runs(uuid[]) TO stella;--> statement-breakpoint
@@ -81,23 +129,30 @@ AS $function$
     SELECT s.id
     FROM public.case_law_sources AS s
     WHERE s.descriptor IS NULL OR s.descriptor->>'allowsRedistribution' = 'true'
+  ),
+  latest AS (
+    SELECT shown.id, last.finished_at
+    FROM shown
+    CROSS JOIN LATERAL (
+      SELECT e.finished_at
+      FROM public.case_law_ingestion_events AS e
+      WHERE e.source_id = shown.id
+      ORDER BY e.finished_at DESC, e.id DESC
+      LIMIT 1
+    ) AS last
   )
   SELECT jsonb_build_object(
-    'lastEventAt', (
-      SELECT max(latest.finished_at)
-      FROM shown
-      CROSS JOIN LATERAL (
-        SELECT e.finished_at
-        FROM public.case_law_ingestion_events AS e
-        WHERE e.source_id = shown.id
-        ORDER BY e.finished_at DESC, e.id DESC
-        LIMIT 1
-      ) AS latest
-    ),
+    'lastEventAt', (SELECT max(latest.finished_at) FROM latest),
+    'lastAttempts', coalesce((
+      SELECT jsonb_object_agg(latest.id::text, latest.finished_at)
+      FROM latest
+    ), '{}'::jsonb),
     'failureRuns', coalesce((
       SELECT jsonb_object_agg(run.source_id::text, jsonb_build_object(
-        'cycles', run.cycles,
-        'startedAt', run.started_at,
+        'failedCycles', run.failed_cycles,
+        'failingSince', run.failing_since,
+        'parkCycles', run.park_cycles,
+        'parkStartedAt', run.park_started_at,
         'lastAt', run.last_at
       ))
       FROM public.case_law_source_failure_runs(ARRAY(SELECT id FROM shown)) AS run

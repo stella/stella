@@ -990,8 +990,10 @@ test(
     // A total recorded by hand is shown, never stated complete.
     expect(aut?.sources.at(0)?.completeness).toMatchObject({
       state: "unverified",
-      reasons: [{ type: "operator-stated" }],
+      // Stalled, so its counts say nothing about today either.
+      reasons: [{ type: "operator-stated" }, { type: "updates-not-current" }],
       reportedBy: "operator",
+      publisherStatement: null,
       reported: 4,
       stored: 1,
     });

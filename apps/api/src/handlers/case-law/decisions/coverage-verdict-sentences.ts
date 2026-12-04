@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import type { PublisherTotalStatement } from "@stll/case-law-ingestion-core/adapter-manifest";
+
 import {
   CASE_LAW_COMPLETENESS_REASON,
   CASE_LAW_COVERAGE_HEALTH,
@@ -55,6 +57,10 @@ export const caseLawSourceHealthSentence = (
       return `Updates failing since ${dayOf(health.since)}`;
     case CASE_LAW_COVERAGE_HEALTH.PARKED:
       return `Paused, next attempt ${dayOf(health.nextAttemptAt)}`;
+    case CASE_LAW_COVERAGE_HEALTH.NOT_RUN:
+      return health.lastAttemptAt === null
+        ? "Not run yet"
+        : `Not run since ${dayOf(health.lastAttemptAt)}`;
     default:
       health satisfies never;
       return panic("Unhandled case-law source health");
@@ -72,7 +78,7 @@ export const caseLawCompletenessReasonSentence = (
     case CASE_LAW_COMPLETENESS_REASON.OPERATOR_STATED:
       return "Total recorded by hand";
     case CASE_LAW_COMPLETENESS_REASON.WINDOW_SUSPECT:
-      return "The publisher's total is a round figure and may be capped";
+      return "The total is a round figure and may be capped";
     case CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED:
       return "More decisions held than the publisher lists";
     case CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER:
@@ -83,6 +89,8 @@ export const caseLawCompletenessReasonSentence = (
       return `The publisher's total dates from ${dayOf(reason.asOf)}`;
     case CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE:
       return `The publisher's total cannot be read since ${dayOf(reason.since)}`;
+    case CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT:
+      return "The source is not up to date";
     default:
       reason satisfies never;
       return panic("Unhandled case-law completeness reason");
@@ -108,5 +116,30 @@ export const caseLawSourceCompletenessSentence = (
     default:
       completeness satisfies never;
       return panic("Unhandled case-law source completeness state");
+  }
+};
+
+/**
+ * How the publisher states its total, where it is more than a holding it
+ * states; null for a stated holding or a total the publisher did not state.
+ */
+export const caseLawPublisherStatementSentence = (
+  statement: PublisherTotalStatement | null,
+): string | null => {
+  if (statement === null) {
+    return null;
+  }
+  switch (statement.type) {
+    case "stated-total":
+      return null;
+    case "search-results":
+      return "The total is the hit count of the publisher's search";
+    case "derived":
+      return statement.arithmetic === "sum"
+        ? "The total is our sum of counts the publisher states"
+        : "The total is our difference of counts the publisher states";
+    default:
+      statement satisfies never;
+      return panic("Unhandled publisher total statement");
   }
 };

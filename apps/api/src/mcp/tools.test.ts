@@ -8611,7 +8611,7 @@ describe("OpenAI-compatible MCP tools", () => {
                 health: {
                   state: "failing",
                   since: "2026-09-29T06:00:00.000Z",
-                  sameFailureCycles: 3,
+                  failedAttempts: 3,
                   lastSyncAt: "2026-09-28T06:00:00.000Z",
                 },
                 completeness: {
@@ -8628,6 +8628,7 @@ describe("OpenAI-compatible MCP tools", () => {
                   reported: 200,
                   reportedAsOf: "2026-09-01T00:00:00.000Z",
                   reportedBy: "operator",
+                  publisherStatement: null,
                 },
               },
             ],
@@ -8645,7 +8646,7 @@ describe("OpenAI-compatible MCP tools", () => {
           {
             sources: [
               {
-                health: { state: "failing", sameFailureCycles: 3 },
+                health: { state: "failing", failedAttempts: 3 },
                 healthSentence: "Updates failing since 2026-09-29",
                 completeness: {
                   state: "unverified",
@@ -8659,6 +8660,151 @@ describe("OpenAI-compatible MCP tools", () => {
                   "Total recorded by hand",
                   "The publisher's total cannot be read since 2026-09-29",
                 ],
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    test("states a source nothing asks, with its last attempt or none", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                health: {
+                  state: "not-run",
+                  lastAttemptAt: "2026-09-01T06:00:00.000Z",
+                  lastSyncAt: "2026-08-31T06:00:00.000Z",
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-never-asked",
+                health: {
+                  state: "not-run",
+                  lastAttemptAt: null,
+                  lastSyncAt: null,
+                },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        countries: [
+          {
+            sources: [
+              {
+                health: {
+                  state: "not-run",
+                  lastAttemptAt: "2026-09-01T06:00:00.000Z",
+                },
+                healthSentence: "Not run since 2026-09-01",
+              },
+              {
+                health: { state: "not-run", lastAttemptAt: null },
+                healthSentence: "Not run yet",
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    test("states how the publisher's total was obtained, typed and in English", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const measured = {
+        stored: 1000,
+        storedAsOf: "2026-09-30T12:00:00.000Z",
+        reported: 1000,
+        reportedAsOf: "2026-09-30T06:00:00.000Z",
+        reportedBy: "publisher",
+      } as const;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                completeness: {
+                  state: "complete",
+                  ...measured,
+                  publisherStatement: {
+                    type: "derived",
+                    arithmetic: "difference",
+                  },
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-searched",
+                completeness: {
+                  state: "unverified",
+                  reasons: [
+                    { type: "window-suspect" },
+                    { type: "updates-not-current" },
+                  ],
+                  ...measured,
+                  publisherStatement: { type: "search-results" },
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-stated",
+                completeness: {
+                  state: "complete",
+                  ...measured,
+                  publisherStatement: { type: "stated-total" },
+                },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        countries: [
+          {
+            sources: [
+              {
+                completeness: {
+                  publisherStatement: {
+                    type: "derived",
+                    arithmetic: "difference",
+                  },
+                },
+                completenessSentences: [
+                  "Complete",
+                  "The total is our difference of counts the publisher states",
+                ],
+              },
+              {
+                completeness: {
+                  publisherStatement: { type: "search-results" },
+                },
+                completenessSentences: [
+                  "Not verified",
+                  "The total is a round figure and may be capped",
+                  "The source is not up to date",
+                  "The total is the hit count of the publisher's search",
+                ],
+              },
+              {
+                completeness: {
+                  publisherStatement: { type: "stated-total" },
+                },
+                completenessSentences: ["Complete"],
               },
             ],
           },

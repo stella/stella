@@ -35,6 +35,7 @@ const answeringReaders = (): Assembly => ({
         reportedTotalReadAt: null,
         reportedTotalUnreadableSince: null,
         failureRun: null,
+        lastAttemptAt: null,
         lastEventAt: null,
         storedTotal: null,
         storedTotalAsOf: null,
