@@ -41,6 +41,7 @@ import {
   PublisherPacingStopped,
   type PublisherRequestGateDependencies,
   type PublisherRequestGateImplementation,
+  type PublisherRequestSlot,
 } from "./publisher-request-gate-hook";
 
 export { NALUS_DAILY_REQUEST_LIMIT, PUBLISHER_GATES } from "./publisher-gates";
@@ -125,7 +126,7 @@ export const createPublisherSlot = (
 export const createPublisherGateSlot = (
   gateId: PublisherGateId,
   dependencies?: PublisherRequestGateDependencies,
-) =>
+): PublisherRequestSlot =>
   createPublisherGateSlotAtInterval({
     gateId,
     intervalMs: PUBLISHER_GATES[gateId].intervalMs,
@@ -142,7 +143,7 @@ const createPublisherGateSlotAtInterval = ({
   gateId,
   intervalMs,
   dependencies,
-}: CreatePublisherGateSlotWithIntervalOptions) => {
+}: CreatePublisherGateSlotWithIntervalOptions): PublisherRequestSlot => {
   const { publisher } = PUBLISHER_GATES[gateId];
   return getPublisherRequestGate().createPublisherRequestSlot(
     {
@@ -167,12 +168,12 @@ const createPublisherGateSlotAtInterval = ({
  */
 const slotsByGate = new WeakMap<
   PublisherRequestGateImplementation,
-  Map<PublisherGateId, ReturnType<typeof createPublisherGateSlot>>
+  Map<PublisherGateId, PublisherRequestSlot>
 >();
 
 type RunPublisherLimit = {
   gateId: "cellar-eu";
-  gateSlot: ReturnType<typeof createPublisherGateSlot>;
+  gateSlot: PublisherRequestSlot;
   controls?: PublisherRunControls;
 };
 
@@ -204,7 +205,7 @@ export const publisherRunControls = (gateId: PublisherGateId) => {
 // Immediate mode checks the shared gate at every outbound request boundary.
 const immediateRequestGate = new AsyncLocalStorage<{
   gateId: PublisherGateId;
-  slot: ReturnType<typeof createPublisherGateSlot>;
+  slot: PublisherRequestSlot;
 }>();
 
 type WithImmediatePublisherSlotOptions<T> = {
@@ -246,9 +247,13 @@ export const withImmediatePublisherSlot = async <T>({
   return { status: "failed", error: result.error };
 };
 
-const getPublisherGateSlot = (gateId: PublisherGateId) => {
+const getPublisherGateSlot = (
+  gateId: PublisherGateId,
+): PublisherRequestSlot => {
   const implementation = getPublisherRequestGate();
-  const slots = slotsByGate.get(implementation) ?? new Map();
+  const slots =
+    slotsByGate.get(implementation) ??
+    new Map<PublisherGateId, PublisherRequestSlot>();
   slotsByGate.set(implementation, slots);
   const slot = slots.get(gateId) ?? createPublisherGateSlot(gateId);
   slots.set(gateId, slot);

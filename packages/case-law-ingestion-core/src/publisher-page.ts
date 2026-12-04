@@ -203,9 +203,13 @@ export const unavailablePublisherPageCause = (
     case "content-type":
     case "unexpected-format":
       return { kind: "publisher-page", reason: error.reason };
-    default:
-      return undefined;
+    case "interstitial":
+    case "relayed-refusal":
+    case "invalid-syntax":
+    case "invalid-shape":
+      break;
   }
+  return undefined;
 };
 
 const publisherSessionCooldownError = ({
