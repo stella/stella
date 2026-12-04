@@ -180,7 +180,7 @@ const templateFieldFormatItems = (
     field.source.type === "lookup" ? arrayOrEmpty(field.source.formats) : [],
   );
 
-export const buildTemplateDetailTextFieldSpecs = (
+const buildTemplateDetailTextFieldSpecs = (
   organizationId: string,
 ): readonly McpTextFieldSpec<TemplateDetailPayload>[] => [
   defineTextFieldSpec({
