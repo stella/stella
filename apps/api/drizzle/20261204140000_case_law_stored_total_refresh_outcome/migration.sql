@@ -22,6 +22,7 @@ GRANT UPDATE (stored_total_last_outcome, stored_total_last_outcome_since)
 -- A cycle the shared load governor stops at a page boundary is recorded as
 -- paused with its own reason. The check is widened in place: the old one was
 -- added NOT VALID, and so is this one, which every existing row satisfies.
+-- stella-migration-safety: reviewed drop-constraint - the check is re-added in the same statement with one more allowed reason, so no write the running release makes is refused at any moment; a rollback keeps the wider check, which the earlier release's writes still satisfy.
 ALTER TABLE "case_law_ingestion_events"
   DROP CONSTRAINT "case_law_ingestion_events_pause_reason_valid",
   ADD CONSTRAINT "case_law_ingestion_events_pause_reason_valid"
