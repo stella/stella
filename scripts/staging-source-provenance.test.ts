@@ -478,19 +478,143 @@ describe("staging source predicates", () => {
   });
 });
 
-const assertImageBindings = (workflow: Record<string, unknown>) => {
-  const jobs = record(workflow["jobs"]);
-  const resolveJob = record(jobs["resolve"]);
-  expect(record(resolveJob["outputs"])["main-sha"]).toBe(
-    `\${{ steps.resolve.outputs.main-sha }}`,
+/**
+ * A workflow that builds an image and signs its source binding: the resolve
+ * job outputs it must expose, the expressions its image jobs read the source
+ * and history anchor from, and which jobs build images.
+ */
+type SourceBoundImageWorkflow = {
+  path: string;
+  resolveOutputs: Readonly<Record<string, string>>;
+  source: string;
+  main: string;
+  imageJobs: (jobs: Record<string, unknown>) => readonly string[];
+};
+
+const DEPLOY_STAGING_BINDING: SourceBoundImageWorkflow = {
+  path: ".github/workflows/deploy-staging.yml",
+  resolveOutputs: { "main-sha": `\${{ steps.resolve.outputs.main-sha }}` },
+  source: SOURCE,
+  main: MAIN,
+  imageJobs: (jobs) =>
+    Object.entries(jobs)
+      .filter(
+        ([, job]) =>
+          isRecord(job) &&
+          isRecord(job["outputs"]) &&
+          typeof job["outputs"]["digest"] === "string",
+      )
+      .map(([name]) => name),
+};
+
+const API_IMAGE_BUILD_BINDING: SourceBoundImageWorkflow = {
+  path: ".github/workflows/build-api-image.yml",
+  resolveOutputs: {
+    main_sha: `\${{ steps.source.outputs.main_sha }}`,
+    source_sha: `\${{ steps.source.outputs.sha }}`,
+  },
+  source: `\${{ needs.resolve.outputs.source_sha }}`,
+  main: `\${{ needs.resolve.outputs.main_sha }}`,
+  imageJobs: () => ["build"],
+};
+
+/** Every workflow whose images are verified against their source checkout. */
+const SOURCE_BOUND_IMAGE_WORKFLOWS = [
+  DEPLOY_STAGING_BINDING,
+  API_IMAGE_BUILD_BINDING,
+] as const;
+
+const assertImageJobBinding = (
+  job: Record<string, unknown>,
+  { main, source }: SourceBoundImageWorkflow,
+) => {
+  const jobSteps = steps(job);
+  const buildIndex = jobSteps.findIndex((step) => step["id"] === "build");
+  expect(buildIndex).toBeGreaterThanOrEqual(0);
+  const build = jobSteps.at(buildIndex);
+  if (!build) {
+    throw new TypeError("Every image must have a build step");
+  }
+  const checkout = jobSteps
+    .slice(0, buildIndex)
+    .find(
+      (step) =>
+        typeof step["uses"] === "string" &&
+        isRepositoryCheckoutAction(step["uses"]) &&
+        record(step["with"])["ref"] === source,
+    );
+  expect(checkout).toBeDefined();
+  const buildInputs = record(build["with"]);
+  if (
+    typeof build["uses"] === "string" &&
+    build["uses"].startsWith("docker/build-push-action@")
+  ) {
+    expect(buildInputs["build-args"]).toContain(`STELLA_COMMIT_SHA=${source}`);
+  } else {
+    expect(buildInputs["release-sha"]).toBe(source);
+  }
+  const trustedCheckout = jobSteps
+    .slice(buildIndex + 1)
+    .find(
+      (step) =>
+        typeof step["uses"] === "string" &&
+        isRepositoryCheckoutAction(step["uses"]) &&
+        record(step["with"])["path"] === ".workflow-actions",
+    );
+  if (!trustedCheckout) {
+    throw new TypeError(
+      "Attestation tooling must be checked out after the image build",
+    );
+  }
+  const trustedInputs = record(trustedCheckout["with"]);
+  expect(trustedInputs["ref"]).toBe(WORKFLOW_SHA);
+  expect(trustedInputs["persist-credentials"]).toBe(false);
+  expect(trustedInputs["sparse-checkout"]).toContain(
+    ".github/actions/provenance",
   );
-  const imageJobs = Object.entries(jobs).filter(([, job]) => {
-    if (!isRecord(job) || !isRecord(job["outputs"])) {
-      return false;
-    }
-    return typeof job["outputs"]["digest"] === "string";
-  });
+  expect(trustedInputs["sparse-checkout"]).toContain(
+    "scripts/staging-source-predicate.sh",
+  );
+  const attestations = jobSteps.filter(
+    (step) =>
+      typeof step["uses"] === "string" &&
+      step["uses"].endsWith("/.github/actions/provenance"),
+  );
+  expect(attestations).toHaveLength(1);
+  for (const attestation of attestations) {
+    expect(attestation["uses"]).toBe(
+      "./.workflow-actions/.github/actions/provenance",
+    );
+    expect(jobSteps.indexOf(attestation)).toBeGreaterThan(
+      jobSteps.indexOf(trustedCheckout),
+    );
+    const inputs = record(attestation["with"]);
+    expect(inputs["subject-digest"]).toBe(DIGEST);
+    expect(inputs["source-sha"]).toBe(source);
+    expect(inputs["main-sha"]).toBe(main);
+  }
+};
+
+const assertSourceBinding = (
+  workflow: Record<string, unknown>,
+  binding: SourceBoundImageWorkflow,
+) => {
+  const jobs = record(workflow["jobs"]);
+  const resolveOutputs = record(record(jobs["resolve"])["outputs"]);
+  for (const [output, expression] of Object.entries(binding.resolveOutputs)) {
+    expect(resolveOutputs[output]).toBe(expression);
+  }
+  const imageJobs = binding.imageJobs(jobs);
   expect(imageJobs.length).toBeGreaterThan(0);
+  for (const name of imageJobs) {
+    assertImageJobBinding(record(jobs[name]), binding);
+  }
+};
+
+const assertImageBindings = (workflow: Record<string, unknown>) => {
+  assertSourceBinding(workflow, DEPLOY_STAGING_BINDING);
+  const jobs = record(workflow["jobs"]);
+  const imageJobs = DEPLOY_STAGING_BINDING.imageJobs(jobs);
   const promoted = steps(record(jobs["promote-staging"])).find(
     (step) => step["uses"] === "./.github/actions/promote-dispatch",
   );
@@ -500,7 +624,7 @@ const assertImageBindings = (workflow: Record<string, unknown>) => {
   const promotionInputs = record(promoted["with"]);
   const sourceCommit = "a".repeat(40);
   const builtImages = Object.fromEntries(
-    imageJobs.map(([name]) => [name, { outputs: { digest: `built-${name}` } }]),
+    imageJobs.map((name) => [name, { outputs: { digest: `built-${name}` } }]),
   );
   const synthetic = contextFromNested({
     inputs: { release_ref: "" },
@@ -533,76 +657,8 @@ const assertImageBindings = (workflow: Record<string, unknown>) => {
     evaluateInput(promotionInputs["web-image-digest"], candidate),
     "RC web promotion must use the manifest digest",
   ).toBe("rc-web");
-  for (const [name, rawJob] of imageJobs) {
-    const job = record(rawJob);
-    const jobSteps = steps(job);
-    const buildIndex = jobSteps.findIndex((step) => step["id"] === "build");
-    expect(buildIndex).toBeGreaterThanOrEqual(0);
-    const build = jobSteps.at(buildIndex);
-    if (!build) {
-      throw new TypeError("Every image must have a build step");
-    }
-    const checkout = jobSteps
-      .slice(0, buildIndex)
-      .find(
-        (step) =>
-          typeof step["uses"] === "string" &&
-          isRepositoryCheckoutAction(step["uses"]) &&
-          record(step["with"])["ref"] === SOURCE,
-      );
-    expect(checkout).toBeDefined();
-    const buildInputs = record(build["with"]);
-    if (
-      typeof build["uses"] === "string" &&
-      build["uses"].startsWith("docker/build-push-action@")
-    ) {
-      expect(buildInputs["build-args"]).toContain(
-        `STELLA_COMMIT_SHA=${SOURCE}`,
-      );
-    } else {
-      expect(buildInputs["release-sha"]).toBe(SOURCE);
-    }
-    const trustedCheckout = jobSteps
-      .slice(buildIndex + 1)
-      .find(
-        (step) =>
-          typeof step["uses"] === "string" &&
-          isRepositoryCheckoutAction(step["uses"]) &&
-          record(step["with"])["path"] === ".workflow-actions",
-      );
-    if (!trustedCheckout) {
-      throw new TypeError(
-        "Attestation tooling must be checked out after the image build",
-      );
-    }
-    const trustedInputs = record(trustedCheckout["with"]);
-    expect(trustedInputs["ref"]).toBe(WORKFLOW_SHA);
-    expect(trustedInputs["persist-credentials"]).toBe(false);
-    expect(trustedInputs["sparse-checkout"]).toContain(
-      ".github/actions/provenance",
-    );
-    expect(trustedInputs["sparse-checkout"]).toContain(
-      "scripts/staging-source-predicate.sh",
-    );
-    const attestations = jobSteps.filter(
-      (step) =>
-        typeof step["uses"] === "string" &&
-        step["uses"].endsWith("/.github/actions/provenance"),
-    );
-    expect(attestations).toHaveLength(1);
-    for (const attestation of attestations) {
-      expect(attestation["uses"]).toBe(
-        "./.workflow-actions/.github/actions/provenance",
-      );
-      expect(jobSteps.indexOf(attestation)).toBeGreaterThan(
-        jobSteps.indexOf(trustedCheckout),
-      );
-      const inputs = record(attestation["with"]);
-      expect(inputs["subject-digest"]).toBe(DIGEST);
-      expect(inputs["source-sha"]).toBe(SOURCE);
-      expect(inputs["main-sha"]).toBe(MAIN);
-    }
-    expect(record(job["outputs"])["digest"]).toBe(DIGEST);
+  for (const name of imageJobs) {
+    expect(record(record(jobs[name])["outputs"])["digest"]).toBe(DIGEST);
     expect(
       [
         promotionInputs["image-digest"],
@@ -614,7 +670,68 @@ const assertImageBindings = (workflow: Record<string, unknown>) => {
 
 describe("staging image source bindings", () => {
   test("every staging image uses one source, anchor and digest through build, attestation and promotion", () => {
-    assertImageBindings(document(".github/workflows/deploy-staging.yml"));
+    assertImageBindings(document(DEPLOY_STAGING_BINDING.path));
+  });
+
+  for (const binding of SOURCE_BOUND_IMAGE_WORKFLOWS) {
+    test(`${binding.path} signs each image's source checkout and history anchor with workflow-revision tooling`, () => {
+      assertSourceBinding(document(binding.path), binding);
+    });
+  }
+
+  test("the API image build's binding census detects a missing anchor, an unbound attestation and source-revision tooling", () => {
+    const apiImageAttestation = (workflow: Record<string, unknown>) => {
+      const attestation = steps(record(record(workflow["jobs"])["build"])).find(
+        (step) =>
+          step["uses"] === "./.workflow-actions/.github/actions/provenance",
+      );
+      if (!attestation) {
+        throw new TypeError("Fixture attestation must exist");
+      }
+      return attestation;
+    };
+    // Each mutation and the expectation it must break, named by its expected
+    // value so an unrelated failure cannot satisfy it.
+    const mutations: readonly [
+      (workflow: Record<string, unknown>) => void,
+      string,
+    ][] = [
+      [
+        (workflow) => {
+          delete record(record(record(workflow["jobs"])["resolve"])["outputs"])
+            .main_sha;
+        },
+        `\${{ steps.source.outputs.main_sha }}`,
+      ],
+      [
+        (workflow) => {
+          record(apiImageAttestation(workflow)["with"])["source-sha"] =
+            `\${{ github.sha }}`;
+        },
+        API_IMAGE_BUILD_BINDING.source,
+      ],
+      [
+        (workflow) => {
+          record(apiImageAttestation(workflow)["with"])["main-sha"] =
+            `\${{ github.sha }}`;
+        },
+        API_IMAGE_BUILD_BINDING.main,
+      ],
+      [
+        (workflow) => {
+          apiImageAttestation(workflow)["uses"] =
+            "./.github/actions/provenance";
+        },
+        "./.workflow-actions/.github/actions/provenance",
+      ],
+    ];
+    for (const [mutate, expected] of mutations) {
+      const workflow = document(API_IMAGE_BUILD_BINDING.path);
+      mutate(workflow);
+      expect(() =>
+        assertSourceBinding(workflow, API_IMAGE_BUILD_BINDING),
+      ).toThrow(expected);
+    }
   });
 
   test("the image binding census detects changed source, anchor, digest and tooling inputs", () => {
