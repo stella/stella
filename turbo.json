@@ -1515,6 +1515,7 @@
         "$TURBO_ROOT$/packages/pst-reader/**",
         "$TURBO_ROOT$/packages/recording-wasm/**",
         "$TURBO_ROOT$/packages/redis-config/**",
+        "$TURBO_ROOT$/packages/registry-protocols/**",
         "$TURBO_ROOT$/packages/runtime-mode/**",
         "$TURBO_ROOT$/packages/sanctions/**",
         "$TURBO_ROOT$/packages/scripts/**",
