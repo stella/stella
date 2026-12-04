@@ -273,7 +273,7 @@ const createHarness = ({
     },
     presignDownloadUrl: async (key) =>
       await Promise.resolve(`https://s3.example/${key}?signed`),
-    putObject: async (key) => {
+    putObject: async ({ key }) => {
       if (putFails) {
         throw new Error("s3 put failed");
       }

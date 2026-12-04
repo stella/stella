@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { logger } from "@/api/lib/observability/logger";
 import {
   hashS3ObjectSha256WithSignal,
   isMissingS3ObjectError,
@@ -26,7 +27,10 @@ type StoredFileHashError =
 
 /**
  * Read metadata after the caller has authorized access to the stored object;
- * null when the object is gone.
+ * null when the object is gone. Every stored-file write records a full-object
+ * SHA-256, so the digest comes from the object's head and no body is read. An
+ * object written before that has none: it is hashed for this request only and
+ * never rewritten.
  */
 export const readExistingFileMetadata = async (
   key: string,
@@ -50,6 +54,9 @@ export const readExistingFileMetadata = async (
       });
     }
   }
+  logger.warn("stored_file.digest_missing", {
+    checksumType: checksumType ?? "none",
+  });
   const digest = await hashS3ObjectSha256WithSignal(
     key,
     AbortSignal.any([signal, AbortSignal.timeout(STORED_FILE_HASH_TIMEOUT_MS)]),

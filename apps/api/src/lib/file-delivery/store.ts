@@ -9,7 +9,7 @@ import {
   deliverFile,
   type FileDelivery,
 } from "@/api/lib/file-delivery/delivery";
-import { putTemporaryS3ObjectWithSignal } from "@/api/lib/s3";
+import { putTemporaryS3Object } from "@/api/lib/s3";
 import { presignDownloadUrl } from "@/api/lib/s3-presign";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
 import type { SyntheticSessionAuthorityReader } from "@/api/lib/synthetic-principal/session-authority";
@@ -63,13 +63,13 @@ export type StoreFileDeliveryOptions = {
 
 export type StoreFileDeliveryDependencies = {
   presignDownloadUrl: typeof presignDownloadUrl;
-  putObject: typeof putTemporaryS3ObjectWithSignal;
+  putObject: typeof putTemporaryS3Object;
 };
 
 export const DEFAULT_STORE_FILE_DELIVERY_DEPENDENCIES: StoreFileDeliveryDependencies =
   {
     presignDownloadUrl,
-    putObject: putTemporaryS3ObjectWithSignal,
+    putObject: putTemporaryS3Object,
   };
 
 type StagedFileDelivery = {
@@ -159,12 +159,12 @@ export const storeFileDelivery = async (
     async () =>
       await withTimeout(
         async (operationSignal) =>
-          await dependencies.putObject(
+          await dependencies.putObject({
             key,
             bytes,
-            contentType,
-            operationSignal,
-          ),
+            mimeType: contentType,
+            signal: operationSignal,
+          }),
         {
           label: "file-delivery.write",
           signal,

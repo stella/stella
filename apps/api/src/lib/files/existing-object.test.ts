@@ -1,50 +1,80 @@
-import { expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { envBase } from "@/api/env-base";
-import { writeS3ObjectWithRetry } from "@/api/lib/s3";
+import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
+import { logger } from "@/api/lib/observability/logger";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import { expectDigestFromHead } from "@/api/tests/helpers/stored-file-digest";
 
 import { readExistingFileMetadata } from "./existing-object";
 
-test("stored-file metadata reports the byte digest with or without an S3 checksum", async () => {
-  const store = startFakeS3();
-  const signal = AbortSignal.timeout(10_000);
-  const key = "stored-files/agreement.docx";
-  const body = "abc";
-  const sha256 =
-    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+const ABC_SHA256 =
+  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+const store = startFakeS3();
+afterEach(() => {
+  store.requests.length = 0;
+});
+afterAll(() => {
+  store.stop();
+});
+
+test("a stored file written with its digest is described from its head alone", async () => {
+  const key = "stored-files/written.docx";
+  await writeScannedObject(
+    { file: testDocxFile(new TextEncoder().encode("abc")), key },
+    { type: "fixture" },
+  );
+  await expectDigestFromHead(store, key);
+});
+
+test("a stored file without a digest is hashed once per request and never rewritten", async () => {
+  const key = "stored-files/legacy.docx";
+  store.put(envBase.S3_BUCKET, key, "abc");
+  const warnings = spyOn(logger, "warn").mockImplementation(() => {});
+  const readOnce = async () => {
+    const before = store.requests.length;
+    expect(
+      (
+        await readExistingFileMetadata(key, AbortSignal.timeout(10_000))
+      ).unwrap(),
+    ).toEqual({ sha256: ABC_SHA256, sizeBytes: 3 });
+    expect(store.requests.slice(before).map(({ method }) => method)).toEqual([
+      "HEAD",
+      "GET",
+    ]);
+  };
   try {
-    store.put(envBase.S3_BUCKET, key, body);
-    expect((await readExistingFileMetadata(key, signal)).unwrap()).toEqual({
-      sha256,
-      sizeBytes: 3,
-    });
-    expect(store.requests.map(({ method }) => method)).toEqual(["HEAD", "GET"]);
-    store.failNext({ method: "GET", status: 404, code: "NoSuchKey", key });
-    expect((await readExistingFileMetadata(key, signal)).unwrap()).toBeNull();
-
-    await writeS3ObjectWithRetry(
-      {
-        checksumAlgorithm: "SHA256",
-        data: body,
-        key,
-        signal,
-      },
-      { type: "fixture" },
+    await readOnce();
+    await readOnce();
+    expect(store.objects.get(`${envBase.S3_BUCKET}/${key}`)?.bytes).toEqual(
+      new TextEncoder().encode("abc"),
     );
-    const requestCount = store.requests.length;
-    expect((await readExistingFileMetadata(key, signal)).unwrap()).toEqual({
-      sha256,
-      sizeBytes: 3,
-    });
-    expect(
-      store.requests.slice(requestCount).map(({ method }) => method),
-    ).toEqual(["HEAD"]);
+    expect(warnings.mock.calls).toEqual([
+      ["stored_file.digest_missing", { checksumType: "none" }],
+      ["stored_file.digest_missing", { checksumType: "none" }],
+    ]);
+  } finally {
+    warnings.mockRestore();
+  }
+});
 
+test("a stored file gone before or during the read is reported missing", async () => {
+  const key = "stored-files/vanishing.docx";
+  expect(
+    (await readExistingFileMetadata(key, AbortSignal.timeout(10_000))).unwrap(),
+  ).toBeNull();
+  store.put(envBase.S3_BUCKET, key, "abc");
+  store.failNext({ method: "GET", status: 404, code: "NoSuchKey", key });
+  const warnings = spyOn(logger, "warn").mockImplementation(() => {});
+  try {
     expect(
-      (await readExistingFileMetadata(`${key}/missing`, signal)).unwrap(),
+      (
+        await readExistingFileMetadata(key, AbortSignal.timeout(10_000))
+      ).unwrap(),
     ).toBeNull();
   } finally {
-    store.stop();
+    warnings.mockRestore();
   }
 });
