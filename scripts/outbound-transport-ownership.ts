@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { Result } from "better-result";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { canonicalModuleId } from "../.oxlint-plugins/module-id.ts";
@@ -102,13 +103,24 @@ const NETWORK_PACKAGE_PREFIXES = [
   "@better-auth/cimd",
   "@better-auth/oauth-provider/resource-client",
   "better-auth",
-  "@stll/business-registries",
   "google-auth-library",
   "openid-client",
   "oauth4webapi",
   "openai",
   "jose",
 ];
+/**
+ * Workspace packages whose subpaths are read one by one: a subpath counts as
+ * a transport only when its module graph inside the package reaches a file
+ * the census lists for the package, or a transport the graph acquires itself.
+ * A subpath that cannot be resolved or read counts as a transport.
+ */
+const GRAPH_CLASSIFIED_PACKAGES = [
+  {
+    name: "@stll/business-registries",
+    directory: "packages/business-registries",
+  },
+] as const;
 const PERMIT_MODULE = "apps/api/src/lib/auth/third-party-outbound-permit";
 const PERMIT_GRANT = "grantThirdPartyOutboundPermit";
 const CLASSES = new Set<string>(OUTBOUND_TRANSPORT_CLASSES);
@@ -267,7 +279,16 @@ const dynamicLoadNames = (
   return null;
 };
 
-type OutboundTransportReferencesOptions = { file: string; text: string };
+type OutboundTransportReferencesOptions = {
+  file: string;
+  text: string;
+  /**
+   * The subpaths of the graph-classified packages that reach no transport.
+   * Defaults to this repository's; any other subpath of such a package is a
+   * transport.
+   */
+  transportFreeSubpaths?: ReadonlySet<string>;
+};
 type BindingScopes = {
   // oxc nodes carry no parent links.
   readonly parents: ReadonlyMap<Node, Node>;
@@ -526,6 +547,7 @@ type RegisterModuleOptions = {
   file: string;
   specifier: string;
   names: readonly string[] | null;
+  transportFreeSubpaths: ReadonlySet<string>;
 };
 
 const registerModule = ({
@@ -533,6 +555,7 @@ const registerModule = ({
   file,
   specifier,
   names,
+  transportFreeSubpaths,
 }: RegisterModuleOptions): void => {
   const module = canonicalModuleId(specifier, file);
   if (
@@ -579,6 +602,16 @@ const registerModule = ({
     return;
   }
   if (LOCAL_BETTER_AUTH_MODULES.has(module)) {
+    return;
+  }
+  if (
+    GRAPH_CLASSIFIED_PACKAGES.some(
+      ({ name }) => module === name || module.startsWith(`${name}/`),
+    )
+  ) {
+    if (!transportFreeSubpaths.has(module)) {
+      capabilities.add(`module:${module}`);
+    }
     return;
   }
   const isNetworkModule = NETWORK_MODULES.has(module);
@@ -946,6 +979,7 @@ type VisitContext = {
   capabilities: Set<string>;
   file: string;
   scopes: BindingScopes;
+  transportFreeSubpaths: ReadonlySet<string>;
 };
 
 const visitSource = (source: ParsedSource, context: VisitContext): void => {
@@ -955,6 +989,7 @@ const visitSource = (source: ParsedSource, context: VisitContext): void => {
       file: context.file,
       specifier,
       names,
+      transportFreeSubpaths: context.transportFreeSubpaths,
     });
   };
   // A class's `extends` expression is a heritage clause, a type position.
@@ -990,12 +1025,575 @@ const visitSource = (source: ParsedSource, context: VisitContext): void => {
 export const outboundTransportReferences = ({
   file,
   text,
+  transportFreeSubpaths = repositoryTransportFreeSubpaths(),
 }: OutboundTransportReferencesOptions): string[] => {
   const source = parseSyntax({ fileName: file, text });
   const scopes = collectBindings(source);
   const capabilities = new Set<string>();
-  visitSource(source, { capabilities, file, scopes });
+  visitSource(source, { capabilities, file, scopes, transportFreeSubpaths });
   return [...capabilities].toSorted();
+};
+
+/** Reads one tree: a file's text, and the entries of a directory. */
+export type RepositoryReader = {
+  /** A file's text, or undefined when there is none to read. */
+  read: (file: string) => string | undefined;
+  /** The entry names of a directory, or none when it is not there. */
+  list: (directory: string) => readonly string[];
+};
+
+const NO_TRANSPORT_FREE_SUBPATHS: ReadonlySet<string> = new Set();
+
+// Whether a file acquires a transport of its own: anything but the permit,
+// the local module owner, or its own package, whose subpaths the graph
+// follows instead.
+const acquiresTransport = (file: string, text: string): boolean =>
+  outboundTransportReferences({
+    file,
+    text,
+    transportFreeSubpaths: NO_TRANSPORT_FREE_SUBPATHS,
+  }).some(
+    (capability) =>
+      capability !== "permit:grant" &&
+      !LOCAL_MODULE_CAPABILITIES.has(capability) &&
+      // A graph-classified import is followed through its exports instead.
+      !GRAPH_CLASSIFIED_PACKAGES.some(
+        ({ name }) =>
+          capability === `module:${name}` ||
+          capability.startsWith(`module:${name}/`),
+      ),
+  );
+
+// The specifiers a module loads at run time, or undefined when one of them
+// is not a literal and so cannot be followed.
+const loadedSpecifiers = (file: string, text: string): string[] | undefined => {
+  const source = parseSyntax({ fileName: file, text });
+  const scopes = collectBindings(source);
+  const capabilities = new Set<string>();
+  const specifiers: string[] = [];
+  walkSyntax(source.program, (node) => {
+    if (isTypeNode(node)) {
+      return "skip-children";
+    }
+    visitModuleLoad({
+      node,
+      scopes,
+      register: (specifier) => {
+        specifiers.push(specifier);
+      },
+      file,
+      source,
+      capabilities,
+    });
+    return undefined;
+  });
+  return capabilities.has(INDIRECT_TRANSPORT) ? undefined : specifiers;
+};
+
+const RELATIVE_SOURCE_EXTENSIONS: readonly (readonly [string, string])[] = [
+  [".js", ".ts"],
+  [".js", ".tsx"],
+  [".mjs", ".mts"],
+  [".cjs", ".cts"],
+];
+
+// The file a relative path names, as the bundler resolves it.
+const resolveSourceFile = (
+  target: string,
+  reader: RepositoryReader,
+): string | undefined =>
+  [
+    target,
+    ...RELATIVE_SOURCE_EXTENSIONS.flatMap(([emitted, source]) =>
+      target.endsWith(emitted)
+        ? [`${target.slice(0, -emitted.length)}${source}`]
+        : [],
+    ),
+    `${target}.ts`,
+    `${target}.tsx`,
+    `${target}/index.ts`,
+  ].find((candidate) => reader.read(candidate) !== undefined);
+
+/**
+ * Modules from outside the workspace that a walked graph may load without
+ * counting as a transport, by exact specifier: a package's other entry
+ * points may do I/O (`cheerio` fetches, `cheerio/slim` does not). Every
+ * other bare module outside the workspace is a transport.
+ */
+const PURE_MODULE_SPECIFIERS: ReadonlyMap<string, string> = new Map([
+  ["better-result", "Result types and combinators"],
+  ["temporal-polyfill/full", "Date arithmetic in process"],
+  // What `@stll/html` loads to parse and query markup.
+  ["cheerio/slim", "Parses and queries HTML; only the package root fetches"],
+  ["domhandler", "DOM node types and helpers"],
+  ["parse5", "Parses HTML in process"],
+  ["parse5-htmlparser2-tree-adapter", "Converts parsed trees in process"],
+]);
+
+/**
+ * Packages from outside the workspace whose every entry point is pure: each
+ * `@stll/stdnum` subpath validates and formats one identifier in process,
+ * and the package declares no dependencies to load anything else.
+ */
+const PURE_MODULE_PACKAGES: ReadonlySet<string> = new Set(["@stll/stdnum"]);
+
+const isPureModule = (specifier: string): boolean =>
+  PURE_MODULE_SPECIFIERS.has(specifier) ||
+  [...PURE_MODULE_PACKAGES].some((name) => specifier.startsWith(`${name}/`));
+
+/**
+ * Third-party tsconfig presets a tree config may extend that set no `paths`
+ * or `baseUrl`. Any other preset outside the tree cannot be read, so a
+ * config extending it may map a subpath anywhere.
+ */
+const PATHLESS_TSCONFIG_PRESETS: ReadonlySet<string> = new Set([
+  "astro/tsconfigs/strict",
+  "expo/tsconfig.base",
+]);
+
+/**
+ * Where the API typecheck generator writes the configs its projects extend.
+ * They are not committed, and their one writer
+ * (`writeApiTypecheckArtifact`) writes file lists only, so a missing one
+ * maps nothing.
+ */
+const GENERATED_FILE_LIST_CONFIGS = "apps/api/.cache/typecheck-declarations/";
+
+// The bare package a specifier names: `@scope/name` or `name`.
+const packageOfSpecifier = (specifier: string): string =>
+  specifier
+    .split("/")
+    .slice(0, specifier.startsWith("@") ? 2 : 1)
+    .join("/");
+
+// Manifests are JSON and tsconfigs JSON with comments; one reader takes both.
+// Text that does not parse reads as absent, so what it would have stated
+// cannot be followed and counts as a transport; the scan goes on to report
+// the file through whichever check owns it.
+const readJson = (text: string | undefined): unknown =>
+  text === undefined
+    ? undefined
+    : Result.try((): unknown => Bun.JSONC.parse(text)).unwrapOr(undefined);
+
+const recordField = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Reflect.get(value, key)
+    : undefined;
+
+// Workspace package names, each with its directory.
+const workspacePackages = (reader: RepositoryReader): Map<string, string> =>
+  new Map(
+    reader.list("packages").flatMap((entry) => {
+      const name = recordField(
+        readJson(reader.read(`packages/${entry}/package.json`)),
+        "name",
+      );
+      return typeof name === "string" ? [[name, `packages/${entry}`]] : [];
+    }),
+  );
+
+type WorkspacePackage = { readonly name: string; readonly directory: string };
+
+// Each export of a package under the module id an importer's specifier
+// canonicalises to, with the source file it names; undefined for an export
+// that names no single file (a pattern, conditions) or that shares its id
+// with another export.
+const packageExports = (
+  { name, directory }: WorkspacePackage,
+  manifest: unknown,
+): Map<string, string | undefined> => {
+  const exports = recordField(manifest, "exports");
+  let entries: [string, unknown][] = [];
+  if (typeof exports === "string") {
+    entries = [[".", exports]];
+  } else if (typeof exports === "object" && exports !== null) {
+    entries = Object.entries(exports);
+  }
+  const byId = new Map<string, string | undefined>();
+  for (const [key, target] of entries) {
+    const specifier =
+      key === "." ? name : `${name}/${key.replace(/^\.\//u, "")}`;
+    const id = canonicalModuleId(specifier, `${directory}/package.json`);
+    const file =
+      typeof target === "string" && !key.includes("*")
+        ? path.posix.join(directory, target)
+        : undefined;
+    byId.set(id, byId.has(id) ? undefined : file);
+  }
+  return byId;
+};
+
+// A config's effective `paths`, with the directory its targets resolve
+// from: the `baseUrl` nearest in the `extends` chain, else the directory of
+// the config that states the `paths`.
+type PathMapping = { readonly paths: object; readonly base: string };
+
+// The file a tsconfig `paths` entry gives a specifier, when one does: an
+// exact key first, else the longest `prefix*suffix` pattern that matches.
+const pathMappedFile = (
+  specifier: string,
+  { paths, base }: PathMapping,
+  reader: RepositoryReader,
+): string | undefined => {
+  const matches = Object.entries(paths).flatMap(([key, targets]) => {
+    const [prefix = "", suffix = ""] = key.split("*");
+    const exact = !key.includes("*") && key === specifier;
+    const pattern =
+      key.includes("*") &&
+      specifier.startsWith(prefix) &&
+      specifier.endsWith(suffix) &&
+      specifier.length >= prefix.length + suffix.length;
+    if (!exact && !pattern) {
+      return [];
+    }
+    const star = exact
+      ? ""
+      : specifier.slice(prefix.length, specifier.length - suffix.length);
+    return [
+      {
+        rank: exact ? Number.POSITIVE_INFINITY : prefix.length,
+        targets: Array.isArray(targets) ? targets : [],
+        star,
+      },
+    ];
+  });
+  const best = matches.toSorted((left, right) => right.rank - left.rank).at(0);
+  return best?.targets
+    .flatMap((target: unknown) =>
+      typeof target === "string"
+        ? [
+            resolveSourceFile(
+              path.posix.join(
+                base,
+                target.replace("*", () => best.star),
+              ),
+              reader,
+            ),
+          ]
+        : [],
+    )
+    .find((file) => file !== undefined);
+};
+
+// The configs a tsconfig extends, nearest last as TypeScript applies them;
+// undefined for one that cannot be read from the tree.
+const extendedConfigs = (
+  tsconfig: string,
+  config: unknown,
+  workspaces: ReadonlyMap<string, string>,
+  reader: RepositoryReader,
+): (string | undefined)[] => {
+  const extended = recordField(config, "extends");
+  let targets: unknown[] = [];
+  if (typeof extended === "string") {
+    targets = [extended];
+  } else if (Array.isArray(extended)) {
+    targets = extended;
+  }
+  return targets.flatMap((target): (string | undefined)[] => {
+    if (typeof target !== "string") {
+      return [undefined];
+    }
+    if (PATHLESS_TSCONFIG_PRESETS.has(target)) {
+      return [];
+    }
+    let file: string | undefined;
+    if (target.startsWith("./") || target.startsWith("../")) {
+      file = path.posix.join(path.posix.dirname(tsconfig), target);
+    } else {
+      const name = packageOfSpecifier(target);
+      const directory = workspaces.get(name);
+      const rest = target.slice(name.length).replace(/^\//u, "");
+      file =
+        directory === undefined
+          ? undefined
+          : path.posix.join(directory, rest === "" ? "tsconfig.json" : rest);
+    }
+    if (file === undefined) {
+      return [undefined];
+    }
+    const found = [file, `${file}.json`].find(
+      (candidate) => reader.read(candidate) !== undefined,
+    );
+    if (found === undefined && file.startsWith(GENERATED_FILE_LIST_CONFIGS)) {
+      return [];
+    }
+    return [found];
+  });
+};
+
+// What a config's `extends` chain settles, nearest config winning: the
+// `paths` with the directory of the config stating them, and the `baseUrl`
+// as a directory. Undefined when a config in the chain cannot be read.
+type ChainOptions = {
+  readonly paths:
+    { readonly paths: object; readonly directory: string } | undefined;
+  readonly baseUrl: string | undefined;
+};
+
+const chainOptions = (
+  tsconfig: string,
+  workspaces: ReadonlyMap<string, string>,
+  reader: RepositoryReader,
+  visiting: ReadonlySet<string> = new Set(),
+): ChainOptions | undefined => {
+  const config = readJson(reader.read(tsconfig));
+  if (config === undefined || visiting.has(tsconfig)) {
+    return undefined;
+  }
+  let settled: ChainOptions = { paths: undefined, baseUrl: undefined };
+  for (const parent of extendedConfigs(tsconfig, config, workspaces, reader)) {
+    const options =
+      parent === undefined
+        ? undefined
+        : chainOptions(
+            parent,
+            workspaces,
+            reader,
+            new Set([...visiting, tsconfig]),
+          );
+    if (options === undefined) {
+      return undefined;
+    }
+    settled = {
+      paths: options.paths ?? settled.paths,
+      baseUrl: options.baseUrl ?? settled.baseUrl,
+    };
+  }
+  const compilerOptions = recordField(config, "compilerOptions");
+  const paths = recordField(compilerOptions, "paths");
+  const baseUrl = recordField(compilerOptions, "baseUrl");
+  const directory = path.posix.dirname(tsconfig);
+  return {
+    paths:
+      typeof paths === "object" && paths !== null
+        ? { paths, directory }
+        : settled.paths,
+    baseUrl:
+      typeof baseUrl === "string"
+        ? path.posix.join(directory, baseUrl)
+        : settled.baseUrl,
+  };
+};
+
+// A config's effective path mapping: null when it maps nothing, undefined
+// when a config in its `extends` chain cannot be read.
+const effectivePathMapping = (
+  tsconfig: string,
+  workspaces: ReadonlyMap<string, string>,
+  reader: RepositoryReader,
+): PathMapping | null | undefined => {
+  const options = chainOptions(tsconfig, workspaces, reader);
+  if (options === undefined) {
+    return undefined;
+  }
+  if (options.paths === undefined) {
+    return null;
+  }
+  return {
+    paths: options.paths.paths,
+    base: options.baseUrl ?? options.paths.directory,
+  };
+};
+
+// The effective path mapping of every tsconfig of the root, an app or a
+// package; undefined stands for one whose `extends` chain cannot be read.
+const pathMappings = (
+  workspaces: ReadonlyMap<string, string>,
+  reader: RepositoryReader,
+): (PathMapping | undefined)[] =>
+  [
+    "",
+    ...["apps", "packages"].flatMap((root) =>
+      reader.list(root).map((entry) => `${root}/${entry}`),
+    ),
+  ].flatMap((directory) =>
+    reader
+      .list(directory)
+      .filter((file) => /^tsconfig[\w.-]*\.json$/u.test(file))
+      .flatMap((file) => {
+        const mapping = effectivePathMapping(
+          directory === "" ? file : `${directory}/${file}`,
+          workspaces,
+          reader,
+        );
+        return mapping === null ? [] : [mapping];
+      }),
+  );
+
+// Why a file cannot be followed or reaches a transport by itself, and the
+// files it loads inside its package otherwise.
+type FileEdges =
+  | { readonly kind: "transport" }
+  | { readonly kind: "follow"; readonly files: readonly string[] };
+
+/**
+ * The subpaths of each graph-classified package whose module graph reaches
+ * no transport. The walk follows a workspace package the way it follows the
+ * package itself, through the exports its manifest names, so a subpath is
+ * free only when every workspace module it loads is free too. Only what the
+ * tree itself states is read: its manifests and its tsconfig path maps. A
+ * file that acquires a transport ends the walk; so does anything that cannot
+ * be followed, which counts as a transport: a file or export that is not
+ * there, a relative path out of its package, a module loaded by a computed
+ * name, an alias, a module from outside the workspace that
+ * PURE_MODULE_SPECIFIERS does not name, or an import a tsconfig maps to
+ * another file than the export does.
+ */
+export const readTransportFreeSubpaths = (
+  reader: RepositoryReader,
+): ReadonlySet<string> => {
+  const workspaces = workspacePackages(reader);
+  const mappings = pathMappings(workspaces, reader);
+  // A specifier some tsconfig maps to another file than the export names,
+  // or that a config whose chain cannot be read may map anywhere.
+  const mappedElsewhere = (specifier: string, file: string): boolean =>
+    mappings.some((mapping) => {
+      if (mapping === undefined) {
+        return true;
+      }
+      const mapped = pathMappedFile(specifier, mapping, reader);
+      return mapped !== undefined && mapped !== file;
+    });
+  const exportsByPackage = new Map<string, Map<string, string | undefined>>();
+  const exportsOf = (name: string, directory: string) => {
+    const known = exportsByPackage.get(name);
+    if (known !== undefined) {
+      return known;
+    }
+    const exports = packageExports(
+      { name, directory },
+      readJson(reader.read(`${directory}/package.json`)),
+    );
+    exportsByPackage.set(name, exports);
+    return exports;
+  };
+  // The file a workspace specifier loads, inside the package that exports
+  // it; undefined when the walk cannot follow it.
+  const workspaceExport = (
+    specifier: string,
+    from: string,
+  ): string | undefined => {
+    const name = packageOfSpecifier(specifier);
+    const directory = workspaces.get(name);
+    if (directory === undefined) {
+      return undefined;
+    }
+    const file = exportsOf(name, directory).get(
+      canonicalModuleId(specifier, from),
+    );
+    return file === undefined ||
+      !file.startsWith(`${directory}/`) ||
+      mappedElsewhere(specifier, file)
+      ? undefined
+      : file;
+  };
+  const directories = [...workspaces.values()];
+  const packageDirectoryOf = (file: string) =>
+    directories.find((directory) => file.startsWith(`${directory}/`));
+  const edges = new Map<string, FileEdges>();
+  const edgesOf = (file: string): FileEdges => {
+    const known = edges.get(file);
+    if (known !== undefined) {
+      return known;
+    }
+    const directory = packageDirectoryOf(file);
+    const text = reader.read(file);
+    const specifiers =
+      text === undefined ? undefined : loadedSpecifiers(file, text);
+    const files: string[] = [];
+    const followed =
+      directory !== undefined &&
+      text !== undefined &&
+      specifiers !== undefined &&
+      !acquiresTransport(file, text) &&
+      specifiers.every((specifier) => {
+        let target: string | undefined;
+        if (specifier.startsWith("./") || specifier.startsWith("../")) {
+          target = resolveSourceFile(
+            path.posix.join(path.posix.dirname(file), specifier),
+            reader,
+          );
+          if (target !== undefined && !target.startsWith(`${directory}/`)) {
+            return false;
+          }
+        } else if (workspaces.has(packageOfSpecifier(specifier))) {
+          target = workspaceExport(specifier, file);
+        } else {
+          // An alias or an absolute path names no package to read.
+          return !/^(?:[#/~]|@\/)/u.test(specifier) && isPureModule(specifier);
+        }
+        if (target === undefined) {
+          return false;
+        }
+        files.push(target);
+        return true;
+      });
+    const result: FileEdges = followed
+      ? { kind: "follow", files }
+      : { kind: "transport" };
+    edges.set(file, result);
+    return result;
+  };
+  // One walk per export with its own visited set, so a cycle, within a
+  // package or across several, never stands for a file not read to the end.
+  const reachesTransport = (start: string): boolean => {
+    const seen = new Set<string>([start]);
+    const pending = [start];
+    for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+      const next = edgesOf(file);
+      if (next.kind === "transport") {
+        return true;
+      }
+      for (const target of next.files) {
+        if (!seen.has(target)) {
+          seen.add(target);
+          pending.push(target);
+        }
+      }
+    }
+    return false;
+  };
+  const free = new Set<string>();
+  for (const { name, directory } of GRAPH_CLASSIFIED_PACKAGES) {
+    for (const [id, file] of exportsOf(name, directory)) {
+      if (
+        file !== undefined &&
+        !mappedElsewhere(id, file) &&
+        !reachesTransport(file)
+      ) {
+        free.add(id);
+      }
+    }
+  }
+  return free;
+};
+
+/** Reads files and directories under `root`; a missing one reads as empty. */
+export const repositoryReader = (root: string): RepositoryReader => ({
+  read: (file) => {
+    const absolute = path.join(root, file);
+    return existsSync(absolute) && statSync(absolute).isFile()
+      ? readFileSync(absolute, "utf-8")
+      : undefined;
+  },
+  list: (directory) => {
+    const absolute = path.join(root, directory);
+    return existsSync(absolute) && statSync(absolute).isDirectory()
+      ? readdirSync(absolute)
+      : [];
+  },
+});
+
+const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
+let repositoryFreeSubpaths: ReadonlySet<string> | undefined;
+
+/** This repository's transport-free subpaths, read once per process. */
+export const repositoryTransportFreeSubpaths = (): ReadonlySet<string> => {
+  repositoryFreeSubpaths ??= readTransportFreeSubpaths(
+    repositoryReader(REPOSITORY_ROOT),
+  );
+  return repositoryFreeSubpaths;
 };
 
 type ValidateOutboundTransportCensusOptions = {
