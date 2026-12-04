@@ -349,6 +349,18 @@ const CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.chatShareMatterShareCannotBeLeft",
   [CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly]:
     "errors.apiCodes.chatShareOwnerOnly",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly]:
+    "errors.apiCodes.chatShareViewOnly",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.coworkUnavailableForLocalRun]:
+    "errors.apiCodes.chatShareCoworkUnavailableForLocalRun",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.localRunUnavailableWhileCoworking]:
+    "errors.apiCodes.chatShareLocalRunUnavailableWhileCoworking",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked]:
+    "errors.apiCodes.chatShareScopeLocked",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.turnRunning]:
+    "errors.apiCodes.chatShareTurnRunning",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender]:
+    "errors.apiCodes.chatShareNotQueuedMessageSender",
 } as const satisfies Record<ChatThreadShareRefusalCode, TranslationKey>;
 
 /** Why a SharePoint or OneDrive read or import was refused. */
