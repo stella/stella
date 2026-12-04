@@ -75,9 +75,13 @@ describe.skipIf(SKIP)("euEcjAdapter smoke (live)", () => {
       expect(decisions.length).toBeGreaterThan(0);
 
       // Resuming within the date never reads a language variant twice.
-      const variantKeys = decisions.map(
-        (d) => `${String(d.metadata["celex"])}:${d.language}`,
-      );
+      const variantKeys = decisions.map((d) => {
+        const celex = d.metadata["celex"];
+        if (typeof celex !== "string") {
+          throw new TypeError(`Expected a CELEX number on ${d.caseNumber}`);
+        }
+        return `${celex}:${d.language}`;
+      });
       expect(new Set(variantKeys).size).toBe(variantKeys.length);
 
       // Structural checks on each decision
