@@ -101,6 +101,23 @@
       "apiKeyPlaceholder": "Enter your API key",
       "apiKeySaved": "Saved key {key}",
       "apiKeyUpdatePlaceholder": "Enter new key to update",
+      "azure": {
+        "addDeployment": "Add deployment",
+        "chooseDeployments": "Choose an Azure deployment for each required mode under Advanced.",
+        "chooseFamily": "Choose the deployment’s model family first.",
+        "deploymentDuplicate": "{deployment} is already listed.",
+        "deploymentInvalid": "A deployment name starts with a letter or digit and uses only letters, digits, dots, hyphens and underscores, up to 64 characters.",
+        "deploymentLimit": "The list is full. Remove a deployment to add another.",
+        "deployments": "Deployments",
+        "deploymentsHint": "Enter each deployment name exactly as it appears in Azure.",
+        "endpointHint": "The resource endpoint or a Foundry project endpoint, as shown in the Azure portal. Deployments are always called through the resource, Claude deployments through its Foundry host.",
+        "family": "Model family",
+        "familyFor": "Model family of {deployment}",
+        "needsValidation": "Enter this resource’s endpoint and deployments again and save to validate them. Until then, AI requests through Azure fail.",
+        "noDeployments": "No deployments listed yet.",
+        "removeDeployment": "Remove {deployment}",
+        "scope": "Choose for each deployment whether it runs an OpenAI model or a Claude model. Claude deployments also serve the PDF mode. Other Foundry models, such as Mistral, Llama or DeepSeek, are not supported."
+      },
       "azureModelNotEnabled": "Check that the model deployment exists in the selected Azure resource and region, and that this key can access it.",
       "baseUrl": "Base URL",
       "bedrockModelNotEnabled": "Check model availability in the selected AWS region, model access and your IAM permissions. Enable or choose an accessible model, then retry.",
@@ -401,6 +418,25 @@
         "deviceActions": "More actions: {device}",
         "devicesDescription": "Locations are approximate, based on the IP address. Hover over or select a place to see it on a map.",
         "devicesTitle": "Signed-in devices",
+        "emails": {
+          "description": "Recent security emails stella dispatched for your account. Open this list directly in stella to check whether a security email came from us.",
+          "empty": "No security emails recorded in the last {days} days.",
+          "kind": {
+            "newDeviceSignIn": "New device sign-in notice",
+            "organizationRoleElevated": "Organization role updated",
+            "signInMethodUnlinked": "Sign-in method removed",
+            "twoFactorBackupCodesRegenerated": "Backup codes regenerated",
+            "twoFactorDisabled": "Two-factor authentication disabled",
+            "twoFactorEnabled": "Two-factor authentication enabled"
+          },
+          "outcome": {
+            "accepted": "Dispatched",
+            "acceptedUntracked": "Sent (untracked)",
+            "failed": "Failed to send",
+            "skipped": "Not sent"
+          },
+          "title": "Security emails"
+        },
         "mapLabel": "Map: {place}",
         "navReviewCount": "{count, plural, one {# sign-in to review} other {# sign-ins to review}}",
         "newBadge": "New · to review",

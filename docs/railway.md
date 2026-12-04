@@ -99,6 +99,8 @@ SELFHOST_BOOTSTRAP_TOKEN=${{secret(40, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN
 # SMTP_PORT=587
 # SMTP_USERNAME=resend
 # TRANSACTIONAL_EMAIL_FROM=noreply@example.com
+# Optional dedicated sender on a security-mail subdomain for OTPs and security alerts.
+# SECURITY_EMAIL_FROM=security@security.example.com
 
 GOTENBERG_URL=http://${{gotenberg.RAILWAY_PRIVATE_DOMAIN}}:3000
 GOTENBERG_USERNAME=${{gotenberg.GOTENBERG_API_BASIC_AUTH_USERNAME}}
@@ -143,6 +145,7 @@ Template editor checklist for `api` variables:
 | `SMTP_PORT`                    | Optional SMTP port                                                                  | No           |
 | `SMTP_USERNAME`                | Optional SMTP username                                                              | No           |
 | `TRANSACTIONAL_EMAIL_FROM`     | Optional verified sender address                                                    | No           |
+| `SECURITY_EMAIL_FROM`          | Optional verified security-mail subdomain sender (falls back to transactional from) | No           |
 | `S3_ENDPOINT`                  | `${{stella-files.ENDPOINT}}`                                                        | No           |
 | `S3_BUCKET`                    | `${{stella-files.BUCKET}}`                                                          | No           |
 | `S3_REGION`                    | `${{stella-files.REGION}}`                                                          | No           |

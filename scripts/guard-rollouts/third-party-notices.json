@@ -1,0 +1,21 @@
+{
+  "id": "third-party-notices",
+  "rules": ["third-party-notices/third-party-notices"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-08T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "third-party-notices/third-party-notices",
+    ".oxlint-plugins",
+    "apps",
+    "packages",
+    "scripts"
+  ]
+}

@@ -389,6 +389,7 @@
       "SidebarTrigger",
       "Skeleton",
       "SortableHead",
+      "Sparkline",
       "StellaMark",
       "StellaWordmarkLatin",
       "TABLE_FIRST_LINE",
@@ -1035,6 +1036,7 @@
       "COMPOSER_TEXT_REGION_MAX_HEIGHT_CLASS",
       "DOC_FLOAT_SURFACE_CLASS"
     ],
+    "./contact-mark": ["ContactMark"],
     "./context-menu": ["ContextMenu", "ContextMenuActionItems"],
     "./control-face": [
       "ButtonFace",
@@ -1050,6 +1052,7 @@
       "SPLIT_BUTTON_PRIMARY_CLASS",
       "SPLIT_BUTTON_ROOT_CLASS",
       "SPLIT_BUTTON_TRIGGER_CLASS",
+      "SearchFieldFace",
       "SegmentedIconToggleFace",
       "SelectTriggerFace",
       "SplitButtonChevron",
@@ -1666,7 +1669,8 @@
       "SIDE_RAIL_TAB_ICON_SIZE",
       "SIDE_RAIL_WIDTH",
       "TOOLBAR_ROW_HEIGHT",
-      "TOOLBAR_ROW_HEIGHT_PX"
+      "TOOLBAR_ROW_HEIGHT_PX",
+      "TOOLBAR_ROW_TEXT"
     ],
     "./lib/overlay-layer": [
       "BOARD_DRAG_OVERLAY_Z_INDEX",
@@ -1945,7 +1949,12 @@
       "useSidebarInlineSize",
       "useSidebarLayout"
     ],
+    "./sideways-scroller": [
+      "SIDEWAYS_SCROLLER_ATTRIBUTE",
+      "SIDEWAYS_SCROLLER_PROPS"
+    ],
     "./skeleton": ["InlineSkeleton", "Skeleton"],
+    "./sparkline": ["Sparkline"],
     "./split-button": ["SplitButton"],
     "./status-mark": ["StatusMark"],
     "./stella-mark": ["StellaMark"],
@@ -1992,6 +2001,7 @@
       "TabsTab",
       "TabsTrigger"
     ],
+    "./tap-targets": ["expectDisjointTapTargets", "findTapCollisions"],
     "./task-name": ["TaskName", "useTaskDisplayName"],
     "./text": ["Text"],
     "./text-mark": [
@@ -2027,6 +2037,11 @@
       "TooltipPopup",
       "TooltipProvider",
       "TooltipTrigger"
+    ],
+    "./touch-target": [
+      "TOUCH_TARGET_BEHIND_CLASS",
+      "TOUCH_TARGET_CLASS",
+      "TOUCH_TARGET_REACH_PX"
     ],
     "./truncated-text": ["TruncatedText", "isTextOverflowing"],
     "./truncated-text-face": [
@@ -2203,6 +2218,7 @@
     "ComposerFrame.ring": ["anonymized", "attention", "focus", "none"],
     "ComposerFrame.stature": ["compact", "large"],
     "ComposerFrame.surface": ["document", "page"],
+    "ContactMark.type": ["organization", "person"],
     "CourtBadge.size": ["default", "inline", "prose"],
     "CourtBadge.weight": ["dashed", "outline", "solid", "tinted"],
     "DatePickerPopover.layer": [
@@ -2425,6 +2441,7 @@
     "RunStateMark.size": ["badge", "row"],
     "RunStateMark.state": ["needs-you", "working"],
     "ScrollArea.axis": ["both", "vertical"],
+    "SearchFieldFace.size": ["default", "sm"],
     "SegmentedIconToggle.size": ["compact", "touch"],
     "SegmentedIconToggleFace.size": ["compact", "touch"],
     "SelectTrigger.align": ["center", "start"],
@@ -2480,6 +2497,8 @@
     "TableHead.align": ["center", "end", "start"],
     "TableHeader.surface": ["muted", "plain"],
     "TableRow.tone": ["default", "muted"],
+    "TabsFace.size": ["default", "sm"],
+    "TabsList.size": ["default", "sm"],
     "TabsList.variant": ["default", "underline"],
     "TaskName.variant": [
       "badge",

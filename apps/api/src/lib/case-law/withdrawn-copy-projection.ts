@@ -92,6 +92,11 @@ export class WithdrawnCopyProjection {
     this.label = label;
   }
 
+  /** The marker for a copy whose references could not all be read. */
+  uncheckedMarker(): string {
+    return this.label;
+  }
+
   marker(value: unknown, decisionId?: string | null): string | null {
     if (
       decisionId !== undefined &&

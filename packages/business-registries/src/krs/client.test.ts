@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { lookupByKrsNumber } from "./client.js";
-import { KrsValidationError } from "./errors.js";
+import { lookupByKrsNumber, lookupFullByKrsNumber } from "./client.js";
+import { KrsAPIError, KrsValidationError } from "./errors.js";
 import type { KrsLookupResponse } from "./types.js";
 
 const FIXTURE_DIR = new URL("__fixtures__/", import.meta.url);
@@ -89,6 +89,15 @@ describe("lookupByKrsNumber (fixture)", () => {
     expect(seen.at(0)).toBe(
       "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0000006865?rejestr=P&format=json",
     );
+  });
+
+  test("refuses a current extract with another company's KRS number", async () => {
+    const body = await readFixture("lookup-cd-projekt.json");
+    restore = installFetchStub(async () => Response.json(body));
+    const error = await rejectionOf(
+      lookupByKrsNumber("0000028860", { observer: "unobserved" }),
+    );
+    expect(error).toBeInstanceOf(KrsAPIError);
   });
 
   test("falls back to the RejS probe on a RejP 404", async () => {
@@ -221,4 +230,114 @@ describe("lookupByKrsNumber validation", () => {
       ),
     ).toBeInstanceOf(KrsValidationError);
   });
+});
+
+describe("KRS full detail (ORLEN recorded excerpts, names and identifiers redacted)", () => {
+  let restore = () => {
+    // Assigned by each fetch stub.
+  };
+  afterEach(() => restore());
+
+  test("projects the board, proxy powers, filing mentions and full-extract history", async () => {
+    const current = await Bun.file(
+      new URL("orlen-current-excerpt.json", FIXTURE_DIR),
+    ).text();
+    const history = await Bun.file(
+      new URL("orlen-history-excerpt.json", FIXTURE_DIR),
+    ).text();
+    const requests: string[] = [];
+    restore = installFetchStub(async (input) => {
+      const url = urlString(input);
+      requests.push(url);
+      return new Response(url.includes("/OdpisAktualny/") ? current : history);
+    });
+    const result = await lookupFullByKrsNumber("0000028860", {
+      observer: "unobserved",
+      reserveHistoryRequest: async () => true,
+    });
+    expect(result?.entity.name).toBe("ORLEN SPÓŁKA AKCYJNA");
+    expect(result?.full.representation).toMatchObject({
+      status: "ok",
+      value: {
+        members: [{ name: "JAN TESTOWY", role: "PREZES ZARZĄDU" }],
+        proxies: [
+          {
+            name: "ANNA TESTOWA",
+            role: expect.stringContaining("[identifier omitted]"),
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("00000000000");
+    expect(result?.full.filingMentions).toMatchObject({
+      status: "ok",
+      value: [
+        {
+          scope: "company",
+          filedOn: "2026-06-16",
+          period: "OD 01.01.2025 DO 31.12.2025",
+        },
+        { scope: "group", filedOn: "2026-06-16" },
+      ],
+    });
+    expect(result?.full.history).toMatchObject({
+      status: "ok",
+      value: {
+        totalEntries: 2,
+        recentEntries: [{ entryNumber: 151 }, { entryNumber: 1 }],
+        registeredNames: [
+          {
+            name: "POLSKI KONCERN NAFTOWY ORLEN SPÓŁKA AKCYJNA",
+            introducedByEntry: 1,
+            removedByEntry: 151,
+          },
+          {
+            name: "ORLEN SPÓŁKA AKCYJNA",
+            introducedByEntry: 151,
+            removedByEntry: null,
+          },
+        ],
+      },
+    });
+    expect(requests).toEqual([
+      "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0000028860?rejestr=P&format=json",
+      "https://api-krs.ms.gov.pl/api/krs/OdpisPelny/0000028860?rejestr=P&format=json",
+    ]);
+  });
+
+  test.each([
+    { budget: false, status: 200, history: "", reason: "request-budget" },
+    { budget: true, status: 503, history: "", reason: "request-failed" },
+    {
+      budget: true,
+      status: 200,
+      history: '{"odpis":{"naglowekP":{"numerKRS":"0000006865"}}}',
+      reason: "invalid-response",
+    },
+  ])(
+    "keeps the current extract when history is unavailable: $reason",
+    async ({ budget, status, history, reason }) => {
+      const current = await Bun.file(
+        new URL("orlen-current-excerpt.json", FIXTURE_DIR),
+      ).text();
+      let requests = 0;
+      restore = installFetchStub(async () =>
+        ++requests === 1
+          ? new Response(current)
+          : new Response(history, { status }),
+      );
+      const result = await lookupFullByKrsNumber("0000028860", {
+        observer: "unobserved",
+        reserveHistoryRequest: async () => budget,
+      });
+      expect(result?.entity.krsNumber).toBe("0000028860");
+      expect(result?.full.representation.status).toBe("ok");
+      expect(result?.full.filingMentions.status).toBe("ok");
+      expect(result?.full.history).toMatchObject({
+        status: "unavailable",
+        reason,
+      });
+      expect(requests).toBe(budget ? 2 : 1);
+    },
+  );
 });

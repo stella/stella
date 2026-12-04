@@ -24,10 +24,10 @@
     {
       "name": "check_counterparty",
       "nameChars": 18,
-      "descriptionChars": 254,
-      "inputSchemaChars": 3879,
-      "totalChars": 4151,
-      "estimatedTokens": 1707
+      "descriptionChars": 443,
+      "inputSchemaChars": 4291,
+      "totalChars": 4752,
+      "estimatedTokens": 1942
     },
     {
       "name": "compare_documents",
@@ -280,10 +280,18 @@
     {
       "name": "lookup_business_registry",
       "nameChars": 24,
-      "descriptionChars": 192,
-      "inputSchemaChars": 731,
-      "totalChars": 947,
-      "estimatedTokens": 377
+      "descriptionChars": 203,
+      "inputSchemaChars": 863,
+      "totalChars": 1090,
+      "estimatedTokens": 436
+    },
+    {
+      "name": "lookup_court_proceeding",
+      "nameChars": 23,
+      "descriptionChars": 446,
+      "inputSchemaChars": 1358,
+      "totalChars": 1827,
+      "estimatedTokens": 723
     },
     {
       "name": "mint_web_handoff",
@@ -687,7 +695,7 @@
     }
   ],
   "totals": {
-    "characters": 147101,
-    "estimatedTokens": 58436
+    "characters": 149672,
+    "estimatedTokens": 59453
   }
 }

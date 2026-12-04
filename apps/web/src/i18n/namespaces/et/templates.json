@@ -70,6 +70,7 @@
     "noLinkedClauses": "Seotud klausleid pole",
     "noResults": "Klausleid pole veel",
     "noVariants": "Variante pole",
+    "notFound": "Seda klauslit enam ei ole.",
     "outdatedVersion": "Uuendus saadaval",
     "overrideNotRenderedWarning": "Klausli {clauseName} asendust ei kasutatud: selle koht ei ilmu selles dokumendis.",
     "renameSlot": "Nimeta pesa ümber",

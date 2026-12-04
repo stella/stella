@@ -1,0 +1,3 @@
+{
+  "add-column": "Two nullable columns without defaults on case_law_coverage_slices, a small per-source ledger table: catalog-only additions that rewrite no rows, under a one-second lock timeout and a five-second statement timeout."
+}

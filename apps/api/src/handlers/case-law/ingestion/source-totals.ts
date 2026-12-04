@@ -4,7 +4,10 @@ import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
+import { SOURCE_TOTAL_BASIS } from "@stll/case-law-ingestion-core/ingestion-types";
+import type { SourceTotalBasis } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { HealthConfig, Signal } from "@stll/db-load-gate/health";
+import { rejectionCause } from "@stll/errors/rejection-cause";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Bytes } from "@stll/sha256/bun";
 import { DAY_IN_MS, Temporal } from "@stll/time";
@@ -12,7 +15,7 @@ import { DAY_IN_MS, Temporal } from "@stll/time";
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
 import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
 import type { IngestionScopedDb, ScopedDb } from "@/api/db/safe-db-types";
-import { caseLawSources } from "@/api/db/schema";
+import { caseLawSources, SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { SourceTotalOrigin } from "@/api/db/schema";
 import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
 import type { RlsDatabase, TransactionOf } from "@/api/db/scoped";
@@ -223,6 +226,27 @@ type SetSourceReportedTotalOptions = {
   total: number;
   asOf: Date;
   origin: SourceTotalOrigin;
+};
+
+/**
+ * The one place a count's basis becomes the label stored beside it. Every
+ * writer of a source's total goes through here, so a count taken from the
+ * source's own listing is stored as such whichever path wrote it last, and is
+ * never presented as a number the publisher stated.
+ */
+export const sourceTotalOriginOf = (
+  basis: SourceTotalBasis,
+): SourceTotalOrigin => {
+  switch (basis) {
+    case SOURCE_TOTAL_BASIS.PUBLISHER_STATED:
+      return SOURCE_TOTAL_ORIGIN.ADAPTER_POLL;
+    case SOURCE_TOTAL_BASIS.OWN_LISTING:
+      return SOURCE_TOTAL_ORIGIN.LISTING_CENSUS;
+    default: {
+      basis satisfies never;
+      return panic(`Unhandled source total basis: ${String(basis)}`);
+    }
+  }
 };
 
 export type SourceReportedTotal = {
@@ -769,7 +793,7 @@ export const refreshNextSourceStoredTotal = async (
   );
   if (Result.isError(selected)) {
     if (
-      CorpusSchemaLaneUnavailableError.is(selected.error) ||
+      CorpusSchemaLaneUnavailableError.is(rejectionCause(selected.error)) ||
       signal?.aborted
     ) {
       return "held";

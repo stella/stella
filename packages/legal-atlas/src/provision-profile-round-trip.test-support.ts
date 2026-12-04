@@ -35,6 +35,17 @@ export type RoundTripReport = {
   checked: number;
   /** Units read back with an act alias of the profile's own. */
   units: readonly SectionUnit[];
+  /**
+   * What the check could not cover: units the profile has terms for but no
+   * act alias reads a plain citation of, and enumerated paths the profile's
+   * own check refused (a level its anchors do not nest that way, a value
+   * outside its shape).
+   */
+  skipped: {
+    units: readonly SectionUnit[];
+    /** Each refused path, as JSON, with the check's reason. */
+    refusedPaths: readonly { path: string; reason: string }[];
+  };
   failures: readonly RoundTripFailure[];
 };
 
@@ -156,13 +167,16 @@ export const roundTripReport = (
 ): RoundTripReport => {
   const failures: RoundTripFailure[] = [];
   const units: SectionUnit[] = [];
+  const skippedUnits: SectionUnit[] = [];
   let checked = 0;
+  const refusedPaths: { path: string; reason: string }[] = [];
   for (const unit of ["section", "article"] as const) {
     if (!profile.sectionTerms.some((term) => term.unit === unit)) {
       continue;
     }
     const alias = aliasFor(profile, unit, citedOn);
     if (alias === null) {
+      skippedUnits.push(unit);
       continue;
     }
     units.push(unit);
@@ -184,6 +198,10 @@ export const roundTripReport = (
           };
           const checkedPath = checkProvisionPathWithProfile(profile, path);
           if (checkedPath.isErr()) {
+            refusedPaths.push({
+              path: JSON.stringify(path),
+              reason: checkedPath.error.reason,
+            });
             continue;
           }
           checked += 1;
@@ -204,5 +222,10 @@ export const roundTripReport = (
       }
     }
   }
-  return { checked, units, failures };
+  return {
+    checked,
+    units,
+    skipped: { units: skippedUnits, refusedPaths },
+    failures,
+  };
 };

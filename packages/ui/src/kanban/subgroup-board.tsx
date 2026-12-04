@@ -4,6 +4,7 @@ import type { DragEvent, ReactElement, ReactNode, Ref } from "react";
 import { DirectionalIcon } from "../components/directional-icon";
 import { useExternalSyncEffect, useMountEffect } from "../effects/effects";
 import { ChevronDownIcon } from "../icons";
+import { SIDEWAYS_SCROLLER_PROPS } from "../lib/sideways-scroller";
 import { cn } from "../lib/utils";
 import { createBandPeekController } from "./band-peek";
 import type { BandPeekController } from "./band-peek";
@@ -656,6 +657,8 @@ export const KanbanSubgroupBoard = <TRow,>({
       className={cn("h-full overflow-auto px-4 pb-4", className)}
       ref={scrollRef}
       style={stickyTopStyle}
+      // Columns run side by side and lanes stack: the board scrolls both ways.
+      {...SIDEWAYS_SCROLLER_PROPS}
     >
       <div className="min-w-max">
         <div

@@ -1,8 +1,9 @@
-import type { TanStackAIProvider } from "@stll/ai-catalog";
+import type { OrganizationAIProvider } from "@stll/ai-catalog";
 
 import type { DataRegion } from "@/api/lib/ai-config";
 
-export type TanStackTextProvider = TanStackAIProvider;
+/** Every provider a text model resolves to: catalog and deployment ones. */
+export type TanStackTextProvider = OrganizationAIProvider;
 
 export type ResolvedTanStackTextModelInfo = {
   keySource: "byok" | "instance";

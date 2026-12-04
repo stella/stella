@@ -62,6 +62,7 @@ export * from "./components/separator";
 export * from "./components/sheet";
 export * from "./components/sidebar";
 export * from "./components/skeleton";
+export * from "./components/sparkline";
 export * from "./components/stella-mark";
 export * from "./components/stella-wordmark";
 export * from "./components/table";

@@ -22,6 +22,7 @@ import {
 } from "../lib/button-disposition";
 import { rendersNothing } from "../lib/renders-nothing";
 import { hasTooltipContent } from "../lib/tooltip-content";
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import {
   BUTTON_BASE_CLASS,
@@ -101,7 +102,8 @@ const buttonVariants = cva(BUTTON_BASE_CLASS, {
 /**
  * `plain` (./button.shared.ts) on the web. It bypasses `buttonVariants` and
  * its box, border, type and press motion instead of undoing them class by
- * class, and keeps the disabled disposition, the tooltip and the focus ring.
+ * class, and keeps the disabled disposition, the tooltip, the focus ring and
+ * the shared coarse-pointer touch reach (`TOUCH_TARGET_CLASS`).
  * It lays out like a native button (`inline-block`, content flowing from the
  * start), so a card's children stack as they would in a `div`; `className`
  * places it (`w-full`, `block`). `shape` gives it the outline its focus ring
@@ -112,8 +114,10 @@ const buttonVariants = cva(BUTTON_BASE_CLASS, {
  * inside the box: an outline paints above the content, so a card's own
  * surface cannot cover it the way it would cover an inset shadow.
  */
-const BUTTON_PLAIN_CLASS =
-  "focus-visible:ring-ring focus-visible:ring-offset-background data-pressed:outline-primary/48 relative inline-block max-w-full cursor-pointer text-start outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:cursor-default data-pressed:outline-2 data-pressed:-outline-offset-2 data-pressed:outline-solid";
+const BUTTON_PLAIN_CLASS = cn(
+  "focus-visible:ring-ring focus-visible:ring-offset-background data-pressed:outline-primary/48 relative inline-block max-w-full cursor-pointer text-start outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:cursor-default data-pressed:outline-2 data-pressed:-outline-offset-2 data-pressed:outline-solid",
+  TOUCH_TARGET_CLASS,
+);
 
 /**
  * The outline a plain button's focus ring follows, matching its content:

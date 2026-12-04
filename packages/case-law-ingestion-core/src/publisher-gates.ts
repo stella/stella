@@ -1,3 +1,4 @@
+// parser-output-unchanged: Polish VAT and KRS reserve new source-specific request slots. Existing case-law adapters keep their request budgets and parse the same payloads.
 // parser-output-unchanged: the Finanční správa and Ministry of the Interior gate entries are new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -175,6 +176,18 @@ export const PUBLISHER_GATES = {
     publisher: "Trybunał Konstytucyjny",
     intervalMs: 1500,
     hosts: ["ipo.trybunal.gov.pl"],
+  },
+  /** A 2 s gap keeps WL2 under its 50,000-requests-per-day limit. */
+  "wl2-mf-pl": {
+    publisher: "Ministerstwo Finansów",
+    intervalMs: 2000,
+    hosts: ["wykazpodatnikowvat.mf.gov.pl"],
+  },
+  /** One enrichment request per second is a politeness budget. */
+  "krs-pl": {
+    publisher: "Krajowy Rejestr Sądowy",
+    intervalMs: 1000,
+    hosts: ["api-krs.ms.gov.pl"],
   },
   /** apiorzeczenia.wroclaw.sa.gov.pl, the common courts' judgments API. */
   "ms-gov-pl": {

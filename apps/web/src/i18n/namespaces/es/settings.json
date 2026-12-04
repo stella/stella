@@ -101,6 +101,23 @@
       "apiKeyPlaceholder": "Introduce tu clave de API",
       "apiKeySaved": "Clave guardada {key}",
       "apiKeyUpdatePlaceholder": "Introduce una clave nueva para actualizarla",
+      "azure": {
+        "addDeployment": "Añadir implementación",
+        "chooseDeployments": "En Avanzado, elige una implementación de Azure para cada modo obligatorio.",
+        "chooseFamily": "Elija primero la familia de modelos de la implementación.",
+        "deploymentDuplicate": "{deployment} ya está en la lista.",
+        "deploymentInvalid": "El nombre de una implementación empieza por una letra o un dígito y solo contiene letras, dígitos, puntos, guiones y guiones bajos, hasta 64 caracteres.",
+        "deploymentLimit": "La lista está completa. Quita una implementación para añadir otra.",
+        "deployments": "Implementaciones",
+        "deploymentsHint": "Escribe el nombre de cada implementación exactamente como aparece en Azure.",
+        "endpointHint": "El punto de conexión del recurso o de un proyecto de Foundry, tal como aparece en el portal de Azure. Las implementaciones siempre se llaman a través del propio recurso, las de Claude a través de su host de Foundry.",
+        "family": "Familia de modelos",
+        "familyFor": "Familia de modelos de {deployment}",
+        "needsValidation": "Vuelve a indicar el punto de conexión y las implementaciones de este recurso y guarda para validarlos. Hasta entonces, las solicitudes de IA a través de Azure fallarán.",
+        "noDeployments": "Todavía no hay implementaciones.",
+        "removeDeployment": "Quitar {deployment}",
+        "scope": "Elija para cada implementación si ejecuta un modelo de OpenAI o un modelo de Claude. Las implementaciones de Claude también admiten el modo PDF. No se admiten otros modelos de Foundry, como Mistral, Llama o DeepSeek."
+      },
       "azureModelNotEnabled": "Comprueba que la implementación del modelo existe en el recurso y la región de Azure seleccionados y que esta clave puede acceder a ella.",
       "baseUrl": "URL base",
       "bedrockModelNotEnabled": "Revisa la disponibilidad del modelo en la región de AWS seleccionada, el acceso al modelo y tus permisos de IAM. Habilita un modelo o elige uno accesible y vuelve a intentarlo.",
@@ -401,6 +418,25 @@
         "deviceActions": "Más acciones: {device}",
         "devicesDescription": "Las ubicaciones son aproximadas, según la dirección IP. Pase el cursor por un lugar o selecciónelo para verlo en un mapa.",
         "devicesTitle": "Dispositivos con sesión iniciada",
+        "emails": {
+          "description": "Correos de seguridad recientes enviados por stella para tu cuenta. Abre esta lista directamente en stella para comprobar si un correo de seguridad procede realmente de nosotros.",
+          "empty": "No se han registrado correos de seguridad en los últimos {days} días.",
+          "kind": {
+            "newDeviceSignIn": "Aviso de inicio de sesión en nuevo dispositivo",
+            "organizationRoleElevated": "Rol de organización actualizado",
+            "signInMethodUnlinked": "Método de inicio de sesión eliminado",
+            "twoFactorBackupCodesRegenerated": "Códigos de respaldo regenerados",
+            "twoFactorDisabled": "Autenticación en dos pasos desactivada",
+            "twoFactorEnabled": "Autenticación en dos pasos activada"
+          },
+          "outcome": {
+            "accepted": "Despachado",
+            "acceptedUntracked": "Enviado (sin seguimiento)",
+            "failed": "Error al enviar",
+            "skipped": "No enviado"
+          },
+          "title": "Correos de seguridad"
+        },
         "mapLabel": "Mapa: {place}",
         "navReviewCount": "{count, plural, one {# inicio de sesión por revisar} many {# inicios de sesión por revisar} other {# inicios de sesión por revisar}}",
         "newBadge": "Nuevo · por revisar",

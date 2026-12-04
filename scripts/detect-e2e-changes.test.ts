@@ -533,7 +533,7 @@ describe("detect-e2e-changes", () => {
     );
     expect(requiredExpression(collabRedis["if"])).toBe(
       githubExpression(
-        "!cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true')))",
+        "!cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true')))",
       ),
     );
     expect(requiredExpression(collabRedis["run"])).toBe(
@@ -742,7 +742,7 @@ describe("detect-e2e-changes", () => {
       .filter((line) => line.includes("docker compose --profile dev up"))
       .map((line) => line.trim());
     expect(composeStartLines).toEqual([
-      `if docker compose --profile dev up -d --wait postgres rustfs valkey "${shellExpansion("extra_services[@]")}" 2>&1 \\`,
+      `if docker compose --profile dev up --pull never -d --wait postgres rustfs valkey "${shellExpansion("extra_services[@]")}" 2>&1 \\`,
     ]);
     // The shared action names no optional service itself; each caller declares
     // what it exercises, so a new consumer cannot quietly widen the stack the
@@ -753,13 +753,15 @@ describe("detect-e2e-changes", () => {
   });
 
   test("a Docker Hub pull rate limit fails the job with a typed infrastructure reason", () => {
-    const rateLimit = e2eStackSetup.slice(
-      e2eStackSetup.indexOf("grep -Eqi 'toomanyrequests:.*pull rate limit'"),
-    );
-    expect(rateLimit).not.toBe(e2eStackSetup);
-    const branch = rateLimit.slice(0, rateLimit.indexOf("\n          fi"));
-    expect(branch).toContain("kind=infra class=e2e-stack-rate-limited");
-    expect(branch.trimEnd()).toEndWith("exit 1");
+    const pull = e2eStackSetup.indexOf("--pull-compose");
+    const rateLimit = e2eStackSetup.indexOf("last pull: rate-limited", pull);
+    const start = e2eStackSetup.indexOf("docker compose --profile dev up");
+    expect(pull).toBeGreaterThan(-1);
+    expect(rateLimit).toBeGreaterThan(pull);
+    expect(start).toBeGreaterThan(rateLimit);
+    const failure = e2eStackSetup.slice(rateLimit, start);
+    expect(failure).toContain("kind=infra class=e2e-stack-rate-limited");
+    expect(failure).toContain("exit 1");
     // No readiness output: a stack that is not ready fails the setup step.
     expect(e2eStackSetup).not.toContain("outputs.status");
     expect(e2eStackSetup).not.toContain("status=");
@@ -1667,10 +1669,10 @@ describe("detect-e2e-changes", () => {
       "if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'";
     const setupSteps = [
       "Setup Bun",
-      "Restore Bun install cache",
       "Turbo remote cache",
       "Install dependencies",
       "Prepare environment",
+      "Pull pinned browser runtime",
       "Install UI browser test runtime",
     ];
     for (const scope of scopes) {
@@ -1696,7 +1698,7 @@ describe("detect-e2e-changes", () => {
     );
     expect(runtime["with"]).toEqual({
       browsers: "chromium webkit",
-      "dependency-mode": "preinstalled",
+      "dependency-mode": "container",
     });
     expect(marketingCapture).toContain("dependency-mode: container");
     expect(playwrightSetup).not.toContain("actions/cache@");
@@ -1744,24 +1746,15 @@ describe("detect-e2e-changes", () => {
       `mcr.microsoft.com/playwright:v${version}-noble@sha256:`,
     );
     expect(workflowJob("ci-browser")).toContain(
-      `image: ${githubExpression("needs.ci-plan.outputs.playwright_image")}`,
+      `CI_PLAYWRIGHT_IMAGE: ${githubExpression("needs.ci-plan.outputs.playwright_image")}`,
     );
     expect(workflowJob("ci-plan")).toContain(
       "bun scripts/ci-service-images.ts --resolve",
     );
     const ciBrowser = workflowJob("ci-browser");
     const bunSetup = workflowStepValue(ciBrowser, "Setup Bun");
-    const bunSetupRun = requiredExpression(bunSetup["run"]);
-    expect(bunSetupRun).toContain("@oven/bun-linux-x64@$version");
-    expect(bunSetupRun).toContain("--ignore-scripts");
-    // The cached owner's pinned setup-bun reuses this standard install path.
-    expect(bunSetupRun).toContain('bin="$HOME/.bun/bin"');
-    const cachedSetup = workflowStepValue(
-      ciBrowser,
-      "Restore Bun install cache",
-    );
-    expect(cachedSetup["uses"]).toMatch(/^oven-sh\/setup-bun@[a-f0-9]{40}$/u);
-    expect(contractRecord(cachedSetup["with"])["bun-version-file"]).toBe(
+    expect(bunSetup["uses"]).toMatch(/^oven-sh\/setup-bun@[a-f0-9]{40}$/u);
+    expect(contractRecord(bunSetup["with"])["bun-version-file"]).toBe(
       "package.json",
     );
   });
@@ -2068,7 +2061,6 @@ test("every workflow browser command uses the pinned image and no reachable brow
     for (const [job, value] of Object.entries(jobs)) {
       expect(isRecord(value), `${file}:${job}`).toBe(true);
       const body = isRecord(value) ? value : {};
-      const container = isRecord(body["container"]) ? body["container"] : {};
       const steps = reachableSteps(
         body["steps"] === undefined
           ? []
@@ -2082,19 +2074,22 @@ test("every workflow browser command uses the pinned image and no reachable brow
         continue;
       }
       if (imageJob) {
-        expect(container["image"]).toBe(
-          githubExpression("needs.ci-plan.outputs.playwright_image"),
-        );
+        expect(body).not.toHaveProperty("container");
+        expect(
+          steps.some(
+            (step) =>
+              step.run?.includes("run-in-image.sh") &&
+              step.run.includes("--prepare"),
+          ),
+        ).toBe(true);
       }
       for (const step of steps) {
         expect(step.run ?? "", `${file}:${job}`).not.toMatch(forbidden);
       }
-      if (!imageJob) {
-        for (const step of browserSteps) {
-          expect(step.run, `${file}:${job}`).toContain(
-            ".github/actions/setup-playwright/run-in-image.sh",
-          );
-        }
+      for (const step of browserSteps) {
+        expect(step.run, `${file}:${job}`).toContain(
+          ".github/actions/setup-playwright/run-in-image.sh",
+        );
       }
     }
   }
@@ -2141,30 +2136,28 @@ test("browser image runner preserves argv, cwd, verdict and only browser inputs,
   mkdirSync(cache, { recursive: true });
   writeFileSync(
     path.join(directory, "bun"),
-    '#!/usr/bin/env bash\ncase "$*" in\n  "-p process.execPath") echo /native/bun ;;\n  "pm cache") printf "%s\\n" "$BUN_INSTALL_CACHE_DIR" ;;\n  *) exit 4 ;;\nesac\n',
+    `#!/usr/bin/env bash
+case "$*" in
+  "-p process.execPath") echo /native/bun ;;
+  "pm cache") printf '%s\\n' "$BUN_INSTALL_CACHE_DIR" ;;
+  "$GITHUB_WORKSPACE/scripts/ci-service-images.ts --pull-large-image "*)
+    [[ "$3" == "$(cat "$GITHUB_WORKSPACE/.github/actions/setup-playwright/image.txt")" ]] || exit 4
+    echo prepare >> "$DOCKER_CALLS"
+    printf '%s\\n' "$3"
+    exit "${shellExpansion("DOCKER_PULL_STATUS:-0")}"
+    ;;
+  *) exit 4 ;;
+esac
+`,
     { mode: 0o755 },
   );
   const credentialFile = path.join(directory, "registry-credential");
   const dockerCalls = path.join(directory, "docker-calls");
-  mkdirSync(path.join(root, "scripts"), { recursive: true });
-  writeFileSync(
-    path.join(root, "scripts/retry.sh"),
-    '#!/usr/bin/env bash\n"$@"\n',
-  );
   writeFileSync(
     path.join(directory, "docker"),
     `#!/usr/bin/env bash
 set -euo pipefail
 case "$1" in
-  image)
-    [[ "$2" == inspect ]]
-    echo inspect >> "$DOCKER_CALLS"
-    [[ "$DOCKER_IMAGE_CACHED" == true ]]
-    ;;
-  pull)
-    echo pull >> "$DOCKER_CALLS"
-    exit "${shellExpansion("DOCKER_PULL_STATUS:-0")}"
-    ;;
   logout)
     [[ "$2" == ghcr.io ]]
     echo logout >> "$DOCKER_CALLS"
@@ -2193,16 +2186,12 @@ esac
     DOCKER_CREDENTIAL_FILE: credentialFile,
   };
   try {
-    for (const { offline, cached, packageDirectory } of [
-      { offline: false, cached: true },
-      { offline: false, cached: false },
-      { offline: true, cached: true },
-      { offline: true, cached: false },
-    ].flatMap((scenario) =>
-      ["apps/web", "apps/landing"].map((selectedDirectory) => ({
-        ...scenario,
-        packageDirectory: selectedDirectory,
-      })),
+    for (const { offline, packageDirectory } of [false, true].flatMap(
+      (offlineMode) =>
+        ["apps/web", "apps/landing"].map((packagePath) => ({
+          offline: offlineMode,
+          packageDirectory: packagePath,
+        })),
     )) {
       for (const workspace of ["apps/web", "apps/landing"]) {
         rmSync(path.join(root, workspace, "node_modules"), {
@@ -2232,7 +2221,6 @@ esac
           cwd: path.join(root, "apps/web"),
           env: {
             ...runnerEnv,
-            DOCKER_IMAGE_CACHED: String(cached),
             ...(packageDirectory === "apps/landing"
               ? { PLAYWRIGHT_PACKAGE_DIR: packageDirectory }
               : {}),
@@ -2243,11 +2231,11 @@ esac
       );
       expect(result.exitCode, new TextDecoder().decode(result.stderr)).toBe(17);
       expect(existsSync(credentialFile)).toBe(false);
-      expect(readFileSync(dockerCalls, "utf-8").trim().split("\n")).toEqual(
-        cached
-          ? ["inspect", "logout", "run"]
-          : ["inspect", "pull", "logout", "run"],
-      );
+      expect(readFileSync(dockerCalls, "utf-8").trim().split("\n")).toEqual([
+        "prepare",
+        "logout",
+        "run",
+      ]);
       const args = new TextDecoder().decode(result.stdout).trim().split("\n");
       expect(args.at(args.indexOf("--network") + 1)).toBe(
         offline ? "none" : "host",
@@ -2303,7 +2291,6 @@ esac
         cwd: path.join(root, "apps/web"),
         env: {
           ...runnerEnv,
-          DOCKER_IMAGE_CACHED: "false",
           DOCKER_PULL_STATUS: "23",
         },
         stdout: "pipe",
@@ -2312,7 +2299,7 @@ esac
       expect(result.exitCode).toBe(failure === "validation" ? 1 : 23);
       expect(existsSync(credentialFile)).toBe(false);
       expect(readFileSync(dockerCalls, "utf-8").trim().split("\n")).toEqual(
-        failure === "validation" ? ["logout"] : ["inspect", "pull", "logout"],
+        failure === "validation" ? ["logout"] : ["prepare", "logout"],
       );
     }
   } finally {

@@ -1,9 +1,10 @@
 export { lookupByIco, lookupFullRecordByIco, searchByName } from "./client.js";
-export type { SearchOptions } from "./client.js";
+export type { OrsrClientOptions, SearchOptions } from "./client.js";
 export {
   OrsrAPIError,
   OrsrError,
   OrsrRequestError,
+  OrsrSourceRefusedError,
   OrsrValidationError,
 } from "./errors.js";
 export { parseAddress, parseExtract, parseSearchHit } from "./parse.js";

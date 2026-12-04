@@ -22,9 +22,9 @@ export const LIBRARY_PACKAGE_ORDER = [
   "workspace-ui",
   "stable-stringify",
   "agent-input",
+  "fetch",
   "business-registries",
   "mcp-kit",
-  "fetch",
   "scan-engine",
 ] as const;
 

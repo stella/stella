@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createCitationSurfaceInventory } from "@stll/scripts/src/citation-surface-inventory";
+import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
 
 const SOURCE_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const CITATION_INVENTORY = createCitationSurfaceInventory(SOURCE_ROOT);
@@ -28,8 +29,6 @@ const trayBypasses = (failures: readonly string[]) =>
       failure.includes("features/chat/source-chips.tsx:"),
   );
 
-const AST_SCAN_TIMEOUT_MS = 15_000;
-
 describe("chat citation surface ownership", () => {
   // timeout: full apps/web/src TypeScript AST scan runs 2-4s single-lane and needs headroom under 2-lane CI concurrency
   test(
@@ -41,7 +40,7 @@ describe("chat citation surface ownership", () => {
       expect(result.sinkCount).toBeGreaterThan(0);
       expect(result.failures).toEqual([]);
     },
-    AST_SCAN_TIMEOUT_MS,
+    SOURCE_TREE_SCAN_TIMEOUT_MS,
   );
   // timeout: full apps/web/src TypeScript AST scan runs 2-4s single-lane and needs headroom under 2-lane CI concurrency
   test(
@@ -62,7 +61,7 @@ describe("chat citation surface ownership", () => {
         ),
       ).toBe(true);
     },
-    AST_SCAN_TIMEOUT_MS,
+    SOURCE_TREE_SCAN_TIMEOUT_MS,
   );
   // timeout: full apps/web/src TypeScript AST scan runs 2-4s single-lane and needs headroom under 2-lane CI concurrency
   test(
@@ -75,7 +74,7 @@ describe("chat citation surface ownership", () => {
       );
       expect(trayBypasses(result.failures)).toHaveLength(1);
     },
-    AST_SCAN_TIMEOUT_MS,
+    SOURCE_TREE_SCAN_TIMEOUT_MS,
   );
   // timeout: full apps/web/src TypeScript AST scan runs 2-4s single-lane and needs headroom under 2-lane CI concurrency
   test(
@@ -96,6 +95,6 @@ describe("chat citation surface ownership", () => {
       expect(resolved.failures).toEqual([]);
       expect(trayBypasses(plain.failures)).toHaveLength(1);
     },
-    AST_SCAN_TIMEOUT_MS,
+    SOURCE_TREE_SCAN_TIMEOUT_MS,
   );
 });

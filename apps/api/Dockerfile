@@ -186,6 +186,8 @@ RUN bun build \
 #      "--baseline", "/tmp/better-auth-baseline.json", "--identity-map",
 #      "/tmp/better-auth-identity-map.json", "--oauth-base-url",
 #      "https://api.stll.app"]
+#   A restored copy of the current database needs neither file:
+#     ["bun", "/app/better-auth-migration-audit.js", "restored-copy"]
 # - better-auth-microsoft-identity-map.js: trusted Microsoft identity-map
 #   derivation. It reads stored ID tokens only inside the isolated task and
 #   writes the verified sub-to-oid map to the task's private tmpfs without

@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
+import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
 import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
 
 import { savedTimeNarrativesKeys } from "@/components/billing/saved-time-narratives";
@@ -37,6 +38,7 @@ import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
 import { professionalUseOptions } from "@/lib/auth-queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { inboxCountOptions } from "@/lib/inbox/queries";
+import { librarySkillsOptions } from "@/lib/knowledge/library-queries";
 import {
   chatUnavailableSkillsOptions,
   mcpConnectionsOptions,
@@ -809,8 +811,11 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   "skills/list.ts": {
     kind: "keyed",
     calls: ["api.skills.get"],
-    files: ["lib/knowledge/queries.ts"],
-    keys: () => [skillsOptions(ORG, USER).queryKey],
+    files: ["lib/knowledge/library-queries.ts", "lib/knowledge/queries.ts"],
+    keys: () => [
+      skillsOptions(ORG, USER).queryKey,
+      librarySkillsOptions(ORG, USER).queryKey,
+    ],
   },
   "skills/monitor/get.ts": {
     kind: "keyed",
@@ -1706,8 +1711,6 @@ const containsValue = (value: unknown, wanted: string): boolean => {
 const refersToCaller = (handler: string) =>
   REFERS_TO_CALLER.test(readSource(nodePath.join(API_HANDLERS, handler)));
 
-const SOURCE_SCAN_TIMEOUT_MS = 15_000;
-
 describe("per-user reads", () => {
   test("every read endpoint that refers to the caller is classified", () => {
     const unclassified = [...readHandlers()]
@@ -1742,7 +1745,7 @@ describe("per-user reads", () => {
         Object.keys(AUTH_CLIENT_READS).toSorted(),
       );
     },
-    SOURCE_SCAN_TIMEOUT_MS,
+    SOURCE_TREE_SCAN_TIMEOUT_MS,
   );
 
   // timeout: scans every apps/web source file, 2-5s under CI concurrency.
@@ -1762,7 +1765,7 @@ describe("per-user reads", () => {
         });
       }
     },
-    SOURCE_SCAN_TIMEOUT_MS,
+    SOURCE_TREE_SCAN_TIMEOUT_MS,
   );
 
   test("their key factories put the user id in the key", () => {

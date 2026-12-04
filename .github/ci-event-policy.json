@@ -144,9 +144,9 @@
     "publish-npm.yml/release-workspace-ui": "main",
     "publish-npm.yml/release-stable-stringify": "main",
     "publish-npm.yml/release-agent-input": "main",
+    "publish-npm.yml/release-fetch": "main",
     "publish-npm.yml/release-business-registries": "main",
     "publish-npm.yml/release-mcp-kit": "main",
-    "publish-npm.yml/release-fetch": "main",
     "publish-npm.yml/release-scan-engine": "main",
     "publish-npm.yml/release-cli": "main",
     "publish-npm.yml/release-summary": "main",
@@ -259,7 +259,10 @@
     "ci-runner-loss-retry.yml/retry": "pr-fast",
     "ci.yml/dependency-review": "pr-fast",
     "ci.yml/dependency-audit": "pr-fast",
-    "refresh-cldr-exemplars.yml/refresh-exemplars": "pr-fast"
+    "refresh-cldr-exemplars.yml/refresh-exemplars": "pr-fast",
+    "refresh-upstream-pins.yml/resolve": "pr-fast",
+    "refresh-upstream-pins.yml/regenerate": "pr-fast",
+    "refresh-upstream-pins.yml/publish": "main"
   },
   "pushMain": {
     "mirror-ci-service-images.yml": {

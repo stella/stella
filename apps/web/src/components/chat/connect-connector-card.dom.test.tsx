@@ -46,6 +46,7 @@ const catalog = {
 
 const requests: { method: string; url: string }[] = [];
 let catalogResponse: Promise<Response> | undefined;
+let connectResponse: Response | undefined;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -55,7 +56,7 @@ globalThis.fetch = Object.assign(
     requests.push({ method, url });
     if (url.endsWith(`/mcp/connectors/${connectorSlug}/connect`)) {
       return await Promise.resolve(
-        Response.json({ type: "oauth2", authorizeUrl }),
+        connectResponse ?? Response.json({ type: "oauth2", authorizeUrl }),
       );
     }
     return await (catalogResponse ?? Promise.resolve(Response.json(catalog)));
@@ -150,6 +151,7 @@ afterEach(async () => {
   requests.length = 0;
   opened.length = 0;
   catalogResponse = undefined;
+  connectResponse = undefined;
   await act(async () => cleanup());
 });
 
@@ -392,6 +394,44 @@ describe("connect connector card", () => {
           name: messages.common.notNow,
         }),
       ).not.toBeNull();
+      queryClient.clear();
+    },
+  );
+
+  test.each([
+    {
+      response: () =>
+        Response.json(
+          { code: "mcp_oauth_registration_refused", message: "Refused" },
+          { status: 409 },
+        ),
+      message: messages.errors.apiCodes.mcpOAuthRegistrationRefused,
+    },
+    {
+      response: () =>
+        Response.json(
+          { code: "upstream_unavailable", message: "Unavailable" },
+          { status: 502 },
+        ),
+      message: messages.chat.connectConnector.error,
+    },
+  ])(
+    "a connection that cannot start says why when the refusal names it: $message",
+    async ({ response, message }) => {
+      connectResponse = response();
+      const { queryClient } = mountCard({
+        handleConnectConnector: async () =>
+          await Promise.reject(new Error("Not answered")),
+      });
+
+      await act(async () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: messages.common.connect }),
+        ),
+      );
+
+      expect((await screen.findByRole("alert")).textContent).toBe(message);
+      expect(opened).toEqual([]);
       queryClient.clear();
     },
   );

@@ -842,7 +842,11 @@ describe("the pinned revision", () => {
     const total = await plNsaAdapter.getTotalCount(
       new AbortController().signal,
     );
-    expect(total).toEqual({ type: "count", total: 2_254_392 });
+    expect(total).toEqual({
+      type: "count",
+      total: 2_254_392,
+      basis: "publisher-stated",
+    });
   });
 
   test("slices are the shards in order, the last one the tip", () => {

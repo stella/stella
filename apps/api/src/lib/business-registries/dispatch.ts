@@ -85,9 +85,11 @@ import {
 import {
   KrsAPIError,
   type KrsEntity,
+  type KrsFullDetails,
   KrsRequestError,
   KrsValidationError,
   lookupByKrsNumber,
+  lookupFullByKrsNumber,
   normalizeKrsNumber,
 } from "@stll/business-registries/krs";
 import {
@@ -99,9 +101,9 @@ import {
   type OrsrCompany,
   type OrsrFullRecord,
   OrsrRequestError,
-  type OrsrSearchResult,
+  OrsrSourceRefusedError,
   OrsrValidationError,
-  searchByName as searchOrsrByName,
+  validateIco as validateOrsrIco,
 } from "@stll/business-registries/orsr";
 import {
   lookupByBusinessId,
@@ -130,6 +132,7 @@ import {
   isIcoShape as isRpoIcoShape,
   lookupByIco as lookupRpoByIco,
   normalizeIco as normalizeRpoIco,
+  observeRegistryRequest,
   type RpoAddress,
   RpoAPIError,
   type RpoEntity,
@@ -156,17 +159,26 @@ import { classifyFailure } from "@stll/errors";
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
+import { captureError } from "@/api/lib/analytics/capture";
+import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { reserveAresRzpRequest } from "@/api/lib/business-registries/ares-rzp-budget";
+import { normalizeRegisteredCompanyName } from "@/api/lib/business-registries/company-name";
+import {
+  lookupNbsLicences,
+  type NbsLicenceSection,
+} from "@/api/lib/business-registries/nbs-licences";
+import { reserveOrsrRequest } from "@/api/lib/business-registries/orsr-lookup-budget";
+import { reserveKrsEnrichmentRequest } from "@/api/lib/business-registries/pl-request-budget";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   abortableSleep,
   createPublisherRequestSlot,
   publisherGateReserves,
-} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
-import { captureError } from "@/api/lib/analytics/capture";
-import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
-import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import { normalizeRegisteredCompanyName } from "@/api/lib/business-registries/company-name";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+} from "@/api/lib/rate-limit/publisher-request-gate";
 import { searchWeb } from "@/api/lib/web-search/search";
 import type { WebSearchRequestObserver } from "@/api/lib/web-search/search";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
@@ -251,12 +263,12 @@ type BusinessRegistryHitDetails =
   | { registry: "denue"; establishment: DenueEstablishment }
   | { registry: "edgar"; company: EdgarCompany }
   | { registry: "gcis"; company: GcisCompany }
-  | { registry: "krs"; entity: KrsEntity }
+  | { registry: "krs"; entity: KrsEntity; full?: KrsFullDetails }
   | { registry: "orsr"; detail: "standard"; company: OrsrCompany }
   | ({ registry: "orsr"; detail: "full" } & OrsrFullRecord)
   | { registry: "prh"; company: PrhCompany }
   | { registry: "recherche-entreprises"; company: RechercheEntreprisesCompany }
-  | { registry: "rpo"; entity: RpoEntity }
+  | { registry: "rpo"; entity: RpoEntity; nbsLicences?: NbsLicenceSection }
   | { registry: "vies"; validation: ViesValidation };
 
 type MissingBusinessRegistryHitDetails = Exclude<
@@ -303,9 +315,44 @@ export type RegistryLookupResponse =
 
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
-  "full adds history, filings, and linked persons (ORSR, RPO). For Companies House, " +
-  "use a company number for officers, reported control, statements, and charges. " +
-  "Verify ownership separately. Default: standard.";
+  "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, RŽP trade licences for ARES, or Companies House officers, PSCs and charges. Default: standard.";
+
+const RPO_REGISTRY_GUIDANCE = "Use rpo for ordinary Slovak company lookups.";
+const ORSR_REGISTRY_GUIDANCE =
+  "Select orsr only for full commercial-register history or filing metadata (IČO and detail full).";
+export const SLOVAK_REGISTRY_GUIDANCE = `${RPO_REGISTRY_GUIDANCE} ${ORSR_REGISTRY_GUIDANCE}`;
+
+export const describeRegistrySelection = (
+  slugs: readonly BusinessRegistrySlug[],
+): string =>
+  [
+    "Business register to query.",
+    slugs.includes("rpo") ? RPO_REGISTRY_GUIDANCE : "",
+    slugs.includes("orsr") ? ORSR_REGISTRY_GUIDANCE : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** An ordinary Slovak lookup must use RPO. A current ORSR extract needs its own request. */
+export const validateRegistryLookupSelection = (
+  registry: BusinessRegistrySlug,
+  detail: BusinessRegistryLookupDetail | undefined,
+  query: string,
+  purpose?: "commercial-register-extract",
+): HandlerError | undefined =>
+  registry === "orsr" &&
+  ((detail !== "full" && purpose !== "commercial-register-extract") ||
+    !validateOrsrIco(normalizeOrsrIco(query)))
+    ? new HandlerError({
+        status: 400,
+        code: "validation_error",
+        message:
+          purpose === "commercial-register-extract"
+            ? "ORSR requires a valid Slovak IČO"
+            : "ORSR requires a Slovak IČO and full detail",
+        hint: SLOVAK_REGISTRY_GUIDANCE,
+      })
+    : undefined;
 
 type RegistryLookupOptions = {
   observer: RegistryRequestObservation;
@@ -319,9 +366,9 @@ type RegistryLookupOptions = {
 type RegistryJurisdictionRole =
   | { type: "primary" }
   | {
-      type: "supplementary";
-      /** What the register covers beyond the primary one, for agents. */
-      coverage: string;
+      type: "explicit-only";
+      /** When to select this registry explicitly. */
+      guidance: string;
     };
 
 type WebCandidateNameSearch = {
@@ -480,10 +527,6 @@ const aresCompanyToHit = (company: AresCompany): BusinessRegistryHit => ({
   legalForm: company.legalForm,
   address: aresAddressToHit(company.address),
   registryUrl: company.registryUrl,
-  // Carry the VR-enriched payload (court file, statutory bodies,
-  // acting clause, NACE, …) so chat callers can answer questions the
-  // baseline shape cannot — the legacy `ares_lookup_company` tool
-  // exposed these directly and the dispatch path must not regress.
   details: { registry: "ares", company },
 });
 
@@ -537,6 +580,11 @@ const mapAresError = (error: unknown): HandlerError | null => {
   return null;
 };
 
+const ARES_RZP_FAILURE = failureSink({
+  event: "businessregistries.ares.rzp_lookup_failed",
+  expected: [],
+});
+
 const ARES_HANDLER: RegistryHandler<"ares"> = {
   slug: "ares",
   displayName: "ARES",
@@ -547,6 +595,21 @@ const ARES_HANDLER: RegistryHandler<"ares"> = {
   lookup: async (input, options) => {
     const company = await lookupByIco(input, {
       observer: options.observer,
+      ...(options.detail === "full"
+        ? {
+            rzp: {
+              reserveRequest: reserveAresRzpRequest,
+              onError: (httpStatus) =>
+                observeFailure(
+                  new AresAPIError({
+                    message: "ARES trade-register enrichment unavailable",
+                    httpStatus: httpStatus ?? 0,
+                  }),
+                  { sink: ARES_RZP_FAILURE },
+                ),
+            },
+          }
+        : {}),
       onVrError: (error) =>
         captureError(
           error,
@@ -1435,57 +1498,30 @@ const lookupOrsrHit = async (
   options: RegistryLookupOptions,
 ): Promise<BusinessRegistryHit | null> => {
   const { detail } = options;
+  const guarded = { ...options, beforeRequest: reserveOrsrRequest };
   if (detail === "full") {
-    const record = await lookupOrsrFullRecordByIco(input, options);
+    const record = await lookupOrsrFullRecordByIco(input, guarded);
     return record ? orsrHit({ registry: "orsr", detail, ...record }) : null;
   }
-  const company = await lookupOrsrByIco(input, options);
+  const company = await lookupOrsrByIco(input, guarded);
   return company
     ? orsrHit({ registry: "orsr", detail: "standard", company })
     : null;
 };
 
-const orsrSearchResultToHit = (
-  result: OrsrSearchResult,
-): BusinessRegistryHit => ({
-  registry: "orsr",
-  id: result.ico,
-  name: result.name,
-  legalForm: null,
-  address: result.address
-    ? {
-        line1: null,
-        line2: null,
-        postalCode: null,
-        city: null,
-        region: null,
-        country: null,
-        textAddress: result.address,
-      }
-    : null,
-  // The search row omits the trade-register file reference needed to
-  // construct the canonical Subjekt deep link. Fall back to the
-  // public-search page keyed on the IČO so the user still has a
-  // verifiable link to the registry.
-  registryUrl: `https://sluzby.orsr.sk/vyhladavanie-podla-ico.aspx?lan=sk&ico=${encodeURIComponent(result.ico)}`,
-});
-
 const mapOrsrError = (error: unknown): HandlerError | null => {
   if (error instanceof OrsrValidationError) {
     return new HandlerError({ status: 400, message: error.message });
   }
-  if (error instanceof OrsrAPIError) {
-    return new HandlerError({
-      code: "upstream_unavailable",
-      status: 502,
-      message: `ORSR API error: ${error.message}`,
-    });
+  if (HandlerError.is(error)) {
+    return error;
   }
-  if (error instanceof OrsrRequestError) {
+  if (error instanceof OrsrAPIError || error instanceof OrsrRequestError) {
     return new HandlerError({
       code: "upstream_unavailable",
       status: 502,
-      message: `ORSR request failed: ${error.message}`,
+      message: "ORSR could not serve the requested record",
+      retryable: !(error instanceof OrsrSourceRefusedError),
     });
   }
   return null;
@@ -1495,7 +1531,10 @@ const ORSR_HANDLER: RegistryHandler<"orsr"> = {
   slug: "orsr",
   displayName: "ORSR",
   country: "SK",
-  jurisdictionRole: { type: "primary" },
+  jurisdictionRole: {
+    type: "explicit-only",
+    guidance: SLOVAK_REGISTRY_GUIDANCE,
+  },
   nativeToolSlug: "orsr",
   // Shape check only — full MOD-11 validation happens in lookupByIco
   // and surfaces as OrsrValidationError → HTTP 400 via mapOrsrError.
@@ -1503,10 +1542,8 @@ const ORSR_HANDLER: RegistryHandler<"orsr"> = {
   // into an empty name-search result.
   isCanonicalId: (input) => /^\d{8}$/u.test(normalizeOrsrIco(input)),
   lookup: async (input, options) => await lookupOrsrHit(input, options),
-  search: async (input, options) => {
-    const results = await searchOrsrByName(input, options);
-    return results.map(orsrSearchResultToHit);
-  },
+  // Company names belong in RPO. Explicit ORSR extracts require an IČO.
+  search: null,
   isDeployAvailable: isAlwaysDeployAvailable,
   mapError: mapOrsrError,
 };
@@ -1530,7 +1567,10 @@ const rpoAddressToHit = (
       }
     : null;
 
-const rpoEntityToHit = (entity: RpoEntity): BusinessRegistryHit => ({
+const rpoEntityToHit = (
+  entity: RpoEntity,
+  nbsLicences?: NbsLicenceSection,
+): BusinessRegistryHit => ({
   registry: "rpo",
   id: entity.ico,
   name: entity.name,
@@ -1540,7 +1580,7 @@ const rpoEntityToHit = (entity: RpoEntity): BusinessRegistryHit => ({
   // Sole traders, associations, foundations, and public bodies have no
   // commercial-register extract; the RPO record (source register and file
   // number, statutory body, activities, legal predecessors) is the detail.
-  details: { registry: "rpo", entity },
+  details: { registry: "rpo", entity, ...(nbsLicences && { nbsLicences }) },
 });
 
 const rpoSearchResultToHit = (
@@ -1585,34 +1625,46 @@ const mapRpoError = (error: unknown): HandlerError | null => {
   return null;
 };
 
-const RPO_HANDLER: RegistryHandler<"rpo"> = {
-  slug: "rpo",
-  displayName: "RPO",
-  country: "SK",
-  // ORSR stays the Slovak default for company lookups; RPO adds the legal
-  // persons and entrepreneurs outside the commercial register.
-  jurisdictionRole: {
-    type: "supplementary",
-    coverage:
-      "every Slovak legal person, entrepreneur, and public body, including " +
-      "sole traders, associations, foundations, and public institutions " +
-      "outside the commercial register",
-  },
-  nativeToolSlug: "rpo",
-  // Shape only: RPO holds bodies whose IČO predates the MOD-11 check digit.
-  isCanonicalId: isRpoIcoShape,
+export const createRpoLookup =
+  ({
+    lookupEntity = lookupRpoByIco,
+    lookupLicences = lookupNbsLicences,
+  }: {
+    lookupEntity?: typeof lookupRpoByIco;
+    lookupLicences?: typeof lookupNbsLicences;
+  } = {}): RegistryHandler<"rpo">["lookup"] =>
   // The client returns Results; the handler contract reports failures by
   // throwing into `mapError`.
-  lookup: async (input, options) => {
-    const entity = await lookupRpoByIco(input, {
+  async (input, options) => {
+    const entity = await lookupEntity(input, {
       observer: options.observer,
       view: options.detail === "full" ? "historical" : "current",
     });
     if (entity.isErr()) {
       throw entity.error;
     }
-    return entity.value ? rpoEntityToHit(entity.value) : null;
-  },
+    if (entity.value === null) {
+      return null;
+    }
+    const nbsLicences =
+      options.detail === "full"
+        ? await lookupLicences(entity.value.ico, {
+            permit: options.permit,
+            observeRequest: () => observeRegistryRequest(options.observer),
+          })
+        : undefined;
+    return rpoEntityToHit(entity.value, nbsLicences);
+  };
+
+const RPO_HANDLER: RegistryHandler<"rpo"> = {
+  slug: "rpo",
+  displayName: "RPO",
+  country: "SK",
+  jurisdictionRole: { type: "primary" },
+  nativeToolSlug: "rpo",
+  // Shape only: RPO holds bodies whose IČO predates the MOD-11 check digit.
+  isCanonicalId: isRpoIcoShape,
+  lookup: createRpoLookup(),
   search: async (input, options) => {
     const results = await searchRpoByName(input, options);
     if (results.isErr()) {
@@ -1628,7 +1680,10 @@ const RPO_HANDLER: RegistryHandler<"rpo"> = {
 // KRS (Poland)
 // ---------------------------------------------------------------------------
 
-const krsEntityToHit = (entity: KrsEntity): BusinessRegistryHit => ({
+const krsEntityToHit = (
+  entity: KrsEntity,
+  full?: KrsFullDetails,
+): BusinessRegistryHit => ({
   registry: "krs",
   id: entity.krsNumber,
   name: entity.name,
@@ -1653,7 +1708,7 @@ const krsEntityToHit = (entity: KrsEntity): BusinessRegistryHit => ({
   // Surface identifiers (NIP / REGON), registered seat, lifecycle
   // status, and contact channels — the chat tool needs more than
   // name + address to answer questions about Polish entities.
-  details: { registry: "krs", entity },
+  details: { registry: "krs", entity, ...(full === undefined ? {} : { full }) },
 });
 
 const mapKrsError = (error: unknown): HandlerError | null => {
@@ -1690,6 +1745,15 @@ const KRS_HANDLER: RegistryHandler<"krs"> = {
   // name endpoint), which is a worse error message for the user.
   isCanonicalId: (input) => /^\d{10}$/u.test(normalizeKrsNumber(input)),
   lookup: async (input, options) => {
+    if (options.detail === "full") {
+      const record = await lookupFullByKrsNumber(input, {
+        ...options,
+        reserveHistoryRequest: reserveKrsEnrichmentRequest,
+      });
+      return record === null
+        ? null
+        : krsEntityToHit(record.entity, record.full);
+    }
     const entity = await lookupByKrsNumber(input, options);
     return entity ? krsEntityToHit(entity) : null;
   },

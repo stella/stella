@@ -19,8 +19,17 @@ export default {
           "Shared request pacing for Slovak tax exports and RPO screening.",
       },
       {
+        path: "apps/api/src/lib/business-registries/orsr-lookup-budget.ts",
+        reason:
+          "Deployment-wide rolling ORSR request windows on the checked admission store.",
+      },
+      {
         path: "apps/api/src/lib/rate-limit/concurrency-lease.ts",
         reason: "Shared concurrency lease commands and store lifecycle.",
+      },
+      {
+        path: "apps/api/src/lib/business-registries/nbs-licences.ts",
+        reason: "Shared on-demand NBS snapshot download spacing.",
       },
       {
         path: "apps/api/src/lib/rate-limit/action-admission.ts",
@@ -32,7 +41,7 @@ export default {
         reason: "Shared emitted-byte windows and cancellation fences.",
       },
       {
-        path: "apps/api/src/handlers/case-law/ingestion/adapters/publisher-request-gate.ts",
+        path: "apps/api/src/lib/rate-limit/publisher-request-gate.ts",
         reason: "Shared publisher pacing reservations and cooldowns.",
       },
     ],

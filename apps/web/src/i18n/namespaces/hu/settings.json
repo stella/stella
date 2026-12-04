@@ -101,6 +101,23 @@
       "apiKeyPlaceholder": "Adja meg az API-kulcsát",
       "apiKeySaved": "Mentett kulcs {key}",
       "apiKeyUpdatePlaceholder": "A frissítéshez adjon meg új kulcsot",
+      "azure": {
+        "addDeployment": "Üzembe helyezés hozzáadása",
+        "chooseDeployments": "A Speciális részben válasszon Azure-üzembe helyezést minden kötelező módhoz.",
+        "chooseFamily": "Először válassza ki az üzembe helyezés modellcsaládját.",
+        "deploymentDuplicate": "{deployment} már szerepel a listában.",
+        "deploymentInvalid": "Az üzembe helyezés neve betűvel vagy számjeggyel kezdődik, és csak betűket, számjegyeket, pontokat, kötőjeleket és aláhúzásjeleket tartalmaz, legfeljebb 64 karaktert.",
+        "deploymentLimit": "A lista megtelt. Távolítson el egy üzembe helyezést, hogy újat adhasson hozzá.",
+        "deployments": "Üzembe helyezések",
+        "deploymentsHint": "Minden üzembe helyezés nevét pontosan úgy adja meg, ahogy az Azure-ban szerepel.",
+        "endpointHint": "Az erőforrás vagy egy Foundry-projekt végpontja, ahogy az Azure Portal mutatja. Az üzembe helyezéseket mindig magán az erőforráson keresztül hívjuk, a Claude üzembe helyezéseit a Foundry-gazdagépén keresztül.",
+        "family": "Modellcsalád",
+        "familyFor": "{deployment} modellcsaládja",
+        "needsValidation": "Adja meg újra az erőforrás végpontját és üzembe helyezéseit, és mentsen az ellenőrzésükhöz. Addig az Azure-on keresztüli AI-kérések sikertelenek.",
+        "noDeployments": "Még nincs megadva üzembe helyezés.",
+        "removeDeployment": "{deployment} eltávolítása",
+        "scope": "Válassza ki minden üzembe helyezésnél, hogy OpenAI-modellt vagy Claude-modellt futtat. A Claude üzembe helyezései a PDF módot is kiszolgálják. Más Foundry-modellek, például a Mistral, a Llama vagy a DeepSeek, nem támogatottak."
+      },
       "azureModelNotEnabled": "Ellenőrizze, hogy a modell üzembe helyezése létezik-e a kiválasztott Azure-erőforrásban és régióban, és hogy a kulcs hozzáfér-e.",
       "baseUrl": "Alap-URL",
       "bedrockModelNotEnabled": "Ellenőrizze a modell elérhetőségét a kiválasztott AWS-régióban, a modellhez való hozzáférést és az IAM-jogosultságait. Engedélyezzen vagy válasszon hozzáférhető modellt, majd próbálja újra.",
@@ -401,6 +418,25 @@
         "deviceActions": "További műveletek: {device}",
         "devicesDescription": "A helyek hozzávetőlegesek, az IP-cím alapján. Vigye az egeret egy helyre, vagy válassza ki, hogy térképen lássa.",
         "devicesTitle": "Bejelentkezett eszközök",
+        "emails": {
+          "description": "A stella által a fiókjához nemrég küldött biztonsági e-mailek. Nyissa meg ezt a listát közvetlenül a stella alkalmazásban annak ellenőrzéséhez, hogy egy biztonsági e-mail valóban tőlünk érkezett-e.",
+          "empty": "Az elmúlt {days} napban nem került rögzítésre biztonsági e-mail.",
+          "kind": {
+            "newDeviceSignIn": "Értesítés új eszközről történő bejelentkezésről",
+            "organizationRoleElevated": "Szervezeti szerepkör frissítve",
+            "signInMethodUnlinked": "Bejelentkezési mód eltávolítva",
+            "twoFactorBackupCodesRegenerated": "Tartalék kódok újragenerálva",
+            "twoFactorDisabled": "Kétlépcsős hitelesítés kikapcsolva",
+            "twoFactorEnabled": "Kétlépcsős hitelesítés bekapcsolva"
+          },
+          "outcome": {
+            "accepted": "Továbbítva",
+            "acceptedUntracked": "Elküldve (nem követett)",
+            "failed": "Küldés sikertelen",
+            "skipped": "Nem küldve"
+          },
+          "title": "Biztonsági e-mailek"
+        },
         "mapLabel": "Térkép: {place}",
         "navReviewCount": "{count, plural, one {# ellenőrizendő bejelentkezés} other {# ellenőrizendő bejelentkezés}}",
         "newBadge": "Új · ellenőrizendő",

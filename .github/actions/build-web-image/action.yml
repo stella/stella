@@ -166,11 +166,14 @@ runs:
         cleanup: false
 
     - name: Login to GHCR
-      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-      with:
-        registry: ghcr.io
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
+      shell: bash
+      env:
+        INPUT_REGISTRY: ghcr.io
+        INPUT_USERNAME: ${{ github.actor }}
+        INPUT_PASSWORD: ${{ github.token }}
+        INPUT_LOGOUT: "false"
+        TOOLING_PATH: ${{ inputs.tooling-path }}
+      run: bun --no-install "${TOOLING_PATH}/scripts/docker-login-action.ts"
 
     - name: Resolve web base images
       id: base-contexts

@@ -10,11 +10,16 @@
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
+import {
+  ORGANIZATION_AI_PROVIDERS,
+  TANSTACK_AI_PROVIDERS,
+} from "@stll/ai-catalog";
 import type { ModelOverrideGroup } from "@stll/ai-catalog";
+import { AZURE_FOUNDRY_MODEL_FAMILIES } from "@stll/ai-catalog/deployment-capabilities";
 import { declareFingerprintFields } from "@stll/errors";
 
 import { normalizeOrgAIConfig, type OrgAIConfig } from "@/api/lib/ai-config";
+import type { AzureFoundryDeployment } from "@/api/lib/azure-foundry";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
 import type { EncryptedContent } from "@/api/lib/content-encryption";
@@ -62,8 +67,7 @@ const standardProviderSchema = v.picklist(
 );
 
 const modelSelectionProviderValues = [
-  ...TANSTACK_AI_PROVIDERS,
-  "azure_foundry",
+  ...ORGANIZATION_AI_PROVIDERS,
   "huggingface",
 ] as const;
 
@@ -71,6 +75,30 @@ const modelSelectionSchema = v.strictObject({
   provider: v.picklist(modelSelectionProviderValues),
   modelId: v.pipe(v.string(), v.minLength(1)),
 });
+
+/**
+ * A stored Azure AI Foundry deployment. Configs saved before deployments had
+ * a model family stored bare names, read here, once, as `openai`: that path
+ * served only the Responses API, so every name it validated is an OpenAI
+ * deployment. Every save writes the object form.
+ */
+const AZURE_FOUNDRY_LEGACY_DEPLOYMENT_FAMILY = "openai";
+
+const storedAzureDeploymentSchema = v.union([
+  v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.transform((name): AzureFoundryDeployment => ({
+      name,
+      family: AZURE_FOUNDRY_LEGACY_DEPLOYMENT_FAMILY,
+    })),
+  ),
+  v.strictObject({
+    name: v.pipe(v.string(), v.minLength(1)),
+    family: v.picklist(AZURE_FOUNDRY_MODEL_FAMILIES),
+    servedModel: v.optional(v.pipe(v.string(), v.minLength(1))),
+  }),
+]);
 
 const providerSchema = v.variant("provider", [
   v.strictObject({
@@ -90,7 +118,13 @@ const providerSchema = v.variant("provider", [
     provider: v.literal("azure_foundry"),
     apiKey: v.pipe(v.string(), v.minLength(1)),
     baseURL: v.pipe(v.string(), v.url()),
+    // Stored by configs from before every request sent `v1`; read and
+    // dropped (`normalizeOrgAIConfig`), never written again.
     apiVersion: v.optional(v.pipe(v.string(), v.minLength(1))),
+    // Absent on configs saved before deployments were validated on save.
+    deployments: v.optional(
+      v.pipe(v.array(storedAzureDeploymentSchema), v.minLength(1)),
+    ),
   }),
   v.strictObject({
     provider: v.literal("huggingface"),

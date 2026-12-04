@@ -86,6 +86,7 @@ import { DictationVoicePhrasesRow } from "./DictationVoicePhrases";
 import { DictationWhileDictatingRows } from "./DictationWhileDictating";
 import type { WhileDictating } from "./DictationWhileDictating";
 import { DictationWordsTransfer } from "./DictationWordsTransfer";
+import { reportMainSubscriptionFailure } from "./main-telemetry";
 import { SettingsPageHeader } from "./settings-layout";
 
 type DictationModel =
@@ -346,7 +347,8 @@ const DictationPage = ({
       handler: () => {
         void refresh();
       },
-      onError: () => {
+      onError: (rejection) => {
+        reportMainSubscriptionFailure(rejection);
         setSnapshot(null);
         setRead("failed");
       },

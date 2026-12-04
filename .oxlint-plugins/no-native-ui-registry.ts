@@ -157,6 +157,10 @@ export const NO_NATIVE_UI_REGISTRY = {
     "the composer box; its text field is the textarea rule's",
   ),
   "composer-tokens": notComponent("composer style tokens"),
+  "contact-mark": owned(
+    "no-hand-rolled-contact-mark/no-hand-rolled-contact-mark",
+    "a glyph chosen on the contact's type is reported there",
+  ),
   "context-menu": owned(
     nativeRuleId("menu"),
     "a context menu is a menu opened by the pointer",
@@ -365,6 +369,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "raw overflow scrolling is reported there",
   ),
   "scroll-edge-fade": notComponent("scroll edge mask helpers"),
+  "sideways-scroller": notComponent("sideways scroller marker attribute"),
   "scroll-to-top": noNative(
     "a floating Button bound to a scroll container; its markup is the button rule's",
   ),
@@ -399,6 +404,9 @@ export const NO_NATIVE_UI_REGISTRY = {
   skeleton: owned(
     LOADER_RULE,
     "hand-rolled pulsing placeholders are reported there",
+  ),
+  sparkline: noNative(
+    "a small trend line; hand-drawn SVG has no single tag to point at",
   ),
   "split-button": noNative(
     "a Button and a Menu side by side; each part has its own rule",
@@ -436,6 +444,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   tabs: native("Tabs from @stll/ui/tabs", {
     roles: ["tablist", "tab", "tabpanel"],
   }),
+  "tap-targets": notComponent("a tap-collision probe for browser tests"),
   "task-name": noNative("renders a task's name through BidiText"),
   text: noNative(
     "text in one of the design system's roles; a <span> or <p> is ordinary " +
@@ -482,6 +491,7 @@ export const NO_NATIVE_UI_REGISTRY = {
       },
     ],
   }),
+  "touch-target": notComponent("the coarse-pointer touch reach token"),
   "truncated-text": owned(
     nativeRuleId("tooltip"),
     "a title on truncated text is reported by the tooltip rule",
@@ -604,6 +614,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   // The frame replaces a hand-built row of Views, which
   // no-control-beside-textbox reports, not one React Native component.
   "composer-frame": renderer("ComposerFrame from @stll/ui/composer-frame", []),
+  "contact-mark": renderer("ContactMark from @stll/ui/contact-mark", []),
   "context-menu": webOnly(
     "a phone opens a context menu through the platform (expo-router Link.Menu)",
   ),
@@ -762,6 +773,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
     "the web's navigation chrome; the app navigates with the platform's tab bar",
   ),
   skeleton: webOnly("the app shows a Loader until content arrives"),
+  sparkline: webOnly("the app draws no usage trends"),
   "split-button": webOnly("the app has no split buttons"),
   "status-mark": webOnly("a web status glyph the app does not show"),
   "stella-mark": renderer("StellaMark from @stll/ui/stella-mark", []),

@@ -1,0 +1,42 @@
+{
+  "odpis": {
+    "rodzaj": "Pełny",
+    "naglowekP": {
+      "rejestr": "RejP",
+      "numerKRS": "0000028860",
+      "wpis": [
+        {
+          "numerWpisu": 1,
+          "opis": "REJESTRACJA W KRAJOWYM REJESTRZE SĄDOWYM",
+          "dataWpisu": "19.07.2001",
+          "sygnaturaAktSprawyDotyczacejWpisu": "WA.XXI NS-REJ.KRS/3724/01/169",
+          "oznaczenieSaduDokonujacegoWpisu": "SĄD REJONOWY  DLA M. ST. WARSZAWY XXI WYDZIAŁ GOSPODARCZY KRAJOWEGO REJESTRU SĄDOWEGO"
+        },
+        {
+          "numerWpisu": 151,
+          "opis": "ZMIANA DANYCH W REJESTRZE",
+          "dataWpisu": "03.07.2023",
+          "sygnaturaAktSprawyDotyczacejWpisu": "LD.XX NS-REJ.KRS/19845/23/754",
+          "oznaczenieSaduDokonujacegoWpisu": "SĄD REJONOWY DLA ŁODZI ŚRÓDMIEŚCIA W ŁODZI, XX WYDZIAŁ GOSPODARCZY KRAJOWEGO REJESTRU SĄDOWEGO"
+        }
+      ]
+    },
+    "dane": {
+      "dzial1": {
+        "danePodmiotu": {
+          "nazwa": [
+            {
+              "nazwa": "POLSKI KONCERN NAFTOWY ORLEN SPÓŁKA AKCYJNA",
+              "nrWpisuWykr": "151",
+              "nrWpisuWprow": "1"
+            },
+            {
+              "nazwa": "ORLEN SPÓŁKA AKCYJNA",
+              "nrWpisuWprow": "151"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -49,6 +49,7 @@ import {
 import { createBackgroundReplayRunner } from "@/api/handlers/case-law/ingestion/background-replay-runner";
 import { createBackgroundReplayStore } from "@/api/handlers/case-law/ingestion/background-replay-store";
 import {
+  REPLAY_NOT_COMPARED,
   REPLAY_ROW_OUTCOME,
   type ReplayRunReport,
 } from "@/api/handlers/case-law/ingestion/replay";
@@ -280,7 +281,7 @@ if (!databaseUrl || !enabled) {
       canonical?: {
         adapter: SourceAdapter;
         readStoredRaw?: StoredRawReader | "s3";
-        onPreview?: (decisionId: string) => void;
+        onPreview?: (decisionId: string, record: object) => void;
       };
     };
     const tick = async ({
@@ -321,7 +322,7 @@ if (!databaseUrl || !enabled) {
                   "decisionId" in record &&
                   typeof record.decisionId === "string"
                 ) {
-                  canonical.onPreview?.(record.decisionId);
+                  canonical.onPreview?.(record.decisionId, record);
                 }
               },
             });
@@ -814,15 +815,33 @@ if (!databaseUrl || !enabled) {
         await withSlots({
           run: async ([slot]) => {
             const visited: string[] = [];
+            const events: object[] = [];
             const canonical = {
               ...canonicalReplay(),
-              onPreview: (id: string) => {
+              onPreview: (id: string, record: object) => {
                 visited.push(id);
+                events.push(record);
               },
             };
             await tick({ fixture: state, slot, maxRows: 1, canonical });
             await tick({ fixture: state, slot, maxRows: 1, canonical });
             expect(visited).toEqual(state.ids.slice(0, 2));
+            // Each event says what the write would change, as flags and
+            // numbers: the re-parsed text never reaches the log.
+            for (const event of events) {
+              expect(event).toMatchObject({
+                event: "case_law.replay.preview",
+                outcomes: { [REPLAY_ROW_OUTCOME.WOULD_APPLY]: 1 },
+                fieldPreview: {
+                  type: "previewed",
+                  document: { textChanged: true },
+                },
+                notCompared: REPLAY_NOT_COMPARED,
+              });
+              expect(JSON.stringify(event)).not.toContain(
+                "Fixture judgment rederived",
+              );
+            }
             expect(
               await db
                 .select()

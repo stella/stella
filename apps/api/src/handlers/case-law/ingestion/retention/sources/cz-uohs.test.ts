@@ -23,7 +23,11 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 import { czUohsRetention } from "./cz-uohs";
 
-const buildCzUohsDecision = guardParser(uncheckedBuildCzUohsDecision);
+const buildCzUohsAssembly = guardParser(uncheckedBuildCzUohsDecision);
+/** A record whose every document read completed. */
+const buildCzUohsDecision = async (
+  ...args: Parameters<typeof uncheckedBuildCzUohsDecision>
+) => (await buildCzUohsAssembly(...args)).unwrap();
 const testFetchState = createTestFetch();
 
 const ADAPTER_FIXTURES = new URL(

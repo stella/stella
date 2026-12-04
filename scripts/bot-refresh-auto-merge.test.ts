@@ -3,7 +3,20 @@ import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import * as v from "valibot";
 
+import {
+  GENERATED_FILES,
+  PIN_IDS,
+  PIN_SOURCE_FILES,
+  REFRESH_PASSED,
+  REVIEWED_PINS,
+} from "./refresh-upstream-pins";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
+
+const BRANCHES = [
+  "chore/provenance-update",
+  "bot/model-catalog-refresh",
+  "bot/upstream-pins-refresh",
+];
 
 const workflow = v.parse(
   v.looseObject({ on: v.record(v.string(), v.unknown()) }),
@@ -20,7 +33,7 @@ const workflow = v.parse(
 test("queues only for generated-refresh CI branches", () => {
   expect(workflow.on["workflow_run"]).toEqual({
     workflows: ["CI Checks"],
-    branches: ["chore/provenance-update", "bot/model-catalog-refresh"],
+    branches: BRANCHES,
     types: ["completed"],
   });
 });
@@ -32,6 +45,8 @@ const selection = v.parse(
   step("Select generated refresh")["with"],
 ).script;
 const script = new Script(`(async () => { ${selection} })()`);
+const passingBody: string | null =
+  `Moves pinned upstream inputs.\n\n${REFRESH_PASSED}\n`;
 const fixture = (branch = "chore/provenance-update") => {
   const summary = {
     number: 42,
@@ -45,12 +60,18 @@ const fixture = (branch = "chore/provenance-update") => {
     },
     base: { ref: "main", repo: { full_name: "stella/stella" } },
   };
-  const pull = { ...structuredClone(summary), changed_files: 1 };
-  const file = {
+  const pull = {
+    ...structuredClone(summary),
+    changed_files: 1,
+    body: passingBody as string | null,
+  };
+  const file: { filename: string; status: string; patch?: string } = {
     filename:
-      branch === "chore/provenance-update"
-        ? "provenance/projects/root/sbom.cdx.json"
-        : "packages/ai-catalog/src/model-rates.gen.ts",
+      {
+        "chore/provenance-update": "provenance/projects/root/sbom.cdx.json",
+        "bot/model-catalog-refresh":
+          "packages/ai-catalog/src/model-rates.gen.ts",
+      }[branch] ?? "packages/api-contract/src/us-reporters.LICENSE",
     status: "modified",
   };
   return {
@@ -98,7 +119,7 @@ const select = async (input: ReturnType<typeof fixture>) => {
   return { outputs, routes };
 };
 
-for (const branch of ["chore/provenance-update", "bot/model-catalog-refresh"]) {
+for (const branch of BRANCHES) {
   test(`only a current generated refresh is selected: ${branch}`, async () => {
     const input = fixture(branch);
     expect(input.summary).not.toHaveProperty("changed_files");
@@ -252,7 +273,7 @@ const invalid: { name: string; change: (input: Fixture) => void }[] = [
     },
   },
 ];
-for (const branch of ["chore/provenance-update", "bot/model-catalog-refresh"]) {
+for (const branch of BRANCHES) {
   for (const { name, change } of invalid) {
     test(`unsafe generated refresh is rejected: ${branch}, ${name}`, async () => {
       const input = fixture(branch);
@@ -261,6 +282,88 @@ for (const branch of ["chore/provenance-update", "bot/model-catalog-refresh"]) {
     });
   }
 }
+
+const pinPatch = (...lines: string[]) =>
+  [
+    '@@ -34,7 +34,7 @@ const UPSTREAM_REPO = "freelawproject/reporters-db";',
+    ...lines,
+  ].join("\n");
+const pinSource = (patch: string | undefined) => {
+  const input = fixture("bot/upstream-pins-refresh");
+  input.file.filename = "scripts/generate-us-reporters.ts";
+  if (patch !== undefined) {
+    input.file.patch = patch;
+  }
+  return input;
+};
+
+test("an upstream pin refresh may change only pin lines in hand-written sources", async () => {
+  const moved = pinPatch(
+    ` const UPSTREAM_REPO = "freelawproject/reporters-db";`,
+    `-const UPSTREAM_COMMIT = "${"e".repeat(40)}";`,
+    `+const UPSTREAM_COMMIT = "${"f".repeat(40)}";`,
+  );
+  expect((await select(pinSource(moved))).outputs).toEqual({
+    number: "42",
+    head: "current-head",
+  });
+  for (const patch of [
+    undefined,
+    pinPatch(`+const UPSTREAM_COMMIT = "main";`),
+    `${moved}\n+console.log("extra");`,
+  ]) {
+    expect((await select(pinSource(patch))).outputs).toEqual({});
+  }
+});
+
+test("the upstream pin allowlist mirrors what the refresh script may change, except reviewed pins", () => {
+  const reviewed: ReadonlySet<string> = new Set(REVIEWED_PINS);
+  for (const pin of PIN_IDS) {
+    const listed = !reviewed.has(pin);
+    for (const pattern of GENERATED_FILES[pin]) {
+      expect(selection.includes(`/${pattern.source}/u`)).toBe(listed);
+    }
+    for (const file of PIN_SOURCE_FILES[pin]) {
+      expect(selection.includes(`'${file}'`)).toBe(listed);
+    }
+  }
+  expect(selection).toContain(`'${REFRESH_PASSED}'`);
+});
+
+test("a refresh that changes a reviewed pin's files is never armed", async () => {
+  for (const [filename, patch] of [
+    ["packages/legal-morphology/src/snowball/czech.gen.ts", undefined],
+    [
+      "packages/legal-morphology/src/snowball/base-stemmer.ts",
+      pinPatch(
+        `-export const SNOWBALL_RELEASE = "v3.1.1";`,
+        `+export const SNOWBALL_RELEASE = "v3.1.2";`,
+      ),
+    ],
+    [
+      "scripts/generate-snowball-stemmers.ts",
+      pinPatch(
+        `-const SNOWBALL_COMMIT = "${"a".repeat(40)}";`,
+        `+const SNOWBALL_COMMIT = "${"b".repeat(40)}";`,
+      ),
+    ],
+  ] as const) {
+    const input = fixture("bot/upstream-pins-refresh");
+    input.file.filename = filename;
+    if (patch !== undefined) {
+      input.file.patch = patch;
+    }
+    expect((await select(input)).outputs).toEqual({});
+  }
+});
+
+test("an upstream pin refresh is armed only with its run's passing verdict", async () => {
+  for (const body of [null, "These steps failed in the refresh run."]) {
+    const input = fixture("bot/upstream-pins-refresh");
+    input.latest.body = body;
+    expect((await select(input)).outputs).toEqual({});
+  }
+});
 
 test("automatic merging uses only API actions and pins the validated head", () => {
   expect(

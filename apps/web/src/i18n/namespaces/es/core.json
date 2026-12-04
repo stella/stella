@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "Cuando solo las personas asignadas ven un asunto, al menos un miembro del equipo debe seguir asignado. Asigne a alguien primero.",
       "matterVisibilityWideningUnconfirmed": "Este cambio muestra el asunto a más personas. Confírmelo e inténtelo de nuevo.",
       "mcpAuthorizationApprovalRequired": "Un administrador debe aprobar este conector antes de que puedas conectarte.",
+      "mcpOAuthRegistrationRefused": "El servicio de este conector rechazó el registro de stella. Pide a un administrador que revise este conector.",
       "notOrganizationMember": "No eres miembro de esta organización.",
       "organizationDataBoxLimitReached": "Esta organización ha alcanzado su límite de buzones de datos. Quite uno antes de añadir otro.",
       "organizationDataBoxesChanged": "Los buzones de datos de la organización cambiaron mientras tanto. Vuelva a cargar la página e inténtelo de nuevo.",
@@ -747,7 +748,10 @@
     "registryCredentialUserAgent": "Datos de contacto para la SEC",
     "registryCredentialUserAgentHint": "Introduzca el nombre de la organización y un correo electrónico de contacto. Se guardarán de forma segura para toda su organización.",
     "registryDetails": {
-      "enrichmentUnavailable": "Los datos del registro mercantil no están disponibles temporalmente"
+      "enrichmentUnavailable": "Los datos del registro mercantil no están disponibles temporalmente",
+      "tradeLicence": "Licencia de actividad",
+      "tradeLicencesAbsent": "ARES no recoge ninguna licencia de actividad.",
+      "tradeRegisterUnavailable": "Los datos del registro de licencias de actividad no están disponibles temporalmente."
     },
     "registryKrsHint": "KRS busca por número de registro, no por nombre de empresa. Introduzca un número KRS de 10 dígitos, incluidos los ceros iniciales (p. ej., 0000006865).",
     "registryNameSearchNotFound": "Ninguna empresa verificada coincide con ese nombre. Se descartaron los siguientes candidatos:",

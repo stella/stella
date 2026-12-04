@@ -3,6 +3,7 @@ import {
   ARES_COURT_INSTRUMENTAL_TOKEN,
 } from "@stll/business-registries/ares/court-names";
 import {
+  ARES_ACTIVE_TRADE_LICENCES_TOKEN,
   ARES_FILE_REFERENCE_TOKEN,
   ARES_IDENTIFIER_SPACED_TOKEN,
 } from "@stll/business-registries/ares/default-format";
@@ -47,6 +48,7 @@ export const REGISTRY_RETURN_FIELDS: Record<LookupRegistry, readonly string[]> =
       "registered on",
       "acting clause",
       "statutory bodies",
+      ARES_ACTIVE_TRADE_LICENCES_TOKEN,
     ],
     orsr: [
       ...REGISTRY_BASE_RETURN_FIELDS,

@@ -67,7 +67,7 @@ const TOOLS = toolMap([
   "business_registry_lookup",
   "counterparty_check",
   "boe_search_legislation",
-  "infosoud_lookup_case",
+  "lookup_court_proceeding",
   ...EXTERNAL_TOOL_NAMES,
 ]);
 
@@ -262,7 +262,7 @@ describe("restrictChatToolsToSourceScope", () => {
       "execute_typescript",
       "list_matters_direct",
       "business_registry_lookup",
-      "infosoud_lookup_case",
+      "lookup_court_proceeding",
     ]);
   });
 
@@ -290,7 +290,7 @@ describe("restrictChatToolsToSourceScope", () => {
         "borme_get_summary",
         "business_registry_lookup",
         "counterparty_check",
-        "infosoud_lookup_case",
+        "lookup_court_proceeding",
         "lookup_any",
         "mcp__legal-search__find",
         "search_boe_legislation",

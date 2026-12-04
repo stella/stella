@@ -216,10 +216,10 @@ export const MatterCard = ({
                 <Link
                   // Only the name opens the client: the link hugs its text,
                   // so the rest of the line stays the card's, and a coarse
-                  // pointer gets the chips' centred 24px target. The line
+                  // pointer gets the shared touch reach around it. The line
                   // keeps the card's 4px gap above it under a coarse pointer,
-                  // so the target ends where the title's line does and the
-                  // last line begins.
+                  // so the reach stays clear of the title's line and the
+                  // last line.
                   className={cn(
                     "text-muted-foreground hover:text-foreground z-10 -mt-1 max-w-full min-w-0 self-start text-xs hover:underline pointer-coarse:mt-0",
                     CHIP_TOUCH_TARGET_CLASS,
