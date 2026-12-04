@@ -60,8 +60,8 @@ import {
 } from "@/api/lib/case-law/decision-read-vocabulary";
 import {
   createPublicationProofFields,
+  PUBLICATION_YEAR_DESCRIPTION,
   publicationCoverageBasisField,
-  publicationYearDescription,
 } from "@/api/lib/case-law/publication-coverage-contract";
 import { DECISION_QUERY_WARNING_CODES } from "@/api/lib/case-law/search-warnings";
 import { MANAGED_AI_RESIDENCIES } from "@/api/lib/chat/ai-data-policy";
@@ -1697,7 +1697,7 @@ export const CASE_LAW_COVERAGE_PROJECTION = v.pipe(
     projectionBranch(publicCountryUnavailableSchema),
     CASE_LAW_COVERAGE_COUNTRIES_PROJECTION,
   ]),
-  publicationYearDescription,
+  v.description(PUBLICATION_YEAR_DESCRIPTION),
 );
 
 // Publisher-authored summaries, only those the publisher published: an

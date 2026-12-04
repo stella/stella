@@ -2,12 +2,8 @@ import * as v from "valibot";
 
 export const PUBLICATION_COVERAGE_BASIS = "publication-month";
 
-const PUBLICATION_YEAR_DESCRIPTION =
+export const PUBLICATION_YEAR_DESCRIPTION =
   "In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.";
-
-export const publicationYearDescription = v.description(
-  PUBLICATION_YEAR_DESCRIPTION,
-);
 
 export const createPublicationProofFields = <
   TText extends v.GenericSchema<string, string>,
@@ -25,7 +21,7 @@ export const createPublicationProofFields = <
     summary,
     year: {
       ...summary,
-      year: v.pipe(v.number(), publicationYearDescription),
+      year: v.pipe(v.number(), v.description(PUBLICATION_YEAR_DESCRIPTION)),
       incompleteRechecks: v.optional(
         v.pipe(
           v.array(
@@ -45,5 +41,8 @@ export const createPublicationProofFields = <
 };
 
 export const publicationCoverageBasisField = v.optional(
-  v.pipe(v.literal(PUBLICATION_COVERAGE_BASIS), publicationYearDescription),
+  v.pipe(
+    v.literal(PUBLICATION_COVERAGE_BASIS),
+    v.description(PUBLICATION_YEAR_DESCRIPTION),
+  ),
 );
