@@ -11,52 +11,107 @@ mod activation;
 /// when it still does not hold after a bounded number of event waits.
 #[cfg(target_os = "macos")]
 fn pump_until(application: &NSApplication, condition: impl Fn() -> bool) -> bool {
-  use objc2_app_kit::NSEventMask;
-  use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
-
   const EVENT_WAITS: usize = 200;
-  const EVENT_WAIT_SECONDS: f64 = 0.05;
 
   for _ in 0..EVENT_WAITS {
     if condition() {
       return true;
     }
-    let until = NSDate::dateWithTimeIntervalSinceNow(EVENT_WAIT_SECONDS);
-    // SAFETY: NSDefaultRunLoopMode is an immutable Foundation constant.
-    let mode = unsafe { NSDefaultRunLoopMode };
-    if let Some(event) = application.nextEventMatchingMask_untilDate_inMode_dequeue(
-      NSEventMask::Any,
-      Some(&until),
-      mode,
-      true,
-    ) {
-      application.sendEvent(&event);
-    }
+    pump_once(application);
   }
   condition()
 }
 
-/// Requests activation for `editor` and reports whether the system granted it.
-/// From macOS 14 activation is cooperative and a request made without the
-/// user's own action may be declined, which this harness cannot supply, so a
-/// decline there is reported and the caller skips what depends on it. Below
-/// macOS 14 activation ignores other apps and must succeed.
+/// Waits a bounded time for one AppKit event and dispatches it.
 #[cfg(target_os = "macos")]
-fn activated(application: &NSApplication, editor: &NSWindow) -> bool {
-  activation::activate_with_key_window(application, editor);
+fn pump_once(application: &NSApplication) {
+  use objc2_app_kit::NSEventMask;
+  use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
+
+  const EVENT_WAIT_SECONDS: f64 = 0.05;
+
+  let until = NSDate::dateWithTimeIntervalSinceNow(EVENT_WAIT_SECONDS);
+  // SAFETY: NSDefaultRunLoopMode is an immutable Foundation constant.
+  let mode = unsafe { NSDefaultRunLoopMode };
+  if let Some(event) = application.nextEventMatchingMask_untilDate_inMode_dequeue(
+    NSEventMask::Any,
+    Some(&until),
+    mode,
+    true,
+  ) {
+    application.sendEvent(&event);
+  }
+}
+
+/// Waits for an activation request to settle and reports whether the system
+/// granted it. From macOS 14 activation is cooperative and a request may be
+/// declined ("doesn't guarantee app activation", see `activation.rs`); this
+/// harness cannot supply the user's own action, so there a decline is
+/// asserted as the typed outcome production reports, and the caller skips what
+/// depends on activation. Below macOS 14 activation ignores other apps and
+/// must succeed.
+#[cfg(target_os = "macos")]
+fn settled_activation(application: &NSApplication, editor: &NSWindow) -> bool {
+  use activation::EditingWindowActivation;
+
   if pump_until(application, || {
     application.isActive() && editor.isKeyWindow()
   }) {
+    assert_eq!(
+      activation::editing_window_activation(application, editor),
+      EditingWindowActivation::Active
+    );
     return true;
   }
   assert!(
     objc2::available!(macos = 14.0),
     "below macOS 14 the editor must be the key window of the active app"
   );
+  assert_eq!(
+    activation::editing_window_activation(application, editor),
+    EditingWindowActivation::Declined
+  );
   eprintln!(
     "the system declined activation without a user action; activation is not observed"
   );
   false
+}
+
+/// Requests activation for `editor` and reports whether the system granted it.
+#[cfg(target_os = "macos")]
+fn activated(application: &NSApplication, editor: &NSWindow) -> bool {
+  use activation::ActivationRequest;
+
+  match activation::activate_with_key_window(application, editor) {
+    ActivationRequest::AlreadyActive => {
+      assert!(editor.isKeyWindow());
+      true
+    }
+    ActivationRequest::Requested => settled_activation(application, editor),
+    outcome @ (ActivationRequest::NoWindow | ActivationRequest::NotOnMainThread) => {
+      panic!("a native window on the main thread cannot report {outcome:?}")
+    }
+  }
+}
+
+/// A mouse-down in the middle of `window`'s 100-point content area.
+#[cfg(target_os = "macos")]
+fn mouse_down(
+  window: &NSWindow,
+  kind: objc2_app_kit::NSEventType,
+) -> objc2::rc::Retained<objc2_app_kit::NSEvent> {
+  objc2_app_kit::NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+    kind,
+    objc2_foundation::NSPoint::new(50.0, 50.0),
+    objc2_app_kit::NSEventModifierFlags::empty(),
+    0.0,
+    window.windowNumber(),
+    None,
+    0,
+    1,
+    1.0,
+  )
+  .expect("AppKit creates mouse events for an on-screen window")
 }
 
 #[cfg(target_os = "macos")]
@@ -331,7 +386,78 @@ fn main() {
       assert!(application.isActive());
     }
     editor.orderOut(None);
+
+    // A click in an editing window while stella is inactive requests
+    // activation inside the click's own dispatch: opening the editor may have
+    // been declined, or something deactivated stella while it stayed open.
+    // The click goes through `sendEvent`, where AppKit runs local monitors.
+    use activation::{ClickActivation, ClickActivationMonitor, EditingWindow};
+    assert_eq!(
+      activation::install_click_activation(),
+      ClickActivationMonitor::Installed
+    );
+    assert_eq!(
+      activation::install_click_activation(),
+      ClickActivationMonitor::AlreadyInstalled
+    );
+    activation::remember_editing_window(
+      main_thread,
+      &editor,
+      EditingWindow::ClipboardEditor,
+    );
+    for kind in [
+      objc2_app_kit::NSEventType::LeftMouseDown,
+      objc2_app_kit::NSEventType::RightMouseDown,
+    ] {
+      editor.makeKeyAndOrderFront(None);
+      application.deactivate();
+      assert!(pump_until(&application, || !application.isActive()));
+      activation::LAST_CLICK_ACTIVATION.set(None);
+      application.sendEvent(&mouse_down(&editor, kind));
+      assert_eq!(
+        activation::LAST_CLICK_ACTIVATION.get(),
+        Some(ClickActivation::Requested),
+        "{kind:?} in the editor must request activation"
+      );
+      if settled_activation(&application, &editor) {
+        // Once stella is active a click changes nothing.
+        application.sendEvent(&mouse_down(&editor, kind));
+        assert_eq!(
+          activation::LAST_CLICK_ACTIVATION.get(),
+          Some(ClickActivation::AlreadyActive)
+        );
+      }
+    }
+    editor.orderOut(None);
     editor.close();
+
+    // A click in the non-activating clipboard panel never makes the monitor
+    // request activation, even with the panel recorded as an editing window.
+    // Whether stella ends up active is not asserted: for a mouse-down sent
+    // in-process, without the window server's prevents-activation handling of
+    // a real click, AppKit itself activates the app (observed on macOS 27.2
+    // with the monitor's decision unchanged), so only the decision is this
+    // code's.
+    panel.setAlphaValue(1.0);
+    panel.setIgnoresMouseEvents(false);
+    panel.orderFront(None);
+    activation::remember_editing_window(
+      main_thread,
+      &panel,
+      EditingWindow::ClipboardEditor,
+    );
+    application.deactivate();
+    assert!(pump_until(&application, || !application.isActive()));
+    activation::LAST_CLICK_ACTIVATION.set(None);
+    application.sendEvent(&mouse_down(
+      &panel,
+      objc2_app_kit::NSEventType::LeftMouseDown,
+    ));
+    assert_eq!(
+      activation::LAST_CLICK_ACTIVATION.get(),
+      Some(ClickActivation::NonactivatingPanel)
+    );
+    set_panel_parked(&panel);
 
     // Activating the app for the editor leaves the clipboard panel's
     // non-activating presentation as it was. AppKit may start observing the

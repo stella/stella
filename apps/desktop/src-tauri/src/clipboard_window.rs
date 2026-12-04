@@ -288,18 +288,81 @@ fn present(window: &WebviewWindow) -> tauri::Result<()> {
 /// synchronous commands on the main thread, so the activation request is
 /// stella's direct response to the user's click in the panel. The panel's
 /// prevents-activation state stops only the window server activating stella
-/// on that click itself; the click is still delivered to stella. A first open
-/// presents once the editor page has loaded instead.
+/// on that click itself; the click is still delivered to stella.
+///
+/// A first open presents once the editor page has loaded, detached from the
+/// click. Activating at the click instead, before the window can be shown,
+/// would make stella active with no key window of its own: AppKit could then
+/// make the parked (transparent) clipboard panel key, or bring an open main
+/// window over the app the person is in. The system may decline the detached
+/// request; the person's first click in the editor then asks again from
+/// inside that click (`install_click_activation`).
 #[cfg(target_os = "macos")]
 fn present_editor(window: &WebviewWindow) -> tauri::Result<()> {
-  let presented = on_main_thread(window, false, |window| {
+  use stella_desktop_macos::{ActivationRequest, EditingWindow};
+
+  let request = on_main_thread(window, ActivationRequest::NotOnMainThread, |window| {
     remember_return_app(window);
-    stella_desktop_macos::present_activating_window(window)
+    stella_desktop_macos::present_activating_window(
+      window,
+      EditingWindow::ClipboardEditor,
+    )
   });
-  if presented {
-    return Ok(());
+  match request {
+    ActivationRequest::AlreadyActive => Ok(()),
+    ActivationRequest::Requested => {
+      confirm_activation(window);
+      Ok(())
+    }
+    ActivationRequest::NoWindow | ActivationRequest::NotOnMainThread => {
+      tracing::warn!(?request, "clipboard editor was not presented natively");
+      window.show().and_then(|()| window.set_focus())
+    }
   }
-  window.show().and_then(|()| window.set_focus())
+}
+
+/// How long the system gets to answer an activation request before the
+/// editor's state is read: it answers after the request returns, once the app
+/// receives the activation event.
+#[cfg(target_os = "macos")]
+const ACTIVATION_SETTLE: Duration = Duration::from_millis(500);
+
+/// Reports a declined activation: the editor is then on screen in an inactive
+/// app and shows no caret until the person clicks in it.
+#[cfg(target_os = "macos")]
+fn confirm_activation(window: &WebviewWindow) {
+  let window = window.clone();
+  tauri::async_runtime::spawn(async move {
+    tokio::time::sleep(ACTIVATION_SETTLE).await;
+    let app = window.app_handle().clone();
+    let checked = app.run_on_main_thread(move || {
+      use stella_desktop_macos::EditingWindowActivation;
+
+      let activation = stella_desktop_macos::editing_window_activation(&window);
+      match activation {
+        EditingWindowActivation::Active
+        | EditingWindowActivation::OtherWindowKey
+        | EditingWindowActivation::NotVisible => {}
+        EditingWindowActivation::Declined => {
+          tracing::warn!(
+            "the system declined activating stella for the clipboard editor"
+          );
+          if let Some(telemetry) = window.try_state::<DesktopTelemetry>() {
+            telemetry.capture(DesktopErrorReport {
+              window: DesktopTelemetryWindow::ClipboardEditor,
+              operation: DesktopTelemetryOperation::ClipboardWindowOpen,
+              code: DesktopTelemetryErrorCode::ActivationDeclined,
+            });
+          }
+        }
+        EditingWindowActivation::NoWindow
+        | EditingWindowActivation::NotOnMainThread => {
+          tracing::warn!(?activation, "clipboard editor activation could not be read");
+        }
+      }
+    });
+    best_effort(checked, "clipboard editor activation was not checked");
+  });
 }
 
 #[cfg(not(target_os = "macos"))]

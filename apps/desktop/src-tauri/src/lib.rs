@@ -597,6 +597,18 @@ pub fn run() {
       #[cfg(target_os = "macos")]
       app_window::start_in_menu_bar(app);
 
+      // Windows people type into regain activation on the person's next click
+      // in them; setup runs on the main thread, where the monitor must be.
+      #[cfg(target_os = "macos")]
+      match stella_desktop_macos::install_click_activation() {
+        stella_desktop_macos::ClickActivationMonitor::Installed => {}
+        monitor @ (stella_desktop_macos::ClickActivationMonitor::AlreadyInstalled
+        | stella_desktop_macos::ClickActivationMonitor::Refused
+        | stella_desktop_macos::ClickActivationMonitor::NotOnMainThread) => {
+          tracing::warn!(?monitor, "click activation for editing windows was not installed");
+        }
+      }
+
       onboarding::show_if_pending(
         &handle,
         launch_args
