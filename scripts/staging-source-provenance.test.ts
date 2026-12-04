@@ -698,8 +698,9 @@ describe("staging image source bindings", () => {
     ][] = [
       [
         (workflow) => {
-          delete record(record(record(workflow["jobs"])["resolve"])["outputs"])
-            .main_sha;
+          delete record(record(record(workflow["jobs"])["resolve"])["outputs"])[
+            "main_sha"
+          ];
         },
         `\${{ steps.source.outputs.main_sha }}`,
       ],
