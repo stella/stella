@@ -3,7 +3,10 @@ import * as v from "valibot";
 import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-text-field";
 
 import type { readFullOutputReference } from "./body-resolution-full-reference";
-import { canonicalOracleJson } from "./body-resolution-oracle-snapshot";
+import {
+  canonicalOracleJson,
+  oracleComparableSurface,
+} from "./body-resolution-oracle-snapshot";
 import type { BodyResolutionOracleRow } from "./body-resolution-oracle-worker";
 
 const fields = v.looseObject({
@@ -63,7 +66,7 @@ const compareIntendedOutputs = (
   phase: "stored" | "hydrated",
 ): string[] => {
   const issues: string[] = [];
-  const parsed = v.safeParse(intended, actual);
+  const parsed = v.safeParse(intended, oracleComparableSurface(actual));
   const before = v.parse(
     v.object({
       rawResponse: fields,
@@ -71,7 +74,7 @@ const compareIntendedOutputs = (
       web: v.unknown(),
       mcp: v.unknown(),
     }),
-    expected,
+    oracleComparableSurface(expected),
   );
   if (!parsed.success) {
     issues.push(`${phase}:intended-result-not-readable`);
@@ -179,7 +182,10 @@ export const compareFullOutputRow = (
     }
     const actual = current.fullOutput;
     if (expected.scope === "preserve" || withheld) {
-      if (canonicalOracleJson(actual) !== canonicalOracleJson(expected.value)) {
+      if (
+        canonicalOracleJson(oracleComparableSurface(actual)) !==
+        canonicalOracleJson(oracleComparableSurface(expected.value))
+      ) {
         issues.push(`${phase}:full-recorded-output`);
       }
       continue;

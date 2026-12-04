@@ -85,6 +85,12 @@ every original string, including the complete HTML. No text is replaced by a
 hash or truncated. Full output data SHA-256:
 `df235a92084bd2ea871cc2bc48727f3f43ee725deeb43311231e90ba94aabc6e`.
 
+Every comparison of recorded and current reader markup first removes the
+`class` attribute from both sides; the stored snapshot keeps its recorded
+bytes. Text, element structure, ids, anchors, aria-* and data-* attributes are
+compared exactly. Styling is deliberately out of this oracle's scope: the UI
+suites own it, so a presentation change in `@stll/ui` needs no capture update.
+
 The full-output comparisons preserve 63 stored or hydrated states exactly.
 Another 21 states deliberately expose an empty stored AST as null with typed
 availability: existing plaintext remains unchanged, and an unavailable document

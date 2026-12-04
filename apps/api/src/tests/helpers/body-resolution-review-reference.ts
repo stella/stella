@@ -6,7 +6,10 @@ import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-te
 import type { DecisionBodyUnavailableReason } from "@stll/api-contract/case-law-text-field";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { canonicalOracleJson } from "./body-resolution-oracle-snapshot";
+import {
+  canonicalOracleJson,
+  oracleComparableSurface,
+} from "./body-resolution-oracle-snapshot";
 import type { BodyResolutionOracleRow } from "./body-resolution-oracle-worker";
 import { BODY_RESOLUTION_REVIEW_CASES } from "./body-resolution-review-cases";
 
@@ -140,12 +143,14 @@ const additiveReasonIssues = (
   const { bodyUnavailableReason: _rawReason, ...raw } = rawResponse;
   const { bodyUnavailableReason: _wireReason, ...wire } = wireResponse;
   const { bodyUnavailableReason: _pageReason, ...page } = mobile.page;
-  return canonicalOracleJson({
-    ...rest,
-    rawResponse: raw,
-    wireResponse: wire,
-    mobile: { ...mobile, page },
-  }) === canonicalOracleJson(expected.output)
+  return canonicalOracleJson(
+    oracleComparableSurface({
+      ...rest,
+      rawResponse: raw,
+      wireResponse: wire,
+      mobile: { ...mobile, page },
+    }),
+  ) === canonicalOracleJson(oracleComparableSurface(expected.output))
     ? []
     : [issue];
 };
@@ -228,7 +233,8 @@ const reviewFrameIssues = (
     );
   } else if (
     expected.scope === "preserve" &&
-    canonicalOracleJson(output) !== canonicalOracleJson(expected.output)
+    canonicalOracleJson(oracleComparableSurface(output)) !==
+      canonicalOracleJson(oracleComparableSurface(expected.output))
   ) {
     issues.push("review-full-recorded-output");
   }
