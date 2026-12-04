@@ -45,14 +45,30 @@ export const fileDeliveryTextInput = {
   ),
 };
 
-export const fileDeliveryTextQuery = {
-  include_text: v.optional(
+// The same choice on an API route, named in the route's camelCase.
+const restTextCursorDescription =
+  "Pass the prior text.nextCursor with includeText to read the next window.";
+
+export const fileDeliveryRestTextInput = {
+  includeText: v.optional(
+    v.pipe(v.boolean(), v.description(includeTextDescription)),
+  ),
+  textCursor: v.optional(
+    v.pipe(
+      fileDeliveryTextCursorSchema,
+      v.description(restTextCursorDescription),
+    ),
+  ),
+};
+
+export const fileDeliveryRestTextQuery = {
+  includeText: v.optional(
     v.pipe(booleanFromString(), v.description(includeTextDescription)),
   ),
-  text_cursor: v.optional(
+  textCursor: v.optional(
     v.pipe(
       numberFromString(fileDeliveryTextCursorSchema),
-      v.description(textCursorDescription),
+      v.description(restTextCursorDescription),
     ),
   ),
 };

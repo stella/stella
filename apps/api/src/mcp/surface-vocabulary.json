@@ -944,6 +944,7 @@
       "clauses.update.body.metadata (any value)": "free-form metadata whose keys the record's owner chooses",
       "clauses.update.body.metadata (unread propertyNames)": "free-form metadata whose keys the record's owner chooses",
       "compare_documents.results.changeCountsByKind (open object)": "a count keyed by the kind of change it counts",
+      "compare_documents_download.results.changeCountsByKind (open object)": "a count keyed by the kind of change it counts",
       "fill_template.values (any value)": "template values keyed by the template's own field paths",
       "preview_template_conditions.values (any value)": "template values keyed by the template's own field paths",
       "save_clause.metadata (any value)": "free-form metadata whose keys the record's owner chooses",

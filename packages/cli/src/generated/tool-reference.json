@@ -716,7 +716,7 @@
   {
     "access": "write",
     "command": ["capability", "chat", "export-create"],
-    "description": "Export one assistant chat message as a DOCX document with the selected citation style. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
+    "description": "Export one assistant chat message as a DOCX document with the selected citation style. Returns file metadata and a short-lived download URL. Use includeText for bounded extracted text.",
     "name": "capability:chat.export.create",
     "title": "chat.export.create"
   },
@@ -1654,7 +1654,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "pdf-export"],
-    "description": "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
+    "description": "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns file metadata and a short-lived download URL. Use includeText for bounded extracted text.",
     "name": "capability:invoices.pdf.export",
     "title": "invoices.pdf.export"
   },
