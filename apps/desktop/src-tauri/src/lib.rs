@@ -14,6 +14,7 @@ mod activity_matter_rules;
 mod activity_pause;
 mod activity_sampler_health;
 mod activity_schedule;
+mod activity_scoped_exclusions;
 mod activity_scrub;
 mod activity_settings;
 mod activity_setup;

@@ -22,7 +22,7 @@ export const InvitationDeclined = ({
           className={cn(buttonVariants({ variant: "outline" }))}
           to="/workspaces"
         >
-          {t("auth.invitation.goToWorkspaces")}
+          {t("navigation.goToMatters")}
         </Link>
       }
       description={t("auth.invitation.declinedDescription")}

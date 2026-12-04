@@ -15,7 +15,9 @@ import {
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
+import { huBhgyDatePolicy } from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy-date-policy";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
+import type { SourceDatePolicy } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import {
   type SourceRetention,
   sourceRetentionForAdapter,
@@ -31,6 +33,7 @@ import { sourceRegistryMembership } from "@/api/lib/legal-search/source-registry
 export type SourceContract = {
   /** The source's registry key; names the source in telemetry. */
   adapterKey: string;
+  datePolicy?: SourceDatePolicy;
   metadataUrlSchema: unknown;
   sourceFingerprintVersion: number;
   statedEcliIdentity: StatedEcliIdentity;
@@ -71,6 +74,7 @@ export const sourceContractForAdapter = (
   }
   return {
     adapterKey,
+    ...(adapterKey === "hu-bhgy" ? { datePolicy: huBhgyDatePolicy } : {}),
     metadataUrlSchema: metadataUrlSchemaForAdapter(adapterKey),
     sourceFingerprintVersion,
     statedEcliIdentity: statedEcliIdentityForAdapter(adapterKey),

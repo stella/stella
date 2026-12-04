@@ -37,12 +37,12 @@ export const notifySsoSignInRequired = (error: unknown): boolean => {
   const t = getTranslator();
   stellaToast.add({
     id: SSO_REQUIRED_TOAST_ID,
-    title: t("auth.sso.signInRequiredTitle"),
-    description: t("auth.sso.signInRequiredDescription"),
+    title: t("session.sso.signInRequiredTitle"),
+    description: t("session.sso.signInRequiredDescription"),
     type: "warning",
     timeout: 0,
     action: {
-      label: t("auth.sso.continueWithSso"),
+      label: t("session.sso.continueWithSso"),
       onClick: () => {
         const redirectPath = normalizeRedirectTo(
           window.location.pathname + window.location.search,
