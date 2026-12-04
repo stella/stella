@@ -1785,7 +1785,7 @@ const walkSlice = async ({
   sleep,
   sourceId,
   signal,
-}: WalkSliceOptions): Promise<ReconciliationUnitSummary> => {
+}: WalkSliceOptions): Promise<Result<ReconciliationUnitSummary, unknown>> => {
   const summary = emptySummary("slice");
   summary.reason = reason;
   summary.slice = slice;
@@ -1807,9 +1807,7 @@ const walkSlice = async ({
     signal,
   });
   if (Result.isError(listing)) {
-    // A walk fails by throwing: the unit's caller records it on the ledger as
-    // a failed slice, exactly as a rejected page request is.
-    throw listing.error;
+    return Result.err(listing.error);
   }
   const { keyed } = listing.value;
   summary.listed = listing.value.listed;
@@ -1834,7 +1832,7 @@ const walkSlice = async ({
   });
   if (refresh.outcome === "superseded") {
     summary.deferred = items.length;
-    return summary;
+    return Result.ok(summary);
   }
   const tracked = refresh.trackedIdentityKeys;
   const held = await selectHeldIdentityKeys(scopedDb, {
@@ -1939,7 +1937,7 @@ const walkSlice = async ({
       limit: PRUNE_ROW_LIMIT,
     });
     if (prune.outcome === "superseded") {
-      return summary;
+      return Result.ok(summary);
     }
     batchRemoved = prune.removed;
     pruned += batchRemoved;
@@ -1991,7 +1989,7 @@ const walkSlice = async ({
     publisherCount: listing.value.publisherCount,
     observedAt: now(),
   });
-  return summary;
+  return Result.ok(summary);
 };
 
 const TEXTLESS_RECHECK_RAW_FAILURE_SINK = failureSink({
@@ -2349,9 +2347,11 @@ const executeReconciliationUnit = async ({
   unit,
   signal: callerSignal,
   waitForLeaseTimer,
-}: ExecuteReconciliationUnitOptions): Promise<ReconciliationUnitOutcome> => {
+}: ExecuteReconciliationUnitOptions): Promise<
+  Result<ReconciliationUnitOutcome, unknown>
+> => {
   if (unit.type === "idle") {
-    return { type: "idle" };
+    return Result.ok({ type: "idle" });
   }
   const outcome = await withRenewingCaseLawSourceIngestionLease(
     {
@@ -2360,11 +2360,14 @@ const executeReconciliationUnit = async ({
       signal: callerSignal,
       waitForTimer: waitForLeaseTimer,
     },
-    async ({ lease, signal }): Promise<ReconciliationUnitOutcome> => {
+    async ({
+      lease,
+      signal,
+    }): Promise<Result<ReconciliationUnitOutcome, unknown>> => {
       const resolveSourceContract = createSourceContractResolver(scopedDb);
       switch (unit.type) {
         case "parked-retries":
-          return {
+          return Result.ok({
             type: "worked",
             summary: await retryParkedItems({
               adapterKey,
@@ -2380,9 +2383,9 @@ const executeReconciliationUnit = async ({
               signal,
               spentWholeSourceSlice,
             }),
-          };
+          });
         case "textless-detail-rechecks":
-          return {
+          return Result.ok({
             type: "worked",
             summary: await recheckTextlessHeldRows({
               adapterKey,
@@ -2398,74 +2401,80 @@ const executeReconciliationUnit = async ({
               sourceId,
               signal,
             }),
-          };
-        case "slice":
-          return {
-            type: "worked",
-            summary: await walkSlice({
-              publisherScope,
-              adapterKey,
-              fetchDelayMs,
-              ingestBudget:
-                reconciliation.wholeSource?.slice === unit.slice
-                  ? reconciliation.wholeSource.ingestBudget
-                  : sliceIngestBudget,
-              lease,
-              now,
-              reason: unit.reason,
-              reconciliation,
-              reparseStoredRaw,
-              scopedDb,
-              resolveSourceContract,
-              slice: unit.slice,
-              sleep,
-              sourceId,
-              signal,
-            }).catch(async (error: unknown) => {
-              if (isSignalAborted(signal)) {
-                throw error;
-              }
-              // The walk is all-or-nothing by design: a listing that failed part
-              // way through writes no counts, so the slice is owed exactly as
-              // much as before. Recorded as failed, so the sweep's frontier and
-              // the backlog move past it and the retry arm owns it; and held in
-              // this process for its retry, because the tip is re-derived from
-              // the clock and would otherwise be handed straight back. Named
-              // here because the loop's window tally reports how many turns
-              // threw without saying over what; the slice a source cannot walk
-              // is the one fact that turns a standing error rate into something
-              // an operator can reproduce. Measured from the failure, not from
-              // the unit's start: a slice is several paginated requests and a
-              // walk can spend most of the runner's deadline before it throws,
-              // which would leave the hold shorter than it says or already
-              // expired.
-              try {
-                await recordSliceWalkFailure(lease.fencedDb, {
-                  sourceId,
+          });
+        case "slice": {
+          const walked = Result.flatten(
+            await Result.tryPromise({
+              try: async () =>
+                await walkSlice({
+                  publisherScope,
+                  adapterKey,
+                  fetchDelayMs,
+                  ingestBudget:
+                    reconciliation.wholeSource?.slice === unit.slice
+                      ? reconciliation.wholeSource.ingestBudget
+                      : sliceIngestBudget,
+                  lease,
+                  now,
+                  reason: unit.reason,
+                  reconciliation,
+                  reparseStoredRaw,
+                  scopedDb,
+                  resolveSourceContract,
                   slice: unit.slice,
-                  walkError: describeWalkError(error),
-                });
-              } finally {
-                if (!isSignalAborted(signal)) {
-                  sliceRetries.set(
-                    unit.slice,
-                    now().getTime() + RECONCILIATION_SLICE_RETRY_MS,
-                  );
-                }
-              }
-              logger.warn("case_law.reconciliation.slice_failed", {
-                adapterKey,
-                slice: unit.slice,
-                reason: unit.reason,
-                // Same reason as the item sink above: a walk that throws
-                // without a code is otherwise reported as a bare tag.
-                ...errorFingerprint(error),
-                ...errorSystemFields(error),
-                ...pgErrorFields(error),
-              });
-              throw error;
+                  sleep,
+                  sourceId,
+                  signal,
+                }),
+              catch: (error) => error,
             }),
-          };
+          );
+          if (Result.isOk(walked)) {
+            return Result.ok({ type: "worked", summary: walked.value });
+          }
+          if (!isSignalAborted(signal)) {
+            const { error } = walked;
+            // The walk is all-or-nothing by design: a listing that failed part
+            // way through writes no counts, so the slice is owed exactly as
+            // much as before. Recorded as failed, so the sweep's frontier and
+            // the backlog move past it and the retry arm owns it; and held in
+            // this process for its retry, because the tip is re-derived from
+            // the clock and would otherwise be handed straight back. Named
+            // here because the loop's window tally reports how many turns
+            // threw without saying over what; the slice a source cannot walk
+            // is the one fact that turns a standing error rate into something
+            // an operator can reproduce. Measured from the failure, not from
+            // the unit's start: a slice is several paginated requests and a
+            // walk can spend most of the runner's deadline before it throws,
+            // which would leave the hold shorter than it says or already
+            // expired.
+            try {
+              await recordSliceWalkFailure(lease.fencedDb, {
+                sourceId,
+                slice: unit.slice,
+                walkError: describeWalkError(error),
+              });
+            } finally {
+              if (!isSignalAborted(signal)) {
+                sliceRetries.set(
+                  unit.slice,
+                  now().getTime() + RECONCILIATION_SLICE_RETRY_MS,
+                );
+              }
+            }
+            logger.warn("case_law.reconciliation.slice_failed", {
+              adapterKey,
+              slice: unit.slice,
+              reason: unit.reason,
+              // Same reason as the item sink above: a walk that throws
+              // without a code is otherwise reported as a bare tag.
+              ...errorFingerprint(error),
+              ...errorSystemFields(error),
+              ...pgErrorFields(error),
+            });
+          }
+          return Result.err(walked.error);
+        }
         default: {
           unit satisfies never;
           return panic(
@@ -2476,14 +2485,13 @@ const executeReconciliationUnit = async ({
     },
   );
   if (outcome === null) {
-    return { type: "leased" };
+    return Result.ok({ type: "leased" });
   }
   if (outcome.type === "finished") {
     return outcome.value;
   }
   if (outcome.type === "failed") {
-    await Promise.reject.bind(Promise, outcome.error)();
-    return panic("Promise rejection unexpectedly resolved");
+    return Result.err(outcome.error);
   }
   const slice = unit.type === "slice" ? unit.slice : null;
   if (slice !== null) {
@@ -2496,10 +2504,10 @@ const executeReconciliationUnit = async ({
     reason: outcome.reason,
     detail: SOURCE_LEASE_LOSS_MESSAGE[outcome.reason],
   });
-  return {
+  return Result.ok({
     type: "aborted",
     cause: { ...outcome, adapterKey, sourceId, slice },
-  };
+  });
 };
 
 /**
@@ -2790,34 +2798,37 @@ export const runReconciliationWorkUnit = async ({
     return { type: "idle" };
   }
 
-  const executed = await Result.tryPromise({
-    try: async () =>
-      await executeReconciliationUnit({
-        publisherScope: censusScope(adapterReconciliation, startedAt),
-        adapterKey,
-        fetchDelayMs,
-        now,
-        reparseStoredRaw,
-        readStoredRaw,
-        reconciliation,
-        scopedDb,
-        signal,
-        waitForLeaseTimer,
-        sliceIngestBudget,
-        sliceRetries,
-        sleep,
-        sourceId,
-        spentWholeSourceSlice,
-        unit,
-      }),
-    catch: (error) => error,
-  });
+  const executed = Result.flatten(
+    await Result.tryPromise({
+      try: async () =>
+        await executeReconciliationUnit({
+          publisherScope: censusScope(adapterReconciliation, startedAt),
+          adapterKey,
+          fetchDelayMs,
+          now,
+          reparseStoredRaw,
+          readStoredRaw,
+          reconciliation,
+          scopedDb,
+          signal,
+          waitForLeaseTimer,
+          sliceIngestBudget,
+          sliceRetries,
+          sleep,
+          sourceId,
+          spentWholeSourceSlice,
+          unit,
+        }),
+      catch: (error) => error,
+    }),
+  );
   if (Result.isError(executed)) {
     if (isSignalAborted(signal)) {
       return { type: "aborted" };
     }
-    await Promise.reject.bind(Promise, executed.error)();
-    return panic("Promise rejection unexpectedly resolved");
+    // Work-unit boundary: the runner treats a rejected turn as a failure
+    // and applies its per-source backoff.
+    throw executed.error;
   }
   return executed.value;
 };

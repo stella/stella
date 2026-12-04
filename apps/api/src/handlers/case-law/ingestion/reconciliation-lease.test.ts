@@ -3,6 +3,7 @@ import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 
 import type { SourceReconciliation } from "@stll/case-law-ingestion-core/ingestion-types";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -325,6 +326,29 @@ test("a listing failure cannot write a ledger row after its lease expires", asyn
       cause: { type: "lease-lost", slice: SLICE },
     });
     expect(fixture.ledgerWrites).toEqual([]);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("the worker boundary reports an owned listing failure to the loop", async () => {
+  const fixture = leaseFixture();
+  const failure = new AdapterFetchError({
+    message: "Listing unavailable",
+    adapterKey: ADAPTER_KEY,
+    cursor: SLICE,
+  });
+  try {
+    expect(
+      await rejectionOf(
+        fixture.run(async () => {
+          throw failure;
+        }),
+      ),
+    ).toBe(failure);
+    expect(fixture.ledgerWrites).toContain(
+      "AdapterFetchError: Listing unavailable",
+    );
   } finally {
     fixture.clock.mockRestore();
   }
