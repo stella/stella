@@ -100,9 +100,10 @@ const send = async (
   if (admission.isErr()) {
     return Result.err(admission.error);
   }
-  // The wait for a slot counts against the call's deadline.
+  // The wait for a slot counts against the call's deadline; the deadline
+  // signal aborts at the same instant, so the remaining time decides.
   const remainingMs = call.endsAt - performance.now();
-  if (call.deadline.aborted || remainingMs <= 0) {
+  if (remainingMs <= 0) {
     return Result.err(timedOut());
   }
   observeRegistryRequest(call.options.observer);
