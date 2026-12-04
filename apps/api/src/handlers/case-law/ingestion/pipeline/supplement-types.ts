@@ -105,7 +105,7 @@ export type ProcessSupplementResult =
  * raw (a fold). Only the first is written as an observation; a stored one is
  * written onto its own row as stored input.
  */
-export type SupplementDocumentRead =
+type SupplementDocumentRead =
   | { type: "publisher"; publisherRead: PublisherReadEvidence }
   | {
       type: "stored";
