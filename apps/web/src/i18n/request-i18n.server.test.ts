@@ -45,6 +45,13 @@ test("concurrent server renders keep their locale catalogues isolated", async ()
   expect(useI18nStore.getState()).toBe(baseline);
 });
 
+test("a request locale initialized outside a request scope fails loudly", () => {
+  expect(() => initializeRequestI18n(useI18nStore.getState())).toThrow(
+    "The request locale was initialized outside `withRequestI18n`",
+  );
+  expect(getRequestI18nStore()).toBeUndefined();
+});
+
 // timeout: child startup, all shipped catalogues and suspended streams share this budget.
 test("suspended concurrent response streams retain request locale outside the request", async () => {
   // Plain `bun` runs the server isomorphic branch; `bun test` preloads the
