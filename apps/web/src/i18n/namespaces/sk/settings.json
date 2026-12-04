@@ -418,6 +418,25 @@
         "deviceActions": "Ďalšie akcie: {device}",
         "devicesDescription": "Poloha je približná, podľa IP adresy. Prejdením myšou na miesto alebo jeho výberom zobrazíte mapu.",
         "devicesTitle": "Prihlásené zariadenia",
+        "emails": {
+          "description": "Nedávne bezpečnostné e-maily odoslané aplikáciou stella pre váš účet. Otvorte tento zoznam priamo v aplikácii stella, aby ste si overili, či e-mail skutočne pochádza od nás.",
+          "empty": "Za posledných {days} dní neboli zaznamenané žiadne bezpečnostné e-maily.",
+          "kind": {
+            "newDeviceSignIn": "Upozornenie na prihlásenie z nového zariadenia",
+            "organizationRoleElevated": "Rola v organizácii aktualizovaná",
+            "signInMethodUnlinked": "Spôsob prihlásenia odstránený",
+            "twoFactorBackupCodesRegenerated": "Vygenerované nové záložné kódy",
+            "twoFactorDisabled": "Dvojfaktorové overovanie vypnuté",
+            "twoFactorEnabled": "Dvojfaktorové overovanie zapnuté"
+          },
+          "outcome": {
+            "accepted": "Odovzdané na doručenie",
+            "acceptedUntracked": "Odoslané (nesledované)",
+            "failed": "Odoslanie zlyhalo",
+            "skipped": "Neodoslané"
+          },
+          "title": "Bezpečnostné e-maily"
+        },
         "mapLabel": "Mapa: {place}",
         "navReviewCount": "{count, plural, one {# prihlásenie na overenie} few {# prihlásenia na overenie} many {# prihlásenia na overenie} other {# prihlásení na overenie}}",
         "newBadge": "Nové · na overenie",

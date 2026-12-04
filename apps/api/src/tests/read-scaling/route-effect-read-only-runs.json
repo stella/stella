@@ -13,6 +13,7 @@
   "GET /v1/mcp/oauth/mobile-client-metadata.json",
   "GET /v1/me/oauth-connections",
   "GET /v1/me/professional-use",
+  "GET /v1/me/security-emails",
   "GET /v1/notifications/events",
   "GET /v1/public/knowledge/playbook-starters",
   "GET /v1/public/knowledge/template-packs",

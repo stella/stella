@@ -65,6 +65,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "registrations",
     "clients",
     "budgets",
+    "securityEmails",
   ],
   "system:usage-webhook-retention": ["redactedEvents"],
   "system:hosted-customer-erasure": [

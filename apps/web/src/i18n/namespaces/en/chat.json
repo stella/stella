@@ -508,6 +508,7 @@
       "refusalHarnessUnavailable": "The coding agent on your computer cannot take this request right now. Check it in stella desktop.",
       "refusalModelUnavailable": "The coding agent on your computer no longer offers this model. Choose another one under Run on.",
       "refusalNoComputer": "None of your computers is connected.",
+      "refusalOrganizationOff": "Your organization does not allow AI to run on members' computers.",
       "refusalPermissionAboveLimit": "Your organization does not allow these permissions. Choose another option under Permissions.",
       "refusalPermissionUnavailable": "The coding agent on your computer cannot run with these permissions. Choose another option under Permissions.",
       "refusalReasoningEffortUnavailable": "The coding agent on your computer does not offer this reasoning effort for the model. Choose another one under Reasoning effort.",
@@ -527,13 +528,12 @@
       "stateNeedsLogin": "Sign-in needed",
       "stateNotInstalled": "Not installed",
       "stateOffline": "Computer offline",
+      "stateOrganizationOff": "Turned off by your organization",
       "stateUnavailable": "Not available right now",
       "stateUnsupported": "This version is not supported",
       "waitingForComputer": "Waiting for your computer to reconnect…",
       "waitingForPickup": "Waiting for your computer to pick up this turn…",
-      "waitingSentAt": "Sent at {time}",
-      "stateOrganizationOff": "Turned off by your organization",
-      "refusalOrganizationOff": "Your organization does not allow AI to run on members' computers."
+      "waitingSentAt": "Sent at {time}"
     },
     "localRunQuestion": {
       "chooseSeveral": "Choose any that apply",

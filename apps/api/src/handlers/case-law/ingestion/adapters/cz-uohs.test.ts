@@ -1187,9 +1187,9 @@ describe("ÚOHS JSON-LD", () => {
     });
   });
 
-  test("the export's walks reserve one request per document on the office's origin, under 4,000 a day", () => {
+  test("the export's walks reserve one request per document on the office's origin, under 12,000 a day", () => {
     const wholeSource = czUohsAdapter.reconciliation.wholeSource;
-    expect(wholeSource.dailyDocumentRequests).toBe(4000);
+    expect(wholeSource.dailyDocumentRequests).toBe(12_000);
     const record =
       parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
       panic("a synthetic record");

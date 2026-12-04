@@ -1949,6 +1949,10 @@
       "useSidebarInlineSize",
       "useSidebarLayout"
     ],
+    "./sideways-scroller": [
+      "SIDEWAYS_SCROLLER_ATTRIBUTE",
+      "SIDEWAYS_SCROLLER_PROPS"
+    ],
     "./skeleton": ["InlineSkeleton", "Skeleton"],
     "./sparkline": ["Sparkline"],
     "./split-button": ["SplitButton"],
