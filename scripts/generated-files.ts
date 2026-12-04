@@ -1,4 +1,5 @@
 import {
+  API_TYPECHECK_REGENERATE_COMMAND,
   CAPABILITY_RUNTIME_INPUTS,
   CI_GENERATED_OUTPUTS,
   MCP_APP_DIRECTORY_OUTPUTS,
@@ -529,6 +530,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/boe/src/*",
     "packages/brand/src/*",
     "packages/business-registries/src/default-formats.ts",
+    "packages/registry-protocols/src/**",
     "packages/business-registries/src/format-clauses.ts",
     "packages/business-registries/src/ares/*",
     "packages/business-registries/src/brreg/*",
@@ -2020,7 +2022,7 @@ const GENERATOR_DECLARATIONS = [
       "bun.lock",
       "patches/**",
     ],
-    write: ["bun", "packages/scripts/src/api-typecheck-regenerate.ts"],
+    write: [...API_TYPECHECK_REGENERATE_COMMAND],
     check: ["bun", "scripts/typecheck-coverage.ts"],
     checkedBy: "Typecheck coverage",
     autofix: true,

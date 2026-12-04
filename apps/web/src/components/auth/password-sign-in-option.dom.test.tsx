@@ -119,7 +119,7 @@ const mount = async (
     </QueryClientProvider>,
   );
   // The panel renders once the capabilities have loaded.
-  await ui.findByRole("heading", { name: messages.auth.signIn });
+  await ui.findByRole("heading", { name: messages.session.signIn });
   return { client, ui, appRouter };
 };
 

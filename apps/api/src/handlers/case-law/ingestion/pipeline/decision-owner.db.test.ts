@@ -7,7 +7,7 @@
  */
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 import * as v from "valibot";
@@ -33,7 +33,11 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
-import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import {
+  processDecision,
+  processRecoveredDecision,
+  processStoredDecision,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
   classifyObservation,
   resolveExistingDecisionPolicy,
@@ -52,10 +56,12 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { INGESTION_PARK_KIND } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import {
   type SourceContract,
   sourceContractForAdapter,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import { storedObservationPrecedes } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import {
   DECISION_REFRESH,
   DECISION_ROW_WRITE_STATUS,
@@ -63,10 +69,12 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { applyRepublishedDecisionBatch } from "@/api/scripts/link-republished-decisions-plan";
@@ -753,4 +761,608 @@ describe("a record that declares a held-decision attachment", () => {
       INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
     ]);
   });
+});
+
+describe("source-declared date observations", () => {
+  test("the no-policy watermark compiles to the unchanged baseline SQL and bind order", async () => {
+    const source = await createSource("date-watermark-sql");
+    const input = observation({ sourceDocumentId: `watermark-${source.id}` });
+    await store({ sourceId: source.id, input, order: HOST_ORDER });
+    const resolution = await resolutionOf(source.id, input);
+    if (
+      resolution.type !== DECISION_IDENTITY_OUTCOME.RESOLVED ||
+      !resolution.existing
+    ) {
+      panic("The stored observation must resolve");
+    }
+    const existing = resolution.existing;
+    const result = observeDecision({ input, sourceId: source.id }).unwrap()
+      .observed;
+    const observedAt = new Date("2026-11-02T10:00:00Z");
+    const observationOrder = 20n;
+    // Frozen no-read-outcome statement from 6e253b98, before the optional
+    // date fence. Compare the real owner's compiled UPDATE, including every
+    // parameter and its order, rather than only testing a predicate helper.
+    const write = replayWrite(caseLawDecisions, {
+      sourceObservedAt: observedAt,
+      sourceObservationOrder: observationOrder,
+      sourceObservationHash: result.rawHash,
+      sourceHash: result.rawHash,
+      sourceHashVersion: existing.sourceHashVersion,
+      metadata: undefined,
+      updatedAt: sql`${caseLawDecisions.updatedAt}`,
+    });
+    const baseline = db
+      .update(caseLawDecisions)
+      .set(write.set)
+      .where(
+        and(
+          write.setWhere,
+          eq(caseLawDecisions.id, existing.id),
+          eq(caseLawDecisions.sourceId, source.id),
+          storedObservationPrecedes({ order: observationOrder }),
+          isNull(caseLawDecisions.redactedAt),
+          sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${existing.sourceHash}`,
+          eq(caseLawDecisions.sourceHashVersion, existing.sourceHashVersion),
+          eq(caseLawDecisions.caseNumber, existing.caseNumber),
+          eq(caseLawDecisions.caseNumberType, existing.caseNumberType),
+          sql`${caseLawDecisions.metadata} IS NOT DISTINCT FROM ${JSON.stringify(existing.metadata)}::text::jsonb`,
+        ),
+      )
+      .returning({ id: caseLawDecisions.id })
+      .toSQL();
+    const updates: { sql: string; params: unknown[] }[] = [];
+    const recorded = drizzle({
+      client,
+      relations: { ...relations, ...authRelationsPart },
+      logger: {
+        logQuery(query, params) {
+          if (query.startsWith("update ")) {
+            updates.push({ sql: query, params });
+          }
+        },
+      },
+    });
+    const recordingDb: ScopedDb = async (work) =>
+      await recorded.transaction(async (tx) => await work(asTestRaw(tx)));
+    const outcome = await resolveExistingDecisionPolicy({
+      scopedDb: recordingDb,
+      sourceId: source.id,
+      existing,
+      result,
+      shape: classifyObservation({ result, existing }),
+      observedAt,
+      observationOrder,
+      refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+      sourceFingerprintVersion: existing.sourceHashVersion,
+      sourceFingerprintFromStoredRaw: async () => result.rawHash,
+    });
+    expect(outcome).toEqual({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+      inserted: false,
+      searchVectorFailed: false,
+    });
+    expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);
+  });
+
+  const dateContract = async () => sourceContractForAdapter("hu-bhgy");
+  const candidateDate = "2025-09-18";
+  const concurrentDate = "2025-09-19";
+
+  test.each([
+    { kind: "valid", date: candidateDate, expected: candidateDate },
+    { kind: "absent", date: undefined, expected: DECISION_DATE },
+    { kind: "unusable", date: "not-a-date", expected: null },
+  ])(
+    "an undeclared source retains the existing $kind date outcome",
+    async ({ kind, date, expected }) => {
+      const source = await createSource("date-default");
+      const sourceDocumentId = `date-${kind}-${source.id}`;
+      await store({
+        sourceId: source.id,
+        input: observation({ sourceDocumentId }),
+        order: HOST_ORDER,
+      });
+      const input = {
+        ...observation({
+          sourceDocumentId,
+          text: "A fresh complete source observation.",
+        }),
+        decisionDate: date,
+      };
+      expect(
+        (await store({ sourceId: source.id, input, order: 20 })).status,
+      ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+      expect((await onlyRow(source.id)).decisionDate).toBe(expected);
+    },
+  );
+
+  test.each(["fresh-fetch", "stored-raw-reparse"] as const)(
+    "%s retains a stored date and records the source's candidate",
+    async (kind) => {
+      const source = await createSource(
+        kind === "fresh-fetch" ? "date-new" : "date-raw",
+      );
+      const sourceDocumentId = `date-${kind}`;
+      await store({
+        sourceId: source.id,
+        input: observation({ sourceDocumentId }),
+        order: HOST_ORDER,
+      });
+      const before = await onlyRow(source.id);
+      const sourceRawS3Key = "case-law/raw/date-policy/example";
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRawS3Key })
+        .where(eq(caseLawDecisions.id, before.id));
+      const options = {
+        sourceId: source.id,
+        input: observation({ sourceDocumentId, decisionDate: candidateDate }),
+        scopedDb,
+        corpus,
+        observedAt: new Date("2026-11-02T10:00:00Z"),
+        observationOrder: 20n,
+      };
+      const outcome =
+        kind === "fresh-fetch"
+          ? await processDecision(options, dateContract)
+          : await processStoredDecision(
+              { ...options, sourceRawS3Key, decisionId: before.id },
+              dateContract,
+            );
+      expect(outcome.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+      const after = await onlyRow(source.id);
+      expect(after.decisionDate).toBe(DECISION_DATE);
+      expect(
+        after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+      ).toMatchObject({
+        type: "stored-date-disagrees",
+        candidateDate,
+        closingClass: "not-projected",
+        boundDocket: null,
+      });
+    },
+  );
+
+  test("a new signal survives an unchanged raw fingerprint and a repeat stays unchanged", async () => {
+    const source = await createSource("date-signal");
+    const sourceDocumentId = `date-signal-${source.id}`;
+    const initial = observation({ sourceDocumentId });
+    expect(
+      (
+        await processDecision(
+          {
+            sourceId: source.id,
+            input: initial,
+            scopedDb,
+            corpus,
+            observedAt: new Date("2026-11-02T09:00:00Z"),
+            observationOrder: BigInt(HOST_ORDER),
+          },
+          dateContract,
+        )
+      ).unwrap().status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    // The retained publisher bytes stay identical while the parser observes
+    // a different date. Seed through the owner, not a fingerprint mutation.
+    const input = {
+      ...observation({ sourceDocumentId, decisionDate: candidateDate }),
+      rawHash: initial.rawHash,
+    };
+    const before = await onlyRow(source.id);
+    expect(before.sourceHash).toBe(input.rawHash);
+    expect(before.sourceHashVersion).toBe(
+      sourceContractForAdapter("hu-bhgy").sourceFingerprintVersion,
+    );
+    const options = {
+      sourceId: source.id,
+      input,
+      scopedDb,
+      corpus,
+      observedAt: new Date("2026-11-02T10:00:00Z"),
+      observationOrder: 20n,
+    };
+    expect((await processDecision(options, dateContract)).unwrap().status).toBe(
+      PROCESS_DECISION_STATUS.COMPLETE,
+    );
+    const signalled = await onlyRow(source.id);
+    expect(signalled.decisionDate).toBe(DECISION_DATE);
+    expect(
+      signalled.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+    ).toMatchObject({
+      type: "stored-date-disagrees",
+      candidateDate,
+    });
+    expect(
+      (
+        await processDecision(
+          { ...options, observationOrder: 21n },
+          dateContract,
+        )
+      ).unwrap().status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const repeated = await onlyRow(source.id);
+    expect(repeated.metadata).toEqual(signalled.metadata);
+    expect(repeated.updatedAt).toEqual(signalled.updatedAt);
+    expect(repeated.sourceObservationOrder).toBe(21n);
+    // A settled no-policy observation supplies the baseline for the same
+    // stored-replay -> fresh-crawl sequence. Do not prescribe replay's
+    // timestamp semantics: the stored-input entry deliberately refreshes.
+    const control = await createSource("date-control");
+    const controlInput = observation({
+      sourceDocumentId: `date-control-${control.id}`,
+      decisionDate: candidateDate,
+    });
+    expect(
+      (
+        await store({
+          sourceId: control.id,
+          input: controlInput,
+          order: HOST_ORDER,
+        })
+      ).status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const controlBefore = await onlyRow(control.id);
+    const controlRawKey = "case-law/raw/date-policy/control";
+    // Give both routes the same prior content timestamp so timer precision
+    // cannot make a deliberate refresh look unchanged on one route only.
+    const timestampBasis = new Date("2026-11-02T09:00:00Z");
+    await db
+      .update(caseLawDecisions)
+      .set({
+        sourceRawS3Key: controlRawKey,
+        updatedAt: timestampBasis,
+      })
+      .where(eq(caseLawDecisions.id, controlBefore.id));
+    const controlOptions = {
+      sourceId: control.id,
+      input: controlInput,
+      scopedDb,
+      corpus,
+      observedAt: new Date("2026-11-02T11:00:00Z"),
+      observationOrder: 22n,
+    };
+    expect(
+      (
+        await processStoredDecision(
+          {
+            ...controlOptions,
+            sourceRawS3Key: controlRawKey,
+            decisionId: controlBefore.id,
+          },
+          async () => sourceContractForAdapter("cz-ns"),
+        )
+      ).unwrap().status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const controlReplayed = await onlyRow(control.id);
+    expect(
+      (
+        await processDecision(
+          {
+            ...controlOptions,
+            observationOrder: 23n,
+            observedAt: new Date("2026-11-02T12:00:00Z"),
+          },
+          async () => sourceContractForAdapter("cz-ns"),
+        )
+      ).unwrap().status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const controlCrawled = await onlyRow(control.id);
+    expect(JSON.stringify(controlReplayed.metadata)).toBe(
+      JSON.stringify(controlBefore.metadata),
+    );
+    expect(JSON.stringify(controlCrawled.metadata)).toBe(
+      JSON.stringify(controlBefore.metadata),
+    );
+
+    const sourceRawS3Key = "case-law/raw/date-policy/repeat";
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRawS3Key, updatedAt: timestampBasis })
+      .where(eq(caseLawDecisions.id, repeated.id));
+    expect(
+      (
+        await processStoredDecision(
+          {
+            ...options,
+            sourceRawS3Key,
+            decisionId: repeated.id,
+            observationOrder: 22n,
+            observedAt: new Date("2026-11-02T11:00:00Z"),
+          },
+          dateContract,
+        )
+      ).unwrap().status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const replayed = await onlyRow(source.id);
+    expect(JSON.stringify(replayed.metadata)).toBe(
+      JSON.stringify(signalled.metadata),
+    );
+    expect(replayed.updatedAt.getTime() !== timestampBasis.getTime()).toBe(
+      controlReplayed.updatedAt.getTime() !== timestampBasis.getTime(),
+    );
+    expect(replayed.sourceObservationOrder).toBe(22n);
+    expect(replayed.sourceObservedAt).toEqual(new Date("2026-11-02T11:00:00Z"));
+    expect(
+      (
+        await processDecision(
+          {
+            ...options,
+            observationOrder: 23n,
+            observedAt: new Date("2026-11-02T12:00:00Z"),
+          },
+          dateContract,
+        )
+      ).unwrap().status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const crawled = await onlyRow(source.id);
+    expect(JSON.stringify(crawled.metadata)).toBe(
+      JSON.stringify(signalled.metadata),
+    );
+    for (const row of [replayed, crawled]) {
+      expect(
+        JSON.stringify(row.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY]),
+      ).toBe(
+        JSON.stringify(
+          signalled.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+        ),
+      );
+    }
+    expect(crawled.updatedAt.getTime() !== replayed.updatedAt.getTime()).toBe(
+      controlCrawled.updatedAt.getTime() !==
+        controlReplayed.updatedAt.getTime(),
+    );
+    expect(crawled.sourceObservationOrder).toBe(23n);
+    expect(crawled.sourceObservedAt).toEqual(new Date("2026-11-02T12:00:00Z"));
+    // The same bytes now yield the stored date: retire the prior candidate
+    // projection instead of leaving a stale disagreement behind a raw skip.
+    expect(
+      (
+        await processDecision(
+          {
+            ...options,
+            input: initial,
+            observationOrder: 24n,
+          },
+          dateContract,
+        )
+      ).unwrap().status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const matching = await onlyRow(source.id);
+    expect(matching.decisionDate).toBe(DECISION_DATE);
+    expect(
+      matching.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+    ).toBeUndefined();
+  });
+
+  test("a recovered observation uses the same source policy after its fence", async () => {
+    const source = await createSource("date-recover");
+    const sourceDocumentId = `date-recover-${source.id}`;
+    await store({
+      sourceId: source.id,
+      input: observation({ sourceDocumentId }),
+      order: HOST_ORDER,
+    });
+    const before = await onlyRow(source.id);
+    const fingerprint =
+      (
+        await db
+          .select({ value: decisionRecoveryRowFingerprint() })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, before.id))
+      ).at(0)?.value ?? panic("The recovery fixture must exist");
+    const outcome = await processRecoveredDecision(
+      {
+        sourceId: source.id,
+        input: observation({ sourceDocumentId, decisionDate: candidateDate }),
+        scopedDb,
+        corpus,
+        observedAt: new Date("2026-11-02T10:00:00Z"),
+        observationOrder: 20n,
+        fence: {
+          decisionId: before.id,
+          sourceDocumentId,
+          sourceHash: before.sourceHash,
+          sourceHashVersion: before.sourceHashVersion,
+          sourceRawS3Key: before.sourceRawS3Key,
+          sourceObservationOrder: before.sourceObservationOrder,
+          rowFingerprint: fingerprint,
+        },
+      },
+      dateContract,
+    );
+    expect(outcome.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const after = await onlyRow(source.id);
+    expect(after.decisionDate).toBe(DECISION_DATE);
+    expect(
+      after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+    ).toMatchObject({
+      type: "stored-date-disagrees",
+      candidateDate,
+    });
+  });
+
+  test("an insert losing canonical identity replans against the dated winner", async () => {
+    const source = await createSource("date-insert");
+    const sourceDocumentId = `date-insert-${source.id}`;
+    let turns = 0;
+    const outcome = await processDecision(
+      {
+        sourceId: source.id,
+        input: observation({ sourceDocumentId, decisionDate: candidateDate }),
+        scopedDb,
+        corpus,
+        observedAt: new Date("2026-11-02T10:00:00Z"),
+        observationOrder: 20n,
+        graphTurn: async (write) => {
+          turns += 1;
+          if (turns === 1) {
+            await store({
+              sourceId: source.id,
+              input: observation({
+                sourceDocumentId,
+                decisionDate: concurrentDate,
+              }),
+              order: HOST_ORDER,
+            });
+          }
+          return await write();
+        },
+      },
+      dateContract,
+    );
+    expect(outcome.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    expect(turns).toBe(2);
+    const after = await onlyRow(source.id);
+    expect(after.decisionDate).toBe(concurrentDate);
+    expect(
+      after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+    ).toMatchObject({
+      type: "stored-date-disagrees",
+      candidateDate,
+    });
+  });
+
+  test.each([null, candidateDate])(
+    "an unchanged observation replans after canonical date %s changes",
+    async (plannedDate) => {
+      const source = await createSource("date-watermark-race");
+      const sourceDocumentId = `date-watermark-${source.id}`;
+      const input = observation({
+        sourceDocumentId,
+        decisionDate: candidateDate,
+      });
+      const seeded = await processDecision(
+        {
+          sourceId: source.id,
+          input,
+          scopedDb,
+          corpus,
+          observedAt: new Date("2026-11-02T09:00:00Z"),
+          observationOrder: BigInt(HOST_ORDER),
+        },
+        dateContract,
+      );
+      expect(seeded.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+      const before = await onlyRow(source.id);
+      await db
+        .update(caseLawDecisions)
+        .set({
+          decisionDate: plannedDate,
+          sourceRawS3Key: "case-law/raw/date-watermark/race",
+        })
+        .where(eq(caseLawDecisions.id, before.id));
+      let comparisons = 0;
+      const outcome = await processDecision(
+        {
+          sourceId: source.id,
+          input,
+          scopedDb,
+          corpus,
+          observedAt: new Date("2026-11-02T10:00:00Z"),
+          observationOrder: 20n,
+          sourceFingerprintFromStoredRaw: async () => {
+            // This read is after identity and before the unchanged watermark
+            // UPDATE. Commit only a date correction: every old skip fence
+            // (hash, reference and metadata) still matches.
+            comparisons += 1;
+            if (comparisons === 1) {
+              await db
+                .update(caseLawDecisions)
+                .set({ decisionDate: concurrentDate })
+                .where(eq(caseLawDecisions.id, before.id));
+            }
+            return input.rawHash;
+          },
+        },
+        async () => ({
+          ...(await dateContract()),
+          sourceFingerprintVersion: before.sourceHashVersion + 1,
+        }),
+      );
+      expect(outcome.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+      expect(comparisons).toBe(1);
+      const after = await onlyRow(source.id);
+      expect(after.decisionDate).toBe(concurrentDate);
+      expect(after.sourceObservationOrder).toBe(20n);
+      expect(
+        after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+      ).toMatchObject({ type: "stored-date-disagrees", candidateDate });
+    },
+  );
+
+  test.each([
+    {
+      plannedDate: null,
+      changedDate: concurrentDate,
+      expectedDate: concurrentDate,
+    },
+    {
+      plannedDate: DECISION_DATE,
+      changedDate: null,
+      expectedDate: candidateDate,
+    },
+    {
+      plannedDate: DECISION_DATE,
+      changedDate: concurrentDate,
+      expectedDate: concurrentDate,
+    },
+  ])(
+    "replans when a locked date differs from the planning basis: %j",
+    async ({ plannedDate, changedDate, expectedDate }) => {
+      const source = await createSource("date-race");
+      const sourceDocumentId = `date-race-${source.id}`;
+      await store({
+        sourceId: source.id,
+        input: observation({ sourceDocumentId }),
+        order: HOST_ORDER,
+      });
+      const before = await onlyRow(source.id);
+      await db
+        .update(caseLawDecisions)
+        .set({ decisionDate: plannedDate })
+        .where(eq(caseLawDecisions.id, before.id));
+      let turns = 0;
+      const outcome = await processDecision(
+        {
+          sourceId: source.id,
+          input: observation({ sourceDocumentId, decisionDate: candidateDate }),
+          scopedDb,
+          corpus,
+          observedAt: new Date("2026-11-02T10:00:00Z"),
+          observationOrder: 20n,
+          graphTurn: async (write) => {
+            turns += 1;
+            if (turns === 1) {
+              // A separate committed write after planning, before the final
+              // transaction takes the row lock. Neither date nor source input
+              // fingerprint was part of the old planning fence.
+              await db
+                .update(caseLawDecisions)
+                .set({ decisionDate: changedDate })
+                .where(eq(caseLawDecisions.id, before.id));
+            }
+            return await write();
+          },
+        },
+        dateContract,
+      );
+      expect(outcome.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+      expect(turns).toBe(2);
+      const after = await onlyRow(source.id);
+      expect(after.decisionDate).toBe(expectedDate);
+      if (changedDate === null) {
+        expect(
+          after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+        ).toBeUndefined();
+      } else {
+        expect(
+          after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+        ).toMatchObject({
+          type: "stored-date-disagrees",
+          candidateDate,
+        });
+      }
+    },
+  );
 });

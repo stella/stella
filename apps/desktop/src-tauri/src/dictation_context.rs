@@ -185,7 +185,7 @@ fn window_title(target: &FocusTarget) -> Option<String> {
   let details = focused_window(owner, target.process_id());
   match details.privacy {
     CapturedWindowPrivacy::Ordinary => details.window_title,
-    CapturedWindowPrivacy::Private => None,
+    CapturedWindowPrivacy::Private | CapturedWindowPrivacy::ScopedExclusion => None,
   }
 }
 
