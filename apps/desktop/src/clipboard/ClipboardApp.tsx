@@ -868,25 +868,26 @@ const ClipboardCard = ({
         <EllipsisVerticalIcon aria-hidden="true" className="size-3.5" />
       </Button>
 
-      <footer className="clipboard-card-footer flex h-12 shrink-0 items-center gap-2 px-4">
-        {editingName ? null : (
-          // The glyph alone stands for the source app, group or kind; the
-          // tooltip names it.
-          <Tooltip>
-            <TooltipTrigger
-              render={<span className="relative flex shrink-0 items-center" />}
-            >
-              {metadataIcon}
-            </TooltipTrigger>
-            <TooltipPopup>
-              {sourceTitle ?? groupName ?? metadataTitle}
-            </TooltipPopup>
-          </Tooltip>
-        )}
+      <footer className="clipboard-card-footer flex h-12 shrink-0 items-center gap-3 px-4">
+        {/* The glyph alone stands for the source app, group or kind; the
+            tooltip names it. It stays while renaming so the name keeps its
+            place. */}
+        <Tooltip>
+          <TooltipTrigger
+            render={<span className="relative flex shrink-0 items-center" />}
+          >
+            {metadataIcon}
+          </TooltipTrigger>
+          <TooltipPopup>
+            {sourceTitle ?? groupName ?? metadataTitle}
+          </TooltipPopup>
+        </Tooltip>
         {editingName ? (
           <InlineRenameInput
             aria-label={t("editItem")}
-            className="h-8 min-w-0 flex-1 rounded-lg px-2 text-sm font-semibold"
+            // No padding or fixed height: the field's text starts where the
+            // name's did; its focus outline draws the box.
+            className="min-w-0 flex-1 text-sm font-semibold"
             data-clipboard-name-input=""
             fill
             maxLength={MAX_CLIPBOARD_ITEM_NAME_CHARACTERS}
