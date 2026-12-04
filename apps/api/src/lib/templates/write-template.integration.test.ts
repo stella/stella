@@ -105,7 +105,10 @@ const fixture = async () => {
   };
   const writeObject: NonNullable<
     Parameters<typeof writeStoredTemplate>[0]["writeObject"]
-  > = async ({ key, data }, ownership) => {
+  > = async ({ checksumAlgorithm, key, data }, ownership) => {
+    // Every version's bytes are stored with their digest, so a download
+    // states it from the object's head.
+    expect(checksumAlgorithm).toBe("SHA256");
     expect(ownership.type).toBe("cleanup-intent");
     if (ownership.type !== "cleanup-intent") {
       throw new HandlerError({

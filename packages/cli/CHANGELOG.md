@@ -1,5 +1,21 @@
 # @stll/cli
 
+## 8.13.0
+
+### Minor Changes
+
+- [#10065](https://github.com/stella/stella/pull/10065) [`a60cd58`](https://github.com/stella/stella/commit/a60cd583eeea2634364447ae03b41bd834c0756e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a court proceeding lookup for Czech file numbers in InfoSoud and ISIR.
+
+### Patch Changes
+
+- [#10042](https://github.com/stella/stella/pull/10042) [`677405c`](https://github.com/stella/stella/commit/677405c166b996e91f0ddd71d338a761f0360131) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve ORSR upstream refusals as lookup errors and confirm the current extract before requesting optional history and filing metadata.
+
+## 8.12.0
+
+### Minor Changes
+
+- [#10037](https://github.com/stella/stella/pull/10037) [`0ed78b8`](https://github.com/stella/stella/commit/0ed78b85e54911cc34f0f362937a3a6e9af76b93) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add domestic Polish VAT status checks by NIP and date, plus KRS full details and KRS-based counterparty screening. Polish sanctions screening covers the lists shown in the result and excludes the MSWiA and GIIF national lists.
+
 ## 8.11.1
 
 ### Patch Changes

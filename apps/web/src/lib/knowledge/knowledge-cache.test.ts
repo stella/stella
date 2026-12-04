@@ -1,14 +1,48 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { publicKnowledgeKeys } from "@/features/knowledge/public/public-knowledge-queries";
+import * as apiOrigins from "@/lib/api-origins";
 import {
   resetKnowledgeCache,
   resetVisitorCache,
 } from "@/lib/knowledge/knowledge-cache";
-import { knowledgeKeys } from "@/lib/knowledge/queries";
+import {
+  knowledgeKeys,
+  templateDocxBufferOptions,
+} from "@/lib/knowledge/queries";
 
 const ORG_A = "org-a";
+
+test("saved template previews use the browser API mount for file delivery", async () => {
+  const apiOrigin = "https://api.example.test";
+  const browserApiBase = "https://app.example.test/api";
+  const mapUrl = spyOn(apiOrigins, "toBrowserApiUrl").mockImplementation(
+    (url) =>
+      apiOrigins.mapApiUrlToBrowserBase(url, { apiOrigin, browserApiBase }),
+  );
+  const deliveryPath = "/v1/file-content/delivery/example";
+  const bytes = new Uint8Array([0x50, 0x4b]);
+  const fetch = spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(bytes),
+  );
+  const client = new QueryClient();
+  try {
+    const url = new URL(deliveryPath, apiOrigin).href;
+    const result = await client.query(
+      templateDocxBufferOptions(ORG_A, "template-a", url),
+    );
+    expect(new Uint8Array(result)).toEqual(bytes);
+    expect(fetch).toHaveBeenCalledWith(
+      `${browserApiBase}${deliveryPath}`,
+      expect.any(Object),
+    );
+  } finally {
+    client.clear();
+    fetch.mockRestore();
+    mapUrl.mockRestore();
+  }
+});
 
 describe("resetKnowledgeCache", () => {
   test("drops an organization's Knowledge and keeps the catalogue", async () => {

@@ -418,6 +418,25 @@
         "deviceActions": "More actions: {device}",
         "devicesDescription": "Locations are approximate, based on the IP address. Hover over or select a place to see it on a map.",
         "devicesTitle": "Signed-in devices",
+        "emails": {
+          "description": "Recent security emails stella dispatched for your account. Open this list directly in stella to check whether a security email came from us.",
+          "empty": "No security emails recorded in the last {days} days.",
+          "kind": {
+            "newDeviceSignIn": "New device sign-in notice",
+            "organizationRoleElevated": "Organization role updated",
+            "signInMethodUnlinked": "Sign-in method removed",
+            "twoFactorBackupCodesRegenerated": "Backup codes regenerated",
+            "twoFactorDisabled": "Two-factor authentication disabled",
+            "twoFactorEnabled": "Two-factor authentication enabled"
+          },
+          "outcome": {
+            "accepted": "Dispatched",
+            "acceptedUntracked": "Sent (untracked)",
+            "failed": "Failed to send",
+            "skipped": "Not sent"
+          },
+          "title": "Security emails"
+        },
         "mapLabel": "Map: {place}",
         "navReviewCount": "{count, plural, one {# sign-in to review} other {# sign-ins to review}}",
         "newBadge": "New · to review",

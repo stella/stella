@@ -537,7 +537,11 @@ const runnerAdapter = (
   fetchPage: async () => await Promise.resolve(Result.ok(page)),
   minRequestIntervalMs: 0,
   getTotalCount: async () =>
-    await Promise.resolve({ type: "count", total: 2 } as const),
+    await Promise.resolve({
+      type: "count",
+      total: 2,
+      basis: "publisher-stated",
+    } as const),
   reconciliation: {
     type: "unsupported",
     reason: "the fake publishes no addressable slices",

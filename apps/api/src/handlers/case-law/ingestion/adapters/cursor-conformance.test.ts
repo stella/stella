@@ -127,8 +127,9 @@ const NSS_SESSION_PAGE = `<html><body><form>
   <input type="hidden" name="__RequestVerificationToken" value="conformance" />
 </form></body></html>`;
 
-/** A search that matched nothing renders no rows and no `currParams`. */
-const NSS_NO_RESULTS_PAGE = "<html><body><table></table></body></html>";
+/** A counted empty search renders no rows and no `currParams`. */
+const NSS_NO_RESULTS_PAGE =
+  "<html><body><p>Počet nalezených záznamů: 0</p><table></table></body></html>";
 
 /** The Tribunal portal's print view, holding one ruling on its only page. */
 const TK_ONE_ROW_LISTING = `<html><body>

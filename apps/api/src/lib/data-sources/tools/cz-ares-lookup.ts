@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import type { RecordValue } from "@stll/api-contract/record-schema";
 
+import { activeAresLicencesText } from "@/api/lib/business-registries/ares-licences";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import type {
   DataSourceCallContext,
@@ -72,6 +73,18 @@ export const createCzAresLookupTool = ({
           nullable: true,
         },
         {
+          key: "tradeRegisterStatus",
+          label: "Trade register status",
+          type: "text",
+          nullable: true,
+        },
+        {
+          key: "activeTradeLicences",
+          label: "Active trade licences",
+          type: "text",
+          nullable: true,
+        },
+        {
           key: "registryUrl",
           label: "Register entry",
           type: "url",
@@ -79,14 +92,15 @@ export const createCzAresLookupTool = ({
         },
       ],
     },
-    version: 1,
+    version: 2,
   },
   match: "exact",
   cacheTtl: { hours: 24 },
   call: async (input, { observer, permit }: DataSourceCallContext) => {
     const companyId = textInput(input, "companyId");
     const looked = await Result.tryPromise({
-      try: async () => await lookup(companyId, { observer, permit }),
+      try: async () =>
+        await lookup(companyId, { observer, permit, detail: "full" }),
       catch: (cause) =>
         new DataSourceUnavailableError({
           message: "ARES did not answer the lookup",
@@ -105,6 +119,7 @@ export const createCzAresLookupTool = ({
     }
     const company =
       hit.details?.registry === "ares" ? hit.details.company : null;
+    const rzp = company?.rzp;
     const record: RecordValue = {
       companyId: hit.id,
       name: hit.name,
@@ -112,6 +127,11 @@ export const createCzAresLookupTool = ({
       status: company?.status ?? null,
       address: hit.address?.textAddress ?? null,
       established: company?.dateEstablished ?? null,
+      tradeRegisterStatus: rzp?.status ?? null,
+      activeTradeLicences:
+        rzp?.status === "complete"
+          ? activeAresLicencesText(rzp.licences)
+          : null,
       registryUrl: hit.registryUrl,
     };
     return Result.ok({

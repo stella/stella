@@ -80,7 +80,11 @@ describe("selectDueCountingAdapters", () => {
     // The capability is required, so the sweep no longer selects on it: an
     // adapter is either due or fresh, never exempt.
     const adapters = [
-      adapter(ADAPTER_KEYS.CZ_US, async () => ({ type: "count", total: 42 })),
+      adapter(ADAPTER_KEYS.CZ_US, async () => ({
+        type: "count",
+        total: 42,
+        basis: "publisher-stated",
+      })),
       adapter(ADAPTER_KEYS.CZ_NS),
       adapter(ADAPTER_KEYS.PL_COURTS, async () => ({
         type: "no-count-endpoint",
@@ -102,10 +106,12 @@ describe("selectDueCountingAdapters", () => {
 const czUs = adapter(ADAPTER_KEYS.CZ_US, async () => ({
   type: "count",
   total: 1,
+  basis: "publisher-stated",
 }));
 const czRegional = adapter(ADAPTER_KEYS.CZ_REGIONAL, async () => ({
   type: "count",
   total: 2,
+  basis: "publisher-stated",
 }));
 
 describe("selectDueCountingAdapters freshness window", () => {

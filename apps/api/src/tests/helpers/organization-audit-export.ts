@@ -58,14 +58,11 @@ export const completeOrganizationAuditExport = async ({
     objectKey: claim.objectKey,
     signal: AbortSignal.timeout(60_000),
     scopedDatabase,
-    publish: async (key, body) => {
+    publish: async ({ key, bytes }) => {
       if (key !== claim.objectKey) {
         panic("Archive published under a key other than its claim");
       }
-      archive =
-        body instanceof Blob
-          ? new Uint8Array(await body.arrayBuffer())
-          : new Uint8Array(body);
+      archive = new Uint8Array(await bytes.arrayBuffer());
     },
   });
   const completed = await completeAccountExport({

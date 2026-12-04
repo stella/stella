@@ -7,6 +7,7 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { useObservedValue } from "../effects/dom";
 import { useLayoutSyncEffect } from "../effects/effects";
 import { useComposedRefs } from "../effects/refs";
+import { SIDEWAYS_SCROLLER_PROPS } from "../lib/sideways-scroller";
 import { hasTabOrderChanged, revealActiveTab } from "../lib/tab-order";
 import { cn } from "../lib/utils";
 import {
@@ -121,6 +122,8 @@ const TabsList = ({
       data-size={size}
       data-slot="tabs-list"
       ref={composedListRef}
+      // The strip scrolls along its own axis by design (see above).
+      {...SIDEWAYS_SCROLLER_PROPS}
       {...props}
     >
       <TabsSizeContext value={size}>{children}</TabsSizeContext>

@@ -4,7 +4,9 @@
 # ///
 """Exports global public holidays (national and subnational) from vacanza/holidays.
 
-A manual refresh tool, never run in CI. From the repository root:
+A refresh tool outside the required checks; the weekly upstream pin refresh
+(`.github/workflows/refresh-upstream-pins.yml`) runs it when the pin moves.
+By hand, from the repository root:
 
     uv run --script packages/deadlines/scripts/export-holidays.py
 

@@ -1582,7 +1582,6 @@
         "$TURBO_ROOT$/packages/errors/**",
         "$TURBO_ROOT$/packages/fetch/**",
         "$TURBO_ROOT$/packages/html/**",
-        "$TURBO_ROOT$/packages/infosoud/**",
         "$TURBO_ROOT$/packages/invoicing/**",
         "$TURBO_ROOT$/packages/legal-ast/**",
         "$TURBO_ROOT$/packages/legal-atlas/**",
@@ -2005,6 +2004,7 @@
       "inputs": [
         "$TURBO_ROOT$/apps/mobile/**",
         "$TURBO_ROOT$/packages/html/src/email.ts",
+        "$TURBO_ROOT$/packages/business-registries/src/entity-checks/__fixtures__/isir-file-found.xml",
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",
         "$TURBO_ROOT$/scripts/shared-test-postgres.sh",
@@ -2194,6 +2194,7 @@
         "$TURBO_ROOT$/docker/postgres/**",
         "$TURBO_ROOT$/.claude/mcp/package.json",
         "$TURBO_ROOT$/.github/workflows/**",
+        "$TURBO_ROOT$/.github/ci-test-services.yml",
         "$TURBO_ROOT$/.github/ci-job-classification-decisions/**",
         "$TURBO_ROOT$/.github/ci-job-classification-sources.json",
         "$TURBO_ROOT$/.github/actions/**",

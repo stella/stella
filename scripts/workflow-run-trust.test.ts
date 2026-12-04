@@ -559,7 +559,11 @@ describe("workflow_run trust", () => {
       types: ["completed"],
     });
     expect(trigger("bot-refresh-auto-merge.yml")).toMatchObject({
-      branches: ["chore/provenance-update", "bot/model-catalog-refresh"],
+      branches: [
+        "chore/provenance-update",
+        "bot/model-catalog-refresh",
+        "bot/upstream-pins-refresh",
+      ],
       types: ["completed"],
     });
   });

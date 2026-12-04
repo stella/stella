@@ -181,6 +181,7 @@ export const TABLE_POLICY_SETTINGS_BASELINE: readonly string[] = [
   "search_document_preview_passages",
   "search_documents",
   "search_projection_repair_queue",
+  "security_email_log",
   "session",
   "session_sign_ins",
   "signal_events",

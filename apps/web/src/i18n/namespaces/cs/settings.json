@@ -418,6 +418,25 @@
         "deviceActions": "Další akce: {device}",
         "devicesDescription": "Poloha je přibližná, podle IP adresy. Najetím na místo nebo jeho výběrem zobrazíte mapu.",
         "devicesTitle": "Přihlášená zařízení",
+        "emails": {
+          "description": "Nedávné bezpečnostní e-maily odeslané aplikací stella pro váš účet. Tento přehled otevřete přímo v aplikaci stella, abyste ověřili, zda e-mail skutečně přišel od nás.",
+          "empty": "Za posledních {days} dní nebyly zaznamenány žádné bezpečnostní e-maily.",
+          "kind": {
+            "newDeviceSignIn": "Upozornění na přihlášení z nového zařízení",
+            "organizationRoleElevated": "Role v organizaci aktualizována",
+            "signInMethodUnlinked": "Způsob přihlášení odebrán",
+            "twoFactorBackupCodesRegenerated": "Vygenerovány nové záložní kódy",
+            "twoFactorDisabled": "Dvoufaktorové ověřování vypnuto",
+            "twoFactorEnabled": "Dvoufaktorové ověřování zapnuto"
+          },
+          "outcome": {
+            "accepted": "Předáno k doručení",
+            "acceptedUntracked": "Odesláno (nesledováno)",
+            "failed": "Odeslání selhalo",
+            "skipped": "Neodesláno"
+          },
+          "title": "Bezpečnostní e-maily"
+        },
         "mapLabel": "Mapa: {place}",
         "navReviewCount": "{count, plural, one {# přihlášení k ověření} few {# přihlášení k ověření} many {# přihlášení k ověření} other {# přihlášení k ověření}}",
         "newBadge": "Nové · k ověření",

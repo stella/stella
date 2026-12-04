@@ -63,8 +63,8 @@ export const TemplateVersionsTab = ({
     }
 
     const { data: version } = response;
-    if ("downloadUrl" in version && typeof version.downloadUrl === "string") {
-      openIsolatedWindow(version.downloadUrl);
+    if ("download" in version) {
+      openIsolatedWindow(version.download.downloadUrl);
     }
   };
 

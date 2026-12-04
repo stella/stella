@@ -12,18 +12,18 @@ import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { structureFidelityIn } from "@stll/case-law-parsers/structure-fidelity";
 import type { Block, ParagraphBlock } from "@stll/legal-ast/document-ast";
 
-import { parseCzUohsDocumentPdf as uncheckedParseCzUohsDocumentPdf } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
+import { parseCzUohsDocument as uncheckedParseCzUohsDocumentPdf } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 
-const parseCzUohsDocumentPdf = guardParser(uncheckedParseCzUohsDocumentPdf);
+const parseCzUohsDocument = guardParser(uncheckedParseCzUohsDocumentPdf);
 
 const FIXTURES = new URL("__fixtures__/", import.meta.url);
 
 const blocksOf = async (name: string): Promise<Block[]> =>
   (
-    await parseCzUohsDocumentPdf(
-      await Bun.file(new URL(name, FIXTURES)).bytes(),
-      { caseNumber: name, sourceUrl: `https://uohs.gov.cz/${name}` },
-    )
+    await parseCzUohsDocument(await Bun.file(new URL(name, FIXTURES)).bytes(), {
+      caseNumber: name,
+      sourceUrl: `https://uohs.gov.cz/${name}`,
+    })
   ).blocks;
 
 const body = (blocks: readonly Block[]): ParagraphBlock[] =>

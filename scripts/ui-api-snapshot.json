@@ -389,6 +389,7 @@
       "SidebarTrigger",
       "Skeleton",
       "SortableHead",
+      "Sparkline",
       "StellaMark",
       "StellaWordmarkLatin",
       "TABLE_FIRST_LINE",
@@ -1035,6 +1036,7 @@
       "COMPOSER_TEXT_REGION_MAX_HEIGHT_CLASS",
       "DOC_FLOAT_SURFACE_CLASS"
     ],
+    "./contact-mark": ["ContactMark"],
     "./context-menu": ["ContextMenu", "ContextMenuActionItems"],
     "./control-face": [
       "ButtonFace",
@@ -1667,7 +1669,8 @@
       "SIDE_RAIL_TAB_ICON_SIZE",
       "SIDE_RAIL_WIDTH",
       "TOOLBAR_ROW_HEIGHT",
-      "TOOLBAR_ROW_HEIGHT_PX"
+      "TOOLBAR_ROW_HEIGHT_PX",
+      "TOOLBAR_ROW_TEXT"
     ],
     "./lib/overlay-layer": [
       "BOARD_DRAG_OVERLAY_Z_INDEX",
@@ -1946,7 +1949,12 @@
       "useSidebarInlineSize",
       "useSidebarLayout"
     ],
+    "./sideways-scroller": [
+      "SIDEWAYS_SCROLLER_ATTRIBUTE",
+      "SIDEWAYS_SCROLLER_PROPS"
+    ],
     "./skeleton": ["InlineSkeleton", "Skeleton"],
+    "./sparkline": ["Sparkline"],
     "./split-button": ["SplitButton"],
     "./status-mark": ["StatusMark"],
     "./stella-mark": ["StellaMark"],
@@ -1993,6 +2001,7 @@
       "TabsTab",
       "TabsTrigger"
     ],
+    "./tap-targets": ["expectDisjointTapTargets", "findTapCollisions"],
     "./task-name": ["TaskName", "useTaskDisplayName"],
     "./text": ["Text"],
     "./text-mark": [
@@ -2028,6 +2037,11 @@
       "TooltipPopup",
       "TooltipProvider",
       "TooltipTrigger"
+    ],
+    "./touch-target": [
+      "TOUCH_TARGET_BEHIND_CLASS",
+      "TOUCH_TARGET_CLASS",
+      "TOUCH_TARGET_REACH_PX"
     ],
     "./truncated-text": ["TruncatedText", "isTextOverflowing"],
     "./truncated-text-face": [
@@ -2204,6 +2218,7 @@
     "ComposerFrame.ring": ["anonymized", "attention", "focus", "none"],
     "ComposerFrame.stature": ["compact", "large"],
     "ComposerFrame.surface": ["document", "page"],
+    "ContactMark.type": ["organization", "person"],
     "CourtBadge.size": ["default", "inline", "prose"],
     "CourtBadge.weight": ["dashed", "outline", "solid", "tinted"],
     "DatePickerPopover.layer": [

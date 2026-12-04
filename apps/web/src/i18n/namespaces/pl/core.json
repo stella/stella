@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "Gdy sprawę widzą tylko osoby przypisane, musi pozostać do niej przypisany co najmniej jeden członek zespołu. Najpierw przypisz kogoś.",
       "matterVisibilityWideningUnconfirmed": "Ta zmiana udostępnia sprawę większej liczbie osób. Potwierdź ją i spróbuj ponownie.",
       "mcpAuthorizationApprovalRequired": "Administrator musi zatwierdzić ten konektor, zanim będzie można się połączyć.",
+      "mcpOAuthRegistrationRefused": "Usługa obsługująca ten konektor odmówiła zarejestrowania aplikacji stella. Poproś administratora o sprawdzenie tego konektora.",
       "notOrganizationMember": "Nie jesteś członkiem tej organizacji.",
       "organizationDataBoxLimitReached": "Ta organizacja osiągnęła limit skrzynek danych. Usuń jedną, zanim dodasz kolejną.",
       "organizationDataBoxesChanged": "Skrzynki danych organizacji zmieniły się w międzyczasie. Odśwież stronę i spróbuj ponownie.",
@@ -747,7 +748,10 @@
     "registryCredentialUserAgent": "Dane kontaktowe dla SEC",
     "registryCredentialUserAgentHint": "Podaj nazwę organizacji i kontaktowy adres e-mail. Dane zostaną bezpiecznie zapisane dla wszystkich osób w organizacji.",
     "registryDetails": {
-      "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne"
+      "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne",
+      "tradeLicence": "Uprawnienie do prowadzenia działalności",
+      "tradeLicencesAbsent": "ARES nie wykazuje żadnych uprawnień do prowadzenia działalności.",
+      "tradeRegisterUnavailable": "Dane z rejestru uprawnień do prowadzenia działalności są tymczasowo niedostępne."
     },
     "registryKrsHint": "KRS wyszukuje według numeru rejestrowego, a nie nazwy firmy. Wpisz 10-cyfrowy numer KRS, włącznie z zerami na początku (np. 0000006865).",
     "registryNameSearchNotFound": "Żadna zweryfikowana firma nie odpowiada tej nazwie. Odrzucono następujących kandydatów:",

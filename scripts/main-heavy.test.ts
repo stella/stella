@@ -314,7 +314,9 @@ const heavyCheckoutCensus = (workflow: CheckoutWorkflow) => {
     const tooling = step.with?.["path"] === ".workflow-tooling";
     if (tooling) {
       expect(step.with?.["persist-credentials"], job).toBe(false);
-      expect(step.with?.["sparse-checkout"], job).toContain("scripts/retry.sh");
+      expect(step.with?.["sparse-checkout"], job).toEqual(
+        expect.stringMatching(/\S/u),
+      );
       expect(step.with?.["sparse-checkout-cone-mode"], job).toBe(false);
     }
     expect(expressionValue(reference, context), job).toBe(

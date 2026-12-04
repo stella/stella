@@ -1117,6 +1117,7 @@ describe("euEcjAdapter.getTotalCount", () => {
     ).toEqual({
       type: "count",
       total: 15,
+      basis: "publisher-stated",
     });
     expect(queries).toEqual([ECJ_TOTAL_COUNT_QUERY]);
   });

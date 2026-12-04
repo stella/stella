@@ -495,7 +495,12 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   requireProducer(`${pipeline}decision-row.ts`, "insertedRowValues", [
     /\.\.\.docketColumns/u,
   ]);
+  // The write reaches the docket columns through the projection replay
+  // reads too: both links are held, so neither can drop the bounded key.
   requireProducer(`${pipeline}decision-plan.ts`, "planDecisionWrite", [
+    /planDecisionProjection\(/u,
+  ]);
+  requireProducer(`${pipeline}decision-plan.ts`, "planDecisionProjection", [
     /decisionDocketColumns\(/u,
   ]);
   requireProducer("src/scripts/backfill-citation-keys.ts", "backfillTable", [

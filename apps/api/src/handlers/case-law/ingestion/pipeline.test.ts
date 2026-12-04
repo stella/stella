@@ -38,6 +38,7 @@ import {
 } from "@stll/legal-atlas/document-fetch-diagnostics";
 import {
   CYCLE_HALT_REASON,
+  CYCLE_OUTCOME,
   INGESTION_STOP_KIND,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { createSha256 } from "@stll/sha256/node";
@@ -1545,6 +1546,42 @@ describe("runIngestionPipeline — document observer failures", () => {
 });
 
 describe("runIngestionPipeline — cycle deadline", () => {
+  test("commits a deferred checkpoint after one page despite spare cycle capacity", async () => {
+    const source = caseLawSourceRow({ name: "Deferred source" });
+    const fetches: (string | null)[] = [];
+    const checkpoints: (string | null | undefined)[] = [];
+    czNsAdapter.fetchPage = async (cursor) => {
+      fetches.push(cursor);
+      return Result.ok({
+        decisions: [],
+        publisherRequest: PUBLISHER_REQUEST.FAILED,
+        nextCursor: "retry-cursor",
+        holdCheckpoint: { stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR },
+      });
+    };
+    const result = await runIngestionPipeline({
+      source,
+      sourceLease: testSourceLease(source),
+      acquireStoredTotalAdmission: async () => "held",
+      scopedDb: cursorOnlyDb((cursor) => {
+        checkpoints.push(cursor);
+      }),
+      maxPages: 3,
+    });
+    expect(fetches).toEqual([source.syncCursor]);
+    expect(checkpoints).toEqual(["retry-cursor"]);
+    expect(result).toMatchObject({
+      outcome: CYCLE_OUTCOME.COMPLETED,
+      pagesProcessed: 0,
+      nextCursor: "retry-cursor",
+      haltReason: null,
+      holdCheckpoint: {
+        cursorBefore: source.syncCursor,
+        stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+      },
+    });
+  });
+
   for (const stopKind of [
     "source_unreachable",
     "publisher_refusal",

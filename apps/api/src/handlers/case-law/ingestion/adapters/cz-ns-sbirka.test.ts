@@ -619,7 +619,7 @@ describe("the sitemap walk", () => {
     });
     expect(
       await czNsSbirkaAdapter.getTotalCount(new AbortController().signal),
-    ).toEqual({ type: "count", total: 5 });
+    ).toEqual({ type: "count", total: 5, basis: "publisher-stated" });
   });
 });
 

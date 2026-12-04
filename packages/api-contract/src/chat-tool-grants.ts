@@ -49,7 +49,7 @@ const MANUAL_CHAT_TOOL_GRANT_POLICY = {
   create_matter_document: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   fetch_url: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   fill_template: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
-  infosoud_lookup_case: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
+  lookup_court_proceeding: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   remember: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   reply_comment: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   resolve_comment: CHAT_TOOL_GRANT_POLICY_KIND.grantable,

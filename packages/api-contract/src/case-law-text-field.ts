@@ -230,18 +230,34 @@ export type SkUsEcliAvailability = {
 };
 
 /**
+ * The adapter's reader looked for a value in the document it read and found
+ * none. This is a fact about that reader at `parserVersion`, never about the
+ * publisher: a later reader may find what this one missed. `headersRead` says
+ * whether the page headers were among the text it searched.
+ */
+export const READER_MISS_STATUS = "not-found-by-reader";
+
+export type ReaderMiss = {
+  status: typeof READER_MISS_STATUS;
+  parserVersion: number;
+  headersRead: boolean;
+};
+
+/**
  * Whether the source states a decision's issue date. Any source declares it
  * in `metadata.decisionDateAvailability` when the date is not published, so
- * the absence is a typed marker rather than a missing value.
+ * the absence is a typed marker rather than a missing value. A reader that
+ * could not find a date states its miss, never that the source published
+ * none.
  */
 export const DECISION_DATE_AVAILABILITY_STATUSES = [
   "published",
   "not-published-by-source",
+  READER_MISS_STATUS,
 ] as const;
 
-export type DecisionDateAvailability = {
-  status: (typeof DECISION_DATE_AVAILABILITY_STATUSES)[number];
-};
+export type DecisionDateAvailability =
+  { status: "published" | "not-published-by-source" } | ReaderMiss;
 
 /**
  * Whether the source names a decision's type in words. A source that names it
@@ -251,11 +267,11 @@ export type DecisionDateAvailability = {
 export const DECISION_TYPE_AVAILABILITY_STATUSES = [
   "published",
   "not-published-by-source",
+  READER_MISS_STATUS,
 ] as const;
 
-export type DecisionTypeAvailability = {
-  status: (typeof DECISION_TYPE_AVAILABILITY_STATUSES)[number];
-};
+export type DecisionTypeAvailability =
+  { status: "published" | "not-published-by-source" } | ReaderMiss;
 
 /**
  * Whether the stored text carries every character the source printed.

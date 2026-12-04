@@ -11,6 +11,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import type { DesktopTelemetryWindow } from "../telemetry/desktop-telemetry";
@@ -66,7 +67,9 @@ export const ShortcutRecorder = ({
   const generation = useRef(0);
 
   useExternalSyncEffect(() => {
-    const report = () => reportShortcutFailure(telemetryWindow);
+    const report = (rejection: unknown) => {
+      reportShortcutFailure(telemetryWindow, rejection);
+    };
     void invoke("shortcut_pause").catch(report);
     return () => {
       // A no-op after a save, which registered the new shortcut already.
@@ -86,7 +89,10 @@ export const ShortcutRecorder = ({
         return;
       }
       if (Result.isError(result) || !isShortcutCheck(result.value)) {
-        reportShortcutFailure(telemetryWindow);
+        reportShortcutFailure(
+          telemetryWindow,
+          Result.isError(result) ? result.error : undefined,
+        );
         setState({ held: [], notice: { type: "error" }, status: "listening" });
         return;
       }
@@ -170,7 +176,10 @@ export const ShortcutRecorder = ({
       invoke<unknown>("shortcut_set", { keys: candidate }),
     );
     if (Result.isError(result) || !isShortcutUpdate(result.value)) {
-      reportShortcutFailure(telemetryWindow);
+      reportShortcutFailure(
+        telemetryWindow,
+        Result.isError(result) ? result.error : undefined,
+      );
       setState({ held: [], notice: { type: "error" }, status: "listening" });
       return;
     }
@@ -180,9 +189,9 @@ export const ShortcutRecorder = ({
     }
     // A refused candidate put the previous shortcut back; release it again
     // while recording continues.
-    void invoke("shortcut_pause").catch(() =>
-      reportShortcutFailure(telemetryWindow),
-    );
+    void invoke("shortcut_pause").catch((error: unknown) => {
+      reportShortcutFailure(telemetryWindow, error);
+    });
     setState({
       held: [],
       notice: {
@@ -349,10 +358,14 @@ function listeningMessage({
   }
 }
 
-function reportShortcutFailure(window: DesktopTelemetryWindow) {
+function reportShortcutFailure(
+  window: DesktopTelemetryWindow,
+  rejection?: unknown,
+) {
   reportDesktopError({
     code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
     operation: DESKTOP_TELEMETRY_OPERATIONS.shortcutUpdate,
+    ...rejectionReason(rejection),
     window,
   });
 }

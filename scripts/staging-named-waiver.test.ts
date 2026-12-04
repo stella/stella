@@ -161,7 +161,7 @@ const assertScope = (candidate = workflow) => {
         step.name === "Login to GitHub Container Registry for browser images"
       ) {
         expect(jobName).toBe("promote-staging");
-        expect(step.uses).toStartWith("docker/login-action@");
+        expect(step.uses).toEndWith("/.github/actions/docker-login");
         expect(step.with?.["registry"]).toBe("ghcr.io");
         expect(step.if).toContain(
           "github.event.pull_request.head.repo.fork != true",

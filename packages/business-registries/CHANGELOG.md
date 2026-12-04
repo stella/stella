@@ -1,5 +1,19 @@
 # @stll/business-registries
 
+## 0.15.1
+
+### Patch Changes
+
+- [#10042](https://github.com/stella/stella/pull/10042) [`677405c`](https://github.com/stella/stella/commit/677405c166b996e91f0ddd71d338a761f0360131) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve ORSR upstream refusals as lookup errors and confirm the current extract before requesting optional history and filing metadata.
+- Updated dependencies [[`175277c`](https://github.com/stella/stella/commit/175277c116d03eb0286ad85c8c005bd1b6f307c1)]:
+  - @stll/text-normalize@0.8.1
+
+## 0.15.0
+
+### Minor Changes
+
+- [#10037](https://github.com/stella/stella/pull/10037) [`0ed78b8`](https://github.com/stella/stella/commit/0ed78b85e54911cc34f0f362937a3a6e9af76b93) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add domestic Polish VAT status checks by NIP and date, plus KRS full details and KRS-based counterparty screening. Polish sanctions screening covers the lists shown in the result and excludes the MSWiA and GIIF national lists.
+
 ## 0.14.1
 
 ### Patch Changes

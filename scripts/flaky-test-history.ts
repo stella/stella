@@ -998,6 +998,8 @@ const jobPagesSchema = v.array(
   }),
 );
 
+const ARTIFACT_PAGE_SIZE = 100;
+
 const artifactPagesSchema = v.array(
   v.object({
     total_count: v.number(),
@@ -1226,7 +1228,7 @@ export const collectEvidence = async ({
       "api",
       "--paginate",
       "--slurp",
-      `repos/${repository}/actions/artifacts?name=${encodeURIComponent(name)}&per_page=100`,
+      `repos/${repository}/actions/artifacts?name=${encodeURIComponent(name)}&per_page=${ARTIFACT_PAGE_SIZE}`,
     ]);
     if (listed.isErr()) {
       return listed;
@@ -1235,10 +1237,19 @@ export const collectEvidence = async ({
     const pages = v.parse(artifactPagesSchema, JSON.parse(listed.value));
     const artifacts = pages.flatMap((page) => page.artifacts);
     const total = pages.at(0)?.total_count ?? 0;
-    if (artifacts.length !== total) {
+    // GitHub's total_count can stay above what pagination returns, so it is
+    // no completeness proof on its own. The listing is newest first: it is
+    // complete when the last page came back short (pagination ran out) or
+    // it already reaches back past the evidence window.
+    const lastPageSize = pages.at(-1)?.artifacts.length ?? 0;
+    const complete =
+      artifacts.length >= total ||
+      lastPageSize < ARTIFACT_PAGE_SIZE ||
+      artifacts.some((artifact) => Date.parse(artifact.created_at) < since);
+    if (!complete) {
       return Result.err(
         new GhCommandError({
-          message: `Incomplete artifact listing for ${name}: GitHub reported ${total}, but returned ${artifacts.length}.`,
+          message: `Incomplete artifact listing for ${name}: GitHub reported ${total}, but pagination stopped after ${artifacts.length} on a full page inside the evidence window.`,
         }),
       );
     }

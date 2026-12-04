@@ -16,6 +16,7 @@ import {
 import {
   buildCourtMapFromEntries,
   classifyCourtCode,
+  isPragueDistrictCourtsGroup,
   resolveCourtCode as resolveCourtCodeFromMap,
   resolveCourtCodeAlias,
 } from "./courts.js";
@@ -482,12 +483,11 @@ const assertCaseCourtMatchesRequest = (
 
   const requested = resolveCourtCodeAlias(requestedCourtCode);
   const observed = resolveCourtCodeAlias(resultCourtCode);
-  const matches =
-    requested === "OSPHA" || requested === "OSPHA0"
-      ? PRAGUE_DISTRICT_CODES.some(
-          (districtCode) => resolveCourtCodeAlias(districtCode) === observed,
-        )
-      : requested === observed;
+  const matches = isPragueDistrictCourtsGroup(requested)
+    ? PRAGUE_DISTRICT_CODES.some(
+        (districtCode) => resolveCourtCodeAlias(districtCode) === observed,
+      )
+    : requested === observed;
   if (!matches) {
     throw new InfoSoudResponseIdentityError({
       type: "court",
@@ -610,7 +610,7 @@ export class InfoSoudClient {
       return result;
     };
 
-    if (resolvedCourtCode && this.#isAmbiguousPragueCode(resolvedCourtCode)) {
+    if (resolvedCourtCode && isPragueDistrictCourtsGroup(resolvedCourtCode)) {
       return await this.#searchAcrossPragueDistricts({
         parse: parseMatchingResult,
         path: "/rizeni/vyhledej",
@@ -650,7 +650,7 @@ export class InfoSoudClient {
       return result;
     };
 
-    if (resolvedCourtCode && this.#isAmbiguousPragueCode(resolvedCourtCode)) {
+    if (resolvedCourtCode && isPragueDistrictCourtsGroup(resolvedCourtCode)) {
       return await this.#searchAcrossPragueDistricts({
         extraBody: { typHledani: "SPZN" },
         parse: parseMatchingResult,
@@ -889,11 +889,6 @@ export class InfoSoudClient {
     return normalizedCourtCode
       ? resolveCourtCodeAlias(normalizedCourtCode)
       : parsed.courtCode;
-  }
-
-  #isAmbiguousPragueCode(code: string): boolean {
-    const normalized = resolveCourtCodeAlias(code);
-    return normalized === "OSPHA" || normalized === "OSPHA0";
   }
 
   async #searchAcrossPragueDistricts<TResult>({

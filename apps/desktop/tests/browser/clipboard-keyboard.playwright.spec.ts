@@ -1359,20 +1359,54 @@ test("pressing the search field's shortcut hint focuses the field", async ({
   await expect(search).toBeFocused();
 });
 
-test("inline clip naming uses the full footer width", async ({ page }) => {
-  await openClipboard(page, { language: "en" });
-  const card = page.locator('[data-clipboard-id="clip-1"]');
-  await card.locator('button[title="Edit clip"]').click();
-  const input = card.locator("[data-clipboard-name-input]");
+for (const language of ["en", "ar"] as const) {
+  test(`inline clip naming keeps the name in place and fills the footer (${language})`, async ({
+    page,
+  }) => {
+    await openClipboard(page, { language });
+    const card = page.locator('[data-clipboard-id="clip-1"]');
+    const name = card.locator('footer [data-slot="truncated-text"]');
+    const nameText = await name.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const { left, right } = range.getBoundingClientRect();
+      // The line box, not the glyphs' content area: the field is one line.
+      return { left, right, top: element.getBoundingClientRect().top };
+    });
+    await name.click();
+    const input = card.locator("[data-clipboard-name-input]");
 
-  await expect(input).toBeFocused();
-  await expect(card.locator("footer kbd")).toHaveCount(0);
-  // Enter and Shift+Enter finish the rename here, so the copy hints must go.
-  await expect(card.locator("[data-clipboard-format-shortcuts]")).toHaveCount(
-    0,
-  );
-  expect((await input.boundingBox())?.width ?? 0).toBeGreaterThan(190);
-});
+    await expect(input).toBeFocused();
+    const inputBox = await input.boundingBox();
+    const footerBox = await card.locator("footer").boundingBox();
+    if (!inputBox || !footerBox) {
+      throw new TypeError("The clip footer must be laid out");
+    }
+    // Starting the rename must not move the name's text: it starts at the
+    // chrome's inline start, where the field (no padding) starts too.
+    if (language === "ar") {
+      expect(
+        Math.abs(inputBox.x + inputBox.width - nameText.right),
+      ).toBeLessThan(1);
+      // The field runs to the footer's end padding (px-4).
+      expect(inputBox.x).toBeLessThan(footerBox.x + 17);
+    } else {
+      expect(Math.abs(inputBox.x - nameText.left)).toBeLessThan(1);
+      expect(inputBox.x + inputBox.width).toBeGreaterThan(
+        footerBox.x + footerBox.width - 17,
+      );
+    }
+    expect(Math.abs(inputBox.y - nameText.top)).toBeLessThan(1);
+    expect(
+      await input.evaluate((element) => getComputedStyle(element).textAlign),
+    ).toBe(language === "ar" ? "right" : "left");
+    await expect(card.locator("footer kbd")).toHaveCount(0);
+    // Enter and Shift+Enter finish the rename here, so the copy hints must go.
+    await expect(card.locator("[data-clipboard-format-shortcuts]")).toHaveCount(
+      0,
+    );
+  });
+}
 
 test("keyboard navigation mounts and focuses virtualized cards", async ({
   page,

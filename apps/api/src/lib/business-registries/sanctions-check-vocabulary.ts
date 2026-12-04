@@ -5,9 +5,9 @@ export const POLISH_SANCTIONS_COVERAGE_NOTE =
 
 /**
  * Countries whose company IDs the sanctions check resolves to a company name
- * through their business register (ARES for CZ, RPO for SK, KRS for PL).
+ * through their business register.
  */
-export const SANCTIONS_COMPANY_ID_COUNTRIES = ["CZ", "SK", "PL"] as const;
+export const SANCTIONS_COMPANY_ID_COUNTRIES = ["CZ", "SK", "PL", "GB"] as const;
 
 export type SanctionsCompanyIdCountry =
   (typeof SANCTIONS_COMPANY_ID_COUNTRIES)[number];
@@ -17,6 +17,7 @@ export const SANCTIONS_COMPANY_REGISTRIES = [
   "ares",
   "rpo",
   "krs",
+  "companies-house",
 ] as const satisfies readonly BusinessRegistrySlug[];
 
 export type SanctionsCompanyRegistry =
@@ -27,6 +28,7 @@ export const SANCTIONS_COMPANY_REGISTRY_BY_COUNTRY = {
   CZ: "ares",
   SK: "rpo",
   PL: "krs",
+  GB: "companies-house",
 } as const satisfies Record<
   SanctionsCompanyIdCountry,
   SanctionsCompanyRegistry
