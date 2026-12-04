@@ -1460,6 +1460,62 @@ const endingTests = () => {
   });
 };
 
+const revokedCoworkTests = () => {
+  test.each(["is removed", "is downgraded to view"] as const)(
+    "a co-worker who %s can no longer send or queue, and their queued message is gone",
+    async (ending) => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await share(fixture, thread, "colleague", "cowork");
+        const queued = await enqueueAs(fixture, thread, "colleague", "Moje");
+        expect(queued.answer).toMatchObject({ item: expect.anything() });
+        expect(
+          Result.isOk(await writeMessage(fixture, thread, "colleague")),
+        ).toBe(true);
+
+        expect(await ENDINGS[ending](fixture, thread)).not.toMatchObject({
+          code: expect.any(Number),
+        });
+
+        expect(await queuedSenders(fixture, thread)).toEqual([]);
+        // The row policies refuse the former co-worker's message and queued message.
+        expect(
+          Result.isError(await writeMessage(fixture, thread, "colleague")),
+        ).toBe(true);
+        expect(
+          Result.isError(await queueMessage(fixture, thread, "colleague")),
+        ).toBe(true);
+        // The queue route no longer finds a thread they may write.
+        expect(
+          await enqueueAs(fixture, thread, "colleague", "Znovu"),
+        ).toMatchObject({ answer: { code: 404 } });
+        expect(await queuedSenders(fixture, thread)).toEqual([]);
+        // A view reader's send is refused by the send's thread read; a
+        // removed one no longer reaches the thread at all.
+        const send = await readThreadValidationState({
+          messageId: createSafeId<"chatMessage">(),
+          organizationId: fixture.organizationId,
+          safeDb: safeDbOf(fixture, "colleague"),
+          threadId: thread.threadId,
+          userId: fixture.people.colleague,
+          workspaceId: thread.workspaceId,
+        });
+        if (ending === "is downgraded to view") {
+          expect(Result.isError(send) ? send.error : send).toMatchObject({
+            status: 403,
+            code: CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly,
+          });
+        }
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject(
+          ending === "is removed"
+            ? { code: 404 }
+            : { access: { type: "participant", role: "view" } },
+        );
+      });
+    },
+  );
+};
+
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("chat thread shares (postgres)", () => {
     test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {});
@@ -2203,4 +2259,5 @@ if (!databaseUrl || !runPostgresTests) {
     "ending a co-worker's part of a shared thread (postgres)",
     endingTests,
   );
+  describe("after co-working is taken away (postgres)", revokedCoworkTests);
 }
