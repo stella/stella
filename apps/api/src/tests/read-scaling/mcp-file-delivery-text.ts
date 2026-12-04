@@ -6,6 +6,7 @@ import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
+import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
@@ -59,6 +60,9 @@ export const measureReadFileDeliveryText = async ({
       source: { type: "temporary", uploadId: id },
     },
   });
+  // The measured cost is the handler's own, so admission never refuses this
+  // read for the test host's memory.
+  resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
   const storage = startFakeS3();
   try {
     storage.put(
@@ -88,5 +92,6 @@ export const measureReadFileDeliveryText = async ({
     });
   } finally {
     storage.stop();
+    resetWorkAdmissionForTesting();
   }
 };
