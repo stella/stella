@@ -41,7 +41,6 @@ import { lockCaseLawReplaySource } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import {
-  canStartCyclePage,
   remainingCycleMs,
   startCycleDeadline,
 } from "@/api/lib/legal-search/cycle-deadline";
@@ -55,6 +54,7 @@ import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import {
   createSourceStoredTotalAdmission,
   SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS,
+  type SourceStoredTotalAdmission,
 } from "./source-total-admission";
 import { emitSourceStoredTotalHoldHeartbeats } from "./source-total-hold";
 
@@ -161,7 +161,7 @@ type RecordSourceHoldOptions = {
   sourceId: SafeId<"caseLawSource">;
   now: Date;
   slot: Date;
-  admission: "held" | "unknown";
+  admission: Exclude<SourceStoredTotalAdmission, "granted">;
 };
 
 /** Persist every due gate hold; a row lock deduplicates UNKNOWN warnings. */
@@ -362,7 +362,29 @@ export type StoredTotalRefresh =
   /** The previous figure stands; a claimed attempt still backs off. */
   | "unavailable"
   /** Admission held; the overdue slot remains available for a later cycle. */
-  | "held";
+  | "held"
+  /**
+   * The source was removed, or claimed again, while the count ran; the count
+   * was set aside.
+   */
+  | "superseded";
+
+/** How a refresh records a count admission refused before its claim. */
+const heldAdmissionOutcome = (
+  admission: Exclude<SourceStoredTotalAdmission, "granted">,
+): StoredTotalRefreshOutcome => {
+  switch (admission) {
+    case "held":
+      return STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE;
+    case "out_of_time":
+      return STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE;
+    case "unknown":
+      return STORED_TOTAL_REFRESH_OUTCOME.UNAVAILABLE;
+    default:
+      admission satisfies never;
+      return panic("Unhandled stored-total admission");
+  }
+};
 
 type RefreshSourceStoredTotalOptions = {
   scopedDb: IngestionScopedDb;
@@ -370,7 +392,7 @@ type RefreshSourceStoredTotalOptions = {
   readDatabaseNow?: (tx: Transaction) => Promise<Date>;
   acquireAdmission: (
     phase?: "reserve" | "start",
-  ) => Promise<"granted" | "held" | "unknown">;
+  ) => Promise<SourceStoredTotalAdmission>;
   deadline?: CycleDeadline;
   signal?: AbortSignal;
   countSource?: (
@@ -406,7 +428,7 @@ type SourceCountConnectionOptions = {
   prepareConnection?: (connection: ReservedSQL) => Promise<void>;
   signal?: AbortSignal;
   remainingStartWaitMs?: () => number;
-  validateStart?: () => Promise<"granted" | "held" | "unknown">;
+  validateStart?: () => Promise<SourceStoredTotalAdmission>;
 };
 
 type SourceCountIngestionOptions = SourceCountConnectionOptions & {
@@ -579,30 +601,60 @@ const storedTotalOutcomeValues = (
   storedTotalLastOutcomeSince: sql`CASE WHEN ${caseLawSources.storedTotalLastOutcome} IS NOT DISTINCT FROM ${outcome} THEN ${caseLawSources.storedTotalLastOutcomeSince} ELSE ${at} END`,
 });
 
+/**
+ * What an outcome write must still find, as the hold write does: before the
+ * claim, the slot the refresh read as due; after it, the refresh's own
+ * claim. Another refresh that claimed or settled the source since has moved
+ * both, so its outcome stands.
+ */
+type StoredTotalOutcomeFence =
+  { type: "slot"; slot: Date } | { type: "claim"; claimed: Date };
+
+const storedTotalOutcomeFence = (fence: StoredTotalOutcomeFence) => {
+  switch (fence.type) {
+    case "slot":
+      return sql`coalesce(${caseLawSources.storedTotalNextRefreshAt}, to_timestamp(0)) = ${fence.slot.toISOString()}::timestamptz`;
+    case "claim":
+      return sql`${caseLawSources.storedTotalAttemptedAt} = ${fence.claimed.toISOString()}::timestamptz`;
+    default:
+      fence satisfies never;
+      return panic("Unhandled stored-total outcome fence");
+  }
+};
+
 /** Record how a refresh of a due source ended; a failed write is observed, not raised. */
 const recordSourceStoredTotalOutcome = async ({
   scopedDb,
   sourceId,
   outcome,
   at,
+  fence,
 }: {
   scopedDb: IngestionScopedDb;
   sourceId: SafeId<"caseLawSource">;
   outcome: StoredTotalRefreshOutcome;
   /** The database time the refresh read the source as due. */
   at: Date;
+  fence: StoredTotalOutcomeFence;
 }): Promise<void> => {
+  const atSql = sql`${at.toISOString()}::timestamptz`;
   const recorded = await Result.tryPromise(
     async () =>
       await scopedDb(
         async (tx) =>
           await writeSourceTotals({
             tx,
-            values: storedTotalOutcomeValues(
-              outcome,
-              sql`${at.toISOString()}::timestamptz`,
+            values: storedTotalOutcomeValues(outcome, atSql),
+            // A refresh that read the source before the latest recorded
+            // outcome began is older news than that outcome.
+            where: and(
+              eq(caseLawSources.id, sourceId),
+              storedTotalOutcomeFence(fence),
+              or(
+                isNull(caseLawSources.storedTotalLastOutcomeSince),
+                sql`${caseLawSources.storedTotalLastOutcomeSince} <= ${atSql}`,
+              ),
             ),
-            where: eq(caseLawSources.id, sourceId),
             rows: "many",
           }),
         { laneWaitMs: STORED_TOTAL_OUTCOME_WAIT_MS },
@@ -665,7 +717,7 @@ const claimSourceRefreshTx = async ({
   tx: Transaction;
   sourceId: SafeId<"caseLawSource">;
   readDatabaseNow: (tx: Transaction) => Promise<Date>;
-  validStart: () => Promise<"granted" | "held" | "unknown">;
+  validStart: () => Promise<SourceStoredTotalAdmission>;
 }) => {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${SOURCE_STORED_TOTAL_CLAIM_LOCK_KEY}, 0))`,
@@ -714,17 +766,23 @@ export const refreshSourceStoredTotal = async ({
       ...(signal === undefined ? {} : { signal }),
     });
   // Where the refresh got to: an outcome is written only for a source read
-  // as due, dated by that read, and a failure after the committed claim is
-  // the count's.
-  let dueAt: Date | undefined;
-  const progress: { claimed: boolean } = { claimed: false };
+  // as due, dated by that read and fenced by its slot; after the committed
+  // claim, fenced by the claim, and a failure is the count's.
+  const progress: {
+    due?: { at: Date; slot: Date };
+    claimed?: Date;
+  } = {};
   const recordOutcome = async (outcome: StoredTotalRefreshOutcome) => {
-    if (dueAt !== undefined) {
+    if (progress.due !== undefined) {
       await recordSourceStoredTotalOutcome({
         scopedDb,
         sourceId,
         outcome,
-        at: dueAt,
+        at: progress.due.at,
+        fence:
+          progress.claimed === undefined
+            ? { type: "slot", slot: progress.due.slot }
+            : { type: "claim", claimed: progress.claimed },
       });
     }
   };
@@ -747,24 +805,14 @@ export const refreshSourceStoredTotal = async ({
       if (candidate === undefined) {
         return "fresh" as const;
       }
-      dueAt = candidate.now;
+      progress.due = { at: candidate.now, slot: candidate.slot };
       if (!candidate.spacingOpen) {
         // Due, but the global spacing holds it: not fresh, only waiting.
         await recordOutcome(STORED_TOTAL_REFRESH_OUTCOME.SPACED);
         return "fresh" as const;
       }
-      // The admission refuses alike when the gate says wait and when too
-      // little of the refresh's time is left; the outcome tells them apart.
-      const outOfTime =
-        deadline === undefined ||
-        !canStartCyclePage(deadline, SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS);
       const admission = await acquireAdmission();
       if (admission !== "granted") {
-        await recordOutcome(
-          outOfTime
-            ? STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE
-            : STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE,
-        );
         await recordSourceStoredTotalHold({
           scopedDb: boundedDb,
           sourceId,
@@ -772,6 +820,9 @@ export const refreshSourceStoredTotal = async ({
           slot: candidate.slot,
           admission,
         });
+        // Written once the hold is: a failed hold write ends the refresh as
+        // unavailable instead.
+        await recordOutcome(heldAdmissionOutcome(admission));
         logger.info("case_law.source_stored_total.held", { sourceId });
         return "held" as const;
       }
@@ -806,7 +857,7 @@ export const refreshSourceStoredTotal = async ({
         await recordOutcome(STORED_TOTAL_REFRESH_OUTCOME.HELD_CLAIM);
         return "held" as const;
       }
-      progress.claimed = true;
+      progress.claimed = claimed;
       if ((await validStart()) !== "granted") {
         await recordOutcome(STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED);
         return "held" as const;
@@ -860,7 +911,14 @@ export const refreshSourceStoredTotal = async ({
             ),
           ),
         });
-        return written.length > 0 ? ("refreshed" as const) : ("fresh" as const);
+        if (written.length > 0) {
+          return "refreshed" as const;
+        }
+        // The source's removal reset the claimed row, or a newer claim took
+        // it after this count outlasted a whole interval: either way the
+        // row's own state stands, and this count is set aside.
+        logger.info("case_law.source_stored_total.superseded", { sourceId });
+        return "superseded" as const;
       });
     },
     catch: (error) => error,
@@ -868,7 +926,7 @@ export const refreshSourceStoredTotal = async ({
   if (Result.isError(attempt)) {
     if (signal?.aborted) {
       await recordOutcome(
-        progress.claimed
+        progress.claimed !== undefined
           ? STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED
           : STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
       );
@@ -885,7 +943,7 @@ export const refreshSourceStoredTotal = async ({
       ...pgErrorFields(attempt.error),
     });
     await recordOutcome(
-      progress.claimed
+      progress.claimed !== undefined
         ? STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED
         : STORED_TOTAL_REFRESH_OUTCOME.UNAVAILABLE,
     );
@@ -954,22 +1012,23 @@ export const refreshNextSourceStoredTotal = async (
           });
         }
         return (
-          await tx
-            .select({ id: caseLawSources.id })
-            .from(caseLawSources)
-            .where(
-              and(
+          (
+            await tx
+              .select({ id: caseLawSources.id })
+              .from(caseLawSources)
+              // The most overdue source even while the global spacing is
+              // closed: its refresh records that it waits on the spacing.
+              .where(
                 sql`${caseLawSources.storedTotalNextRefreshAt} <= ${now.toISOString()}::timestamptz`,
-                sourceStoredTotalSpacingAvailable(now),
-              ),
-            )
-            .orderBy(
-              asc(caseLawSources.storedTotalNextRefreshAt),
-              asc(caseLawSources.id),
-            )
-            .limit(1)
-            .for("update", { skipLocked: true })
-        ).at(0);
+              )
+              .orderBy(
+                asc(caseLawSources.storedTotalNextRefreshAt),
+                asc(caseLawSources.id),
+              )
+              .limit(1)
+              .for("update", { skipLocked: true })
+          ).at(0)
+        );
       }),
   );
   if (Result.isError(selected)) {
@@ -1125,6 +1184,9 @@ export const invalidateSourceStoredTotalTx = async (
     storedTotalAttemptedAt: null,
     storedTotalNextRefreshAt: sql`clock_timestamp()`,
     storedTotalHeldSince: null,
+    // No refresh has reached the source as it now stands.
+    storedTotalLastOutcome: null,
+    storedTotalLastOutcomeSince: null,
   });
   await tx
     .update(caseLawSources)

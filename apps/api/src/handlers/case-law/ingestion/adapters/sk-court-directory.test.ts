@@ -9,7 +9,6 @@ import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import {
   createSkCourtRegistryReader,
@@ -20,10 +19,7 @@ import {
   assembleSkCourtsDecision,
   skCourtsAdapter,
 } from "@/api/handlers/case-law/ingestion/adapters/sk-courts";
-import {
-  AdapterFetchError,
-  ingestionStopKindOf,
-} from "@/api/lib/errors/tagged-errors";
+import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { replayCapturedSkDocument } from "@/api/tests/helpers/sk-document-raw-storage";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -326,38 +322,6 @@ describe("court registry enrichment", () => {
       );
     }
   });
-
-  test.each([
-    ["204", () => new Response(null, { status: 204 })],
-    ["empty 200", () => new Response("")],
-  ] as const)(
-    "a registry answering %s holds the page as unreachable, to be asked again soon",
-    async (_label, answer) => {
-      testFetchState.set(
-        asFetchMock(async (input: string | URL | Request) => {
-          const url = new URL(
-            input instanceof Request ? input.url : String(input),
-          );
-          if (url.pathname.includes("/v1/sud/")) {
-            return await Promise.resolve(answer());
-          }
-          if (url.searchParams.has("page")) {
-            return new Response(
-              JSON.stringify({ numFound: 1, rozhodnutieList: [item] }),
-            );
-          }
-          return new Response(JSON.stringify(item));
-        }),
-      );
-      const failed = await skCourtsAdapter.fetchPage(null, {});
-      expect(failed.isErr()).toBe(true);
-      if (failed.isErr()) {
-        expect(ingestionStopKindOf(failed.error, "adapter")).toBe(
-          INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-        );
-      }
-    },
-  );
 
   test("every stored court registry field reaches the content hash", () => {
     const build = (courtRegistry: typeof registry) =>

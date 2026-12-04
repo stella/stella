@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
+    "from": "2861239d02a0655f616e1462a6aae28acf62a6136e41a587455775459ca7f3f3",
+    "to": "bd258349719d8c354d482b771f3163c83e0fba05fc340159a2c525fc6ed50aa0",
+    "reason": "The stored-count selection locks the same one most overdue source row, skipping locked rows; it no longer filters on the global spacing, so the refresh can record that the source waits on it."
+  }
+]

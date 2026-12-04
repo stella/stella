@@ -1,4 +1,3 @@
-// parser-output-unchanged: [sk-us] an empty answer is classified as unreachable; parsed output is unchanged.
 // parser-output-unchanged: [sk-us] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -122,7 +121,6 @@ import { classifyFailure } from "@stll/errors";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
-import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 import { sha256Hex } from "@stll/sha256/bun";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
@@ -421,24 +419,11 @@ const readFailureError = ({
         : new FetchBoundaryError({ url, message: label, cause: cause.error });
     case "status":
     case "no-content":
+    case "empty-body":
       return new FetchBoundaryError({
         url,
         status: cause.status,
         message: `${label}: ${cause.status}`,
-      });
-    // An empty answer is no evidence the next one will be empty too, so the
-    // page is asked for again soon, as when the portal is unreachable.
-    case "empty-body":
-      return new AdapterFetchError({
-        message: `${label}: ${cause.status} with no body`,
-        adapterKey: ADAPTER_KEYS.SK_US,
-        cursor: null,
-        stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-        cause: new FetchBoundaryError({
-          url,
-          status: cause.status,
-          message: `${label}: ${cause.status}`,
-        }),
       });
     case "too-large":
       return new FetchBoundaryError({

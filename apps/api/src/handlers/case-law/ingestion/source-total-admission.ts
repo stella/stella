@@ -20,6 +20,14 @@ type SourceStoredTotalAdmissionRequest = {
   phase?: "reserve" | "start";
 };
 
+/**
+ * A count admitted; held because the load verdict says wait; unknown because
+ * the load could not be read; or out of time because the cycle has no budget
+ * left for the count, or none at all.
+ */
+export type SourceStoredTotalAdmission =
+  "granted" | "held" | "unknown" | "out_of_time";
+
 /** Recheck load and commit the operation's full budget before the exact count. */
 export const createSourceStoredTotalAdmission = ({
   readVerdict,
@@ -29,37 +37,37 @@ export const createSourceStoredTotalAdmission = ({
   return async ({
     deadline,
     phase = "reserve",
-  }: SourceStoredTotalAdmissionRequest): Promise<
-    "granted" | "held" | "unknown"
-  > => {
+  }: SourceStoredTotalAdmissionRequest): Promise<SourceStoredTotalAdmission> => {
     if (deadline === undefined || deadline.signal.aborted) {
-      return "held";
+      return "out_of_time";
     }
+    // One count per cycle: a cycle that already admitted one has spent the
+    // budget it keeps for counts.
     if (phase === "start") {
       if (!admittedCycles.has(deadline) || !canStartCyclePage(deadline, 0)) {
-        return "held";
+        return "out_of_time";
       }
     } else if (
       admittedCycles.has(deadline) ||
       !canStartCyclePage(deadline, SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS)
     ) {
-      return "held";
+      return "out_of_time";
     }
     const verdict = await readVerdict({ deadline, phase });
     if (verdict.kind === "unknown") {
       return "unknown";
     }
+    if (decideStart(verdict, "backfill_batch", config).decision === "wait") {
+      return "held";
+    }
+    // An abort during the read leaves no page to start.
     if (
-      decideStart(verdict, "backfill_batch", config).decision === "wait" ||
-      (phase === "start"
+      phase === "start"
         ? !canStartCyclePage(deadline, 0)
         : admittedCycles.has(deadline) ||
-          !reserveCycleBudget(
-            deadline,
-            SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS,
-          ))
+          !reserveCycleBudget(deadline, SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS)
     ) {
-      return "held";
+      return "out_of_time";
     }
     admittedCycles.add(deadline);
     return "granted";

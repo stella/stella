@@ -118,7 +118,9 @@ import {
   type CycleCadence,
   cycleMadeProgress,
   type CycleResult,
+  type FailureRun,
   INITIAL_CADENCE_STREAKS,
+  NO_FAILURE_RUN,
   stepCadence,
   stepLoopWait,
 } from "./cycle-progress";
@@ -796,8 +798,8 @@ const runOneCycle = async (
 
 const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
   await withExceptionScope({ type: "ingestion", adapterKey }, async () => {
-    /** Separate counter for backoff; not reset by the alert threshold. */
-    let backoffFailures = 0;
+    /** The failure run for backoff; not reset by the alert threshold. */
+    let failureRun: FailureRun = NO_FAILURE_RUN;
     /** Quiet and unproductive streaks; drive the inter-cycle delay. */
     let streaks: CadenceStreaks = INITIAL_CADENCE_STREAKS;
     let cadence: CycleCadence = CYCLE_CADENCE.FAST;
@@ -939,14 +941,14 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
         panic("A loop pass ended with neither a cycle nor a busy lease");
       }
       const wait = stepLoopWait({
-        failures: backoffFailures,
+        run: failureRun,
         pass:
           finishedCycle === null
             ? { type: "lease-busy" }
             : { type: "cycle", cycle: finishedCycle },
         cadenceDelayMs: CYCLE_CADENCE_DELAY_MS[cadence],
       });
-      backoffFailures = wait.failures;
+      failureRun = wait.run;
       await Bun.sleep(wait.delayMs);
     }
   });

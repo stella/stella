@@ -27,8 +27,25 @@ export const CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_CONSTRAINTS = [
   introducedBy: string;
 })[];
 
+/**
+ * A paused cycle names a declared reason, and only a paused cycle names one.
+ * The same migration widens the reasons; every row written before it names
+ * one of the earlier reasons or none.
+ */
+export const CASE_LAW_INGESTION_PAUSE_REASON_CONSTRAINTS = [
+  {
+    tableName: "case_law_ingestion_events",
+    constraintName: "case_law_ingestion_events_pause_reason_valid",
+    introducedBy: INTRODUCED_BY,
+  },
+] as const satisfies readonly (OnlineConstraintValidation & {
+  introducedBy: string;
+})[];
+
 const validationOf = (
-  constraint: (typeof CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_CONSTRAINTS)[number],
+  constraint:
+    | (typeof CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_CONSTRAINTS)[number]
+    | (typeof CASE_LAW_INGESTION_PAUSE_REASON_CONSTRAINTS)[number],
 ) =>
   ({
     name: constraint.constraintName,
@@ -50,3 +67,6 @@ const validationOf = (
 
 export const CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_CONSTRAINT_VALIDATIONS =
   CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_CONSTRAINTS.map(validationOf);
+
+export const CASE_LAW_INGESTION_PAUSE_REASON_CONSTRAINT_VALIDATIONS =
+  CASE_LAW_INGESTION_PAUSE_REASON_CONSTRAINTS.map(validationOf);

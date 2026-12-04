@@ -57,6 +57,7 @@ import {
   sameStreaks,
   writeUnavailableStreaks,
 } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
+import type { SourceStoredTotalAdmission } from "@/api/handlers/case-law/ingestion/source-total-admission";
 import { refreshNextSourceStoredTotal } from "@/api/handlers/case-law/ingestion/source-totals";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -114,7 +115,7 @@ type PipelineInput = {
   acquireStoredTotalAdmission: (options: {
     deadline: CycleDeadline | undefined;
     phase?: "reserve" | "start";
-  }) => Promise<"granted" | "held" | "unknown">;
+  }) => Promise<SourceStoredTotalAdmission>;
   /**
    * The cycle's time budget, and the signals that end it early. The loop
    * starts a page only while enough of the budget is left for the page to

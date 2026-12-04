@@ -287,15 +287,18 @@ export const STORED_TOTAL_REFRESH_OUTCOME = {
   REFRESHED: "refreshed",
   /** Due, but another source's refresh started within the global spacing. */
   SPACED: "spaced",
-  /** The database admission check did not admit the count. */
+  /** The database admission check read the load and did not admit the count. */
   HELD_GATE: "held_gate",
-  /** Too little of the refresh's time was left for the count to finish. */
+  /** Too little of the refresh's time was left for the count, or none was given. */
   HELD_DEADLINE: "held_deadline",
   /** Admitted, but the admission no longer held when the claim was taken. */
   HELD_CLAIM: "held_claim",
   /** Claimed, but the count did not finish; the claim's backoff stands. */
   COUNT_FAILED: "count_failed",
-  /** The refresh failed before its claim; the previous count stands. */
+  /**
+   * The refresh failed before its claim, or the load could not be read to
+   * admit it; the previous count stands.
+   */
   UNAVAILABLE: "unavailable",
 } as const;
 

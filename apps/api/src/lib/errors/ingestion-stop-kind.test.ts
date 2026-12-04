@@ -58,27 +58,16 @@ describe("ingestion failure kinds", () => {
     });
   }
 
-  // A served answer the adapter could not use is the adapter's to read;
-  // a refusal or an empty answer served as 2xx is classified where it is
-  // read, before this rule.
-  const BOUNDARY_STOP_KIND: Record<number, IngestionStopKind> = {
-    200: "adapter_error",
-    204: "adapter_error",
-    206: "adapter_error",
-    400: "adapter_error",
-    401: "publisher_refusal",
-    403: "publisher_refusal",
-    404: "adapter_error",
-    408: "source_unreachable",
-    429: "publisher_refusal",
-    500: "source_unreachable",
-    502: "source_unreachable",
-    503: "source_unreachable",
-    504: "source_unreachable",
-  };
-  for (const [status, expected] of Object.entries(BOUNDARY_STOP_KIND)) {
-    const httpStatus = Number(status);
+  for (const httpStatus of [
+    401, 403, 429, 408, 500, 502, 503, 504, 200, 400, 404,
+  ]) {
     test(`classifies HTTP ${httpStatus} at the ingestion boundary`, () => {
+      let expected: IngestionStopKind = "adapter_error";
+      if (httpStatus >= 500 || httpStatus === 408 || httpStatus < 300) {
+        expected = "source_unreachable";
+      } else if ([401, 403, 429].includes(httpStatus)) {
+        expected = "publisher_refusal";
+      }
       const error = new AdapterFetchError({
         adapterKey: "pl-tk",
         cursor: null,

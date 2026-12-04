@@ -43,7 +43,6 @@ import {
 } from "@/api/lib/errors/read-outcome";
 import {
   AdapterFetchError,
-  ingestionStopKindOf,
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
 } from "@/api/lib/errors/tagged-errors";
@@ -953,18 +952,6 @@ describe("sk-us listSlicePage", () => {
     // Retried once, then surfaced: a slice recorded empty during an outage
     // would settle and never be walked again.
     expect(stub.calls()).toBe(2);
-  });
-
-  test("an empty listing answer throws as unreachable, to be asked again soon", async () => {
-    mockFetch({ search: [{ type: "body", json: "" }] });
-
-    const rejection = await rejectionOf(
-      reconciliation.listSlicePage({ slice: "2026-06", page: 0 }),
-    );
-
-    expect(ingestionStopKindOf(rejection, "adapter")).toBe(
-      INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-    );
   });
 
   // ── A record the DMS will not serialise ──────────────────

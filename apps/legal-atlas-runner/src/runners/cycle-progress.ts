@@ -11,6 +11,7 @@ import { panic } from "better-result";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import {
   CYCLE_OUTCOME,
+  INGESTION_PAUSE_REASON,
   INGESTION_STOP_KIND,
   type IngestionCycleTermination,
   type IngestionStopKind,
@@ -180,8 +181,8 @@ export const CYCLE_CADENCE_DELAY_MS = {
 const TRANSIENT_FAILURE_MAX_DELAY_MS = 60_000;
 
 /**
- * The delay before the next cycle after `failures` failed cycles in a row,
- * by why the latest one stopped: 5 s, then doubling.
+ * The delay before the next cycle after `failures` failed cycles of one
+ * class in a row, by why the latest one stopped: 10 s, then doubling.
  *
  * A source that was unreachable, refused, ran out of time or hit our own
  * error is asked again within a minute: each clears without a change on our
@@ -225,35 +226,62 @@ const failureBackoffCeilingMs = (stopKind: IngestionStopKind | null) => {
   }
 };
 
+/** A failure that clears by itself, or a served answer the adapter cannot use. */
+const failureClassOf = (stopKind: IngestionStopKind | null) =>
+  stopKind === INGESTION_STOP_KIND.ADAPTER_ERROR ? "unusable" : "transient";
+
+/** Failed cycles of one class in a row; no class when the run is clear. */
+export type FailureRun =
+  | { failures: 0 }
+  | { failures: number; failureClass: ReturnType<typeof failureClassOf> };
+
+export const NO_FAILURE_RUN: FailureRun = { failures: 0 };
+
 /** What a loop pass ended on: a cycle, or another task holding the source. */
 type LoopPass = { type: "cycle"; cycle: CycleResult } | { type: "lease-busy" };
 
 /**
- * The failed cycles in a row after one pass, and the wait before the next.
- * A failed cycle that advanced no page extends the run and backs off by why
- * it stopped; any other cycle ends the run and waits its earned cadence. A
- * source another task holds is retried promptly and changes neither.
+ * The failure run after one pass, and the wait before the next. A failed
+ * cycle that advanced no page extends a run of its own class, or starts its
+ * class's ladder afresh when the class changed, and backs off by why it
+ * stopped. A load-governor yield is our own brake: it keeps the run and
+ * waits its cadence. Any other cycle ends the run and waits its earned
+ * cadence. A source another task holds is retried promptly and changes
+ * neither.
  */
 export const stepLoopWait = ({
-  failures,
+  run,
   pass,
   cadenceDelayMs,
 }: {
-  failures: number;
+  run: FailureRun;
   pass: LoopPass;
   cadenceDelayMs: number;
-}): { failures: number; delayMs: number } => {
+}): { run: FailureRun; delayMs: number } => {
   if (pass.type === "lease-busy") {
-    return { failures, delayMs: FAST_DELAY_MS };
+    return { run, delayMs: FAST_DELAY_MS };
   }
   const { cycle } = pass;
-  if (cycle.outcome !== CYCLE_OUTCOME.FAILED || cycleMadeProgress(cycle)) {
-    return { failures: 0, delayMs: cadenceDelayMs };
+  if (cycleMadeProgress(cycle)) {
+    return { run: NO_FAILURE_RUN, delayMs: cadenceDelayMs };
   }
-  const run = failures + 1;
+  if (
+    cycle.outcome === CYCLE_OUTCOME.PAUSED &&
+    cycle.pauseReason === INGESTION_PAUSE_REASON.LOAD_GOVERNOR_YIELD
+  ) {
+    return { run, delayMs: cadenceDelayMs };
+  }
+  if (cycle.outcome !== CYCLE_OUTCOME.FAILED) {
+    return { run: NO_FAILURE_RUN, delayMs: cadenceDelayMs };
+  }
+  const failureClass = failureClassOf(cycle.stopKind);
+  const failures =
+    "failureClass" in run && run.failureClass === failureClass
+      ? run.failures + 1
+      : 1;
   return {
-    failures: run,
-    delayMs: failureBackoffMs({ failures: run, stopKind: cycle.stopKind }),
+    run: { failures, failureClass },
+    delayMs: failureBackoffMs({ failures, stopKind: cycle.stopKind }),
   };
 };
 

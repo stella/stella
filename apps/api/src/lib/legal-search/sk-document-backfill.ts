@@ -64,10 +64,6 @@ import {
   type DocumentFetchOutcome,
   type DocumentStageObserver,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
-import {
-  INGESTION_STOP_KIND,
-  type IngestionStopKind,
-} from "@stll/legal-atlas/ingestion-cycle";
 import { skDocumentErrorDiagnostics } from "@stll/legal-atlas/sk-document-fetch-diagnostics";
 import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
@@ -442,15 +438,8 @@ const unavailablePdf = (cause: ReadUnavailableCause): PdfFetchResult => {
     case "too-large":
       return { type: "too-large", limitBytes: cause.maxBytes, prefix: null };
     case "status":
-      return publisherStatusPdf(cause.status);
-    // An empty answer is no evidence the next one will be empty too, so the
-    // batch ends and is asked for again soon, as when the portal is
-    // unreachable.
     case "empty-body":
-      return publisherStatusPdf(
-        cause.status,
-        INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-      );
+      return publisherStatusPdf(cause.status);
     default:
       cause satisfies never;
       return panic(`Unhandled read cause: ${String(cause)}`);
@@ -461,11 +450,7 @@ const unavailablePdf = (cause: ReadUnavailableCause): PdfFetchResult => {
  * A status about this one document is its own failure; any other ends the
  * walk's batch with the status.
  */
-/** `stopKind` overrides the status's own reading, as for an empty answer. */
-const publisherStatusPdf = (
-  status: number,
-  stopKind?: IngestionStopKind,
-): PdfFetchResult => {
+const publisherStatusPdf = (status: number): PdfFetchResult => {
   if (isDocumentOwnStatus(status)) {
     return {
       type: "failed",
@@ -478,7 +463,6 @@ const publisherStatusPdf = (
     adapterKey: ADAPTER_KEYS.SK_COURTS,
     cursor: null,
     httpStatus: status,
-    ...(stopKind === undefined ? {} : { stopKind }),
   });
 };
 

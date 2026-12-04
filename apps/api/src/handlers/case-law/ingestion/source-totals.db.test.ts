@@ -24,9 +24,11 @@ import {
 import type { SourceTotalOrigin } from "@/api/db/schema";
 import { markRlsDatabase } from "@/api/db/scoped";
 import type { TransactionOf } from "@/api/db/scoped";
+import { createSourceStoredTotalAdmission } from "@/api/handlers/case-law/ingestion/source-total-admission";
 import {
   countSourceOnDedicatedConnection,
   countSourceThroughIngestionRole,
+  invalidateSourceStoredTotalTx,
   readSourceReportedTotals,
   refreshNextSourceStoredTotal,
   refreshSourceStoredTotal,
@@ -38,7 +40,10 @@ import {
   sourceStoredTotalRefreshClaim,
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { startCycleDeadline } from "@/api/lib/legal-search/cycle-deadline";
+import {
+  type CycleDeadline,
+  startCycleDeadline,
+} from "@/api/lib/legal-search/cycle-deadline";
 import { logger } from "@/api/lib/observability/logger";
 import {
   copyIngestionTablePrivileges,
@@ -721,7 +726,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       },
     });
 
-    expect(result).toBe("fresh");
+    expect(result).toBe("superseded");
     expect(await readStoredPair(sourceId)).toEqual({
       storedTotal: 2,
       storedTotalAsOf: timestamp.later,
@@ -1055,7 +1060,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       ).toBe("refreshed");
     } finally {
       barrier.resolve(undefined);
-      expect(await first).toBe("fresh");
+      expect(await first).toBe("superseded");
     }
     expect(await readStoredPair(sourceId)).toEqual({
       storedTotal: 22,
@@ -1398,7 +1403,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       ).toBe("unavailable");
     } finally {
       barrier.resolve(undefined);
-      expect(await old).toBe("fresh");
+      expect(await old).toBe("superseded");
     }
     expect(await readStoredPair(sourceId)).toEqual({
       storedTotal: 3,
@@ -2161,20 +2166,250 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
+  /** The runner's own admission, reading the given load verdict. */
+  const realAdmission = (
+    deadline: CycleDeadline | undefined,
+    kind: "normal" | "unknown" = "normal",
+  ) => {
+    const admit = createSourceStoredTotalAdmission({
+      readVerdict: async () => await Promise.resolve({ kind, signals: [] }),
+    });
+    return async (phase?: "reserve" | "start") =>
+      await admit({ deadline, ...(phase === undefined ? {} : { phase }) });
+  };
+
   test("a refusal with too little time left records held at the deadline", async () => {
+    const sourceId = await seedCountedSource(1);
+    const deadline = startCycleDeadline({ budgetMs: 60_000 });
+    expect(
+      await refreshForTest({
+        scopedDb,
+        sourceId,
+        now: NOW,
+        deadline,
+        acquireAdmission: realAdmission(deadline),
+      }),
+    ).toBe("held");
+    expect((await readOutcome(sourceId))?.outcome).toBe(
+      STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
+    );
+  });
+
+  test("a refresh given no deadline records held at the deadline, not by the gate", async () => {
     const sourceId = await seedCountedSource(1);
     expect(
       await refreshForTest({
         scopedDb,
         sourceId,
         now: NOW,
-        deadline: startCycleDeadline({ budgetMs: 60_000 }),
-        acquireAdmission: async () => "held",
+        acquireAdmission: realAdmission(undefined),
       }),
     ).toBe("held");
     expect((await readOutcome(sourceId))?.outcome).toBe(
       STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
     );
+  });
+
+  test("an unreadable load verdict records unavailable, not held by the gate", async () => {
+    const sourceId = await seedCountedSource(1);
+    const deadline = roomyDeadline();
+    expect(
+      await refreshForTest({
+        scopedDb,
+        sourceId,
+        now: NOW,
+        deadline,
+        acquireAdmission: realAdmission(deadline, "unknown"),
+      }),
+    ).toBe("held");
+    expect((await readOutcome(sourceId))?.outcome).toBe(
+      STORED_TOTAL_REFRESH_OUTCOME.UNAVAILABLE,
+    );
+  });
+
+  /**
+   * A refresh that read the source as due at `NOW`, while another refresh in
+   * its own transactions runs to its end before the first one's admission
+   * answers; the first is then held by the gate.
+   */
+  const refreshOvertakenAtAdmission = async (
+    sourceId: SafeId<"caseLawSource">,
+    overtake: () => Promise<void>,
+    held: "held" | "out_of_time" = "held",
+  ) =>
+    await refreshForTest({
+      scopedDb,
+      sourceId,
+      now: NOW,
+      deadline: roomyDeadline(),
+      acquireAdmission: async (phase) => {
+        if (phase === "start") {
+          return "granted";
+        }
+        await overtake();
+        return held;
+      },
+    });
+
+  test("a hold that fails to write leaves one outcome: unavailable", async () => {
+    const sourceId = await seedCountedSource(1);
+    let transactions = 0;
+    // The second transaction is the hold write, after the due read.
+    const holdRefused: ScopedDb = async (callback) => {
+      transactions += 1;
+      if (transactions === 2) {
+        throw new Error("hold write refused");
+      }
+      return await scopedDb(callback);
+    };
+    expect(
+      await refreshForTest({
+        scopedDb: holdRefused,
+        sourceId,
+        now: NOW,
+        deadline: roomyDeadline(),
+        acquireAdmission: async () => "held",
+      }),
+    ).toBe("unavailable");
+    expect(transactions).toBe(3);
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.UNAVAILABLE,
+      since: NOW,
+    });
+  });
+
+  test("a late hold from a refresh another one overtook is dropped", async () => {
+    const sourceId = await seedCountedSource(2);
+    const later = new Date(NOW.getTime() + 1000);
+    expect(
+      await refreshOvertakenAtAdmission(sourceId, async () => {
+        expect(await refreshForTest({ scopedDb, sourceId, now: later })).toBe(
+          "refreshed",
+        );
+      }),
+    ).toBe("held");
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.REFRESHED,
+      since: later,
+    });
+    expect(await readStoredPair(sourceId)).toEqual({
+      storedTotal: 2,
+      storedTotalAsOf: later,
+    });
+  });
+
+  test("the slot alone drops a late hold when both refreshes read the same instant", async () => {
+    const sourceId = await seedCountedSource(2);
+    expect(
+      await refreshOvertakenAtAdmission(sourceId, async () => {
+        expect(await refreshForTest({ scopedDb, sourceId, now: NOW })).toBe(
+          "refreshed",
+        );
+      }),
+    ).toBe("held");
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.REFRESHED,
+      since: NOW,
+    });
+  });
+
+  test("an outcome older than the recorded one is dropped on the same slot", async () => {
+    const sourceId = await seedCountedSource(2);
+    const later = new Date(NOW.getTime() + 1000);
+    expect(
+      await refreshOvertakenAtAdmission(
+        sourceId,
+        async () => {
+          expect(
+            await refreshForTest({
+              scopedDb,
+              sourceId,
+              now: later,
+              deadline: roomyDeadline(),
+              acquireAdmission: async () => "held",
+            }),
+          ).toBe("held");
+        },
+        "out_of_time",
+      ),
+    ).toBe("held");
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE,
+      since: later,
+    });
+  });
+
+  test("the selection records spaced for the most overdue source while the spacing is closed", async () => {
+    const future = new Date(
+      NOW.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS,
+    );
+    const overdue = await seedCountedSource(1, new Date(NOW.getTime() - 2000));
+    const alsoDue = await seedCountedSource(1, new Date(NOW.getTime() - 1000));
+    const recent = await seedCountedSource(0, future);
+    // Another source's refresh started within the global spacing.
+    await db
+      .update(caseLawSources)
+      .set({ storedTotalAttemptedAt: new Date(NOW.getTime() - 1000) })
+      .where(eq(caseLawSources.id, recent));
+    expect(
+      await refreshNextSourceStoredTotal({
+        scopedDb,
+        readDatabaseNow: async () => NOW,
+        acquireAdmission: async () =>
+          panic("A spaced source must not request admission"),
+        countSource: async () => panic("A spaced source must not count"),
+      }),
+    ).toBe("fresh");
+    expect(await readOutcome(overdue)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.SPACED,
+      since: NOW,
+    });
+    expect(await readOutcome(alsoDue)).toEqual({ outcome: null, since: null });
+  });
+
+  test("a source removed during its count keeps no outcome, and its next refresh records its own", async () => {
+    const sourceId = await seedCountedSource(2);
+    expect(await refreshForTest({ scopedDb, sourceId, now: NOW })).toBe(
+      "refreshed",
+    );
+    const rowVersion = async () =>
+      (
+        await db.execute(
+          sql`SELECT xmin::text AS version FROM case_law_sources WHERE id = ${sourceId}`,
+          "objects",
+        )
+      ).at(0)?.["version"];
+    const removed: { version?: unknown } = {};
+    const due = await readEligibleDue(sourceId);
+    expect(
+      await refreshForTest({
+        scopedDb,
+        sourceId,
+        now: due,
+        countSource: async (id) => {
+          // The removal commits in its own transaction while the count runs.
+          await db.transaction(async (tx) => {
+            await invalidateSourceStoredTotalTx(asTestRaw<Transaction>(tx), id);
+          });
+          expect(await readOutcome(id)).toEqual({ outcome: null, since: null });
+          removed.version = await rowVersion();
+          return 5;
+        },
+      }),
+    ).toBe("superseded");
+    // No write of the set-aside attempt passed its fence.
+    expect(await rowVersion()).toBe(removed.version);
+    expect(await readOutcome(sourceId)).toEqual({ outcome: null, since: null });
+    expect((await readStoredPair(sourceId))?.storedTotal).toBeNull();
+    // The removal schedules the source at its own clock, in microseconds.
+    const next = new Date((await readEligibleDue(sourceId)).getTime() + 1);
+    expect(await refreshForTest({ scopedDb, sourceId, now: next })).toBe(
+      "refreshed",
+    );
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.REFRESHED,
+      since: next,
+    });
   });
 
   test("an admission lost when the claim is taken records held at the claim", async () => {
