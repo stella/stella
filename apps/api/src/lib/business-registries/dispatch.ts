@@ -933,13 +933,12 @@ const mapCompaniesHouseError = (error: unknown): HandlerError | null => {
     return new HandlerError({ status: 400, message: error.message });
   }
   if (error instanceof CompaniesHouseAuthError) {
-    // Auth failure is an operator-configuration bug, not something
-    // the end user can fix. Map to 502 with the upstream-derived
-    // message rather than a 401 the caller cannot act on.
+    // The deployment's key was refused: an operator-configuration fault,
+    // not something the end user can fix, so not a 401 they cannot act on.
     return new HandlerError({
       status: 502,
       code: "internal_error",
-      message: `UK Companies House API key not configured: ${error.message}`,
+      message: `UK Companies House refused the configured API key: ${error.message}`,
     });
   }
   if (error instanceof CompaniesHouseAPIError) {
@@ -969,6 +968,26 @@ const mapCompaniesHouseError = (error: unknown): HandlerError | null => {
 // validates it like the rest of config.
 const COMPANIES_HOUSE_API_KEY_ENV_VAR = "COMPANIES_HOUSE_API_KEY";
 
+/**
+ * A register that needs a credential nobody configured for this caller. The
+ * one typed answer for it, whichever surface asked.
+ */
+export const registryConfigurationRequired = (
+  registry: BusinessRegistrySlug,
+): HandlerError<428> =>
+  new HandlerError({
+    status: 428,
+    code: "registry_configuration_required",
+    message: `Configure credentials for the '${registry}' registry before using it`,
+    hint: "An organization admin can add the registry's credential in organization settings, or the deployment operator can configure it for every organization.",
+  });
+
+/** True for the refusal `registryConfigurationRequired` builds. */
+export const isRegistryConfigurationRequired = (
+  error: HandlerError,
+): error is HandlerError<428> =>
+  error.status === 428 && error.code === "registry_configuration_required";
+
 const isCompaniesHouseDeployAvailable = (credential?: string): boolean =>
   Boolean(
     credential?.trim() || process.env[COMPANIES_HOUSE_API_KEY_ENV_VAR]?.trim(),
@@ -978,9 +997,7 @@ const requireCompaniesHouseApiKey = (credential?: string): string => {
   const apiKey =
     credential?.trim() || process.env[COMPANIES_HOUSE_API_KEY_ENV_VAR]?.trim();
   if (!apiKey) {
-    throw new CompaniesHouseAuthError(
-      "COMPANIES_HOUSE_API_KEY is not configured. Get a free API key at https://developer.company-information.service.gov.uk and set the env var.",
-    );
+    throw registryConfigurationRequired("companies-house");
   }
   return apiKey;
 };
@@ -1365,7 +1382,7 @@ const mapDenueError = (error: unknown): HandlerError | null => {
     return new HandlerError({
       status: 502,
       code: "internal_error",
-      message: `INEGI DENUE API token not configured or rejected: ${error.message}`,
+      message: `INEGI DENUE rejected the configured API token: ${error.message}`,
     });
   }
   if (error instanceof DenueAPIError) {
@@ -1399,9 +1416,7 @@ const requireDenueApiToken = (credential?: string): string => {
   const token =
     credential?.trim() || process.env[INEGI_DENUE_API_TOKEN_ENV_VAR]?.trim();
   if (!token) {
-    throw new DenueAuthError(
-      "INEGI_DENUE_API_TOKEN is not configured. Get a token at https://www.inegi.org.mx/app/api/denue/v1/tokenVerify.aspx and set the env var.",
-    );
+    throw registryConfigurationRequired("denue");
   }
   return token;
 };
@@ -1516,9 +1531,7 @@ const requireEdgarUserAgent = (credential?: string): string => {
   const userAgent =
     credential?.trim() || process.env[EDGAR_USER_AGENT_ENV_VAR]?.trim();
   if (!userAgent) {
-    throw new EdgarValidationError(
-      "EDGAR_USER_AGENT is not configured. Set it to '<App name> <contact@email>'; the SEC returns 403 without one.",
-    );
+    throw registryConfigurationRequired("edgar");
   }
   return userAgent;
 };
@@ -1707,9 +1720,6 @@ const lookupOrsrHit = async (
 const mapOrsrError = (error: unknown): HandlerError | null => {
   if (error instanceof OrsrValidationError) {
     return new HandlerError({ status: 400, message: error.message });
-  }
-  if (HandlerError.is(error)) {
-    return error;
   }
   if (error instanceof OrsrAPIError || error instanceof OrsrRequestError) {
     return new HandlerError({
@@ -2493,6 +2503,10 @@ export const executeRegistryLookup = async ({
       ? hits
       : { type: "search", registry: handler.slug, hits };
   } catch (error) {
+    // Dispatch's own typed answers (configuration, pacing) pass through as is.
+    if (HandlerError.is(error)) {
+      return error;
+    }
     const mapped = handler.mapError(error);
     if (mapped) {
       return mapped;

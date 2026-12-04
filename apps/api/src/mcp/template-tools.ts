@@ -2820,9 +2820,12 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
 
 /** Curated template failures and expected usage or admission refusals. */
 const templateFailureResult = (
-  error: HandlerError<402 | 403 | 404 | 422 | 429 | 500 | 503>,
+  error: HandlerError<402 | 403 | 404 | 422 | 428 | 429 | 500 | 503>,
 ): InternalToolErrorResult => {
   switch (error.status) {
+    case 428:
+      // A register nobody configured: its own code and setup hint.
+      return structuredErrorResult(projectMcpRefusal(error));
     case 404:
       return notFoundResult(
         error.message,
