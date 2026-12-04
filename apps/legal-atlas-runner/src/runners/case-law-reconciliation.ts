@@ -75,6 +75,8 @@ export type ReconciliationTurnResult = {
   turn: ReconciliationTurn;
   /** Present only on a worked turn. */
   counts?: ReconciliationCounts | undefined;
+  /** A renewal failed to confirm ownership and should back off this source. */
+  leaseRenewalUnconfirmed?: boolean;
 };
 
 /** One source the loop takes turns over. */
@@ -264,6 +266,19 @@ export const runCaseLawReconciliationLoop = async ({
   // waited out a penalty earned by a publisher it has nothing to do with.
   const retryAtMs = new Map<number, number>();
 
+  const deferFailedSource = (index: number): void => {
+    const streak = (failureStreaks.get(index) ?? 0) + 1;
+    failureStreaks.set(index, streak);
+    retryAtMs.set(
+      index,
+      now() +
+        backoffDelay(streak, {
+          baseMs: timing.unitDelayMs,
+          maxMs: timing.failureBackoffMaxMs,
+        }),
+    );
+  };
+
   const flushSummary = (): void => {
     if (!summaryIsEmpty(summary)) {
       report(summary);
@@ -293,7 +308,7 @@ export const runCaseLawReconciliationLoop = async ({
       delayMs = 0;
     } else {
       try {
-        const result = await (source?.runWorkUnit() ??
+        const result: ReconciliationTurnResult = await (source?.runWorkUnit() ??
           Promise.resolve({ turn: RECONCILIATION_TURN.IDLE }));
         const turn = result.turn;
         switch (turn) {
@@ -326,11 +341,15 @@ export const runCaseLawReconciliationLoop = async ({
             );
           }
         }
-        failureStreaks.delete(sourceIndex);
-        retryAtMs.delete(sourceIndex);
+        if (result.leaseRenewalUnconfirmed === true) {
+          deferFailedSource(sourceIndex);
+          worked = true;
+        } else {
+          failureStreaks.delete(sourceIndex);
+          retryAtMs.delete(sourceIndex);
+        }
       } catch (error) {
-        const streak = (failureStreaks.get(sourceIndex) ?? 0) + 1;
-        failureStreaks.set(sourceIndex, streak);
+        deferFailedSource(sourceIndex);
         summary.errored += 1;
         summary.lastError = error;
         if (
@@ -340,14 +359,6 @@ export const runCaseLawReconciliationLoop = async ({
           summary.erroredSources.push(source.adapterKey);
         }
         worked = true;
-        retryAtMs.set(
-          sourceIndex,
-          now() +
-            backoffDelay(streak, {
-              baseMs: timing.unitDelayMs,
-              maxMs: timing.failureBackoffMaxMs,
-            }),
-        );
       }
     }
 

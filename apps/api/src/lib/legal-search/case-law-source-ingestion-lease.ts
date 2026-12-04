@@ -260,12 +260,17 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
       if (completed) {
         return;
       }
-      loss ??= {
+      const lost: SourceLeaseLoss = {
         type: "lease-lost",
         reason,
         message: SOURCE_LEASE_LOSS_MESSAGE[reason],
       };
-      ownership.abort(loss);
+      // A late renewal still invalidates settlement ownership, but it does
+      // not replace a cancellation the caller already delivered.
+      if (!callerSignal?.aborted) {
+        loss ??= lost;
+      }
+      ownership.abort(lost);
     };
 
     const remainingRenewalTime = (nowMs: number): number =>

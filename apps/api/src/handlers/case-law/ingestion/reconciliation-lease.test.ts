@@ -10,6 +10,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { withRenewingCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -107,6 +108,17 @@ const leaseFixture = () => {
           params.includes(leaseToken) &&
           nowMs < state.leaseExpiresAtMs;
         return { rows: fence ? [[sourceId]] : [] };
+      }
+      if (query.includes("WITH normalized_census AS MATERIALIZED")) {
+        expect(fence).toBe(false);
+        events.push("census-identity-read");
+        await advance(10);
+        return { rows: [] };
+      }
+      if (query.startsWith('insert into "case_law_completeness_census"')) {
+        expect(fence).toBe(true);
+        events.push("census-written");
+        return { rows: [] };
       }
       if (query.startsWith('insert into "case_law_coverage_slices"')) {
         expect(fence).toBe(true);
@@ -349,6 +361,30 @@ test("the worker boundary reports an owned listing failure to the loop", async (
   }
 });
 
+test("caller cancellation stays aborted when a pending renewal times out", async () => {
+  const fixture = leaseFixture();
+  const stop = new AbortController();
+  const finishRenewal = Promise.withResolvers<undefined>();
+  const cancelled = Promise.withResolvers<undefined>();
+  try {
+    fixture.state.beforeRenewal = async () => await finishRenewal.promise;
+    const run = fixture.run(async () => {
+      await fixture.advance(10);
+      stop.abort();
+      cancelled.resolve(undefined);
+      return { items: [], totalPages: 2 };
+    }, stop.signal);
+    await cancelled.promise;
+    await fixture.advance(1);
+    expect(await run).toEqual({ type: "aborted" });
+    expect(fixture.ledgerWrites).toEqual([]);
+    expect(fixture.events).toEqual(["renewal-started", "released"]);
+  } finally {
+    finishRenewal.resolve(undefined);
+    fixture.clock.mockRestore();
+  }
+});
+
 test("release waits for the in-flight renewal when a turn is cancelled", async () => {
   const fixture = leaseFixture();
   const stop = new AbortController();
@@ -491,6 +527,46 @@ test("a slice waits before each retry after losing ownership", async () => {
   }
 });
 
+test("the completeness census lets the heartbeat renew during identity reads", async () => {
+  const fixture = leaseFixture();
+  try {
+    const outcome = await withRenewingCaseLawSourceIngestionLease(
+      {
+        scopedDb: fixture.scopedDb,
+        sourceId: fixture.sourceId,
+        waitForTimer: fixture.waitForLeaseTimer,
+        signal: undefined,
+      },
+      async ({ lease }) => {
+        await recordCompletenessCensus(
+          fixture.scopedDb,
+          {
+            sourceId: fixture.sourceId,
+            leaseToken: lease.leaseToken,
+            adapterKey: "cz-us",
+            slice: SLICE,
+            scope: { first: SLICE, last: SLICE, expectedSlices: 1 },
+            identities: [{ type: "document", sourceDocumentId: "entry" }],
+            publisherCount: 1,
+            observedAt: new Date(`${SLICE}T00:00:00Z`),
+          },
+          lease.fencedDb,
+        );
+      },
+    );
+    expect(outcome).toEqual({ type: "finished", value: undefined });
+    expect(fixture.events).toEqual([
+      "census-identity-read",
+      "renewal-started",
+      "renewal-finished",
+      "census-written",
+      "released",
+    ]);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
 test("a renewal settling during cleanup preserves completed work", async () => {
   const fixture = leaseFixture();
   const renewal = Promise.withResolvers<undefined>();
@@ -554,8 +630,8 @@ test.each(["held", "expired"])(
         expect(charge).toHaveBeenCalledTimes(1);
       } else {
         expect(outcome).toMatchObject({
-          type: "lease-lost",
-          reason: "rejected",
+          type: "failed",
+          error: { type: "lease-lost", reason: "rejected" },
         });
         expect(charge).not.toHaveBeenCalled();
       }

@@ -1978,16 +1978,20 @@ const walkSlice = async ({
     });
   }
   await lease.beforeDatabaseMark();
-  await recordCompletenessCensus(lease.fencedDb, {
-    adapterKey,
-    sourceId,
-    leaseToken: lease.leaseToken,
-    slice,
-    scope: publisherScope,
-    identities: listing.value.censusIdentities,
-    publisherCount: listing.value.publisherCount,
-    observedAt: now(),
-  });
+  await recordCompletenessCensus(
+    scopedDb,
+    {
+      adapterKey,
+      sourceId,
+      leaseToken: lease.leaseToken,
+      slice,
+      scope: publisherScope,
+      identities: listing.value.censusIdentities,
+      publisherCount: listing.value.publisherCount,
+      observedAt: now(),
+    },
+    lease.fencedDb,
+  );
   return Result.ok(summary);
 };
 

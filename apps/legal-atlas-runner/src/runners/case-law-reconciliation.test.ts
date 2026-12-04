@@ -500,6 +500,32 @@ describe("case law reconciliation loop", () => {
     });
   });
 
+  test("unconfirmed renewals back off only the affected source", async () => {
+    const run = await runLoop({
+      responders: [
+        [
+          "cz-regional",
+          () => ({
+            turn: RECONCILIATION_TURN.LEASE_LOST,
+            leaseRenewalUnconfirmed: true,
+          }),
+        ],
+        ["cz-ns", () => WORKED],
+      ],
+      turns: 6,
+    });
+
+    expect(turnOrder(run)).toEqual([
+      "cz-regional",
+      "cz-ns",
+      "cz-regional",
+      "cz-ns",
+      "cz-ns",
+      "cz-ns",
+    ]);
+    expect(run.summaries.at(0)).toMatchObject({ leaseLost: 2, errored: 0 });
+  });
+
   test("a failure is reported with the error that caused it", async () => {
     const failure = new Error("transient");
     const run = await runLoop({
