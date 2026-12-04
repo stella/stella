@@ -10,8 +10,6 @@ ALTER TABLE "case_law_sources" ADD COLUMN "reported_total_unreadable_since" time
 ALTER TABLE "case_law_sources" ADD COLUMN "reported_total_error_tag" varchar(64);--> statement-breakpoint
 ALTER TABLE "case_law_sources" ADD CONSTRAINT "case_law_sources_reported_total_unreadable_pair" CHECK (("reported_total_unreadable_since" IS NULL) = ("reported_total_error_tag" IS NULL)
         AND ("reported_total_unreadable_since" IS NULL OR "reported_total_read_at" IS NOT NULL)) NOT VALID;--> statement-breakpoint
-ALTER TABLE "case_law_sources"
-  VALIDATE CONSTRAINT "case_law_sources_reported_total_unreadable_pair";--> statement-breakpoint
 
 -- The ingestion role's UPDATE on this table is column-scoped: the total poll
 -- records each read through these columns only if they are named here.
