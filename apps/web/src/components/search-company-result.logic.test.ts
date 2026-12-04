@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import type { RegistryHit } from "@/components/templates/registry-autofill";
 import { LOOKUP_REGISTRY_OPTIONS } from "@/components/templates/registry-options";
 
 import {
   AUTOMATIC_REGISTRY_OPTIONS,
   getRegistryQueryHint,
+  isWithheldRegistryHolder,
   REGISTRY_COUNTRY_GROUPS,
   resolveExpandedRegistryCountries,
 } from "./search-company-result.logic";
@@ -30,6 +32,17 @@ describe("country-grouped registry search", () => {
         (registry) => registry.country === "SK",
       ).map((registry) => registry.slug),
     ).toEqual(["rpo"]);
+  });
+
+  test("keeps the ERÚ licence register selectable but out of automatic Czech search", () => {
+    expect(
+      LOOKUP_REGISTRY_OPTIONS.some((registry) => registry.slug === "eru"),
+    ).toBe(true);
+    expect(
+      AUTOMATIC_REGISTRY_OPTIONS.filter(
+        (registry) => registry.country === "CZ",
+      ).map((registry) => registry.slug),
+    ).toEqual(["ares"]);
   });
 
   test("places each automatically searched registry exactly once in its own country group", () => {
@@ -126,4 +139,59 @@ describe("country-grouped registry search", () => {
       ).toEqual([]);
     }
   });
+});
+
+test("only a licence with a withheld holder shows the withheld label", () => {
+  const base = {
+    registry: "eru",
+    id: "119900053",
+    name: "Holder withheld by the register",
+    legalForm: null,
+    address: null,
+    registryUrl: "https://example.invalid/cz/eru/119900053",
+  } as const;
+  type Licence = Extract<
+    NonNullable<RegistryHit["details"]>,
+    { registry: "eru" }
+  >["licence"];
+  const licence: Omit<Licence, "holder"> = {
+    licenceNumber: "119900053",
+    type: { code: "11", name: "výroba elektřiny" },
+    status: "Udělená licence",
+    startedOn: null,
+    authorisedOn: null,
+    version: null,
+    totals: null,
+    facilities: [],
+    dataUpdatedAt: null,
+    source_url: "https://example.invalid/cz/eru/119900053",
+  };
+  expect(
+    isWithheldRegistryHolder({
+      ...base,
+      details: {
+        registry: "eru",
+        licence: { ...licence, holder: { status: "withheld" } },
+      },
+    }),
+  ).toBe(true);
+  expect(
+    isWithheldRegistryHolder({
+      ...base,
+      name: "Lhotická energetika a.s.",
+      details: {
+        registry: "eru",
+        licence: {
+          ...licence,
+          holder: {
+            status: "published",
+            name: "Lhotická energetika a.s.",
+            ico: "99000008",
+            address: null,
+          },
+        },
+      },
+    }),
+  ).toBe(false);
+  expect(isWithheldRegistryHolder(base)).toBe(false);
 });

@@ -2412,6 +2412,8 @@ export const LOOKUP_BUSINESS_REGISTRY_PROJECTION = v.variant("type", [
       type: v.literal("search"),
       registry: v.string(),
       hits: v.array(businessRegistryHitProjection),
+      withheldMatches: v.optional(v.number()),
+      withheldNote: v.optional(v.string()),
     }),
   ),
   projectionBranch(

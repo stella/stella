@@ -749,6 +749,9 @@
     "registryCredentialUserAgentHint": "Enter an organization name and contact email. Saved securely for everyone in your organization.",
     "registryDetails": {
       "enrichmentUnavailable": "Commercial-register details are temporarily unavailable",
+      "holderWithheld": "Holder withheld by the register (natural person)",
+      "informationalExtract": "The register publishes this as an informational extract, not an official record.",
+      "licenceNumber": "Licence number",
       "tradeLicence": "Trade licence",
       "tradeLicencesAbsent": "No trade licences are listed in ARES.",
       "tradeRegisterUnavailable": "Trade register details are temporarily unavailable."

@@ -44,6 +44,7 @@ the `/browser` subpath.
 | Subpath   | Jurisdiction   | Registry                                                                                                                      |
 | --------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `/ares`   | Czech Republic | [ARES](https://ares.gov.cz) — public open API                                                                                 |
+| `/eru`    | Czech Republic | [ERÚ licence register](https://licence.eru.gov.cz) — energy licences, informational extract                                   |
 | `/brreg`  | Norway         | [Brønnøysundregistrene](https://data.brreg.no/enhetsregisteret/api/docs/index.html) — public open API                         |
 | `/denue`  | Mexico         | [INEGI DENUE](https://www.inegi.org.mx/servicios/api_denue.html) — official establishment / economic-unit API; token required |
 | `/sudreg` | Croatia        | [Sudski registar](https://sudreg.pravosudje.hr) — public company lookup                                                       |

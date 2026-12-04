@@ -7,12 +7,17 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { getOrganizationRegistryHandler } from "@/api/lib/business-registries/credentials";
-import { executeRegistryLookup } from "@/api/lib/business-registries/dispatch";
+import {
+  BUSINESS_REGISTRY_DISPATCH,
+  executeRegistryLookup,
+  unsupportedFacilityFilter,
+} from "@/api/lib/business-registries/dispatch";
 import type {
   BusinessRegistrySlug,
   LoadRegistryWebSearch,
   RegistryLookupResponse,
 } from "@/api/lib/business-registries/dispatch";
+import type { RegistryFacilityFilter } from "@/api/lib/business-registries/facility-filter";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 type LookupBusinessRegistryProps = {
@@ -21,7 +26,9 @@ type LookupBusinessRegistryProps = {
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
   registry: BusinessRegistrySlug;
-  q: string;
+  /** Optional only with `facility` on a register that searches facilities. */
+  q?: string | undefined;
+  facility?: RegistryFacilityFilter | undefined;
   detail?: BusinessRegistryLookupDetail | undefined;
   executeLookup?: typeof executeRegistryLookup | undefined;
   loadWebSearch: LoadRegistryWebSearch;
@@ -35,12 +42,21 @@ export const lookupBusinessRegistryShared = async ({
   organizationId,
   registry,
   q,
+  facility,
   detail,
   executeLookup = executeRegistryLookup,
   loadWebSearch,
 }: LookupBusinessRegistryProps): Promise<
   Result<RegistryLookupResponse, HandlerError>
 > => {
+  // An input the register cannot take is refused before its configuration
+  // is read: no credential makes it valid.
+  if (
+    facility !== undefined &&
+    BUSINESS_REGISTRY_DISPATCH[registry].facilitySearch === undefined
+  ) {
+    return Result.err(unsupportedFacilityFilter(registry));
+  }
   const configured = await Result.tryPromise({
     try: async () =>
       await getOrganizationRegistryHandler({
@@ -72,6 +88,7 @@ export const lookupBusinessRegistryShared = async ({
   const result = await executeLookup({
     handler,
     query: q,
+    facility,
     detail,
     observer,
     permit,

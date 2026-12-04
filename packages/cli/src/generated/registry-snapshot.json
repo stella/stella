@@ -6195,6 +6195,7 @@
                           "companies-house",
                           "denue",
                           "edgar",
+                          "eru",
                           "gcis",
                           "krs",
                           "orsr",
@@ -9756,7 +9757,7 @@
     "description": "Look up a company in a public business register. Returned IDs identify register records. Full KRS records include representation, filing mentions and recent history. Use save_contact before read_contact.",
     "inputSchema": {
       "type": "object",
-      "required": ["registry", "query"],
+      "required": ["registry"],
       "additionalProperties": false,
       "properties": {
         "registry": {
@@ -9766,6 +9767,7 @@
             "companies-house",
             "denue",
             "edgar",
+            "eru",
             "gcis",
             "krs",
             "orsr",
@@ -9775,7 +9777,7 @@
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full)."
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences: an IČO, a licence number, the start of a holder name or a facility filter. Each call makes up to 7 requests, at most 5 of them licence details; results are an informational extract."
         },
         "query": {
           "type": "string",
@@ -9787,6 +9789,82 @@
           "enum": ["standard", "full"],
           "type": "string",
           "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, RŽP trade licences for ARES, or Companies House officers, PSCs and charges. Default: standard."
+        },
+        "facility": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility municipality"
+            },
+            "street": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility street"
+            },
+            "cadastre": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Cadastral area code or name"
+            },
+            "licence_type": {
+              "enum": [
+                "electricity_generation",
+                "electricity_distribution",
+                "electricity_transmission",
+                "electricity_trading",
+                "electricity_storage",
+                "gas_production",
+                "gas_distribution",
+                "gas_transmission",
+                "gas_trading",
+                "gas_storage",
+                "heat_generation",
+                "heat_distribution"
+              ],
+              "type": "string",
+              "description": "Licence type"
+            },
+            "status": {
+              "enum": [
+                "granted",
+                "in_proceedings",
+                "refused",
+                "lapsed",
+                "proceedings_discontinued",
+                "revoked"
+              ],
+              "type": "string",
+              "description": "Licence status"
+            },
+            "min_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min electric MW"
+            },
+            "max_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max electric MW"
+            },
+            "min_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min thermal MW"
+            },
+            "max_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max thermal MW"
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "description": "eru only: licensed-facility and licence filters; query may then be omitted."
         }
       }
     },
@@ -9881,6 +9959,12 @@
               "registryUrl"
             ]
           }
+        },
+        "withheldMatches": {
+          "type": "number"
+        },
+        "withheldNote": {
+          "type": "string"
         },
         "candidates": {
           "type": "array",

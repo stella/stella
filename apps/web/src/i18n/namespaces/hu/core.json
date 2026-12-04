@@ -749,6 +749,9 @@
     "registryCredentialUserAgentHint": "Adja meg a szervezet nevét és egy kapcsolattartási e-mail-címet. Az adatokat biztonságosan mentjük a szervezet minden tagja számára.",
     "registryDetails": {
       "enrichmentUnavailable": "A cégnyilvántartás adatai átmenetileg nem érhetők el",
+      "holderWithheld": "A nyilvántartás nem teszi közzé a jogosultat (természetes személy)",
+      "informationalExtract": "A nyilvántartás ezt a kivonatot csak tájékoztató jelleggel teszi közzé, nem hivatalos okirat.",
+      "licenceNumber": "Engedélyszám",
       "tradeLicence": "Tevékenységi engedély",
       "tradeLicencesAbsent": "Az ARES nem tart nyilván tevékenységi engedélyt.",
       "tradeRegisterUnavailable": "A tevékenységi engedélyek nyilvántartási adatai átmenetileg nem érhetők el."

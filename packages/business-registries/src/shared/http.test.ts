@@ -2,12 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { isRecord } from "./guards.js";
 import {
-  parseRetryAfterMs,
   performRegistryRequest,
   rateLimitedError,
   readRegistryJson,
   registryFetch,
 } from "./http.js";
+import { parseRetryAfterMs } from "./retry-after.js";
 
 // Distinct marker errors so assertions can tell which mapping fired.
 class RequestMarkerError extends Error {

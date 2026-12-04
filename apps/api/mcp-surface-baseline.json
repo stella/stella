@@ -27,8 +27,8 @@
       "documents": {"title": 25, "description": 506, "inputSchema": 3326, "outputSchema": 1300, "annotations": 126, "payloadUtf8Bytes": 5430}
     },
     "configure_template_fields": {
-      "advanced": {"title": 25, "description": 405, "inputSchema": 5212, "outputSchema": 2529, "annotations": 125, "payloadUtf8Bytes": 8451},
-      "default": {"title": 25, "description": 405, "inputSchema": 5212, "outputSchema": 2529, "annotations": 125, "payloadUtf8Bytes": 8451}
+      "advanced": {"title": 25, "description": 405, "inputSchema": 5218, "outputSchema": 2529, "annotations": 125, "payloadUtf8Bytes": 8457},
+      "default": {"title": 25, "description": 405, "inputSchema": 5218, "outputSchema": 2529, "annotations": 125, "payloadUtf8Bytes": 8457}
     },
     "create_organization": {
       "advanced": {"title": 19, "description": 275, "inputSchema": 513, "outputSchema": 667, "annotations": 121, "payloadUtf8Bytes": 1744}
@@ -162,9 +162,9 @@
       "default": {"title": 17, "description": 587, "inputSchema": 1522, "outputSchema": 2111, "annotations": 95, "payloadUtf8Bytes": 4479}
     },
     "lookup_business_registry": {
-      "advanced": {"title": 25, "description": 203, "inputSchema": 863, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2671},
-      "anonymized": {"title": 25, "description": 165, "inputSchema": 863, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2633},
-      "default": {"title": 25, "description": 203, "inputSchema": 863, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2671}
+      "advanced": {"title": 25, "description": 203, "inputSchema": 2326, "outputSchema": 1390, "annotations": 102, "payloadUtf8Bytes": 4204},
+      "anonymized": {"title": 25, "description": 165, "inputSchema": 2326, "outputSchema": 1390, "annotations": 102, "payloadUtf8Bytes": 4166},
+      "default": {"title": 25, "description": 203, "inputSchema": 2326, "outputSchema": 1390, "annotations": 102, "payloadUtf8Bytes": 4204}
     },
     "lookup_court_proceeding": {
       "advanced": {"title": 32, "description": 446, "inputSchema": 1358, "outputSchema": 1210, "annotations": 109, "payloadUtf8Bytes": 3313},

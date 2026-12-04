@@ -717,6 +717,9 @@ export const internalFailureResult = (
       message: error.message,
       hint: MCP_UPSTREAM_UNAVAILABLE_HINT,
       retryable: true,
+      ...(error.retryAfterMs === undefined
+        ? {}
+        : { retryAfterMs: error.retryAfterMs }),
     });
   }
   return structuredErrorResult({

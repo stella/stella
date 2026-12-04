@@ -55,6 +55,7 @@ import {
   EIN_DASHED_TOKEN,
   formatEinDashed,
 } from "@stll/business-registries/edgar/identifier-format";
+import { validateLicenceNumber } from "@stll/business-registries/eru";
 import { templateForTokens } from "@stll/business-registries/format-clauses";
 import { validateTaxId } from "@stll/business-registries/gcis";
 import { validateKrsNumber } from "@stll/business-registries/krs";
@@ -79,7 +80,10 @@ import {
   ORSR_IDENTIFIER_SPACED_TOKEN,
 } from "@stll/business-registries/orsr/identifier-format";
 import { validateBusinessId } from "@stll/business-registries/prh";
-import { hasCanonicalShape as hasRechercheEntreprisesShape } from "@stll/business-registries/recherche-entreprises";
+import {
+  hasCanonicalShape as hasRechercheEntreprisesShape,
+  type RechercheEntreprisesCompany,
+} from "@stll/business-registries/recherche-entreprises";
 import {
   formatSirenSpaced,
   formatSiretSpaced,
@@ -139,6 +143,7 @@ const LOOKUP_VALUE_VALIDATORS: Record<
   "companies-house": validateCompanyNumber,
   denue: validateEstablishmentId,
   edgar: validateCik,
+  eru: validateLicenceNumber,
   gcis: validateTaxId,
   krs: validateKrsNumber,
   orsr: validateOrsrIco,
@@ -299,6 +304,25 @@ const renderEdgarLookupHit = (hit: BusinessRegistryHit): string => {
   ]);
 };
 
+const isWithheldEruHolder = (hit: BusinessRegistryHit): boolean =>
+  hit.details?.registry === "eru" &&
+  hit.details.licence.holder.status === "withheld";
+
+// Mirrors the ERÚ built-in format; a seat the record lacks drops its clause.
+// A holder the register withholds has no name to print, so the reference
+// names the licence alone.
+const renderEruLookupHit = (hit: BusinessRegistryHit): string => {
+  const reference = `licence ERÚ č. ${hit.id}`;
+  if (isWithheldEruHolder(hit)) {
+    return reference;
+  }
+  const address = addressText(hit);
+  return renderLabelledParts(hit.name, [
+    address === null ? null : `se sídlem ${address}`,
+    reference,
+  ]);
+};
+
 const renderGcisLookupHit = (hit: BusinessRegistryHit): string => {
   const authority =
     hit.details?.registry === "gcis"
@@ -371,6 +395,8 @@ export const renderLookupHit = (hit: BusinessRegistryHit): string => {
       return renderDenueLookupHit(hit);
     case "edgar":
       return renderEdgarLookupHit(hit);
+    case "eru":
+      return renderEruLookupHit(hit);
     case "gcis":
       return renderGcisLookupHit(hit);
     case "rpo":
@@ -396,6 +422,23 @@ const formatAresDate = (value: string): string => {
     ? value
     : date.toLocaleDateString("cs-CZ", { dateStyle: "medium" });
 };
+
+// Keeps the baseline `hit.id` for "registry number": the dispatch already
+// sets it to the matched establishment's SIRET (14 digits) for a branch
+// lookup, falling back to the SIREN — overriding with `company.siren` would
+// drop the SIRET that selected the address.
+const rechercheEntreprisesDetailTokens = (
+  company: RechercheEntreprisesCompany,
+): Record<string, string | null> => ({
+  SIREN: company.siren,
+  SIRET: company.matchedEstablishment?.siret ?? null,
+  [SIREN_SPACED_TOKEN]: formatSirenSpaced(company.siren),
+  [SIRET_SPACED_TOKEN]: company.matchedEstablishment
+    ? formatSiretSpaced(company.matchedEstablishment.siret)
+    : null,
+  "head office address": company.headOffice?.address?.textAddress ?? null,
+  "registered on": company.registeredAt,
+});
 
 const orsrDetailTokens = (
   company: OrsrCompany,
@@ -584,25 +627,11 @@ const lookupTemplateTokens = (
       break;
     }
     case "recherche-entreprises": {
-      const { company } = details;
-      // Keep the baseline `hit.id` for "registry number": the dispatch already
-      // sets it to the matched establishment's SIRET (14 digits) for a branch
-      // lookup, falling back to the SIREN — overriding with `company.siren`
-      // would drop the SIRET that selected the address.
-      tokens.set("SIREN", company.siren);
-      tokens.set("SIRET", company.matchedEstablishment?.siret ?? null);
-      tokens.set(SIREN_SPACED_TOKEN, formatSirenSpaced(company.siren));
-      tokens.set(
-        SIRET_SPACED_TOKEN,
-        company.matchedEstablishment
-          ? formatSiretSpaced(company.matchedEstablishment.siret)
-          : null,
-      );
-      tokens.set(
-        "head office address",
-        company.headOffice?.address?.textAddress ?? null,
-      );
-      tokens.set("registered on", company.registeredAt);
+      for (const [key, value] of Object.entries(
+        rechercheEntreprisesDetailTokens(details.company),
+      )) {
+        tokens.set(key, value);
+      }
       break;
     }
     case "edgar": {
@@ -620,6 +649,15 @@ const lookupTemplateTokens = (
       tokens.set("registry number", company.taxId);
       tokens.set("registering authority", company.registerOrganization);
       tokens.set("registered on", company.setupDate);
+      break;
+    }
+    case "eru": {
+      const { licence } = details;
+      tokens.set("registered on", licence.authorisedOn);
+      // The hit's name stands in for a withheld holder; it is not a name.
+      if (licence.holder.status === "withheld") {
+        tokens.set("company name", null);
+      }
       break;
     }
     case "rpo": {

@@ -36,6 +36,11 @@
           "space": "value"
         },
         {
+          "name": "eru",
+          "kind": "namespace",
+          "space": "value"
+        },
+        {
           "name": "gcis",
           "kind": "namespace",
           "space": "value"
@@ -1445,6 +1450,322 @@
         },
         {
           "name": "runEntityCheck",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
+    "./eru": {
+      "type": "module",
+      "file": "./src/eru/index.d.ts",
+      "exports": [
+        {
+          "name": "ERU_CALL_TIMEOUT_MS",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ERU_LICENCE_STATUSES",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ERU_LICENCE_STATUS_FILTERS",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ERU_LICENCE_STATUS_FILTER_NAMES",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ERU_LICENCE_TYPES",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ERU_LICENCE_TYPE_FILTERS",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ERU_LICENCE_TYPE_FILTER_NAMES",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ERU_MAX_DETAIL_READS",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ERU_MAX_PAGE_BYTES",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ERU_ORIGIN",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "EruAPIError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "EruAddress",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruCadastreEntry",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruCapacityAttribute",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruCapacityRow",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruCapacityTable",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruCapacityValue",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruDetailReads",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "EruFacility",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruFacilityFilter",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruHolder",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruLicence",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruLicenceDetail",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruLicenceQuery",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruLicenceSearch",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruLicenceSearchResult",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruLicenceStatus",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruLicenceStatusFilter",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruLicenceType",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruLicenceTypeCode",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruLicenceTypeFilter",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruListPage",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruListRow",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruMatchedLicence",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruRateLimitedError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "EruRequest",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruRequestError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "EruResponse",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruSearchPlan",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruSession",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "EruSourceRefusedError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "EruTooBroadError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "EruUnavailableError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "EruValidationError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "classifyEruQuery",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "eruDetailRequest",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "eruFilterRequest",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "eruListRequest",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "isLicenceNumberShape",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "licenceTypeCodeOf",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "normalizeLicenceNumber",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "parseCapacityTable",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "parseLicenceDetail",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "parseListPage",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "planEruLicenceLookup",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "planEruSearch",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "readEruDetail",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "readEruFilterAnswer",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "readEruList",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "unrecognisedEruPage",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "validateLicenceNumber",
           "kind": "variable",
           "space": "value"
         }
@@ -3155,7 +3476,7 @@
     "./src/companies-house/validation.d.ts": "export declare const normalizeCompanyNumber: (input: string) => string;\nexport declare const validateCompanyNumber: (input: string) => boolean;\n",
     "./src/cpf/index.d.ts": "export { normalizeCpf, validateCpf } from \"./validation.js\";\n",
     "./src/cpf/validation.d.ts": "export declare const normalizeCpf: (input: string) => string;\nexport declare const validateCpf: (input: string) => boolean;\n",
-    "./src/default-formats.d.ts": "import type { RegistryFormatClause } from \"./format-clauses.js\";\nexport type RegistryFormatCapability = {\n    defaultFormat: string;\n    resultShape: \"full-record\" | \"search-result\";\n    type: \"registry-reference\";\n} | {\n    defaultFormat: string;\n    resultShape: \"full-record\";\n    type: \"company-specification\";\n};\nexport declare const REGISTRY_FORMAT_SLUGS: readonly [\n    \"ares\",\n    \"brreg\",\n    \"companies-house\",\n    \"denue\",\n    \"edgar\",\n    \"gcis\",\n    \"krs\",\n    \"orsr\",\n    \"prh\",\n    \"recherche-entreprises\",\n    \"rpo\",\n    \"vies\"\n];\nexport type RegistryFormatSlug = (typeof REGISTRY_FORMAT_SLUGS)[number];\nexport type RegistryFormatRun = {\n    start: number;\n    style: \"bold\" | \"italic\" | \"plain\";\n    text: string;\n};\nexport declare const parseRegistryFormatMarkdown: (text: string) => RegistryFormatRun[];\nexport declare const stripRegistryFormatMarkdown: (text: string) => string;\nexport declare const BUSINESS_REGISTRY_FORMAT_CAPABILITIES: Readonly<Record<RegistryFormatSlug, RegistryFormatCapability>>;\nexport declare const CLAUSE_DRIVEN_REGISTRY_SLUGS: readonly [\n    \"brreg\",\n    \"companies-house\",\n    \"krs\",\n    \"orsr\",\n    \"prh\",\n    \"recherche-entreprises\"\n];\nexport type ClauseDrivenRegistrySlug = (typeof CLAUSE_DRIVEN_REGISTRY_SLUGS)[number];\nexport declare const REGISTRY_DEFAULT_FORMAT_CLAUSES: Readonly<Record<ClauseDrivenRegistrySlug, readonly RegistryFormatClause[]>>;\nexport declare const isClauseDrivenRegistry: (registry: RegistryFormatSlug) => registry is ClauseDrivenRegistrySlug;\nexport declare const PREVIOUS_DEFAULT_FORMATS: Readonly<Record<Extract<RegistryFormatSlug, \"ares\" | \"brreg\" | \"companies-house\" | \"krs\" | \"orsr\" | \"prh\" | \"recherche-entreprises\">, readonly [\n    string,\n    ...string[]\n]>>;\nexport declare const isBuiltInRegistryFormat: (registry: RegistryFormatSlug, format: string) => boolean;\n",
+    "./src/default-formats.d.ts": "import type { RegistryFormatClause } from \"./format-clauses.js\";\nexport type RegistryFormatCapability = {\n    defaultFormat: string;\n    resultShape: \"full-record\" | \"search-result\";\n    type: \"registry-reference\";\n} | {\n    defaultFormat: string;\n    resultShape: \"full-record\";\n    type: \"company-specification\";\n};\nexport declare const REGISTRY_FORMAT_SLUGS: readonly [\n    \"ares\",\n    \"brreg\",\n    \"companies-house\",\n    \"denue\",\n    \"edgar\",\n    \"eru\",\n    \"gcis\",\n    \"krs\",\n    \"orsr\",\n    \"prh\",\n    \"recherche-entreprises\",\n    \"rpo\",\n    \"vies\"\n];\nexport type RegistryFormatSlug = (typeof REGISTRY_FORMAT_SLUGS)[number];\nexport type RegistryFormatRun = {\n    start: number;\n    style: \"bold\" | \"italic\" | \"plain\";\n    text: string;\n};\nexport declare const parseRegistryFormatMarkdown: (text: string) => RegistryFormatRun[];\nexport declare const stripRegistryFormatMarkdown: (text: string) => string;\nexport declare const BUSINESS_REGISTRY_FORMAT_CAPABILITIES: Readonly<Record<RegistryFormatSlug, RegistryFormatCapability>>;\nexport declare const CLAUSE_DRIVEN_REGISTRY_SLUGS: readonly [\n    \"brreg\",\n    \"companies-house\",\n    \"krs\",\n    \"orsr\",\n    \"prh\",\n    \"recherche-entreprises\"\n];\nexport type ClauseDrivenRegistrySlug = (typeof CLAUSE_DRIVEN_REGISTRY_SLUGS)[number];\nexport declare const REGISTRY_DEFAULT_FORMAT_CLAUSES: Readonly<Record<ClauseDrivenRegistrySlug, readonly RegistryFormatClause[]>>;\nexport declare const isClauseDrivenRegistry: (registry: RegistryFormatSlug) => registry is ClauseDrivenRegistrySlug;\nexport declare const PREVIOUS_DEFAULT_FORMATS: Readonly<Record<Extract<RegistryFormatSlug, \"ares\" | \"brreg\" | \"companies-house\" | \"krs\" | \"orsr\" | \"prh\" | \"recherche-entreprises\">, readonly [\n    string,\n    ...string[]\n]>>;\nexport declare const isBuiltInRegistryFormat: (registry: RegistryFormatSlug, format: string) => boolean;\n",
     "./src/denue/client.d.ts": "import type { RegistryClientOptions } from \"../shared/http.js\";\nimport type { DenueEstablishment, DenueSearchResult } from \"./types.js\";\nexport type DenueClientOptions = RegistryClientOptions & {\n    baseUrl?: string;\n    timeoutMs?: number;\n    token: string;\n};\nexport type SearchOptions = {\n    limit?: number;\n    stateCode?: string;\n};\nexport declare const lookupByEstablishmentId: (id: string, options: DenueClientOptions) => Promise<DenueEstablishment | null>;\nexport declare const searchByName: (name: string, clientOptions: DenueClientOptions, options?: SearchOptions) => Promise<DenueSearchResult[]>;\n",
     "./src/denue/errors.d.ts": "import { RegistryError } from \"../shared/errors.js\";\nexport declare class DenueError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class DenueAPIError extends DenueError {\n    readonly httpStatus: number;\n    readonly upstreamMessage: null | string;\n    constructor({ cause, message, httpStatus, upstreamMessage, }: {\n        cause?: unknown;\n        httpStatus: number;\n        message: string;\n        upstreamMessage?: null | string;\n    });\n}\nexport declare class DenueAuthError extends DenueError {\n    constructor(message: string);\n}\nexport declare class DenueValidationError extends DenueError {\n    constructor(message: string);\n}\nexport declare class DenueRequestError extends DenueError {\n    readonly url: string;\n    constructor(url: string, message: string, options?: ErrorOptions);\n}\n",
     "./src/denue/index.d.ts": "export { lookupByEstablishmentId, searchByName } from \"./client.js\";\nexport type { DenueClientOptions, SearchOptions } from \"./client.js\";\nexport { DenueAPIError, DenueAuthError, DenueError, DenueRequestError, DenueValidationError, } from \"./errors.js\";\nexport { parseEstablishment, parseSearchEntry } from \"./parse.js\";\nexport type { DenueAddress, DenueCoordinates, DenueEstablishment, DenueRawEstablishment, DenueResponse, DenueSearchResult, } from \"./types.js\";\nexport { normalizeEstablishmentId, normalizeStateCode, validateEstablishmentId, validateStateCode, } from \"./validation.js\";\n",
@@ -3176,6 +3497,13 @@
     "./src/entity-checks/pl-vat-status.d.ts": "import { Result } from \"better-result\";\nimport type { RegistryRequestObservation } from \"../shared/request-observer.js\";\nimport type { EntityCheckSource, EntityCheckSourceError, SourceAnswer } from \"./result.js\";\nexport declare const PL_VAT_STATUS_SOURCE: EntityCheckSource;\nexport declare const PL_VAT_STATUSES: readonly [\n    \"active\",\n    \"exempt\",\n    \"not-listed\",\n    \"not-registered\"\n];\nexport type PlVatStatusRecord = {\n    publisherRequestId: string;\n    requestedDate: string;\n    vatStatus: (typeof PL_VAT_STATUSES)[number];\n};\ntype PlVatAnswer = SourceAnswer<never, null>;\ntype PlVatResult = Result<PlVatAnswer, EntityCheckSourceError>;\ntype CheckOptions = {\n    asOf?: string | undefined;\n    nip: string;\n    observer: RegistryRequestObservation;\n    reserveRequest?: ((signal?: AbortSignal) => Promise<boolean>) | undefined;\n    signal: AbortSignal | undefined;\n};\nexport declare const checkPlVatStatus: ({ nip, asOf, signal, observer, reserveRequest, }: CheckOptions) => Promise<PlVatResult>;\nexport {};\n",
     "./src/entity-checks/result.d.ts": "import type { Err, TaggedErrorClass } from \"better-result\";\nimport type { PlVatStatusRecord } from \"./pl-vat-status.js\";\nexport type EntityCheckSubject = {\n    birthDate: string;\n    firstName: string;\n    lastName: string;\n    type: \"person\";\n} | {\n    type: \"company-id\";\n    value: string;\n} | {\n    type: \"tax-id\";\n    value: string;\n};\nexport declare const ENTITY_CHECK_SUBJECT_TYPES: readonly [\n    \"company-id\",\n    \"tax-id\",\n    \"person\"\n];\nexport type EntityCheckSubjectType = (typeof ENTITY_CHECK_SUBJECT_TYPES)[number];\nexport type CheckedEntityCheckSubject = Exclude<EntityCheckSubject, {\n    type: \"tax-id\";\n}> | {\n    derivedFrom: null | {\n        type: \"company-id\";\n        value: string;\n    };\n    type: \"tax-id\";\n    value: string;\n};\nexport type EntityCheckSource = {\n    authority: string;\n    name: string;\n    url: string;\n};\nexport declare const ENTITY_CHECK_UNAVAILABLE_REASONS: readonly [\n    \"timeout\",\n    \"network\",\n    \"http-error\",\n    \"outage-page\",\n    \"soap-fault\",\n    \"malformed-response\",\n    \"source-error\"\n];\nexport type EntityCheckUnavailableReason = (typeof ENTITY_CHECK_UNAVAILABLE_REASONS)[number];\nexport declare const ENTITY_CHECK_NOT_COVERED_REASONS: readonly [\n    \"subject-type-not-supported\",\n    \"tax-id-required\"\n];\ntype EntityCheckNotCoveredReason = (typeof ENTITY_CHECK_NOT_COVERED_REASONS)[number];\ntype EntityCheckOutcomeBase<TKind extends string> = {\n    kind: TKind;\n    source: EntityCheckSource;\n    subject: CheckedEntityCheckSubject;\n};\nexport type EntityCheckOutcome<TKind extends string, TFinding, TRecord> = (EntityCheckOutcomeBase<TKind> & {\n    checkedAt: string;\n    detail: null | string;\n    reason: EntityCheckUnavailableReason;\n    status: \"unavailable\";\n}) | (EntityCheckOutcomeBase<TKind> & {\n    checkedAt: string;\n    findings: [\n        TFinding,\n        ...TFinding[]\n    ];\n    record: TRecord;\n    sourceDataAsOf: null | string;\n    status: \"found\";\n    totalMatches: number;\n}) | (EntityCheckOutcomeBase<TKind> & {\n    checkedAt: string;\n    record: TRecord;\n    sourceDataAsOf: null | string;\n    status: \"clear\";\n    vatRegistration?: PlVatStatusRecord;\n}) | (EntityCheckOutcomeBase<TKind> & {\n    checkedAt: string;\n    sourceDataAsOf: null | string;\n    status: \"not-registered\";\n    vatRegistration?: PlVatStatusRecord;\n}) | (EntityCheckOutcomeBase<TKind> & {\n    reason: EntityCheckNotCoveredReason;\n    status: \"not-covered\";\n    supportedSubjectTypes: EntityCheckSubjectType[];\n});\nexport type SourceAnswer<TFinding, TRecord> = {\n    findings: [\n        TFinding,\n        ...TFinding[]\n    ];\n    record: TRecord;\n    sourceDataAsOf: null | string;\n    totalMatches: number;\n    type: \"found\";\n} | {\n    record: TRecord;\n    sourceDataAsOf: null | string;\n    type: \"clear\";\n    vatRegistration?: PlVatStatusRecord;\n} | {\n    sourceDataAsOf: null | string;\n    type: \"not-registered\";\n    vatRegistration?: PlVatStatusRecord;\n};\ndeclare const EntityCheckInputErrorBase: TaggedErrorClass<\"EntityCheckInputError\">;\nexport declare class EntityCheckInputError extends EntityCheckInputErrorBase<{\n    message: string;\n}> {\n}\ndeclare const EntityCheckUnavailableErrorBase: TaggedErrorClass<\"EntityCheckUnavailableError\">;\nexport declare class EntityCheckUnavailableError extends EntityCheckUnavailableErrorBase<{\n    detail: null | string;\n    message: string;\n    reason: EntityCheckUnavailableReason;\n}> {\n}\ndeclare const EntityCheckCancelledErrorBase: TaggedErrorClass<\"EntityCheckCancelledError\">;\nexport declare class EntityCheckCancelledError extends EntityCheckCancelledErrorBase<{\n    message: string;\n}> {\n}\nexport type EntityCheckSourceError = EntityCheckCancelledError | EntityCheckUnavailableError;\nexport declare const unavailable: ({ reason, message, detail, }: {\n    detail?: null | string;\n    message: string;\n    reason: EntityCheckUnavailableReason;\n}) => Err<never, EntityCheckUnavailableError>;\nexport declare const nowInstant: () => string;\nexport {};\n",
     "./src/entity-checks/run.d.ts": "import { Result } from \"better-result\";\nimport type { RegistryRequestObservation } from \"../shared/request-observer.js\";\nimport type { CzInsolvencyFinding } from \"./cz-insolvency.js\";\nimport type { CzVatPayerRecord, CzVatReliabilityFinding } from \"./cz-vat-reliability.js\";\nimport { EntityCheckInputError } from \"./result.js\";\nimport type { EntityCheckCancelledError, EntityCheckOutcome, EntityCheckSubject } from \"./result.js\";\nexport declare const ENTITY_CHECK_KINDS: readonly [\n    \"cz-insolvency\",\n    \"cz-vat-reliability\",\n    \"pl-vat-status\"\n];\nexport type EntityCheckKind = (typeof ENTITY_CHECK_KINDS)[number];\ntype EntityCheckFindings = {\n    \"cz-insolvency\": CzInsolvencyFinding;\n    \"cz-vat-reliability\": CzVatReliabilityFinding;\n    \"pl-vat-status\": never;\n};\ntype EntityCheckRecords = {\n    \"cz-insolvency\": null;\n    \"cz-vat-reliability\": CzVatPayerRecord;\n    \"pl-vat-status\": null;\n};\ntype EntityCheckResultOf<TKind extends EntityCheckKind> = EntityCheckOutcome<TKind, EntityCheckFindings[TKind], EntityCheckRecords[TKind]>;\nexport type EntityCheckResult = {\n    [TKind in EntityCheckKind]: EntityCheckResultOf<TKind>;\n}[EntityCheckKind];\ntype EntityCheckError = EntityCheckCancelledError | EntityCheckInputError;\ntype RunEntityCheckOptions = {\n    asOf?: string | undefined;\n    kind: EntityCheckKind;\n    observer: RegistryRequestObservation;\n    reserveRequest?: ((signal?: AbortSignal) => Promise<boolean>) | undefined;\n    signal?: AbortSignal | undefined;\n    subject: EntityCheckSubject;\n};\nexport declare const runEntityCheck: ({ kind, subject, signal, observer, asOf, reserveRequest, }: RunEntityCheckOptions) => Promise<Result<EntityCheckResult, EntityCheckError>>;\nexport {};\n",
+    "./src/eru/errors.d.ts": "import { RegistryError } from \"../shared/errors.js\";\nimport type { EruLicenceStatus } from \"./types.js\";\nexport declare class EruError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class EruAPIError extends EruError {\n    readonly httpStatus: number;\n    constructor({ cause, message, httpStatus, }: {\n        cause?: unknown;\n        httpStatus: number;\n        message: string;\n    });\n}\nexport declare class EruSourceRefusedError extends EruAPIError {\n    constructor(httpStatus: number);\n}\nexport declare class EruRateLimitedError extends EruAPIError {\n    readonly retryAfterMs: null | number;\n    constructor(retryAfterMs: null | number);\n}\nexport declare class EruUnavailableError extends EruAPIError {\n    readonly retryable: boolean;\n    constructor(httpStatus: number, message: string, { retryable, cause }: {\n        cause?: unknown;\n        retryable: boolean;\n    });\n}\nexport declare const unrecognisedEruPage: (problem: string, httpStatus?: number) => EruUnavailableError;\nexport declare class EruRequestError extends EruError {\n    readonly url: string;\n    constructor(url: string, message: string, options?: ErrorOptions);\n}\nexport declare class EruValidationError extends EruError {\n    constructor(message: string);\n}\nexport type EruMatchedLicence = {\n    licenceNumber: string;\n    status: EruLicenceStatus;\n};\nexport declare class EruTooBroadError extends EruError {\n    readonly matched: number;\n    readonly licences: readonly EruMatchedLicence[];\n    readonly limit: number;\n    constructor({ matched, licences, limit, }: {\n        licences: readonly EruMatchedLicence[];\n        limit: number;\n        matched: number;\n    });\n}\n",
+    "./src/eru/html.d.ts": "export declare const decodeEntities: (text: string) => string;\nexport declare const stripComments: (html: string) => string;\nexport declare const collapseWhitespace: (text: string) => string;\nexport declare const htmlText: (html: string) => string;\nexport declare const linesOf: (html: string) => string[];\nexport declare const htmlAttribute: (tag: string, name: string) => null | string;\nexport type HtmlTable = {\n    inner: string;\n    openTag: string;\n    start: number;\n};\nexport declare const tablesOf: (html: string) => HtmlTable[];\nexport declare const tablesNamed: (html: string, name: string) => HtmlTable[];\nexport type HtmlCell = {\n    attributes: string;\n    colspan: number;\n    html: string;\n    tag: \"td\" | \"th\";\n    text: string;\n};\nexport type HtmlRow = {\n    attributes: string;\n    cells: HtmlCell[];\n};\nexport declare const rowsOf: (table: HtmlTable) => HtmlRow[];\nexport declare const rowsWithClass: (html: string, classNames: readonly string[]) => HtmlRow[];\n",
+    "./src/eru/index.d.ts": "export { classifyEruQuery, ERU_CALL_TIMEOUT_MS, ERU_MAX_DETAIL_READS, ERU_MAX_PAGE_BYTES, eruDetailRequest, eruFilterRequest, eruListRequest, planEruLicenceLookup, planEruSearch, readEruDetail, readEruFilterAnswer, readEruList, } from \"./request.js\";\nexport type { EruDetailReads, EruRequest, EruResponse, EruSearchPlan, EruSession, } from \"./request.js\";\nexport { EruAPIError, EruError, EruRateLimitedError, EruRequestError, EruSourceRefusedError, EruTooBroadError, EruUnavailableError, EruValidationError, unrecognisedEruPage, } from \"./errors.js\";\nexport type { EruMatchedLicence } from \"./errors.js\";\nexport { ERU_ORIGIN, parseCapacityTable, parseLicenceDetail, parseListPage, } from \"./parse.js\";\nexport { ERU_LICENCE_STATUS_FILTER_NAMES, ERU_LICENCE_STATUS_FILTERS, ERU_LICENCE_STATUSES, ERU_LICENCE_TYPE_FILTER_NAMES, ERU_LICENCE_TYPE_FILTERS, ERU_LICENCE_TYPES, } from \"./types.js\";\nexport type { EruAddress, EruCadastreEntry, EruCapacityAttribute, EruCapacityRow, EruCapacityTable, EruCapacityValue, EruFacility, EruFacilityFilter, EruHolder, EruLicence, EruLicenceDetail, EruLicenceQuery, EruLicenceSearch, EruLicenceSearchResult, EruLicenceStatus, EruLicenceStatusFilter, EruLicenceType, EruLicenceTypeCode, EruLicenceTypeFilter, EruListPage, EruListRow, } from \"./types.js\";\nexport { isLicenceNumberShape, licenceTypeCodeOf, normalizeLicenceNumber, validateLicenceNumber, } from \"./validation.js\";\n",
+    "./src/eru/parse.d.ts": "import { Result } from \"better-result\";\nimport { type HtmlTable } from \"./html.js\";\nimport { type EruAddress, type EruCapacityTable, type EruLicenceDetail, type EruListPage } from \"./types.js\";\nexport declare const ERU_ORIGIN = \"https://licence.eru.gov.cz\";\nexport type EruMarkupProblem = string;\nexport declare const parseRegisterNumber: (text: string) => null | number;\nexport declare const parseRegisterDate: (text: string) => Result<null | string, EruMarkupProblem>;\nexport declare const parseDataUpdatedAt: (html: string) => null | string;\nexport declare const parseAddressParts: (parts: readonly string[]) => EruAddress | null;\nexport declare const parseListPage: (rawHtml: string) => Result<EruListPage, EruMarkupProblem>;\nexport declare const parseFilterEcho: (rawHtml: string) => Result<ReadonlyMap<string, string>, EruMarkupProblem>;\nexport declare const parseCapacityTable: (table: HtmlTable) => EruCapacityTable;\nexport declare const parseLicenceDetail: (rawHtml: string, expectedLicenceNumber: string) => Result<EruLicenceDetail, EruMarkupProblem>;\n",
+    "./src/eru/request.d.ts": "import { Result } from \"better-result\";\nimport { EruRateLimitedError, EruSourceRefusedError, EruTooBroadError, EruUnavailableError, EruValidationError } from \"./errors.js\";\nimport { type EruLicence, type EruLicenceQuery, type EruLicenceSearch, type EruListRow } from \"./types.js\";\nexport declare const ERU_MAX_DETAIL_READS = 5;\nexport declare const ERU_CALL_TIMEOUT_MS = 30000;\nexport declare const ERU_MAX_PAGE_BYTES: number;\nexport type EruRequest = {\n    body?: string;\n    headers: Record<string, string>;\n    method: \"GET\" | \"POST\";\n    url: string;\n};\nexport type EruResponse = {\n    body: Uint8Array;\n    headers: Headers;\n    status: number;\n};\ntype FormFields = {\n    cadastreType: \"CadasterId\" | \"CadasterName\";\n    numbers: Map<string, number>;\n    selects: Map<string, string>;\n    text: Map<string, string>;\n};\nexport type EruSearchPlan = {\n    readonly fields: FormFields;\n    readonly query: EruLicenceQuery | undefined;\n};\nexport type EruSession = {\n    readonly cookie: string;\n};\nexport type EruDetailReads = {\n    rows: EruListRow[];\n    withheldMatches: number;\n};\nexport declare const classifyEruQuery: (input: string) => Result<EruLicenceQuery, EruValidationError>;\nexport declare const planEruSearch: (search: EruLicenceSearch) => Result<EruSearchPlan, EruValidationError>;\nexport declare const planEruLicenceLookup: (licenceNumber: string) => Result<EruSearchPlan, EruValidationError>;\nexport declare const eruFilterRequest: ({ fields }: EruSearchPlan) => EruRequest;\nexport declare const eruListRequest: (session: EruSession) => EruRequest;\nexport declare const eruDetailRequest: (row: EruListRow, session: EruSession) => EruRequest;\ntype EruAnswerError = EruRateLimitedError | EruSourceRefusedError | EruUnavailableError;\nexport declare const readEruFilterAnswer: (response: EruResponse) => Result<EruSession, EruAnswerError>;\nexport declare const readEruList: ({ query, fields }: EruSearchPlan, response: EruResponse) => Result<EruDetailReads, EruAnswerError | EruTooBroadError>;\nexport declare const readEruDetail: ({ query }: EruSearchPlan, row: EruListRow, response: EruResponse) => Result<EruLicence, EruAnswerError>;\nexport {};\n",
+    "./src/eru/types.d.ts": "export declare const ERU_LICENCE_TYPES: {\n    readonly \"11\": \"výroba elektřiny\";\n    readonly \"12\": \"distribuce elektřiny\";\n    readonly \"13\": \"přenos elektřiny\";\n    readonly \"14\": \"obchod s elektřinou\";\n    readonly \"17\": \"ukládání elektřiny\";\n    readonly \"21\": \"výroba plynu\";\n    readonly \"22\": \"distribuce plynu\";\n    readonly \"23\": \"přeprava plynu\";\n    readonly \"24\": \"obchod s plynem\";\n    readonly \"25\": \"uskladňování plynu\";\n    readonly \"31\": \"výroba tepelné energie\";\n    readonly \"32\": \"rozvod tepelné energie\";\n};\nexport type EruLicenceTypeCode = keyof typeof ERU_LICENCE_TYPES;\nexport type EruLicenceType = {\n    code: EruLicenceTypeCode;\n    name: (typeof ERU_LICENCE_TYPES)[EruLicenceTypeCode];\n};\nexport declare const ERU_LICENCE_TYPE_FILTER_NAMES: readonly [\n    \"electricity_generation\",\n    \"electricity_distribution\",\n    \"electricity_transmission\",\n    \"electricity_trading\",\n    \"electricity_storage\",\n    \"gas_production\",\n    \"gas_distribution\",\n    \"gas_transmission\",\n    \"gas_trading\",\n    \"gas_storage\",\n    \"heat_generation\",\n    \"heat_distribution\"\n];\nexport type EruLicenceTypeFilter = (typeof ERU_LICENCE_TYPE_FILTER_NAMES)[number];\nexport declare const ERU_LICENCE_TYPE_FILTERS: Readonly<Record<EruLicenceTypeFilter, EruLicenceTypeCode>>;\nexport declare const ERU_LICENCE_STATUSES: readonly [\n    \"Udělená licence\",\n    \"Ve správním řízení\",\n    \"Zamítnutá žádost\",\n    \"Zaniklá licence\",\n    \"Zastavené správní řízení\",\n    \"Zrušená licence\"\n];\nexport type EruLicenceStatus = (typeof ERU_LICENCE_STATUSES)[number];\nexport declare const ERU_LICENCE_STATUS_FILTER_NAMES: readonly [\n    \"granted\",\n    \"in_proceedings\",\n    \"refused\",\n    \"lapsed\",\n    \"proceedings_discontinued\",\n    \"revoked\"\n];\nexport type EruLicenceStatusFilter = (typeof ERU_LICENCE_STATUS_FILTER_NAMES)[number];\nexport declare const ERU_LICENCE_STATUS_FILTERS: Readonly<Record<EruLicenceStatusFilter, EruLicenceStatus>>;\nexport type EruFacilityFilter = {\n    cadastre?: string | undefined;\n    city?: string | undefined;\n    licenceType?: EruLicenceTypeFilter | undefined;\n    maxElectricMw?: number | undefined;\n    maxThermalMw?: number | undefined;\n    minElectricMw?: number | undefined;\n    minThermalMw?: number | undefined;\n    status?: EruLicenceStatusFilter | undefined;\n    street?: string | undefined;\n};\nexport type EruLicenceQuery = {\n    ico: string;\n    type: \"holder-ico\";\n} | {\n    licenceNumber: string;\n    type: \"licence-number\";\n} | {\n    name: string;\n    type: \"holder-name\";\n};\nexport type EruLicenceSearch = {\n    facility?: EruFacilityFilter | undefined;\n    query?: EruLicenceQuery | undefined;\n};\nexport type EruAddress = {\n    city: null | string;\n    country: null | string;\n    district: null | string;\n    postalCode: null | string;\n    region: null | string;\n    street: null | string;\n    textAddress: string;\n};\nexport type EruHolder = {\n    address: EruAddress | null;\n    ico: null | string;\n    name: string;\n    status: \"published\";\n} | {\n    status: \"withheld\";\n};\nexport type EruCapacityValue = {\n    column: string;\n    value: null | number;\n};\nexport type EruCapacityRow = {\n    label: string;\n    values: EruCapacityValue[];\n};\nexport type EruCapacityAttribute = {\n    label: string;\n    value: string;\n};\nexport type EruCapacityTable = {\n    attributes: EruCapacityAttribute[];\n    heading: null | string;\n    rows: EruCapacityRow[];\n    unit: null | string;\n};\nexport type EruCadastreEntry = {\n    area: null | string;\n    code: null | string;\n    municipality: null | string;\n    parcels: null | string;\n};\nexport type EruFacility = {\n    address: EruAddress | null;\n    cadastre: EruCadastreEntry[];\n    capacities: EruCapacityTable | null;\n    name: null | string;\n    number: string;\n};\nexport type EruLicence = {\n    authorisedOn: null | string;\n    dataUpdatedAt: null | string;\n    facilities: EruFacility[];\n    holder: EruHolder;\n    licenceNumber: string;\n    source_url: string;\n    startedOn: null | string;\n    status: EruLicenceStatus;\n    totals: EruCapacityTable | null;\n    type: EruLicenceType;\n    version: null | number;\n};\nexport type EruListRow = {\n    city: null | string;\n    detailUrl: string;\n    district: null | string;\n    facilityNumbers: readonly string[];\n    holderName: null | string;\n    licenceNumber: string;\n    region: null | string;\n    status: EruLicenceStatus;\n};\nexport type EruListPage = {\n    rows: EruListRow[];\n    total: number;\n};\nexport type EruLicenceSearchResult = {\n    licences: EruLicence[];\n    withheldMatches: number;\n};\nexport type EruLicenceDetail = Omit<EruLicence, \"source_url\" | \"status\">;\n",
+    "./src/eru/validation.d.ts": "import { normalizeIco, validateIco } from \"../ares/validation.js\";\nimport { type EruLicenceTypeCode } from \"./types.js\";\nexport { normalizeIco, validateIco };\nexport declare const normalizeLicenceNumber: (input: string) => string;\nexport declare const isLicenceNumberShape: (input: string) => boolean;\nexport declare const licenceTypeCodeOf: (licenceNumber: string) => EruLicenceTypeCode | null;\nexport declare const validateLicenceNumber: (input: string) => boolean;\n",
     "./src/format-clauses.d.ts": "export type RegistryFormatClause = {\n    readonly requires: readonly string[];\n    readonly separator?: string;\n    readonly template: string;\n};\nexport declare const formatFromClauses: (clauses: readonly RegistryFormatClause[]) => string;\nexport declare const clausesForTokens: (clauses: readonly RegistryFormatClause[], tokens: Readonly<Record<string, null | string | undefined>>) => RegistryFormatClause[];\nexport declare const templateForTokens: (clauses: readonly RegistryFormatClause[], tokens: Readonly<Record<string, null | string | undefined>>) => string;\n",
     "./src/gcis/client.d.ts": "import type { RegistryClientOptions } from \"../shared/http.js\";\nimport type { GcisCompany, GcisSearchResult } from \"./types.js\";\nexport declare const lookupByTaxId: (taxId: string, options: RegistryClientOptions) => Promise<GcisCompany | null>;\nexport type SearchOptions = RegistryClientOptions & {\n    activeOnly?: boolean;\n    limit?: number;\n};\nexport declare const searchByName: (name: string, options: SearchOptions) => Promise<GcisSearchResult[]>;\n",
     "./src/gcis/errors.d.ts": "import { RegistryError } from \"../shared/errors.js\";\nexport declare class GcisError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class GcisAPIError extends GcisError {\n    readonly httpStatus: number;\n    readonly upstreamMessage: null | string;\n    constructor({ cause, message, httpStatus, upstreamMessage, }: {\n        cause?: unknown;\n        httpStatus: number;\n        message: string;\n        upstreamMessage?: null | string;\n    });\n}\nexport declare class GcisValidationError extends GcisError {\n    constructor(message: string);\n}\nexport declare class GcisRequestError extends GcisError {\n    readonly url: string;\n    constructor(url: string, message: string, options?: ErrorOptions);\n}\n",
@@ -3183,7 +3511,7 @@
     "./src/gcis/parse.d.ts": "import type { GcisCompany, GcisRawCompany, GcisSearchResult } from \"./types.js\";\nexport declare const parseCompany: (raw: GcisRawCompany, now?: Date) => GcisCompany;\nexport declare const parseSearchEntry: (raw: GcisRawCompany, now?: Date) => GcisSearchResult;\n",
     "./src/gcis/types.d.ts": "export type GcisRawCompany = {\n    Business_Accounting_NO: string;\n    Capital_Stock_Amount?: number;\n    Case_Status?: string;\n    Case_Status_Desc?: string;\n    Change_Of_Approval_Data?: string;\n    Company_Location?: string;\n    Company_Name?: string;\n    Company_Setup_Date?: string;\n    Company_Status?: string;\n    Company_Status_Desc?: string;\n    Paid_In_Capital_Amount?: number;\n    Register_Organization?: string;\n    Register_Organization_Desc?: string;\n    Responsible_Name?: string;\n    Revoke_App_Date?: string;\n    Sus_App_Date?: string;\n    Sus_Beg_Date?: string;\n    Sus_End_Date?: string;\n};\nexport type GcisResponse = GcisRawCompany[];\nexport type GcisCompanyStatus = {\n    type: \"active\";\n} | {\n    type: \"dissolved\";\n} | {\n    type: \"suspended\";\n} | {\n    type: \"unknown\";\n};\nexport type GcisCompany = {\n    capitalAmount: null | number;\n    lastChangeDate: null | string;\n    lastChangeDateRoc: null | string;\n    location: null | string;\n    name: string;\n    paidInCapitalAmount: null | number;\n    registerOrganization: null | string;\n    registryUrl: string;\n    responsibleName: null | string;\n    setupDate: null | string;\n    setupDateRoc: null | string;\n    status: GcisCompanyStatus;\n    statusDescription: null | string;\n    taxId: string;\n};\nexport type GcisSearchResult = {\n    location: null | string;\n    name: string;\n    status: GcisCompanyStatus;\n    taxId: string;\n};\n",
     "./src/gcis/validation.d.ts": "export declare const normalizeTaxId: (input: string) => string;\nexport declare const validateTaxId: (input: string) => boolean;\n",
-    "./src/index.d.ts": "export * as ares from \"./ares/index.js\";\nexport * as brreg from \"./brreg/index.js\";\nexport * as companiesHouse from \"./companies-house/index.js\";\nexport * as denue from \"./denue/index.js\";\nexport * as edgar from \"./edgar/index.js\";\nexport * as entityChecks from \"./entity-checks/index.js\";\nexport * as gcis from \"./gcis/index.js\";\nexport * as krs from \"./krs/index.js\";\nexport * as orsr from \"./orsr/index.js\";\nexport * as prh from \"./prh/index.js\";\nexport * as rechercheEntreprises from \"./recherche-entreprises/index.js\";\nexport * as rpo from \"./rpo/index.js\";\nexport * as shared from \"./shared/index.js\";\nexport * as sudreg from \"./sudreg/index.js\";\nexport * as vies from \"./vies/index.js\";\nexport * as zefix from \"./zefix/index.js\";\n",
+    "./src/index.d.ts": "export * as ares from \"./ares/index.js\";\nexport * as brreg from \"./brreg/index.js\";\nexport * as companiesHouse from \"./companies-house/index.js\";\nexport * as denue from \"./denue/index.js\";\nexport * as edgar from \"./edgar/index.js\";\nexport * as entityChecks from \"./entity-checks/index.js\";\nexport * as eru from \"./eru/index.js\";\nexport * as gcis from \"./gcis/index.js\";\nexport * as krs from \"./krs/index.js\";\nexport * as orsr from \"./orsr/index.js\";\nexport * as prh from \"./prh/index.js\";\nexport * as rechercheEntreprises from \"./recherche-entreprises/index.js\";\nexport * as rpo from \"./rpo/index.js\";\nexport * as shared from \"./shared/index.js\";\nexport * as sudreg from \"./sudreg/index.js\";\nexport * as vies from \"./vies/index.js\";\nexport * as zefix from \"./zefix/index.js\";\n",
     "./src/krs/client.d.ts": "import { type RegistryClientOptions } from \"../shared/http.js\";\nimport { type KrsFullDetails } from \"./full.js\";\nimport { type KrsEntity, type KrsRegisterCode } from \"./types.js\";\nexport type LookupOptions = RegistryClientOptions & {\n    register?: KrsRegisterCode;\n};\nexport declare const lookupByKrsNumber: (krsNumber: string, options: LookupOptions) => Promise<KrsEntity | null>;\ntype FullLookupOptions = LookupOptions & {\n    reserveHistoryRequest: (signal?: AbortSignal) => Promise<boolean>;\n};\nexport declare const lookupFullByKrsNumber: (krsNumber: string, options: FullLookupOptions) => Promise<null | {\n    entity: KrsEntity;\n    full: KrsFullDetails;\n}>;\nexport {};\n",
     "./src/krs/default-format.d.ts": "import type { RegistryFormatClause } from \"../format-clauses.js\";\nexport declare const KRS_DEFAULT_FORMAT_CLAUSES: readonly RegistryFormatClause[];\nexport declare const KRS_DEFAULT_FORMAT: string;\n",
     "./src/krs/errors.d.ts": "import { RegistryError } from \"../shared/errors.js\";\nexport declare class KrsError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class KrsAPIError extends KrsError {\n    readonly httpStatus: number;\n    readonly upstreamTitle: null | string;\n    readonly upstreamDetail: null | string;\n    constructor({ cause, message, httpStatus, upstreamTitle, upstreamDetail, }: {\n        cause?: unknown;\n        httpStatus: number;\n        message: string;\n        upstreamDetail?: null | string;\n        upstreamTitle?: null | string;\n    });\n}\nexport declare class KrsValidationError extends KrsError {\n    constructor(message: string);\n}\nexport declare class KrsRequestError extends KrsError {\n    readonly url: string;\n    constructor(url: string, message: string, options?: ErrorOptions);\n}\n",
@@ -3232,7 +3560,7 @@
     "./src/shared/adapter.d.ts": "export type RegistryAdapterShape = {\n    type: \"event-stream\";\n} | {\n    type: \"local-index\";\n} | {\n    type: \"rpc\";\n};\nexport type RegistryDescriptor<Scheme extends string> = {\n    country: string;\n    idScheme: Scheme;\n    shape: RegistryAdapterShape;\n    slug: string;\n};\n",
     "./src/shared/canonical-id.d.ts": "export type CanonicalId<Scheme extends string> = string & {\n    readonly __brand: Scheme;\n};\nexport declare const CANONICAL_ID_SCHEMES: readonly [\n    \"CZ-ICO\",\n    \"NO-ORGNR\",\n    \"FI-Y\",\n    \"PL-KRS\",\n    \"PL-NIP\",\n    \"PL-REGON\",\n    \"GB-CRN\",\n    \"FR-SIREN\",\n    \"FR-SIRET\",\n    \"SK-ICO\",\n    \"CH-UID\",\n    \"HR-MBS\",\n    \"BR-CNPJ\"\n];\nexport type KnownCanonicalIdScheme = (typeof CANONICAL_ID_SCHEMES)[number];\nexport declare const unsafeBrand: <S extends string>(raw: string) => CanonicalId<S>;\n",
     "./src/shared/errors.d.ts": "export declare class RegistryError extends Error {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class RegistryUnavailableError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class RegistryValidationError extends RegistryError {\n    readonly scheme: string;\n    constructor(scheme: string);\n}\nexport type EntityNotFound = RegistryError & {\n    readonly canonicalId: string;\n    readonly registrySlug: string;\n};\nexport declare const isEntityNotFound: (error: unknown) => error is EntityNotFound;\nexport declare class RegistryRateLimitedError extends RegistryError {\n    readonly retryAfterMs: null | number;\n    constructor({ message, retryAfterMs, cause, }: {\n        cause?: unknown;\n        message: string;\n        retryAfterMs?: null | number;\n    });\n}\nexport declare class RegistryAuthRequiredError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class RegistryDataPaywalledError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class RegistryLicenceIncompatibleError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\n",
-    "./src/shared/http.d.ts": "import { RegistryRateLimitedError } from \"./errors.js\";\nimport { type RegistryRequestObservation } from \"./request-observer.js\";\nexport declare const DEFAULT_REGISTRY_TIMEOUT_MS = 10000;\nexport type RegistryClientOptions = {\n    observer: RegistryRequestObservation;\n    signal?: AbortSignal | undefined;\n};\nexport type RegistryRequestOptions = RegistryClientOptions & {\n    init?: Omit<RequestInit, \"signal\">;\n    signal?: AbortSignal | undefined;\n    timeoutMs?: number;\n    url: string;\n    wrapRequestError: (cause: unknown) => Error;\n};\nexport declare const performRegistryRequest: (options: RegistryRequestOptions) => Promise<Response>;\nexport type ReadRegistryJsonOptions<T> = {\n    isExpectedShape: (value: unknown) => value is T;\n    response: Response;\n    signal?: AbortSignal | undefined;\n    wrapParseError: (cause: unknown) => Error;\n    wrapShapeError: () => Error;\n};\nexport declare const readRegistryJson: <T>(options: ReadRegistryJsonOptions<T>) => Promise<T>;\nexport type RegistryFetchOptions<T> = RegistryRequestOptions & {\n    isExpectedShape: (value: unknown) => value is T;\n    onErrorResponse: (response: Response) => Promise<T | null> | T | null;\n    onRateLimited?: (response: Response) => Promise<T | null> | T | null;\n    wrapParseError: (response: Response, cause: unknown) => Error;\n    wrapShapeError: (response: Response) => Error;\n};\nexport declare const registryFetch: <T>(options: RegistryFetchOptions<T>) => Promise<T | null>;\nexport declare const parseRetryAfterMs: (response: Response) => null | number;\nexport type RateLimitedErrorOptions = {\n    cause?: unknown;\n    message: string;\n    response: Response;\n};\nexport declare const rateLimitedError: (options: RateLimitedErrorOptions) => RegistryRateLimitedError;\n",
+    "./src/shared/http.d.ts": "import { RegistryRateLimitedError } from \"./errors.js\";\nimport { type RegistryRequestObservation } from \"./request-observer.js\";\nexport declare const DEFAULT_REGISTRY_TIMEOUT_MS = 10000;\nexport type RegistryClientOptions = {\n    observer: RegistryRequestObservation;\n    signal?: AbortSignal | undefined;\n};\nexport type RegistryRequestOptions = RegistryClientOptions & {\n    init?: Omit<RequestInit, \"signal\">;\n    signal?: AbortSignal | undefined;\n    timeoutMs?: number;\n    url: string;\n    wrapRequestError: (cause: unknown) => Error;\n};\nexport declare const performRegistryRequest: (options: RegistryRequestOptions) => Promise<Response>;\nexport type ReadRegistryJsonOptions<T> = {\n    isExpectedShape: (value: unknown) => value is T;\n    response: Response;\n    signal?: AbortSignal | undefined;\n    wrapParseError: (cause: unknown) => Error;\n    wrapShapeError: () => Error;\n};\nexport declare const readRegistryJson: <T>(options: ReadRegistryJsonOptions<T>) => Promise<T>;\nexport type RegistryFetchOptions<T> = RegistryRequestOptions & {\n    isExpectedShape: (value: unknown) => value is T;\n    onErrorResponse: (response: Response) => Promise<T | null> | T | null;\n    onRateLimited?: (response: Response) => Promise<T | null> | T | null;\n    wrapParseError: (response: Response, cause: unknown) => Error;\n    wrapShapeError: (response: Response) => Error;\n};\nexport declare const registryFetch: <T>(options: RegistryFetchOptions<T>) => Promise<T | null>;\nexport type RateLimitedErrorOptions = {\n    cause?: unknown;\n    message: string;\n    response: Response;\n};\nexport declare const rateLimitedError: (options: RateLimitedErrorOptions) => RegistryRateLimitedError;\n",
     "./src/shared/index.d.ts": "export type { RegistryAdapterShape, RegistryDescriptor } from \"./adapter.js\";\nexport type { CanonicalId, KnownCanonicalIdScheme } from \"./canonical-id.js\";\nexport { CANONICAL_ID_SCHEMES } from \"./canonical-id.js\";\nexport { isEntityNotFound, RegistryAuthRequiredError, RegistryDataPaywalledError, RegistryError, RegistryLicenceIncompatibleError, RegistryRateLimitedError, RegistryUnavailableError, RegistryValidationError, } from \"./errors.js\";\nexport type { EntityNotFound } from \"./errors.js\";\nexport type { RegistryClientOptions } from \"./http.js\";\nexport { clampSearchLimit } from \"./search.js\";\nexport type { NormalizedRegistryAddress, NormalizedRegistryBirthDate, NormalizedRegistryCapital, NormalizedRegistryEntity, NormalizedRegistryEntityFields, NormalizedRegistryField, NormalizedRegistryIdentifier, NormalizedRegistryKeyPeopleGroup, NormalizedRegistryKeyPerson, NormalizedRegistryRecord, NormalizedRegistrySearchFields, NormalizedRegistrySearchResult, NormalizedRegistryWarning, } from \"./normalized.js\";\nexport type { EntityStatus } from \"./status.js\";\nexport { mapEntityStatus } from \"./status.js\";\n",
     "./src/shared/normalized.d.ts": "import type { CountryCode } from \"@stll/country-codes\";\nimport type { CanonicalId, KnownCanonicalIdScheme } from \"./canonical-id.js\";\nimport type { EntityStatus } from \"./status.js\";\nexport type NormalizedRegistryIdentifier<Scheme extends KnownCanonicalIdScheme = KnownCanonicalIdScheme> = {\n    [CurrentScheme in Scheme]: {\n        scheme: CurrentScheme;\n        value: CanonicalId<CurrentScheme>;\n    };\n}[Scheme];\ntype ValidatedRegistryIdentifierOptions<Scheme extends KnownCanonicalIdScheme> = {\n    scheme: Scheme;\n    validate: (value: string) => boolean;\n    value: string;\n};\nexport declare const toValidatedRegistryIdentifier: <Scheme extends KnownCanonicalIdScheme>({ scheme, value, validate, }: ValidatedRegistryIdentifierOptions<Scheme>) => NormalizedRegistryIdentifier<Scheme>;\nexport declare const fromCanonicalRegistryIdentifier: <Scheme extends KnownCanonicalIdScheme>(scheme: Scheme, value: CanonicalId<Scheme>) => NormalizedRegistryIdentifier<Scheme>;\nexport type NormalizedRegistryAddress = {\n    county: null | string;\n    houseNumber: null | string;\n    municipality: null | string;\n    municipalityPart: null | string;\n    orientationLetter: null | string;\n    orientationNumber: null | string;\n    postalCode: null | string;\n    stateName: null | string;\n    streetName: null | string;\n    textAddress: null | string;\n};\nexport type NormalizedRegistryRecord = {\n    courtName: null | string;\n    idNumber: null | string;\n    reference: null | string;\n    section: null | string;\n};\nexport type NormalizedRegistryBirthDate = {\n    precision: \"day\" | \"month\" | \"year\";\n    value: string;\n};\nexport type NormalizedRegistryKeyPerson = {\n    address: null | string;\n    birthDate: NormalizedRegistryBirthDate | null;\n    citizenship: null | string;\n    identifier: null | string;\n    link: null | string;\n    name: string;\n    nameWithTitles: null | string;\n    organName: null | string;\n    position: null | string;\n    share: null | string;\n    since: null | string;\n};\nexport type NormalizedRegistryKeyPeopleGroup = {\n    name: null | string;\n    people: NormalizedRegistryKeyPerson[];\n};\nexport type NormalizedRegistryCapital = {\n    amount: null | string;\n    currency: null | string;\n    text: string;\n};\nexport type NormalizedRegistryWarning = {\n    code: string;\n};\nexport type NormalizedRegistryField<Value> = {\n    availability: \"available\";\n    value: Value;\n} | {\n    availability: \"not-loaded\";\n} | {\n    availability: \"not-supported\";\n};\nexport declare const availableField: <Value>(value: Value) => NormalizedRegistryField<Value>;\nexport declare const notLoadedField: () => NormalizedRegistryField<never>;\nexport declare const unsupportedField: () => NormalizedRegistryField<never>;\nexport type NormalizedRegistryEntityFields = {\n    actingClause: NormalizedRegistryField<null | string>;\n    address: NormalizedRegistryField<NormalizedRegistryAddress | null>;\n    creationDate: NormalizedRegistryField<null | string>;\n    keyPeople: NormalizedRegistryField<NormalizedRegistryKeyPeopleGroup[]>;\n    legalForm: NormalizedRegistryField<null | {\n        code: null | string;\n        label: null | string;\n    }>;\n    nameWithoutLegalForm: NormalizedRegistryField<null | string>;\n    registrationDate: NormalizedRegistryField<null | string>;\n    registryRecord: NormalizedRegistryField<NormalizedRegistryRecord | null>;\n    registryUrl: NormalizedRegistryField<null | string>;\n    removalDate: NormalizedRegistryField<null | string>;\n    shareCapital: NormalizedRegistryField<NormalizedRegistryCapital | null>;\n    shareCapitalPaid: NormalizedRegistryField<NormalizedRegistryCapital | null>;\n    status: NormalizedRegistryField<EntityStatus>;\n    warnings: NormalizedRegistryField<NormalizedRegistryWarning[]>;\n};\nexport type NormalizedRegistryEntity = {\n    country: CountryCode;\n    identifiers: NormalizedRegistryIdentifier[];\n    name: string;\n    registryId: NormalizedRegistryIdentifier;\n    statusDetail: null | string;\n} & NormalizedRegistryEntityFields;\nexport type NormalizedRegistrySearchFields = {\n    address: NormalizedRegistryField<null | string>;\n    legalForm: NormalizedRegistryField<null | {\n        code: null | string;\n        label: null | string;\n    }>;\n    registryUrl: NormalizedRegistryField<null | string>;\n    status: NormalizedRegistryField<EntityStatus>;\n};\nexport type NormalizedRegistrySearchResult = {\n    country: CountryCode;\n    name: string;\n    registryId: NormalizedRegistryIdentifier;\n} & NormalizedRegistrySearchFields;\nexport {};\n",
     "./src/shared/request-observer.d.ts": "export type RegistryRequestObservation = \"unobserved\" | {\n    onError: (cause: unknown) => void;\n    onRequest: () => void;\n};\nexport declare const observeRegistryRequest: (observer: RegistryRequestObservation) => void;\n",

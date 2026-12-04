@@ -22,6 +22,13 @@ import {
   EdgarAPIError,
   EdgarRequestError,
 } from "@stll/business-registries/edgar";
+import {
+  EruRateLimitedError,
+  EruRequestError,
+  EruSourceRefusedError,
+  EruTooBroadError,
+  EruUnavailableError,
+} from "@stll/business-registries/eru";
 import { GcisAPIError, GcisRequestError } from "@stll/business-registries/gcis";
 import { KrsAPIError, KrsRequestError } from "@stll/business-registries/krs";
 import { OrsrAPIError, OrsrRequestError } from "@stll/business-registries/orsr";
@@ -41,6 +48,7 @@ import {
   BUSINESS_REGISTRY_DISPATCH,
   BUSINESS_REGISTRY_SLUGS,
   type BusinessRegistrySlug,
+  ERU_WITHHELD_MATCHES_NOTE,
   executeRegistryLookup,
   getRegistryHandlerByCountry,
   isBusinessRegistryNativeToolDeployAvailable,
@@ -1229,6 +1237,13 @@ const UPSTREAM_FAILURES = {
       "request failed",
     ),
   },
+  eru: {
+    api: new EruUnavailableError(503, "ERÚ 503", { retryable: true }),
+    request: new EruRequestError(
+      "https://eru.example.invalid",
+      "request failed",
+    ),
+  },
   rpo: {
     api: new RpoAPIError({ message: "RPO 503", httpStatus: 503 }),
     request: new RpoRequestError(
@@ -1267,4 +1282,190 @@ describe("mapError — upstream failures", () => {
       }
     });
   }
+});
+
+describe("executeRegistryLookup — facility filter", () => {
+  test("names the field when the registry has no facility search", async () => {
+    const result = await executeRegistryLookup({
+      loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+      observer: "unobserved",
+      permit,
+      handler: BUSINESS_REGISTRY_DISPATCH.ares,
+      query: "99000008",
+      facility: { city: "Lhotice" },
+    });
+    expect(result).toMatchObject({
+      status: 400,
+      code: "validation_error",
+      message: "'facility' is not supported by registry 'ares'",
+    });
+  });
+
+  test("routes a facility filter, with or without a query, to the facility search", async () => {
+    const calls: unknown[] = [];
+    const handler = stubHandler({
+      facilitySearch: async (query, facility) => {
+        calls.push({ query, facility });
+        return Result.ok({ hits: [], withheld: null });
+      },
+    });
+    for (const query of [undefined, "  ", "99000008"]) {
+      const result = await executeRegistryLookup({
+        loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+        observer: "unobserved",
+        permit,
+        handler,
+        query,
+        facility: { licence_type: "heat_generation" },
+      });
+      expect(result).toEqual({ type: "search", registry: "ares", hits: [] });
+    }
+    expect(calls).toEqual([
+      { query: undefined, facility: { licence_type: "heat_generation" } },
+      { query: undefined, facility: { licence_type: "heat_generation" } },
+      { query: "99000008", facility: { licence_type: "heat_generation" } },
+    ]);
+  });
+
+  test("an empty eru facility filter is refused before any request", async () => {
+    const requests = spyOn(outboundRequests, "bytes").mockImplementation(
+      async () =>
+        Result.ok({
+          body: new ArrayBuffer(0),
+          headers: new Headers(),
+          status: 500,
+          ok: false,
+        }),
+    );
+    try {
+      const result = await executeRegistryLookup({
+        loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+        observer: "unobserved",
+        permit,
+        handler: BUSINESS_REGISTRY_DISPATCH.eru,
+        facility: {},
+      });
+      expect(result).toMatchObject({ status: 400, code: "validation_error" });
+      expect(requests).not.toHaveBeenCalled();
+    } finally {
+      requests.mockRestore();
+    }
+  });
+
+  test("an eru register outage or refusal is an upstream failure", async () => {
+    for (const [status, retryable] of [
+      [503, true],
+      [403, false],
+    ] as const) {
+      const requests = spyOn(outboundRequests, "bytes").mockImplementation(
+        async () =>
+          Result.ok({
+            body: new ArrayBuffer(0),
+            headers: new Headers(),
+            status,
+            ok: false,
+          }),
+      );
+      try {
+        const result = await executeRegistryLookup({
+          loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+          observer: "unobserved",
+          permit,
+          handler: BUSINESS_REGISTRY_DISPATCH.eru,
+          facility: { city: "Lhotice" },
+        });
+        expect(result).toMatchObject({
+          status: 502,
+          code: "upstream_unavailable",
+          retryable,
+        });
+        expect(requests).toHaveBeenCalledTimes(1);
+      } finally {
+        requests.mockRestore();
+      }
+    }
+  });
+});
+
+describe("eru error mapping", () => {
+  const { mapError } = BUSINESS_REGISTRY_DISPATCH.eru;
+
+  test("too broad is a validation error that lists the matches", () => {
+    const mapped = mapError(
+      new EruTooBroadError({
+        matched: 7,
+        licences: [
+          { licenceNumber: "119900029", status: "Udělená licence" },
+          { licenceNumber: "119900011", status: "Zaniklá licence" },
+        ],
+        limit: 5,
+      }),
+    );
+    expect(mapped).toMatchObject({
+      status: 400,
+      code: "validation_error",
+      message:
+        "ERÚ matched 7 licences, more than the 5 one call reads: 119900029 (Udělená licence), 119900011 (Zaniklá licence)",
+    });
+  });
+
+  test("a refusal is not retryable", () => {
+    expect(mapError(new EruSourceRefusedError(403))).toMatchObject({
+      status: 502,
+      code: "upstream_unavailable",
+      retryable: false,
+    });
+  });
+
+  test("a page the adapter cannot read is not retryable; an outage is", () => {
+    expect(
+      mapError(
+        new EruUnavailableError(200, "list without its header row", {
+          retryable: false,
+        }),
+      ),
+    ).toMatchObject({ code: "upstream_unavailable", retryable: false });
+    expect(
+      mapError(
+        new EruUnavailableError(503, "register unavailable", {
+          retryable: true,
+        }),
+      ),
+    ).toMatchObject({ code: "upstream_unavailable", retryable: true });
+  });
+
+  test("the register's own rate limit keeps its retry time", () => {
+    expect(mapError(new EruRateLimitedError(30_000))).toMatchObject({
+      code: "upstream_unavailable",
+      retryable: true,
+      retryAfterMs: 30_000,
+    });
+  });
+});
+
+describe("eru withheld matches", () => {
+  test("a search answer counts the matches it does not return, with the reason", async () => {
+    const handler = stubHandler({
+      facilitySearch: async () =>
+        Result.ok({
+          hits: [],
+          withheld: { matches: 2, note: ERU_WITHHELD_MATCHES_NOTE },
+        }),
+    });
+    expect(
+      await executeRegistryLookup({
+        loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+        observer: "unobserved",
+        permit,
+        handler,
+        facility: { city: "Lhotice" },
+      }),
+    ).toEqual({
+      type: "search",
+      registry: "ares",
+      hits: [],
+      withheldMatches: 2,
+      withheldNote: ERU_WITHHELD_MATCHES_NOTE,
+    });
+  });
 });

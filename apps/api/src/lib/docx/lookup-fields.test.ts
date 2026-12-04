@@ -13,6 +13,7 @@ import {
   PREVIOUS_DEFAULT_FORMATS,
 } from "@stll/business-registries/default-formats";
 import type { EdgarCompany } from "@stll/business-registries/edgar";
+import type { EruLicence } from "@stll/business-registries/eru";
 import { KrsValidationError } from "@stll/business-registries/krs";
 import {
   type OrsrCompany,
@@ -1916,6 +1917,69 @@ describe("built-in party clauses", () => {
     expect(renderLookupOutput(null, rpoHit(null, null))).toBe(
       "**Univerzita Komenského v Bratislave**, IČO: 00397865",
     );
+  });
+
+  const eruHit = (textAddress: string | null): BusinessRegistryHit => ({
+    registry: "eru",
+    id: "119900029",
+    name: "Lhotická energetika a.s.",
+    legalForm: null,
+    address: textAddressOf(textAddress),
+    registryUrl: "https://example.invalid/cz/eru/119900029",
+  });
+
+  test("ERÚ renders its built-in licence reference and drops a seat it lacks", () => {
+    const complete = eruHit("Javorová 1, 150 00 Lhotice");
+    const expected =
+      "**Lhotická energetika a.s.**, se sídlem Javorová 1, 150 00 Lhotice, licence ERÚ č. 119900029";
+    expect(renderLookupOutput(null, complete)).toBe(expected);
+    expect(
+      renderLookupTemplate(
+        BUSINESS_REGISTRY_FORMAT_CAPABILITIES.eru.defaultFormat,
+        complete,
+      ),
+    ).toBe(expected);
+    expect(renderLookupOutput(null, eruHit(null))).toBe(
+      "**Lhotická energetika a.s.**, licence ERÚ č. 119900029",
+    );
+  });
+
+  test("ERÚ names no holder the register withholds", () => {
+    const licence: EruLicence = {
+      licenceNumber: "119900053",
+      type: { code: "11", name: "výroba elektřiny" },
+      status: "Udělená licence",
+      startedOn: null,
+      authorisedOn: null,
+      version: null,
+      holder: { status: "withheld" },
+      totals: null,
+      facilities: [],
+      dataUpdatedAt: null,
+      source_url: "https://example.invalid/cz/eru/119900053",
+    };
+    const withheld: BusinessRegistryHit = {
+      registry: "eru",
+      id: "119900053",
+      name: "Holder withheld by the register",
+      legalForm: null,
+      address: null,
+      registryUrl: licence.source_url,
+      details: { registry: "eru", licence },
+    };
+    expect(renderLookupOutput(null, withheld)).toBe("licence ERÚ č. 119900053");
+    expect(
+      renderLookupTemplate(
+        "[company name], licence [registry number]",
+        withheld,
+      ),
+    ).toBe(", licence 119900053");
+  });
+
+  test("ERÚ licence numbers are plausible only with a known licence type", () => {
+    expect(isPlausibleLookupValue("eru", "119900029")).toBe(true);
+    expect(isPlausibleLookupValue("eru", "999900029")).toBe(false);
+    expect(isPlausibleLookupValue("eru", "99000008")).toBe(false);
   });
 
   const brregHit = (textAddress: string | null): BusinessRegistryHit => ({

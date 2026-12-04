@@ -73,6 +73,20 @@ import {
   normalizeCik,
 } from "@stll/business-registries/edgar";
 import {
+  classifyEruQuery,
+  ERU_MAX_DETAIL_READS,
+  EruAPIError,
+  type EruLicence,
+  type EruLicenceSearchResult,
+  EruRateLimitedError,
+  EruRequestError,
+  EruSourceRefusedError,
+  EruTooBroadError,
+  EruUnavailableError,
+  EruValidationError,
+  isLicenceNumberShape as isEruLicenceNumberShape,
+} from "@stll/business-registries/eru";
+import {
   GcisAPIError,
   type GcisCompany,
   GcisRequestError,
@@ -162,6 +176,15 @@ import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { reserveAresRzpRequest } from "@/api/lib/business-registries/ares-rzp-budget";
 import { normalizeRegisteredCompanyName } from "@/api/lib/business-registries/company-name";
+import {
+  type EruCallError,
+  lookupEruLicence,
+  searchEruLicences,
+} from "@/api/lib/business-registries/eru-lookup";
+import {
+  type RegistryFacilityFilter,
+  toEruFacilityFilter,
+} from "@/api/lib/business-registries/facility-filter";
 import {
   lookupNbsLicences,
   type NbsLicenceSection,
@@ -260,6 +283,7 @@ type BusinessRegistryHitDetails =
     }
   | { registry: "denue"; establishment: DenueEstablishment }
   | { registry: "edgar"; company: EdgarCompany }
+  | { registry: "eru"; licence: EruLicence }
   | { registry: "gcis"; company: GcisCompany }
   | { registry: "krs"; entity: KrsEntity; full?: KrsFullDetails }
   | { registry: "orsr"; detail: "standard"; company: OrsrCompany }
@@ -295,6 +319,12 @@ export type RegistryLookupResponse =
       type: "search";
       registry: BusinessRegistrySlug;
       hits: BusinessRegistryHit[];
+      /**
+       * Matches the register withholds and this answer does not return. Set
+       * only when there are some, with `withheldNote` saying why.
+       */
+      withheldMatches?: number;
+      withheldNote?: string;
     }
   | {
       type: "name-search-not-found";
@@ -319,6 +349,11 @@ const RPO_REGISTRY_GUIDANCE = "Use rpo for ordinary Slovak company lookups.";
 const ORSR_REGISTRY_GUIDANCE =
   "Select orsr only for full commercial-register history or filing metadata (IČO and detail full).";
 export const SLOVAK_REGISTRY_GUIDANCE = `${RPO_REGISTRY_GUIDANCE} ${ORSR_REGISTRY_GUIDANCE}`;
+const ERU_REGISTRY_GUIDANCE = `Select eru for Czech energy licences by IČO, licence number or holder name prefix. Up to ${2 + ERU_MAX_DETAIL_READS} requests per call, at most ${ERU_MAX_DETAIL_READS} licence details; an informational extract.`;
+
+/** Why an energy licence search counts matches it does not return. */
+export const ERU_WITHHELD_MATCHES_NOTE =
+  "The register withholds natural-person holders, so their licences cannot be confirmed for this IČO.";
 
 export const describeRegistrySelection = (
   slugs: readonly BusinessRegistrySlug[],
@@ -327,6 +362,7 @@ export const describeRegistrySelection = (
     "Business register to query.",
     slugs.includes("rpo") ? RPO_REGISTRY_GUIDANCE : "",
     slugs.includes("orsr") ? ORSR_REGISTRY_GUIDANCE : "",
+    slugs.includes("eru") ? ERU_REGISTRY_GUIDANCE : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -335,12 +371,12 @@ export const describeRegistrySelection = (
 export const validateRegistryLookupSelection = (
   registry: BusinessRegistrySlug,
   detail: BusinessRegistryLookupDetail | undefined,
-  query: string,
+  query: string | undefined,
   purpose?: "commercial-register-extract",
 ): HandlerError | undefined =>
   registry === "orsr" &&
   ((detail !== "full" && purpose !== "commercial-register-extract") ||
-    !validateOrsrIco(normalizeOrsrIco(query)))
+    !validateOrsrIco(normalizeOrsrIco(query ?? "")))
     ? new HandlerError({
         status: 400,
         code: "validation_error",
@@ -376,6 +412,7 @@ type WebCandidateNameSearch = {
   identifyingWords: string;
 };
 
+/** Name search: the hits, or with a register that withholds some matches, the hits and their count. */
 type RegistryNameSearch = (
   input: string,
   options: {
@@ -384,7 +421,27 @@ type RegistryNameSearch = (
     limit?: number;
     credential?: string;
   },
-) => Promise<BusinessRegistryHit[]>;
+) => Promise<BusinessRegistryHit[] | RegistrySearchHits>;
+
+/**
+ * A register's search answer: its hits, and the further matches it withholds
+ * with the reason (`null` when it withholds none). Only the energy licence
+ * register withholds matches today.
+ */
+type RegistrySearchHits = {
+  hits: BusinessRegistryHit[];
+  withheld: { matches: number; note: string } | null;
+};
+
+/** Search a register by its facility filter, with or without a query. */
+type RegistryFacilitySearch = (
+  query: string | undefined,
+  facility: RegistryFacilityFilter,
+  options: {
+    observer: RegistryRequestObservation;
+    permit: ThirdPartyOutboundPermit;
+  },
+) => Promise<Result<RegistrySearchHits, unknown>>;
 
 type RegistryNameSearchMembers<Slug extends BusinessRegistrySlug> =
   (typeof BUSINESS_REGISTRY_SEARCH_CAPABILITIES)[Slug]["nameSearch"] extends "native"
@@ -435,6 +492,11 @@ type RegistryHandlerBase<Slug extends BusinessRegistrySlug> = {
    * silently swallows malformed IDs as empty name-search results.
    */
   isCanonicalId: (input: string) => boolean;
+  /**
+   * Search by the facility filter. Only registers that publish licensed
+   * facilities define it; elsewhere a facility filter is refused.
+   */
+  facilitySearch?: RegistryFacilitySearch;
   /** Lookup by canonical ID. */
   lookup: (
     input: string,
@@ -475,6 +537,17 @@ export type RegistryHandler<Slug extends BusinessRegistrySlug = never> = [
     : never;
 
 const isAlwaysDeployAvailable = (): boolean => true;
+
+/**
+ * Adapters whose clients return Results report a failure through the handler
+ * contract, which rejects into the handler's `mapError`.
+ */
+const settleRegistryResult = <T>(result: Result<T, unknown>): T => {
+  if (result.isErr()) {
+    throw result.error;
+  }
+  return result.value;
+};
 
 // ---------------------------------------------------------------------------
 // ARES (Czech Republic)
@@ -1515,6 +1588,162 @@ const GCIS_HANDLER: RegistryHandler<"gcis"> = {
 };
 
 // ---------------------------------------------------------------------------
+// ERÚ (Czech Republic): energy licences
+// ---------------------------------------------------------------------------
+
+/**
+ * The hit name of a licence whose natural-person holder the register
+ * withholds. The typed holder state in `details` is the record; this keeps
+ * the cross-registry name truthful rather than empty.
+ */
+const ERU_WITHHELD_HOLDER_NAME = "Holder withheld by the register";
+
+const eruHit = (licence: EruLicence): BusinessRegistryHit => {
+  const { holder } = licence;
+  const address = holder.status === "published" ? holder.address : null;
+  return {
+    registry: "eru",
+    id: licence.licenceNumber,
+    name:
+      holder.status === "published" ? holder.name : ERU_WITHHELD_HOLDER_NAME,
+    legalForm: null,
+    address: address
+      ? {
+          line1: address.street,
+          line2: null,
+          postalCode: address.postalCode,
+          city: address.city,
+          region: address.region,
+          country: address.country,
+          textAddress: address.textAddress,
+        }
+      : null,
+    registryUrl: licence.source_url,
+    details: { registry: "eru", licence },
+  };
+};
+
+const mapEruError = (error: unknown): HandlerError | null => {
+  if (error instanceof EruValidationError) {
+    return new HandlerError({
+      status: 400,
+      code: "validation_error",
+      message: error.message,
+    });
+  }
+  if (error instanceof EruTooBroadError) {
+    const listed =
+      error.licences.length > 0
+        ? `: ${error.licences.map(({ licenceNumber, status }) => `${licenceNumber} (${status})`).join(", ")}`
+        : "";
+    return new HandlerError({
+      status: 400,
+      code: "validation_error",
+      message: `ERÚ matched ${error.matched} licences, more than the ${error.limit} one call reads${listed}`,
+      hint: "Look up one licence number, or narrow with facility.licence_type, facility.status or a facility location.",
+    });
+  }
+  if (HandlerError.is(error)) {
+    return error;
+  }
+  if (error instanceof EruRateLimitedError) {
+    return new HandlerError({
+      code: "upstream_unavailable",
+      status: 502,
+      message: "ERÚ is limiting requests. Retry the licence lookup later.",
+      retryable: true,
+      ...(error.retryAfterMs === null
+        ? {}
+        : { retryAfterMs: error.retryAfterMs }),
+      cause: error,
+    });
+  }
+  if (error instanceof EruAPIError || error instanceof EruRequestError) {
+    // A page the adapter does not recognise stays so on a retry; a refusal
+    // likewise. An outage or a failed request is worth retrying.
+    const unrecognised =
+      error instanceof EruUnavailableError && !error.retryable;
+    return new HandlerError({
+      code: "upstream_unavailable",
+      status: 502,
+      message: unrecognised
+        ? "ERÚ served a licence page this lookup cannot read"
+        : "ERÚ could not serve the licence register",
+      retryable: !unrecognised && !(error instanceof EruSourceRefusedError),
+      cause: error,
+    });
+  }
+  return null;
+};
+
+const eruSearchHits = ({
+  licences,
+  withheldMatches,
+}: {
+  licences: EruLicence[];
+  withheldMatches: number;
+}): RegistrySearchHits => ({
+  hits: licences.map(eruHit),
+  withheld:
+    withheldMatches === 0
+      ? null
+      : { matches: withheldMatches, note: ERU_WITHHELD_MATCHES_NOTE },
+});
+
+const eruSearch = async (
+  query: string | undefined,
+  facility: RegistryFacilityFilter | undefined,
+  options: {
+    observer: RegistryRequestObservation;
+    permit: ThirdPartyOutboundPermit;
+  },
+): Promise<Result<EruLicenceSearchResult, EruCallError>> => {
+  const classified =
+    query === undefined ? Result.ok(undefined) : classifyEruQuery(query);
+  return classified.isErr()
+    ? Result.err(classified.error)
+    : await searchEruLicences(
+        {
+          query: classified.value,
+          facility:
+            facility === undefined ? undefined : toEruFacilityFilter(facility),
+        },
+        options,
+      );
+};
+
+const ERU_HANDLER: RegistryHandler<"eru"> = {
+  slug: "eru",
+  displayName: "ERÚ",
+  country: "CZ",
+  jurisdictionRole: {
+    type: "explicit-only",
+    guidance: ERU_REGISTRY_GUIDANCE,
+  },
+  nativeToolSlug: "eru",
+  // Nine digits are a licence number; a malformed type prefix surfaces as
+  // EruValidationError → HTTP 400 rather than an empty name search.
+  isCanonicalId: (input) => isEruLicenceNumberShape(input.trim()),
+  lookup: async (input, { observer, permit }) => {
+    const licence = settleRegistryResult(
+      await lookupEruLicence(input, { observer, permit }),
+    );
+    return licence ? eruHit(licence) : null;
+  },
+  // An IČO lists the holder's licences; other text is the start of a name.
+  search: async (input, { observer, permit }) =>
+    eruSearchHits(
+      settleRegistryResult(
+        await eruSearch(input, undefined, { observer, permit }),
+      ),
+    ),
+  facilitySearch: async (query, facility, options) =>
+    (await eruSearch(query, facility, options)).map(eruSearchHits),
+  isDeployAvailable: isAlwaysDeployAvailable,
+  mapError: mapEruError,
+};
+
+// ---------------------------------------------------------------------------
 // ORSR (Slovakia)
 // ---------------------------------------------------------------------------
 
@@ -1691,27 +1920,24 @@ export const createRpoLookup =
     lookupEntity?: typeof lookupRpoByIco;
     lookupLicences?: typeof lookupNbsLicences;
   } = {}): RegistryHandler<"rpo">["lookup"] =>
-  // The client returns Results; the handler contract reports failures by
-  // throwing into `mapError`.
   async (input, options) => {
-    const entity = await lookupEntity(input, {
-      observer: options.observer,
-      view: options.detail === "full" ? "historical" : "current",
-    });
-    if (entity.isErr()) {
-      throw entity.error;
-    }
-    if (entity.value === null) {
+    const entity = settleRegistryResult(
+      await lookupEntity(input, {
+        observer: options.observer,
+        view: options.detail === "full" ? "historical" : "current",
+      }),
+    );
+    if (entity === null) {
       return null;
     }
     const nbsLicences =
       options.detail === "full"
-        ? await lookupLicences(entity.value.ico, {
+        ? await lookupLicences(entity.ico, {
             permit: options.permit,
             observeRequest: () => observeRegistryRequest(options.observer),
           })
         : undefined;
-    return rpoEntityToHit(entity.value, nbsLicences);
+    return rpoEntityToHit(entity, nbsLicences);
   };
 
 const RPO_HANDLER: RegistryHandler<"rpo"> = {
@@ -1724,11 +1950,8 @@ const RPO_HANDLER: RegistryHandler<"rpo"> = {
   isCanonicalId: isRpoIcoShape,
   lookup: createRpoLookup(),
   search: async (input, options) => {
-    const results = await searchRpoByName(input, options);
-    if (results.isErr()) {
-      throw results.error;
-    }
-    return results.value.map(rpoSearchResultToHit);
+    const results = settleRegistryResult(await searchRpoByName(input, options));
+    return results.map(rpoSearchResultToHit);
   },
   isDeployAvailable: isAlwaysDeployAvailable,
   mapError: mapRpoError,
@@ -2158,6 +2381,7 @@ export const BUSINESS_REGISTRY_DISPATCH: {
   "companies-house": COMPANIES_HOUSE_HANDLER,
   denue: DENUE_HANDLER,
   edgar: EDGAR_HANDLER,
+  eru: ERU_HANDLER,
   gcis: GCIS_HANDLER,
   krs: KRS_HANDLER,
   orsr: ORSR_HANDLER,
@@ -2233,6 +2457,27 @@ const unexpectedRegistryLookupFailure = (
     cause,
   });
 
+/** A facility filter on a register that cannot search facilities. */
+export const unsupportedFacilityFilter = (registry: BusinessRegistrySlug) =>
+  new HandlerError({
+    status: 400,
+    code: "validation_error",
+    message: `'facility' is not supported by registry '${registry}'`,
+    hint: "Pass facility only with registry eru.",
+  });
+
+const searchResponse = (
+  registry: BusinessRegistrySlug,
+  { hits, withheld }: RegistrySearchHits,
+): RegistryLookupResponse => ({
+  type: "search",
+  registry,
+  hits,
+  ...(withheld === null
+    ? {}
+    : { withheldMatches: withheld.matches, withheldNote: withheld.note }),
+});
+
 /**
  * Run the dispatch flow for a registry handler: detect lookup vs.
  * search by canonical-ID shape, run the upstream call, normalise the
@@ -2247,6 +2492,7 @@ const unexpectedRegistryLookupFailure = (
 export const executeRegistryLookup = async ({
   handler,
   query,
+  facility,
   limit,
   detail,
   observer,
@@ -2256,7 +2502,10 @@ export const executeRegistryLookup = async ({
   handler: RegistryHandler;
   observer: RegistryRequestObservation;
   permit: ThirdPartyOutboundPermit;
-  query: string;
+  /** Optional only with `facility`, on a register that searches facilities. */
+  query?: string | undefined;
+  /** Facility filter; refused by registers without `facilitySearch`. */
+  facility?: RegistryFacilityFilter | undefined;
   /** Forwarded to the canonical-ID lookup; ignored by name search. */
   detail?: BusinessRegistryLookupDetail | undefined;
   /**
@@ -2269,7 +2518,22 @@ export const executeRegistryLookup = async ({
   limit?: number;
   loadWebSearch: LoadRegistryWebSearch;
 }): Promise<RegistryLookupResponse | HandlerError> => {
-  const trimmed = query.trim();
+  const trimmed = query?.trim() ?? "";
+  if (facility !== undefined) {
+    const { facilitySearch } = handler;
+    if (facilitySearch === undefined) {
+      return unsupportedFacilityFilter(handler.slug);
+    }
+    const found = await facilitySearch(
+      trimmed.length === 0 ? undefined : trimmed,
+      facility,
+      { observer, permit },
+    );
+    return found.isOk()
+      ? searchResponse(handler.slug, found.value)
+      : (handler.mapError(found.error) ??
+          unexpectedRegistryLookupFailure(handler.slug, found.error));
+  }
   if (trimmed.length === 0) {
     return new HandlerError({
       status: 400,
@@ -2319,12 +2583,15 @@ export const executeRegistryLookup = async ({
         "request_invalid",
       );
     }
-    const hits = await searchFn(trimmed, {
+    const found = await searchFn(trimmed, {
       observer,
       permit,
       ...(limit === undefined ? {} : { limit }),
     });
-    return { type: "search", registry: handler.slug, hits };
+    return searchResponse(
+      handler.slug,
+      Array.isArray(found) ? { hits: found, withheld: null } : found,
+    );
   } catch (error) {
     const mapped = handler.mapError(error);
     if (mapped) {

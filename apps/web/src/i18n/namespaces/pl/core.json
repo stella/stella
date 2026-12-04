@@ -749,6 +749,9 @@
     "registryCredentialUserAgentHint": "Podaj nazwę organizacji i kontaktowy adres e-mail. Dane zostaną bezpiecznie zapisane dla wszystkich osób w organizacji.",
     "registryDetails": {
       "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne",
+      "holderWithheld": "Posiadacz nieujawniony przez rejestr (osoba fizyczna)",
+      "informationalExtract": "Rejestr publikuje ten wyciąg wyłącznie informacyjnie; nie jest to dokument urzędowy.",
+      "licenceNumber": "Numer licencji",
       "tradeLicence": "Uprawnienie do prowadzenia działalności",
       "tradeLicencesAbsent": "ARES nie wykazuje żadnych uprawnień do prowadzenia działalności.",
       "tradeRegisterUnavailable": "Dane z rejestru uprawnień do prowadzenia działalności są tymczasowo niedostępne."

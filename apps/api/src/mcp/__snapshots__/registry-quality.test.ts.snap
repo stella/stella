@@ -2340,6 +2340,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                           "companies-house",
                           "denue",
                           "edgar",
+                          "eru",
                           "gcis",
                           "krs",
                           "orsr",
@@ -4688,8 +4689,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "inputSchema": {
       "type": "object",
       "required": [
-        "registry",
-        "query"
+        "registry"
       ],
       "additionalProperties": false,
       "properties": {
@@ -4700,6 +4700,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "companies-house",
             "denue",
             "edgar",
+            "eru",
             "gcis",
             "krs",
             "orsr",
@@ -4709,7 +4710,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full)."
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences: an IČO, a licence number, the start of a holder name or a facility filter. Each call makes up to 7 requests, at most 5 of them licence details; results are an informational extract."
         },
         "query": {
           "type": "string",
@@ -4724,6 +4725,82 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           ],
           "type": "string",
           "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, RŽP trade licences for ARES, or Companies House officers, PSCs and charges. Default: standard."
+        },
+        "facility": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility municipality"
+            },
+            "street": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility street"
+            },
+            "cadastre": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Cadastral area code or name"
+            },
+            "licence_type": {
+              "enum": [
+                "electricity_generation",
+                "electricity_distribution",
+                "electricity_transmission",
+                "electricity_trading",
+                "electricity_storage",
+                "gas_production",
+                "gas_distribution",
+                "gas_transmission",
+                "gas_trading",
+                "gas_storage",
+                "heat_generation",
+                "heat_distribution"
+              ],
+              "type": "string",
+              "description": "Licence type"
+            },
+            "status": {
+              "enum": [
+                "granted",
+                "in_proceedings",
+                "refused",
+                "lapsed",
+                "proceedings_discontinued",
+                "revoked"
+              ],
+              "type": "string",
+              "description": "Licence status"
+            },
+            "min_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min electric MW"
+            },
+            "max_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max electric MW"
+            },
+            "min_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min thermal MW"
+            },
+            "max_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max thermal MW"
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "description": "eru only: licensed-facility and licence filters; query may then be omitted."
         }
       }
     }
@@ -10392,6 +10469,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                           "companies-house",
                           "denue",
                           "edgar",
+                          "eru",
                           "gcis",
                           "krs",
                           "orsr",
@@ -12740,8 +12818,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "inputSchema": {
       "type": "object",
       "required": [
-        "registry",
-        "query"
+        "registry"
       ],
       "additionalProperties": false,
       "properties": {
@@ -12752,6 +12829,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "companies-house",
             "denue",
             "edgar",
+            "eru",
             "gcis",
             "krs",
             "orsr",
@@ -12761,7 +12839,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full)."
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences: an IČO, a licence number, the start of a holder name or a facility filter. Each call makes up to 7 requests, at most 5 of them licence details; results are an informational extract."
         },
         "query": {
           "type": "string",
@@ -12776,6 +12854,82 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           ],
           "type": "string",
           "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, RŽP trade licences for ARES, or Companies House officers, PSCs and charges. Default: standard."
+        },
+        "facility": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility municipality"
+            },
+            "street": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility street"
+            },
+            "cadastre": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Cadastral area code or name"
+            },
+            "licence_type": {
+              "enum": [
+                "electricity_generation",
+                "electricity_distribution",
+                "electricity_transmission",
+                "electricity_trading",
+                "electricity_storage",
+                "gas_production",
+                "gas_distribution",
+                "gas_transmission",
+                "gas_trading",
+                "gas_storage",
+                "heat_generation",
+                "heat_distribution"
+              ],
+              "type": "string",
+              "description": "Licence type"
+            },
+            "status": {
+              "enum": [
+                "granted",
+                "in_proceedings",
+                "refused",
+                "lapsed",
+                "proceedings_discontinued",
+                "revoked"
+              ],
+              "type": "string",
+              "description": "Licence status"
+            },
+            "min_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min electric MW"
+            },
+            "max_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max electric MW"
+            },
+            "min_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min thermal MW"
+            },
+            "max_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max thermal MW"
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "description": "eru only: licensed-facility and licence filters; query may then be omitted."
         }
       }
     }
@@ -18694,8 +18848,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
     "inputSchema": {
       "type": "object",
       "required": [
-        "registry",
-        "query"
+        "registry"
       ],
       "additionalProperties": false,
       "properties": {
@@ -18706,6 +18859,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "companies-house",
             "denue",
             "edgar",
+            "eru",
             "gcis",
             "krs",
             "orsr",
@@ -18715,7 +18869,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full)."
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences: an IČO, a licence number, the start of a holder name or a facility filter. Each call makes up to 7 requests, at most 5 of them licence details; results are an informational extract."
         },
         "query": {
           "type": "string",
@@ -18730,6 +18884,82 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           ],
           "type": "string",
           "description": "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, RŽP trade licences for ARES, or Companies House officers, PSCs and charges. Default: standard."
+        },
+        "facility": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility municipality"
+            },
+            "street": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility street"
+            },
+            "cadastre": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Cadastral area code or name"
+            },
+            "licence_type": {
+              "enum": [
+                "electricity_generation",
+                "electricity_distribution",
+                "electricity_transmission",
+                "electricity_trading",
+                "electricity_storage",
+                "gas_production",
+                "gas_distribution",
+                "gas_transmission",
+                "gas_trading",
+                "gas_storage",
+                "heat_generation",
+                "heat_distribution"
+              ],
+              "type": "string",
+              "description": "Licence type"
+            },
+            "status": {
+              "enum": [
+                "granted",
+                "in_proceedings",
+                "refused",
+                "lapsed",
+                "proceedings_discontinued",
+                "revoked"
+              ],
+              "type": "string",
+              "description": "Licence status"
+            },
+            "min_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min electric MW"
+            },
+            "max_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max electric MW"
+            },
+            "min_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min thermal MW"
+            },
+            "max_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max thermal MW"
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "description": "eru only: licensed-facility and licence filters; query may then be omitted."
         }
       }
     }

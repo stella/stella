@@ -41,9 +41,9 @@
       "name": "configure_template_fields",
       "nameChars": 25,
       "descriptionChars": 405,
-      "inputSchemaChars": 5212,
-      "totalChars": 5642,
-      "estimatedTokens": 2316
+      "inputSchemaChars": 5218,
+      "totalChars": 5648,
+      "estimatedTokens": 2318
     },
     {
       "name": "create_organization",
@@ -281,9 +281,9 @@
       "name": "lookup_business_registry",
       "nameChars": 24,
       "descriptionChars": 203,
-      "inputSchemaChars": 863,
-      "totalChars": 1090,
-      "estimatedTokens": 436
+      "inputSchemaChars": 2326,
+      "totalChars": 2553,
+      "estimatedTokens": 1045
     },
     {
       "name": "lookup_court_proceeding",
@@ -695,7 +695,7 @@
     }
   ],
   "totals": {
-    "characters": 149672,
-    "estimatedTokens": 59453
+    "characters": 151141,
+    "estimatedTokens": 60064
   }
 }

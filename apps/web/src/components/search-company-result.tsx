@@ -21,6 +21,7 @@ import { RegistryCredentialSetup } from "@/components/registry-credential-setup"
 import {
   AUTOMATIC_REGISTRY_OPTIONS,
   getRegistryQueryHint,
+  isWithheldRegistryHolder,
   REGISTRY_COUNTRY_GROUPS,
   resolveExpandedRegistryCountries,
 } from "@/components/search-company-result.logic";
@@ -393,7 +394,9 @@ const RegistrySearchResults = ({
           >
             <span className="min-w-0 flex-1 space-y-1">
               <TruncatedText className="font-medium" dir="auto">
-                {hit.name}
+                {isWithheldRegistryHolder(hit)
+                  ? t("search.registryDetails.holderWithheld")
+                  : hit.name}
               </TruncatedText>
               <TruncatedText className="text-muted-foreground text-xs font-normal">
                 <bdi>{hit.id}</bdi>

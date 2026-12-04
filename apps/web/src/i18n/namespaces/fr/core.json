@@ -749,6 +749,9 @@
     "registryCredentialUserAgentHint": "Saisissez le nom de votre organisation et une adresse e-mail de contact. Ces informations seront enregistrées de manière sécurisée pour toute votre organisation.",
     "registryDetails": {
       "enrichmentUnavailable": "Les informations du registre du commerce sont temporairement indisponibles",
+      "holderWithheld": "Titulaire non publié par le registre (personne physique)",
+      "informationalExtract": "Le registre publie cet extrait à titre informatif, et non comme document officiel.",
+      "licenceNumber": "Numéro de licence",
       "tradeLicence": "Autorisation d’exercer",
       "tradeLicencesAbsent": "ARES ne répertorie aucune autorisation d’exercer.",
       "tradeRegisterUnavailable": "Les données du registre des autorisations d’exercer sont temporairement indisponibles."

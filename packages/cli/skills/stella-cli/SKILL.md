@@ -242,9 +242,8 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella contact list`
   - optional: --query, --type (person|organization)
 - `stella contact lookup-registry`
-  - `--registry` — Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). (enum: ares, brreg, companies-house, denue, edgar, gcis, krs, orsr, prh, recherche-entreprises, rpo, vies)
-  - `--query` — Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified) (string)
-  - optional: --detail (standard|full)
+  - `--registry` — Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences: an IČO, a licence number, the start of a holder name or a facility filter. Each call makes up to 7 requests, at most 5 of them licence details; results are an informational extract. (enum: ares, brreg, companies-house, denue, edgar, eru, gcis, krs, orsr, prh, recherche-entreprises, rpo, vies)
+  - optional: --query, --detail (standard|full), --facility.city, --facility.street, --facility.cadastre, --facility.licence-type (electricity_generation|electricity_distribution|electricity_transmission|electricity_trading|electricity_storage|gas_production|gas_distribution|gas_transmission|gas_trading|gas_storage|heat_generation|heat_distribution), --facility.status (granted|in_proceedings|refused|lapsed|proceedings_discontinued|revoked), --facility.min-electric-mw, --facility.max-electric-mw, --facility.min-thermal-mw, --facility.max-thermal-mw
 - `stella contact read`
   - `--contact-id` — Contact ID (string)
 - `stella contact save`
