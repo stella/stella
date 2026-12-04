@@ -71,7 +71,7 @@
       "default": {"title": 17, "description": 258, "inputSchema": 356, "outputSchema": 352, "annotations": 117, "payloadUtf8Bytes": 1247}
     },
     "describe_capability": {
-      "advanced": {"title": 19, "description": 393, "inputSchema": 256, "outputSchema": 1556, "annotations": 97, "payloadUtf8Bytes": 2470}
+      "advanced": {"title": 19, "description": 393, "inputSchema": 230, "outputSchema": 1556, "annotations": 97, "payloadUtf8Bytes": 2444}
     },
     "fetch": {
       "advanced": {"title": 5, "description": 413, "inputSchema": 585, "outputSchema": 665, "annotations": 83, "payloadUtf8Bytes": 1914},
