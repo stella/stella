@@ -574,7 +574,6 @@
     "apps/api/src/handlers/work-obligations/update.ts": 1,
     "apps/api/src/lib/document-processing-request.ts": 1,
     "apps/api/src/lib/document-translation/run-queue.ts": 1,
-    "apps/api/src/lib/docx/lookup-fields.ts": 1,
     "apps/api/src/lib/entities/query-entities.ts": 1,
     "apps/api/src/lib/entity-versions/write-file-version.ts": 1,
     "apps/api/src/lib/observability/failure-evidence.ts": 1,

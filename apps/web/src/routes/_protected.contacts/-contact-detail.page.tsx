@@ -1,10 +1,11 @@
 import { lazy, Suspense, useState } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { normalizeCountry } from "@stll/agent-input/country";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
@@ -130,9 +131,18 @@ const BillingAddress = ({
   );
 };
 
+const PLAUSIBLE_ICO = /^\d{8}$/u;
+
 const BillingSection = ({ contact }: { contact: ContactData }) => {
   const t = useTranslations();
   const canReadBilling = usePermissions({ billing: ["read"] });
+  const billingCountry = normalizeCountry(contact.billingAddress?.country);
+  const ico = (contact.registrationNumber ?? "").replaceAll(/[\s-]/gu, "");
+  const hasCzechRegistration =
+    contact.type === "organization" &&
+    billingCountry.ok &&
+    billingCountry.value.alpha2 === "CZ" &&
+    PLAUSIBLE_ICO.test(ico);
   return (
     <DetailSection title={t("contacts.billing.title")}>
       <DetailRows>
@@ -142,6 +152,21 @@ const BillingSection = ({ contact }: { contact: ContactData }) => {
           label={t("contacts.fields.registrationNumber")}
           value={contact.registrationNumber}
         />
+        {hasCzechRegistration ? (
+          <Button
+            className="self-start"
+            render={
+              <Link
+                to="/knowledge/company-formats/$registry/$companyId"
+                params={{ registry: "ares", companyId: ico }}
+              />
+            }
+            size="sm"
+            variant="outline"
+          >
+            {t("contacts.create.aresTitle")}
+          </Button>
+        ) : null}
         <EditableRow
           contact={contact}
           field="taxId"

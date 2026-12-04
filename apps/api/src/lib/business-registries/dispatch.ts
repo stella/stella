@@ -150,6 +150,7 @@ import { classifyFailure } from "@stll/errors";
 
 import { captureError } from "@/api/lib/analytics/capture";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { reserveAresRzpRequest } from "@/api/lib/business-registries/ares-rzp-budget";
 import { normalizeRegisteredCompanyName } from "@/api/lib/business-registries/company-name";
 import {
   lookupNbsLicences,
@@ -159,6 +160,8 @@ import { reserveOrsrRequest } from "@/api/lib/business-registries/orsr-lookup-bu
 import { reserveKrsEnrichmentRequest } from "@/api/lib/business-registries/pl-request-budget";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { searchWeb } from "@/api/lib/web-search/search";
 import type { WebSearchRequestObserver } from "@/api/lib/web-search/search";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
@@ -291,7 +294,7 @@ export type RegistryLookupResponse =
 
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
-  "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard.";
+  "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, or trade licences (RŽP) for ARES. Default: standard.";
 
 const RPO_REGISTRY_GUIDANCE = "Use rpo for ordinary Slovak company lookups.";
 const ORSR_REGISTRY_GUIDANCE =
@@ -503,10 +506,6 @@ const aresCompanyToHit = (company: AresCompany): BusinessRegistryHit => ({
   legalForm: company.legalForm,
   address: aresAddressToHit(company.address),
   registryUrl: company.registryUrl,
-  // Carry the VR-enriched payload (court file, statutory bodies,
-  // acting clause, NACE, …) so chat callers can answer questions the
-  // baseline shape cannot — the legacy `ares_lookup_company` tool
-  // exposed these directly and the dispatch path must not regress.
   details: { registry: "ares", company },
 });
 
@@ -560,6 +559,11 @@ const mapAresError = (error: unknown): HandlerError | null => {
   return null;
 };
 
+const ARES_RZP_FAILURE = failureSink({
+  event: "businessregistries.ares.rzp_lookup_failed",
+  expected: [],
+});
+
 const ARES_HANDLER: RegistryHandler<"ares"> = {
   slug: "ares",
   displayName: "ARES",
@@ -570,6 +574,21 @@ const ARES_HANDLER: RegistryHandler<"ares"> = {
   lookup: async (input, options) => {
     const company = await lookupByIco(input, {
       observer: options.observer,
+      ...(options.detail === "full"
+        ? {
+            rzp: {
+              reserveRequest: reserveAresRzpRequest,
+              onError: (httpStatus) =>
+                observeFailure(
+                  new AresAPIError({
+                    message: "ARES trade-register enrichment unavailable",
+                    httpStatus: httpStatus ?? 0,
+                  }),
+                  { sink: ARES_RZP_FAILURE },
+                ),
+            },
+          }
+        : {}),
       onVrError: (error) =>
         captureError(
           error,
