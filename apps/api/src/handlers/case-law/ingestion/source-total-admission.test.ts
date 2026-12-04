@@ -77,7 +77,6 @@ test("an absent, exhausted or aborted cycle cannot read load or admit housekeepi
     const aborted = new AbortController();
     aborted.abort();
     for (const deadline of [
-      undefined,
       {
         expiresAt: SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS - 1,
         signal: new AbortController().signal,

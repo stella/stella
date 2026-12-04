@@ -16,6 +16,7 @@ import {
   cycleMadeProgress,
   type CycleResult,
   cycleStopKind,
+  FAILURE_CLASS,
   failureBackoffMs,
   INITIAL_CADENCE_STREAKS,
   INITIAL_STALL_ALERT,
@@ -649,30 +650,25 @@ describe("stalled-source causes", () => {
   });
 });
 
-describe("failure backoff by stop kind", () => {
+describe("failure backoff by class", () => {
   const SECOND = 1000;
   const HOUR = 60 * 60 * SECOND;
-  const ladder = (stopKind: IngestionStopKind | null, cycles: number) =>
+  const ladder = (
+    failureClass: (typeof FAILURE_CLASS)[keyof typeof FAILURE_CLASS],
+    cycles: number,
+  ) =>
     Array.from({ length: cycles }, (_unused, index) =>
-      failureBackoffMs({ failures: index + 1, stopKind }),
+      failureBackoffMs({ failures: index + 1, failureClass }),
     );
 
   test("a transient stop asks again at 10, 20, 40 seconds and then every minute", () => {
-    for (const stopKind of [
-      INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-      INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-      INGESTION_STOP_KIND.DEADLINE,
-      INGESTION_STOP_KIND.INTERNAL_ERROR,
-      null,
-    ]) {
-      expect(ladder(stopKind, 8)).toEqual(
-        [10, 20, 40, 60, 60, 60, 60, 60].map((seconds) => seconds * SECOND),
-      );
-    }
+    expect(ladder(FAILURE_CLASS.TRANSIENT, 8)).toEqual(
+      [10, 20, 40, 60, 60, 60, 60, 60].map((seconds) => seconds * SECOND),
+    );
   });
 
-  test("an answer the adapter could not use doubles up to an hour and stays there", () => {
-    const delays = ladder(INGESTION_STOP_KIND.ADAPTER_ERROR, 40);
+  test("an unusable answer doubles up to an hour and stays there", () => {
+    const delays = ladder(FAILURE_CLASS.UNUSABLE, 40);
     expect(delays.slice(0, 10)).toEqual(
       [10, 20, 40, 80, 160, 320, 640, 1280, 2560, 3600].map(
         (seconds) => seconds * SECOND,
@@ -680,22 +676,22 @@ describe("failure backoff by stop kind", () => {
     );
     expect(delays.slice(9).every((delayMs) => delayMs === HOUR)).toBe(true);
     // Never shorter than the transient ladder at the same count.
-    const transient = ladder(INGESTION_STOP_KIND.SOURCE_UNREACHABLE, 40);
+    const transient = ladder(FAILURE_CLASS.TRANSIENT, 40);
     for (const [index, delayMs] of delays.entries()) {
       expect(delayMs).toBeGreaterThanOrEqual(transient[index] ?? 0);
     }
   });
 
-  test("every stop kind has a ceiling, and a count below one is refused", () => {
-    for (const stopKind of Object.values(INGESTION_STOP_KIND)) {
+  test("every class has a ceiling, and a count below one is refused", () => {
+    for (const failureClass of Object.values(FAILURE_CLASS)) {
       expect(
-        failureBackoffMs({ failures: 1000, stopKind }),
+        failureBackoffMs({ failures: 1000, failureClass }),
       ).toBeLessThanOrEqual(HOUR);
     }
     for (const failures of [0, -1, 1.5, Number.NaN]) {
-      expect(() => failureBackoffMs({ failures, stopKind: null })).toThrow(
-        "A failure backoff needs at least one failed cycle",
-      );
+      expect(() =>
+        failureBackoffMs({ failures, failureClass: FAILURE_CLASS.TRANSIENT }),
+      ).toThrow("A failure backoff needs at least one failed cycle");
     }
   });
 });

@@ -853,16 +853,16 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
-    "fingerprint": "64548cfa5311b5d843ad12e01d81127b412e11c6994895ac9f153e84ca40897e",
+    "fingerprint": "45d05a73d0de950e886a65b927a1c40d1dcf25e1887a93a95792cb27911c866a",
     "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/ingestion/source-totals.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "The stored-count selection locks the same one most overdue source row, skipping locked rows; it no longer filters on the global spacing and reads whether the spacing is open, so the selection records on that row that the source waits on it.",
+    "holder": "stella_ingestion"
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
-    "fingerprint": "bd258349719d8c354d482b771f3163c83e0fba05fc340159a2c525fc6ed50aa0",
+    "fingerprint": "64548cfa5311b5d843ad12e01d81127b412e11c6994895ac9f153e84ca40897e",
     "count": 1,
-    "reason": "The stored-count selection locks the same one most overdue source row, skipping locked rows; it no longer filters on the global spacing, so the refresh can record that the source waits on it.",
-    "holder": "stella_ingestion"
+    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/ingestion/source-totals.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",

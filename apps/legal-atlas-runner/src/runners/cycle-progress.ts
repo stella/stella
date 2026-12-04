@@ -186,24 +186,39 @@ export const CYCLE_CADENCE_DELAY_MS = {
 const TRANSIENT_FAILURE_MAX_DELAY_MS = 60_000;
 
 /**
- * The delay before the next cycle after `failures` failed cycles of one
- * class in a row, by why the latest one stopped: 10 s, then doubling.
+ * Why failed cycles are expected to keep failing. An answer the shared page
+ * reader read and classified as unusable is the same answer next time; every
+ * other stop, an adapter error the page reader did not classify included,
+ * clears without a change on our side.
+ */
+export const FAILURE_CLASS = {
+  TRANSIENT: "transient",
+  UNUSABLE: "unusable",
+} as const;
+
+type FailureClass = (typeof FAILURE_CLASS)[keyof typeof FAILURE_CLASS];
+
+const FAILURE_CLASS_MAX_DELAY_MS = {
+  [FAILURE_CLASS.TRANSIENT]: TRANSIENT_FAILURE_MAX_DELAY_MS,
+  [FAILURE_CLASS.UNUSABLE]: HOURLY_DELAY_MS,
+} as const satisfies Record<FailureClass, number>;
+
+/**
+ * The delay after `failures` failed cycles in a row, on one class's ladder:
+ * 10 s, then doubling.
  *
- * A source that was unreachable, refused, ran out of time or hit our own
- * error is asked again within a minute: each clears without a change on our
- * side. An answer the publisher served and the adapter could not use is the
- * same answer next time, so its delay keeps doubling up to an hour, and only
- * an adapter update or a changed answer ends it. The park reads the stored
- * events apart from this delay, which lives only in the loop.
+ * A transient stop is asked again within a minute. An unusable answer keeps
+ * doubling up to an hour, and only an adapter update or a changed answer
+ * ends it. The park reads the stored events apart from this delay, which
+ * lives only in the loop.
  */
 export const failureBackoffMs = ({
   failures,
-  stopKind,
+  failureClass,
 }: {
   /** Failed cycles in a row, at least one. */
   failures: number;
-  /** Why the latest failed cycle stopped; null when nothing says. */
-  stopKind: IngestionStopKind | null;
+  failureClass: FailureClass;
 }): number => {
   if (!Number.isSafeInteger(failures) || failures < 1) {
     return panic("A failure backoff needs at least one failed cycle");
@@ -211,34 +226,17 @@ export const failureBackoffMs = ({
   // The first failure already waits twice the base, as the loop always has.
   return backoffDelay(failures, {
     baseMs: FAST_DELAY_MS,
-    maxMs: failureBackoffCeilingMs(stopKind),
+    maxMs: FAILURE_CLASS_MAX_DELAY_MS[failureClass],
   });
 };
 
-const failureBackoffCeilingMs = (stopKind: IngestionStopKind | null) => {
-  switch (stopKind) {
-    case INGESTION_STOP_KIND.ADAPTER_ERROR:
-      return HOURLY_DELAY_MS;
-    case INGESTION_STOP_KIND.SOURCE_UNREACHABLE:
-    case INGESTION_STOP_KIND.PUBLISHER_REFUSAL:
-    case INGESTION_STOP_KIND.DEADLINE:
-    case INGESTION_STOP_KIND.INTERNAL_ERROR:
-    case null:
-      return TRANSIENT_FAILURE_MAX_DELAY_MS;
-    default:
-      stopKind satisfies never;
-      return panic("Unhandled ingestion stop kind");
-  }
-};
-
-/** A failure that clears by itself, or a served answer the adapter cannot use. */
-const failureClassOf = (stopKind: IngestionStopKind | null) =>
-  stopKind === INGESTION_STOP_KIND.ADAPTER_ERROR ? "unusable" : "transient";
-
-/** Failed cycles of one class in a row; no class when the run is clear. */
+/**
+ * Failed cycles in a row, and how many of the latest ones share the latest
+ * one's class; nothing when the run is clear.
+ */
 export type FailureRun =
   | { failures: 0 }
-  | { failures: number; failureClass: ReturnType<typeof failureClassOf> };
+  | { failures: number; failureClass: FailureClass; classFailures: number };
 
 export const NO_FAILURE_RUN: FailureRun = { failures: 0 };
 
@@ -247,12 +245,13 @@ type LoopPass = { type: "cycle"; cycle: CycleResult } | { type: "lease-busy" };
 
 /**
  * The failure run after one pass, and the wait before the next. A failed
- * cycle that advanced no page extends a run of its own class, or starts its
- * class's ladder afresh when the class changed, and backs off by why it
- * stopped. A load-governor yield is our own brake: it keeps the run and
- * waits its cadence. Any other cycle ends the run and waits its earned
- * cadence. A source another task holds is retried promptly and changes
- * neither.
+ * cycle that advanced no page extends the run. It waits the longer of the
+ * transient ladder at the whole run and its own class's ladder at that
+ * class's latest count, so a change of class never shortens the wait, and
+ * an unusable answer climbs past a minute only while it repeats. A
+ * load-governor yield is our own brake: it keeps the run and waits its
+ * cadence. Any other cycle ends the run and waits its earned cadence. A
+ * source another task holds is retried promptly and changes neither.
  */
 export const stepLoopWait = ({
   run,
@@ -279,14 +278,21 @@ export const stepLoopWait = ({
   if (cycle.outcome !== CYCLE_OUTCOME.FAILED) {
     return { run: NO_FAILURE_RUN, delayMs: cadenceDelayMs };
   }
-  const failureClass = failureClassOf(cycle.stopKind);
-  const failures =
+  const failureClass =
+    cycle.unusableAnswer === true
+      ? FAILURE_CLASS.UNUSABLE
+      : FAILURE_CLASS.TRANSIENT;
+  const failures = run.failures + 1;
+  const classFailures =
     "failureClass" in run && run.failureClass === failureClass
-      ? run.failures + 1
+      ? run.classFailures + 1
       : 1;
   return {
-    run: { failures, failureClass },
-    delayMs: failureBackoffMs({ failures, stopKind: cycle.stopKind }),
+    run: { failures, failureClass, classFailures },
+    delayMs: Math.max(
+      failureBackoffMs({ failures, failureClass: FAILURE_CLASS.TRANSIENT }),
+      failureBackoffMs({ failures: classFailures, failureClass }),
+    ),
   };
 };
 

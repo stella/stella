@@ -393,8 +393,8 @@ type RefreshSourceStoredTotalOptions = {
   acquireAdmission: (
     phase?: "reserve" | "start",
   ) => Promise<SourceStoredTotalAdmission>;
-  deadline?: CycleDeadline;
-  signal?: AbortSignal;
+  /** The time the refresh has; its signal ends the refresh early. */
+  deadline: CycleDeadline;
   countSource?: (
     sourceId: SafeId<"caseLawSource">,
     options?: SourceCountConnectionOptions,
@@ -748,27 +748,17 @@ export const refreshSourceStoredTotal = async ({
   sourceId,
   acquireAdmission,
   deadline,
-  signal = deadline?.signal,
   readDatabaseNow = readSourceRefreshDatabaseNow,
   countSource = countSourceOnDedicatedConnection,
 }: RefreshSourceStoredTotalOptions): Promise<StoredTotalRefresh> => {
-  const startWaitMs = () =>
-    Math.max(
-      0,
-      Math.ceil(
-        deadline === undefined
-          ? STORED_TOTAL_ABORT_TIMEOUT_MS
-          : remainingCycleMs(deadline),
-      ),
-    );
+  const { signal } = deadline;
+  const startWaitMs = () => Math.max(0, Math.ceil(remainingCycleMs(deadline)));
   const boundedDb: IngestionScopedDb = async (fn) =>
-    await scopedDb(fn, {
-      laneWaitMs: startWaitMs(),
-      ...(signal === undefined ? {} : { signal }),
-    });
+    await scopedDb(fn, { laneWaitMs: startWaitMs(), signal });
   // Where the refresh got to: an outcome is written only for a source read
   // as due, dated by that read and fenced by its slot; after the committed
-  // claim, fenced by the claim, and a failure is the count's.
+  // claim, dated and fenced by the claim, as the settlement is, and a
+  // failure is the count's.
   const progress: {
     due?: { at: Date; slot: Date };
     claimed?: Date;
@@ -779,26 +769,27 @@ export const refreshSourceStoredTotal = async ({
         scopedDb,
         sourceId,
         outcome,
-        at: progress.due.at,
-        fence:
-          progress.claimed === undefined
-            ? { type: "slot", slot: progress.due.slot }
-            : { type: "claim", claimed: progress.claimed },
+        ...(progress.claimed === undefined
+          ? {
+              at: progress.due.at,
+              fence: { type: "slot", slot: progress.due.slot },
+            }
+          : {
+              at: progress.claimed,
+              fence: { type: "claim", claimed: progress.claimed },
+            }),
       });
     }
   };
   const validStart = async () => {
-    if (
-      signal?.aborted ||
-      (deadline !== undefined && remainingCycleMs(deadline) < 0)
-    ) {
+    if (signal.aborted || remainingCycleMs(deadline) < 0) {
       return "held" as const;
     }
     return await acquireAdmission("start");
   };
   const attempt = await Result.tryPromise({
     try: async () => {
-      signal?.throwIfAborted();
+      signal.throwIfAborted();
       const candidate = await boundedDb(
         async (tx) =>
           await readSourceRefreshCandidate({ tx, sourceId, readDatabaseNow }),
@@ -864,7 +855,7 @@ export const refreshSourceStoredTotal = async ({
         return "held" as const;
       }
       const counted = await countSource(sourceId, {
-        ...(signal === undefined ? {} : { signal }),
+        signal,
         remainingStartWaitMs: startWaitMs,
         validateStart: validStart,
       });
@@ -880,13 +871,9 @@ export const refreshSourceStoredTotal = async ({
         await scopedDb(fn, {
           laneWaitMs: Math.max(
             0,
-            Math.ceil(
-              deadline === undefined
-                ? STORED_TOTAL_ABORT_TIMEOUT_MS
-                : deadline.expiresAt - performance.now(),
-            ),
+            Math.ceil(deadline.expiresAt - performance.now()),
           ),
-          ...(signal === undefined ? {} : { signal }),
+          signal,
         });
       return await settlementDb(async (tx) => {
         const written = await writeSourceTotals({
@@ -925,7 +912,7 @@ export const refreshSourceStoredTotal = async ({
     catch: (error) => error,
   });
   if (Result.isError(attempt)) {
-    if (signal?.aborted) {
+    if (signal.aborted) {
       await recordOutcome(
         progress.claimed !== undefined
           ? STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED
@@ -966,19 +953,12 @@ export const refreshNextSourceStoredTotal = async (
     scopedDb: baseDb,
     readDatabaseNow = readSourceRefreshDatabaseNow,
     deadline,
-    signal = deadline?.signal,
   } = options;
+  const { signal } = deadline;
   const scopedDb: IngestionScopedDb = async (fn) =>
     await baseDb(fn, {
-      laneWaitMs: Math.max(
-        0,
-        Math.ceil(
-          deadline === undefined
-            ? STORED_TOTAL_ABORT_TIMEOUT_MS
-            : remainingCycleMs(deadline),
-        ),
-      ),
-      ...(signal === undefined ? {} : { signal }),
+      laneWaitMs: Math.max(0, Math.ceil(remainingCycleMs(deadline))),
+      signal,
     });
   const selected = await Result.tryPromise(
     async () =>
@@ -1012,30 +992,53 @@ export const refreshNextSourceStoredTotal = async (
             rows: "many",
           });
         }
-        return (
-          (
-            await tx
-              .select({ id: caseLawSources.id })
-              .from(caseLawSources)
-              // The most overdue source even while the global spacing is
-              // closed: its refresh records that it waits on the spacing.
-              .where(
-                sql`${caseLawSources.storedTotalNextRefreshAt} <= ${now.toISOString()}::timestamptz`,
-              )
-              .orderBy(
-                asc(caseLawSources.storedTotalNextRefreshAt),
-                asc(caseLawSources.id),
-              )
-              .limit(1)
-              .for("update", { skipLocked: true })
-          ).at(0)
-        );
+        // The most overdue source, also while the global spacing is closed.
+        const due = (
+          await tx
+            .select({
+              id: caseLawSources.id,
+              spacingOpen: sql<boolean>`${sourceStoredTotalSpacingAvailable(now)}`,
+            })
+            .from(caseLawSources)
+            .where(
+              sql`${caseLawSources.storedTotalNextRefreshAt} <= ${now.toISOString()}::timestamptz`,
+            )
+            .orderBy(
+              asc(caseLawSources.storedTotalNextRefreshAt),
+              asc(caseLawSources.id),
+            )
+            .limit(1)
+            .for("update", { skipLocked: true })
+        ).at(0);
+        if (due === undefined || due.spacingOpen) {
+          return due;
+        }
+        // Waiting on the spacing is recorded here, on the row this
+        // transaction holds, and writes nothing while the row already says so.
+        const nowSql = sql`${now.toISOString()}::timestamptz`;
+        await writeSourceTotals({
+          tx,
+          values: {
+            storedTotalLastOutcome: STORED_TOTAL_REFRESH_OUTCOME.SPACED,
+            storedTotalLastOutcomeSince: nowSql,
+          },
+          where: and(
+            eq(caseLawSources.id, due.id),
+            sql`${caseLawSources.storedTotalLastOutcome} IS DISTINCT FROM ${STORED_TOTAL_REFRESH_OUTCOME.SPACED}`,
+            or(
+              isNull(caseLawSources.storedTotalLastOutcomeSince),
+              sql`${caseLawSources.storedTotalLastOutcomeSince} <= ${nowSql}`,
+            ),
+          ),
+          rows: "many",
+        });
+        return due;
       }),
   );
   if (Result.isError(selected)) {
     if (
       CorpusSchemaLaneUnavailableError.is(rejectionCause(selected.error)) ||
-      signal?.aborted
+      signal.aborted
     ) {
       return "held";
     }
@@ -1045,7 +1048,8 @@ export const refreshNextSourceStoredTotal = async (
     });
     return "unavailable";
   }
-  if (selected.value === undefined) {
+  // Nothing due, or due and waiting on the spacing: not fresh, only waiting.
+  if (selected.value === undefined || !selected.value.spacingOpen) {
     return "fresh";
   }
   return await refreshSourceStoredTotal({
@@ -1106,14 +1110,9 @@ export const createSourceStoredTotalMaintenanceRuntime = (
       await readVerdict({
         laneWaitMs: Math.max(
           0,
-          Math.ceil(
-            Math.min(
-              config.readTimeoutMs,
-              deadline === undefined ? 0 : remainingCycleMs(deadline),
-            ),
-          ),
+          Math.ceil(Math.min(config.readTimeoutMs, remainingCycleMs(deadline))),
         ),
-        ...(deadline === undefined ? {} : { signal: deadline.signal }),
+        signal: deadline.signal,
       }),
   });
   return {

@@ -289,7 +289,7 @@ export const STORED_TOTAL_REFRESH_OUTCOME = {
   SPACED: "spaced",
   /** The database admission check read the load and did not admit the count. */
   HELD_GATE: "held_gate",
-  /** Too little of the refresh's time was left for the count, or none was given. */
+  /** Too little of the refresh's time was left for the count. */
   HELD_DEADLINE: "held_deadline",
   /** Admitted, but the admission no longer held when the claim was taken. */
   HELD_CLAIM: "held_claim",

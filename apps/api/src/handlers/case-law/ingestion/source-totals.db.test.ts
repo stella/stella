@@ -440,15 +440,20 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
 
   const refreshForTest = async ({
     now,
+    deadline = startCycleDeadline({ budgetMs: 10 * 60_000 }),
     ...options
   }: Omit<
     Parameters<typeof refreshSourceStoredTotal>[0],
-    "acquireAdmission" | "readDatabaseNow"
+    "acquireAdmission" | "readDatabaseNow" | "deadline"
   > & { now: Date } & Partial<
-      Pick<Parameters<typeof refreshSourceStoredTotal>[0], "acquireAdmission">
+      Pick<
+        Parameters<typeof refreshSourceStoredTotal>[0],
+        "acquireAdmission" | "deadline"
+      >
     >) =>
     await refreshSourceStoredTotal({
       ...options,
+      deadline,
       readDatabaseNow: async () => now,
       acquireAdmission: options.acquireAdmission ?? (async () => "granted"),
       countSource: options.countSource ?? countInTest,
@@ -1096,6 +1101,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect(
       await refreshNextSourceStoredTotal({
         scopedDb,
+        deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
         readDatabaseNow: async () => NOW,
         acquireAdmission: async (phase) => {
           if (phase === "start") {
@@ -1150,6 +1156,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect(
       await refreshNextSourceStoredTotal({
         scopedDb,
+        deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
         readDatabaseNow: async () => new Date(NOW.getTime() + 1),
         acquireAdmission: async () =>
           panic("Future legacy phase must not request admission"),
@@ -1671,6 +1678,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect(
       await refreshNextSourceStoredTotal({
         scopedDb,
+        deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
         readDatabaseNow: async () => NOW,
         acquireAdmission: async (phase) => {
           if (phase === "start") {
@@ -1718,6 +1726,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         expect(
           await refreshNextSourceStoredTotal({
             scopedDb: restartScope,
+            deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
             readDatabaseNow: async () => cycleNow,
             acquireAdmission,
             countSource,
@@ -1740,6 +1749,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       expect(
         await refreshNextSourceStoredTotal({
           scopedDb: restartScope,
+          deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
           readDatabaseNow: async () => cycleNow,
           acquireAdmission: async () => "granted",
           countSource,
@@ -1868,6 +1878,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       const refresh = async (now: Date) =>
         await refreshNextSourceStoredTotal({
           scopedDb: restartScope,
+          deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
           readDatabaseNow: async () => now,
           acquireAdmission: async (phase) => {
             if (phase === "start") {
@@ -2101,6 +2112,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect(
       await refreshSourceStoredTotal({
         scopedDb,
+        deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
         sourceId,
         acquireAdmission: async () => "granted",
         countSource: countInTest,
@@ -2130,6 +2142,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect(
       await refreshSourceStoredTotal({
         scopedDb,
+        deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
         sourceId,
         acquireAdmission: async () => "granted",
         countSource: countInTest,
@@ -2168,8 +2181,8 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
 
   /** The runner's own admission, reading the given load verdict. */
   const realAdmission = (
-    deadline: CycleDeadline | undefined,
-    kind: "normal" | "unknown" = "normal",
+    deadline: CycleDeadline,
+    kind: "normal" | "stop" | "unknown" = "normal",
   ) => {
     const admit = createSourceStoredTotalAdmission({
       readVerdict: async () => await Promise.resolve({ kind, signals: [] }),
@@ -2195,30 +2208,16 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     );
   });
 
-  test("a refresh given no deadline records held at the deadline, not by the gate", async () => {
+  test("a load verdict that says wait records held by the gate", async () => {
     const sourceId = await seedCountedSource(1);
+    const deadline = roomyDeadline();
     expect(
       await refreshForTest({
         scopedDb,
         sourceId,
         now: NOW,
-        acquireAdmission: realAdmission(undefined),
-      }),
-    ).toBe("held");
-    expect((await readOutcome(sourceId))?.outcome).toBe(
-      STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
-    );
-  });
-
-  test("a gate refusal records held by the gate even when no deadline was given", async () => {
-    const sourceId = await seedCountedSource(1);
-    expect(
-      await refreshForTest({
-        scopedDb,
-        sourceId,
-        now: NOW,
-        // An admission that read the load and said wait.
-        acquireAdmission: async () => "held",
+        deadline,
+        acquireAdmission: realAdmission(deadline, "stop"),
       }),
     ).toBe("held");
     expect((await readOutcome(sourceId))?.outcome).toBe(
@@ -2367,20 +2366,44 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       .update(caseLawSources)
       .set({ storedTotalAttemptedAt: new Date(NOW.getTime() - 1000) })
       .where(eq(caseLawSources.id, recent));
-    expect(
+    let transactions = 0;
+    const counted: ScopedDb = async (callback) => {
+      transactions += 1;
+      return await scopedDb(callback);
+    };
+    const spacedPass = async (now: Date) =>
       await refreshNextSourceStoredTotal({
-        scopedDb,
-        readDatabaseNow: async () => NOW,
+        scopedDb: counted,
+        deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
+        readDatabaseNow: async () => now,
         acquireAdmission: async () =>
           panic("A spaced source must not request admission"),
         countSource: async () => panic("A spaced source must not count"),
-      }),
-    ).toBe("fresh");
+      });
+    const rowVersion = async () =>
+      (
+        await db.execute(
+          sql`SELECT xmin::text AS version FROM case_law_sources WHERE id = ${overdue}`,
+          "objects",
+        )
+      ).at(0)?.["version"];
+    expect(await spacedPass(NOW)).toBe("fresh");
+    // The selection's own transaction, and no other.
+    expect(transactions).toBe(1);
     expect(await readOutcome(overdue)).toEqual({
       outcome: STORED_TOTAL_REFRESH_OUTCOME.SPACED,
       since: NOW,
     });
     expect(await readOutcome(alsoDue)).toEqual({ outcome: null, since: null });
+    // Still spaced on the next pass: the row already says so and is not written.
+    const version = await rowVersion();
+    expect(await spacedPass(new Date(NOW.getTime() + 1))).toBe("fresh");
+    expect(transactions).toBe(2);
+    expect(await rowVersion()).toBe(version);
+    expect(await readOutcome(overdue)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.SPACED,
+      since: NOW,
+    });
   });
 
   test("a source removed during its count keeps no outcome, and its next refresh records its own", async () => {
@@ -2479,6 +2502,54 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       since: NOW,
     });
     expect((await readStoredPair(sourceId))?.storedTotal).toBeNull();
+  });
+
+  test("a claimed count's failure is recorded after an outcome since its due read", async () => {
+    const sourceId = await seedCountedSource(1);
+    const tailAt = new Date(NOW.getTime() + 1000);
+    const claimAt = new Date(NOW.getTime() + 2000);
+    let reads = 0;
+    expect(
+      await refreshSourceStoredTotal({
+        scopedDb,
+        sourceId,
+        deadline: roomyDeadline(),
+        // The due read at NOW, then the claim's read.
+        readDatabaseNow: async () => {
+          reads += 1;
+          return reads === 1 ? NOW : claimAt;
+        },
+        acquireAdmission: async (phase) => {
+          if (phase === undefined) {
+            // While this refresh waits on its admission, a cycle's tail reads
+            // the source as due and runs out of time.
+            expect(
+              await refreshForTest({
+                scopedDb,
+                sourceId,
+                now: tailAt,
+                acquireAdmission: async () => "out_of_time",
+              }),
+            ).toBe("held");
+            expect(await readOutcome(sourceId)).toEqual({
+              outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
+              since: tailAt,
+            });
+          }
+          return "granted";
+        },
+        countSource: async () => {
+          throw Object.assign(
+            new Error("canceling statement due to statement timeout"),
+            { code: "57014" },
+          );
+        },
+      }),
+    ).toBe("unavailable");
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED,
+      since: claimAt,
+    });
   });
 
   test("a failure before the claim records unavailable", async () => {
@@ -2613,6 +2684,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       expect(
         await refreshSourceStoredTotal({
           scopedDb,
+          deadline: startCycleDeadline({ budgetMs: 10 * 60_000 }),
           sourceId,
           acquireAdmission: async () => "granted",
           countSource: async () => 0,

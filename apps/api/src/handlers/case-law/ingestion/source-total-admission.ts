@@ -16,14 +16,14 @@ type SourceStoredTotalAdmissionOptions = {
   config?: HealthConfig;
 };
 type SourceStoredTotalAdmissionRequest = {
-  deadline: CycleDeadline | undefined;
+  deadline: CycleDeadline;
   phase?: "reserve" | "start";
 };
 
 /**
  * A count admitted; held because the load verdict says wait; unknown because
  * the load could not be read; or out of time because the cycle has no budget
- * left for the count, or none at all.
+ * left for the count.
  */
 export type SourceStoredTotalAdmission =
   "granted" | "held" | "unknown" | "out_of_time";
@@ -38,7 +38,7 @@ export const createSourceStoredTotalAdmission = ({
     deadline,
     phase = "reserve",
   }: SourceStoredTotalAdmissionRequest): Promise<SourceStoredTotalAdmission> => {
-    if (deadline === undefined || deadline.signal.aborted) {
+    if (deadline.signal.aborted) {
       return "out_of_time";
     }
     // One count per cycle: a cycle that already admitted one has spent the

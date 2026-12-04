@@ -59,6 +59,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import type { SourceStoredTotalAdmission } from "@/api/handlers/case-law/ingestion/source-total-admission";
 import { refreshNextSourceStoredTotal } from "@/api/handlers/case-law/ingestion/source-totals";
+import { isUnusableAnswerStop } from "@/api/handlers/case-law/ingestion/unusable-answer";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { captureError } from "@/api/lib/analytics/capture";
 import {
@@ -113,7 +114,7 @@ type PipelineInput = {
     typeof refreshNextSourceStoredTotal
   >[0]["countSource"];
   acquireStoredTotalAdmission: (options: {
-    deadline: CycleDeadline | undefined;
+    deadline: CycleDeadline;
     phase?: "reserve" | "start";
   }) => Promise<SourceStoredTotalAdmission>;
   /**
@@ -236,12 +237,14 @@ type FailedCycleTermination = Extract<
 
 const failedCycleTermination = (
   stopKind: IngestionStopKind,
+  unusableAnswer = false,
 ): FailedCycleTermination => ({
   outcome:
     stopKind === INGESTION_STOP_KIND.DEADLINE
       ? CYCLE_OUTCOME.TIMEOUT
       : CYCLE_OUTCOME.FAILED,
   stopKind,
+  ...(unusableAnswer ? { unusableAnswer: true } : {}),
 });
 
 type LogCycleTerminationOptions = {
@@ -470,6 +473,7 @@ const runScopedIngestionPipeline = async ({
       type: "halt",
       reason: CYCLE_HALT_REASON.TIMEOUT,
       stopKind: INGESTION_STOP_KIND.DEADLINE,
+      unusableAnswer: false,
     } as const;
   };
 
@@ -525,7 +529,15 @@ const runScopedIngestionPipeline = async ({
           skipped,
         }),
       );
-      return { type: "halt", reason, stopKind: pageStopKind } as const;
+      return {
+        type: "halt",
+        reason,
+        stopKind: pageStopKind,
+        unusableAnswer: isUnusableAnswerStop(
+          pageStopKind,
+          observedPageResult.value.error,
+        ),
+      } as const;
     }
     return observedPageResult.value;
   };
@@ -887,7 +899,10 @@ const runScopedIngestionPipeline = async ({
     const observedPage = await fetchNextObservedPage();
     if (observedPage.type === "halt") {
       haltReason = observedPage.reason;
-      termination = failedCycleTermination(observedPage.stopKind);
+      termination = failedCycleTermination(
+        observedPage.stopKind,
+        observedPage.unusableAnswer,
+      );
       break;
     }
 
@@ -1006,19 +1021,22 @@ const runScopedIngestionPipeline = async ({
   cursor = checkpoint.cursor;
 
   // Outside the checkpoint transaction: a durable refresh claim bounds
-  // daily counts, including failed attempts, through separate admission.
-  await refreshNextSourceStoredTotal({
-    scopedDb,
-    ...(countStoredTotalSource === undefined
-      ? {}
-      : { countSource: countStoredTotalSource }),
-    ...(deadline === undefined ? {} : { deadline }),
-    acquireAdmission: async (phase) =>
-      await acquireStoredTotalAdmission({
-        deadline,
-        ...(phase === undefined ? {} : { phase }),
-      }),
-  });
+  // daily counts, including failed attempts, through separate admission. A
+  // run without a cycle budget has no time to give a count.
+  if (deadline !== undefined) {
+    await refreshNextSourceStoredTotal({
+      scopedDb,
+      ...(countStoredTotalSource === undefined
+        ? {}
+        : { countSource: countStoredTotalSource }),
+      deadline,
+      acquireAdmission: async (phase) =>
+        await acquireStoredTotalAdmission({
+          deadline,
+          ...(phase === undefined ? {} : { phase }),
+        }),
+    });
+  }
 
   const counts = {
     inserted,

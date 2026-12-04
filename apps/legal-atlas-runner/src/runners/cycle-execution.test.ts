@@ -281,15 +281,18 @@ describe("runner cycle and loop wiring", () => {
 
 describe("the adapter loop's wait after failed cycles", () => {
   const HOUR_MS = 60 * 60 * 1000;
-  // The reader that owns a served answer classified it as unusable.
-  const unusableAnswer = () =>
-    new AdapterFetchError({
-      adapterKey: "test-source",
-      cursor: "cursor-1",
-      httpStatus: 200,
-      message: "served a page the adapter could not read",
-      stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
-    });
+  // The shared page reader read the served answer and found it unusable.
+  const unusableAnswer = (): IngestionPipelineResult => ({
+    ...emptyPipelineCounts,
+    nextCursor: "cursor-1",
+    outcome: CYCLE_OUTCOME.FAILED,
+    haltReason: "Page fetch failed",
+    stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+    unusableAnswer: true,
+  });
+  // An adapter error the page reader did not classify, such as an empty
+  // body or a 404.
+  const unclassified = () => pipelineStop(INGESTION_STOP_KIND.ADAPTER_ERROR);
   const unavailable = () =>
     new AdapterFetchError({
       adapterKey: "test-source",
@@ -298,17 +301,23 @@ describe("the adapter loop's wait after failed cycles", () => {
       message: "unavailable",
     });
 
-  /** Loop rounds on a fake clock, each cycle failing with the next error. */
+  /**
+   * Loop rounds on a fake clock: each cycle ends on the next pipeline
+   * result, or throws the next error.
+   */
   const waitsAfterFailures = async (
-    errors: readonly Error[],
+    endings: readonly (IngestionPipelineResult | Error)[],
     start: FailureRun = NO_FAILURE_RUN,
   ) => {
     let run = start;
     const waits: number[] = [];
-    for (const error of errors) {
+    for (const ending of endings) {
       const execution = await executeIngestionCycle({
         runPipeline: async () => {
-          throw error;
+          if (ending instanceof Error) {
+            throw ending;
+          }
+          return ending;
         },
         cursorBefore: "cursor-1",
         recordPages: () => undefined,
@@ -328,10 +337,16 @@ describe("the adapter loop's wait after failed cycles", () => {
     }
     return { waits, run };
   };
-  const repeated = (error: () => Error, count: number) =>
-    Array.from({ length: count }, error);
+  const repeated = (
+    ending: () => IngestionPipelineResult | Error,
+    count: number,
+  ) => Array.from({ length: count }, ending);
+  const alternating = (count: number) =>
+    Array.from({ length: count }, (_unused, index) =>
+      index % 2 === 0 ? unavailable() : unusableAnswer(),
+    );
 
-  test("an answer the adapter cannot use backs off until it waits an hour", async () => {
+  test("an answer the page reader found unusable backs off until it waits an hour", async () => {
     const { waits } = await waitsAfterFailures(repeated(unusableAnswer, 14));
     expect(waits.slice(0, 3)).toEqual([10_000, 20_000, 40_000]);
     expect(waits.indexOf(HOUR_MS)).toBe(9);
@@ -349,44 +364,58 @@ describe("the adapter loop's wait after failed cycles", () => {
 
   test("an unreachable publisher keeps being asked within a minute", async () => {
     const { waits } = await waitsAfterFailures(repeated(unavailable, 14));
+    expect(waits.slice(0, 4)).toEqual([10_000, 20_000, 40_000, 60_000]);
     expect(Math.max(...waits)).toBe(60_000);
   });
 
-  test("a served answer the boundary alone reads keeps the transient wait", async () => {
-    const { waits } = await waitsAfterFailures(
+  test("an adapter error the page reader did not classify keeps the minute ceiling", async () => {
+    const { waits } = await waitsAfterFailures(repeated(unclassified, 14));
+    expect(Math.max(...waits)).toBe(60_000);
+    const thrown = await waitsAfterFailures(
       repeated(
         () =>
           new AdapterFetchError({
             adapterKey: "test-source",
             cursor: "cursor-1",
-            httpStatus: 200,
-            message: "served an empty page",
+            httpStatus: 404,
+            message: "not found",
           }),
         14,
       ),
     );
-    expect(Math.max(...waits)).toBe(60_000);
+    expect(thrown.waits.length).toBe(14);
+    expect(Math.max(...thrown.waits)).toBe(60_000);
   });
 
-  test("a change of class starts the new class's ladder at its first wait", async () => {
+  test("a change of class never shortens the wait below the run's transient ladder", async () => {
     const afterOutage = await waitsAfterFailures([
       ...repeated(unavailable, 10),
       unusableAnswer(),
     ]);
-    expect(afterOutage.waits.at(-1)).toBe(10_000);
-    expect(afterOutage.run).toEqual({ failures: 1, failureClass: "unusable" });
+    expect(afterOutage.waits.at(-1)).toBe(60_000);
+    expect(afterOutage.run).toEqual({
+      failures: 11,
+      failureClass: "unusable",
+      classFailures: 1,
+    });
+    // An unusable answer climbs past a minute only while it repeats.
+    const repeating = await waitsAfterFailures(
+      repeated(unusableAnswer, 4),
+      afterOutage.run,
+    );
+    expect(repeating.waits).toEqual([60_000, 60_000, 80_000, 160_000]);
     const afterUnusable = await waitsAfterFailures([
       ...repeated(unusableAnswer, 10),
       unavailable(),
     ]);
     expect(afterUnusable.waits.at(-2)).toBe(HOUR_MS);
-    expect(afterUnusable.waits.at(-1)).toBe(10_000);
-    // Back to the first class: its ladder starts again too.
-    const flipBack = await waitsAfterFailures(
-      [unusableAnswer()],
-      afterUnusable.run,
-    );
-    expect(flipBack.waits).toEqual([10_000]);
+    expect(afterUnusable.waits.at(-1)).toBe(60_000);
+  });
+
+  test("classes alternating every cycle still reach the minute and stay there", async () => {
+    const { waits } = await waitsAfterFailures(alternating(14));
+    expect(waits.slice(0, 4)).toEqual([10_000, 20_000, 40_000, 60_000]);
+    expect(waits.slice(3).every((delayMs) => delayMs === 60_000)).toBe(true);
   });
 
   test("a load-governor yield keeps the run and waits its cadence", async () => {
@@ -431,12 +460,13 @@ describe("the adapter loop's wait after failed cycles", () => {
 
   test("a cycle that stores a page ends the run and waits its cadence", () => {
     const recovered = stepLoopWait({
-      run: { failures: 6, failureClass: "unusable" },
+      run: { failures: 6, failureClass: "unusable", classFailures: 6 },
       pass: {
         type: "cycle",
         cycle: {
           outcome: CYCLE_OUTCOME.FAILED,
           stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+          unusableAnswer: true,
           inserted: 3,
           skipped: 0,
           pagesProcessed: 1,
@@ -449,7 +479,11 @@ describe("the adapter loop's wait after failed cycles", () => {
   });
 
   test("a source another task holds is retried promptly and keeps the run", () => {
-    const run: FailureRun = { failures: 6, failureClass: "unusable" };
+    const run: FailureRun = {
+      failures: 6,
+      failureClass: "unusable",
+      classFailures: 6,
+    };
     expect(
       stepLoopWait({ run, pass: { type: "lease-busy" }, cadenceDelayMs: 7000 }),
     ).toEqual({ run, delayMs: 5000 });

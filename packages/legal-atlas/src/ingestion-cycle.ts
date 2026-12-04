@@ -55,6 +55,11 @@ export type IngestionCycleTermination =
       outcome: typeof CYCLE_OUTCOME.FAILED | typeof CYCLE_OUTCOME.TIMEOUT;
       stopKind: IngestionStopKind;
       pauseReason?: never;
+      /**
+       * The shared page reader read the publisher's answer and found it
+       * unusable, so the same answer is expected next time.
+       */
+      unusableAnswer?: true;
     };
 
 /** Source availability is measured separately from defects. */
