@@ -2651,7 +2651,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                     "type": "null"
                   }
                 ],
-                "description": "Read-only: the document's {% if %}"
+                "description": "Read-only {% if %}, null if none"
               }
             },
             "required": [
@@ -10792,7 +10792,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                     "type": "null"
                   }
                 ],
-                "description": "Read-only: the document's {% if %}"
+                "description": "Read-only {% if %}, null if none"
               }
             },
             "required": [

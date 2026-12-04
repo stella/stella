@@ -41,9 +41,9 @@
       "name": "configure_template_fields",
       "nameChars": 25,
       "descriptionChars": 320,
-      "inputSchemaChars": 5254,
-      "totalChars": 5599,
-      "estimatedTokens": 2305
+      "inputSchemaChars": 5252,
+      "totalChars": 5597,
+      "estimatedTokens": 2304
     },
     {
       "name": "create_organization",
@@ -695,7 +695,7 @@
     }
   ],
   "totals": {
-    "characters": 148341,
-    "estimatedTokens": 58985
+    "characters": 148339,
+    "estimatedTokens": 58984
   }
 }

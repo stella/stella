@@ -5611,7 +5611,7 @@
                   "path": {
                     "type": "string"
                   },
-                  "visibleWhen": {
+                  "visible_when": {
                     "type": ["string", "null"]
                   },
                   "label": {
@@ -5650,7 +5650,7 @@
                 },
                 "required": [
                   "path",
-                  "visibleWhen",
+                  "visible_when",
                   "input_type",
                   "required",
                   "source"
@@ -6183,7 +6183,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Read-only: the document's {% if %}"
+                "description": "Read-only {% if %}, null if none"
               }
             },
             "required": ["path"],
@@ -6209,7 +6209,7 @@
                   "path": {
                     "type": "string"
                   },
-                  "visibleWhen": {
+                  "visible_when": {
                     "type": ["string", "null"]
                   },
                   "label": {
@@ -6248,7 +6248,7 @@
                 },
                 "required": [
                   "path",
-                  "visibleWhen",
+                  "visible_when",
                   "input_type",
                   "required",
                   "source"
