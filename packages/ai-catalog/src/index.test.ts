@@ -454,7 +454,8 @@ describe("MODEL_RATES economic ordering", () => {
           amount.inputPerMTok,
         );
         if ("cachedInputPerMTok" in amount) {
-          expect(amount.cachedInputPerMTok).toBeGreaterThan(0);
+          // Zero is a published no-charge price, never a missing one.
+          expect(amount.cachedInputPerMTok).toBeGreaterThanOrEqual(0);
           // Cache reads must never cost more than fresh input, or caching
           // becomes a price penalty (computeRawUsageMicroUnits assumes the
           // opposite).
@@ -462,7 +463,12 @@ describe("MODEL_RATES economic ordering", () => {
             amount.inputPerMTok,
           );
         }
-        if ("cachedWriteInputPerMTok" in amount) {
+        // A priced cache write costs at least fresh input; a provider that
+        // does not bill cache writes publishes exactly zero.
+        if (
+          "cachedWriteInputPerMTok" in amount &&
+          amount.cachedWriteInputPerMTok !== 0
+        ) {
           expect(amount.cachedWriteInputPerMTok).toBeGreaterThanOrEqual(
             amount.inputPerMTok,
           );
