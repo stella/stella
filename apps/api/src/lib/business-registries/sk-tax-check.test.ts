@@ -8,8 +8,12 @@ import { Temporal } from "@stll/time";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
+  createSkCompanyIdentities,
   createSkTaxSnapshotCache,
+  RPO_SLOT_ATTEMPTS,
   runSkTaxCheck,
+  SK_TAX_CHECK_KINDS,
+  waitForRpoSlot,
 } from "@/api/lib/business-registries/sk-tax-check";
 import {
   parseSkTaxSnapshot,
@@ -325,4 +329,251 @@ test("a late VAT invalidation preserves the replacement", async () => {
   snapshots.expire("vat", previous);
   expect((await read()).unwrap()).toBe(replacement);
   expect(loads).toBe(2);
+});
+
+const everyExport = () =>
+  createSkTaxSnapshotCache(async (source) =>
+    Result.ok({
+      asOf,
+      rows: new Map<string, SkTaxFact>(
+        source === "vat" ? [[ICO, registered]] : [],
+      ),
+      vatRegistrationKeys: new Map([[ICO, vatId]]),
+    }),
+  );
+
+const openGate = () => {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { gate, release };
+};
+
+const identityOptions = {
+  observer: "unobserved",
+  signal: new AbortController().signal,
+} as const;
+
+test("SK checks for one company share one identity read", async () => {
+  let reads = 0;
+  let asked = 0;
+  const { gate, release } = openGate();
+  const loading = Promise.withResolvers<"started">();
+  const allAsked = Promise.withResolvers<"asked">();
+  const identities = createSkCompanyIdentities(async () => {
+    reads += 1;
+    loading.resolve("started");
+    await gate;
+    return Result.ok(company);
+  });
+  const lookup: typeof identities = async (ico, options) => {
+    asked += 1;
+    if (asked === SK_TAX_CHECK_KINDS.length) {
+      allAsked.resolve("asked");
+    }
+    return await identities(ico, options);
+  };
+  const snapshots = everyExport();
+  const checks = SK_TAX_CHECK_KINDS.map(
+    async (check) => await runSkTaxCheck({ ...args, check, lookup, snapshots }),
+  );
+  await Promise.all([loading.promise, allAsked.promise]);
+  expect(asked).toBe(SK_TAX_CHECK_KINDS.length);
+  expect(reads).toBe(1);
+  release();
+  const results = (await Promise.all(checks)).map((result) => result.unwrap());
+
+  expect(reads).toBe(1);
+  expect(results.map((result) => [result.kind, result.status])).toEqual([
+    ["sk-vat-status", "clear"],
+    ["sk-tax-reliability", "not-registered"],
+    ["sk-tax-arrears", "not-registered"],
+  ]);
+
+  // A later check for the same company in the window reuses the identity.
+  await runSkTaxCheck({ ...args, check: "sk-tax-arrears", lookup, snapshots });
+  expect(reads).toBe(1);
+});
+
+test("a cancelled SK check leaves the shared identity read to the others", async () => {
+  let reads = 0;
+  const { gate, release } = openGate();
+  const loading = Promise.withResolvers<"started">();
+  const identities = createSkCompanyIdentities(async () => {
+    reads += 1;
+    loading.resolve("started");
+    await gate;
+    return Result.ok(company);
+  });
+  const snapshots = everyExport();
+  const cancelled = new AbortController();
+  const first = runSkTaxCheck({
+    ...args,
+    check: "sk-tax-reliability",
+    lookup: identities,
+    snapshots,
+    signal: cancelled.signal,
+  });
+  const second = runSkTaxCheck({
+    ...args,
+    check: "sk-vat-status",
+    lookup: identities,
+    snapshots,
+  });
+  await loading.promise;
+  cancelled.abort();
+  release();
+
+  expect((await first).isErr()).toBe(true);
+  expect((await second).unwrap()).toMatchObject({ status: "clear" });
+  expect(reads).toBe(1);
+});
+
+test("an SK identity read past its deadline reports a timeout and is read again", async () => {
+  const deadline = Promise.withResolvers<() => void>();
+  let reads = 0;
+  const identities = createSkCompanyIdentities(
+    async (_ico, { signal }) => {
+      reads += 1;
+      if (reads === 1) {
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }
+      return Result.ok(company);
+    },
+    {
+      scheduleTimeout: (callback) => {
+        deadline.resolve(callback);
+        return () => {};
+      },
+    },
+  );
+  const first = identities(ICO, identityOptions);
+  (await deadline.promise)();
+  const timedOut = await first;
+  expect(timedOut.isErr() && timedOut.error).toBe("timeout");
+
+  const second = await identities(ICO, identityOptions);
+  expect(second.isOk()).toBe(true);
+  expect(reads).toBe(2);
+});
+
+test("a failed SK identity read is reported once and read again by the next check", async () => {
+  const answers = [Result.err("source-error" as const), Result.ok(company)];
+  let reads = 0;
+  const identities = createSkCompanyIdentities(async () => {
+    reads += 1;
+    return answers.shift() ?? Result.err("source-error" as const);
+  });
+  const snapshots = everyExport();
+  const first = await runSkTaxCheck({
+    ...args,
+    check: "sk-tax-reliability",
+    lookup: identities,
+    snapshots,
+  });
+  expect(first.unwrap()).toMatchObject({
+    status: "unavailable",
+    reason: "source-error",
+    detail: "company-identity-unavailable",
+  });
+  const second = await runSkTaxCheck({
+    ...args,
+    check: "sk-tax-reliability",
+    lookup: identities,
+    snapshots,
+  });
+  expect(second.unwrap()).toMatchObject({ status: "not-registered" });
+  expect(reads).toBe(2);
+});
+
+test("an SK identity expires after its window", async () => {
+  let clock = 0;
+  let reads = 0;
+  const identities = createSkCompanyIdentities(
+    async () => {
+      reads += 1;
+      return Result.ok(company);
+    },
+    { now: () => clock },
+  );
+  await identities(ICO, identityOptions);
+  clock += 9 * 60 * 1000;
+  await identities(ICO, identityOptions);
+  expect(reads).toBe(1);
+  clock += 2 * 60 * 1000;
+  await identities(ICO, identityOptions);
+  expect(reads).toBe(2);
+});
+
+test("the RPO slot is retried with jitter for a bounded number of attempts", async () => {
+  const replies = [Result.ok(false), Result.ok(false), Result.ok(true)];
+  const waits: number[] = [];
+  const acquired = await waitForRpoSlot(
+    async () => replies.shift() ?? Result.ok(false),
+    new AbortController().signal,
+    async (milliseconds) => {
+      waits.push(milliseconds);
+    },
+    () => 125,
+  );
+  expect(acquired.isOk()).toBe(true);
+  expect(waits).toEqual([1125, 1125]);
+
+  // A slot that stays busy is tried exactly RPO_SLOT_ATTEMPTS times, with no
+  // wait after the last attempt.
+  let attempts = 0;
+  const busyWaits: number[] = [];
+  const refused = await waitForRpoSlot(
+    async () => {
+      attempts += 1;
+      return Result.ok(false);
+    },
+    new AbortController().signal,
+    async (milliseconds) => {
+      busyWaits.push(milliseconds);
+    },
+    () => 0,
+  );
+  expect(refused.isErr() && refused.error).toBe("source-error");
+  expect(attempts).toBe(RPO_SLOT_ATTEMPTS);
+  expect(busyWaits).toHaveLength(RPO_SLOT_ATTEMPTS - 1);
+
+  // A store failure is not retried.
+  let storeAttempts = 0;
+  const failed = await waitForRpoSlot(
+    async () => {
+      storeAttempts += 1;
+      return Result.err("source-error" as const);
+    },
+    new AbortController().signal,
+    async () => {},
+  );
+  expect(failed.isErr() && failed.error).toBe("source-error");
+  expect(storeAttempts).toBe(1);
+});
+
+test("SK exports read together are refreshed one at a time", async () => {
+  let active = 0;
+  let peak = 0;
+  const snapshots = createSkTaxSnapshotCache(async () => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await Promise.resolve();
+    active -= 1;
+    return Result.ok({
+      asOf,
+      rows: new Map(),
+      vatRegistrationKeys: new Map(),
+    });
+  });
+  const reads = await Promise.all(
+    (["vat", "reliability", "arrears"] as const).map(
+      async (source) => await snapshots.read(source, args.permit, () => {}),
+    ),
+  );
+  expect(reads.map((read) => read.isOk())).toEqual([true, true, true]);
+  expect(peak).toBe(1);
 });

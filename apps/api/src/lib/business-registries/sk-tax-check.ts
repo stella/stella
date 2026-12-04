@@ -7,7 +7,13 @@ import type {
 } from "@stll/business-registries/entity-checks";
 import type { RpoEntity } from "@stll/business-registries/rpo";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
-import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
+import { sleep } from "@stll/concurrency/sleep";
+import { createTtlFlightCache } from "@stll/concurrency/ttl-flight-cache";
+import {
+  TimeoutError,
+  withTimeout,
+  type WithTimeoutScheduler,
+} from "@stll/concurrency/with-timeout";
 import { classifyFailure } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -81,6 +87,11 @@ const READ_TIMEOUT_MS = 30_000;
 const MAX_ZIP_BYTES = 28_000_000;
 const SLOT_TIMEOUT_MS = 1200;
 const RPO_SLOT_MS = 1000;
+export const RPO_SLOT_ATTEMPTS = 8;
+const RPO_SLOT_JITTER_MS = 250;
+const IDENTITY_TTL_MS = 10 * 60 * 1000;
+const IDENTITY_MAX_ENTRIES = 512;
+const IDENTITY_TIMEOUT_MS = 15_000;
 
 type ReadSnapshot = Result<SkTaxSnapshot, EntityCheckUnavailableReason>;
 type SnapshotCache = {
@@ -195,28 +206,34 @@ export const createSkTaxSnapshotCache = (
   now = () => performance.now(),
 ) => {
   const snapshotCaches = new Map<SkTaxExport, SnapshotCache>();
-  let refreshing = false;
+  // One archive inflates at a time; a read of another export waits for it.
+  let refreshing: Promise<unknown> | undefined;
   const read = async (
     source: SkTaxExport,
     permit: ThirdPartyOutboundPermit,
     observeRequest: () => void,
   ): Promise<ReadSnapshot> => {
-    const clock = now();
     const cache = snapshotCaches.get(source) ?? {};
     snapshotCaches.set(source, cache);
-    if (cache.ready && clock < cache.ready.expires) {
-      return Result.ok(cache.ready.value);
-    }
-    if (cache.inflight) {
-      return await cache.inflight;
-    }
-    if (refreshing || clock < (cache.retryAfter ?? 0)) {
-      return Result.err("source-error");
+    for (;;) {
+      const clock = now();
+      if (cache.ready && clock < cache.ready.expires) {
+        return Result.ok(cache.ready.value);
+      }
+      if (cache.inflight) {
+        return await cache.inflight;
+      }
+      if (clock < (cache.retryAfter ?? 0)) {
+        return Result.err("source-error");
+      }
+      if (refreshing === undefined) {
+        break;
+      }
+      await refreshing;
     }
 
-    refreshing = true;
     delete cache.ready;
-    cache.retryAfter = clock + RETRY_INTERVAL_MS;
+    cache.retryAfter = now() + RETRY_INTERVAL_MS;
     const inflight = Result.tryPromise({
       try: async () => await load(source, permit, observeRequest),
       catch: () => "source-error" as const,
@@ -225,9 +242,10 @@ export const createSkTaxSnapshotCache = (
       result.isOk() ? result.value : result,
     );
     cache.inflight = resultPromise;
+    refreshing = resultPromise;
     const result = await resultPromise;
     delete cache.inflight;
-    refreshing = false;
+    refreshing = undefined;
     if (result.isOk()) {
       cache.ready = {
         value: result.value,
@@ -294,29 +312,130 @@ const COMPANY_FORMS = new Set([
   "301",
 ]);
 
-const lookupCompany = async (
-  ico: string,
-  {
-    observer,
-    signal,
-  }: { observer: RegistryRequestObservation; signal: AbortSignal },
-): Promise<Result<RpoEntity | null, EntityCheckUnavailableReason>> => {
+type CompanyIdentity = Result<RpoEntity | null, EntityCheckUnavailableReason>;
+type LookupCompanyOptions = {
+  observer: RegistryRequestObservation;
+  signal: AbortSignal;
+};
+
+type TryReserveSlot = (
+  signal: AbortSignal,
+) => Promise<Result<boolean, EntityCheckUnavailableReason>>;
+
+const tryReserveRpoSlot: TryReserveSlot = async (signal) => {
+  if (!isLocalDevOpen()) {
+    return await reserve("rpo", RPO_SLOT_MS, signal);
+  }
   const clock = performance.now();
-  if (isLocalDevOpen()) {
-    if (clock < localRpoRetryAfter) {
-      return Result.err("source-error" as const);
+  if (clock < localRpoRetryAfter) {
+    return Result.ok(false);
+  }
+  localRpoRetryAfter = clock + RPO_SLOT_MS;
+  return Result.ok(true);
+};
+
+const slotJitter = () => Math.floor(Math.random() * RPO_SLOT_JITTER_MS);
+
+/**
+ * Wait for the shared RPO request slot within a bounded number of attempts.
+ * Retries are spread by a small jitter so waiting checks do not wake together.
+ */
+export const waitForRpoSlot = async (
+  tryReserve: TryReserveSlot,
+  signal: AbortSignal,
+  wait: (milliseconds: number, signal: AbortSignal) => Promise<void> = async (
+    milliseconds,
+    waitSignal,
+  ) => await sleep(milliseconds, { signal: waitSignal }),
+  jitter: () => number = slotJitter,
+): Promise<Result<"reserved", EntityCheckUnavailableReason>> => {
+  for (let attempt = 1; attempt <= RPO_SLOT_ATTEMPTS; attempt += 1) {
+    const reserved = await tryReserve(signal);
+    if (reserved.isErr()) {
+      return Result.err(reserved.error);
     }
-    localRpoRetryAfter = clock + RPO_SLOT_MS;
-  } else {
-    const budget = await reserve("rpo", RPO_SLOT_MS, signal);
-    if (budget.isErr() || !budget.value) {
-      return Result.err("source-error" as const);
+    if (reserved.value) {
+      return Result.ok("reserved" as const);
+    }
+    if (attempt === RPO_SLOT_ATTEMPTS) {
+      break;
+    }
+    const waited = await Result.tryPromise({
+      try: async () => await wait(RPO_SLOT_MS + jitter(), signal),
+      catch: () => "timeout" as const,
+    });
+    if (waited.isErr()) {
+      return Result.err(waited.error);
     }
   }
+  // The slot stayed busy for every attempt.
+  return Result.err("source-error" as const);
+};
 
+const loadCompanyIdentity = async (
+  ico: string,
+  { observer, signal }: LookupCompanyOptions,
+): Promise<CompanyIdentity> => {
+  const slot = await waitForRpoSlot(tryReserveRpoSlot, signal);
+  if (slot.isErr()) {
+    return Result.err(slot.error);
+  }
   const entity = await lookupRpoByIco(ico, { observer, signal });
   return entity.mapError(() => "source-error");
 };
+
+/**
+ * The one owner of the company identity every Slovak tax check screens
+ * against. A subject's identity is read from RPO once per window and shared
+ * by every check that needs it, so the VAT, reliability and arrears checks
+ * for one company never disagree on whether its identity is available.
+ */
+type CompanyIdentitiesOptions = {
+  now?: () => number;
+  scheduleTimeout?: WithTimeoutScheduler;
+};
+
+export const createSkCompanyIdentities = (
+  load: typeof loadCompanyIdentity,
+  {
+    now = () => Temporal.Now.instant().epochMilliseconds,
+    scheduleTimeout,
+  }: CompanyIdentitiesOptions = {},
+) => {
+  const cache = createTtlFlightCache<CompanyIdentity>({
+    ttlMs: IDENTITY_TTL_MS,
+    maxEntries: IDENTITY_MAX_ENTRIES,
+    now,
+    // A failed read is answered to the checks waiting on it, never kept.
+    keep: (identity) => identity.isOk(),
+  });
+  return async (
+    ico: string,
+    { observer }: LookupCompanyOptions,
+  ): Promise<CompanyIdentity> =>
+    await cache.read(ico, async () => {
+      // The shared read is not bound to the first caller's cancellation:
+      // other checks wait on the same answer.
+      const settled = await Result.tryPromise({
+        try: async () =>
+          await withTimeout(
+            async (signal) => await load(ico, { observer, signal }),
+            {
+              label: "Slovak company identity",
+              timeoutMs: IDENTITY_TIMEOUT_MS,
+              scheduleTimeout,
+            },
+          ),
+        catch: (error) =>
+          TimeoutError.is(error)
+            ? ("timeout" as const)
+            : ("source-error" as const),
+      });
+      return settled.andThen((identity) => identity);
+    });
+};
+
+const lookupCompany = createSkCompanyIdentities(loadCompanyIdentity);
 
 type CompanyScreenOptions = {
   check: SkTaxCheckKind;
