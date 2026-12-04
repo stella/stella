@@ -3,10 +3,12 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-text-field";
+import type { DecisionBodyUnavailableReason } from "@stll/api-contract/case-law-text-field";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { canonicalOracleJson } from "./body-resolution-oracle-snapshot";
 import type { BodyResolutionOracleRow } from "./body-resolution-oracle-worker";
+import { BODY_RESOLUTION_REVIEW_CASES } from "./body-resolution-review-cases";
 
 const phaseSchema = v.picklist(["stored", "hydrated"]);
 const reviewFrameSchema = v.object({
@@ -111,26 +113,28 @@ const mcpAdditiveIssues = (
     : ["mcp-included-fields"];
 };
 
-const eligiblePendingShape = v.looseObject({
-  rawResponse: v.looseObject({
-    bodyUnavailableReason: v.literal(DECISION_BODY_UNAVAILABLE_REASON.pending),
-  }),
-  wireResponse: v.looseObject({
-    bodyUnavailableReason: v.literal(DECISION_BODY_UNAVAILABLE_REASON.pending),
-  }),
-  mobile: v.looseObject({
-    page: v.looseObject({
-      bodyUnavailableReason: v.literal(
-        DECISION_BODY_UNAVAILABLE_REASON.pending,
-      ),
+const additiveReasonShape = (reason: DecisionBodyUnavailableReason) =>
+  v.looseObject({
+    rawResponse: v.looseObject({ bodyUnavailableReason: v.literal(reason) }),
+    wireResponse: v.looseObject({ bodyUnavailableReason: v.literal(reason) }),
+    mobile: v.looseObject({
+      page: v.looseObject({ bodyUnavailableReason: v.literal(reason) }),
     }),
-  }),
-});
+  });
 
-const pendingResponseIssues = (expected: ReviewFrame, output: unknown) => {
-  const actual = v.safeParse(eligiblePendingShape, output);
+/**
+ * The recorded response predates the typed body reason. The current response
+ * must carry `reason` on every surface and otherwise match the recording.
+ */
+const additiveReasonIssues = (
+  expected: ReviewFrame,
+  output: unknown,
+  reason: DecisionBodyUnavailableReason,
+  issue: string,
+) => {
+  const actual = v.safeParse(additiveReasonShape(reason), output);
   if (!actual.success) {
-    return ["eligible-pending-state"];
+    return [issue];
   }
   const { rawResponse, wireResponse, mobile, ...rest } = actual.output;
   const { bodyUnavailableReason: _rawReason, ...raw } = rawResponse;
@@ -143,7 +147,7 @@ const pendingResponseIssues = (expected: ReviewFrame, output: unknown) => {
     mobile: { ...mobile, page },
   }) === canonicalOracleJson(expected.output)
     ? []
-    : ["eligible-pending-state"];
+    : [issue];
 };
 
 const textParityIssues = (
@@ -193,6 +197,7 @@ const textParityIssues = (
 const reviewFrameIssues = (
   expected: ReviewFrame,
   actual: BodyResolutionOracleRow["result"]["stored"],
+  withheldAfterPreparation: boolean,
 ): string[] => {
   if (expected.scope === "text-parity") {
     return textParityIssues(expected, actual);
@@ -203,9 +208,25 @@ const reviewFrameIssues = (
   const output = "fullOutput" in actual ? actual.fullOutput : null;
   const issues =
     expected.scope === "before-withdrawal"
-      ? pendingResponseIssues(expected, output)
+      ? additiveReasonIssues(
+          expected,
+          output,
+          DECISION_BODY_UNAVAILABLE_REASON.pending,
+          "eligible-pending-state",
+        )
       : [];
-  if (
+  if (expected.scope === "preserve" && withheldAfterPreparation) {
+    // A response withheld after preparation keeps the prepared read's fields,
+    // so it reports the withheld body as unavailable.
+    issues.push(
+      ...additiveReasonIssues(
+        expected,
+        output,
+        DECISION_BODY_UNAVAILABLE_REASON.unavailable,
+        "review-full-recorded-output",
+      ),
+    );
+  } else if (
     expected.scope === "preserve" &&
     canonicalOracleJson(output) !== canonicalOracleJson(expected.output)
   ) {
@@ -230,7 +251,15 @@ export const compareBodyResolutionReviewRow = (
     const frame = reference.keyed.get(`${cell}:${phase}`);
     return frame === undefined
       ? []
-      : reviewFrameIssues(frame, row.result[phase]).map(
-          (issue) => `${phase}:${issue}`,
-        );
+      : reviewFrameIssues(
+          frame,
+          row.result[phase],
+          phase === "hydrated" &&
+            BODY_RESOLUTION_REVIEW_CASES.some(
+              (fixture) =>
+                fixture.key === row.coordinates.key &&
+                "withdrawal" in fixture &&
+                fixture.withdrawal === "during-fetch",
+            ),
+        ).map((issue) => `${phase}:${issue}`);
   });

@@ -112,7 +112,9 @@ collection snapshots, redistribution withdrawn before admission and during a
 deferred fetch, and two headnote-only documents with stored plaintext. One of
 the plaintext fixtures also includes publisher text fields. Collection and
 withdrawal outcomes compare the full recorded response. The eligible pending
-read before a later withdrawal adds its typed pending reason. The plaintext cases
+read before a later withdrawal adds its typed pending reason, and the response
+withheld during that deferred fetch keeps the prepared read's fields, adding
+its typed unavailable reason. The plaintext cases
 check that the web and mobile readers offer the same added text and preserve
 the mobile blocks the baseline already produced.
 

@@ -14,7 +14,10 @@
 import { panic } from "better-result";
 
 import { DECISION_BODY_TEXT_SOURCE } from "@stll/api-contract/case-law-body-source";
-import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-text-field";
+import {
+  DECISION_BODY_UNAVAILABLE_REASON,
+  decisionBodyAvailability,
+} from "@stll/api-contract/case-law-text-field";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import {
   absentDecisionTextFields,
@@ -447,6 +450,12 @@ const withheldDecisionRead = ({
     documentReadFailed: false,
     documentUnavailable: true,
     hasDocument: false,
+    // Withholding keeps the prepared response's shape: a read that carried
+    // the resolved body state reports the withheld body as unavailable, and
+    // a legacy read without it gains none.
+    ...(read.bodyUnavailableReason === undefined
+      ? {}
+      : decisionBodyAvailability(DECISION_BODY_UNAVAILABLE_REASON.unavailable)),
     source: {
       id: read.source.id,
       name: read.source.name,
