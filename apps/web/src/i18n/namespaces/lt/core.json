@@ -749,7 +749,6 @@
     "registryCredentialUserAgentHint": "Įveskite organizacijos pavadinimą ir kontaktinį el. paštą. Duomenys bus saugiai išsaugoti visiems jūsų organizacijoje.",
     "registryDetails": {
       "enrichmentUnavailable": "Įmonių registro duomenys laikinai nepasiekiami",
-      "holderWithheld": "Registras neskelbia turėtojo (fizinis asmuo)",
       "informationalExtract": "Registras šį išrašą skelbia tik informaciniais tikslais; tai nėra oficialus dokumentas.",
       "licenceNumber": "Licencijos numeris",
       "tradeLicence": "Veiklos leidimas",

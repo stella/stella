@@ -749,7 +749,6 @@
     "registryCredentialUserAgentHint": "Ievadiet organizācijas nosaukumu un saziņas e-pasta adresi. Dati tiks droši saglabāti visiem jūsu organizācijā.",
     "registryDetails": {
       "enrichmentUnavailable": "Uzņēmumu reģistra informācija īslaicīgi nav pieejama",
-      "holderWithheld": "Reģistrs nepublisko turētāju (fiziska persona)",
       "informationalExtract": "Reģistrs šo izrakstu publicē tikai informatīvos nolūkos; tas nav oficiāls dokuments.",
       "licenceNumber": "Licences numurs",
       "tradeLicence": "Darbības atļauja",

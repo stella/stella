@@ -7,6 +7,7 @@ import {
 } from "@stll/business-registries/eru";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { toSafeId } from "@/api/lib/branded-types";
 import {
   lookupEruLicence,
   searchEruLicences,
@@ -16,6 +17,8 @@ import {
   outboundRequests,
   SafeOutboundFetchError,
 } from "@/api/lib/safe-outbound-fetch";
+
+const TEST_ORGANIZATION_ID = toSafeId<"organization">("org_1");
 
 // Fixtures are the register adapter's synthetic pages: every holder,
 // identifier, address, facility and licence number is invented.
@@ -57,7 +60,12 @@ const redirectWithSession = (): BytesResult =>
 
 const permit = grantThirdPartyOutboundPermit();
 const admitted = async () => Result.ok();
-const options = { observer: "unobserved", permit, admit: admitted } as const;
+const options = {
+  observer: "unobserved",
+  organizationId: TEST_ORGANIZATION_ID,
+  permit,
+  admit: admitted,
+} as const;
 const byIco = { query: { type: "holder-ico", ico: "99000008" } } as const;
 
 let restore = (): void => {
@@ -253,6 +261,17 @@ describe("lookupEruLicence", () => {
       "119900029",
     );
     expect(requests).toHaveLength(3);
+  });
+
+  test("refuses a licence whose holder the register withholds, reading no detail", async () => {
+    const list = (await listEchoing("119900029")).replace(
+      "119900029</a></td><td>Lhotická energetika a.s.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td>",
+      "119900029</a></td><td>----------------</td><td>----------------</td><td>----------------</td><td>----------------</td>",
+    );
+    const requests = withRegister({ list });
+    const error = errorOf(await lookupEruLicence("119900029", options));
+    expect(error).toMatchObject({ status: 404, code: "not_found" });
+    expect(requests).toHaveLength(2);
   });
 
   test("is null when the register lists no such licence", async () => {

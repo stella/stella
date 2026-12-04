@@ -44,6 +44,7 @@ import { createTestState } from "@stll/test-state";
 
 import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { toSafeId } from "@/api/lib/branded-types";
 import {
   BUSINESS_REGISTRY_DISPATCH,
   BUSINESS_REGISTRY_SLUGS,
@@ -60,6 +61,8 @@ import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { outboundRequests } from "@/api/lib/safe-outbound-fetch";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+
+const TEST_ORGANIZATION_ID = toSafeId<"organization">("org_1");
 
 const testState = createTestState({ file: import.meta.path, config: {} });
 
@@ -111,6 +114,7 @@ describe("executeRegistryLookup — details channel", () => {
 
     const result = await executeRegistryLookup({
       loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler,
@@ -146,6 +150,7 @@ describe("executeRegistryLookup — details channel", () => {
 
     const result = await executeRegistryLookup({
       loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler,
@@ -168,6 +173,7 @@ describe("executeRegistryLookup — details channel", () => {
     );
     const result = await executeRegistryLookup({
       loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: stubHandler({
@@ -230,6 +236,7 @@ describe("ARES lookup detail", () => {
       try {
         const result = await executeRegistryLookup({
           loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+          organizationId: TEST_ORGANIZATION_ID,
           observer: "unobserved",
           permit,
           handler: BUSINESS_REGISTRY_DISPATCH.ares,
@@ -310,6 +317,7 @@ describe("ORSR lookup detail", () => {
     try {
       const result = await executeRegistryLookup({
         loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+        organizationId: TEST_ORGANIZATION_ID,
         observer: "unobserved",
         permit,
         handler: BUSINESS_REGISTRY_DISPATCH.orsr,
@@ -497,6 +505,7 @@ describe("VIES handler wiring", () => {
   test("name search is rejected with a useful error", async () => {
     const result = await executeRegistryLookup({
       loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: BUSINESS_REGISTRY_DISPATCH.vies,
@@ -561,6 +570,7 @@ describe("Companies House hit address", () => {
     try {
       const handler = BUSINESS_REGISTRY_DISPATCH["companies-house"];
       const hit = await handler.lookup("12345678", {
+        organizationId: TEST_ORGANIZATION_ID,
         observer: "unobserved",
         permit,
       });
@@ -634,6 +644,7 @@ describe("Companies House full lookup", () => {
       const handler = BUSINESS_REGISTRY_DISPATCH["companies-house"];
       const options = {
         observer: "unobserved",
+        organizationId: TEST_ORGANIZATION_ID,
         permit,
         credential: "organization-key",
       } as const;
@@ -804,6 +815,7 @@ describe("DENUE deployment gating", () => {
     );
     try {
       const hit = await BUSINESS_REGISTRY_DISPATCH.denue.lookup("6281106", {
+        organizationId: TEST_ORGANIZATION_ID,
         observer: "unobserved",
         permit,
       });
@@ -842,6 +854,7 @@ describe("executeRegistryLookup — canonical-id guard", () => {
   test("maps an isCanonicalId failure to a handler error instead of throwing", async () => {
     const result = await executeRegistryLookup({
       loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: stubHandler({
@@ -893,6 +906,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
     let metered = 0;
     let providerLoads = 0;
     const result = await executeRegistryLookup({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: krsWebHandler(async (id) =>
@@ -932,6 +946,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
 
   test("reports an unrelated official candidate as a name mismatch", async () => {
     const result = await executeRegistryLookup({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: krsWebHandler(async (id) => krsHit(id, "Inna Firma S.A.")),
@@ -963,6 +978,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
     "rejects an empty normalized name on either side",
     async (query, officialName) => {
       const result = await executeRegistryLookup({
+        organizationId: TEST_ORGANIZATION_ID,
         observer: "unobserved",
         permit,
         handler: krsWebHandler(async (id) => krsHit(id, officialName)),
@@ -990,6 +1006,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
       cause,
     });
     const result = await executeRegistryLookup({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: krsWebHandler(async () => {
@@ -1014,6 +1031,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
     let candidateLookups = 0;
     const result = await executeRegistryLookup({
       observer: "unobserved",
+      organizationId: TEST_ORGANIZATION_ID,
       permit,
       handler: krsWebHandler(async () => {
         candidateLookups += 1;
@@ -1034,6 +1052,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
   test("maps a rejected web search to retryable upstream unavailability", async () => {
     const cause = new Error("provider unavailable");
     const result = await executeRegistryLookup({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: krsWebHandler(async () => null),
@@ -1067,6 +1086,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
       String(index + 1).padStart(10, "0"),
     );
     const result = await executeRegistryLookup({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: krsWebHandler(async (id) => {
@@ -1097,6 +1117,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
   test("returns typed unavailability with the explicit no-web-search capability", async () => {
     const result = await executeRegistryLookup({
       loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: krsWebHandler(async () => null),
@@ -1112,6 +1133,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
   test("native name search does not load web search configuration", async () => {
     let providerLoads = 0;
     const result = await executeRegistryLookup({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: { ...BUSINESS_REGISTRY_DISPATCH.brreg, search: async () => [] },
@@ -1129,6 +1151,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
     let webCalls = 0;
     let providerLoads = 0;
     const result = await executeRegistryLookup({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: krsWebHandler(async (id) => krsHit(id, "Direct Company")),
@@ -1288,6 +1311,7 @@ describe("executeRegistryLookup — facility filter", () => {
   test("names the field when the registry has no facility search", async () => {
     const result = await executeRegistryLookup({
       loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       handler: BUSINESS_REGISTRY_DISPATCH.ares,
@@ -1312,6 +1336,7 @@ describe("executeRegistryLookup — facility filter", () => {
     for (const query of [undefined, "  ", "99000008"]) {
       const result = await executeRegistryLookup({
         loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+        organizationId: TEST_ORGANIZATION_ID,
         observer: "unobserved",
         permit,
         handler,
@@ -1340,6 +1365,7 @@ describe("executeRegistryLookup — facility filter", () => {
     try {
       const result = await executeRegistryLookup({
         loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+        organizationId: TEST_ORGANIZATION_ID,
         observer: "unobserved",
         permit,
         handler: BUSINESS_REGISTRY_DISPATCH.eru,
@@ -1369,6 +1395,7 @@ describe("executeRegistryLookup — facility filter", () => {
       try {
         const result = await executeRegistryLookup({
           loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+          organizationId: TEST_ORGANIZATION_ID,
           observer: "unobserved",
           permit,
           handler: BUSINESS_REGISTRY_DISPATCH.eru,
@@ -1455,6 +1482,7 @@ describe("eru withheld matches", () => {
     expect(
       await executeRegistryLookup({
         loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+        organizationId: TEST_ORGANIZATION_ID,
         observer: "unobserved",
         permit,
         handler,

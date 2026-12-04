@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { BoeAPIError, BoeRequestError } from "@stll/boe";
+import { unrecognisedEruPage } from "@stll/business-registries/eru";
 
 import { mapBoeError } from "@/api/handlers/legislation/boe-error";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -44,8 +45,14 @@ const { DOCUMENT_TOOL_HANDLERS } = await import("@/api/mcp/document-tools");
 const { KNOWLEDGE_TOOL_HANDLERS } = await import("@/api/mcp/knowledge-tools");
 const { RESEARCH_ADMIN_TOOL_HANDLERS } =
   await import("@/api/mcp/research-admin-tools");
-const { internalFailureResult, MCP_INTERNAL_ERROR_HINT, serializeToolResult } =
-  await import("@/api/mcp/tool-utils");
+const {
+  internalFailureResult,
+  MCP_INTERNAL_ERROR_HINT,
+  MCP_UPSTREAM_NOT_RETRYABLE_HINT,
+  serializeToolResult,
+} = await import("@/api/mcp/tool-utils");
+const { BUSINESS_REGISTRY_DISPATCH } =
+  await import("@/api/lib/business-registries/dispatch");
 
 // A unique token the fake DB failure carries. The whole point of the envelope
 // is that this internal text never reaches the caller, so every assertion below
@@ -405,6 +412,42 @@ describe("internalFailureResult preserves expected handler errors", () => {
     ]);
     expect(JSON.stringify(logs.records)).not.toContain(DB_INTERNAL_LEAK_TOKEN);
   });
+  test("an upstream failure a retry cannot fix says so, for every registry", () => {
+    // The register served a page the adapter cannot read: retrying reads the
+    // same page.
+    const mapped = BUSINESS_REGISTRY_DISPATCH.eru.mapError(
+      unrecognisedEruPage(DB_INTERNAL_LEAK_TOKEN),
+    );
+    const result = internalFailureResult(mapped, "mcp.result.failure");
+    const envelope: { error: { hint?: string } } = JSON.parse(
+      envelopeText(result),
+    );
+    expect(envelope.error).toEqual({
+      code: "upstream_unavailable",
+      message: "ERÚ served a licence page this lookup cannot read",
+      hint: "Don't retry; open the register directly.",
+      retryable: false,
+    });
+    expect(envelopeText(result)).not.toContain(DB_INTERNAL_LEAK_TOKEN);
+    // Without its own next step, the shared hint still does not say retry.
+    const bare = JSON.parse(
+      envelopeText(
+        internalFailureResult(
+          new HandlerError({
+            code: "upstream_unavailable",
+            status: 502,
+            message: "The register refused the lookup",
+            retryable: false,
+          }),
+          "mcp.result.failure",
+        ),
+      ),
+    ) as { error: { hint: string; retryable: boolean } };
+    expect(bare.error.retryable).toBe(false);
+    expect(bare.error.hint).toBe(MCP_UPSTREAM_NOT_RETRYABLE_HINT);
+    expect(bare.error.hint).not.toMatch(/^Retry/u);
+  });
+
   test("BOE outages reach the transient grading owner and caller failures stay actionable", () => {
     for (const cause of [
       new BoeAPIError({ message: DB_INTERNAL_LEAK_TOKEN, httpStatus: 502 }),

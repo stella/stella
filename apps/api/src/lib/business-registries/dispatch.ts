@@ -174,6 +174,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { captureError } from "@/api/lib/analytics/capture";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import type { SafeId } from "@/api/lib/branded-types";
 import { reserveAresRzpRequest } from "@/api/lib/business-registries/ares-rzp-budget";
 import { normalizeRegisteredCompanyName } from "@/api/lib/business-registries/company-name";
 import {
@@ -353,7 +354,7 @@ const ERU_REGISTRY_GUIDANCE = `Select eru for Czech energy licences by IČO, lic
 
 /** Why an energy licence search counts matches it does not return. */
 export const ERU_WITHHELD_MATCHES_NOTE =
-  "The register withholds natural-person holders, so their licences cannot be confirmed for this IČO.";
+  "The register withholds natural-person holders, so their licences are counted and not returned.";
 
 export const describeRegistrySelection = (
   slugs: readonly BusinessRegistrySlug[],
@@ -390,6 +391,8 @@ export const validateRegistryLookupSelection = (
 
 type RegistryLookupOptions = {
   observer: RegistryRequestObservation;
+  /** The organization the lookup runs for; a shared allowance is split by it. */
+  organizationId: SafeId<"organization">;
   /** A register is a third-party service: only a permit holder reaches it. */
   permit: ThirdPartyOutboundPermit;
   credential?: string | undefined;
@@ -417,6 +420,7 @@ type RegistryNameSearch = (
   input: string,
   options: {
     observer: RegistryRequestObservation;
+    organizationId: SafeId<"organization">;
     permit: ThirdPartyOutboundPermit;
     limit?: number;
     credential?: string;
@@ -439,6 +443,7 @@ type RegistryFacilitySearch = (
   facility: RegistryFacilityFilter,
   options: {
     observer: RegistryRequestObservation;
+    organizationId: SafeId<"organization">;
     permit: ThirdPartyOutboundPermit;
   },
 ) => Promise<Result<RegistrySearchHits, unknown>>;
@@ -1591,21 +1596,13 @@ const GCIS_HANDLER: RegistryHandler<"gcis"> = {
 // ERÚ (Czech Republic): energy licences
 // ---------------------------------------------------------------------------
 
-/**
- * The hit name of a licence whose natural-person holder the register
- * withholds. The typed holder state in `details` is the record; this keeps
- * the cross-registry name truthful rather than empty.
- */
-const ERU_WITHHELD_HOLDER_NAME = "Holder withheld by the register";
-
 const eruHit = (licence: EruLicence): BusinessRegistryHit => {
   const { holder } = licence;
-  const address = holder.status === "published" ? holder.address : null;
+  const { address } = holder;
   return {
     registry: "eru",
     id: licence.licenceNumber,
-    name:
-      holder.status === "published" ? holder.name : ERU_WITHHELD_HOLDER_NAME,
+    name: holder.name,
     legalForm: null,
     address: address
       ? {
@@ -1640,7 +1637,7 @@ const mapEruError = (error: unknown): HandlerError | null => {
       status: 400,
       code: "validation_error",
       message: `ERÚ matched ${error.matched} licences, more than the ${error.limit} one call reads${listed}`,
-      hint: "Look up one licence number, or narrow with facility.licence_type, facility.status or a facility location.",
+      hint: "Look up one licence number, the holder's IČO or a longer holder name.",
     });
   }
   if (HandlerError.is(error)) {
@@ -1669,6 +1666,9 @@ const mapEruError = (error: unknown): HandlerError | null => {
       message: unrecognised
         ? "ERÚ served a licence page this lookup cannot read"
         : "ERÚ could not serve the licence register",
+      ...(unrecognised
+        ? { hint: "Don't retry; open the register directly." }
+        : {}),
       retryable: !unrecognised && !(error instanceof EruSourceRefusedError),
       cause: error,
     });
@@ -1695,6 +1695,7 @@ const eruSearch = async (
   facility: RegistryFacilityFilter | undefined,
   options: {
     observer: RegistryRequestObservation;
+    organizationId: SafeId<"organization">;
     permit: ThirdPartyOutboundPermit;
   },
 ): Promise<Result<EruLicenceSearchResult, EruCallError>> => {
@@ -1724,18 +1725,16 @@ const ERU_HANDLER: RegistryHandler<"eru"> = {
   // Nine digits are a licence number; a malformed type prefix surfaces as
   // EruValidationError → HTTP 400 rather than an empty name search.
   isCanonicalId: (input) => isEruLicenceNumberShape(input.trim()),
-  lookup: async (input, { observer, permit }) => {
+  lookup: async (input, options) => {
     const licence = settleRegistryResult(
-      await lookupEruLicence(input, { observer, permit }),
+      await lookupEruLicence(input, options),
     );
     return licence ? eruHit(licence) : null;
   },
   // An IČO lists the holder's licences; other text is the start of a name.
-  search: async (input, { observer, permit }) =>
+  search: async (input, options) =>
     eruSearchHits(
-      settleRegistryResult(
-        await eruSearch(input, undefined, { observer, permit }),
-      ),
+      settleRegistryResult(await eruSearch(input, undefined, options)),
     ),
   facilitySearch: async (query, facility, options) =>
     (await eruSearch(query, facility, options)).map(eruSearchHits),
@@ -2496,11 +2495,14 @@ export const executeRegistryLookup = async ({
   limit,
   detail,
   observer,
+  organizationId,
   permit,
   loadWebSearch,
 }: {
   handler: RegistryHandler;
   observer: RegistryRequestObservation;
+  /** The organization the lookup runs for. */
+  organizationId: SafeId<"organization">;
   permit: ThirdPartyOutboundPermit;
   /** Optional only with `facility`, on a register that searches facilities. */
   query?: string | undefined;
@@ -2527,7 +2529,7 @@ export const executeRegistryLookup = async ({
     const found = await facilitySearch(
       trimmed.length === 0 ? undefined : trimmed,
       facility,
-      { observer, permit },
+      { observer, organizationId, permit },
     );
     return found.isOk()
       ? searchResponse(handler.slug, found.value)
@@ -2546,7 +2548,12 @@ export const executeRegistryLookup = async ({
   // checksum bindings, and a binding failure must map like any adapter error.
   try {
     if (handler.isCanonicalId(trimmed)) {
-      const hit = await handler.lookup(trimmed, { detail, observer, permit });
+      const hit = await handler.lookup(trimmed, {
+        detail,
+        observer,
+        organizationId,
+        permit,
+      });
       return { type: "lookup", registry: handler.slug, hit };
     }
     if (!searchFn && handler.webCandidateNameSearch) {
@@ -2569,6 +2576,7 @@ export const executeRegistryLookup = async ({
         capability: handler.webCandidateNameSearch,
         query: trimmed,
         observer,
+        organizationId,
         permit,
         webSearch,
       });
@@ -2585,6 +2593,7 @@ export const executeRegistryLookup = async ({
     }
     const found = await searchFn(trimmed, {
       observer,
+      organizationId,
       permit,
       ...(limit === undefined ? {} : { limit }),
     });
@@ -2608,6 +2617,7 @@ type SearchRegistryByWebCandidatesOptions = {
   capability: WebCandidateNameSearch;
   query: string;
   observer: RegistryRequestObservation;
+  organizationId: SafeId<"organization">;
   permit: ThirdPartyOutboundPermit;
   webSearch: RegistryWebSearch;
 };
@@ -2617,6 +2627,7 @@ const searchRegistryByWebCandidates = async ({
   capability,
   query,
   observer,
+  organizationId,
   permit,
   webSearch,
 }: SearchRegistryByWebCandidatesOptions): Promise<
@@ -2677,7 +2688,7 @@ const searchRegistryByWebCandidates = async ({
   const hits: BusinessRegistryHit[] = [];
   const candidates: NameSearchCandidateFailure[] = [];
   for (const id of candidateIds) {
-    const hit = await handler.lookup(id, { observer, permit });
+    const hit = await handler.lookup(id, { observer, organizationId, permit });
     if (!hit) {
       candidates.push({ id, reason: "no-official-record" });
       continue;

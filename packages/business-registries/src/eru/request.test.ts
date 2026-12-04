@@ -8,6 +8,7 @@ import {
   EruUnavailableError,
   EruValidationError,
 } from "./errors.js";
+import { parseListPage } from "./parse.js";
 import {
   classifyEruQuery,
   ERU_MAX_DETAIL_READS,
@@ -82,7 +83,7 @@ describe("requests", () => {
           facility: {
             city: "Lhotice",
             cadastre: "Podlesí",
-            licenceType: "electricity_generation",
+            licenceType: "power_generation",
             status: "granted",
             minElectricMw: 1.5,
             maxThermalMw: 20,
@@ -108,7 +109,7 @@ describe("requests", () => {
     });
     const [row] = await rowsOf(byIco, await fixture("list-by-ico.html"));
     expect(row && eruDetailRequest(row, session)).toMatchObject({
-      url: "https://licence.eru.gov.cz/detail.php?lic-id=119900011&sequence=&total=0",
+      url: "https://licence.eru.gov.cz/detail.php?lic-id=119900011&sequence=",
       method: "GET",
       headers: { Cookie: "PHPSESSID=fake0session1" },
     });
@@ -190,6 +191,41 @@ describe("readEruList", () => {
     expect(reads.withheldMatches).toBe(1);
   });
 
+  test("a holder name search counts masked rows and returns nothing of them", async () => {
+    const list = (await fixture("list-by-ico.html"))
+      .replace(
+        'name="SubjRegNum" value="99000008*"',
+        'name="SubjRegNum" value=""',
+      )
+      .replace('name="SubjName" value=""', 'name="SubjName" value="Lhotick*"')
+      .replace(
+        "119900029</a></td><td>Lhotická energetika a.s.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td>",
+        "119900029</a></td><td>----------------</td><td>----------------</td><td>----------------</td><td>----------------</td>",
+      );
+    const reads = readEruList(
+      plan({ query: { type: "holder-name", name: "Lhotick" } }),
+      html(list),
+    ).unwrap();
+    expect(reads.rows.map(({ licenceNumber }) => licenceNumber)).toEqual([
+      "119900011",
+      "129900037",
+    ]);
+    expect(reads.withheldMatches).toBe(1);
+  });
+
+  test("a facility search counts masked rows and returns nothing of them", async () => {
+    const reads = readEruList(
+      plan({
+        facility: { city: "Lhotice", licenceType: "power_generation" },
+      }),
+      html(await fixture("list-by-facility.html")),
+    ).unwrap();
+    expect(reads.rows.map(({ licenceNumber }) => licenceNumber)).toEqual([
+      "119900061",
+    ]);
+    expect(reads.withheldMatches).toBe(1);
+  });
+
   test("more matches than the list's first page is too broad", async () => {
     const error = errorOf(
       readEruList(
@@ -208,13 +244,25 @@ describe("readEruList", () => {
       .filter(
         (line) => line.includes("indexOddRow") || line.includes("indexEvenRow"),
       )
-      .slice(0, ERU_MAX_DETAIL_READS + 1);
+      .slice(0, ERU_MAX_DETAIL_READS + 2);
+    // The first row's holder is masked: it is counted, never listed.
+    const [maskedRow = "", ...publishedRows] = firstRows;
+    const maskedNumber = />(\d{9})<\/a>/u.exec(maskedRow)?.[1] ?? "";
+    firstRows.splice(
+      0,
+      firstRows.length,
+      maskedRow.replace(
+        /(<\/a><\/td>)<td>[^<]*<\/td>/u,
+        "$1<td>----------------</td>",
+      ),
+      ...publishedRows,
+    );
     const start = paged.indexOf('<tr  class="indexOddRow">');
     const end = paged.indexOf('<tr><td colspan="100">');
     const list =
       `${paged.slice(0, start)}${firstRows.join("\n")}\n${paged.slice(end)}`.replace(
         /Zobrazeno 1 až 30 z celkem 43 záznamů/u,
-        "Zobrazeno 1 až 6 z celkem 6 záznamů",
+        "Zobrazeno 1 až 7 z celkem 7 záznamů",
       );
     const error = errorOf(
       readEruList(
@@ -223,10 +271,13 @@ describe("readEruList", () => {
       ),
     );
     expect(error).toBeInstanceOf(EruTooBroadError);
-    expect(error).toMatchObject({ matched: 6 });
-    expect(
-      error instanceof EruTooBroadError ? error.licences : [],
-    ).toHaveLength(6);
+    expect(error).toMatchObject({ matched: 7 });
+    const listed = error instanceof EruTooBroadError ? error.licences : [];
+    expect(listed).toHaveLength(ERU_MAX_DETAIL_READS + 1);
+    expect(maskedNumber).toMatch(/^\d{9}$/u);
+    expect(listed.map(({ licenceNumber }) => licenceNumber)).not.toContain(
+      maskedNumber,
+    );
   });
 
   test("a licence number keeps only its own row", async () => {
@@ -309,31 +360,29 @@ describe("readEruDetail", () => {
       status: "Udělená licence",
       holder: { status: "published", ico: "99000008" },
       source_url:
-        "https://licence.eru.gov.cz/detail.php?lic-id=119900029&sequence=1,2&total=2",
+        "https://licence.eru.gov.cz/detail.php?lic-id=119900029&sequence=1,2",
     });
     expect(licence?.facilities).toHaveLength(2);
     expect(JSON.stringify(licence)).not.toContain("Zástupce");
   });
 
-  test("a holder masked in the list stays withheld whatever its detail prints", async () => {
+  test("a masked list row is never read, even if its detail names a holder", async () => {
     const facilities = plan({
-      facility: { city: "Lhotice", licenceType: "electricity_generation" },
+      facility: { city: "Lhotice", licenceType: "power_generation" },
     });
-    const [row] = await rowsOf(
-      facilities,
-      await fixture("list-by-facility.html"),
-    );
+    const list = await fixture("list-by-facility.html");
+    const masked = parseListPage(list)
+      .unwrap()
+      .rows.find(({ holderName }) => holderName === null);
     const printed = (await fixture("detail-withheld.html")).replace(
       "<h1>----------------</h1>",
       "<h1>Printed Name</h1>",
     );
-    const licence = row
-      ? readEruDetail(facilities, row, html(printed)).unwrap()
+    const error = masked
+      ? errorOf(readEruDetail(facilities, masked, html(printed)))
       : null;
-    expect(licence?.holder).toEqual({ status: "withheld" });
-    // A withheld holder's facilities carry no name, which can be the holder's.
-    expect(licence?.facilities.map(({ name }) => name)).toEqual([null]);
-    expect(JSON.stringify(licence)).not.toContain("Printed Name");
+    expect(error).toBeInstanceOf(EruUnavailableError);
+    expect(JSON.stringify(error)).not.toContain("Printed Name");
   });
 
   test.each([

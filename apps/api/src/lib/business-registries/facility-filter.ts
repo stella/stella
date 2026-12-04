@@ -50,7 +50,7 @@ export const registryFacilityFilterSchema = v.strictObject({
 
 /** Agent-facing wording of the `facility` input, shared by every tool. */
 export const FACILITY_FILTER_DESCRIPTION =
-  "eru only: licensed-facility and licence filters; query may then be omitted.";
+  "eru only: facility and licence filters; query is then optional.";
 
 export type RegistryFacilityFilter = v.InferOutput<
   typeof registryFacilityFilterSchema

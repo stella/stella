@@ -110,6 +110,7 @@ import { assertNever, resolvePath } from "@stll/template-conditions";
 import { parseIsoDateLocal } from "@stll/time";
 
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import type { SafeId } from "@/api/lib/branded-types";
 import { activeAresLicencesText } from "@/api/lib/business-registries/ares-licences";
 import type {
   BusinessRegistryHit,
@@ -180,6 +181,7 @@ export type LookupResolver = (input: {
 
 type CreateDispatchLookupResolverOptions = {
   observer: RegistryRequestObservation;
+  organizationId: SafeId<"organization">;
   permit: ThirdPartyOutboundPermit;
   dispatch?: Record<LookupRegistry, RegistryHandler>;
 };
@@ -194,6 +196,7 @@ export const createDispatchLookupResolver =
   ({
     dispatch = BUSINESS_REGISTRY_DISPATCH,
     observer,
+    organizationId,
     permit,
   }: CreateDispatchLookupResolverOptions): LookupResolver =>
   async ({ registry, query }) => {
@@ -215,6 +218,7 @@ export const createDispatchLookupResolver =
       query,
       detail: registry === "ares" ? "full" : undefined,
       observer,
+      organizationId,
       permit,
     });
     if (HandlerError.is(response)) {
@@ -304,18 +308,9 @@ const renderEdgarLookupHit = (hit: BusinessRegistryHit): string => {
   ]);
 };
 
-const isWithheldEruHolder = (hit: BusinessRegistryHit): boolean =>
-  hit.details?.registry === "eru" &&
-  hit.details.licence.holder.status === "withheld";
-
 // Mirrors the ERÚ built-in format; a seat the record lacks drops its clause.
-// A holder the register withholds has no name to print, so the reference
-// names the licence alone.
 const renderEruLookupHit = (hit: BusinessRegistryHit): string => {
   const reference = `licence ERÚ č. ${hit.id}`;
-  if (isWithheldEruHolder(hit)) {
-    return reference;
-  }
   const address = addressText(hit);
   return renderLabelledParts(hit.name, [
     address === null ? null : `se sídlem ${address}`,
@@ -652,12 +647,7 @@ const lookupTemplateTokens = (
       break;
     }
     case "eru": {
-      const { licence } = details;
-      tokens.set("registered on", licence.authorisedOn);
-      // The hit's name stands in for a withheld holder; it is not a name.
-      if (licence.holder.status === "withheld") {
-        tokens.set("company name", null);
-      }
+      tokens.set("registered on", details.licence.authorisedOn);
       break;
     }
     case "rpo": {

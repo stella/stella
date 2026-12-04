@@ -749,7 +749,6 @@
     "registryCredentialUserAgentHint": "Zadejte název organizace a kontaktní e-mail. Údaje se bezpečně uloží pro všechny kolegy v organizaci.",
     "registryDetails": {
       "enrichmentUnavailable": "Podrobnosti z obchodního rejstříku jsou dočasně nedostupné",
-      "holderWithheld": "Držitele rejstřík nezveřejňuje (fyzická osoba)",
       "informationalExtract": "Rejstřík tento výpis zveřejňuje pouze jako informativní, nejde o úřední záznam.",
       "licenceNumber": "Číslo licence",
       "tradeLicence": "Živnost",

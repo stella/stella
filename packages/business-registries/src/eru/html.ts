@@ -181,3 +181,9 @@ export const rowsWithClass = (
       attributes: match[1] ?? "",
       cells: cellsOf(match[2] ?? ""),
     }));
+
+const EXCERPT_CHARS = 80;
+
+/** Page text quoted in an error, cut to a readable length. */
+export const pageExcerpt = (text: string): string =>
+  text.length <= EXCERPT_CHARS ? text : `${text.slice(0, EXCERPT_CHARS - 1)}…`;

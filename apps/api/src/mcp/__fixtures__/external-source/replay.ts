@@ -4,12 +4,15 @@ import { panic, Result } from "better-result";
 import { runEntityCheck } from "@stll/business-registries/entity-checks";
 
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   BUSINESS_REGISTRY_DISPATCH,
   NO_REGISTRY_WEB_SEARCH,
   executeRegistryLookup,
 } from "@/api/lib/business-registries/dispatch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+
+const TEST_ORGANIZATION_ID = createSafeId<"organization">();
 
 type ReplayOptions<T> = {
   body: string;
@@ -68,6 +71,7 @@ export const replayRegistryLookup = async (
         loadWebSearch: NO_REGISTRY_WEB_SEARCH,
         handler: BUSINESS_REGISTRY_DISPATCH.brreg,
         query: "123456785",
+        organizationId: TEST_ORGANIZATION_ID,
         observer: "unobserved",
         permit,
       }),

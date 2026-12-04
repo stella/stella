@@ -231,6 +231,7 @@ export const searchDesktopRegistry = async (
   const lookup = await executeRegistryLookup({
     loadWebSearch,
     observer,
+    organizationId: context.organizationId,
     permit: grantThirdPartyOutboundPermit(),
     handler: configured.value,
     query,
@@ -307,6 +308,7 @@ export const searchDesktopRegistry = async (
         const detail = await executeRegistryLookup({
           loadWebSearch,
           observer,
+          organizationId: context.organizationId,
           permit: grantThirdPartyOutboundPermit(),
           handler: configured.value,
           query: hit.id,
@@ -473,6 +475,7 @@ export const formatDesktopRegistry = async (
   const lookup = await executeRegistryLookup({
     loadWebSearch: NO_REGISTRY_WEB_SEARCH,
     observer,
+    organizationId: context.organizationId,
     permit: grantThirdPartyOutboundPermit(),
     handler: configured.value,
     query: id,

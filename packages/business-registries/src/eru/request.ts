@@ -9,6 +9,7 @@ import {
   EruValidationError,
   unrecognisedEruPage,
 } from "./errors.js";
+import { pageExcerpt } from "./html.js";
 import {
   ERU_ORIGIN,
   parseFilterEcho,
@@ -429,7 +430,9 @@ const readPage = (response: EruResponse): Result<string, EruAnswerError> => {
   }
   const charset = PAGE_CHARSET_RE.exec(contentType)?.[1]?.toLowerCase();
   if (charset !== undefined && !/^utf-?8$/u.test(charset)) {
-    return Result.err(unrecognisedEruPage(`page in charset ${charset}`));
+    return Result.err(
+      unrecognisedEruPage(`page in charset ${pageExcerpt(charset)}`),
+    );
   }
   return Result.try({
     try: () => new TextDecoder("utf-8", { fatal: true }).decode(response.body),
@@ -496,12 +499,9 @@ export const readEruList = (
       query?.type === "licence-number" && list.total === list.rows.length
         ? rows.length
         : list.total;
-    // A masked row cannot confirm the IČO it was matched by; it is counted,
-    // and its detail is not read.
-    const read =
-      query?.type === "holder-ico"
-        ? rows.filter(({ holderName }) => holderName !== null)
-        : rows;
+    // A masked holder is a natural person: on every search kind the row is
+    // counted, its detail is never read, and nothing of it is returned.
+    const read = rows.filter(({ holderName }) => holderName !== null);
     if (total > list.rows.length || read.length > ERU_MAX_DETAIL_READS) {
       return Result.err(
         new EruTooBroadError({
@@ -509,7 +509,7 @@ export const readEruList = (
           limit: ERU_MAX_DETAIL_READS,
           licences:
             total <= ERU_LIST_PAGE_SIZE
-              ? rows.map(({ licenceNumber, status }) => ({
+              ? read.map(({ licenceNumber, status }) => ({
                   licenceNumber,
                   status,
                 }))
@@ -551,8 +551,9 @@ export const readEruDetail = (
       unrecognisedEruPage,
     );
     const { facilities, holder } = detail;
-    // A list row naming its holder must lead to a detail naming one.
-    if (row.holderName !== null && holder.status === "withheld") {
+    // Only a row naming its holder is read, and it must lead to a detail
+    // naming one.
+    if (row.holderName === null || holder.status !== "published") {
       return Result.err(
         unrecognisedEruPage(
           `detail page for licence ${row.licenceNumber} without the listed holder`,
@@ -572,26 +573,18 @@ export const readEruDetail = (
         ),
       );
     }
-    if (
-      query?.type === "holder-ico" &&
-      (holder.status !== "published" || holder.ico !== query.ico)
-    ) {
+    if (query?.type === "holder-ico" && holder.ico !== query.ico) {
       return Result.err(
         unrecognisedEruPage(
           `detail page for licence ${row.licenceNumber} without holder IČO ${query.ico}`,
         ),
       );
     }
-    // The list masks a natural-person holder; never surface it from a
-    // detail, nor a facility name, which can carry the holder's name.
-    const withheld = row.holderName === null;
     const licence: EruLicence = {
       ...detail,
       status: row.status,
-      holder: withheld ? { status: "withheld" } : holder,
-      facilities: withheld
-        ? facilities.map((facility) => ({ ...facility, name: null }))
-        : facilities,
+      holder,
+      facilities,
       source_url: row.detailUrl,
     };
     return Result.ok(licence);

@@ -5354,7 +5354,6 @@
   "search.registryCredentialUserAgent": "SEC contact identification",
   "search.registryCredentialUserAgentHint": "Enter an organization name and contact email. Saved securely for everyone in your organization.",
   "search.registryDetails.enrichmentUnavailable": "Commercial-register details are temporarily unavailable",
-  "search.registryDetails.holderWithheld": "Holder withheld by the register (natural person)",
   "search.registryDetails.informationalExtract": "The register publishes this as an informational extract, not an official record.",
   "search.registryDetails.licenceNumber": "Licence number",
   "search.registryDetails.tradeLicence": "Trade licence",

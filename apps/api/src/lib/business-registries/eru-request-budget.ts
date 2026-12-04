@@ -9,32 +9,42 @@ import {
   resolveAdmissionRedisClient,
   sendAdmissionRedisCommand,
 } from "@/api/lib/admission-redis";
+import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { coordinationKey } from "@/api/lib/redis-keys";
 import { withTimeout } from "@/api/lib/with-timeout";
 import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
 
-// The licence register is a public site with no published terms of use and
-// is read on demand only, so the whole deployment stays well below what a
-// person clicking through it would send: one request a second, and at most
-// 300 a day (about 40 full lookups at the 2 + 5 requests one call can make).
+// The register is read on demand only; the deployment keeps to one request a
+// second and 300 a day. One organization takes at most 100 of them a day, so
+// no single tenant can spend the shared allowance for everyone.
 export const ERU_REQUEST_SPACING_MS = 1000;
 export const ERU_MAX_REQUESTS_PER_DAY = 300;
+export const ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY = 100;
 // Concurrent calls queue for the next free second; a request that would wait
 // longer than this is refused with the wait as its retry time.
 export const ERU_MAX_QUEUE_WAIT_MS = 5000;
 const STORE_TIMEOUT_MS = 1200;
 const STORE_RETRY_AFTER_MS = 5000;
 
+const QUOTA_SLOT = "eru-lookup";
 const quotaKey = coordinationKey({
   scope: "api-ratelimit",
-  slot: "eru-lookup",
+  slot: QUOTA_SLOT,
   suffix: "requests",
 });
+// In the deployment key's slot, so one script reads and writes both.
+const organizationQuotaKey = (organizationId: SafeId<"organization">) =>
+  coordinationKey({
+    scope: "api-ratelimit",
+    slot: QUOTA_SLOT,
+    suffix: `requests:${organizationId}`,
+  });
 
 const GRANTED = 1;
 const QUEUE_FULL = 0;
 const DAY_SPENT = 2;
+const SHARE_SPENT = 3;
 
 // Each reservation takes the next free slot, one spacing after the latest,
 // scored on the shared store's clock so every replica queues in one line.
@@ -42,13 +52,20 @@ const DAY_SPENT = 2;
 // the wait after which a retry can be granted.
 const RESERVE = `
 local key = KEYS[1]
+local share_key = KEYS[2]
 local cap = tonumber(ARGV[1])
 local day = tonumber(ARGV[2])
 local spacing = tonumber(ARGV[3])
 local max_wait = tonumber(ARGV[4])
+local share = tonumber(ARGV[6])
 local clock = redis.call("TIME")
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 redis.call("ZREMRANGEBYSCORE", key, "-inf", now - day)
+redis.call("ZREMRANGEBYSCORE", share_key, "-inf", now - day)
+if redis.call("ZCARD", share_key) >= share then
+  local oldest = redis.call("ZRANGE", share_key, 0, 0, "WITHSCORES")
+  return {${String(SHARE_SPENT)}, math.max(1, tonumber(oldest[2]) + day - now)}
+end
 if redis.call("ZCARD", key) >= cap then
   local oldest = redis.call("ZRANGE", key, 0, 0, "WITHSCORES")
   return {${String(DAY_SPENT)}, math.max(1, tonumber(oldest[2]) + day - now)}
@@ -63,26 +80,42 @@ if slot - now > max_wait then
 end
 redis.call("ZADD", key, slot, ARGV[5])
 redis.call("PEXPIRE", key, day + max_wait)
+redis.call("ZADD", share_key, slot, ARGV[5])
+redis.call("PEXPIRE", share_key, day + max_wait)
 return {${String(GRANTED)}, slot - now}
 `;
 
 type Reservation =
   | { status: "granted"; waitMs: number }
-  | { status: "queue_full" | "day_spent"; retryAfterMs: number };
+  | {
+      status: "queue_full" | "day_spent" | "share_spent";
+      retryAfterMs: number;
+    };
 
-/** The same line and cap for one process, for local development. */
+/** The same line, cap and shares for one process, for local development. */
 export const createLocalEruRequestBudget = () => {
-  let slots: number[] = [];
-  return (now: number): Reservation => {
-    slots = slots.filter((at) => at > now - DAY_IN_MS);
-    const oldest = slots.at(0);
+  let slots: { at: number; organizationId: SafeId<"organization"> }[] = [];
+  return (now: number, organizationId: SafeId<"organization">): Reservation => {
+    slots = slots.filter(({ at }) => at > now - DAY_IN_MS);
+    const own = slots.filter((slot) => slot.organizationId === organizationId);
+    const oldestOwn = own.at(0);
+    if (
+      oldestOwn !== undefined &&
+      own.length >= ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY
+    ) {
+      return {
+        status: "share_spent",
+        retryAfterMs: Math.max(1, oldestOwn.at + DAY_IN_MS - now),
+      };
+    }
+    const oldest = slots.at(0)?.at;
     if (oldest !== undefined && slots.length >= ERU_MAX_REQUESTS_PER_DAY) {
       return {
         status: "day_spent",
         retryAfterMs: Math.max(1, oldest + DAY_IN_MS - now),
       };
     }
-    const latest = slots.at(-1);
+    const latest = slots.at(-1)?.at;
     const slot =
       latest === undefined
         ? now
@@ -93,7 +126,7 @@ export const createLocalEruRequestBudget = () => {
         retryAfterMs: slot - now - ERU_MAX_QUEUE_WAIT_MS,
       };
     }
-    slots.push(slot);
+    slots.push({ at: slot, organizationId });
     return { status: "granted", waitMs: slot - now };
   };
 };
@@ -117,10 +150,19 @@ const parseReply = (reply: unknown): Reservation | null => {
       return { status: "queue_full", retryAfterMs: Math.max(1, ms) };
     case DAY_SPENT:
       return { status: "day_spent", retryAfterMs: Math.max(1, ms) };
+    case SHARE_SPENT:
+      return { status: "share_spent", retryAfterMs: Math.max(1, ms) };
     default:
       return null;
   }
 };
+
+const RATE_LIMITED_MESSAGE = {
+  day_spent: "The energy licence register's daily request allowance is spent.",
+  share_spent:
+    "This organization's daily share of energy licence register requests is spent.",
+  queue_full: "The energy licence register is serving other lookups.",
+} as const satisfies Record<Exclude<Reservation["status"], "granted">, string>;
 
 const rateLimited = (
   reservation: Exclude<Reservation, { status: "granted" }>,
@@ -128,10 +170,7 @@ const rateLimited = (
   new HandlerError({
     status: 429,
     code: "rate_limited",
-    message:
-      reservation.status === "day_spent"
-        ? "The energy licence register's daily request allowance is spent."
-        : "The energy licence register is serving other lookups.",
+    message: RATE_LIMITED_MESSAGE[reservation.status],
     hint: "Retry the licence lookup after retryAfterMs.",
     retryable: true,
     retryAfterMs: reservation.retryAfterMs,
@@ -148,6 +187,8 @@ const unavailable = () =>
   });
 
 type ReserveEruRequestOptions = {
+  /** The organization whose daily share the request is taken from. */
+  organizationId: SafeId<"organization">;
   testEnvironment?: boolean;
   local?: boolean;
   now?: () => number;
@@ -158,6 +199,7 @@ type ReserveEruRequestOptions = {
 
 const reserveShared = async (
   connect: AdmissionRedisReady,
+  organizationId: SafeId<"organization">,
 ): Promise<Result<Reservation, HandlerError>> => {
   const sent = await Result.tryPromise({
     try: async () =>
@@ -168,13 +210,15 @@ const reserveShared = async (
             ? client
             : await sendAdmissionRedisCommand(client.value, [
                 RESERVE,
-                "1",
+                "2",
                 quotaKey,
+                organizationQuotaKey(organizationId),
                 String(ERU_MAX_REQUESTS_PER_DAY),
                 String(DAY_IN_MS),
                 String(ERU_REQUEST_SPACING_MS),
                 String(ERU_MAX_QUEUE_WAIT_MS),
                 Bun.randomUUIDv7(),
+                String(ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY),
               ]);
         },
         { label: "ERU request budget", timeoutMs: STORE_TIMEOUT_MS },
@@ -191,24 +235,26 @@ const reserveShared = async (
 };
 
 /**
- * Claim the next deployment-wide slot immediately before one request to the
- * licence register, waiting for it when another call holds the current one.
- * A store that cannot answer refuses the request: the cap is never assumed.
+ * Claim the next deployment-wide slot, inside the organization's daily
+ * share, immediately before one request to the licence register, waiting for
+ * it when another call holds the current one. A store that cannot answer
+ * refuses the request: neither cap is ever assumed.
  */
 export const reserveEruRequest = async ({
+  organizationId,
   testEnvironment = isLocalTestRun(),
   local = isLocalDevOpen(),
   now = () => performance.now(),
   wait = sleep,
   reserveLocal = localBudget,
   connect = store.ready,
-}: ReserveEruRequestOptions = {}): Promise<Result<void, HandlerError>> => {
+}: ReserveEruRequestOptions): Promise<Result<void, HandlerError>> => {
   if (testEnvironment && local) {
     return Result.ok();
   }
   const reserved = local
-    ? Result.ok(reserveLocal(now()))
-    : await reserveShared(connect);
+    ? Result.ok(reserveLocal(now(), organizationId))
+    : await reserveShared(connect, organizationId);
   if (reserved.isErr()) {
     return reserved;
   }

@@ -383,6 +383,10 @@ export const MCP_INTERNAL_ERROR_HINT =
 export const MCP_UPSTREAM_UNAVAILABLE_HINT =
   "Retry the same request. If the service remains unavailable, draft a report with prepare_feedback (put the request ID in context.request_id) and send it with submit_feedback once the human approves.";
 
+/** An upstream answer that stays unusable on a retry. */
+export const MCP_UPSTREAM_NOT_RETRYABLE_HINT =
+  "Don't retry the same request; it fails the same way. Tell the user, and draft a report with prepare_feedback (put the request ID in context.request_id) to send with submit_feedback once the human approves.";
+
 /**
  * Preserve the caller's current grants while adding every scope required by an
  * operation. Explicit CLI scopes replace the default consent bundle, so a hint
@@ -712,11 +716,16 @@ export const internalFailureResult = (
     });
   }
   if (HandlerError.is(error) && error.code === "upstream_unavailable") {
+    // The mapped error decides whether a retry can help, and the hint says
+    // the same: one that cannot be retried keeps its own next step.
+    const retryable = error.retryable ?? true;
     return structuredErrorResult({
       code: "upstream_unavailable",
       message: error.message,
-      hint: MCP_UPSTREAM_UNAVAILABLE_HINT,
-      retryable: true,
+      hint: retryable
+        ? MCP_UPSTREAM_UNAVAILABLE_HINT
+        : (error.hint ?? MCP_UPSTREAM_NOT_RETRYABLE_HINT),
+      retryable,
       ...(error.retryAfterMs === undefined
         ? {}
         : { retryAfterMs: error.retryAfterMs }),

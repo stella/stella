@@ -14,6 +14,7 @@ import {
   type HtmlTable,
   htmlText,
   linesOf,
+  pageExcerpt,
   rowsOf,
   rowsWithClass,
   stripComments,
@@ -96,10 +97,10 @@ export const parseRegisterDate = (
   }
   const match = DATE_RE.exec(value);
   if (!match) {
-    return Result.err(`unrecognised date "${value}"`);
+    return Result.err(`unrecognised date "${pageExcerpt(value)}"`);
   }
   const [, day, month, year] = match;
-  const invalid = `invalid date "${value}"`;
+  const invalid = `invalid date "${pageExcerpt(value)}"`;
   return Result.gen(function* () {
     const date = {
       year: yield* capturedDigits(year, invalid),
@@ -196,7 +197,9 @@ const parseListRow = (row: HtmlRow): Result<EruListRow, EruMarkupProblem> => {
   }
   const licenceNumber = link.text;
   if (!validateLicenceNumber(licenceNumber)) {
-    return Result.err(`list row with licence number "${licenceNumber}"`);
+    return Result.err(
+      `list row with licence number "${pageExcerpt(licenceNumber)}"`,
+    );
   }
   const href = HREF_RE.exec(link.html)?.[1];
   if (href === undefined) {
@@ -213,12 +216,14 @@ const parseListRow = (row: HtmlRow): Result<EruListRow, EruMarkupProblem> => {
     return Result.err(`list row ${licenceNumber} with an unexpected link`);
   }
   if (!isStatus(status.text)) {
-    return Result.err(`list row ${licenceNumber} with status "${status.text}"`);
+    return Result.err(
+      `list row ${licenceNumber} with status "${pageExcerpt(status.text)}"`,
+    );
   }
   const sequence = detailUrl.searchParams.get("sequence") ?? "";
   if (sequence.length > 0 && !SEQUENCE_RE.test(sequence)) {
     return Result.err(
-      `list row ${licenceNumber} with facilities "${sequence}"`,
+      `list row ${licenceNumber} with facilities "${pageExcerpt(sequence)}"`,
     );
   }
   return Result.ok({
@@ -228,7 +233,8 @@ const parseListRow = (row: HtmlRow): Result<EruListRow, EruMarkupProblem> => {
     district: maskedToNull(district.text),
     region: maskedToNull(region.text),
     status: status.text,
-    detailUrl: detailUrl.toString(),
+    // Rebuilt from the validated values; the page's link is never echoed.
+    detailUrl: `${ERU_ORIGIN}/detail.php?lic-id=${licenceNumber}&sequence=${sequence}`,
     facilityNumbers: sequence.length === 0 ? [] : sequence.split(","),
   });
 };
@@ -533,7 +539,7 @@ export const parseLicenceDetail = (
   const licenceNumber = htmlText(fields.get("Číslo licence") ?? "");
   if (licenceNumber !== expectedLicenceNumber) {
     return Result.err(
-      `detail page for licence "${licenceNumber}" instead of ${expectedLicenceNumber}`,
+      `detail page for licence "${pageExcerpt(licenceNumber)}" instead of ${expectedLicenceNumber}`,
     );
   }
   const code = licenceTypeCodeOf(licenceNumber);
@@ -556,7 +562,10 @@ export const parseLicenceDetail = (
   const version =
     versionText.length === 0
       ? Result.ok(null)
-      : capturedDigits(versionText, `licence version "${versionText}"`);
+      : capturedDigits(
+          versionText,
+          `licence version "${pageExcerpt(versionText)}"`,
+        );
   if (version.isErr()) {
     return Result.err(version.error);
   }

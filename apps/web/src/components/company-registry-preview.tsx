@@ -41,7 +41,6 @@ import {
 } from "@/components/company-registry-preview.pending";
 import { CompanySpecification } from "@/components/company-specification";
 import { RegistryCredentialSetup } from "@/components/registry-credential-setup";
-import { isWithheldRegistryHolder } from "@/components/search-company-result.logic";
 import type { RegistryHit } from "@/components/templates/registry-autofill";
 import type { LookupRegistryOption } from "@/components/templates/registry-options";
 import { businessRegistryQueryOptions } from "@/components/templates/registry-queries";
@@ -200,15 +199,12 @@ const CompanyIdentity = ({
 }) => {
   const t = useTranslations();
   const sourceUrl = sanitizeHref(hit.registryUrl);
-  const withheldHolder = isWithheldRegistryHolder(hit);
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <h2 className="text-lg font-semibold text-balance" dir="auto">
-            {withheldHolder
-              ? t("search.registryDetails.holderWithheld")
-              : hit.name}
+            {hit.name}
           </h2>
           <p className="text-muted-foreground text-sm tabular-nums">
             {t(identifierLabelKey(registry))}: <bdi>{hit.id}</bdi>
@@ -360,9 +356,7 @@ const RegistryDetails = ({ details }: { details: RegistryDetailsValue }) => {
           {t("search.registryDetails.informationalExtract")}
         </p>
       ) : null}
-      {details.registry === "eru" &&
-      details.licence.holder.status === "published" &&
-      details.licence.holder.ico ? (
+      {details.registry === "eru" && details.licence.holder.ico ? (
         <p className="text-sm tabular-nums">
           <RegistryDetailLabel registry="eru" detailKey="ico" />:{" "}
           <bdi>{details.licence.holder.ico}</bdi>

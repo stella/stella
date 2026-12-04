@@ -260,6 +260,7 @@ export const createBusinessRegistryTools = ({
       }
       const result = await executeRegistryLookup({
         observer,
+        organizationId,
         permit: grantThirdPartyOutboundPermit(),
         handler,
         query,

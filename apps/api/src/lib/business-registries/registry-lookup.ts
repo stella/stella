@@ -91,6 +91,7 @@ export const lookupBusinessRegistryShared = async ({
     facility,
     detail,
     observer,
+    organizationId,
     permit,
     loadWebSearch,
   });

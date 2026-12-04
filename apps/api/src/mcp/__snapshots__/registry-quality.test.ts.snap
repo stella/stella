@@ -4710,7 +4710,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences: an IČO, a licence number, the start of a holder name or a facility filter. Each call makes up to 7 requests, at most 5 of them licence details; results are an informational extract."
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences by IČO, licence number or holder name prefix. Up to 7 requests per call, at most 5 licence details; an informational extract."
         },
         "query": {
           "type": "string",
@@ -4749,11 +4749,11 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             },
             "licence_type": {
               "enum": [
-                "electricity_generation",
-                "electricity_distribution",
-                "electricity_transmission",
-                "electricity_trading",
-                "electricity_storage",
+                "power_generation",
+                "power_distribution",
+                "power_transmission",
+                "power_trading",
+                "power_storage",
                 "gas_production",
                 "gas_distribution",
                 "gas_transmission",
@@ -4768,10 +4768,10 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "status": {
               "enum": [
                 "granted",
-                "in_proceedings",
+                "pending",
                 "refused",
                 "lapsed",
-                "proceedings_discontinued",
+                "discontinued",
                 "revoked"
               ],
               "type": "string",
@@ -4800,7 +4800,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           },
           "required": [],
           "additionalProperties": false,
-          "description": "eru only: licensed-facility and licence filters; query may then be omitted."
+          "description": "eru only: facility and licence filters; query is then optional."
         }
       }
     }
@@ -12839,7 +12839,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences: an IČO, a licence number, the start of a holder name or a facility filter. Each call makes up to 7 requests, at most 5 of them licence details; results are an informational extract."
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences by IČO, licence number or holder name prefix. Up to 7 requests per call, at most 5 licence details; an informational extract."
         },
         "query": {
           "type": "string",
@@ -12878,11 +12878,11 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             },
             "licence_type": {
               "enum": [
-                "electricity_generation",
-                "electricity_distribution",
-                "electricity_transmission",
-                "electricity_trading",
-                "electricity_storage",
+                "power_generation",
+                "power_distribution",
+                "power_transmission",
+                "power_trading",
+                "power_storage",
                 "gas_production",
                 "gas_distribution",
                 "gas_transmission",
@@ -12897,10 +12897,10 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "status": {
               "enum": [
                 "granted",
-                "in_proceedings",
+                "pending",
                 "refused",
                 "lapsed",
-                "proceedings_discontinued",
+                "discontinued",
                 "revoked"
               ],
               "type": "string",
@@ -12929,7 +12929,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           },
           "required": [],
           "additionalProperties": false,
-          "description": "eru only: licensed-facility and licence filters; query may then be omitted."
+          "description": "eru only: facility and licence filters; query is then optional."
         }
       }
     }
@@ -18869,7 +18869,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences: an IČO, a licence number, the start of a holder name or a facility filter. Each call makes up to 7 requests, at most 5 of them licence details; results are an informational extract."
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences by IČO, licence number or holder name prefix. Up to 7 requests per call, at most 5 licence details; an informational extract."
         },
         "query": {
           "type": "string",
@@ -18908,11 +18908,11 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             },
             "licence_type": {
               "enum": [
-                "electricity_generation",
-                "electricity_distribution",
-                "electricity_transmission",
-                "electricity_trading",
-                "electricity_storage",
+                "power_generation",
+                "power_distribution",
+                "power_transmission",
+                "power_trading",
+                "power_storage",
                 "gas_production",
                 "gas_distribution",
                 "gas_transmission",
@@ -18927,10 +18927,10 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "status": {
               "enum": [
                 "granted",
-                "in_proceedings",
+                "pending",
                 "refused",
                 "lapsed",
-                "proceedings_discontinued",
+                "discontinued",
                 "revoked"
               ],
               "type": "string",
@@ -18959,7 +18959,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           },
           "required": [],
           "additionalProperties": false,
-          "description": "eru only: licensed-facility and licence filters; query may then be omitted."
+          "description": "eru only: facility and licence filters; query is then optional."
         }
       }
     }

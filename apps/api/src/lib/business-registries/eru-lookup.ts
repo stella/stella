@@ -29,8 +29,9 @@ import {
 
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import type { SafeId } from "@/api/lib/branded-types";
 import { reserveEruRequest } from "@/api/lib/business-registries/eru-request-budget";
-import type { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   isOutboundTransportFailure,
   type SafeOutboundFetchError,
@@ -41,11 +42,14 @@ export type EruCallError = EruError | HandlerError;
 
 export type EruCallOptions = {
   observer: RegistryRequestObservation;
+  /** The organization whose daily share each request is taken from. */
+  organizationId: SafeId<"organization">;
   /** The register is a third-party service: only a permit holder reaches it. */
   permit: ThirdPartyOutboundPermit;
   /**
    * Called immediately before every request; an error prevents egress.
-   * Every request takes a deployment-wide slot; see eru-request-budget.
+   * Every request takes a deployment-wide slot inside the organization's
+   * daily share; see eru-request-budget.
    */
   admit?: () => Promise<Result<void, HandlerError>>;
   /** @default ERU_CALL_TIMEOUT_MS */
@@ -89,7 +93,10 @@ const send = async (
   if (call.deadline.aborted) {
     return Result.err(timedOut());
   }
-  const admission = await (call.options.admit ?? reserveEruRequest)();
+  const { admit, organizationId } = call.options;
+  const admission = await (admit === undefined
+    ? reserveEruRequest({ organizationId })
+    : admit());
   if (admission.isErr()) {
     return Result.err(admission.error);
   }
@@ -172,7 +179,19 @@ export const searchEruLicences = async (
     : await runSearch(plan.value, options);
 };
 
-/** Look up one licence by its number; `null` when the register lists none. */
+/** A licence whose natural-person holder the register withholds. */
+const withheldLicence = () =>
+  new HandlerError({
+    status: 404,
+    code: "not_found",
+    message:
+      "The register withholds this licence's natural-person holder, so the licence is not returned.",
+  });
+
+/**
+ * Look up one licence by its number; `null` when the register lists none. A
+ * licence with a withheld holder is refused, never read.
+ */
 export const lookupEruLicence = async (
   licenceNumber: string,
   options: EruCallOptions,
@@ -182,5 +201,15 @@ export const lookupEruLicence = async (
     return Result.err(plan.error);
   }
   const found = await runSearch(plan.value, options);
-  return found.map(({ licences: [licence] }) => licence ?? null);
+  if (found.isErr()) {
+    return found;
+  }
+  const {
+    licences: [licence],
+    withheldMatches,
+  } = found.value;
+  if (licence === undefined && withheldMatches > 0) {
+    return Result.err(withheldLicence());
+  }
+  return Result.ok(licence ?? null);
 };

@@ -749,7 +749,6 @@
     "registryCredentialUserAgentHint": "أدخل اسم المؤسسة وبريدًا إلكترونيًا للتواصل. ستُحفظ البيانات بأمان لجميع أعضاء مؤسستك.",
     "registryDetails": {
       "enrichmentUnavailable": "تفاصيل السجل التجاري غير متاحة مؤقتًا",
-      "holderWithheld": "لا يُفصح السجل عن صاحب الترخيص (شخص طبيعي)",
       "informationalExtract": "ينشر السجل هذا المستخرج لأغراض إعلامية فقط، وهو ليس سجلًا رسميًا.",
       "licenceNumber": "رقم الترخيص",
       "tradeLicence": "ترخيص مزاولة النشاط",

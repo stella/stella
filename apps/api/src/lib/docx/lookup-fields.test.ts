@@ -13,7 +13,6 @@ import {
   PREVIOUS_DEFAULT_FORMATS,
 } from "@stll/business-registries/default-formats";
 import type { EdgarCompany } from "@stll/business-registries/edgar";
-import type { EruLicence } from "@stll/business-registries/eru";
 import { KrsValidationError } from "@stll/business-registries/krs";
 import {
   type OrsrCompany,
@@ -30,6 +29,7 @@ import type {
 import { filtersFromFieldConfig } from "@stll/template-conditions";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { toSafeId } from "@/api/lib/branded-types";
 import type {
   BusinessRegistryHit,
   RegistryHandler,
@@ -58,6 +58,8 @@ import {
 import { applyManifestFillSteps } from "./manifest-fill-steps";
 import { fillTemplate } from "./patch-template";
 import { writeFieldFilters } from "./write-field-filters";
+
+const TEST_ORGANIZATION_ID = toSafeId<"organization">("org_1");
 
 const permit = grantThirdPartyOutboundPermit();
 
@@ -1227,6 +1229,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
 
   test("returns the hit from the registry handler's lookup", async () => {
     const resolver = createDispatchLookupResolver({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       dispatch: stubDispatch({ lookup: async () => KRS_HIT }),
@@ -1237,6 +1240,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
 
   test("maps a null hit to not-found", async () => {
     const resolver = createDispatchLookupResolver({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       dispatch: stubDispatch({ lookup: async () => null }),
@@ -1247,6 +1251,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
 
   test("maps adapter validation errors to an error outcome", async () => {
     const resolver = createDispatchLookupResolver({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       dispatch: stubDispatch({
@@ -1264,6 +1269,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
 
   test("preserves typed ORSR refusal for an explicit format preview", async () => {
     const resolver = createDispatchLookupResolver({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       dispatch: {
@@ -1286,6 +1292,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
   test("refuses an unconfigured registry without calling it", async () => {
     let lookupCalls = 0;
     const resolver = createDispatchLookupResolver({
+      organizationId: TEST_ORGANIZATION_ID,
       observer: "unobserved",
       permit,
       dispatch: stubDispatch({
@@ -1310,6 +1317,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
       let lookupCalls = 0;
       const hit = { ...KRS_HIT, registry };
       const resolver = createDispatchLookupResolver({
+        organizationId: TEST_ORGANIZATION_ID,
         observer: "unobserved",
         permit,
         dispatch: {
@@ -1340,6 +1348,7 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
       { fields: [krsField] },
       {
         resolve: createDispatchLookupResolver({
+          organizationId: TEST_ORGANIZATION_ID,
           observer: "unobserved",
           permit,
           dispatch: {
@@ -1365,6 +1374,7 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
       { fields: [krsField] },
       {
         resolve: createDispatchLookupResolver({
+          organizationId: TEST_ORGANIZATION_ID,
           observer: "unobserved",
           permit,
           dispatch: {
@@ -1400,6 +1410,7 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
       { fields: [krsField] },
       {
         resolve: createDispatchLookupResolver({
+          organizationId: TEST_ORGANIZATION_ID,
           observer: "unobserved",
           permit,
           dispatch: {
@@ -1431,6 +1442,7 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
       { fields: [krsField] },
       {
         resolve: createDispatchLookupResolver({
+          organizationId: TEST_ORGANIZATION_ID,
           observer: "unobserved",
           permit,
           dispatch: {
@@ -1942,38 +1954,6 @@ describe("built-in party clauses", () => {
     expect(renderLookupOutput(null, eruHit(null))).toBe(
       "**Lhotická energetika a.s.**, licence ERÚ č. 119900029",
     );
-  });
-
-  test("ERÚ names no holder the register withholds", () => {
-    const licence: EruLicence = {
-      licenceNumber: "119900053",
-      type: { code: "11", name: "výroba elektřiny" },
-      status: "Udělená licence",
-      startedOn: null,
-      authorisedOn: null,
-      version: null,
-      holder: { status: "withheld" },
-      totals: null,
-      facilities: [],
-      dataUpdatedAt: null,
-      source_url: "https://example.invalid/cz/eru/119900053",
-    };
-    const withheld: BusinessRegistryHit = {
-      registry: "eru",
-      id: "119900053",
-      name: "Holder withheld by the register",
-      legalForm: null,
-      address: null,
-      registryUrl: licence.source_url,
-      details: { registry: "eru", licence },
-    };
-    expect(renderLookupOutput(null, withheld)).toBe("licence ERÚ č. 119900053");
-    expect(
-      renderLookupTemplate(
-        "[company name], licence [registry number]",
-        withheld,
-      ),
-    ).toBe(", licence 119900053");
   });
 
   test("ERÚ licence numbers are plausible only with a known licence type", () => {

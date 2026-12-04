@@ -281,9 +281,9 @@
       "name": "lookup_business_registry",
       "nameChars": 24,
       "descriptionChars": 203,
-      "inputSchemaChars": 2326,
-      "totalChars": 2553,
-      "estimatedTokens": 1045
+      "inputSchemaChars": 2208,
+      "totalChars": 2435,
+      "estimatedTokens": 996
     },
     {
       "name": "lookup_court_proceeding",
@@ -695,7 +695,7 @@
     }
   ],
   "totals": {
-    "characters": 151141,
-    "estimatedTokens": 60064
+    "characters": 151023,
+    "estimatedTokens": 60015
   }
 }

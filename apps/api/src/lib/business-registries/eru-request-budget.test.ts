@@ -1,12 +1,18 @@
 import { expect, test } from "bun:test";
 
+import { toSafeId } from "@/api/lib/branded-types";
+
 import {
   createLocalEruRequestBudget,
+  ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY,
   ERU_MAX_QUEUE_WAIT_MS,
   ERU_MAX_REQUESTS_PER_DAY,
   ERU_REQUEST_SPACING_MS,
   reserveEruRequest,
 } from "./eru-request-budget";
+
+const organizationId = toSafeId<"organization">("org_1");
+const otherOrganizationId = toSafeId<"organization">("org_2");
 
 const rateLimited = {
   status: "error",
@@ -27,12 +33,14 @@ test("claims a shared deployment slot before the request", async () => {
   const waits: number[] = [];
   const connect = async () => ({
     send: async (command: string, args: string[]) => {
-      calls.push([command, ...args.slice(1, -1)]);
+      // The member is a fresh id per request; everything else is fixed.
+      calls.push([command, ...args.slice(1, 8), ...args.slice(9)]);
       return [1, 0];
     },
   });
   expect(
     await reserveEruRequest({
+      organizationId,
       local: false,
       connect,
       wait: async (ms) => {
@@ -43,12 +51,14 @@ test("claims a shared deployment slot before the request", async () => {
   expect(calls).toEqual([
     [
       "EVAL",
-      "1",
+      "2",
       "api-ratelimit:{eru-lookup}:requests",
+      "api-ratelimit:{eru-lookup}:requests:org_1",
       String(ERU_MAX_REQUESTS_PER_DAY),
       "86400000",
       String(ERU_REQUEST_SPACING_MS),
       String(ERU_MAX_QUEUE_WAIT_MS),
+      String(ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY),
     ],
   ]);
   expect(waits).toEqual([]);
@@ -57,6 +67,7 @@ test("claims a shared deployment slot before the request", async () => {
 test("two concurrent calls take consecutive slots, one spacing apart", async () => {
   const waits: number[] = [];
   const options = {
+    organizationId,
     local: true,
     testEnvironment: false,
     now: () => 10_000,
@@ -78,6 +89,7 @@ test("the shared store's slot wait is served before the request", async () => {
   const waits: number[] = [];
   expect(
     await reserveEruRequest({
+      organizationId,
       local: false,
       connect: async () => ({ send: async () => [1, 750] }),
       wait: async (ms) => {
@@ -90,6 +102,7 @@ test("the shared store's slot wait is served before the request", async () => {
 
 test("a queue longer than the wait bound is refused with its retry time", async () => {
   const options = {
+    organizationId,
     local: true,
     testEnvironment: false,
     now: () => 0,
@@ -109,11 +122,17 @@ test("a queue longer than the wait bound is refused with its retry time", async 
 test("the daily allowance runs out and refuses until its oldest request ages out", async () => {
   let now = 0;
   const reserveLocal = createLocalEruRequestBudget();
+  const shares =
+    ERU_MAX_REQUESTS_PER_DAY / ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY;
   for (let request = 0; request < ERU_MAX_REQUESTS_PER_DAY; request += 1) {
-    expect(reserveLocal(now)).toEqual({ status: "granted", waitMs: 0 });
+    expect(
+      reserveLocal(now, toSafeId<"organization">(`org_${request % shares}`)),
+    ).toEqual({ status: "granted", waitMs: 0 });
     now += ERU_REQUEST_SPACING_MS;
   }
+  // An organization with its share untouched still finds the day spent.
   const options = {
+    organizationId: toSafeId<"organization">("org_fresh"),
     local: true,
     testEnvironment: false,
     now: () => now,
@@ -124,6 +143,8 @@ test("the daily allowance runs out and refuses until its oldest request ages out
     ...rateLimited,
     error: {
       ...rateLimited.error,
+      message:
+        "The energy licence register's daily request allowance is spent.",
       retryAfterMs:
         86_400_000 - ERU_MAX_REQUESTS_PER_DAY * ERU_REQUEST_SPACING_MS,
     },
@@ -145,10 +166,72 @@ test("a store that cannot answer refuses the request", async () => {
   ];
   const answers = await Promise.all(
     connections.map(
-      async (connect) => await reserveEruRequest({ local: false, connect }),
+      async (connect) =>
+        await reserveEruRequest({ organizationId, local: false, connect }),
     ),
   );
   for (const answer of answers) {
     expect(answer).toMatchObject(unavailable);
   }
+});
+
+test("one organization's daily share runs out without spending the others'", async () => {
+  let now = 0;
+  const reserveLocal = createLocalEruRequestBudget();
+  const options = (organization: typeof organizationId) => ({
+    organizationId: organization,
+    local: true,
+    testEnvironment: false,
+    now: () => now,
+    wait: async () => undefined,
+    reserveLocal,
+  });
+  for (
+    let request = 0;
+    request < ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY;
+    request += 1
+  ) {
+    expect(await reserveEruRequest(options(organizationId))).toMatchObject({
+      status: "ok",
+    });
+    now += ERU_REQUEST_SPACING_MS;
+  }
+  const refused = await reserveEruRequest(options(organizationId));
+  expect(refused).toMatchObject({
+    ...rateLimited,
+    error: {
+      ...rateLimited.error,
+      message:
+        "This organization's daily share of energy licence register requests is spent.",
+      retryAfterMs:
+        86_400_000 -
+        ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY * ERU_REQUEST_SPACING_MS,
+    },
+  });
+  // The refused request took no slot: another organization goes at once.
+  expect(await reserveEruRequest(options(otherOrganizationId))).toMatchObject({
+    status: "ok",
+  });
+  now = 86_400_001;
+  expect(await reserveEruRequest(options(organizationId))).toMatchObject({
+    status: "ok",
+  });
+});
+
+test("the shared store's spent share refuses with its retry time", async () => {
+  expect(
+    await reserveEruRequest({
+      organizationId,
+      local: false,
+      connect: async () => ({ send: async () => [3, 60_000] }),
+    }),
+  ).toMatchObject({
+    ...rateLimited,
+    error: {
+      ...rateLimited.error,
+      message:
+        "This organization's daily share of energy licence register requests is spent.",
+      retryAfterMs: 60_000,
+    },
+  });
 });

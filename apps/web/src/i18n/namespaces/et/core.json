@@ -749,7 +749,6 @@
     "registryCredentialUserAgentHint": "Sisestage organisatsiooni nimi ja kontaktmeil. Andmed salvestatakse turvaliselt kõigile teie organisatsioonis.",
     "registryDetails": {
       "enrichmentUnavailable": "Äriregistri andmed pole ajutiselt saadaval",
-      "holderWithheld": "Register ei avalikusta omanikku (füüsiline isik)",
       "informationalExtract": "Register avaldab selle väljavõtte üksnes teavitamise eesmärgil; see ei ole ametlik dokument.",
       "licenceNumber": "Litsentsi number",
       "tradeLicence": "Tegevusluba",

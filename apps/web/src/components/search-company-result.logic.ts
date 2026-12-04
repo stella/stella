@@ -5,17 +5,8 @@ import {
 import { validateKrsNumber } from "@stll/business-registries/krs/number";
 import { validateVatFormat } from "@stll/business-registries/vies/validation";
 
-import type { RegistryHit } from "@/components/templates/registry-autofill";
 import { LOOKUP_REGISTRY_OPTIONS } from "@/components/templates/registry-options";
 import type { TranslationKey } from "@/i18n/types";
-
-/**
- * True for a licence whose holder the register withholds. Its hit name only
- * stands in for the holder, so the UI shows a translated label instead.
- */
-export const isWithheldRegistryHolder = (hit: RegistryHit): boolean =>
-  hit.details?.registry === "eru" &&
-  hit.details.licence.holder.status === "withheld";
 
 export const getRegistryQueryHint = (
   registry: BusinessRegistrySlug,

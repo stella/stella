@@ -30,7 +30,7 @@ describe("parseListPage", () => {
           region: null,
           status: "Udělená licence",
           detailUrl:
-            "https://licence.eru.gov.cz/detail.php?lic-id=119900053&sequence=1&total=1",
+            "https://licence.eru.gov.cz/detail.php?lic-id=119900053&sequence=1",
           facilityNumbers: ["1"],
         },
         {
@@ -41,7 +41,7 @@ describe("parseListPage", () => {
           region: "Podlesný",
           status: "Udělená licence",
           detailUrl:
-            "https://licence.eru.gov.cz/detail.php?lic-id=119900061&sequence=2,3&total=3",
+            "https://licence.eru.gov.cz/detail.php?lic-id=119900061&sequence=2,3",
           facilityNumbers: ["2", "3"],
         },
       ],

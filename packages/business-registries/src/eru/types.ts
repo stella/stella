@@ -35,11 +35,11 @@ export type EruLicenceType = {
 
 /** Filter spellings of the licence types for agent and API inputs. */
 export const ERU_LICENCE_TYPE_FILTER_NAMES = [
-  "electricity_generation",
-  "electricity_distribution",
-  "electricity_transmission",
-  "electricity_trading",
-  "electricity_storage",
+  "power_generation",
+  "power_distribution",
+  "power_transmission",
+  "power_trading",
+  "power_storage",
   "gas_production",
   "gas_distribution",
   "gas_transmission",
@@ -55,11 +55,11 @@ export type EruLicenceTypeFilter =
 export const ERU_LICENCE_TYPE_FILTERS: Readonly<
   Record<EruLicenceTypeFilter, EruLicenceTypeCode>
 > = {
-  electricity_generation: "11",
-  electricity_distribution: "12",
-  electricity_transmission: "13",
-  electricity_trading: "14",
-  electricity_storage: "17",
+  power_generation: "11",
+  power_distribution: "12",
+  power_transmission: "13",
+  power_trading: "14",
+  power_storage: "17",
   gas_production: "21",
   gas_distribution: "22",
   gas_transmission: "23",
@@ -84,10 +84,10 @@ export type EruLicenceStatus = (typeof ERU_LICENCE_STATUSES)[number];
 /** Filter spellings of the register states for agent and API inputs. */
 export const ERU_LICENCE_STATUS_FILTER_NAMES = [
   "granted",
-  "in_proceedings",
+  "pending",
   "refused",
   "lapsed",
-  "proceedings_discontinued",
+  "discontinued",
   "revoked",
 ] as const;
 
@@ -98,10 +98,10 @@ export const ERU_LICENCE_STATUS_FILTERS: Readonly<
   Record<EruLicenceStatusFilter, EruLicenceStatus>
 > = {
   granted: "Udělená licence",
-  in_proceedings: "Ve správním řízení",
+  pending: "Ve správním řízení",
   refused: "Zamítnutá žádost",
   lapsed: "Zaniklá licence",
-  proceedings_discontinued: "Zastavené správní řízení",
+  discontinued: "Zastavené správní řízení",
   revoked: "Zrušená licence",
 };
 
@@ -158,6 +158,9 @@ export type EruHolder =
       address: EruAddress | null;
     }
   | { status: "withheld" };
+
+/** A holder the register publishes; a licence is returned only with one. */
+export type EruPublishedHolder = Extract<EruHolder, { status: "published" }>;
 
 export type EruCapacityValue = {
   /** Column heading as the register prints it ("Elektrický", "Tepelný"). */
@@ -217,7 +220,7 @@ export type EruLicence = {
   authorisedOn: string | null;
   /** Verze licence. */
   version: number | null;
-  holder: EruHolder;
+  holder: EruPublishedHolder;
   totals: EruCapacityTable | null;
   /** The licensed facilities the register lists for this call's filter. */
   facilities: EruFacility[];
@@ -252,9 +255,9 @@ export type EruListPage = {
 };
 
 /**
- * What one search returns. A holder IČO search does not return a licence
- * whose natural-person holder the register withholds, since the holder's IČO
- * cannot be confirmed on it; `withheldMatches` counts those licences.
+ * What one search returns. No search returns a licence whose natural-person
+ * holder the register withholds, nor any of its particulars; `withheldMatches`
+ * counts those licences.
  */
 export type EruLicenceSearchResult = {
   licences: EruLicence[];
@@ -262,4 +265,7 @@ export type EruLicenceSearchResult = {
 };
 
 /** The licence detail page, before the list row's status is joined in. */
-export type EruLicenceDetail = Omit<EruLicence, "status" | "source_url">;
+export type EruLicenceDetail = Omit<
+  EruLicence,
+  "status" | "source_url" | "holder"
+> & { holder: EruHolder };

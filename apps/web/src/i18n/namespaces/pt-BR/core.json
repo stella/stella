@@ -749,7 +749,6 @@
     "registryCredentialUserAgentHint": "Informe o nome da organização e um e-mail de contato. Os dados serão salvos com segurança para todos na sua organização.",
     "registryDetails": {
       "enrichmentUnavailable": "Os dados do registro comercial estão temporariamente indisponíveis",
-      "holderWithheld": "Titular não divulgado pelo registro (pessoa física)",
       "informationalExtract": "O registro publica este extrato apenas para fins informativos; não é um registro oficial.",
       "licenceNumber": "Número da licença",
       "tradeLicence": "Licença de atividade",

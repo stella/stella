@@ -118,6 +118,7 @@ const lookupPreview = createSafeRootHandler(
     }
     const resolveLookup = createDispatchLookupResolver({
       observer,
+      organizationId: session.activeOrganizationId,
       permit: grantThirdPartyOutboundPermit(),
       dispatch: { ...BUSINESS_REGISTRY_DISPATCH, [registry]: handler },
     });
