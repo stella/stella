@@ -17,6 +17,7 @@ import type { FormattedBilingualUnit } from "@/api/lib/bilingual/formatting";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { openTestSend } from "@/api/tests/helpers/provider-send";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -250,9 +251,9 @@ describe("formatted bilingual AI boundary", () => {
     // The retry reuses one callbacks instance, so both attempts stay on one
     // trace instead of reporting as two independent generations.
     expect(dispatchedCallbacks.at(1)).toBe(dispatchedCallbacks.at(0));
-    expect(dispatchedCallbacks.at(0)?.middleware.name).toBe(
-      "stella-tanstack-analytics",
-    );
+    expect(
+      dispatchedCallbacks.at(0)?.middlewareFor(openTestSend().attempt).name,
+    ).toBe("stella-tanstack-analytics");
     const firstContent = messages.at(0)?.at(0)?.content;
     const retryContent = messages.at(1)?.at(0)?.content;
     expect(firstContent?.at(0)?.content).toBe(retryContent?.at(0)?.content);

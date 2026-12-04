@@ -213,7 +213,7 @@ export const runReaderAnswerModel = async (
             workspaceIds: [],
           }),
         }),
-        middleware: [analytics.middleware],
+        analytics,
       })) {
         // The shared processor owns SDK event exhaustiveness; only text and terminal
         // events affect this surface's content and durable terminal status.

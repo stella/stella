@@ -326,7 +326,7 @@ export const runSubagent = async (
       system: guardedSystem,
       temperature: getTemperatureForTask(options.task),
     }),
-    middleware: [analytics.middleware],
+    analytics,
     context: { delegationDepth: options.delegationDepth },
   });
 

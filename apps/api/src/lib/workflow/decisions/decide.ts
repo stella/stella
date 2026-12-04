@@ -499,17 +499,20 @@ const generateDecisionChunk = async ({
       analytics?.captureError ??
       createErrorCapture(handlerErrorContext("workflow.generateDecisionChunk")),
     forModel: (requestModel) => withUsage(analytics?.forModel(requestModel)),
-    middleware: {
-      ...analytics?.middleware,
-      name: analytics?.middleware.name ?? "typed-decision-usage",
-      onUsage: async (context, reported) => {
-        await analytics?.middleware.onUsage?.(context, reported);
-        call.usage = {
-          inputTokens: (call.usage?.inputTokens ?? 0) + reported.promptTokens,
-          outputTokens:
-            (call.usage?.outputTokens ?? 0) + reported.completionTokens,
-        };
-      },
+    middlewareFor: (attempt) => {
+      const middleware = analytics?.middlewareFor(attempt);
+      return {
+        ...middleware,
+        name: middleware?.name ?? "typed-decision-usage",
+        onUsage: async (context, reported) => {
+          await middleware?.onUsage?.(context, reported);
+          call.usage = {
+            inputTokens: (call.usage?.inputTokens ?? 0) + reported.promptTokens,
+            outputTokens:
+              (call.usage?.outputTokens ?? 0) + reported.completionTokens,
+          };
+        },
+      };
     },
   });
   return await generateTanStackObjectForTask({

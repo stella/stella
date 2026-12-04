@@ -25,6 +25,7 @@ import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-
 import { toSafeId } from "@/api/lib/branded-types";
 import type { generateTanStackChatObject } from "@/api/lib/tanstack-ai-generate";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { openTestSend } from "@/api/tests/helpers/provider-send";
 import {
   installRecordingLogger,
   type RecordingLogger,
@@ -404,7 +405,7 @@ describe("the draft check's model call", () => {
       model,
       admission,
       analytics: asTestRaw<TanStackAIAnalyticsCallbacks>({
-        middleware: usageMiddleware,
+        middlewareFor: () => usageMiddleware,
       }),
       turnBudget: budgetMiddleware,
       caching: { enabled: false, reason: "org-disabled" },
@@ -430,7 +431,10 @@ describe("the draft check's model call", () => {
     expect(call?.model).toBe(model);
     expect(call?.admission).toBe(admission);
     expect(call?.outputSchema).toBe(draftVerifierOutputSchema);
-    expect(call?.middleware).toEqual([usageMiddleware, budgetMiddleware]);
+    expect(call?.analytics?.middlewareFor(openTestSend().attempt)).toBe(
+      usageMiddleware,
+    );
+    expect(call?.middleware).toEqual([budgetMiddleware]);
     // No raw tenant id reaches the provider.
     expect(JSON.stringify(call?.messages)).not.toContain(TENANT);
   });

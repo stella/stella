@@ -49,7 +49,10 @@ import {
   providerErrorBody,
   providerStatusCode,
 } from "@/api/lib/ai-error";
-import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import type {
+  ChatRunAnalytics,
+  TanStackAIAnalyticsCallbacks,
+} from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { AIRequestPolicy } from "@/api/lib/chat/ai-data-policy";
 import {
@@ -103,6 +106,13 @@ import {
   providerFailureKind,
   providerRequestIdFrom,
 } from "@/api/lib/errors/provider-call-failure";
+import {
+  bindFailureToRequest,
+  derivedFailure,
+  type ProviderRequest,
+  streamProviderRequest,
+  withProviderRequest,
+} from "@/api/lib/errors/provider-request";
 import { providerRetryDelay } from "@/api/lib/errors/provider-retry-policy";
 import {
   AIGenerationCancelledError,
@@ -295,8 +305,12 @@ type ResolveTextModelOptions = {
 const CANCELLED_GENERATION_MESSAGE = "AI generation was cancelled";
 
 // Classified as well as caused: the 502 is what the caller answers with, the
-// classification is what a failure sink records for it.
-const cancelledGenerationError = (): HandlerError =>
+// classification is what a failure sink records for it. The signal's reason
+// is the innermost cause: the runs it cancelled were aborted with it, so a
+// caller's report of this failure names their request.
+const cancelledGenerationError = (
+  abortSignal: AbortSignal | undefined,
+): HandlerError =>
   classifyFailure(
     new HandlerError({
       status: 502,
@@ -304,6 +318,7 @@ const cancelledGenerationError = (): HandlerError =>
       message: CANCELLED_GENERATION_MESSAGE,
       cause: new AIGenerationCancelledError({
         message: CANCELLED_GENERATION_MESSAGE,
+        ...(abortSignal?.aborted === true ? { cause: abortSignal.reason } : {}),
       }),
     }),
     "generation_cancelled",
@@ -358,7 +373,9 @@ export const withGenerationDeadline = async <T>(
     TimeoutError.is(settled.error) &&
     settled.error.label === GENERATION_DEADLINE_LABEL
   ) {
-    throw new ModelDeadlineExceededError({ deadlineMs });
+    // The cause is the reason the runs it cut were aborted with: a caller's
+    // report of this failure names the request those runs belong to.
+    throw new ModelDeadlineExceededError({ cause: settled.error, deadlineMs });
   }
   throw settled.error;
 };
@@ -507,7 +524,7 @@ const waitBeforeRetry = async (
   if (Result.isError(waited)) {
     // A deadline settles in `withGenerationDeadline` either way.
     if (isAbortRejection({ error: waited.error, signal: abortSignal })) {
-      throw cancelledGenerationError();
+      throw cancelledGenerationError(abortSignal);
     }
     throw waited.error;
   }
@@ -529,38 +546,45 @@ export type ProviderRetryOptions = {
  * caller holds a request for reach the caller unchanged, the delay still on
  * the error so the caller can say when to retry. The wait honours the abort
  * signal and the call's deadline.
+ *
+ * `run` opens each send on the request it is handed (`request.send()`) right
+ * before dispatching it, so a send's telemetry learns whether its failure was
+ * retried or ended the request.
  */
 export const withProviderRetryWait = async <T>(
   abortSignal: AbortSignal | undefined,
-  run: () => Promise<T>,
+  run: (request: ProviderRequest) => Promise<T>,
   { deadlineAt, random = Math.random }: ProviderRetryOptions = {},
-): Promise<T> => {
-  for (let retries = 0; ; retries += 1) {
-    const attempt = await Result.tryPromise({
-      try: run,
-      catch: (error: unknown) => error,
-    });
-    if (Result.isOk(attempt)) {
-      return attempt.value;
+): Promise<T> =>
+  await withProviderRequest(abortSignal, async (request) => {
+    for (let retries = 0; ; retries += 1) {
+      const attempt = await Result.tryPromise({
+        try: async () => await run(request),
+        catch: (error: unknown) => error,
+      });
+      if (Result.isOk(attempt)) {
+        return attempt.value;
+      }
+      const delay = retryDelayWithin({
+        abortSignal,
+        deadlineAt,
+        error: attempt.error,
+        random,
+        retries,
+      });
+      if (delay === undefined) {
+        throw attempt.error;
+      }
+      request.awaitResend();
+      await waitBeforeRetry(delay, abortSignal);
     }
-    const delay = retryDelayWithin({
-      abortSignal,
-      deadlineAt,
-      error: attempt.error,
-      random,
-      retries,
-    });
-    if (delay === undefined) {
-      throw attempt.error;
-    }
-    await waitBeforeRetry(delay, abortSignal);
-  }
-};
+  });
 
 type ProviderStreamRetryOptions<T> = ProviderRetryOptions & {
   abortSignal: AbortSignal | undefined;
-  /** Opens the stream; called once per attempt. */
-  open: () => AsyncIterable<T>;
+  /** Opens the stream; called once per attempt, and opens its send on
+   *  `request` (`request.send()`) as it dispatches it. */
+  open: (request: ProviderRequest) => AsyncIterable<T>;
   /**
    * Items a stream opens with before it carries any output (a run's
    * `RUN_STARTED`): held back until the first output arrives, and dropped
@@ -585,15 +609,25 @@ type ProviderStreamRetryOptions<T> = ProviderRetryOptions & {
  *
  * @yields The items of the attempt that answered, or of the last attempt.
  */
-export const withProviderStreamRetryWait = async function* <T>({
-  abortSignal,
-  open,
-  isPreamble = () => false,
-  failureOf = () => undefined,
-  actedBeforeOutput,
-  deadlineAt,
-  random = Math.random,
-}: ProviderStreamRetryOptions<T>): AsyncIterable<T> {
+export const withProviderStreamRetryWait = <T>(
+  options: ProviderStreamRetryOptions<T>,
+): AsyncIterable<T> =>
+  streamProviderRequest(options.abortSignal, (request) =>
+    retryProviderStream(request, options),
+  );
+
+const retryProviderStream = async function* <T>(
+  request: ProviderRequest,
+  {
+    abortSignal,
+    open,
+    isPreamble = () => false,
+    failureOf = () => undefined,
+    actedBeforeOutput,
+    deadlineAt,
+    random = Math.random,
+  }: ProviderStreamRetryOptions<T>,
+): AsyncIterable<T> {
   for (let retries = 0; ; retries += 1) {
     const held: T[] = [];
     let started = false;
@@ -603,7 +637,12 @@ export const withProviderStreamRetryWait = async function* <T>({
         ? undefined
         : retryDelayWithin({ abortSignal, deadlineAt, error, random, retries });
     try {
-      for await (const item of open()) {
+      for await (const item of open(request)) {
+        const reported = failureOf(item);
+        if (reported !== undefined) {
+          // An error the reader derives from this item reports this request.
+          bindFailureToRequest(item, request.identity);
+        }
         if (started) {
           yield item;
           continue;
@@ -612,7 +651,6 @@ export const withProviderStreamRetryWait = async function* <T>({
           held.push(item);
           continue;
         }
-        const reported = failureOf(item);
         if (reported !== undefined) {
           retryAfterMs = retryDelayOf(reported);
           if (retryAfterMs !== undefined) {
@@ -641,6 +679,7 @@ export const withProviderStreamRetryWait = async function* <T>({
       yield* held;
       return;
     }
+    request.awaitResend();
     await waitBeforeRetry(retryAfterMs, abortSignal);
   }
 };
@@ -674,9 +713,6 @@ const generateTanStackTextWithin = async (
   const abortController = abortSignal
     ? abortControllerFromSignal(abortSignal)
     : undefined;
-  // Assigned from the stream callback, which control-flow analysis cannot
-  // see; a property keeps the declared union instead of the initial branch.
-  const run: { finish: TextRunFinish } = { finish: { kind: "unfinished" } };
   let output = "";
 
   try {
@@ -693,32 +729,30 @@ const generateTanStackTextWithin = async (
       system: guardedSystemPrompt(options),
       temperature: options.temperature,
       deadlineAt,
-      onFinish: (finish) => {
-        run.finish = finish;
+      acceptFinish: (finish) => {
+        // A cancelled run leaves the chat loop through a plain `break` on
+        // the next chunk: no `RUN_FINISHED`, nothing thrown. Whether a
+        // cancellation instead surfaces as an adapter rejection races the
+        // provider stream, so without this the same cancellation is
+        // sometimes a cancellation and sometimes an unfinished run, and a
+        // failure sink grades the two differently. A reported finish
+        // separates them: that run completed before the signal fired.
+        if (finish.kind === "unfinished" && abortSignal?.aborted === true) {
+          throw cancelledGenerationError(abortSignal);
+        }
+        if (!finishAccepted(options.finishPolicy, finish)) {
+          throw refusedFinishError(model, finish);
+        }
       },
     })) {
       output += delta;
     }
   } catch (error) {
     if (isAbortRejection({ error, signal: abortSignal })) {
-      throw cancelledGenerationError();
+      throw derivedFailure(cancelledGenerationError(abortSignal), error);
     }
 
     throw error;
-  }
-
-  // A cancelled run leaves the chat loop through a plain `break` on the next
-  // chunk: no `RUN_FINISHED`, nothing thrown. Whether a cancellation instead
-  // surfaces as an adapter rejection races the provider stream, so without
-  // this the same cancellation is sometimes a cancellation and sometimes an
-  // unfinished run, and a failure sink grades the two differently. A reported
-  // finish separates them: that run completed before the signal fired.
-  if (run.finish.kind === "unfinished" && abortSignal?.aborted === true) {
-    throw cancelledGenerationError();
-  }
-
-  if (!finishAccepted(options.finishPolicy, run.finish)) {
-    throw refusedFinishError(model, run.finish);
   }
 
   return output;
@@ -808,12 +842,16 @@ type AdmittedChatRunOptions = StreamChatChunksOptions & {
   model: ResolvedTanStackTextModel;
   admission: ModelDispatchScope["admission"];
   userId: ModelDispatchScope["userId"];
+  /** Bound to each send ahead of `middleware`, so its failures are counted
+   *  per request (`TanStackAIAnalyticsCallbacks.middlewareFor`). */
+  analytics?: ChatRunAnalytics | undefined;
 };
 
 const admittedChatRunOptions = ({
   admission,
   userId,
   abortController,
+  analytics: _analytics,
   ...options
 }: AdmittedChatRunOptions): StreamChatChunksOptions & {
   model: ResolvedTanStackTextModel;
@@ -877,9 +915,12 @@ export const withProviderChatRunRetry = <TChunk extends PublicStreamChunk>({
 }: {
   abortSignal: AbortSignal | undefined;
   model: ResolvedTanStackTextModel;
-  /** Opens the run with `retryGuard` among its middleware; called once per
-   *  attempt. */
-  open: (retryGuard: ChatRunMiddleware) => AsyncIterable<TChunk>;
+  /** Opens the run with `retryGuard` among its middleware, and its send on
+   *  `request` (`request.send()`); called once per attempt. */
+  open: (
+    retryGuard: ChatRunMiddleware,
+    request: ProviderRequest,
+  ) => AsyncIterable<TChunk>;
 }): AsyncIterable<TChunk> => {
   let acted = false;
   const retryGuard: ChatRunMiddleware = {
@@ -890,9 +931,9 @@ export const withProviderChatRunRetry = <TChunk extends PublicStreamChunk>({
   };
   return withProviderStreamRetryWait({
     abortSignal,
-    open: () => {
+    open: (request) => {
       acted = false;
-      return open(retryGuard);
+      return open(retryGuard, request);
     },
     isPreamble: (chunk) => chunk.type === EventType.RUN_STARTED,
     failureOf: (chunk) =>
@@ -910,14 +951,17 @@ const retriedChatRunChunks = (
   withProviderChatRunRetry({
     abortSignal: admitted.abortController?.signal,
     model: admitted.model,
-    open: (retryGuard) => {
+    open: (retryGuard, request) => {
       const options = admittedChatRunOptions(admitted);
       return streamChatChunks({
         ...options,
-        middleware:
-          options.middleware === undefined
-            ? [retryGuard]
-            : [...options.middleware, retryGuard],
+        middleware: [
+          ...(admitted.analytics === undefined
+            ? []
+            : [admitted.analytics.middlewareFor(request.send())]),
+          ...(options.middleware ?? []),
+          retryGuard,
+        ],
       });
     },
   });
@@ -1014,7 +1058,7 @@ const streamTanStackTextDeltas = async function* ({
   system,
   temperature,
   deadlineAt,
-  onFinish,
+  acceptFinish,
 }: {
   threadId: string;
   abortController: AbortController | undefined;
@@ -1029,16 +1073,29 @@ const streamTanStackTextDeltas = async function* ({
   temperature: number | undefined;
   /** When the call's deadline falls, on the `performance.now()` clock. */
   deadlineAt?: number | undefined;
-  onFinish?: ((finish: TextRunFinish) => void) | undefined;
+  /**
+   * Grades the finish a run ended with, inside its request: a finish it
+   * refuses by throwing fails the request, as a provider failure would.
+   */
+  acceptFinish?: ((finish: TextRunFinish) => void) | undefined;
 }): AsyncIterable<string> {
   const modelAnalytics = analytics?.forModel(model);
+  // The finish of the run being read; each send starts unfinished.
+  let finish: TextRunFinish = { kind: "unfinished" };
   yield* iterateWithStandardServiceTierFallback({
     abortSignal: abortController?.signal,
     deadlineAt,
     model,
     serviceTier,
-    stream: (requestedServiceTier) =>
-      afterDispatchCheck(beforeEachDispatch, () =>
+    afterRun:
+      acceptFinish === undefined
+        ? undefined
+        : () => {
+            acceptFinish(finish);
+          },
+    stream: (requestedServiceTier, request) => {
+      finish = { kind: "unfinished" };
+      return afterDispatchCheck(beforeEachDispatch, () =>
         streamChatChunks({
           threadId,
           adapter: textAdapterWithNormalizedStops(model),
@@ -1052,14 +1109,15 @@ const streamTanStackTextDeltas = async function* ({
             temperature,
           }),
           ...(modelAnalytics
-            ? { middleware: [modelAnalytics.middleware] }
+            ? { middleware: [modelAnalytics.middlewareFor(request.send())] }
             : {}),
           ...(abortController ? { abortController } : {}),
         }),
-      ),
+      );
+    },
     onChunk: (chunk) => {
       if (chunk.type === EventType.RUN_FINISHED) {
-        onFinish?.(finishedRunOf(chunk));
+        finish = finishedRunOf(chunk);
         return undefined;
       }
       if (
@@ -1081,7 +1139,12 @@ type StandardServiceTierFallbackOptions<TResult> = {
   sendOnce?: boolean | undefined;
   model: ResolvedTanStackTextModel;
   serviceTier: AIRequestServiceTier;
-  run: (serviceTier: AIRequestServiceTier) => Promise<TResult>;
+  /** Sends the request once on `serviceTier`, opening its send on `request`
+   *  as it dispatches it. */
+  run: (
+    serviceTier: AIRequestServiceTier,
+    request: ProviderRequest,
+  ) => Promise<TResult>;
 };
 
 // Where a non-streaming model request is sent, once per attempt: its retries
@@ -1100,16 +1163,16 @@ const withStandardServiceTierFallback = async <TResult>({
   run,
 }: StandardServiceTierFallbackOptions<TResult>): Promise<TResult> => {
   let tier = serviceTier;
-  const send = async (): Promise<TResult> => {
+  const send = async (request: ProviderRequest): Promise<TResult> => {
     try {
-      return await run(tier);
+      return await run(tier, request);
     } catch (error) {
       throw withRecoveredProviderStatus({ error, model, abortSignal });
     }
   };
-  const attempt = async (): Promise<TResult> => {
+  const attempt = async (request: ProviderRequest): Promise<TResult> => {
     const sent = await Result.tryPromise({
-      try: send,
+      try: async () => await send(request),
       catch: (error: unknown) => error,
     });
     if (Result.isOk(sent)) {
@@ -1125,10 +1188,10 @@ const withStandardServiceTierFallback = async <TResult>({
       throw sent.error;
     }
     tier = "standard";
-    return await send();
+    return await send(request);
   };
   return sendOnce
-    ? await attempt()
+    ? await withProviderRequest(abortSignal, attempt)
     : await withProviderRetryWait(abortSignal, attempt, { deadlineAt });
 };
 
@@ -1145,8 +1208,18 @@ type StandardServiceTierStreamFallbackOptions<
   deadlineAt?: number | undefined;
   model: ResolvedTanStackTextModel;
   serviceTier: AIRequestServiceTier;
-  stream: (serviceTier: AIRequestServiceTier) => AsyncIterable<TChunk>;
+  /** Opens the stream on `serviceTier`, opening its send on `request` as it
+   *  dispatches it. */
+  stream: (
+    serviceTier: AIRequestServiceTier,
+    request: ProviderRequest,
+  ) => AsyncIterable<TChunk>;
   onChunk: (chunk: TChunk) => TResult | undefined;
+  /**
+   * Runs once a run has ended without failing, still inside its request, so
+   * a failure it throws is the request's, decided like a send's failure.
+   */
+  afterRun?: (() => void) | undefined;
 };
 
 // `withStandardServiceTierFallback` for a streamed request: an attempt that
@@ -1162,15 +1235,18 @@ const iterateWithStandardServiceTierFallback = <
   serviceTier,
   stream,
   onChunk,
+  afterRun,
 }: StandardServiceTierStreamFallbackOptions<
   TChunk,
   TResult
 >): AsyncIterable<TResult> => {
   let tier = serviceTier;
-  const attempt = async function* (): AsyncIterable<TResult> {
+  const attempt = async function* (
+    request: ProviderRequest,
+  ): AsyncIterable<TResult> {
     let yielded = false;
     try {
-      for await (const chunk of stream(tier)) {
+      for await (const chunk of stream(tier, request)) {
         throwIfTanStackRunError(chunk, model);
         const result = onChunk(chunk);
         if (result === undefined) {
@@ -1198,12 +1274,15 @@ const iterateWithStandardServiceTierFallback = <
       }
     }
     tier = "standard";
-    yield* attempt();
+    yield* attempt(request);
   };
   return withProviderStreamRetryWait({
     abortSignal,
     deadlineAt,
-    open: attempt,
+    async *open(request) {
+      yield* attempt(request);
+      afterRun?.();
+    },
   });
 };
 
@@ -1227,9 +1306,12 @@ const tanStackRunError = (
     code: chunk.code,
     evidence: chunk.rawEvent ?? providerErrorBody(chunk.message),
   });
-  return chunk.code === MANAGED_PROVIDER_UNAVAILABLE_CODE
-    ? classifyFailure(error, "model_unavailable")
-    : error;
+  return derivedFailure(
+    chunk.code === MANAGED_PROVIDER_UNAVAILABLE_CODE
+      ? classifyFailure(error, "model_unavailable")
+      : error,
+    chunk,
+  );
 };
 
 type RecoveredProviderStatusOptions = {
@@ -1285,15 +1367,7 @@ const OWNED_RUN_FAILURES = [
 const isOwnedRunFailure = (error: Error): boolean =>
   OWNED_RUN_FAILURES.some((ErrorClass) => error instanceof ErrorClass);
 
-/**
- * The one exit of a failed model run. Every result carries a message Stella
- * owns: a provider failure becomes a `ProviderCallError`, an application
- * `TaggedError` (a curated refusal, a loop or empty-completion verdict) and
- * the caller's own abort keep their identity, and anything else (a structured
- * output the engine could not parse or validate, a library error thrown
- * mid-run) becomes a `ModelRunError`, whose fixed message holds no model text.
- */
-export const withRecoveredProviderStatus = ({
+const recoveredProviderStatus = ({
   error,
   model,
   abortSignal,
@@ -1347,6 +1421,18 @@ export const withRecoveredProviderStatus = ({
     evidence,
   });
 };
+
+/**
+ * The one exit of a failed model run. Every result carries a message Stella
+ * owns: a provider failure becomes a `ProviderCallError`, an application
+ * `TaggedError` (a curated refusal, a loop or empty-completion verdict) and
+ * the caller's own abort keep their identity, and anything else (a structured
+ * output the engine could not parse or validate, a library error thrown
+ * mid-run) becomes a `ModelRunError`, whose fixed message holds no model text.
+ */
+export const withRecoveredProviderStatus = (
+  options: RecoveredProviderStatusOptions,
+): unknown => derivedFailure(recoveredProviderStatus(options), options.error);
 
 const shouldRetryWithStandardServiceTier = ({
   error,
@@ -1900,7 +1986,7 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
           // request of its loop fails.
           sendOnce: offersTools(options.tools),
           serviceTier: options.serviceTier,
-          run: async (serviceTier) => {
+          run: async (serviceTier, request) => {
             await checkBeforeDispatch(options.beforeEachDispatch);
             return await generateChatObject({
               threadId,
@@ -1921,7 +2007,9 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
                 serviceTier,
                 temperature: options.temperature,
               }),
-              ...(analytics ? { middleware: [analytics.middleware] } : {}),
+              ...(analytics
+                ? { middleware: [analytics.middlewareFor(request.send())] }
+                : {}),
               ...(abortController ? { abortController } : {}),
             });
           },
@@ -1933,7 +2021,10 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
       // that as a plain error rather than an abort. The caller's signal is
       // what tells the two apart, as for text generation.
       if (abortSignal?.aborted === true) {
-        throw cancelledGenerationError();
+        throw derivedFailure(
+          cancelledGenerationError(abortSignal),
+          generated.error,
+        );
       }
       throw generated.error;
     }
@@ -2124,7 +2215,7 @@ const streamTanStackStructuredOutput = async function* <
     abortSignal: abortController?.signal,
     model,
     serviceTier,
-    stream: (requestedServiceTier) =>
+    stream: (requestedServiceTier, request) =>
       streamChatObjectWithManagedErrors({
         threadId,
         adapter: model.adapter,
@@ -2142,7 +2233,9 @@ const streamTanStackStructuredOutput = async function* <
           serviceTier: requestedServiceTier,
           temperature,
         }),
-        ...(analytics ? { middleware: [analytics.middleware] } : {}),
+        ...(analytics
+          ? { middleware: [analytics.middlewareFor(request.send())] }
+          : {}),
         ...(abortController ? { abortController } : {}),
       }),
     onChunk: (chunk) => {
@@ -2932,13 +3025,16 @@ const tanStackRunErrorChunk = (
   model: ResolvedTanStackTextModel,
 ): TanStackRunErrorChunk => {
   const usage = tokenUsageFromTerminalChunk(chunk);
-  return {
-    type: EventType.RUN_ERROR,
-    ...(chunk.timestamp === undefined ? {} : { timestamp: chunk.timestamp }),
-    message: PROVIDER_CALL_ERROR_MESSAGE,
-    code: tanStackRunError(chunk, model).kind,
-    ...(usage === undefined ? {} : { usage }),
-  };
+  return derivedFailure(
+    {
+      type: EventType.RUN_ERROR,
+      ...(chunk.timestamp === undefined ? {} : { timestamp: chunk.timestamp }),
+      message: PROVIDER_CALL_ERROR_MESSAGE,
+      code: tanStackRunError(chunk, model).kind,
+      ...(usage === undefined ? {} : { usage }),
+    },
+    chunk,
+  );
 };
 
 /**
@@ -2992,6 +3088,7 @@ export const generateTanStackChatObject = async <
   v.InferOutput<TSchema>
 > => {
   const { model, ...options } = admittedChatRunOptions(admitted);
+  const { analytics } = admitted;
   const requestMessages: ChatObjectMessages =
     options.messages ?? panic("A structured chat run needs its messages");
   const run = async (messages: ChatObjectMessages): Promise<unknown> =>
@@ -3003,9 +3100,15 @@ export const generateTanStackChatObject = async <
       sendOnce: offersTools(options.tools),
       // The caller's model options carry its tier; nothing falls back here.
       serviceTier: "standard",
-      run: async () =>
+      run: async (_serviceTier, request) =>
         await generateChatObject({
           ...options,
+          middleware: [
+            ...(analytics === undefined
+              ? []
+              : [analytics.middlewareFor(request.send())]),
+            ...(options.middleware ?? []),
+          ],
           messages,
           outputSchema: ownerValidatedSchema(
             toTanStackValibotSchema(outputSchema),

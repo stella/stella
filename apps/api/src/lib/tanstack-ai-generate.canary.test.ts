@@ -154,9 +154,10 @@ const generateAtOutputCeiling = async ({
       terminalEvents.push(`finish:${finishReason ?? "unknown"}`);
     },
   } satisfies ChatMiddleware;
+  const middlewareFor = () => middleware;
   const forModel: TanStackAIAnalyticsCallbacks["forModel"] = (model) => {
     boundModelIds.push(model.modelId);
-    return { captureError: () => undefined, forModel, middleware };
+    return { captureError: () => undefined, forModel, middlewareFor };
   };
 
   return await generateTanStackTextForTask({
@@ -164,7 +165,7 @@ const generateAtOutputCeiling = async ({
     analytics: {
       captureError: () => undefined,
       forModel,
-      middleware,
+      middlewareFor,
     },
     caching: noCaching,
     finishPolicy,

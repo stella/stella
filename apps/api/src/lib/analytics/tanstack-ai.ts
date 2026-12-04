@@ -41,8 +41,24 @@ import {
   type TanStackTextFinishReason,
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import { sanitizeHandoffDiagnosticText } from "@/api/lib/errors/handoff-diagnostics";
-import { ModelRunError } from "@/api/lib/errors/provider-call-error";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  deadlineCutOf,
+  ModelRunError,
+} from "@/api/lib/errors/provider-call-error";
+import {
+  bindFailureToRequest,
+  failureCauses,
+  type ProviderAttempt,
+  type ProviderAttemptVerdict,
+  type ProviderRequestEnd,
+  type ProviderRequestIdentity,
+  providerRequestOf,
+  unsentProviderRequest,
+} from "@/api/lib/errors/provider-request";
+import {
+  AIGenerationCancelledError,
+  HandlerError,
+} from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
@@ -66,6 +82,8 @@ import { recordUsageEvent } from "@/api/lib/usage/usage-ledger";
 import { getServerAnalytics } from "./client";
 import {
   type AIFailureReason,
+  type AIGenerationFailureOrigin,
+  type AIGenerationFailureProperties,
   type AnalyticsPrimitive,
   type CountBucket,
   type LatencyBucket,
@@ -76,6 +94,9 @@ import {
 } from "./server-analytics";
 
 type AnalyticsMetadata = Record<string, AnalyticsPrimitive>;
+
+// What a cancelled send's model-call record names as its error.
+const SEND_CANCELLED_MESSAGE = "The model call was cancelled";
 
 /** What one run accumulates across its middleware hooks. */
 type RunAnalyticsState = {
@@ -107,11 +128,69 @@ type RunAnalyticsState = {
   /** The provider detail the run error carried, which the error TanStack
    *  hands `onError` no longer holds. */
   runErrorDetail: unknown;
+  /** Where the current model call stands with its one generation record. */
+  call: ModelCallRecord;
 };
 
-/** Which model call reported the usage: one that finished, or one whose run
- *  error carried what the provider reported before it failed. */
+/**
+ * A model call's one generation record: `open` while the call is in flight;
+ * `answered` once it finished, its record waiting for the usage the engine
+ * reports after the finish (a call that reports none is recorded without
+ * token counts when the next call starts or the run ends); `failed` once its
+ * run error arrived, its record the send's failure hook's; `recorded` once
+ * written. A send that fails or is aborted records the call it cut as
+ * failed; a call that had answered (an abort while a tool runs) keeps its
+ * own record.
+ */
+type ModelCallRecord =
+  | { type: "open" }
+  | {
+      type: "answered";
+      ctx: ChatMiddlewareContext;
+      /** From the call's start to its finish. */
+      durationMs: number;
+    }
+  | { type: "failed" }
+  | { type: "recorded" };
+
+// Whether a send's failure or abort cuts a model call that has no record
+// yet: one in flight, or one whose run error arrived.
+const callAwaitsFailureRecord = (run: RunAnalyticsState | undefined) => {
+  if (run === undefined) {
+    return true;
+  }
+  switch (run.call.type) {
+    case "open":
+    case "failed":
+      return true;
+    case "answered":
+    case "recorded":
+      return false;
+    default:
+      run.call satisfies never;
+      return panic("Unhandled model call record");
+  }
+};
+
+/**
+ * Which model call reported the usage: one that finished, one whose run
+ * error carried what the provider reported before it failed, or a
+ * structured call whose end is still to come. The engine never sends a call
+ * again itself (`StreamChatChunksOptions` leaves it no `retry` and no
+ * `onModelError`), so outside structured output usage follows its call's
+ * terminal chunk.
+ */
 type UsageSource = "failed-call" | "finished-call" | "pending-call";
+
+const usageSourceOf = (
+  ctx: ChatMiddlewareContext,
+  run: RunAnalyticsState,
+): UsageSource => {
+  if (ctx.phase === "structuredOutput") {
+    return "pending-call";
+  }
+  return run.call.type === "failed" ? "failed-call" : "finished-call";
+};
 
 export type TanStackAIUsageMetering = {
   actionType: UsageActionType;
@@ -193,7 +272,13 @@ export type TanStackAIAnalyticsCallbacks = {
   forModel: (
     model: Omit<ResolvedTanStackTextModelInfo, "availability">,
   ) => TanStackAIAnalyticsCallbacks;
-  middleware: ChatMiddleware;
+  /**
+   * The middleware for one send. A send is opened by the request that owns
+   * its retries (`provider-request.ts`), which decides whether the send's
+   * failure ended the request (`ai_generation_failed`) or was sent again
+   * (`ai_generation_attempt_failed`).
+   */
+  middlewareFor: (attempt: ProviderAttempt) => ChatMiddleware;
   captureError: (error: unknown) => void;
   /**
    * A generation a member's computer answered through its own harness
@@ -202,6 +287,12 @@ export type TanStackAIAnalyticsCallbacks = {
    */
   captureDesktopGeneration?: (generation: DesktopGeneration) => void;
 };
+
+/** What a chat run's telemetry needs: a middleware per send. */
+export type ChatRunAnalytics = Pick<
+  TanStackAIAnalyticsCallbacks,
+  "middlewareFor"
+>;
 
 /** One answer a member's computer produced for an AI action. */
 export type DesktopGeneration = {
@@ -453,18 +544,53 @@ const recordTanStackConsumption = async ({
  * What a root callbacks instance and every `forModel` descendant share. A
  * caller binds a model with `forModel`, the descendant's middleware records
  * a failed run, and the caller's own catch reports the same failure on the
- * root: both report into one ledger, so the failure is recorded once.
+ * root: both report into one family, so the failure is recorded once.
  */
 type CallbacksFamily = {
   readonly analytics: ServerAnalytics;
-  readonly generationFailures: GenerationFailureLedger;
+  readonly requests: FamilyRequests;
 };
 
-/** Failure records the family has made. Only the family root creates it. */
-type GenerationFailureLedger = {
-  /** A failure of this family has been recorded, from any member. */
-  recorded: boolean;
+/**
+ * The requests whose end the family records without its callers' catches.
+ * A request a send's hook serves records its end from its scope, on its
+ * final verdict; a failure a catch recorded opens a request that sent
+ * nothing. A caller's catch records only a failure none of these own.
+ */
+type FamilyRequests = {
+  readonly owned: WeakSet<ProviderRequestIdentity>;
+  /**
+   * The reasons served requests were aborted with, recorded as their signal
+   * fires while a send of theirs is open. A deadline or cancellation error
+   * carries the reason, not a request: it is theirs when it carries one of
+   * these, though the deadline rejected before any of them ended.
+   */
+  readonly abortReasons: WeakSet<object>;
 };
+
+/** What a send's hooks learned about how it ended. */
+type SendOutcome =
+  | {
+      type: "finished";
+      durationMs: number;
+      /** The last iteration's usage, as the engine reports it at finish. */
+      usage: TokenUsage | undefined;
+    }
+  | { type: "failed"; properties: AIGenerationFailureProperties }
+  | { type: "cancelled" };
+
+/** One send's record, read when its request decides what the send was. */
+type SendRecord = {
+  outcome: SendOutcome | undefined;
+  /** The run the send dispatched, once a hook saw it. */
+  run: RunAnalyticsState | undefined;
+};
+
+/** How a request ended: its one terminal record. */
+type RequestEnding =
+  | { type: "completed" }
+  | { type: "failed"; properties: AIGenerationFailureProperties }
+  | { type: "cancelled" };
 
 const createFamilyMember = (
   family: CallbacksFamily,
@@ -497,6 +623,19 @@ const createFamilyMember = (
   // live on the closure. Entries are dropped by the terminal hooks; a run
   // that parks at an interrupt keeps its entry for the instance's lifetime.
   const runs = new Map<string, RunAnalyticsState>();
+  // The run's state as its call failed; it leaves the run table.
+  const takeFailedRun = (
+    ctx: ChatMiddlewareContext,
+  ): RunAnalyticsState | undefined => {
+    const run = runs.get(ctx.runId);
+    if (run?.pendingGeneration) {
+      run.failedCallUsage = run.pendingGeneration.usage;
+      run.pendingGeneration = null;
+    }
+    runs.delete(ctx.runId);
+    return run;
+  };
+
   const runState = (ctx: ChatMiddlewareContext): RunAnalyticsState => {
     const existing = runs.get(ctx.runId);
     if (existing) {
@@ -515,6 +654,7 @@ const createFamilyMember = (
       failedCallUsage: null,
       pendingGeneration: null,
       runErrorDetail: undefined,
+      call: { type: "open" },
     };
     runs.set(ctx.runId, created);
     return created;
@@ -561,7 +701,9 @@ const createFamilyMember = (
       return modelInfo;
     };
 
-  const captureGenerationFailed = ({
+  // The failure's properties, read when it happens: a send's verdict can
+  // arrive after the retry wait.
+  const failureProperties = ({
     error,
     failureReason,
     failureKind,
@@ -573,61 +715,334 @@ const createFamilyMember = (
     failureKind: AIErrorKind;
     providerStatus: string | undefined;
     resolvedModelInfo: ResolvedTanStackTextModelInfo | null;
-  }) => {
+  }): AIGenerationFailureProperties => ({
+    ...pickSafeMetadata(config.properties),
+    error_message_kind: "non_standard",
+    error_type: errorTag(error),
+    failure_reason: failureReason,
+    failure_kind: failureKind,
+    ...(providerStatus === undefined
+      ? {}
+      : { provider_status: providerStatus }),
+    feature: config.feature,
+    latency_bucket: bucketLatency(
+      (performance.now() - startedAt) / ONE_SECOND_MS,
+    ),
+    ...(resolvedModelInfo
+      ? {
+          model: resolvedModelInfo.modelId,
+          model_key_source: resolvedModelInfo.keySource,
+          provider: resolvedModelInfo.provider,
+          ...(resolvedModelInfo.region
+            ? { region: resolvedModelInfo.region }
+            : {}),
+        }
+      : {}),
+  });
+
+  const captureRequestFailed = (
+    properties: AIGenerationFailureProperties,
+    origin: AIGenerationFailureOrigin,
+  ) => {
     analytics.capture({
       distinctId,
       ...groups,
       event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
-      properties: {
-        ...pickSafeMetadata(config.properties),
-        error_message_kind: "non_standard",
-        error_type: errorTag(error),
-        failure_reason: failureReason,
-        failure_kind: failureKind,
-        ...(providerStatus === undefined
-          ? {}
-          : { provider_status: providerStatus }),
-        feature: config.feature,
-        latency_bucket: bucketLatency(
-          (performance.now() - startedAt) / ONE_SECOND_MS,
-        ),
-        ...(resolvedModelInfo
-          ? {
-              model: resolvedModelInfo.modelId,
-              model_key_source: resolvedModelInfo.keySource,
-              provider: resolvedModelInfo.provider,
-              ...(resolvedModelInfo.region
-                ? { region: resolvedModelInfo.region }
-                : {}),
-            }
-          : {}),
+      properties: { ...properties, ...origin },
+    });
+  };
+
+  const modelFields = (
+    resolvedModelInfo: ResolvedTanStackTextModelInfo | null,
+  ) =>
+    resolvedModelInfo
+      ? {
+          model: resolvedModelInfo.modelId,
+          model_key_source: resolvedModelInfo.keySource,
+          provider: resolvedModelInfo.provider,
+          ...(resolvedModelInfo.region
+            ? { region: resolvedModelInfo.region }
+            : {}),
+        }
+      : {};
+
+  const captureRequestEnding = ({
+    attempt,
+    ending,
+    send,
+  }: {
+    attempt: ProviderAttempt;
+    ending: RequestEnding;
+    send: SendRecord;
+  }) => {
+    switch (ending.type) {
+      case "failed":
+        captureRequestFailed(ending.properties, {
+          failure_origin: "model_run",
+          attempts: attempt.number,
+        });
+        return;
+      case "cancelled":
+        analytics.capture({
+          distinctId,
+          ...groups,
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+          properties: {
+            ...pickSafeMetadata(config.properties),
+            attempts: attempt.number,
+            feature: config.feature,
+            latency_bucket: bucketLatency(
+              (performance.now() - startedAt) / ONE_SECOND_MS,
+            ),
+            ...modelFields(resolveAnalyticsModelInfo()),
+          },
+        });
+        return;
+      case "completed": {
+        const finished =
+          send.outcome?.type === "finished" ? send.outcome : undefined;
+        // Sum of every iteration's reported usage. TanStack's `onFinish`
+        // usage is the LAST iteration's only (`finishedEvent` resets per
+        // iteration); it is the fallback for a run whose provider never
+        // reached `onUsage`. A request whose provider reported neither
+        // still completed.
+        const totals =
+          send.run?.usageReported === true ? send.run.usage : finished?.usage;
+        analytics.capture({
+          distinctId,
+          ...groups,
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationCompleted,
+          properties: {
+            ...pickSafeMetadata(config.properties),
+            attempts: attempt.number,
+            feature: config.feature,
+            latency_bucket: bucketLatency(
+              (finished?.durationMs ?? performance.now() - startedAt) /
+                ONE_SECOND_MS,
+            ),
+            ...modelFields(resolveAnalyticsModelInfo()),
+            tool_count_bucket: bucketCount(send.run?.toolCount ?? 0),
+            ...(totals === undefined
+              ? {}
+              : {
+                  input_tokens_bucket: bucketTokenCount(totals.promptTokens),
+                  output_tokens_bucket: bucketTokenCount(
+                    totals.completionTokens,
+                  ),
+                  total_tokens_bucket: bucketTokenCount(totals.totalTokens),
+                }),
+          },
+        });
+        return;
+      }
+      default:
+        ending satisfies never;
+        panic("Unhandled request ending");
+    }
+  };
+
+  // The request's signal fired: a deadline fails it, any other abort is its
+  // caller's cancellation.
+  const abortEnding = (
+    signal: AbortSignal | undefined,
+  ): RequestEnding | undefined => {
+    if (signal?.aborted !== true) {
+      return undefined;
+    }
+    const deadline = deadlineCutOf(signal.reason);
+    return deadline === null
+      ? { type: "cancelled" }
+      : { type: "failed", properties: describeFailure(deadline, undefined) };
+  };
+
+  // How a request ended. Its last send's hooks say what the send was, with
+  // the provider's own detail; the scope says how the request let go of it,
+  // which decides wherever no hook did: a failure before the engine ran, an
+  // answer no hook finished, a failure after the send answered.
+  const requestEnding = ({
+    attempt,
+    end,
+    send,
+  }: {
+    attempt: ProviderAttempt;
+    end: ProviderRequestEnd;
+    send: SendRecord;
+  }): RequestEnding => {
+    const { outcome } = send;
+    if (outcome !== undefined) {
+      switch (outcome.type) {
+        case "failed":
+          return { type: "failed", properties: outcome.properties };
+        case "cancelled":
+          return { type: "cancelled" };
+        case "finished":
+          break;
+        default:
+          outcome satisfies never;
+          return panic("Unhandled send outcome");
+      }
+    }
+    const aborted = abortEnding(attempt.request.abortSignal);
+    switch (end.type) {
+      case "threw":
+        return (
+          aborted ?? {
+            type: "failed",
+            properties: describeFailure(end.error, send.run),
+          }
+        );
+      case "returned":
+        return outcome === undefined
+          ? (aborted ?? { type: "completed" })
+          : { type: "completed" };
+      // The reader let go before the stream ended: unless the send had
+      // finished, the request ended without an answer it read.
+      case "closed":
+        return outcome === undefined
+          ? (aborted ?? { type: "cancelled" })
+          : { type: "completed" };
+      default:
+        end satisfies never;
+        return panic("Unhandled request end");
+    }
+  };
+
+  // Whether a caller's catch records `failure`: false when a request the
+  // family serves owns it, by name (its scope, its hook, or an error derived
+  // from them) or by the abort reason it carries. A failure the catch
+  // records opens a request that sent nothing, so a second report of it, or
+  // of an error wrapping it, records nothing more.
+  const claimCaughtFailure = (failure: unknown): boolean => {
+    const { owned, abortReasons } = family.requests;
+    const request = providerRequestOf(failure);
+    if (
+      (request !== undefined && owned.has(request)) ||
+      failureCauses(failure).some((cause) => abortReasons.has(cause))
+    ) {
+      return false;
+    }
+    const unsent = unsentProviderRequest();
+    bindFailureToRequest(failure, unsent);
+    owned.add(unsent);
+    return true;
+  };
+
+  // Runs from the request that owns the send, inside its retry loop: a fault
+  // here is reported, never thrown in place of the request's own outcome.
+  const captureSendVerdict = ({
+    attempt,
+    send,
+    verdict,
+  }: {
+    attempt: ProviderAttempt;
+    send: SendRecord;
+    verdict: ProviderAttemptVerdict;
+  }) => {
+    const captured = Result.try({
+      try: () => {
+        // A cancelled send is never sent again; a failed one goes on as its
+        // request's attempt.
+        const captureRetriedSend = () => {
+          if (send.outcome?.type === "failed") {
+            analytics.capture({
+              distinctId,
+              ...groups,
+              event: SERVER_ANALYTICS_EVENTS.aiGenerationAttemptFailed,
+              properties: {
+                ...send.outcome.properties,
+                attempt: attempt.number,
+              },
+            });
+          }
+        };
+        switch (verdict.type) {
+          case "retried":
+            captureRetriedSend();
+            return;
+          case "final":
+            captureRequestEnding({
+              attempt,
+              ending: requestEnding({ attempt, end: verdict.end, send }),
+              send,
+            });
+            return;
+          case "abandoned": {
+            captureRetriedSend();
+            // The request ended in its wait to resend (a cancellation, a
+            // deadline): that end is the request's own, not the waited send's.
+            const waited: SendRecord = { outcome: undefined, run: undefined };
+            captureRequestEnding({
+              attempt,
+              ending: requestEnding({
+                attempt,
+                end: verdict.end,
+                send: waited,
+              }),
+              send: waited,
+            });
+            return;
+          }
+          default:
+            verdict satisfies never;
+            panic("Unhandled provider attempt verdict");
+        }
       },
+      catch: (error) => error,
+    });
+    if (Result.isError(captured)) {
+      captureTelemetryError(
+        captured.error,
+        handlerErrorContext("analytics.generation.verdict_error", {
+          source: "analytics.tanstack_ai",
+          trace_id: config.traceId,
+        }),
+      );
+    }
+  };
+
+  // Registers a send of a request this family serves: its request records
+  // its end from its scope, and the reason its signal fires with while the
+  // send is open names that request for a caller's catch. Nothing outlives
+  // the send's verdict.
+  const serveSend = (attempt: ProviderAttempt, send: SendRecord) => {
+    const { owned, abortReasons } = family.requests;
+    owned.add(attempt.request);
+    const signal = attempt.request.abortSignal;
+    const recordReason = () => {
+      const reason: unknown = signal?.reason;
+      if (typeof reason === "object" && reason !== null) {
+        abortReasons.add(reason);
+      }
+    };
+    if (signal?.aborted === true) {
+      recordReason();
+    } else {
+      signal?.addEventListener("abort", recordReason, { once: true });
+    }
+    attempt.onVerdict((verdict) => {
+      signal?.removeEventListener("abort", recordReason);
+      captureSendVerdict({ attempt, send, verdict });
     });
   };
 
   const captureRefusal = (error: unknown) => {
-    captureGenerationFailed({
-      error,
-      failureReason: "validation",
-      failureKind: "unknown",
-      providerStatus: undefined,
-      resolvedModelInfo: resolveAnalyticsModelInfo(),
-    });
+    captureRequestFailed(
+      failureProperties({
+        error,
+        failureReason: "validation",
+        failureKind: "unknown",
+        providerStatus: undefined,
+        resolvedModelInfo: resolveAnalyticsModelInfo(),
+      }),
+      { failure_origin: "outside_run" },
+    );
   };
 
-  const captureGenerationError = (
+  // A failure's properties, logged once as it is described.
+  function describeFailure(
     error: unknown,
-    context?: { durationMs: number; run: RunAnalyticsState | undefined },
-  ) => {
-    // Each middleware terminal hook owns one run, so every failed run is
-    // recorded, concurrent ones included. The catch-path fallback has no run
-    // identity, and the SDK rethrows a different Error instance: it records
-    // only when no member of the family has recorded a failure, since the
-    // run that failed may have been bound by `forModel` on a descendant.
-    if (context === undefined && family.generationFailures.recorded) {
-      return;
-    }
-    family.generationFailures.recorded = true;
+    run: RunAnalyticsState | undefined,
+  ): AIGenerationFailureProperties {
     const resolvedModelInfo = resolveAnalyticsModelInfo();
 
     // Classified kinds (quota, billing, retired model, provider outage) are
@@ -654,9 +1069,9 @@ const createFamilyMember = (
     // state; a refused finish carries the finish on the error instead.
     const refusedFinish =
       error instanceof ModelRunError ? error.finish : undefined;
-    const finishReason = context?.run?.finishReason ?? refusedFinish?.finish;
+    const finishReason = run?.finishReason ?? refusedFinish?.finish;
     const providerStopReason =
-      context?.run?.providerStopReason ?? refusedFinish?.providerStopReason;
+      run?.providerStopReason ?? refusedFinish?.providerStopReason;
     const attributes = sanitizeErrorAttributesForOutput({
       "error.type": errorTag(error),
       "ai.error_kind": sanitizeHandoffDiagnosticText(
@@ -669,8 +1084,8 @@ const createFamilyMember = (
       ...(providerStopReason === undefined
         ? {}
         : { "ai.provider_stop_reason": providerStopReason }),
-      ...(context?.run?.outputTokens !== undefined
-        ? { "ai.output_tokens": context.run.outputTokens }
+      ...(run?.outputTokens !== undefined
+        ? { "ai.output_tokens": run.outputTokens }
         : {}),
       ...(HandlerError.is(error)
         ? { "error.status_code": Number(sanitizeErrorForOutput(error.status)) }
@@ -697,9 +1112,31 @@ const createFamilyMember = (
       );
     }
 
-    // Standard-schema failure record for LLM observability: the error class
-    // name only, never the message. See the completion-side capture for the
-    // privacy contract.
+    return failureProperties({
+      error,
+      failureReason: "provider",
+      failureKind: kind,
+      providerStatus,
+      resolvedModelInfo,
+    });
+  }
+
+  // Standard-schema failure record for LLM observability: the error class
+  // name only, never the message. See the completion-side capture for the
+  // privacy contract. It closes the model call it records.
+  const captureFailedCall = ({
+    durationMs,
+    error,
+    run,
+  }: {
+    durationMs: number | undefined;
+    error: unknown;
+    run: RunAnalyticsState | undefined;
+  }) => {
+    if (run) {
+      run.call = { type: "recorded" };
+    }
+    const resolvedModelInfo = resolveAnalyticsModelInfo();
     analytics.capture({
       distinctId,
       ...groups,
@@ -711,14 +1148,13 @@ const createFamilyMember = (
         // the construction-time clock is the catch-path fallback and can
         // include setup work.
         $ai_latency:
-          (context?.durationMs ?? performance.now() - startedAt) /
-          ONE_SECOND_MS,
+          (durationMs ?? performance.now() - startedAt) / ONE_SECOND_MS,
         $ai_trace_id: config.traceId,
         feature: config.feature,
-        ...(context?.run?.failedCallUsage
+        ...(run?.failedCallUsage
           ? {
-              $ai_input_tokens: context.run.failedCallUsage.promptTokens,
-              $ai_output_tokens: context.run.failedCallUsage.completionTokens,
+              $ai_input_tokens: run.failedCallUsage.promptTokens,
+              $ai_output_tokens: run.failedCallUsage.completionTokens,
             }
           : {}),
         ...(resolvedModelInfo
@@ -729,14 +1165,26 @@ const createFamilyMember = (
           : {}),
       },
     });
+  };
 
-    captureGenerationFailed({
-      error,
-      failureReason: "provider",
-      failureKind: kind,
-      providerStatus,
-      resolvedModelInfo,
-    });
+  // A caller's own catch. A request its callbacks served records its own
+  // end, so the catch records a failure only when no served request owns
+  // it: one that never reached a send. It then records the request's end
+  // and one error record for the generation that never reached a model.
+  const captureCaughtError = (error: unknown) => {
+    if (!claimCaughtFailure(error)) {
+      return;
+    }
+    const properties = describeFailure(error, undefined);
+    captureFailedCall({ durationMs: undefined, error, run: undefined });
+    captureRequestFailed(properties, { failure_origin: "outside_run" });
+  };
+
+  /** A model call that answered: its usage, when it reported any. */
+  type SuccessfulCall = {
+    ctx: ChatMiddlewareContext;
+    durationMs: number;
+    usage: TokenUsage | undefined;
   };
 
   // The standard $ai_* schema feeds the analytics platform's LLM
@@ -744,29 +1192,31 @@ const createFamilyMember = (
   // by `$ai_trace_id`. Captured from `onUsage` (once per iteration that
   // reports usage) rather than from `onFinish`: a run that pauses at an
   // interrupt (client tool, approval) reaches no terminal hook at all, and
-  // `onFinish` only carries the last iteration's usage. Privacy mode by
+  // `onFinish` only carries the last iteration's usage; a call that reports
+  // none is recorded once it can no longer (`ModelCallRecord`). Privacy mode by
   // construction: model, token counts, latency, and trace correlation only —
   // prompt and completion content never leave the service.
   const captureGeneration = ({
     ctx,
-    iterationStartedAt,
+    durationMs,
     modelInfo: resolvedModelInfo,
     usage,
-  }: {
-    ctx: ChatMiddlewareContext;
-    iterationStartedAt: number;
-    modelInfo: ResolvedTanStackTextModelInfo;
-    usage: TokenUsage;
-  }) => {
+  }: SuccessfulCall & { modelInfo: ResolvedTanStackTextModelInfo }) => {
     analytics.capture({
       distinctId,
       ...groups,
       event: SERVER_ANALYTICS_EVENTS.aiGeneration,
       properties: {
-        $ai_input_tokens: usage.promptTokens,
-        $ai_latency: (performance.now() - iterationStartedAt) / ONE_SECOND_MS,
+        // A call that reported no usage is recorded without counts, never
+        // with invented ones.
+        ...(usage === undefined
+          ? {}
+          : {
+              $ai_input_tokens: usage.promptTokens,
+              $ai_output_tokens: usage.completionTokens,
+            }),
+        $ai_latency: durationMs / ONE_SECOND_MS,
         $ai_model: resolvedModelInfo.modelId,
-        $ai_output_tokens: usage.completionTokens,
         $ai_provider: resolvedModelInfo.provider,
         $ai_span_id: `${ctx.runId}:${ctx.iteration}`,
         $ai_trace_id: config.traceId,
@@ -775,23 +1225,13 @@ const createFamilyMember = (
     });
   };
 
-  const captureSuccessfulUsage = (
-    ctx: ChatMiddlewareContext,
-    usage: TokenUsage,
-    iterationStartedAt: number,
-  ): void => {
+  const captureSuccessfulCall = (call: SuccessfulCall): void => {
     const resolvedModelInfo = resolveAnalyticsModelInfo();
     if (!resolvedModelInfo) {
       return;
     }
     const captured = Result.try({
-      try: () =>
-        captureGeneration({
-          ctx,
-          iterationStartedAt,
-          modelInfo: resolvedModelInfo,
-          usage,
-        }),
+      try: () => captureGeneration({ ...call, modelInfo: resolvedModelInfo }),
       catch: (error) => error,
     });
     if (Result.isError(captured)) {
@@ -809,12 +1249,28 @@ const createFamilyMember = (
     const pending = run.pendingGeneration;
     run.pendingGeneration = null;
     if (pending) {
-      captureSuccessfulUsage(
-        pending.ctx,
-        pending.usage,
-        pending.iterationStartedAt,
-      );
+      run.call = { type: "recorded" };
+      captureSuccessfulCall({
+        ctx: pending.ctx,
+        durationMs: performance.now() - pending.iterationStartedAt,
+        usage: pending.usage,
+      });
     }
+  };
+
+  // The record of a call that answered without reporting usage, once nothing
+  // more can report it.
+  const recordAnsweredCall = (run: RunAnalyticsState): void => {
+    const { call } = run;
+    if (call.type !== "answered") {
+      return;
+    }
+    run.call = { type: "recorded" };
+    captureSuccessfulCall({
+      ctx: call.ctx,
+      durationMs: call.durationMs,
+      usage: undefined,
+    });
   };
 
   // A fault here must never propagate into the provider stream and take
@@ -965,9 +1421,16 @@ const createFamilyMember = (
         iterationStartedAt: run.iterationStartedAt,
         usage: usageSnapshot.value,
       };
+      // Its record waits for the call's end, which may yet fail.
+      run.call = { type: "open" };
       return;
     }
-    captureSuccessfulUsage(ctx, usage, run.iterationStartedAt);
+    run.call = { type: "recorded" };
+    captureSuccessfulCall({
+      ctx,
+      durationMs: performance.now() - run.iterationStartedAt,
+      usage,
+    });
   };
 
   const captureDesktopGeneration = ({
@@ -994,125 +1457,156 @@ const createFamilyMember = (
   };
 
   return {
-    captureError: captureGenerationError,
+    captureError: captureCaughtError,
     captureDesktopGeneration,
     captureRefusal,
     forModel: (model) => createFamilyMember(family, config, model),
     usageMetering: config.usageMetering,
-    middleware: {
-      name: "stella-tanstack-analytics",
-      // Iterations delimit model turns, while retries can report several
-      // billable calls within one iteration. Usage is never deduplicated by
-      // iteration (the run-level duration spans every iteration and tool).
-      onIteration: (ctx) => {
-        const run = runState(ctx);
-        run.iterationStartedAt = performance.now();
-        run.finishReason = null;
-        run.providerStopReason = undefined;
-        run.outputTokens = undefined;
-        run.failedCallUsage = null;
-      },
-      onStructuredOutputConfig: (ctx) => {
-        const run = runState(ctx);
-        flushPendingGeneration(run);
-        run.failedCallUsage = null;
-        run.finishReason = null;
-        run.providerStopReason = undefined;
-        run.outputTokens = undefined;
-      },
-      onChunk: (ctx, chunk) => {
-        if (chunk.type === EventType.RUN_FINISHED) {
-          const run = runState(ctx);
-          run.finishReason = finishReasonOf(chunk);
-          run.providerStopReason = recordedStopReasonOf(chunk);
-          flushPendingGeneration(run);
+    middlewareFor: (attempt) => {
+      const send: SendRecord = { outcome: undefined, run: undefined };
+      // A run parked at an interrupt reaches no terminal hook: its answered
+      // call is recorded when its request lets go of it, before the
+      // request's own record.
+      attempt.onVerdict(() => {
+        if (send.run !== undefined) {
+          recordAnsweredCall(send.run);
         }
-        // v1 calls onUsage for failed calls too. Keep error attribution here;
-        // billing and cache metrics have one owner in onUsage.
-        if (chunk.type === EventType.RUN_ERROR) {
-          const run = runState(ctx);
-          run.runErrorDetail =
-            chunk.rawEvent ?? providerErrorBody(chunk.message);
-          const usage =
-            tokenUsageFromTerminalChunk(chunk) ?? run.pendingGeneration?.usage;
-          if (usage !== undefined) {
-            run.failedCallUsage = {
-              promptTokens: usage.promptTokens,
-              completionTokens: usage.completionTokens,
-            };
+      });
+      serveSend(attempt, send);
+      // This send's run: every hook reads it here, so the send's record
+      // holds the run its request ends on.
+      const sendRun = (ctx: ChatMiddlewareContext) => {
+        const run = runState(ctx);
+        send.run = run;
+        return run;
+      };
+      const takeSendRun = (ctx: ChatMiddlewareContext) => {
+        const run = takeFailedRun(ctx);
+        send.run = run ?? send.run;
+        return run;
+      };
+      return {
+        name: "stella-tanstack-analytics",
+        // Iterations delimit model turns, while retries can report several
+        // billable calls within one iteration. Usage is never deduplicated by
+        // iteration (the run-level duration spans every iteration and tool).
+        onIteration: (ctx) => {
+          const run = sendRun(ctx);
+          run.iterationStartedAt = performance.now();
+          run.finishReason = null;
+          run.providerStopReason = undefined;
+          run.outputTokens = undefined;
+          run.failedCallUsage = null;
+          recordAnsweredCall(run);
+          run.call = { type: "open" };
+        },
+        onStructuredOutputConfig: (ctx) => {
+          const run = sendRun(ctx);
+          flushPendingGeneration(run);
+          recordAnsweredCall(run);
+          run.failedCallUsage = null;
+          run.finishReason = null;
+          run.providerStopReason = undefined;
+          run.outputTokens = undefined;
+          run.call = { type: "open" };
+        },
+        onChunk: (ctx, chunk) => {
+          if (chunk.type === EventType.RUN_FINISHED) {
+            const run = sendRun(ctx);
+            run.finishReason = finishReasonOf(chunk);
+            run.providerStopReason = recordedStopReasonOf(chunk);
+            flushPendingGeneration(run);
+            if (run.call.type === "open") {
+              // The usage the engine reports next records it.
+              run.call = {
+                type: "answered",
+                ctx: { ...ctx },
+                durationMs: performance.now() - run.iterationStartedAt,
+              };
+            }
           }
-          run.pendingGeneration = null;
-        }
-      },
-      onAfterToolCall: (ctx) => {
-        runState(ctx).toolCount += 1;
-      },
-      onAbort: (ctx) => {
-        runs.delete(ctx.runId);
-      },
-      onError: (ctx, { duration, error }) => {
-        const run = runs.get(ctx.runId);
-        if (run?.pendingGeneration) {
-          run.failedCallUsage = run.pendingGeneration.usage;
-          run.pendingGeneration = null;
-        }
-        runs.delete(ctx.runId);
-        captureGenerationError(withRunErrorDetail(error, run?.runErrorDetail), {
-          durationMs: duration,
-          run,
-        });
-      },
-      onFinish: (ctx, { duration, usage }) => {
-        const run = runs.get(ctx.runId);
-        if (run) {
-          flushPendingGeneration(run);
-        }
-        runs.delete(ctx.runId);
-        // Sum of every iteration's reported usage. TanStack's `onFinish`
-        // usage is the LAST iteration's only (`finishedEvent` resets per
-        // iteration); it is the fallback for a run whose provider never
-        // reached `onUsage`.
-        const totals = run?.usageReported ? run.usage : usage;
-        if (!totals) {
-          return;
-        }
-        const resolvedModelInfo = resolveAnalyticsModelInfo();
-        if (!resolvedModelInfo) {
-          return;
-        }
-
-        analytics.capture({
-          distinctId,
-          ...groups,
-          event: SERVER_ANALYTICS_EVENTS.aiGenerationCompleted,
-          properties: {
-            ...pickSafeMetadata(config.properties),
-            feature: config.feature,
-            input_tokens_bucket: bucketTokenCount(totals.promptTokens),
-            latency_bucket: bucketLatency(duration / ONE_SECOND_MS),
-            model: resolvedModelInfo.modelId,
-            model_key_source: resolvedModelInfo.keySource,
-            output_tokens_bucket: bucketTokenCount(totals.completionTokens),
-            provider: resolvedModelInfo.provider,
-            ...(resolvedModelInfo.region
-              ? { region: resolvedModelInfo.region }
-              : {}),
-            tool_count_bucket: bucketCount(run?.toolCount ?? 0),
-            total_tokens_bucket: bucketTokenCount(totals.totalTokens),
-          },
-        });
-      },
-      onUsage: (ctx, usage) => {
-        const outcome =
-          runState(ctx).failedCallUsage === null
-            ? "finished-call"
-            : "failed-call";
-        meterUsage(
-          ctx,
-          usage,
-          ctx.phase === "structuredOutput" ? "pending-call" : outcome,
-        );
-      },
+          // v1 calls onUsage for failed calls too. Keep error attribution here;
+          // billing and cache metrics have one owner in onUsage.
+          if (chunk.type === EventType.RUN_ERROR) {
+            const run = sendRun(ctx);
+            if (run.call.type === "open") {
+              run.call = { type: "failed" };
+            }
+            run.runErrorDetail =
+              chunk.rawEvent ?? providerErrorBody(chunk.message);
+            const usage =
+              tokenUsageFromTerminalChunk(chunk) ??
+              run.pendingGeneration?.usage;
+            if (usage !== undefined) {
+              run.failedCallUsage = {
+                promptTokens: usage.promptTokens,
+                completionTokens: usage.completionTokens,
+              };
+            }
+            run.pendingGeneration = null;
+          }
+        },
+        onAfterToolCall: (ctx) => {
+          sendRun(ctx).toolCount += 1;
+        },
+        // A send cut by a deadline failed; any other abort is its caller's
+        // cancellation, which ends the request without failing it. A model
+        // call the abort cut records the abort; one that had ended (an
+        // abort while a tool runs) already has its record.
+        onAbort: (ctx, { duration }) => {
+          const run = takeSendRun(ctx);
+          const deadline = deadlineCutOf(ctx.signal?.reason);
+          if (run !== undefined) {
+            recordAnsweredCall(run);
+          }
+          if (callAwaitsFailureRecord(run)) {
+            captureFailedCall({
+              durationMs: duration,
+              error:
+                deadline ??
+                new AIGenerationCancelledError({
+                  message: SEND_CANCELLED_MESSAGE,
+                  cause: ctx.signal?.reason,
+                }),
+              run,
+            });
+          }
+          send.outcome =
+            deadline === null
+              ? { type: "cancelled" }
+              : { type: "failed", properties: describeFailure(deadline, run) };
+        },
+        onError: (ctx, { duration, error }) => {
+          const run = takeSendRun(ctx);
+          // The SDK rethrows this error to the caller, whose catch reports
+          // it.
+          bindFailureToRequest(error, attempt.request);
+          const failure = withRunErrorDetail(error, run?.runErrorDetail);
+          if (run !== undefined) {
+            recordAnsweredCall(run);
+          }
+          if (callAwaitsFailureRecord(run)) {
+            captureFailedCall({ durationMs: duration, error: failure, run });
+          }
+          send.outcome = {
+            type: "failed",
+            properties: describeFailure(failure, run),
+          };
+        },
+        onFinish: (ctx, { duration, usage }) => {
+          const run = runs.get(ctx.runId);
+          if (run) {
+            flushPendingGeneration(run);
+            recordAnsweredCall(run);
+            send.run = run;
+          }
+          runs.delete(ctx.runId);
+          send.outcome = { type: "finished", durationMs: duration, usage };
+        },
+        onUsage: (ctx, usage) => {
+          meterUsage(ctx, usage, usageSourceOf(ctx, sendRun(ctx)));
+        },
+      };
     },
   };
 };
@@ -1127,7 +1621,10 @@ export const createTanStackAIAnalyticsCallbacks = ({
   ...config
 }: TanStackAIAnalyticsProps): TanStackAIFeatureAnalytics =>
   createFamilyMember(
-    { analytics, generationFailures: { recorded: false } },
+    {
+      analytics,
+      requests: { owned: new WeakSet(), abortReasons: new WeakSet() },
+    },
     config,
     undefined,
   );

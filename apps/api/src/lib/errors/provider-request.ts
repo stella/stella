@@ -1,0 +1,297 @@
+import { panic, Result } from "better-result";
+
+/**
+ * How a request scope saw its request end: its run returned (a stream ran to
+ * its end), it threw `error`, or its reader closed the stream before the end.
+ * An in-band failure a stream yielded ends it as `returned` or `closed`; the
+ * send's own record says it failed.
+ */
+export type ProviderRequestEnd =
+  { type: "returned" } | { type: "threw"; error: unknown } | { type: "closed" };
+
+/**
+ * What became of a request after one of its sends: it was sent again
+ * (`retried`), the request ended with that send (`final`), or the send was
+ * to be sent again but the request ended, as `end` says, while it waited to
+ * resend (`abandoned`): that end is the request's, not the send's.
+ */
+export type ProviderAttemptVerdict =
+  | { type: "retried" }
+  | { type: "final"; end: ProviderRequestEnd }
+  | { type: "abandoned"; end: ProviderRequestEnd };
+
+/** Waits for a send's verdict; called once, with it. */
+type ProviderAttemptListener = (verdict: ProviderAttemptVerdict) => void;
+
+const attemptOwner = Symbol("ProviderAttempt");
+const requestOwner = Symbol("ProviderRequestIdentity");
+
+/**
+ * Which model request a send or a failure belongs to. Callbacks shared by
+ * concurrent requests tell them apart by it, so a caller's report of one
+ * request's failure cannot settle another's.
+ */
+export type ProviderRequestIdentity = {
+  readonly [requestOwner]: true;
+  /**
+   * The signal the request's sends run under. A deadline or cancellation
+   * error a caller derives from its abort carries the abort reason, which
+   * names the requests that ran under it.
+   */
+  readonly abortSignal: AbortSignal | undefined;
+};
+
+const openIdentity = (
+  abortSignal: AbortSignal | undefined,
+): ProviderRequestIdentity => ({ [requestOwner]: true, abortSignal });
+
+/**
+ * A request that sent nothing: a caller's catch names a failure no request
+ * scope named with it, so the failure is reported once.
+ */
+export const unsentProviderRequest = (): ProviderRequestIdentity =>
+  openIdentity(undefined);
+
+// The request each failure came from, keyed by the failure object (or the
+// in-band failure item a stream yielded), so a caller's catch can name it.
+let failureRequests: WeakMap<object, ProviderRequestIdentity> | undefined;
+const getFailureRequests = (): WeakMap<object, ProviderRequestIdentity> => {
+  failureRequests ??= new WeakMap();
+  return failureRequests;
+};
+
+/** Names `request` as where `failure` came from. */
+export const bindFailureToRequest = (
+  failure: unknown,
+  request: ProviderRequestIdentity,
+): void => {
+  if (typeof failure === "object" && failure !== null) {
+    getFailureRequests().set(failure, request);
+  }
+};
+
+// A wrapper deeper than this is a chain no request scope builds.
+const FAILURE_CAUSE_DEPTH = 8;
+
+/**
+ * The failure and the causes it wraps, outermost first: a caller that wraps
+ * a request's failure still reports that request.
+ */
+export const failureCauses = (failure: unknown): object[] => {
+  const causes: object[] = [];
+  let current = failure;
+  while (
+    typeof current === "object" &&
+    current !== null &&
+    !causes.includes(current) &&
+    causes.length < FAILURE_CAUSE_DEPTH
+  ) {
+    causes.push(current);
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return causes;
+};
+
+/** The request a failure (or a cause it wraps) came from, if any. */
+export const providerRequestOf = (
+  failure: unknown,
+): ProviderRequestIdentity | undefined => {
+  for (const cause of failureCauses(failure)) {
+    const request = getFailureRequests().get(cause);
+    if (request !== undefined) {
+      return request;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * `derived`, named as coming from the request `source` came from: an error
+ * built from a request's failure (or from the failure item its stream
+ * yielded) reports that request, as a wrapper keeping it as `cause` does.
+ */
+export const derivedFailure = <T>(derived: T, source: unknown): T => {
+  const request = providerRequestOf(source);
+  if (request !== undefined) {
+    bindFailureToRequest(derived, request);
+  }
+  return derived;
+};
+
+/**
+ * One send of a model request. Only a request scope (`withProviderRequest`,
+ * `streamProviderRequest`) makes one, so every run whose telemetry binds an
+ * attempt has an owner that knows whether its outcome ended the request or
+ * was sent again, and how the request ended. The run cannot tell: it ends
+ * before the retry policy reads its error, and a request can fail after its
+ * last send answered, or before any send reached the model.
+ */
+export type ProviderAttempt = {
+  readonly [attemptOwner]: true;
+  /** The request this send belongs to. */
+  readonly request: ProviderRequestIdentity;
+  /** This send's position in its request, from 1. */
+  readonly number: number;
+  /**
+   * Runs `listener` with this send's verdict: at once if the request has
+   * decided, otherwise when the next send opens (`retried`) or the request
+   * ends (`final`, or `abandoned` while it waited to resend).
+   */
+  readonly onVerdict: (listener: ProviderAttemptListener) => void;
+};
+
+type OpenAttempt = {
+  attempt: ProviderAttempt;
+  settle: (verdict: ProviderAttemptVerdict) => void;
+};
+
+const openAttempt = (
+  request: ProviderRequestIdentity,
+  number: number,
+): OpenAttempt => {
+  let verdict: ProviderAttemptVerdict | undefined;
+  const listeners: ProviderAttemptListener[] = [];
+  return {
+    attempt: {
+      [attemptOwner]: true,
+      request,
+      number,
+      onVerdict: (listener) => {
+        if (verdict === undefined) {
+          listeners.push(listener);
+          return;
+        }
+        listener(verdict);
+      },
+    },
+    settle: (next) => {
+      if (verdict !== undefined) {
+        return panic("A provider attempt is settled once");
+      }
+      verdict = next;
+      for (const listener of listeners.splice(0)) {
+        listener(next);
+      }
+    },
+  };
+};
+
+/** The sends of one model request, opened in order. */
+export type ProviderRequest = {
+  readonly identity: ProviderRequestIdentity;
+  /**
+   * Opens the next send, right before its run is dispatched; the send before
+   * it, if any, was retried.
+   */
+  readonly send: () => ProviderAttempt;
+  /**
+   * Marks the open send as one the request sends again after a wait: should
+   * the request end before the next send opens, it ended in that wait. A
+   * no-op when no send is open (a run that dispatches without telemetry).
+   */
+  readonly awaitResend: () => void;
+};
+
+/** Where a request is with its open send: sending it, or waiting to send it
+ *  again. */
+type OpenSend = { attempt: OpenAttempt; phase: "sending" | "awaiting_resend" };
+
+type OpenRequest = {
+  request: ProviderRequest;
+  /** Ends the request; a failure it ended with names it as its source. */
+  end: (end: ProviderRequestEnd) => void;
+};
+
+const openRequest = (abortSignal: AbortSignal | undefined): OpenRequest => {
+  const identity = openIdentity(abortSignal);
+  let current: OpenSend | undefined;
+  let sends = 0;
+  let ended = false;
+  return {
+    request: {
+      identity,
+      send: () => {
+        if (ended) {
+          return panic("A provider request sends nothing after it ends");
+        }
+        current?.attempt.settle({ type: "retried" });
+        sends += 1;
+        current = { attempt: openAttempt(identity, sends), phase: "sending" };
+        return current.attempt.attempt;
+      },
+      awaitResend: () => {
+        if (current !== undefined) {
+          current = { attempt: current.attempt, phase: "awaiting_resend" };
+        }
+      },
+    },
+    end: (end) => {
+      if (end.type === "threw") {
+        bindFailureToRequest(end.error, identity);
+      }
+      ended = true;
+      const open = current;
+      current = undefined;
+      if (open === undefined) {
+        return;
+      }
+      switch (open.phase) {
+        case "sending":
+          open.attempt.settle({ type: "final", end });
+          return;
+        case "awaiting_resend":
+          open.attempt.settle({ type: "abandoned", end });
+          return;
+        default:
+          open.phase satisfies never;
+          panic("Unhandled provider send phase");
+      }
+    },
+  };
+};
+
+/**
+ * Scopes one model request: every send `run` opens belongs to it, and the
+ * last one is final when `run` settles, before its outcome reaches the caller.
+ */
+export const withProviderRequest = async <T>(
+  abortSignal: AbortSignal | undefined,
+  run: (request: ProviderRequest) => Promise<T>,
+): Promise<T> => {
+  const { request, end } = openRequest(abortSignal);
+  const settled = await Result.tryPromise({
+    try: async () => await run(request),
+    catch: (error: unknown) => error,
+  });
+  if (Result.isError(settled)) {
+    end({ type: "threw", error: settled.error });
+    throw settled.error;
+  }
+  end({ type: "returned" });
+  return settled.value;
+};
+
+/**
+ * {@link withProviderRequest} for a streamed request: the last send is final
+ * when the stream ends, fails or is closed by its reader.
+ *
+ * @yields The items `open` yields.
+ */
+export const streamProviderRequest = async function* <T>(
+  abortSignal: AbortSignal | undefined,
+  open: (request: ProviderRequest) => AsyncIterable<T>,
+): AsyncIterable<T> {
+  const { request, end } = openRequest(abortSignal);
+  // Left as `closed` when the reader stops reading: neither the stream's end
+  // nor a failure reaches this generator.
+  let ending: ProviderRequestEnd = { type: "closed" };
+  try {
+    yield* open(request);
+    ending = { type: "returned" };
+  } catch (error) {
+    ending = { type: "threw", error };
+    throw error;
+  } finally {
+    end(ending);
+  }
+};

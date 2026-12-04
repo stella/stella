@@ -204,7 +204,7 @@ type ChatCompactionDispatchAuthority = {
 
 type ChatCompactionAnalytics = Pick<
   TanStackAIAnalyticsCallbacks,
-  "captureError" | "forModel" | "middleware"
+  "captureError" | "forModel" | "middlewareFor"
 >;
 
 /**

@@ -211,7 +211,7 @@ const browseScenario = ({
         workspaceId: null,
       },
       {
-        meter: () => meter,
+        meter: () => ({ middlewareFor: () => meter }),
         resolveModel: async () => await Promise.resolve(childModel),
       },
     );

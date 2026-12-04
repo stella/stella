@@ -51,7 +51,10 @@ import {
   generateArtefact,
   readUnsourcedArtefact,
 } from "@/api/lib/ai-generation/provenance";
-import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import {
+  type ChatRunAnalytics,
+  createTanStackAIAnalyticsCallbacks,
+} from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { chatRequestOptions } from "@/api/lib/chat/chat-request";
@@ -479,7 +482,7 @@ export type BrowseWebAgentDependencies = {
   meter: (
     options: BrowseWebAgentOptions,
     model: ResolvedTanStackTextModel,
-  ) => ChatMiddleware;
+  ) => ChatRunAnalytics;
   resolveModel: typeof resolveTanStackTextModel;
 };
 
@@ -490,7 +493,7 @@ export type BrowseWebAgentDependencies = {
 const meterBrowseRun = (
   options: BrowseWebAgentOptions,
   model: ResolvedTanStackTextModel,
-): ChatMiddleware =>
+): ChatRunAnalytics =>
   createTanStackAIAnalyticsCallbacks({
     dataClass: "customer",
     usageMetering: {
@@ -512,7 +515,7 @@ const meterBrowseRun = (
     },
     sessionId: options.threadId,
     traceId: Bun.randomUUIDv7(),
-  }).forModel(model).middleware;
+  }).forModel(model);
 
 const defaultDependencies = {
   meter: meterBrowseRun,
@@ -643,8 +646,8 @@ const runBrowseWeb = async function* (
           }),
           temperature: getTemperatureForTask(task),
         }),
+        analytics: meter(options, model),
         middleware: [
-          meter(options, model),
           options.turnBudget,
           {
             name: "stella-browse-web-retention",

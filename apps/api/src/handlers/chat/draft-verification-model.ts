@@ -96,7 +96,8 @@ export const createDraftVerifierGenerate =
             }),
             temperature: undefined,
           }),
-          middleware: [analytics.middleware, turnBudget],
+          analytics,
+          middleware: [turnBudget],
         }),
     });
     if (Result.isError(findings)) {
