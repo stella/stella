@@ -1706,13 +1706,10 @@ export const runCaseLawIngest = async (
       if (isDraining()) {
         return;
       }
-      try {
-        await runSourceStoredTotalMaintenanceTurn(getStoredTotalMaintenance(), {
-          abortEarlyOn: [drainController.signal],
-        });
-      } catch (error) {
-        logError("[stored-total] Refresh turn failed:", error);
-      }
+      // The turn observes its own failures and returns how it ended.
+      await runSourceStoredTotalMaintenanceTurn(getStoredTotalMaintenance(), {
+        abortEarlyOn: [drainController.signal],
+      });
     }
   })();
 

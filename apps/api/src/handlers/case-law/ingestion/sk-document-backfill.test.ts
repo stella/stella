@@ -12,9 +12,14 @@ import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import { TimeoutError } from "@stll/concurrency/with-timeout";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import { createSafeId } from "@/api/lib/branded-types";
-import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import { readUnavailable } from "@/api/lib/errors/read-outcome";
+import {
+  AdapterFetchError,
+  ingestionStopKindOf,
+} from "@/api/lib/errors/tagged-errors";
 import {
   DOCUMENT_FETCH_BUDGET_MS,
   DOCUMENT_FETCH_FAILURE,
@@ -237,6 +242,25 @@ describe("one document's download", () => {
       failure: DOCUMENT_FETCH_FAILURE.PUBLISHER_STATUS,
       detail: "http-204",
     });
+  });
+
+  test("an empty 200 ends the walk as unreachable, to be asked again soon", async () => {
+    // The capped reader reports a served body of no bytes as empty.
+    const outcome = await rejectionOf(
+      fetchPdfBytes({
+        documentUrl: PUBLISHER_URL,
+        fetchDocument: async () =>
+          await Promise.resolve(
+            readUnavailable({ kind: "empty-body", status: 200 }),
+          ),
+        signal: new AbortController().signal,
+      }),
+    );
+
+    expect(outcome).toBeInstanceOf(AdapterFetchError);
+    expect(ingestionStopKindOf(outcome, "adapter")).toBe(
+      INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+    );
   });
 
   test("a URL the gate refuses is nothing to fetch", async () => {

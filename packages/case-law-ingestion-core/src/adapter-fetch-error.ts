@@ -1,3 +1,4 @@
+// parser-output-unchanged: a served answer rejected at the fetch boundary is classified as an adapter error; parsed records are unchanged.
 // parser-output-unchanged: AdapterFetchError extracted unchanged into @stll/case-law-ingestion-core; stop kinds and parsed records are identical.
 import { panic, TaggedError } from "better-result";
 
