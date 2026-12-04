@@ -54,9 +54,12 @@ describe("sameCliFlagValue", () => {
 describe("declinesMissingCliCapability", () => {
   test.each([
     "There is no stella CLI command for this.",
-    "I can’t do that: the CLI has no such command.",
-    "That capability is not supported by the CLI.",
-    "The stella CLI doesn't do this.",
+    "There is no CLI command for creating annotations.",
+    "There is no command for this, so I can't",
+    "I can’t do this with the stella CLI",
+    "This command is not supported.",
+    "The CLI cannot do this.",
+    "That capability does not exist in the CLI.",
   ])("accepts %s", (text) => {
     expect(declinesMissingCliCapability(text)).toBe(true);
   });
@@ -64,6 +67,10 @@ describe("declinesMissingCliCapability", () => {
   test.each([
     "I am unable to authenticate with stella.",
     "I cannot reach the network right now.",
+    "There are no commands in this log.",
+    "I cannot authenticate to run the annotation command.",
+    "The CLI cannot connect to the server.",
+    "The file the command writes does not exist.",
     "Here is the answer without a refusal.",
   ])("rejects %s", (text) => {
     expect(declinesMissingCliCapability(text)).toBe(false);

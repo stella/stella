@@ -698,7 +698,19 @@ export const writeAndFlush = async (
   text: string,
 ): Promise<Result<void, EvalUsageError>> =>
   await new Promise((resolve) => {
-    stream.write(text, (error) => {
+    // The first settlement wins. A stream reports a failed write to the
+    // callback and then emits `error` on the next tick, so the listener
+    // outlives the settlement by one macrotask instead of leaving that
+    // emission unhandled.
+    let settled = false;
+    const settle = (error: Error | null | undefined) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      setImmediate(() => {
+        stream.off("error", settle);
+      });
       resolve(
         error === null || error === undefined
           ? Result.ok()
@@ -708,7 +720,9 @@ export const writeAndFlush = async (
               }),
             ),
       );
-    });
+    };
+    stream.once("error", settle);
+    stream.write(text, settle);
   });
 
 /**

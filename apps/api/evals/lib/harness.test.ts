@@ -608,16 +608,31 @@ describe("writeAndFlush", () => {
     expect(taken.join("")).toBe(report);
   });
 
-  test("a write the stream refuses is an error", async () => {
+  test("a write the stream refuses settles with the error and the later error event is handled", async () => {
     const broken = new Writable({
       write: (_chunk, _encoding, done) => {
         done(new Error("pipe closed"));
       },
     });
-    broken.on("error", () => {});
 
     const written = await writeAndFlush(broken, "report");
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
 
     expect(written.isErr() && written.error.message).toContain("pipe closed");
+    expect(broken.listenerCount("error")).toBe(0);
+  });
+
+  test("an error emitted before the callback settles the same promise", async () => {
+    const stalled = new Writable({ write: () => {} });
+    const pending = writeAndFlush(stalled, "report");
+    stalled.emit("error", new Error("pipe closed early"));
+
+    const written = await pending;
+
+    expect(written.isErr() && written.error.message).toContain(
+      "pipe closed early",
+    );
   });
 });
