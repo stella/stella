@@ -737,12 +737,17 @@ export const selectReplayPage = async ({
           rows.map(({ id }) => id),
         ),
       );
-    const held = Map.groupBy(identifiers, ({ decisionId }) => decisionId);
+    // Every row holds a list, empty until its rows are added.
+    const held = new Map<string, HeldIdentifier[]>(
+      rows.map(({ id }) => [id, []]),
+    );
+    for (const { decisionId, ...identifier } of identifiers) {
+      held.get(decisionId)?.push(identifier);
+    }
     return rows.map((row) => ({
       ...row,
-      identifiers: (held.get(row.id) ?? []).map(
-        ({ decisionId: _decisionId, ...identifier }) => identifier,
-      ),
+      identifiers:
+        held.get(row.id) ?? panic("A page row's identifier list is missing"),
     }));
   });
 
