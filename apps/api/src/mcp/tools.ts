@@ -72,6 +72,8 @@ import {
   getStaticMcpToolDefinition,
   getStaticMcpToolHandler,
   MCP_PUBLIC_CORPUS_CLASS,
+  type RegisteredMcpToolInput,
+  type RegisteredMcpToolName,
 } from "@/api/mcp/static-tool-definitions";
 import { scopeToolResultToSurface } from "@/api/mcp/surface-tool-mentions";
 import { runToolWithRealtime } from "@/api/mcp/tool-realtime";
@@ -852,7 +854,7 @@ const corpusBudgetByTool: ReadonlyMap<string, number> = new Map(
   ]),
 );
 
-export const handleMcpToolCall = async ({
+const handleAnyMcpToolCall = async ({
   args,
   context,
   mode = "default",
@@ -880,6 +882,25 @@ export const handleMcpToolCall = async ({
     });
   return await run();
 };
+
+/**
+ * What a call carries for `TName`. A literal tool name gets the input its
+ * schema advertises, so a test or script that still sends a renamed input
+ * fails typecheck; a name read at run time (the MCP transport, a loop over
+ * names) gets the open record the tool's schema checks when it runs.
+ */
+type McpToolCallInput<TName extends string> = string extends TName
+  ? Record<string, unknown>
+  : TName extends RegisteredMcpToolName
+    ? RegisteredMcpToolInput<TName>
+    : never;
+
+export const handleMcpToolCall: <const TName extends string = string>(
+  call: Omit<McpToolCallArgs, "args" | "toolName"> & {
+    args: McpToolCallInput<TName>;
+    toolName: TName;
+  },
+) => Promise<CallToolResult> = handleAnyMcpToolCall;
 
 type AuthorizedMcpToolCallOptions = Pick<
   McpToolCallArgs,

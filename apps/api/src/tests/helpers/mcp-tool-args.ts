@@ -33,3 +33,13 @@ export const mcpToolDefinition = <
       { readonly name: TName }
     > => definition.name === name,
   ) ?? panic(`The tool set registers no ${name}`);
+
+/**
+ * A tool name widened to `string`, for a call that sends what the tool's
+ * schema refuses (a retired alias, a null the tool tolerates, an unknown code)
+ * to test how the tool answers it. A literal name gets the advertised input
+ * type at `handleMcpToolCall`; `reason` keeps this exemption visible at the
+ * call that takes it.
+ */
+export const uncheckedMcpToolName = (name: string, _reason: string): string =>
+  name;

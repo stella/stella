@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import type * as v from "valibot";
 
 import type { McpDefaultResourceScope } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
@@ -103,6 +104,19 @@ export const DEFAULT_MCP_TOOL_SETS: DefaultMcpToolSets = [
 type RegisteredMcpToolDefinition =
   (typeof DEFAULT_MCP_TOOL_SETS)[number]["definitions"][number];
 
+/**
+ * What the named tool accepts, read from the input schema it advertises; a
+ * tool whose input schema is still written by hand takes the open record.
+ */
+export type RegisteredMcpToolInput<TName extends RegisteredMcpToolName> =
+  Extract<RegisteredMcpToolDefinition, { readonly name: TName }> extends {
+    readonly inputSchemaSource: {
+      readonly advertisedSchema: infer TSchema extends v.GenericSchema;
+    };
+  }
+    ? v.InferInput<TSchema>
+    : Record<string, unknown>;
+
 export const DEFAULT_MCP_TOOL_DEFINITIONS: readonly RegisteredMcpToolDefinition[] =
   [
     ...COMPAT_TOOL_SET.definitions,
@@ -152,7 +166,8 @@ export type AnonymizingMcpToolName = Extract<
   { anonymized: { exposure: "anonymize" } }
 >["name"];
 
-type RegisteredMcpToolName =
+/** A tool name the default registry serves. */
+export type RegisteredMcpToolName =
   (typeof DEFAULT_MCP_TOOL_SETS)[number]["definitions"][number]["name"];
 type MissingMcpToolName = Exclude<McpToolName, RegisteredMcpToolName>;
 type ExtraMcpToolName = Exclude<RegisteredMcpToolName, McpToolName>;
