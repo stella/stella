@@ -1,5 +1,5 @@
 {
   "metric": "api-lib-top-level-entries",
   "delta": 1,
-  "reason": "Library usage counts are a new domain with their own recorder and projection; no existing lib folder owns them."
+  "reason": "The shared file-delivery owner consolidates temporary storage, expiring grants, integrity, and text pagination across API and MCP download producers."
 }
