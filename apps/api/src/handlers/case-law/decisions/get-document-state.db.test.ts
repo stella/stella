@@ -21,6 +21,7 @@ import {
 } from "@/api/handlers/case-law/decisions/get";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import {
   listPublicDecisionLanguageAlternates,
   readPublicDecisionLanguageAlternatesQuery,
@@ -121,6 +122,43 @@ if (!databaseUrl || !runPostgresTests) {
           .delete(caseLawDecisions)
           .where(inArray(caseLawDecisions.id, created));
       }
+    });
+
+    test("the real public detail read excludes only the reserved date observation key", async () => {
+      const id = await insertDecision("Synthetic decision text.");
+      const metadata = {
+        publisher: "Source",
+        _stellaPartialObservation: { isListingOnly: false },
+        [DECISION_DATE_OBSERVATION_METADATA_KEY]: {
+          type: "stored-date-disagrees",
+          candidateDate: "2020-06-12",
+        },
+      };
+      await db
+        .update(caseLawDecisions)
+        .set({ metadata })
+        .where(eq(caseLawDecisions.id, id));
+      const decision = await withRedistributableSubject(
+        caseLawPublicReadDb,
+        "pages",
+        { kind: "id", id },
+        async (subject) => await readDecisionHandler({ subject }),
+      );
+      if (decision === null || !("metadata" in decision)) {
+        throw new Error("Expected detail metadata");
+      }
+      expect(decision.metadata).toEqual({
+        publisher: "Source",
+        _stellaPartialObservation: { isListingOnly: false },
+      });
+      expect(JSON.stringify(decision)).not.toContain(
+        DECISION_DATE_OBSERVATION_METADATA_KEY,
+      );
+      const stored = await db
+        .select({ metadata: caseLawDecisions.metadata })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, id));
+      expect(stored.at(0)?.metadata).toEqual(metadata);
     });
 
     test("a decision nobody has fetched is pending", async () => {

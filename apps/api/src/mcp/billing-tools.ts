@@ -576,7 +576,7 @@ const listTimeEntriesArgsSchema = nullAsAbsent(
       time_entry_id: v.optional(
         uuidInputSchema("Time entry ID to read in detail"),
       ),
-      entity_id: v.optional(
+      document_id: v.optional(
         v.pipe(
           v.string(),
           v.uuid(),
@@ -621,8 +621,7 @@ const listTimeEntriesArgsSchema = nullAsAbsent(
         ),
       ),
       cursor: cursorInput({
-        description:
-          "Opaque cursor from a previous list_time_entries call to fetch the next page",
+        description: "nextCursor from the previous page",
       }),
     }),
     // List mode needs a workspace to scope to; detail mode uses time_entry_id
@@ -809,11 +808,11 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
       .where(
         and(
           ...accessConditions,
-          input.entity_id === undefined
+          input.document_id === undefined
             ? undefined
             : eq(
                 timeEntries.workItemId,
-                brandPersistedEntityId(input.entity_id),
+                brandPersistedEntityId(input.document_id),
               ),
           input.date_from === undefined
             ? undefined
@@ -894,7 +893,7 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
           "Matter ID to create the entry in; required when creating.",
         ),
       ),
-      entity_id: v.optional(
+      document_id: v.optional(
         v.pipe(
           v.nullable(v.pipe(v.string(), v.uuid())),
           v.description(
@@ -1022,7 +1021,7 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
     v.partialCheck(
       [
         ["time_entry_id"],
-        ["entity_id"],
+        ["document_id"],
         ["date_worked"],
         ["duration_minutes"],
         ["narrative"],
@@ -1035,7 +1034,7 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
       ],
       (i) =>
         i.time_entry_id === undefined ||
-        i.entity_id !== undefined ||
+        i.document_id !== undefined ||
         i.date_worked !== undefined ||
         i.duration_minutes !== undefined ||
         i.narrative !== undefined ||
@@ -1086,13 +1085,13 @@ const handleSaveTimeEntryTool: TypedMcpToolHandler<
         memberRole: mcpMemberAuthority(context),
         recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
         body: {
-          ...(input.entity_id === undefined
+          ...(input.document_id === undefined
             ? {}
             : {
                 workItemId:
-                  input.entity_id === null
+                  input.document_id === null
                     ? null
-                    : brandPersistedEntityId(input.entity_id),
+                    : brandPersistedEntityId(input.document_id),
               }),
           dateWorked: input.date_worked ?? "",
           timezoneId: input.timezone_id ?? "",
@@ -1174,13 +1173,13 @@ const handleSaveTimeEntryTool: TypedMcpToolHandler<
           : { invoiceNarrative: input.invoice_narrative }),
         ...(input.billable === undefined ? {} : { billable: input.billable }),
         ...(input.no_charge === undefined ? {} : { noCharge: input.no_charge }),
-        ...(input.entity_id === undefined
+        ...(input.document_id === undefined
           ? {}
           : {
               workItemId:
-                input.entity_id === null
+                input.document_id === null
                   ? null
-                  : brandPersistedEntityId(input.entity_id),
+                  : brandPersistedEntityId(input.document_id),
             }),
         ...(input.task_code === undefined ? {} : { taskCode: input.task_code }),
         ...(input.activity_code === undefined
@@ -1383,8 +1382,7 @@ const listInvoicesArgsSchema = nullAsAbsent(
         ),
       ),
       cursor: cursorInput({
-        description:
-          "Opaque cursor from a previous list_invoices call to fetch the next page",
+        description: "nextCursor from the previous page",
       }),
     }),
     v.forward(
@@ -1737,7 +1735,7 @@ const BILLING_TOOL_DEFINITIONS = [
     description:
       "List time entries in a matter, or read one entry in detail. Pass " +
       "time_entry_id to get a single entry. Otherwise pass matter_id to " +
-      "list the matter's entries, optionally filtered by entity_id (the " +
+      "list the matter's entries, optionally filtered by document_id (the " +
       "item the time was logged against), user_id, a date-worked range (date_from/" +
       "date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, " +
       "user, date, minutes, rate (minor currency units), currency, narrative, " +
@@ -1772,10 +1770,10 @@ const BILLING_TOOL_DEFINITIONS = [
     description:
       "Create or update a time entry. Omit time_entry_id to create (matter_id, " +
       "date_worked, timezone_id, duration_minutes, and narrative required; " +
-      "entity_id is optional context). Pass time_entry_id to update: " +
+      "document_id is optional context). Pass time_entry_id to update: " +
       "set date_worked (with timezone_id), duration_minutes, narrative, " +
       "invoice_narrative, " +
-      "billable, no_charge, entity_id (move the entry), task_code, " +
+      "billable, no_charge, document_id (move the entry), task_code, " +
       "and/or activity_code. The timekeeper's effective rate is resolved " +
       "server-side. Durations are whole minutes. Returns the time entry ID.",
     inputSchema: saveTimeEntryArgsSchema,

@@ -144,7 +144,7 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       `${READ_STATUTE_PROVISIONS} with \`items\`, up to ` +
       `${LIMITS.legislationProvisionBatchMax} entries of ` +
       "{ eli, anchor } plus optional `language` and either `as_of` or " +
-      "`document_id`, never both. `document_id` reads the exact consolidation " +
+      "`consolidation_id`, never both. `consolidation_id` reads the exact consolidation " +
       "whose `documentId` came from provision history, including a version " +
       "without a usable start date. An `anchor` " +
       `is the publisher's own, and the \`outline\` from ${READ_STATUTE} is ` +

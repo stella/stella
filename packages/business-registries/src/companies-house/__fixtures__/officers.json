@@ -1,0 +1,156 @@
+{
+  "active_count": 6,
+  "etag": "00000000000000000000000000000000000000a0",
+  "items": [
+    {
+      "etag": "00000000000000000000000000000000000000a1",
+      "address": {
+        "address_line_1": "Fenwick House, 1 Tanner Street",
+        "address_line_2": "Mercer Way",
+        "country": "United Kingdom",
+        "locality": "Linchester",
+        "postal_code": "ZZ99 1AA"
+      },
+      "appointed_on": "2022-02-07",
+      "is_pre_1992_appointment": false,
+      "links": {
+        "self": "/company/99000001/appointments/appointment-1",
+        "officer": {
+          "appointments": "/officers/officer-1/appointments"
+        }
+      },
+      "name": "PENROSE, Morgan",
+      "officer_role": "secretary",
+      "person_number": "990000000001"
+    },
+    {
+      "etag": "00000000000000000000000000000000000000a2",
+      "address": {
+        "address_line_1": "Fenwick House, 1 Tanner Street",
+        "address_line_2": "Mercer Way",
+        "country": "United Kingdom",
+        "locality": "Linchester",
+        "postal_code": "ZZ99 1AA"
+      },
+      "appointed_on": "2017-11-20",
+      "is_pre_1992_appointment": false,
+      "country_of_residence": "United Kingdom",
+      "date_of_birth": {
+        "month": 4,
+        "year": 1968
+      },
+      "links": {
+        "self": "/company/99000001/appointments/appointment-2",
+        "officer": {
+          "appointments": "/officers/officer-2/appointments"
+        }
+      },
+      "name": "MARLOWE, Casey",
+      "nationality": "British",
+      "officer_role": "director",
+      "person_number": "990000000002",
+      "identity_verification_details": {
+        "appointment_verification_statement_due_on": "2026-04-14"
+      }
+    },
+    {
+      "etag": "00000000000000000000000000000000000000a3",
+      "address": {
+        "address_line_1": "Fenwick House, 1 Tanner Street",
+        "address_line_2": "Mercer Way",
+        "country": "United Kingdom",
+        "locality": "Linchester",
+        "postal_code": "ZZ99 1AA"
+      },
+      "appointed_on": "2020-08-03",
+      "is_pre_1992_appointment": false,
+      "country_of_residence": "England",
+      "date_of_birth": {
+        "month": 10,
+        "year": 1979
+      },
+      "links": {
+        "self": "/company/99000001/appointments/appointment-3",
+        "officer": {
+          "appointments": "/officers/officer-3/appointments"
+        }
+      },
+      "name": "ASHCROFT, Riley Jamie",
+      "nationality": "Irish",
+      "officer_role": "director",
+      "person_number": "990000000003",
+      "identity_verification_details": {
+        "appointment_verification_statement_due_on": "2026-04-14"
+      }
+    },
+    {
+      "etag": "00000000000000000000000000000000000000a4",
+      "address": {
+        "address_line_1": "Fenwick House, 1 Tanner Street",
+        "address_line_2": "Mercer Way",
+        "country": "United Kingdom",
+        "locality": "Linchester",
+        "postal_code": "ZZ99 1AA"
+      },
+      "appointed_on": "2022-05-16",
+      "is_pre_1992_appointment": false,
+      "country_of_residence": "United Kingdom",
+      "date_of_birth": {
+        "month": 7,
+        "year": 1963
+      },
+      "links": {
+        "self": "/company/99000001/appointments/appointment-4",
+        "officer": {
+          "appointments": "/officers/officer-4/appointments"
+        }
+      },
+      "name": "TESTER, Jordan Lee",
+      "nationality": "British",
+      "officer_role": "director",
+      "person_number": "990000000004",
+      "identity_verification_details": {
+        "appointment_verification_statement_due_on": "2026-04-14"
+      }
+    },
+    {
+      "etag": "00000000000000000000000000000000000000a5",
+      "address": {
+        "address_line_1": "Fenwick House, 1 Tanner Street",
+        "address_line_2": "Mercer Way",
+        "country": "United Kingdom",
+        "locality": "Linchester",
+        "postal_code": "ZZ99 1AA"
+      },
+      "appointed_on": "2016-01-25",
+      "is_pre_1992_appointment": false,
+      "country_of_residence": "England",
+      "date_of_birth": {
+        "month": 11,
+        "year": 1955
+      },
+      "links": {
+        "self": "/company/99000001/appointments/appointment-5",
+        "officer": {
+          "appointments": "/officers/officer-5/appointments"
+        }
+      },
+      "name": "DEMO, Sam Alex",
+      "nationality": "British",
+      "officer_role": "director",
+      "person_number": "990000000005",
+      "identity_verification_details": {
+        "appointment_verification_statement_due_on": "2026-04-14"
+      }
+    }
+  ],
+  "items_per_page": 5,
+  "kind": "officer-list",
+  "links": {
+    "self": "/company/99000001/officers"
+  },
+  "resigned_count": 14,
+  "inactive_count": 0,
+  "start_index": 0,
+  "total_results": 5
+}

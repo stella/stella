@@ -21,6 +21,10 @@ import {
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import {
+  mcpToolArgs,
+  mcpToolDefinition,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
@@ -178,11 +182,14 @@ export const measureCreateOrganizationTool = async ({
       );
       const response =
         await RESEARCH_ADMIN_TOOL_SET.handlers.create_organization({
-          args: {
-            name: fixture.name,
-            slug: fixture.userId.toLowerCase(),
-            confirm: true,
-          },
+          args: mcpToolArgs(
+            mcpToolDefinition(RESEARCH_ADMIN_TOOL_SET, "create_organization"),
+            {
+              name: fixture.name,
+              slug: fixture.userId.toLowerCase(),
+              confirm: true,
+            },
+          ),
           context,
         });
       if (

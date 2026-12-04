@@ -134,7 +134,7 @@ describe("list_audit_log", () => {
 
   test("rejects permissive Date inputs that are not ISO timestamps", async () => {
     const result = await RESEARCH_ADMIN_TOOL_HANDLERS.list_audit_log({
-      args: { from: "August 23, 2026" },
+      args: { date_from: "August 23, 2026" },
       context: createContext("owner"),
     });
 
@@ -148,7 +148,7 @@ describe("list_audit_log", () => {
       "2026-09-05T29:99:00Z",
     ]) {
       const result = await RESEARCH_ADMIN_TOOL_HANDLERS.list_audit_log({
-        args: { from },
+        args: { date_from: from },
         context: createContext("owner"),
       });
       expect(errorText(result)).toContain('"code":"validation_error"');

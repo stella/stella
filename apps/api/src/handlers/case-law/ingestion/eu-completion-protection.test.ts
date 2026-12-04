@@ -6,6 +6,7 @@ import {
   encodeSourceRawEnvelope,
   type RawIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sha256Hex as legacyHex } from "@stll/sha256/node";
 
@@ -109,6 +110,52 @@ describe("completion preserves stated values", () => {
       candidate: outcome.candidate,
     });
     expect(repeated).toEqual(outcome);
+  });
+
+  test("a resolved pending Formex part clears only its stored read marker", () => {
+    const readOutcome = {
+      type: "unavailable",
+      scope: "part",
+      cause: { kind: "status", status: 503 },
+      consecutiveCycles: 1,
+    } as const;
+    const pending = {
+      ...stored(),
+      metadata: {
+        ...stored().metadata,
+        _stellaPartialObservation: { detail: "secondary-pending" },
+        readOutcome,
+      },
+      sourceRaw: encodeSourceRawEnvelope({
+        document: "Judgment",
+        "formex-state": "formex:pending",
+        "formex-pending-cause": JSON.stringify(readOutcome),
+      }),
+    };
+    const outcome = protect({
+      existing: pending,
+      judges: [],
+      candidate: {
+        ...candidate(),
+        sourceRaw: encodeSourceRawEnvelope({
+          document: "Judgment",
+          formex: "<JUDGMENT />",
+          "formex-state": "formex:completed",
+          "formex-pending-cause": JSON.stringify(readOutcome),
+        }),
+      },
+    });
+    if (outcome.type !== "accepted") {
+      expect.unreachable();
+    }
+    expect(outcome.candidate.metadata["readOutcome"]).toBeUndefined();
+    const provenance = toPlainTextMetadataObject({
+      provenance: { source: "listing" },
+    }).unwrap();
+    expect(outcome.candidate.metadata["provenance"]).toEqual(
+      provenance["provenance"],
+    );
+    expect(outcome.candidate.fulltext === "Judgment").toBe(true);
   });
 
   test("every stored scalar rejects a differing incoming statement", () => {

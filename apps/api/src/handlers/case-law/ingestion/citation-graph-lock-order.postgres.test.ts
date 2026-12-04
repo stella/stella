@@ -285,6 +285,7 @@ if (!databaseUrl || !enabled) {
           judgment = target.at(0)?.id ?? panic("Judgment fixture absent");
           const plan = (
             await planDecisionWrite({
+              adapterKey: "test",
               result: observed.observed,
               existing: identity.existing,
               decisionId: standalone,

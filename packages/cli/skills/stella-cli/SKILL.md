@@ -77,7 +77,7 @@ default scopes are `openid profile email offline_access stella:read stella:searc
   exit code, and read the `error:`/`hint:` lines for the human-readable message.
 - **Finding and reading text**: `stella search matters --query '<q>'` returns
   matching documents with their entity ids, and
-  `stella document content --entity-id <id>` prints one document's text
+  `stella document content --document-id <id>` prints one document's text
   (windowed, so follow `--cursor`).
 - **MCP resources**: `stella reference list` enumerates static server resources;
   `stella reference show <name>` prints one.
@@ -194,7 +194,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - via `--input` only: change
   - change: type="body": body:string; type="color": color:"yellow" | "green" | "sky" | "violet" | "red"; type="style": style:string; type="visibility": visibility:"private" | "shared". Example: `--input '{"change":{"type":"body","body":"x"}}'`
 - `stella audit-log list`
-  - optional: --matter-id, --action, --resource-type, --resource-id, --user-id, --performer (people|automations), --from, --to
+  - optional: --matter-id, --action, --resource-type, --resource-id, --user-id, --performer (people|automations), --date-from, --date-to
 - `stella capability describe`
   - `--capability` — Capability id to describe, as returned by list_capabilities (e.g. "time-entries.create"). (string)
 - `stella capability list`
@@ -218,7 +218,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --paragraphs
 - `stella case-law read`
   - `--decision-ids` — Decisions, max 20/call; each id answered independently, including unknown ids. (string-array, repeatable)
-  - optional: --max-chars, --page, --full, --text-version, --preferred-language, --query, --resume-after, --section (court_reasoning), --include (details|metadata|textFields|source|citations|outline)
+  - optional: --max-chars, --page, --full, --text-version, --preferred-language, --query, --matches-cursor, --section (court_reasoning), --include (details|metadata|textFields|source|citations|outline)
 - `stella case-law resolve`
   - `--country` — Court country: alpha-2/alpha-3/name. Unknown or unsupported: country_unavailable. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read. (string)
   - `--identifier` — Docket (sheet if known) or ECLI; CZ/SK court name/alias constrains it. For descriptions: search_case_law. (string)
@@ -278,12 +278,12 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--target.url` — HTTPS link the server downloads the .docx from. A share link that opens a web page is not the file; use the direct-download form. (string)
   - optional: --base.name, --target.name
 - `stella document content`
-  - `--entity-id` — Entity ID (string)
+  - `--document-id` — Document ID (string)
 - `stella document delete`
-  - `--entity-id` — Document entity ID to delete (string)
+  - `--document-id` — Document ID to delete (string)
   - optional: --version-id
 - `stella document field set`
-  - `--entity-id` — Document entity ID whose cell to set (string)
+  - `--document-id` — Document ID whose cell to set (string)
   - `--property-id` — Property ID, as returned by list_properties (string)
   - via `--input` only: content
   - content: type="text": value:string; type="single-select": value:string|null; type="multi-select": value:string[]; type="date": value:string|null; type="int": value:integer|null, currency?:string|null. Example: `--input '{"content":{"type":"text","value":"xxxxx"}}'`
@@ -293,13 +293,13 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella document properties list`
   - `--matter-id` — Matter ID to list properties for. (string)
 - `stella document read`
-  - `--entity-id` — Document entity ID (string)
+  - `--document-id` — Document ID (string)
   - optional: --version-id, --compare-with-version-id, --include-versions, --versions-cursor
 - `stella document read-delivery-text`
   - `--download-url` — The downloadUrl returned by a stella file tool. Use it before expiresAt. (string)
   - `--text-cursor` — Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning. (int 0..9007199254740991)
 - `stella document save`
-  - optional: --download-url, --entity-id, --matter-id, --name, --parent-id, --kind (document|folder), --move-to-root, --version-id, --label, --description
+  - optional: --download-url, --document-id, --matter-id, --name, --parent-id, --kind (document|folder), --move-to-root, --version-id, --label, --description
 - `stella feedback prepare`
   - `--kind` — bug (it behaved wrongly), idea (it could be better), missing_capability (there is no way to do this), docs (the reference or description is wrong or missing). (enum: bug, idea, missing_capability, docs)
   - `--area` — Which part of stella the report is about. (enum: matters, documents, templates, case_law, legislation, contacts, tasks, billing, chat, mcp_cli, web_app, desktop, other)
@@ -314,7 +314,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--approval-token` — From prepare_feedback; covers only that report. (string)
   - optional: --expected, --steps, --evidence, --context.client (mcp|cli|web|desktop|other), --context.client-version, --context.request-id, --context.route, --context.error-reference
 - `stella guidance read`
-  - `--document-id` — Guidance document id, as search_guidance returns it in documentId (string)
+  - `--guidance-id` — Guidance id, as search_guidance returns it in guidanceId (string)
 - `stella guidance search`
   - `--query` — Words to find in the guidance title or text (string)
   - optional: --authority, --jurisdiction, --kind (methodology|recommendation|opinion|faq|guideline|position|statement|inspection_report|annual_report|other), --date-from, --date-to
@@ -405,11 +405,11 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--template-id` — Template whose AI-decided conditions to ask about, as returned by list_templates (string)
   - via `--input` only: values
 - `stella template reformat`
-  - `--entity-id` — Document entity ID to reformat (string)
+  - `--document-id` — Document ID to reformat (string)
   - optional: --version-id, --template-id, --numbering (keep_source|house_scheme), --accept-suggested-decisions, --ask-role-questions, --tracked-changes (keep|accept|reject)
   - via `--input` only: role_decisions
 - `stella template reformat-download`
-  - `--entity-id` — Document entity ID to reformat (string)
+  - `--document-id` — Document ID to reformat (string)
   - optional: --version-id, --template-id, --numbering (keep_source|house_scheme), --accept-suggested-decisions, --ask-role-questions, --tracked-changes (keep|accept|reject), --include-text
   - via `--input` only: role_decisions
 - `stella template save-filled new-document`
@@ -422,15 +422,15 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--template-id` — Template id, as returned by list_templates (string)
   - `--matter-id` — Matter receiving the filled DOCX. (string)
   - `--idempotency-key` — Unique retry key for this save operation; reuse it only to recover the same timed-out request (string)
-  - `--entity-id` — Existing document entity id; required only for create_version (string)
+  - `--document-id` — Existing document id; required only for create_version (string)
   - optional: --name, --completion-mode (require_complete|allow_partial)
   - via `--input` only: values
 - `stella time-entry delete`
   - `--time-entry-id` — Time entry ID to delete or write off (string)
 - `stella time-entry list`
-  - optional: --matter-id, --time-entry-id, --entity-id, --user-id, --date-from, --date-to, --status (draft|submitted|approved|billed|written_off)
+  - optional: --matter-id, --time-entry-id, --document-id, --user-id, --date-from, --date-to, --status (draft|submitted|approved|billed|written_off)
 - `stella time-entry save`
-  - optional: --time-entry-id, --matter-id, --entity-id, --date-worked, --timezone-id, --duration-minutes, --narrative, --narrative-language, --invoice-narrative, --billable, --no-charge, --task-code, --activity-code
+  - optional: --time-entry-id, --matter-id, --document-id, --date-worked, --timezone-id, --duration-minutes, --narrative, --narrative-language, --invoice-narrative, --billable, --no-charge, --task-code, --activity-code
 - `stella usage get` — no arguments
 
 ## Exit codes

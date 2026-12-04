@@ -80,7 +80,7 @@ describe("document deletion cache reconciliation", () => {
       entityKeys: entitiesKeys,
       contextMatterIds: [],
       handledToolCallIds: new Set(),
-      messages: deletionMessages({ entity_id: "entity_ref_1" }),
+      messages: deletionMessages({ document_id: "entity_ref_1" }),
       queryClient,
       tabs,
       workspaceKeys: workspacesKeys,
@@ -115,7 +115,7 @@ describe("document deletion cache reconciliation", () => {
       seedQuery(queryClient, queryKey);
     }
     const messages = deletionMessages({
-      entity_id: "entity_ref_1",
+      document_id: "entity_ref_1",
       version_id: "version-1",
     });
 
@@ -163,7 +163,7 @@ describe("document deletion cache reconciliation", () => {
       entityKeys: entitiesKeys,
       handledToolCallIds: new Set(),
       messages: deletionMessages({
-        entity_id: "entity_ref_1",
+        document_id: "entity_ref_1",
         version_id: "version-1",
       }),
       queryClient,
