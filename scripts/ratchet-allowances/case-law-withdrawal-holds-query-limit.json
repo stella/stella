@@ -1,0 +1,5 @@
+{
+  "metric": "require-query-limit-suppressions",
+  "delta": 1,
+  "reason": "An erasure's completion check reads every hold that erasure owns; they are bounded by the judgments that composed the decisions it erased, and a limit could hide a pending hold and complete the erasure early."
+}

@@ -382,34 +382,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/withdrawal-hold-store.ts",
-    line: 131,
-    kind: "transition",
-    invariant: {
-      file: "apps/api/src/handlers/case-law/ingestion/supplement-ingestion.db.test.ts",
-      test: "a ruling already withdrawn is joined at its instant, and the erasure's rebuild ends that withdrawal",
-    },
-  },
-  {
-    file: "apps/api/src/lib/legal-search/withdrawal-hold-store.ts",
-    line: 238,
-    kind: "transition",
-    invariant: {
-      file: "apps/api/src/handlers/case-law/ingestion/supplement-ingestion.db.test.ts",
-      test: "erased after joining a ruling with no stored payload leave it withdrawn, counted as one that cannot be rebuilt",
-    },
-  },
-  {
-    file: "apps/api/src/lib/legal-search/withdrawal-hold-store.ts",
-    line: 254,
-    kind: "transition",
-    invariant: {
-      file: "apps/api/src/handlers/case-law/ingestion/supplement-ingestion.db.test.ts",
-      test: "by a raw delete that fails is held, and its retry completes it",
-    },
-  },
-  {
-    file: "apps/api/src/lib/legal-search/withdrawal-hold-store.ts",
-    line: 292,
+    line: 342,
     kind: "transition",
     invariant: {
       file: "apps/api/src/handlers/case-law/ingestion/supplement-ingestion.db.test.ts",

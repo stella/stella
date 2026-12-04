@@ -28,6 +28,8 @@ import {
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
+import { transitionLifecycle } from "@/api/lib/db/transitions";
+import type { TransitionTransaction } from "@/api/lib/db/transitions";
 import {
   WITHDRAWAL_HOLD_OWNER,
   WITHDRAWAL_HOLD_STATE,
@@ -37,6 +39,7 @@ import type {
   WithdrawalHoldOwner,
   WithdrawalHoldState,
 } from "@/api/lib/legal-search/withdrawal-hold-state";
+import { WITHDRAWAL_HOLD_TRANSITIONS } from "@/api/lib/legal-search/withdrawal-hold-transitions";
 
 /** When a pending hold's owner tries again, by attempts made so far. */
 const HOLD_RETRY_DELAYS_MS = [
@@ -99,11 +102,13 @@ const holdOf = ({
 
 /**
  * Record, in the transaction that marked the decision, that this owner holds
- * it at `since`. A hold the owner already had at another instant moves to
- * this one and starts over as `state`.
+ * it at `since`. A hold the owner already had at another instant held a
+ * withdrawal the row no longer carries (the mark only joins the row's
+ * current instant), so it is replaced by a new one in `state`; a hold already
+ * at `since` is left as its owner's work left it.
  */
 export const recordWithdrawalHoldTx = async (
-  tx: Pick<Transaction, "insert" | "select">,
+  tx: Pick<Transaction, "delete" | "insert" | "select">,
   {
     key,
     since,
@@ -129,6 +134,15 @@ export const recordWithdrawalHoldTx = async (
   const nextAttemptAt = new Date(now.getTime() + holdRetryDelayMs(0));
   // audit: skip — durable owner record of a withdrawal; the withdrawal's audit row is written with its emptying
   await tx
+    .delete(caseLawWithdrawalHolds)
+    .where(
+      and(
+        holdOf(key),
+        sql`${caseLawWithdrawalHolds.since} IS DISTINCT FROM ${since}::timestamptz`,
+      ),
+    );
+  // audit: skip — durable owner record of a withdrawal; the withdrawal's audit row is written with its emptying
+  await tx
     .insert(caseLawWithdrawalHolds)
     .values({
       id: createSafeId<"caseLawWithdrawalHold">(),
@@ -140,23 +154,14 @@ export const recordWithdrawalHoldTx = async (
       state,
       nextAttemptAt,
     })
-    .onConflictDoUpdate({
+    // A mark that joined the instant the hold already names leaves the hold
+    // as its owner's work left it.
+    .onConflictDoNothing({
       target: [
         caseLawWithdrawalHolds.decisionId,
         caseLawWithdrawalHolds.ownerKind,
         caseLawWithdrawalHolds.ownerDecisionId,
       ],
-      set: {
-        since: sql`excluded.since`,
-        state: sql`excluded.state`,
-        cannotRebuildReason: null,
-        attempts: 0,
-        nextAttemptAt: sql`excluded.next_attempt_at`,
-        lastError: null,
-      },
-      // A mark that joined the instant the hold already names leaves the
-      // hold as its owner's work left it.
-      setWhere: sql`${caseLawWithdrawalHolds.since} IS DISTINCT FROM excluded.since`,
     });
 };
 
@@ -228,38 +233,83 @@ export const releaseEndedWithdrawalHoldTx = async (
   return released.length > 0;
 };
 
-/** A hold whose judgment cannot be rebuilt: counted, never retried. */
+type HoldTransitionTransaction = TransitionTransaction &
+  Pick<Transaction, "select">;
+
+const skipHoldTransitionAudit = async () => await Promise.resolve();
+
+/** The id of this owner's hold, if it has one. */
+const holdIdOf = async (
+  tx: Pick<Transaction, "select">,
+  key: WithdrawalHoldKey,
+): Promise<SafeId<"caseLawWithdrawalHold"> | undefined> =>
+  (
+    await tx
+      .select({ id: caseLawWithdrawalHolds.id })
+      .from(caseLawWithdrawalHolds)
+      .where(holdOf(key))
+      .limit(1)
+  ).at(0)?.id;
+
+/**
+ * A pending hold whose judgment cannot be rebuilt: counted, never retried. A
+ * hold that is not pending (gone, or settled) stays as it is.
+ */
 export const markWithdrawalHoldCannotRebuildTx = async (
-  tx: Pick<Transaction, "update">,
+  tx: HoldTransitionTransaction,
   key: WithdrawalHoldKey,
   reason: CannotRebuildReason,
 ): Promise<void> => {
-  // audit: skip — durable owner record of a withdrawal; state only
-  await tx
-    .update(caseLawWithdrawalHolds)
-    .set({
-      state: WITHDRAWAL_HOLD_STATE.CANNOT_REBUILD,
-      cannotRebuildReason: reason,
-      lastError: null,
-    })
-    .where(holdOf(key));
+  const id = await holdIdOf(tx, key);
+  if (id === undefined) {
+    return;
+  }
+  await transitionLifecycle({
+    tx,
+    spec: WITHDRAWAL_HOLD_TRANSITIONS,
+    id,
+    moves: {
+      state: {
+        from: [WITHDRAWAL_HOLD_STATE.PENDING],
+        to: WITHDRAWAL_HOLD_STATE.CANNOT_REBUILD,
+      },
+    },
+    set: { cannotRebuildReason: reason, lastError: null },
+    // The hold is the durable owner record of a withdrawal; the redaction
+    // owner audits the erasure.
+    recordTransitionAuditEvent: skipHoldTransitionAudit,
+  });
 };
 
-/** The absorption is complete; the hold stays as the record its revert reads. */
+/**
+ * The absorption is complete; the hold stays as the record its revert reads.
+ * A hold already absorbed at this instant (a run that joined it) stays so.
+ */
 export const markAbsorptionHoldAbsorbedTx = async (
-  tx: Pick<Transaction, "update">,
-  key: WithdrawalHoldKey,
+  tx: HoldTransitionTransaction,
+  key: WithdrawalHoldKey & {
+    ownerKind: typeof WITHDRAWAL_HOLD_OWNER.ABSORPTION;
+  },
 ): Promise<void> => {
-  // audit: skip — durable owner record of a withdrawal; state only
-  await tx
-    .update(caseLawWithdrawalHolds)
-    .set({ state: WITHDRAWAL_HOLD_STATE.ABSORBED, lastError: null })
-    .where(
-      and(
-        holdOf(key),
-        eq(caseLawWithdrawalHolds.ownerKind, WITHDRAWAL_HOLD_OWNER.ABSORPTION),
-      ),
-    );
+  const id = await holdIdOf(tx, key);
+  if (id === undefined) {
+    return;
+  }
+  await transitionLifecycle({
+    tx,
+    spec: WITHDRAWAL_HOLD_TRANSITIONS,
+    id,
+    moves: {
+      state: {
+        from: [WITHDRAWAL_HOLD_STATE.PENDING],
+        to: WITHDRAWAL_HOLD_STATE.ABSORBED,
+      },
+    },
+    set: { lastError: null },
+    // The hold is the durable owner record of a withdrawal; the absorption's
+    // emptying audits the document's removal.
+    recordTransitionAuditEvent: skipHoldTransitionAudit,
+  });
 };
 
 /**

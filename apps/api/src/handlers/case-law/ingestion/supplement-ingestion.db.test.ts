@@ -30,6 +30,7 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
+import type { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCitations,
@@ -42,6 +43,7 @@ import {
   caseLawSources,
   caseLawWithdrawalHolds,
   relations,
+  schedulerJobs,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
@@ -93,6 +95,11 @@ import {
   selectDueAbsorptionHolds,
   withdrawalHoldCensusQuery,
 } from "@/api/lib/legal-search/withdrawal-hold-store";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import {
+  createReconcileAbsorptionHoldsTask,
+  RECONCILE_ABSORPTION_HOLDS_TASK,
+} from "@/api/lib/scheduler/tasks/case-law-absorption-holds";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -2826,6 +2833,81 @@ describe("an absorption stopped part way", () => {
     await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
     expect(await retry()).toEqual({ type: "absorbed" });
     await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
+  });
+
+  test("the scheduled absorption hold task completes a due hold and records its cursor", async () => {
+    const { fixture, ruling, standalone, absorb } = await standing();
+    await absorb({
+      eraseRaw: async () => {
+        await Promise.resolve();
+        throw new TypeError("synthetic raw delete failure");
+      },
+    });
+    await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
+    const [hold] = await db
+      .select({ id: caseLawWithdrawalHolds.id })
+      .from(caseLawWithdrawalHolds)
+      .where(eq(caseLawWithdrawalHolds.decisionId, standalone.id));
+    const claimedAt = new Date("2099-01-01T00:00:00.000Z");
+    const jobId = `absorption-holds-${fixture.sourceId}`;
+    const job =
+      (
+        await db
+          .insert(schedulerJobs)
+          .values({
+            id: jobId,
+            task: RECONCILE_ABSORPTION_HOLDS_TASK,
+            schedule: { type: "interval", everyMs: 60_000 },
+            payload: { cursor: null },
+            nextRunAt: claimedAt,
+            lockedAt: claimedAt,
+            lockedBy: "absorption-holds-fixture",
+            lockedUntil: new Date(claimedAt.getTime() + 60_000),
+          })
+          .returning()
+      ).at(0) ?? panic("Missing the absorption hold job");
+    // The in-process database has one session, so the batch's own
+    // transaction is the database handle; the hold's retry runs its own.
+    const task = createReconcileAbsorptionHoldsTask({
+      scopedDb,
+      createRuntime: () =>
+        asTestRaw<ReturnType<typeof createScriptBackfillRuntime>>({
+          step: async (
+            work: (options: {
+              tx: typeof db;
+              size: number;
+              cursor: string | null;
+            }) => Promise<{ value: unknown }>,
+          ) => ({
+            value: (await work({ tx: db, size: 1, cursor: null })).value,
+          }),
+          close: async () => await Promise.resolve(),
+        }),
+    });
+    const continuations: Date[] = [];
+    try {
+      const result = await task(
+        asTestRaw<Parameters<typeof task>[0]>({
+          db,
+          job,
+          payload: job.payload,
+          dueAt: DueSlot.of(job),
+          signal: AbortSignal.timeout(30_000),
+          scheduleContinuation: (at: Date) => continuations.push(at),
+        }),
+      );
+
+      expect(result?.isOk()).toBe(true);
+      await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
+      expect(continuations).toEqual([new Date(claimedAt.getTime() + 1000)]);
+      const [stored] = await db
+        .select({ payload: schedulerJobs.payload })
+        .from(schedulerJobs)
+        .where(eq(schedulerJobs.id, jobId));
+      expect(stored?.payload).toEqual({ cursor: hold?.id });
+    } finally {
+      await db.delete(schedulerJobs).where(eq(schedulerJobs.id, jobId));
+    }
   });
 
   test("a pending absorption hold whose supplement is placed in no judgment waits for its next placement", async () => {
