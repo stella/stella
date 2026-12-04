@@ -11,6 +11,16 @@
       "reason": "Every zod 4 consumer resolves to a release outside the advisory range (>=4.6.6). The remaining reported copies are zod 3.25.76, for which no patched 3.x release exists (accepted 2026-10-24): @mcp-ui/client (pinned 7.1.1, latest, declares zod ^3.23.8) is loaded only in the browser through @tanstack/ai-react's MCP app resource renderer, so validation runs on the viewer's own client and never in the API or web server; @expo/cli (declares zod ^3.25.76 through its latest release) is @stll/mobile developer tooling outside the shipped app and server images. The acceptance is temporary: it lapses on 2026-11-23 or once the advisory is no longer reported. untilPatched is not set because zod 4.6.6 already exists, which would lapse the acceptance for copies that cannot take it.",
       "affectedPaths": ["@expo/cli/zod", "@mcp-ui/client/zod"],
       "expiresOn": "2026-11-23"
+    },
+    {
+      "id": "GHSA-37g9-w4hg-h9qr",
+      "severity": "high",
+      "package": "ws",
+      "title": "ws: Memory exhaustion DoS via unbounded automatic pong responses",
+      "owner": "supply-chain",
+      "reason": "A patched release is not currently selectable; review the dependency path before this acceptance expires.",
+      "expiresOn": "2026-12-18",
+      "affectedPaths": ["ws"]
     }
   ]
 }
