@@ -11,7 +11,10 @@ import type { MaterializePlaybookRunResult } from "@/api/lib/workflow/materializ
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
+import {
+  mcpToolHandler,
+  uncheckedMcpToolName,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -24,7 +27,7 @@ const loadLatestApprovedVersionMock = mock();
 const createPlaybookTableRunsMock = mock();
 
 const { handleMcpToolCall, listMcpTools } = await import("@/api/mcp/tools");
-const { KNOWLEDGE_TOOL_HANDLERS } = await import("@/api/mcp/knowledge-tools");
+const { KNOWLEDGE_TOOL_SET } = await import("@/api/mcp/knowledge-tools");
 
 const parseToolPayload = (
   result: Awaited<ReturnType<typeof handleMcpToolCall>>,
@@ -352,7 +355,10 @@ describe("MCP knowledge tools", () => {
       },
     ];
 
-    const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
+    const response = await mcpToolHandler(
+      KNOWLEDGE_TOOL_SET,
+      "list_clauses",
+    )({
       args: {},
       context: createContext({ scopedDb: createClauseScopedDb(rows) }),
     });
@@ -401,7 +407,10 @@ describe("MCP knowledge tools", () => {
       versions: [],
     };
 
-    const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
+    const response = await mcpToolHandler(
+      KNOWLEDGE_TOOL_SET,
+      "list_clauses",
+    )({
       args: { ids: [CLAUSE_ID], detail: "full" },
       context: createContext({
         scopedDb: createClauseDetailScopedDb(clause),
@@ -645,7 +654,10 @@ describe("MCP knowledge tools", () => {
         }),
     );
     const context = createContext({ scopedDb });
-    const read = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
+    const read = await mcpToolHandler(
+      KNOWLEDGE_TOOL_SET,
+      "list_clauses",
+    )({
       args: { ids: [CLAUSE_ID], detail: "full" },
       context,
     });

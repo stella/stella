@@ -162,7 +162,7 @@ import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpToolOutputContract } from "@/api/mcp/gateway/list-tools";
 import {
   deriveContactDisplayName,
-  MATTER_TOOL_HANDLERS,
+  MATTER_TOOL_SET,
 } from "@/api/mcp/matter-tools";
 import type { ReadCaseLawDecisionSuccess } from "@/api/mcp/public-law-handlers";
 import {
@@ -207,6 +207,7 @@ import {
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -13662,7 +13663,10 @@ describe("OpenAI-compatible MCP tools", () => {
   test.each([null, "Task details"])(
     "save_task requires a list for description %j",
     async (description) => {
-      const result = await MATTER_TOOL_HANDLERS.save_task({
+      const result = await mcpToolHandler(
+        MATTER_TOOL_SET,
+        "save_task",
+      )({
         args: { matter_id: WORKSPACE_ID, name: "Draft motion", description },
         context: createContext(),
       });

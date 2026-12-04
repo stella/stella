@@ -5,12 +5,16 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   FEEDBACK_TOOL_DEFINITIONS,
-  FEEDBACK_TOOL_HANDLERS,
+  FEEDBACK_TOOL_SET,
 } from "@/api/mcp/feedback-tools";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import {
+  mcpToolHandler,
+  uncheckedMcpToolHandler,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -35,11 +39,11 @@ const context: AuthorizedMcpRequestContext = authorizedMcpContextForTest({
   userEmail: "standard@example.test",
 });
 
-const prepare = async (args: Record<string, unknown>) => {
-  const result = await FEEDBACK_TOOL_HANDLERS.prepare_feedback({
-    args,
-    context,
-  });
+const prepareFeedback = mcpToolHandler(FEEDBACK_TOOL_SET, "prepare_feedback");
+
+const preparedPayload = (
+  result: Awaited<ReturnType<typeof prepareFeedback>>,
+) => {
   if (isMcpEgressPlan(result)) {
     throw new TypeError("Expected a finished result");
   }
@@ -52,6 +56,9 @@ const prepare = async (args: Record<string, unknown>) => {
   }
   return { payload, result };
 };
+
+const prepare = async (args: Parameters<typeof prepareFeedback>[0]["args"]) =>
+  preparedPayload(await prepareFeedback({ args, context }));
 
 const MINIMAL_ARGS = {
   kind: "bug",
@@ -92,7 +99,13 @@ describe("MCP prepare_feedback tool", () => {
   });
 
   test("rejects an unknown area rather than guessing one", async () => {
-    const { result } = await prepare({ ...MINIMAL_ARGS, area: "invoicing" });
+    const { result } = preparedPayload(
+      await uncheckedMcpToolHandler(
+        FEEDBACK_TOOL_SET,
+        "prepare_feedback",
+        "sends an unknown area",
+      )({ args: { ...MINIMAL_ARGS, area: "invoicing" }, context }),
+    );
 
     expect(result.status).toBe("error");
   });
@@ -202,7 +215,11 @@ describe("submit_feedback approval binding", () => {
   };
 
   const submitError = async (args: Record<string, unknown>) => {
-    const result = await FEEDBACK_TOOL_HANDLERS.submit_feedback({
+    const result = await uncheckedMcpToolHandler(
+      FEEDBACK_TOOL_SET,
+      "submit_feedback",
+      "sends reports the approval binding refuses",
+    )({
       args: { ...args, confirm: true },
       context,
     });
@@ -227,7 +244,11 @@ describe("submit_feedback approval binding", () => {
   test("a report prepared for another user is refused", async () => {
     const { report, approvalToken } = await preparedSubmission();
 
-    const result = await FEEDBACK_TOOL_HANDLERS.submit_feedback({
+    const result = await uncheckedMcpToolHandler(
+      FEEDBACK_TOOL_SET,
+      "submit_feedback",
+      "replays a prepared report, read at run time, as another user",
+    )({
       args: { ...report, approval_token: approvalToken, confirm: true },
       context: { ...context, userId: toSafeId<"user">("user_2") },
     });
