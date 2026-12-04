@@ -8,7 +8,14 @@ English `core` domain is in the startup bundle (`shell-messages.ts`); the
 root loads every domain of the reader's locale before it renders
 (`loadLocaleMessages` in `i18n-store.ts`). A key whose domain is not loaded
 panics in development and tests and is reported in production
-(`intl-errors.ts`). `no-eager-message-catalog` and the startup bundle gate
+(`intl-errors.ts`).
+
+The store's `catalog` says what is loaded: the shell, a first load, a ready
+locale, or a switch with the previous locale still rendering. Code outside
+React that can run before a locale is ready (transport errors, session and
+sign-in toasts) translates with `getCoreTranslator()`, which accepts only
+`core` keys; everything else uses `getTranslator()`, which reads the whole
+catalog once a locale is ready. `no-eager-message-catalog` and the startup bundle gate
 keep other catalogs out of the startup bundle.
 
 ## Feature catalogs

@@ -19,7 +19,7 @@ import { panic } from "better-result";
 import { IntlProvider, useMessages, useTimeZone } from "use-intl";
 import { createTranslator } from "use-intl/core";
 
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import type { SupportedLanguage } from "@/i18n/i18n-store";
 import { intlErrorHandlers } from "@/i18n/intl-errors";
 import { useRenderedMessageLocale } from "@/i18n/rendered-message-locale";
@@ -92,7 +92,7 @@ export const defineFeatureCatalog = <TMessages extends CatalogMessages>(
   };
 
   const Loaded = ({ children }: { children: ReactNode }) => {
-    const lang = useI18nStore((state) => state.loadedLang);
+    const lang = useI18nStore(selectLoadedLang);
     preload(lang);
     const messages = use(
       loading.get(lang) ??

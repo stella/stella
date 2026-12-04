@@ -13,6 +13,8 @@ import {
   getFormattingLocale,
   initializeRenderedLocale,
   loadLocaleMessages,
+  selectLoadedLang,
+  selectRenderedMessages,
   useI18nStore,
 } from "@/i18n/i18n-store";
 import {
@@ -30,7 +32,9 @@ beforeEach(() => {
   initialI18nState = useI18nStore.getState();
 });
 afterEach(async () => {
-  await useI18nStore.getState().loadMessages(initialI18nState.loadedLang);
+  await useI18nStore
+    .getState()
+    .loadMessages(selectLoadedLang(initialI18nState));
   useI18nStore.setState(initialI18nState);
 });
 
@@ -58,7 +62,8 @@ const sessionFor = ({ id, locale }: { id: string; locale: UiLocale }) => ({
 });
 
 const DocumentSnapshot = () => {
-  const { loadedLang, messages } = useI18nStore((state) => state);
+  const loadedLang = useI18nStore(selectLoadedLang);
+  const messages = useI18nStore(selectRenderedMessages);
   return createElement(
     "html",
     { lang: loadedLang },
@@ -123,7 +128,7 @@ test("public server presentation uses the visitor locale without reading identit
         }),
       );
       expect(profileReads).toBe(0);
-      expect(useI18nStore.getState().loadedLang).toBe("de");
+      expect(selectLoadedLang(useI18nStore.getState())).toBe("de");
       expect(queryClient.getQueryCache().getAll()).toEqual([]);
       expect(renderToStaticMarkup(createElement(DocumentSnapshot))).toContain(
         "Rechtsdatenbank",

@@ -9,7 +9,7 @@ import {
   closeInspectorTabsForEntities,
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -58,7 +58,7 @@ export const useCreateEntities = () => {
         fingerprintKey: "useCreateEntities:failure",
         scope: { type: "handler", handlerId: "useCreateEntities:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -95,7 +95,7 @@ export const useDeleteEntities = () => {
         fingerprintKey: "useDeleteEntities:failure",
         scope: { type: "handler", handlerId: "useDeleteEntities:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -126,7 +126,7 @@ export const useMoveEntity = () => {
         fingerprintKey: "useMoveEntity:failure",
         scope: { type: "handler", handlerId: "useMoveEntity:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -176,7 +176,7 @@ export const useCreateFolderFromSelection = () => {
           handlerId: "entities.folder-from-selection.create",
         },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };

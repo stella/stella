@@ -23,7 +23,7 @@ import {
   resolveRequestMethod,
   takeBootPrefetch,
 } from "@/boot-prefetch";
-import { getTranslator, useI18nStore } from "@/i18n/i18n-store";
+import { getTranslator, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { reportUnhandledAuthClientError } from "@/lib/account/auth-code-report";
 import { requireBrowserStorage } from "@/lib/account/browser-storage";
 import { notifyStepUp } from "@/lib/account/mcp-step-up";
@@ -244,7 +244,7 @@ const createStellaAuthClient = (redirectMode: "automatic" | "manual") =>
       customFetchImpl,
       headers: {
         get "Accept-Language"() {
-          return useI18nStore.getState().lang;
+          return selectLang(useI18nStore.getState());
         },
       },
       ...(redirectMode === "automatic"

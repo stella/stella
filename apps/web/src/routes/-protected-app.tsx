@@ -80,7 +80,7 @@ import { PlaybookPaneLeaveConfirmation } from "@/features/knowledge/playbook-edi
 import { GlobalTimer } from "@/features/time-timers/global-timer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { ChromeHeaderActionsSlot } from "@/lib/chrome-header-actions";
@@ -629,10 +629,10 @@ function WorkspaceInspectorSidePanel({
     sidebarWidth,
     viewportWidth,
   });
-  // Re-run the offset effect once the new bundle applies: `loadedLang` (not
-  // `lang`) is what flips document.documentElement.dir, so depending on it
-  // reads the correct direction.
-  const loadedLang = useI18nStore((s) => s.loadedLang);
+  // Re-run the offset effect once the new bundle applies: the loaded language
+  // (not the one loading) is what flips document.documentElement.dir, so
+  // depending on it reads the correct direction.
+  const loadedLang = useI18nStore(selectLoadedLang);
 
   // Rail is always shown; only when there are real tabs and the
   // user hasn't minimized do we widen to the full pane width.

@@ -31,9 +31,8 @@ const {
 const { InfiniteQueryObserver, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
-const { createTranslator } = await import("use-intl/core");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { setTranslator } = await import("@/i18n/translator");
+const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { VerificationGraph } = await import("./verification-graph");
 const { Chronology } = await import("./chronology");
@@ -71,7 +70,7 @@ const mount = async (
   page: VerificationGraphPage = graphPage(),
   run = firstStatementRun(),
 ) => {
-  setTranslator(createTranslator({ locale: "en", messages }));
+  installReadyTranslators("en", messages);
   const client = new QueryClient({
     defaultOptions: {
       queries: { enabled: false, retry: false, staleTime: Infinity },

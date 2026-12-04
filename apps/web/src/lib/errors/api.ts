@@ -69,7 +69,7 @@ import type { SsoSettingsRefusalCode } from "@stll/api-contract/sso";
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-contacts";
 
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
 import { API_ERROR_TAG } from "@/lib/errors/api-tag";
@@ -198,7 +198,7 @@ export function unwrapApiResponse<T>(response: ApiResponse<T>): T {
 
 export const toAPIError = (error: ToAPIErrorProps): APIError => {
   if (error.kind !== undefined) {
-    const t = getTranslator();
+    const t = getCoreTranslator();
     let message: string;
     switch (error.kind) {
       case "network":
@@ -534,7 +534,7 @@ export const apiCodeMessage = (code: string): string | undefined =>
 
 /** The message for the first field a rejected request named. */
 const validationIssueMessage = (issue: ApiValidationIssue): string => {
-  const t = getTranslator();
+  const t = getCoreTranslator();
   switch (issue.constraint) {
     case "maxLength":
       return issue.limit === undefined
@@ -669,7 +669,7 @@ const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
         "resolution" in clause && clause.resolution === "override"
           ? "errors.apiCodes.clauseDirectivesOverrideInvalidDetails"
           : "errors.apiCodes.clauseDirectivesInvalidDetails";
-      return getTranslator()(key, {
+      return getCoreTranslator()(key, {
         slotName: clause.slotKey,
         clauseName,
       });

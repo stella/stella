@@ -1,5 +1,0 @@
-{
-  "metric": "as-casts",
-  "delta": 1,
-  "reason": "The startup catalog is the English core domain typed as the total catalog, so one translator type serves every caller; the root loads every domain before any route renders. Replaced when catalogs load per route."
-}
