@@ -1,6 +1,7 @@
 {
   "capture": "recorded",
-  "sha256": "f55ec668ca3a99a642728efd7e2518cf61d138311c9b67d00cd3cb248118b4b6",
+  "sha256": "0ff6ebd027d078f5e93ceebc3f0ecda6fd93aa9322b6a0744775f48c275f7e4c",
   "sourceUrl": "https://hudoc.echr.coe.int/app/conversion/docx?library=ECHR&id=001-182297&filename=001-182297.docx",
-  "capturedAt": "2026-12-02T17:18:51.460Z"
+  "capturedAt": "2026-12-02T17:18:51.460Z",
+  "note": "Document properties (docProps) cleared for the fixture metadata check; every other part is the content HUDOC served. Served response SHA-256 f55ec668ca3a99a642728efd7e2518cf61d138311c9b67d00cd3cb248118b4b6."
 }
