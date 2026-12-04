@@ -351,6 +351,21 @@ test("redirects console.write diagnostics with string and binary chunks", async 
   expect(output.read()).toBe("log\n✓ binary\n");
 });
 
+test("prints a repeated warning once", () => {
+  const output = new PassThrough();
+  output.setEncoding("utf-8");
+  const target = { ...console };
+  redirectEvalConsole(target, output);
+
+  target.warn("tool sent with strict: false", { tool: "a" });
+  target.warn("tool sent with strict: false", { tool: "a" });
+  target.warn("tool sent with strict: false", { tool: "b" });
+
+  expect(output.read()).toBe(
+    "tool sent with strict: false { tool: 'a' }\ntool sent with strict: false { tool: 'b' }\n",
+  );
+});
+
 describe("summarizeEvalRuns", () => {
   test("counts outcomes per model and leaves errors out of the pass rate", async () => {
     const records = (await run({ models: ["model-a", "unknown"] })).unwrap();

@@ -7,7 +7,7 @@
 import type { TokenUsage } from "@tanstack/ai";
 import { panic, Result, TaggedError } from "better-result";
 import { Console } from "node:console";
-import { parseArgs } from "node:util";
+import { format, parseArgs } from "node:util";
 import * as v from "valibot";
 
 import { toJsonValue } from "@/api/lib/json-value";
@@ -597,7 +597,10 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
   });
 };
 
-/** Route library diagnostics to stderr so stdout stays a Markdown report. */
+/**
+ * Route library diagnostics to stderr so stdout stays a Markdown report, and
+ * print a warning once however many model calls repeat it.
+ */
 export const redirectEvalConsole = (
   target: typeof console,
   stderr: NodeJS.WritableStream,
@@ -612,6 +615,15 @@ export const redirectEvalConsole = (
   target.group = stderrConsole.group.bind(stderrConsole);
   target.groupCollapsed = stderrConsole.groupCollapsed.bind(stderrConsole);
   target.groupEnd = stderrConsole.groupEnd.bind(stderrConsole);
+  const warned = new Set<string>();
+  target.warn = (...data) => {
+    const line = format(...data);
+    if (warned.has(line)) {
+      return;
+    }
+    warned.add(line);
+    stderrConsole.warn(...data);
+  };
   target.write = (...data) => {
     let size = 0;
     for (const chunk of data) {
