@@ -418,6 +418,25 @@
         "deviceActions": "Weitere Aktionen: {device}",
         "devicesDescription": "Standorte sind ungefähr und beruhen auf der IP-Adresse. Zeigen Sie auf einen Ort oder wählen Sie ihn aus, um ihn auf einer Karte zu sehen.",
         "devicesTitle": "Angemeldete Geräte",
+        "emails": {
+          "description": "Kürzlich von stella für Ihr Konto versendete Sicherheits-E-Mails. Öffnen Sie diese Liste direkt in stella, um zu prüfen, ob eine Sicherheits-E-Mail wirklich von uns stammt.",
+          "empty": "In den letzten {days} Tagen wurden keine Sicherheits-E-Mails protokolliert.",
+          "kind": {
+            "newDeviceSignIn": "Hinweis auf Anmeldung von neuem Gerät",
+            "organizationRoleElevated": "Organisationsrolle aktualisiert",
+            "signInMethodUnlinked": "Anmeldemethode entfernt",
+            "twoFactorBackupCodesRegenerated": "Backup-Codes neu erstellt",
+            "twoFactorDisabled": "Zwei-Faktor-Authentifizierung deaktiviert",
+            "twoFactorEnabled": "Zwei-Faktor-Authentifizierung aktiviert"
+          },
+          "outcome": {
+            "accepted": "Übergeben",
+            "acceptedUntracked": "Gesendet (nicht verfolgt)",
+            "failed": "Senden fehlgeschlagen",
+            "skipped": "Nicht gesendet"
+          },
+          "title": "Sicherheits-E-Mails"
+        },
         "mapLabel": "Karte: {place}",
         "navReviewCount": "{count, plural, one {# Anmeldung zu prüfen} other {# Anmeldungen zu prüfen}}",
         "newBadge": "Neu · zu prüfen",

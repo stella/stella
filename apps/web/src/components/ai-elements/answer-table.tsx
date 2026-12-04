@@ -23,6 +23,7 @@ import {
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { SegmentedIconToggle } from "@stll/ui/segmented-icon-toggle";
 import { Separator } from "@stll/ui/separator";
+import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import {
   Table,
   TableBody,
@@ -521,6 +522,8 @@ const AnswerTableFrame = ({
         className={cn(SCROLLER_CLASS[placement])}
         data-slot="answer-table-scroller"
         ref={scrollerRef}
+        // A wide answer table scrolls its columns inside the card.
+        {...SIDEWAYS_SCROLLER_PROPS}
       >
         {children}
       </div>

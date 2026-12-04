@@ -1,5 +1,6 @@
 import { lazy, useState } from "react";
 
+import { SIDEWAYS_SCROLLER_ATTRIBUTE } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
 
 import { activeLegalDocumentRef } from "@/components/ai-suggestions/active-legal-document";
@@ -234,6 +235,9 @@ const DocxHorizontalScrollbar = () => {
       const boundScrollElement = scrollElement;
       const previousOverflowX = boundScrollElement.style.overflowX;
       boundScrollElement.style.overflowX = "hidden";
+      // A zoomed page is wider than the viewer on purpose; the track below
+      // scrolls it sideways in place of the hidden native bar.
+      boundScrollElement.setAttribute(SIDEWAYS_SCROLLER_ATTRIBUTE, "");
 
       const resizeObserver = new ResizeObserver(updateThumb);
       resizeObserver.observe(boundScrollElement);
@@ -276,6 +280,7 @@ const DocxHorizontalScrollbar = () => {
         boundScrollElement.removeEventListener("scroll", updateThumb);
         boundScrollElement.removeEventListener("wheel", handleWheel);
         boundScrollElement.style.overflowX = previousOverflowX;
+        boundScrollElement.removeAttribute(SIDEWAYS_SCROLLER_ATTRIBUTE);
       };
     };
 

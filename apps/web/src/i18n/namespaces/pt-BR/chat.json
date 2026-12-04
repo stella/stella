@@ -508,6 +508,7 @@
       "refusalHarnessUnavailable": "O agente de programação do seu computador não pode atender a esta solicitação agora. Verifique-o no stella desktop.",
       "refusalModelUnavailable": "O agente de programação do seu computador não oferece mais este modelo. Escolha outro em Executar em.",
       "refusalNoComputer": "Nenhum dos seus computadores está conectado.",
+      "refusalOrganizationOff": "Sua organização não permite que a IA seja executada nos computadores dos membros.",
       "refusalPermissionAboveLimit": "Sua organização não permite essas permissões. Escolha outra opção em Permissões.",
       "refusalPermissionUnavailable": "O agente de programação do seu computador não pode ser executado com essas permissões. Escolha outra opção em Permissões.",
       "refusalReasoningEffortUnavailable": "O agente de programação do seu computador não oferece este nível de raciocínio para o modelo. Escolha outro em Nível de raciocínio.",
@@ -527,13 +528,12 @@
       "stateNeedsLogin": "É preciso entrar",
       "stateNotInstalled": "Não instalado",
       "stateOffline": "Computador offline",
+      "stateOrganizationOff": "Desativado pela sua organização",
       "stateUnavailable": "Indisponível no momento",
       "stateUnsupported": "Esta versão não é compatível",
       "waitingForComputer": "Aguardando seu computador se reconectar…",
       "waitingForPickup": "Aguardando seu computador assumir esta resposta…",
-      "waitingSentAt": "Enviado às {time}",
-      "stateOrganizationOff": "Desativado pela sua organização",
-      "refusalOrganizationOff": "Sua organização não permite que a IA seja executada nos computadores dos membros."
+      "waitingSentAt": "Enviado às {time}"
     },
     "localRunQuestion": {
       "chooseSeveral": "Escolha todas as que se aplicam",
