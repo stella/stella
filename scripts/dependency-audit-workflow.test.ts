@@ -166,8 +166,28 @@ test("remediation commits use the shared signed action and app identity", () => 
     "model-catalog-check",
     "Open or update the refresh PR",
   );
+  const decision = step(
+    auditWorkflow,
+    "remediate",
+    "Decide remediation proposal update",
+  );
   expect(prepare.id).toBe("remediation");
-  expect(commit.if).toBe("steps.remediation.outputs.changed == 'true'");
+  // An unchanged or queued proposal keeps its head, so a main push never
+  // disarms it; the decision compares exactly the paths the commit carries.
+  expect(decision.id).toBe("decision");
+  expect(decision.if).toBe("steps.remediation.outputs.changed == 'true'");
+  const pathspecs = (commit.with?.["paths"] ?? "")
+    .trim()
+    .split("\n")
+    .map((pathspec) => (pathspec.includes(":") ? `'${pathspec}'` : pathspec));
+  expect(decision.run).toBe(
+    [
+      "bash scripts/refresh-pr-decision.sh",
+      prepare.env?.["FIX_BRANCH"],
+      ...pathspecs,
+    ].join(" "),
+  );
+  expect(commit.if).toBe("steps.decision.outputs.outcome == 'write'");
   expect(commit.uses).toBe(catalogCommit.uses);
   expect(commit.with?.["token"]).toBe(
     githubExpression("steps.app-token.outputs.token"),
@@ -194,7 +214,9 @@ test("remediation commits use the shared signed action and app identity", () => 
     githubExpression("steps.app-token.outputs.token"),
   );
   expect(hold.env?.["PR_NUMBER"]).toBe(
-    githubExpression("steps.signed-commit.outputs.pull-request-number"),
+    githubExpression(
+      "steps.signed-commit.outputs.pull-request-number || steps.decision.outputs.pull-request-number",
+    ),
   );
   expect(hold.run).toBe('gh pr edit "$PR_NUMBER" --add-label hold');
 });
