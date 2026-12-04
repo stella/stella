@@ -66,6 +66,7 @@ const ARES_COMPANY_FIXTURE: AresCompany = {
   dateRegistered: null,
   czNace: [],
   registryUrl: "https://example.invalid/27082440",
+  source: "res",
   status: null,
   courtFile: null,
   shareCapital: null,

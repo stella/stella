@@ -23,6 +23,7 @@ const company: AresCompany = {
   dateRegistered: "2003-08-26",
   czNace: [],
   registryUrl: "https://ares.gov.cz/ekonomicke-subjekty?ico=27082440",
+  source: "res",
   status: "AKTIVNI",
   courtFile: { court: "Městský soud v Praze", section: "B", insert: "8573" },
   shareCapital: "10 000 000 Kc",

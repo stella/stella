@@ -51,6 +51,7 @@
     "./ares/court-names": "./src/ares/court-names.ts",
     "./ares/default-format": "./src/ares/default-format.ts",
     "./ares/legal-forms": "./src/ares/legal-forms.ts",
+    "./ares/sources": "./src/ares/sources.ts",
     "./browser": "./src/browser.ts",
     "./brreg": "./src/brreg/index.ts",
     "./brreg/default-format": "./src/brreg/default-format.ts",
