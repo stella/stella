@@ -67,7 +67,7 @@ import {
   LOCAL_MODULE_CAPABILITIES,
   outboundTransportReferences,
   readTransportFreeSubpaths,
-  repositoryFileReader,
+  repositoryReader,
 } from "./outbound-transport-ownership";
 import {
   ROOT_CONNECTION_DOORS,
@@ -2800,9 +2800,7 @@ const transportFreeSubpathsOf = (context: ScanContext) => {
   if (known !== undefined) {
     return known;
   }
-  const set = readTransportFreeSubpaths({
-    readFile: repositoryFileReader(context.root),
-  });
+  const set = readTransportFreeSubpaths(repositoryReader(context.root));
   const read = { set, key: [...set].toSorted().join("\n") };
   TRANSPORT_FREE_SUBPATHS.set(context, read);
   return read;

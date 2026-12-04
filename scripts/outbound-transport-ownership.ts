@@ -1033,8 +1033,13 @@ export const outboundTransportReferences = ({
   return [...capabilities].toSorted();
 };
 
-/** A repository file's text, or undefined when there is none to read. */
-export type ReadRepositoryFile = (file: string) => string | undefined;
+/** Reads one tree: a file's text, and the entries of a directory. */
+export type RepositoryReader = {
+  /** A file's text, or undefined when there is none to read. */
+  read: (file: string) => string | undefined;
+  /** The entry names of a directory, or none when it is not there. */
+  list: (directory: string) => readonly string[];
+};
 
 const NO_TRANSPORT_FREE_SUBPATHS: ReadonlySet<string> = new Set();
 
@@ -1091,14 +1096,12 @@ const RELATIVE_SOURCE_EXTENSIONS: readonly (readonly [string, string])[] = [
   [".cjs", ".cts"],
 ];
 
-// The package file a relative specifier names, as the bundler resolves it.
-const resolveRelative = (
-  from: string,
-  specifier: string,
-  readFile: ReadRepositoryFile,
-): string | undefined => {
-  const target = path.posix.join(path.posix.dirname(from), specifier);
-  const candidates = [
+// The file a relative path names, as the bundler resolves it.
+const resolveSourceFile = (
+  target: string,
+  reader: RepositoryReader,
+): string | undefined =>
+  [
     target,
     ...RELATIVE_SOURCE_EXTENSIONS.flatMap(([emitted, source]) =>
       target.endsWith(emitted)
@@ -1108,132 +1111,318 @@ const resolveRelative = (
     `${target}.ts`,
     `${target}.tsx`,
     `${target}/index.ts`,
-  ];
-  return candidates.find((candidate) => readFile(candidate) !== undefined);
+  ].find((candidate) => reader.read(candidate) !== undefined);
+
+/**
+ * Bare modules a graph-classified package may load without counting as a
+ * transport: libraries that compute in process. Everything else bare is a
+ * transport unless it is a workspace dependency the census lists no
+ * transport in.
+ */
+const PURE_PACKAGE_DEPENDENCIES: ReadonlySet<string> = new Set([
+  "@stll/stdnum",
+  "better-result",
+  "saxes",
+  "temporal-polyfill",
+]);
+
+const CENSUS_FILE = "scripts/outbound-transport-census.ts";
+
+// The bare package a specifier names: `@scope/name` or `name`.
+const packageOfSpecifier = (specifier: string): string =>
+  specifier
+    .split("/")
+    .slice(0, specifier.startsWith("@") ? 2 : 1)
+    .join("/");
+
+// Manifests are JSON and tsconfigs JSON with comments; one reader takes both.
+const readJson = (text: string | undefined): unknown =>
+  text === undefined ? undefined : Bun.JSONC.parse(text);
+
+const recordField = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Reflect.get(value, key)
+    : undefined;
+
+// Workspace package names, each with its directory.
+const workspacePackages = (reader: RepositoryReader): Map<string, string> =>
+  new Map(
+    reader.list("packages").flatMap((entry) => {
+      const name = recordField(
+        readJson(reader.read(`packages/${entry}/package.json`)),
+        "name",
+      );
+      return typeof name === "string" ? [[name, `packages/${entry}`]] : [];
+    }),
+  );
+
+// The package directories the tree's own census lists a transport in, or
+// undefined when the census cannot be read, so no dependency counts as free.
+const censusPackageDirectories = (
+  reader: RepositoryReader,
+): ReadonlySet<string> | undefined => {
+  const census = reader.read(CENSUS_FILE);
+  return census === undefined
+    ? undefined
+    : new Set(
+        [...census.matchAll(/path:\s*"(packages\/[^/"]+)\//gu)].flatMap(
+          ([, directory]) => (directory === undefined ? [] : [directory]),
+        ),
+      );
 };
 
 type GraphClassifiedPackage = (typeof GRAPH_CLASSIFIED_PACKAGES)[number];
 
-// Each export of a package as the specifier an importer writes and the
-// source file it names; undefined when the manifest cannot be read.
+// Each export of a package under the module id an importer's specifier
+// canonicalises to, with the source file it names; undefined for an export
+// that names no single file (a pattern, conditions) or that shares its id
+// with another export.
 const packageExports = (
   { name, directory }: GraphClassifiedPackage,
-  readFile: ReadRepositoryFile,
-): Map<string, string | undefined> | undefined => {
-  const manifest = readFile(`${directory}/package.json`);
-  if (manifest === undefined) {
-    return undefined;
+  manifest: unknown,
+): Map<string, string | undefined> => {
+  const exports = recordField(manifest, "exports");
+  let entries: [string, unknown][] = [];
+  if (typeof exports === "string") {
+    entries = [[".", exports]];
+  } else if (typeof exports === "object" && exports !== null) {
+    entries = Object.entries(exports);
   }
-  const parsed: unknown = JSON.parse(manifest);
-  const exports: unknown =
-    typeof parsed === "object" && parsed !== null
-      ? Reflect.get(parsed, "exports")
-      : undefined;
-  if (typeof exports !== "object" || exports === null) {
-    return undefined;
-  }
-  return new Map(
-    Object.entries(exports).map(([key, target]: [string, unknown]) => [
-      key === "." ? name : `${name}/${key.replace(/^\.\//u, "")}`,
-      // A pattern or a conditional export names no single file to follow.
+  const byId = new Map<string, string | undefined>();
+  for (const [key, target] of entries) {
+    const specifier =
+      key === "." ? name : `${name}/${key.replace(/^\.\//u, "")}`;
+    const id = canonicalModuleId(specifier, `${directory}/package.json`);
+    const file =
       typeof target === "string" && !key.includes("*")
         ? path.posix.join(directory, target)
-        : undefined,
-    ]),
-  );
+        : undefined;
+    byId.set(id, byId.has(id) ? undefined : file);
+  }
+  return byId;
 };
 
-type TransportFreeSubpathsOptions = {
-  readFile: ReadRepositoryFile;
-  census?: readonly Pick<OutboundTransportCensusEntry, "path">[];
+// The file a tsconfig `paths` entry gives a specifier, when one does: an
+// exact key first, else the longest `prefix*suffix` pattern that matches.
+const pathMappedFile = (
+  specifier: string,
+  tsconfig: string,
+  reader: RepositoryReader,
+): string | undefined => {
+  const options = recordField(
+    readJson(reader.read(tsconfig)),
+    "compilerOptions",
+  );
+  const paths = recordField(options, "paths");
+  if (typeof paths !== "object" || paths === null) {
+    return undefined;
+  }
+  const baseUrl = recordField(options, "baseUrl");
+  const base = path.posix.join(
+    path.posix.dirname(tsconfig),
+    typeof baseUrl === "string" ? baseUrl : ".",
+  );
+  const matches = Object.entries(paths).flatMap(([key, targets]) => {
+    const [prefix = "", suffix = ""] = key.split("*");
+    const exact = !key.includes("*") && key === specifier;
+    const pattern =
+      key.includes("*") &&
+      specifier.startsWith(prefix) &&
+      specifier.endsWith(suffix) &&
+      specifier.length >= prefix.length + suffix.length;
+    if (!exact && !pattern) {
+      return [];
+    }
+    const star = exact
+      ? ""
+      : specifier.slice(prefix.length, specifier.length - suffix.length);
+    return [
+      {
+        rank: exact ? Number.POSITIVE_INFINITY : prefix.length,
+        targets: Array.isArray(targets) ? targets : [],
+        star,
+      },
+    ];
+  });
+  const best = matches.toSorted((left, right) => right.rank - left.rank).at(0);
+  return best?.targets
+    .flatMap((target: unknown) =>
+      typeof target === "string"
+        ? [
+            resolveSourceFile(
+              path.posix.join(
+                base,
+                target.replace("*", () => best.star),
+              ),
+              reader,
+            ),
+          ]
+        : [],
+    )
+    .find((file) => file !== undefined);
 };
+
+// Every tsconfig of the root, an app or a package that maps a module path.
+// One that extends another is covered by reading the one that states it.
+const pathMappingConfigs = (reader: RepositoryReader): string[] =>
+  [
+    "",
+    ...["apps", "packages"].flatMap((root) =>
+      reader.list(root).map((entry) => `${root}/${entry}`),
+    ),
+  ].flatMap((directory) =>
+    reader
+      .list(directory)
+      .filter((file) => /^tsconfig[\w.-]*\.json$/u.test(file))
+      .map((file) => (directory === "" ? file : `${directory}/${file}`))
+      .filter((file) => reader.read(file)?.includes('"paths"') === true),
+  );
+
+// Why a file cannot be followed or reaches a transport by itself, and the
+// files it loads inside its package otherwise.
+type FileEdges =
+  | { readonly kind: "transport" }
+  | { readonly kind: "follow"; readonly files: readonly string[] };
 
 /**
  * The subpaths of each graph-classified package whose module graph inside
- * the package reaches no transport. A graph that leaves the package by a
- * relative path, names a file or export that is not there, or loads a module
- * by a computed name is not followed, and its subpath counts as a transport.
+ * the package reaches no transport. Only what the tree itself states is
+ * read: its manifests, its tsconfig path maps and its census. A file that
+ * acquires a transport ends the walk; so does anything that cannot be
+ * followed, which counts as a transport: a file or export that is not there,
+ * a relative path out of the package, a module loaded by a computed name, an
+ * alias, an undeclared or transport-listing dependency, or an import a
+ * tsconfig maps to another file than the export does.
  */
-export const readTransportFreeSubpaths = ({
-  readFile,
-  census = OUTBOUND_TRANSPORT_CENSUS,
-}: TransportFreeSubpathsOptions): ReadonlySet<string> => {
+export const readTransportFreeSubpaths = (
+  reader: RepositoryReader,
+): ReadonlySet<string> => {
   const free = new Set<string>();
+  const workspaces = workspacePackages(reader);
+  const transportDirectories = censusPackageDirectories(reader);
+  const configs = pathMappingConfigs(reader);
   for (const pkg of GRAPH_CLASSIFIED_PACKAGES) {
-    const exports = packageExports(pkg, readFile);
-    if (exports === undefined) {
-      continue;
-    }
-    const listed = new Set<string>(
-      census
-        .map(({ path: owner }) => owner)
-        .filter((owner) => owner.startsWith(`${pkg.directory}/`)),
-    );
-    const reaches = new Map<string, boolean>();
-    const reachesTransport = (file: string): boolean => {
-      const known = reaches.get(file);
+    const manifest = readJson(reader.read(`${pkg.directory}/package.json`));
+    const exports = packageExports(pkg, manifest);
+    const dependencies = recordField(manifest, "dependencies");
+    const pureDependency = (dependency: string): boolean => {
+      if (PURE_PACKAGE_DEPENDENCIES.has(dependency)) {
+        return true;
+      }
+      const directory = workspaces.get(dependency);
+      return (
+        directory !== undefined &&
+        recordField(dependencies, dependency) !== undefined &&
+        transportDirectories !== undefined &&
+        !transportDirectories.has(directory)
+      );
+    };
+    const ownExport = (specifier: string, from: string) =>
+      exports.get(canonicalModuleId(specifier, from));
+    const edges = new Map<string, FileEdges>();
+    const edgesOf = (file: string): FileEdges => {
+      const known = edges.get(file);
       if (known !== undefined) {
         return known;
       }
-      // A cycle back to a file being read adds nothing the first visit does
-      // not already follow.
-      reaches.set(file, false);
-      const text = readFile(file);
+      const text = reader.read(file);
       const specifiers =
         text === undefined ? undefined : loadedSpecifiers(file, text);
-      const result =
-        listed.has(file) ||
-        text === undefined ||
-        specifiers === undefined ||
-        acquiresTransport(file, text, pkg.name) ||
-        specifiers.some((specifier) => {
-          if (specifier.startsWith(".")) {
-            const target = resolveRelative(file, specifier, readFile);
+      const files: string[] = [];
+      const followed =
+        text !== undefined &&
+        specifiers !== undefined &&
+        !acquiresTransport(file, text, pkg.name) &&
+        specifiers.every((specifier) => {
+          let target: string | undefined;
+          if (specifier.startsWith("./") || specifier.startsWith("../")) {
+            target = resolveSourceFile(
+              path.posix.join(path.posix.dirname(file), specifier),
+              reader,
+            );
+          } else if (
+            specifier === pkg.name ||
+            specifier.startsWith(`${pkg.name}/`)
+          ) {
+            target = ownExport(specifier, file);
+          } else {
+            // An alias or an absolute path names no package to read.
             return (
-              target === undefined ||
-              !target.startsWith(`${pkg.directory}/`) ||
-              reachesTransport(target)
+              !/^(?:[#/~]|@\/)/u.test(specifier) &&
+              pureDependency(packageOfSpecifier(specifier))
             );
           }
-          if (specifier === pkg.name || specifier.startsWith(`${pkg.name}/`)) {
-            const target = exports.get(specifier);
-            return target === undefined || reachesTransport(target);
+          if (target === undefined || !target.startsWith(`${pkg.directory}/`)) {
+            return false;
           }
-          // Another module's own transports are read by the rules above.
-          return false;
+          files.push(target);
+          return true;
         });
-      reaches.set(file, result);
+      const result: FileEdges = followed
+        ? { kind: "follow", files }
+        : { kind: "transport" };
+      edges.set(file, result);
       return result;
     };
-    for (const [specifier, file] of exports) {
-      if (file !== undefined && !reachesTransport(file)) {
-        free.add(specifier);
+    // One walk per export with its own visited set, so a cycle never stands
+    // for a file that has not been read to the end.
+    const reachesTransport = (start: string): boolean => {
+      const seen = new Set<string>([start]);
+      const pending = [start];
+      for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+        const next = edgesOf(file);
+        if (next.kind === "transport") {
+          return true;
+        }
+        for (const target of next.files) {
+          if (!seen.has(target)) {
+            seen.add(target);
+            pending.push(target);
+          }
+        }
+      }
+      return false;
+    };
+    for (const [id, file] of exports) {
+      const specifier = id;
+      const mappedElsewhere = configs.some((config) => {
+        const mapped = pathMappedFile(specifier, config, reader);
+        return mapped !== undefined && file !== undefined && mapped !== file;
+      });
+      if (file !== undefined && !mappedElsewhere && !reachesTransport(file)) {
+        free.add(id);
       }
     }
   }
   return free;
 };
 
+/** Reads files and directories under `root`; a missing one reads as empty. */
+export const repositoryReader = (root: string): RepositoryReader => ({
+  read: (file) => {
+    const absolute = path.join(root, file);
+    return existsSync(absolute) && statSync(absolute).isFile()
+      ? readFileSync(absolute, "utf-8")
+      : undefined;
+  },
+  list: (directory) => {
+    const absolute = path.join(root, directory);
+    return existsSync(absolute) && statSync(absolute).isDirectory()
+      ? readdirSync(absolute)
+      : [];
+  },
+});
+
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
 let repositoryFreeSubpaths: ReadonlySet<string> | undefined;
 
 /** This repository's transport-free subpaths, read once per process. */
 export const repositoryTransportFreeSubpaths = (): ReadonlySet<string> => {
-  repositoryFreeSubpaths ??= readTransportFreeSubpaths({
-    readFile: repositoryFileReader(REPOSITORY_ROOT),
-  });
+  repositoryFreeSubpaths ??= readTransportFreeSubpaths(
+    repositoryReader(REPOSITORY_ROOT),
+  );
   return repositoryFreeSubpaths;
 };
-
-/** Reads files under `root`; a missing one reads as undefined. */
-export const repositoryFileReader =
-  (root: string): ReadRepositoryFile =>
-  (file) => {
-    const absolute = path.join(root, file);
-    return existsSync(absolute) && statSync(absolute).isFile()
-      ? readFileSync(absolute, "utf-8")
-      : undefined;
-  };
 
 type ValidateOutboundTransportCensusOptions = {
   sources: ReadonlyMap<string, string>;
