@@ -99,7 +99,7 @@ const SearchField = ({
             onValueChange("");
           }}
           // The compact field's clear action fits inside its line, so
-          // typing never grows the field (its touch area still reaches 44px).
+          // typing never grows the field.
           size={size === CONTROL_SIZE.sm ? "icon-2xs" : "icon-xs"}
           type="button"
           variant="ghost"

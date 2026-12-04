@@ -18,6 +18,14 @@ type SourceFileIndexOptions = {
 
 export const containsJsxTag = (sourceText: string) => sourceText.includes("<");
 
+/**
+ * The per-test budget of a test that reads and parses a whole source tree.
+ * Such a test costs time in proportion to the tree, about 1-4 s on a loaded CI
+ * runner today, so Bun's 5 s default turns into a flake as the tree grows.
+ * The budget only stops a hang; keep the scan itself cheap.
+ */
+export const SOURCE_TREE_SCAN_TIMEOUT_MS = 15_000;
+
 /** A process-wide, read-once index of the sources below one root. */
 export const sourceFileIndex = (
   sourceRoot: string,

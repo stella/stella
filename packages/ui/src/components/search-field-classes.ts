@@ -1,11 +1,13 @@
+import { TOUCH_TARGET_BEHIND_CLASS } from "../lib/touch-target";
+
 /*
  * A search field's sizes, shared by `SearchField` and its loading face.
  * The standalone field is a full 44px row on phones and a text field's size
  * from `sm`. The `sm` toolbar field is drawn at the height of the `xs`
- * buttons beside it at every width (28px); under a coarse pointer it still
- * reaches 44px through an invisible area above and below the drawn box (never
- * to the sides, where the row's buttons sit) that focuses the input. Its text
- * stays 16px on phones, so focusing it does not zoom the page.
+ * buttons beside it at every width (28px); under a coarse pointer it takes
+ * the shared touch reach around the drawn box, behind its input and buttons,
+ * which focuses the input. Its text stays 16px on phones, so focusing it does
+ * not zoom the page.
  */
 
 /** The standalone field's group. */
@@ -17,8 +19,7 @@ export const SEARCH_FIELD_GROUP_CLASS = "min-h-11 sm:min-h-0";
  * classes on the wrapper draw nothing. A 26px line plus the border is the
  * 28px box of an `xs` button.
  */
-export const SEARCH_FIELD_COMPACT_GROUP_CLASS =
-  "isolate pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:top-1/2 pointer-coarse:after:-z-10 pointer-coarse:after:min-h-11 pointer-coarse:after:-translate-y-1/2 **:[input]:min-h-6.5 **:[input]:leading-6.5";
+export const SEARCH_FIELD_COMPACT_GROUP_CLASS = `isolate ${TOUCH_TARGET_BEHIND_CLASS} **:[input]:min-h-6.5 **:[input]:leading-6.5`;
 
 /** A search field face's sizes, as `SearchField` draws them. */
 export type SearchFieldFaceSize = "default" | "sm";

@@ -12,6 +12,7 @@ import {
   CONTENT_SIZED_POSITIONER_CLASS_NAME,
   IN_FLOW_POPUP_CLASS_NAME,
 } from "../lib/positioner-sizing";
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import { Kbd, type KbdKeys } from "./kbd";
 
@@ -52,7 +53,10 @@ const TooltipTrigger = (props: TooltipPrimitive.Trigger.Props) => (
  */
 const TooltipFactTrigger = ({ children }: { children: ReactNode }) => (
   <TooltipPrimitive.Trigger
-    className="decoration-foreground-placeholder hover:decoration-foreground-muted focus-visible:ring-ring relative cursor-default rounded-xs underline decoration-dotted underline-offset-2 focus-visible:ring-2 focus-visible:outline-none pointer-coarse:after:absolute pointer-coarse:after:-inset-3"
+    className={cn(
+      "decoration-foreground-placeholder hover:decoration-foreground-muted focus-visible:ring-ring relative cursor-default rounded-xs underline decoration-dotted underline-offset-2 focus-visible:ring-2 focus-visible:outline-none",
+      TOUCH_TARGET_CLASS,
+    )}
     data-slot="tooltip-trigger"
     type="button"
   >

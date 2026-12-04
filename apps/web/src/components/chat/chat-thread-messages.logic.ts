@@ -305,15 +305,15 @@ export const getFollowingAssistantRestorations = (
 };
 
 /**
- * The most a pinned user message shows: the shelf's top padding, two of the
- * bubble's 24px lines with its vertical padding, and the shelf's bottom
- * border. The pinned chrome is exactly this tall (or the message's own
- * height, when shorter).
+ * The slice a pinned user message keeps in view: its 8px top inset and the
+ * compact bubble (two 24px lines and 10px padding above and below). Only
+ * where the header pins depends on it; the pinned bubble takes its own
+ * height, so different type metrics never cut its shape.
  */
-export const STICKY_USER_HEADER_PINNED_MAX_HEIGHT_PX = 74;
+export const STICKY_USER_HEADER_PINNED_MAX_HEIGHT_PX = 76;
 
 export type StickyUserHeaderLayout = {
-  /** The pinned shelf's height. */
+  /** The slice of the header left in view once it pins. */
   pinnedHeight: number;
   /** How far the turn scrolls before the header pins: its sticky `top` is
    *  the negative of this, and the stuck sentinel sits this far down. */
@@ -323,10 +323,10 @@ export type StickyUserHeaderLayout = {
 /**
  * Where a user header of `naturalHeight` pins. It scrolls away in flow until
  * only its last `pinnedHeight` pixels are in view, and pins there showing the
- * compact shelf in exactly that slice. The answer below therefore always
+ * compact bubble at the top of that slice. The answer below therefore always
  * starts right under what is painted: the header's in-flow height never
  * changes (so scroll anchoring never fights the pin), and none of it is left
- * as an empty band between the shelf and the answer.
+ * as an empty band between the bubble and the answer.
  */
 export const stickyUserHeaderLayout = (
   naturalHeight: number,

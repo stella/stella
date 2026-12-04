@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
 import { parseSource } from "@stll/scripts/src/syntax-tree";
 
 import { APP_FRAME_SCOPE } from "../../src/routes/-app-frame-scope";
@@ -93,54 +94,66 @@ test("absent metadata inherits while unsupported metadata fails", () => {
   ).toThrow("Unsupported appFrame metadata");
 });
 
-test("docked chat census includes reader and inspector hosts but excludes non-page endpoints", () => {
-  const { hosts, providerSources } = readDockedChatHosts();
-  expect(providerSources.length).toBeGreaterThan(0);
-  expect(new Set(hosts.map(({ template }) => template)).size).toBe(
-    hosts.length,
-  );
-  expect(hosts.some(({ surfaces }) => surfaces.includes("reader"))).toBe(true);
-  expect(hosts.some(({ surfaces }) => surfaces.includes("template"))).toBe(
-    true,
-  );
-  expect(
-    hosts.some(
-      ({ template, surfaces }) =>
-        template === "/chat" && surfaces.includes("inspector"),
-    ),
-  ).toBe(true);
-  for (const template of [
-    "/law/cases/research",
-    "/law/cases/research/$tableId",
-  ]) {
+// timeout: parses every web route and component; SOURCE_TREE_SCAN_TIMEOUT_MS owns the budget.
+test(
+  "docked chat census includes reader and inspector hosts but excludes non-page endpoints",
+  () => {
+    const { hosts, providerSources } = readDockedChatHosts();
+    expect(providerSources.length).toBeGreaterThan(0);
+    expect(new Set(hosts.map(({ template }) => template)).size).toBe(
+      hosts.length,
+    );
+    expect(hosts.some(({ surfaces }) => surfaces.includes("reader"))).toBe(
+      true,
+    );
+    expect(hosts.some(({ surfaces }) => surfaces.includes("template"))).toBe(
+      true,
+    );
     expect(
-      hosts.find((host) => host.template === template)?.surfaces,
-    ).toContain("inspector");
-  }
-  expect(
-    hosts.some(
-      ({ template }) =>
-        template.startsWith("/auth") ||
-        template.includes("sitemap") ||
-        template.endsWith("/download"),
-    ),
-  ).toBe(false);
-});
+      hosts.some(
+        ({ template, surfaces }) =>
+          template === "/chat" && surfaces.includes("inspector"),
+      ),
+    ).toBe(true);
+    for (const template of [
+      "/law/cases/research",
+      "/law/cases/research/$tableId",
+    ]) {
+      expect(
+        hosts.find((host) => host.template === template)?.surfaces,
+      ).toContain("inspector");
+    }
+    expect(
+      hosts.some(
+        ({ template }) =>
+          template.startsWith("/auth") ||
+          template.includes("sitemap") ||
+          template.endsWith("/download"),
+      ),
+    ).toBe(false);
+  },
+  SOURCE_TREE_SCAN_TIMEOUT_MS,
+);
 
-test("docked chat census follows the frame a route's parent layout selects", () => {
-  const { hosts } = readDockedChatHosts();
-  // Account settings and organization admin share the app frame, and with it
-  // the docked inspector.
-  for (const template of [
-    "/settings/account/profile",
-    "/admin/general",
-    "/admin/members",
-  ]) {
-    expect(
-      hosts.find((host) => host.template === template)?.surfaces,
-    ).toContain("inspector");
-  }
-});
+// timeout: parses every web route and component; SOURCE_TREE_SCAN_TIMEOUT_MS owns the budget.
+test(
+  "docked chat census follows the frame a route's parent layout selects",
+  () => {
+    const { hosts } = readDockedChatHosts();
+    // Account settings and organization admin share the app frame, and with it
+    // the docked inspector.
+    for (const template of [
+      "/settings/account/profile",
+      "/admin/general",
+      "/admin/members",
+    ]) {
+      expect(
+        hosts.find((host) => host.template === template)?.surfaces,
+      ).toContain("inspector");
+    }
+  },
+  SOURCE_TREE_SCAN_TIMEOUT_MS,
+);
 
 test("a preview-only PDF viewer is not followed into its docked chat reader", () => {
   const imports = (mode: string) =>

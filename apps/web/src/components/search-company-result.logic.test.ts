@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { LOOKUP_REGISTRY_OPTIONS } from "@/components/templates/registry-options";
 
 import {
+  AUTOMATIC_REGISTRY_OPTIONS,
   getRegistryQueryHint,
   REGISTRY_COUNTRY_GROUPS,
   resolveExpandedRegistryCountries,
@@ -20,9 +21,20 @@ test("KRS guides noncanonical input without restricting name-search registries",
 });
 
 describe("country-grouped registry search", () => {
-  test("places each offered registry exactly once in its own country group", () => {
+  test("keeps ORSR selectable while automatic search uses only RPO for Slovakia", () => {
+    expect(
+      LOOKUP_REGISTRY_OPTIONS.some((registry) => registry.slug === "orsr"),
+    ).toBe(true);
+    expect(
+      AUTOMATIC_REGISTRY_OPTIONS.filter(
+        (registry) => registry.country === "SK",
+      ).map((registry) => registry.slug),
+    ).toEqual(["rpo"]);
+  });
+
+  test("places each automatically searched registry exactly once in its own country group", () => {
     const sourceCountries = new Set(
-      LOOKUP_REGISTRY_OPTIONS.map((registry) => registry.country),
+      AUTOMATIC_REGISTRY_OPTIONS.map((registry) => registry.country),
     );
     expect(REGISTRY_COUNTRY_GROUPS.map((group) => group.country)).toEqual([
       ...sourceCountries,
@@ -30,8 +42,8 @@ describe("country-grouped registry search", () => {
     const groupedRegistries = REGISTRY_COUNTRY_GROUPS.flatMap(
       (group) => group.registries,
     );
-    expect(groupedRegistries).toHaveLength(LOOKUP_REGISTRY_OPTIONS.length);
-    for (const registry of LOOKUP_REGISTRY_OPTIONS) {
+    expect(groupedRegistries).toHaveLength(AUTOMATIC_REGISTRY_OPTIONS.length);
+    for (const registry of AUTOMATIC_REGISTRY_OPTIONS) {
       expect(
         groupedRegistries.filter((item) => item.slug === registry.slug),
       ).toEqual([registry]);

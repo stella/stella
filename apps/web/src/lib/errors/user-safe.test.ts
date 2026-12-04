@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import en from "@/i18n/langs/en.json";
-import { APIError } from "@/lib/errors/api";
+import { APIError, toAPIError } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 
@@ -59,4 +59,17 @@ test("a transport failure caught the same way keeps the caller's fallback", asyn
     throw new TypeError("Expected the call to fail");
   }
   expect(userErrorFromThrown(result.error, FALLBACK)).toBe(FALLBACK);
+});
+
+test("a refused connector client registration names who can fix it", () => {
+  const error = toAPIError({
+    status: 409,
+    value: {
+      code: "mcp_oauth_registration_refused",
+      message: "Server wording",
+    },
+  });
+  expect(userErrorFromThrown(error, FALLBACK)).toBe(
+    en.errors.apiCodes.mcpOAuthRegistrationRefused,
+  );
 });
