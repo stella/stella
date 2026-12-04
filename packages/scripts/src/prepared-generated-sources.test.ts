@@ -27,8 +27,10 @@ import {
   generatedInputIdentity,
   hasPreparedGeneratedDirectory,
   hasPreparedGeneratedSources,
+  PREPARED_MANIFEST_ENV,
   preparedGeneratedFile,
   preparedManifestPath,
+  producerEnvironment,
   requireUnchangedGeneratedInputs,
   restorePreparedGeneratedSources,
   validatePreparedManifest,
@@ -760,6 +762,42 @@ test("preparation preserves tracked input identity while producing ignored compi
     expect(() => requireUnchangedGeneratedInputs(root, manifest)).toThrow(
       "Generation changed tracked source inputs",
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// A job that produces and then consumes names the manifest for every step,
+// the producer's too, before the producer has written it.
+test("a producer's generators never verify a manifest the producer has not written", () => {
+  const { root } = fixture();
+  const module = fileURLToPath(
+    new URL("prepared-generated-sources.ts", import.meta.url),
+  );
+  const generator = (env: Record<string, string | undefined>) =>
+    Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        `const { hasPreparedGeneratedSources } = await import(${JSON.stringify(module)});` +
+          `process.stdout.write(String(hasPreparedGeneratedSources(${JSON.stringify(root)})));`,
+      ],
+      { cwd: root, env },
+    );
+  try {
+    state.setEnv(PREPARED_MANIFEST_ENV, preparedManifestPath(root));
+    const consumer = generator(process.env);
+    expect(consumer.exitCode).not.toBe(0);
+    expect(consumer.stderr.toString()).toContain("ENOENT");
+
+    const producer = generator(producerEnvironment(process.env));
+    expect(producer.stderr.toString()).toBe("");
+    expect(producer.exitCode).toBe(0);
+    expect(producer.stdout.toString()).toBe("false");
+    expect(producerEnvironment(process.env)).not.toHaveProperty(
+      PREPARED_MANIFEST_ENV,
+    );
+    expect(process.env[PREPARED_MANIFEST_ENV]).toBe(preparedManifestPath(root));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
