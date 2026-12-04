@@ -122,6 +122,27 @@ export const MCP_DEPRECATED_ALIASES: readonly McpDeprecatedAlias[] = [
   outputAlias("lookup_court_proceeding", "sourceUrl", "source_url", [
     "proceeding",
   ]),
+  outputAlias("check_counterparty", "sourceUrl", "source_url", [
+    "lists",
+    "[]",
+    "possibleMatches",
+    "[]",
+  ]),
+  outputAlias("read_case_law_decision", "sourceUrl", "source_url", [
+    "items",
+    "[]",
+    "decision",
+    "bodySource",
+  ]),
+  outputAlias("read_case_law_decision", "sourceUrl", "source_url", [
+    "items",
+    "[]",
+    "decision",
+    "bodySource",
+    "provenance",
+    "records",
+    "[]",
+  ]),
   inputAlias("read_statute_provisions", "document_id", "consolidation_id", [
     "items",
     "[]",

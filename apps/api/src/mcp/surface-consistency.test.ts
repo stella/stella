@@ -24,7 +24,10 @@ import {
   resolveDeprecatedInputAliases,
 } from "@stll/api-contract/mcp-deprecated-aliases";
 
-import { READ_CASE_LAW_DECISION_PROJECTION } from "@/api/lib/chat/projections";
+import {
+  CHECK_COUNTERPARTY_PROJECTION,
+  READ_CASE_LAW_DECISION_PROJECTION,
+} from "@/api/lib/chat/projections";
 import { isRecord } from "@/api/lib/type-guards";
 import { measureConnectTool } from "@/api/mcp/connect-tool-weights";
 import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
@@ -380,6 +383,7 @@ const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
  */
 const PAYLOAD_SCHEMAS_THE_WIRE_LEAVES_OPEN: Readonly<Record<string, unknown>> =
   {
+    check_counterparty: CHECK_COUNTERPARTY_PROJECTION,
     read_case_law_decision: READ_CASE_LAW_DECISION_PROJECTION,
   };
 

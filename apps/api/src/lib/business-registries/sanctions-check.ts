@@ -97,7 +97,37 @@ type SanctionsCheckedSubject =
       country: SanctionsCompanyIdCountry;
     };
 
-export type SanctionsCheckResult = SignedInSanctionsScreening & {
+/** One list's answer with each match's publisher link under `source_url`. */
+type PublisherLinkedList<TList> = TList extends {
+  possibleMatches: readonly (infer TMatch)[];
+}
+  ? Omit<TList, "possibleMatches"> & {
+      possibleMatches: (Omit<TMatch, "sourceUrl"> & { source_url: string })[];
+    }
+  : never;
+
+type PublisherLinkedScreening = Omit<SignedInSanctionsScreening, "lists"> & {
+  lists: PublisherLinkedList<SignedInSanctionsScreening["lists"][number]>[];
+};
+
+/**
+ * A screening as the counterparty check states it: a payload names a
+ * publisher link `source_url`, here as beside a register finding.
+ */
+const withPublisherLinkKeys = (
+  screening: SignedInSanctionsScreening,
+): PublisherLinkedScreening => ({
+  ...screening,
+  lists: screening.lists.map((list) => ({
+    ...list,
+    possibleMatches: list.possibleMatches.map(({ sourceUrl, ...match }) => ({
+      ...match,
+      source_url: sourceUrl,
+    })),
+  })),
+});
+
+export type SanctionsCheckResult = PublisherLinkedScreening & {
   kind: "sanctions";
   subject: SanctionsCheckedSubject;
   coverageNote?: string;
@@ -367,11 +397,13 @@ export const runSanctionsCheck = async ({
         value: subject.value.trim(),
         country: subject.country,
       },
-      ...signedInScreening(
-        unavailableSanctionsScreening({
-          reason: outcome.reason,
-          practiceJurisdictions,
-        }),
+      ...withPublisherLinkKeys(
+        signedInScreening(
+          unavailableSanctionsScreening({
+            reason: outcome.reason,
+            practiceJurisdictions,
+          }),
+        ),
       ),
     });
   }
@@ -387,11 +419,13 @@ export const runSanctionsCheck = async ({
         kind: "sanctions",
         ...coverage,
         subject: outcome.checked,
-        ...signedInScreening(
-          unavailableSanctionsScreening({
-            reason: "load-failed",
-            practiceJurisdictions,
-          }),
+        ...withPublisherLinkKeys(
+          signedInScreening(
+            unavailableSanctionsScreening({
+              reason: "load-failed",
+              practiceJurisdictions,
+            }),
+          ),
         ),
       });
     }
@@ -403,6 +437,6 @@ export const runSanctionsCheck = async ({
     kind: "sanctions",
     ...coverage,
     subject: outcome.checked,
-    ...signedInScreening(screened.value),
+    ...withPublisherLinkKeys(signedInScreening(screened.value)),
   });
 };

@@ -77,6 +77,7 @@ import {
 } from "@/api/lib/case-law/decision-reviews";
 import { readPreferredLanguageVersionIds } from "@/api/lib/case-law/language-alternates";
 import { withFacetValues } from "@/api/lib/case-law/search-warnings";
+import { withPublisherLinkKeys } from "@/api/lib/chat/decision-body-source-projection";
 import {
   CASE_LAW_COVERAGE_PROJECTION,
   LIST_MATTERS_PROJECTION,
@@ -2470,7 +2471,7 @@ const decisionItemResult = ({
     decision: {
       extractionWarnings: read.extractionWarnings,
       ...(read.bodySource.textSource === "collection"
-        ? { bodySource: read.bodySource }
+        ? { bodySource: withPublisherLinkKeys(read.bodySource) }
         : {}),
       decisionId: read.id,
       caseNumber: read.caseNumber,

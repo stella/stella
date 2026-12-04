@@ -2421,7 +2421,7 @@ describe("OpenAI-compatible MCP tools", () => {
                 sourceEntryId: "EU.123.45",
                 editionId: "0b8f7c1e-3a52-4c1b-9d0e-4f6a2b7c8d90",
                 score: 0.8,
-                sourceUrl: "https://lists.example/eu/123",
+                source_url: "https://lists.example/eu/123",
                 name: "Ivan Petrovich Sidorov",
                 referenceNumber: "EU.123.45",
                 entityType: "person",
@@ -2482,7 +2482,18 @@ describe("OpenAI-compatible MCP tools", () => {
           { type: "person", first_name: "Ivan", last_name: "Sidorov" },
         );
         expect(result.isError).toBeUndefined();
-        expect(parseToolPayload(result)).toEqual(sanctionsResult);
+        // Each match states its publisher link as `source_url`, with the
+        // earlier `sourceUrl` beside it for one release.
+        expect(parseToolPayload(result)).toEqual({
+          ...sanctionsResult,
+          lists: sanctionsResult.lists.map((list) => ({
+            ...list,
+            possibleMatches: list.possibleMatches.map((match) => ({
+              ...match,
+              sourceUrl: match.source_url,
+            })),
+          })),
+        });
       });
 
       test("retains the Polish sanctions coverage note after name resolution", async () => {
@@ -10303,6 +10314,14 @@ describe("OpenAI-compatible MCP tools", () => {
     readDecisionHandlerMock.mockResolvedValue({ ...base, bodySource });
     const entry = await readOne({ max_chars: 64 });
     expect(entry.decision).toMatchObject({ textSource: "ast", bodySource });
+    // Each publisher link is `source_url`; the earlier `sourceUrl` is served
+    // beside it for one release, which is what the match above reads.
+    expect(entry.decision).toMatchObject({
+      bodySource: {
+        source_url: publication.sourceUrl,
+        provenance: { records: [{ source_url: publication.sourceUrl }] },
+      },
+    });
     expect(entry.decision?.text?.length).toBeGreaterThan(0);
     readDecisionHandlerMock.mockResolvedValue({
       ...base,

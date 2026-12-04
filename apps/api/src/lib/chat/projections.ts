@@ -2572,7 +2572,7 @@ const sanctionsPossibleMatchProjection = v.strictObject({
   sourceEntryId: passthroughId(),
   editionId: passthroughId(),
   score: v.number(),
-  sourceUrl: publicUrl(),
+  source_url: publicUrl(),
   name: v.nullable(v.string()),
   referenceNumber: v.nullable(v.string()),
   entityType: v.picklist(SANCTIONS_ENTITY_TYPES),

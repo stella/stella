@@ -127,7 +127,7 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
               "evidence.conflicts",
               "entityType",
               "listedOn",
-              "sourceUrl",
+              "source_url",
             ],
           },
         ],

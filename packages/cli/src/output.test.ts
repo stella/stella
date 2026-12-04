@@ -613,7 +613,7 @@ describe("composite results", () => {
             sourceEntryId: "EU.123.45",
             editionId: "ed-1",
             score: 0.91,
-            sourceUrl: "https://lists.example/eu/123",
+            source_url: "https://lists.example/eu/123",
             name: "ACME TRADING",
             referenceNumber: null,
             entityType: "organisation",
