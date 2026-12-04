@@ -70,6 +70,7 @@ import {
 } from "@/api/lib/errors/tagged-errors";
 import { sweepCaseLawRawDecision } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import {
   RAW_SOURCE_FAMILY,
   rawDocumentPrefix,
@@ -1890,6 +1891,68 @@ describe("the reasons' stored payload", () => {
     const after = await withdrawalOf(ruling.id);
     expect(after.textWithdrawn).not.toBeNull();
     expect(after.fulltext).toBeNull();
+  });
+
+  test("their erasure starts again from its mark when the ruling changes before the emptying", async () => {
+    const fixture = await newSource();
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestDecision(fixture, decisionOf(RULING));
+    const absorbed = await decisionBy(fixture.sourceId, "339001");
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    await advanceSourceCounter(fixture.sourceId);
+    const corpusBucket = envBase.LEGAL_CORPUS_S3_BUCKET ?? envBase.S3_BUCKET;
+    const firstKey = `legal-corpus/restart/${ruling.id}-first.txt`;
+    const movedKey = `legal-corpus/restart/${ruling.id}-moved.txt`;
+    fake.put(corpusBucket, firstKey, REASONS_TEXT);
+    fake.put(corpusBucket, movedKey, REASONS_TEXT);
+    await db
+      .update(caseLawDecisions)
+      .set({ textS3Key: firstKey })
+      .where(eq(caseLawDecisions.id, ruling.id));
+    const outcomes: string[] = [];
+
+    const erased = await redactCaseLawDecisionWithSupplementHolders({
+      decisionId: absorbed.id,
+      scopedDb,
+      readStoredRaw,
+      reparseStoredRaw,
+      leaseWaitMs: 0,
+      withdrawDocument: async (options) => {
+        const ofRuling = options.decisionId === ruling.id;
+        const first = ofRuling && outcomes.length === 0;
+        const withdrawn = await withdrawCaseLawDecisionDocument({
+          ...options,
+          // The first attempt's row gains another corpus object after its
+          // mark: what it deleted is no longer all the row names.
+          deleteCorpus: async (keys, deleteOptions) => {
+            if (first) {
+              await db
+                .update(caseLawDecisions)
+                .set({ textS3Key: movedKey })
+                .where(eq(caseLawDecisions.id, ruling.id));
+            }
+            return await deleteCorpusDocument(keys, deleteOptions);
+          },
+        });
+        if (ofRuling) {
+          outcomes.push(
+            Result.isOk(withdrawn) ? withdrawn.value.type : "database-error",
+          );
+        }
+        return withdrawn;
+      },
+    });
+
+    // Superseded, then withdrawn from a new mark; the erasure withholds its
+    // holders once more after its tombstone.
+    expect(outcomes).toEqual(["superseded", "withdrawn", "withdrawn"]);
+    expect(Result.isOk(erased) && erased.value.holders).toEqual([
+      { type: "recomposed", judgmentId: ruling.id },
+    ]);
+    // The second attempt deleted the object the row named at its own mark.
+    expect(fake.objects.has(`${corpusBucket}/${movedKey}`)).toBe(false);
+    const after = await withdrawalOf(ruling.id);
+    expect(after.fulltext).not.toContain(REASONS_TEXT);
   });
 
   test("a resumed erasure rebuilds the ruling it withdrew in an earlier run", async () => {

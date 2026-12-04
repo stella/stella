@@ -1145,6 +1145,13 @@ const withdrawRejectedRow = async ({
         ...rejected,
         detail: `${detail}; the row was gone before it could be withdrawn`,
       };
+    // A newer write reached the row before its emptying; that write, not
+    // this re-parse, is what the row now holds.
+    case "superseded":
+      return {
+        ...rejected,
+        detail: `${detail}; the row changed before it could be withdrawn`,
+      };
     default: {
       withdrawn satisfies never;
       return panic(`Unhandled withdrawal outcome: ${String(withdrawn)}`);

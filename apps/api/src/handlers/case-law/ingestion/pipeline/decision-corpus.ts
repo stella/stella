@@ -77,6 +77,9 @@ export const enqueueCorpusMirror = async ({
           CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
         ),
         isNull(caseLawDecisions.redactedAt),
+        // A withdrawal marked since this write leaves the row holding no
+        // document: its emptying settles it, never this payload.
+        isNull(caseLawDecisions.textWithdrawnAt),
         mirrorCarriesDocument
           ? undefined
           : sql`NOT ${pgPayloadCarriesDocumentFor(caseLawDecisions)}`,
@@ -151,10 +154,20 @@ export const enqueueCorpusMirror = async ({
             const winner = await scopedDb((tx) =>
               tx.query.caseLawDecisions.findFirst({
                 where: { id: { eq: decisionId } },
-                columns: { corpusMirrorStatus: true, redactedAt: true },
+                columns: {
+                  corpusMirrorStatus: true,
+                  redactedAt: true,
+                  textWithdrawnAt: true,
+                },
               }),
             );
-            if (winner?.redactedAt || !winner) {
+            // A withdrawn row holds no payload until a publisher read ends
+            // the withdrawal; that read's own write settles it then.
+            if (
+              !winner ||
+              winner.redactedAt !== null ||
+              winner.textWithdrawnAt !== null
+            ) {
               return { type: "redacted-or-missing" };
             }
             if (

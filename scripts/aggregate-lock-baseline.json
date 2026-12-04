@@ -923,13 +923,6 @@
     "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/research/columns-create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/case-law/withdraw-document.ts",
-    "fingerprint": "6bb6c1dc2af5478136d18243fbd26d97a253340ef5daf9e30ebff548805e1c18",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/withdraw-document.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
     "file": "apps/api/src/handlers/chat/file-thread-mapping.ts",
     "fingerprint": "69ca2bf448838dfa869d9085b4fefd5fed2719affb069d98acbe63154c93f9ca",
     "count": 1,

@@ -146,6 +146,72 @@ const discoverClaimHolders = async (claim: CaseLawRedactionClaim) => {
 };
 
 /**
+ * How many times one claim starts a holder's withdrawal again from its mark
+ * after the row changed under it (`superseded`). Past that the holder is
+ * left for the erasure's retry, still under the withdrawal the last mark
+ * wrote.
+ */
+const HOLDER_WITHDRAWAL_ATTEMPTS = 3;
+
+/**
+ * Withdraw a holder's document from its mark, starting again from a new
+ * mark when the row changed before the emptying. Each mark records its
+ * instant in the erasure's retry item when the withdrawal is the erasure's.
+ */
+const withdrawFromMark = async (
+  claim: CaseLawRedactionClaim,
+  judgmentId: SafeId<"caseLawDecision">,
+  withdrawDocument: typeof withdrawCaseLawDecisionDocument,
+  own: HolderWithdrawals,
+): Promise<Result<"withdrawn" | "incomplete", DatabaseError>> => {
+  for (let attempt = 1; attempt <= HOLDER_WITHDRAWAL_ATTEMPTS; attempt += 1) {
+    const marked: { since: TimestampCasToken | null } = { since: null };
+    const withdrawn = await withdrawDocument({
+      decisionId: judgmentId,
+      removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
+      reason: `a supplement composed into decision ${judgmentId} was erased`,
+      scopedDb: claim.scopedDb,
+      recordMark: async (tx, { previous, since }) => {
+        // Ours when the text was shown, or when the withdrawal it was under
+        // is one this erasure wrote; a holder already withdrawn otherwise
+        // stays so. Tokens are read in the same database, so equal text is
+        // the same instant; a mismatch only leaves the holder withheld.
+        const ours = previous === null || previous === own.get(judgmentId);
+        marked.since = ours ? since : null;
+        await recordErasureHolderWithdrawalTx(tx, {
+          decisionId: claim.decisionId,
+          holderId: judgmentId,
+          since: marked.since,
+        });
+      },
+    });
+    if (marked.since === null) {
+      own.delete(judgmentId);
+    } else {
+      own.set(judgmentId, marked.since);
+    }
+    if (Result.isError(withdrawn)) {
+      return withdrawn;
+    }
+    switch (withdrawn.value.type) {
+      case "withdrawn":
+      case "not-found":
+        return Result.ok("withdrawn");
+      case "corpus-objects-remain":
+        return Result.ok("incomplete");
+      case "superseded":
+        continue;
+      default:
+        withdrawn.value satisfies never;
+        return panic(
+          `Unhandled withdrawal: ${JSON.stringify(withdrawn.value)}`,
+        );
+    }
+  }
+  return Result.ok("incomplete");
+};
+
+/**
  * Take a holder's document back and mark it as holding none, so nothing it
  * held is served and the repair lane asks for it again.
  */
@@ -156,35 +222,16 @@ const withholdHolder = async (
   own: HolderWithdrawals,
 ): Promise<Result<"withheld" | "incomplete", DatabaseError>> => {
   const { scopedDb } = claim;
-  const marked: { since: TimestampCasToken | null } = { since: null };
-  const withdrawn = await withdrawDocument({
-    decisionId: judgmentId,
-    removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
-    reason: `a supplement composed into decision ${judgmentId} was erased`,
-    scopedDb,
-    recordMark: async (tx, { previous, since }) => {
-      // Ours when the text was shown, or when the withdrawal it was under is
-      // one this erasure wrote; a holder already withdrawn otherwise stays so.
-      // Tokens are read in the same database, so equal text is the same
-      // instant; a mismatch only leaves the holder withheld.
-      const ours = previous === null || previous === own.get(judgmentId);
-      marked.since = ours ? since : null;
-      await recordErasureHolderWithdrawalTx(tx, {
-        decisionId: claim.decisionId,
-        holderId: judgmentId,
-        since: marked.since,
-      });
-    },
-  });
-  if (marked.since === null) {
-    own.delete(judgmentId);
-  } else {
-    own.set(judgmentId, marked.since);
-  }
+  const withdrawn = await withdrawFromMark(
+    claim,
+    judgmentId,
+    withdrawDocument,
+    own,
+  );
   if (Result.isError(withdrawn)) {
     return withdrawn;
   }
-  if (withdrawn.value.type === "corpus-objects-remain") {
+  if (withdrawn.value !== "withdrawn") {
     return Result.ok("incomplete");
   }
   await runCitationGraphTransaction(scopedDb, async (tx) => {

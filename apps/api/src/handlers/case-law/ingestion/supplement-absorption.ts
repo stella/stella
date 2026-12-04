@@ -346,6 +346,10 @@ export const absorbStandaloneSupplementRow = async ({
       return Result.ok({ type: "absent" });
     case "corpus-objects-remain":
       return Result.ok({ type: "withdraw-incomplete", decisionId: row.id });
+    // A newer write reached the row before its emptying: the absorption no
+    // longer owns it, as when that write lands before the withdrawal.
+    case "superseded":
+      return Result.ok({ type: "superseded", decisionId: row.id });
     case "withdrawn":
       break;
     default: {

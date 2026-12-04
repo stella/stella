@@ -1,5 +1,5 @@
 {
   "metric": "audit-skip-directives",
   "delta": 2,
-  "reason": "A case-law document withdrawal first sets the decision's withdrawal column in its own transaction, so readers stop serving the text before any copy is removed; the withdrawal's audit row is written with its emptying step, which records the reason and must follow the corpus desired-state write. An accepted supplement erasure records, in that same mark transaction, the instant it wrote on each holding judgment into its durable removal retry item, like that store's other recovery-state writes; the redaction owner audits the erasure."
+  "reason": "A case-law document withdrawal first sets the decision's withdrawal column in its own transaction, so readers stop serving the text before any copy is removed. The withdrawal's audit row is written with its emptying step, which must follow the corpus desired-state write; a withdrawal that stops after the mark (a corpus object it could not delete, or a row that changed before its emptying) has the mark as its only record until a later run completes it. An accepted supplement erasure records, in that same mark transaction, the instant it wrote on each holding judgment into its durable removal retry item, like that store's other recovery-state writes; the redaction owner audits the erasure."
 }

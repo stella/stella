@@ -22,6 +22,7 @@ import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import {
   timestampCasToken,
   timestampMatchesCasToken,
@@ -131,7 +132,15 @@ export type WithdrawCaseLawDecisionDocumentOutcome =
    * the next run retries the whole removal rather than resuming a
    * half-finished one.
    */
-  | { type: "corpus-objects-remain"; error: unknown };
+  | { type: "corpus-objects-remain"; error: unknown }
+  /**
+   * The row changed between the first step and the emptying: another
+   * withdrawal, a write that ended this one, or a settlement that moved its
+   * corpus pointers. The emptying wrote nothing, since the objects it would
+   * stop naming are not the ones this attempt deleted; a caller that still
+   * wants the document gone starts again from the first step.
+   */
+  | { type: "superseded" };
 
 /** What the writing transaction settled. */
 type WithdrawalWrite =
@@ -143,6 +152,8 @@ type WithdrawalWrite =
     }
   /** No such row, or none the projection knows: nothing to withdraw. */
   | { type: "missing" }
+  /** The row no longer carries what the first step read; nothing written. */
+  | { type: "superseded" }
   /** The fence itself failed, which says nothing about the row. */
   | { type: "lock-failed"; cause: unknown };
 
@@ -151,6 +162,26 @@ type CorpusPointers = {
   normalizedS3Key: string | null;
   astS3Key: string | null;
 };
+
+/**
+ * What the first step read, and what the emptying requires the row to still
+ * carry: the withdrawal it is under, as an exact token (the mark's own
+ * instant for a withdrawal from publication, the one read for a parse
+ * outcome), and the corpus pointers whose objects this attempt deletes.
+ */
+type WithdrawalStart = {
+  pointers: CorpusPointers;
+  withdrawn: TimestampCasToken | null;
+};
+
+const CORPUS_POINTER_FIELDS = [
+  "textS3Key",
+  "normalizedS3Key", // gitleaks:allow -- a column name, not a secret
+  "astS3Key",
+] as const satisfies readonly (keyof CorpusPointers)[];
+
+const sameCorpusPointers = (a: CorpusPointers, b: CorpusPointers): boolean =>
+  CORPUS_POINTER_FIELDS.every((field) => a[field] === b[field]);
 
 const holdsCorpusObject = ({
   textS3Key,
@@ -185,15 +216,15 @@ const holdsCorpusObject = ({
  *
  * The corpus objects are deleted before the row stops naming them, and a
  * deletion that cannot be confirmed abandons the withdrawal with only the
- * mark written. The alternative — empty the row first — reports a document
+ * mark written. The emptying then writes only over the row as the first step
+ * read it, the same withdrawal and the same pointers, so a document or a
+ * settlement that lands in between is never emptied unread (`superseded`). The alternative — empty the row first — reports a document
  * withdrawn while an object still serves it, and leaves nothing for a
  * later run to retry, since the row no longer looks withdrawable. The
  * cost of this order is a short window where the row names objects that
  * are already gone; a reader in that window is served no payload, which
  * is what the row is about to say anyway.
  */
-const textWithdrawnSince = sql<Date>`coalesce(${caseLawDecisions.textWithdrawnAt}, clock_timestamp())`;
-
 /**
  * Every mark writes an instant later than the one the row holds, so each
  * withdrawal is told apart from any other: a caller that may end only its own
@@ -208,14 +239,14 @@ const nextWithdrawalInstant = sql<Date>`greatest(
  * The withdrawal's first write, before any stored copy is touched and
  * committed on its own: from here every reader treats the text as
  * withdrawn, so a withdrawal that stops at any later step is already in
- * force. Returns the row's corpus pointers, or undefined when there is no
- * such decision.
+ * force. Returns the mark's instant and the row's corpus pointers, or
+ * undefined when there is no such decision.
  */
 const markTextWithdrawn = async (
   scopedDb: ScopedDb,
   decisionId: SafeId<"caseLawDecision">,
   recordMark: WithdrawInput["recordMark"],
-): Promise<Result<CorpusPointers | undefined, DatabaseError>> => {
+): Promise<Result<WithdrawalStart | undefined, DatabaseError>> => {
   const mark = replayWrite(caseLawDecisions, {
     textWithdrawnAt: nextWithdrawalInstant,
   });
@@ -233,7 +264,7 @@ const markTextWithdrawn = async (
       return { type: "missing" };
     }
     // Written only over the withdrawal read above, so `previous` is exact.
-    // audit: skip — reader fence only; the withdrawal's audit row lands with its emptying step
+    // audit: skip — reader fence; the audit row lands with the emptying, so a withdrawal stopped after the mark has the mark as its only record until a later run completes it
     const written = await tx
       .update(caseLawDecisions)
       .set(mark.set)
@@ -259,11 +290,11 @@ const markTextWithdrawn = async (
     const pointers = await selectCorpusPointers(tx, decisionId);
     return pointers === undefined
       ? { type: "missing" }
-      : { type: "marked", pointers };
+      : { type: "marked", pointers, since };
   });
   switch (marked.type) {
     case "marked":
-      return Result.ok(marked.pointers);
+      return Result.ok({ pointers: marked.pointers, withdrawn: marked.since });
     case "missing":
       return Result.ok(undefined);
     case "contended":
@@ -280,15 +311,42 @@ const markTextWithdrawn = async (
 
 /** What the mark's transaction did. */
 type MarkStep =
-  | { type: "marked"; pointers: CorpusPointers }
+  | { type: "marked"; pointers: CorpusPointers; since: TimestampCasToken }
   | { type: "missing" }
   | { type: "contended" };
 
-/** The row's corpus pointers, for a removal that marks nothing first. */
-const readCorpusPointers = async (
+/** The row as it stands, for a removal that marks nothing first. */
+const readWithdrawalStart = async (
   scopedDb: ScopedDb,
   decisionId: SafeId<"caseLawDecision">,
-) => await scopedDb(async (tx) => await selectCorpusPointers(tx, decisionId));
+): Promise<WithdrawalStart | undefined> =>
+  await scopedDb(async (tx) => {
+    const row = (
+      await tx
+        .select({
+          withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+          textS3Key: caseLawDecisions.textS3Key,
+          normalizedS3Key: caseLawDecisions.normalizedS3Key,
+          astS3Key: caseLawDecisions.astS3Key,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, decisionId))
+        .limit(1)
+    ).at(0);
+    return row === undefined
+      ? undefined
+      : { pointers: corpusPointersOf(row), withdrawn: row.withdrawn };
+  });
+
+const corpusPointersOf = ({
+  textS3Key,
+  normalizedS3Key,
+  astS3Key,
+}: CorpusPointers): CorpusPointers => ({
+  textS3Key,
+  normalizedS3Key,
+  astS3Key,
+});
 
 const selectCorpusPointers = async (
   tx: WithdrawalTransaction,
@@ -319,14 +377,15 @@ export const withdrawCaseLawDecisionDocument = async ({
   const publication = withdrawsFromPublication(removal);
   const read = publication
     ? await markTextWithdrawn(scopedDb, decisionId, recordMark)
-    : Result.ok(await readCorpusPointers(scopedDb, decisionId));
+    : Result.ok(await readWithdrawalStart(scopedDb, decisionId));
   if (Result.isError(read)) {
     return read;
   }
-  const pointers = read.value;
-  if (pointers === undefined) {
+  const start = read.value;
+  if (start === undefined) {
     return Result.ok({ type: "not-found" });
   }
+  const { pointers } = start;
 
   const tombstone = caseLawCorpusTombstoneWriter({
     scopedDb,
@@ -381,16 +440,29 @@ export const withdrawCaseLawDecisionDocument = async ({
         ? { type: "missing" }
         : { type: "lock-failed", cause: sourceLock.error };
     }
+    await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
     const decision = (
       await tx
-        .select({ id: caseLawDecisions.id })
+        .select({
+          withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+          textS3Key: caseLawDecisions.textS3Key,
+          normalizedS3Key: caseLawDecisions.normalizedS3Key,
+          astS3Key: caseLawDecisions.astS3Key,
+        })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, decisionId))
-        .for("update")
         .limit(1)
     ).at(0);
     if (decision === undefined) {
       return { type: "missing" };
+    }
+    // Under the row lock: the row still carries the withdrawal and the
+    // pointers the first step read, or this attempt writes nothing.
+    if (
+      decision.withdrawn !== start.withdrawn ||
+      !sameCorpusPointers(corpusPointersOf(decision), pointers)
+    ) {
+      return { type: "superseded" };
     }
 
     const write = replayWrite(caseLawDecisions, {
@@ -400,8 +472,6 @@ export const withdrawCaseLawDecisionDocument = async ({
       textS3Key: null,
       normalizedS3Key: null,
       astS3Key: null,
-      // Set again: a document ingested since the first step cleared it.
-      ...(publication ? { textWithdrawnAt: textWithdrawnSince } : {}),
     });
     await tx
       .update(caseLawDecisions)
@@ -441,6 +511,9 @@ export const withdrawCaseLawDecisionDocument = async ({
   }
   if (written.type === "missing") {
     return Result.ok({ type: "not-found" });
+  }
+  if (written.type === "superseded") {
+    return Result.ok({ type: "superseded" });
   }
 
   await removeDecisionFromIndex(decisionId, scopedDb);
