@@ -1,5 +1,10 @@
 // parser-output-unchanged: held checkpoint metadata reports cycle progress without changing parsed decisions.
 // parser-output-unchanged: Stop dispositions classify cycle failures; parsed decision output is unchanged.
+import type { UnusableAnswer } from "./unusable-answer";
+
+/** The page reader's verdict on an answer, by type alone: it is made elsewhere. */
+export type { UnusableAnswer } from "./unusable-answer";
+
 export const INGESTION_STOP_KIND = {
   SOURCE_UNREACHABLE: "source_unreachable",
   PUBLISHER_REFUSAL: "publisher_refusal",
@@ -57,9 +62,10 @@ export type IngestionCycleTermination =
       pauseReason?: never;
       /**
        * The shared page reader read the publisher's answer and found it
-       * unusable, so the same answer is expected next time.
+       * unusable, so the same answer is expected next time. Only that
+       * reader's verdict makes one.
        */
-      unusableAnswer?: true;
+      unusableAnswer?: UnusableAnswer;
     };
 
 /** Source availability is measured separately from defects. */

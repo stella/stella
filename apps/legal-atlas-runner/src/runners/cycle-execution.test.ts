@@ -12,6 +12,7 @@ import {
   type IngestionPipelineResult,
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
+import { unusableAnswerVerdict } from "@stll/legal-atlas/unusable-answer";
 
 import { executeIngestionCycle } from "./cycle-execution";
 import {
@@ -288,7 +289,7 @@ describe("the adapter loop's wait after failed cycles", () => {
     outcome: CYCLE_OUTCOME.FAILED,
     haltReason: "Page fetch failed",
     stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
-    unusableAnswer: true,
+    unusableAnswer: unusableAnswerVerdict(),
   });
   // An adapter error the page reader did not classify, such as an empty
   // body or a 404.
@@ -388,12 +389,12 @@ describe("the adapter loop's wait after failed cycles", () => {
   });
 
   test("a change of class never shortens the wait below the run's transient ladder", async () => {
-    const afterOutage = await waitsAfterFailures([
+    const afterUnavailable = await waitsAfterFailures([
       ...repeated(unavailable, 10),
       unusableAnswer(),
     ]);
-    expect(afterOutage.waits.at(-1)).toBe(60_000);
-    expect(afterOutage.run).toEqual({
+    expect(afterUnavailable.waits.at(-1)).toBe(60_000);
+    expect(afterUnavailable.run).toEqual({
       failures: 11,
       failureClass: "unusable",
       classFailures: 1,
@@ -401,7 +402,7 @@ describe("the adapter loop's wait after failed cycles", () => {
     // An unusable answer climbs past a minute only while it repeats.
     const repeating = await waitsAfterFailures(
       repeated(unusableAnswer, 4),
-      afterOutage.run,
+      afterUnavailable.run,
     );
     expect(repeating.waits).toEqual([60_000, 60_000, 80_000, 160_000]);
     const afterUnusable = await waitsAfterFailures([
@@ -466,7 +467,7 @@ describe("the adapter loop's wait after failed cycles", () => {
         cycle: {
           outcome: CYCLE_OUTCOME.FAILED,
           stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
-          unusableAnswer: true,
+          unusableAnswer: unusableAnswerVerdict(),
           inserted: 3,
           skipped: 0,
           pagesProcessed: 1,

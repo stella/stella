@@ -704,6 +704,16 @@ const readSourceRefreshCandidate = async ({
 };
 
 /**
+ * The global refresh claim lock, held to the end of the transaction. A time
+ * read after it is later than every claim committed before it.
+ */
+const takeSourceStoredTotalClaimLockTx = async (tx: Transaction) => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${SOURCE_STORED_TOTAL_CLAIM_LOCK_KEY}, 0))`,
+  );
+};
+
+/**
  * Take the source's refresh claim under the global claim lock: the claim's
  * time, a hold when admission no longer stands, `spaced` when the source is
  * still due but another source's claim closed the spacing, or nothing when
@@ -720,9 +730,7 @@ const claimSourceRefreshTx = async ({
   readDatabaseNow: (tx: Transaction) => Promise<Date>;
   validStart: () => Promise<SourceStoredTotalAdmission>;
 }) => {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtextextended(${SOURCE_STORED_TOTAL_CLAIM_LOCK_KEY}, 0))`,
-  );
+  await takeSourceStoredTotalClaimLockTx(tx);
   const startAdmission = await validStart();
   if (startAdmission !== "granted") {
     return { type: "held", admission: startAdmission } as const;
@@ -945,6 +953,104 @@ type RefreshNextSourceStoredTotalOptions = Omit<
   "sourceId"
 >;
 
+/** A source without a refresh slot gets its first one, on its own phase. */
+const scheduleUnscheduledSourcesTx = async ({
+  tx,
+  now,
+}: {
+  tx: Transaction;
+  now: Date;
+}) => {
+  const unscheduled = await tx
+    .select({ id: caseLawSources.id })
+    .from(caseLawSources)
+    .where(isNull(caseLawSources.storedTotalNextRefreshAt))
+    .limit(SOURCE_READ_LIMIT);
+  if (unscheduled.length === 0) {
+    return;
+  }
+  await writeSourceTotals({
+    tx,
+    values: {
+      storedTotalNextRefreshAt: sqlCaseFragment({
+        operand: sql`${caseLawSources.id}`,
+        branches: unscheduled.map(
+          (source) =>
+            sql`WHEN ${source.id} THEN ${initialSourceRefreshSlot(source.id, now)}::timestamptz`,
+        ),
+        fallback: sql`${caseLawSources.storedTotalNextRefreshAt}`,
+      }),
+    },
+    where: and(
+      inArray(
+        caseLawSources.id,
+        unscheduled.map((source) => source.id),
+      ),
+      isNull(caseLawSources.storedTotalNextRefreshAt),
+    ),
+    rows: "many",
+  });
+};
+
+/**
+ * The most overdue due source, also while the global spacing is closed:
+ * locked for this transaction, skipping rows another transaction holds, with
+ * whether the spacing lets a refresh start. When `heldAs` names why the
+ * source waits, that outcome is recorded on the locked row in this
+ * transaction, and nothing is written while the row already says so.
+ */
+const selectMostOverdueSourceTx = async ({
+  tx,
+  now,
+  heldAs,
+}: {
+  tx: Transaction;
+  now: Date;
+  heldAs: (due: {
+    spacingOpen: boolean;
+  }) => StoredTotalRefreshOutcome | undefined;
+}) => {
+  const due = (
+    await tx
+      .select({
+        id: caseLawSources.id,
+        spacingOpen: sql<boolean>`${sourceStoredTotalSpacingAvailable(now)}`,
+      })
+      .from(caseLawSources)
+      .where(
+        sql`${caseLawSources.storedTotalNextRefreshAt} <= ${now.toISOString()}::timestamptz`,
+      )
+      .orderBy(
+        asc(caseLawSources.storedTotalNextRefreshAt),
+        asc(caseLawSources.id),
+      )
+      .limit(1)
+      .for("update", { skipLocked: true })
+  ).at(0);
+  const outcome = due === undefined ? undefined : heldAs(due);
+  if (due === undefined || outcome === undefined) {
+    return due;
+  }
+  const nowSql = sql`${now.toISOString()}::timestamptz`;
+  await writeSourceTotals({
+    tx,
+    values: {
+      storedTotalLastOutcome: outcome,
+      storedTotalLastOutcomeSince: nowSql,
+    },
+    where: and(
+      eq(caseLawSources.id, due.id),
+      sql`${caseLawSources.storedTotalLastOutcome} IS DISTINCT FROM ${outcome}`,
+      or(
+        isNull(caseLawSources.storedTotalLastOutcomeSince),
+        sql`${caseLawSources.storedTotalLastOutcomeSince} <= ${nowSql}`,
+      ),
+    ),
+    rows: "many",
+  });
+  return due;
+};
+
 /** One oldest eligible source per ingestion cycle, including after a restart. */
 export const refreshNextSourceStoredTotal = async (
   options: RefreshNextSourceStoredTotalOptions,
@@ -964,75 +1070,14 @@ export const refreshNextSourceStoredTotal = async (
     async () =>
       await scopedDb(async (tx) => {
         const now = await readDatabaseNow(tx);
-        const unscheduled = await tx
-          .select({ id: caseLawSources.id })
-          .from(caseLawSources)
-          .where(isNull(caseLawSources.storedTotalNextRefreshAt))
-          .limit(SOURCE_READ_LIMIT);
-        if (unscheduled.length > 0) {
-          await writeSourceTotals({
-            tx,
-            values: {
-              storedTotalNextRefreshAt: sqlCaseFragment({
-                operand: sql`${caseLawSources.id}`,
-                branches: unscheduled.map(
-                  (source) =>
-                    sql`WHEN ${source.id} THEN ${initialSourceRefreshSlot(source.id, now)}::timestamptz`,
-                ),
-                fallback: sql`${caseLawSources.storedTotalNextRefreshAt}`,
-              }),
-            },
-            where: and(
-              inArray(
-                caseLawSources.id,
-                unscheduled.map((source) => source.id),
-              ),
-              isNull(caseLawSources.storedTotalNextRefreshAt),
-            ),
-            rows: "many",
-          });
-        }
-        // The most overdue source, also while the global spacing is closed.
-        const due = (
-          await tx
-            .select({
-              id: caseLawSources.id,
-              spacingOpen: sql<boolean>`${sourceStoredTotalSpacingAvailable(now)}`,
-            })
-            .from(caseLawSources)
-            .where(
-              sql`${caseLawSources.storedTotalNextRefreshAt} <= ${now.toISOString()}::timestamptz`,
-            )
-            .orderBy(
-              asc(caseLawSources.storedTotalNextRefreshAt),
-              asc(caseLawSources.id),
-            )
-            .limit(1)
-            .for("update", { skipLocked: true })
-        ).at(0);
-        if (due === undefined || due.spacingOpen) {
-          return due;
-        }
-        // Waiting on the spacing is recorded here, on the row this
-        // transaction holds, and writes nothing while the row already says so.
-        const nowSql = sql`${now.toISOString()}::timestamptz`;
-        await writeSourceTotals({
+        await scheduleUnscheduledSourcesTx({ tx, now });
+        // Waiting on the spacing is recorded on the selected row.
+        return await selectMostOverdueSourceTx({
           tx,
-          values: {
-            storedTotalLastOutcome: STORED_TOTAL_REFRESH_OUTCOME.SPACED,
-            storedTotalLastOutcomeSince: nowSql,
-          },
-          where: and(
-            eq(caseLawSources.id, due.id),
-            sql`${caseLawSources.storedTotalLastOutcome} IS DISTINCT FROM ${STORED_TOTAL_REFRESH_OUTCOME.SPACED}`,
-            or(
-              isNull(caseLawSources.storedTotalLastOutcomeSince),
-              sql`${caseLawSources.storedTotalLastOutcomeSince} <= ${nowSql}`,
-            ),
-          ),
-          rows: "many",
+          now,
+          heldAs: ({ spacingOpen }) =>
+            spacingOpen ? undefined : STORED_TOTAL_REFRESH_OUTCOME.SPACED,
         });
-        return due;
       }),
   );
   if (Result.isError(selected)) {
@@ -1056,6 +1101,58 @@ export const refreshNextSourceStoredTotal = async (
     ...options,
     sourceId: selected.value.id,
   });
+};
+
+/**
+ * A run given no cycle budget gives a count no time, so it does not
+ * refresh. It says so in the log, and its most overdue due source records
+ * the hold, through the same scheduling and selection and in one
+ * transaction; a failed write is observed, not raised.
+ *
+ * The hold is dated under the refresh claim's lock: a claim committed before
+ * it has moved its source's slot on, so that source is not selected, and a
+ * claim that follows it is dated later and records its own outcome over it.
+ * Its waits are bounded like the claim's, so a run's tail never waits on a
+ * stalled claim.
+ */
+export const recordSourceStoredTotalWithoutBudget = async ({
+  scopedDb,
+  readDatabaseNow = readSourceRefreshDatabaseNow,
+}: {
+  scopedDb: IngestionScopedDb;
+  readDatabaseNow?: (tx: Transaction) => Promise<Date>;
+}): Promise<void> => {
+  logger.warn("case_law.source_stored_total.no_cycle_budget", {
+    outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
+  });
+  const recorded = await Result.tryPromise(
+    async () =>
+      await scopedDb(
+        async (tx) => {
+          // A claim that holds the lock longer ends this hold unrecorded.
+          await setSharedStatementTimeout(tx, STORED_TOTAL_OUTCOME_WAIT_MS);
+          await setSharedLockTimeout(tx, STORED_TOTAL_LOCK_TIMEOUT_MS);
+          await takeSourceStoredTotalClaimLockTx(tx);
+          const now = await readDatabaseNow(tx);
+          await scheduleUnscheduledSourcesTx({ tx, now });
+          return await selectMostOverdueSourceTx({
+            tx,
+            now,
+            heldAs: () => STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
+          });
+        },
+        { laneWaitMs: STORED_TOTAL_OUTCOME_WAIT_MS },
+      ),
+  );
+  if (Result.isError(recorded)) {
+    observeFailure(recorded.error, {
+      sink: sourceStoredTotalOutcomeFailure,
+      ctx: {
+        step: "recordSourceStoredTotalWithoutBudget",
+        outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
+      },
+    });
+  }
 };
 
 /** Every source's reported total, for coverage reporting. */

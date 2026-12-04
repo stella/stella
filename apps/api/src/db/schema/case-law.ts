@@ -293,6 +293,8 @@ export const STORED_TOTAL_REFRESH_OUTCOME = {
   HELD_DEADLINE: "held_deadline",
   /** Admitted, but the admission no longer held when the claim was taken. */
   HELD_CLAIM: "held_claim",
+  /** The run gave the refresh no cycle budget, so no count was tried. */
+  HELD_NO_BUDGET: "held_no_budget",
   /** Claimed, but the count did not finish; the claim's backoff stands. */
   COUNT_FAILED: "count_failed",
   /**

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -8,12 +8,17 @@ import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types
 
 import { databaseRelations } from "@/api/db/database-relations";
 import type { ScopedDb } from "@/api/db/safe-db";
-import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
+import {
+  caseLawDecisions,
+  caseLawSources,
+  STORED_TOTAL_REFRESH_OUTCOME,
+} from "@/api/db/schema";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { createSafeId } from "@/api/lib/branded-types";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { remainingCycleMs } from "@/api/lib/legal-search/cycle-deadline";
+import { logger } from "@/api/lib/observability/logger";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -123,6 +128,73 @@ test("a real pipeline deadline admits one exact count and persists its pair", as
     expect(row?.total).toBe(2);
     expect(row?.asOf).toBeInstanceOf(Date);
   } finally {
+    czNsAdapter.fetchPage = originalFetchPage;
+    await client.close();
+  }
+}, 120_000);
+
+// timeout: The test creates a PGlite database and applies every migration before the run.
+test("a pipeline run without a cycle budget records the hold and says so", async () => {
+  const client = await createTestPglite();
+  const db = drizzle({ client, relations: databaseRelations });
+  const scopedDb: ScopedDb = createIngestionRoleScopedDb(db);
+  const sourceId = createSafeId<"caseLawSource">();
+  const originalFetchPage = czNsAdapter.fetchPage;
+  const warn = spyOn(logger, "warn").mockImplementation(() => {});
+  try {
+    await db.insert(caseLawSources).values({
+      id: sourceId,
+      adapterKey: ADAPTER_KEYS.CZ_NS,
+      // No refresh slot yet: the run schedules it, and it is due at once.
+      name: "Pipeline unbudgeted source",
+    });
+    const lease = await acquireCaseLawSourceIngestionLease({
+      scopedDb,
+      sourceId,
+    });
+    if (lease === null) {
+      panic("Expected source ingestion lease");
+    }
+    czNsAdapter.fetchPage = async () =>
+      Result.ok({
+        decisions: [],
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        nextCursor: null,
+      });
+    try {
+      await runIngestionPipeline({
+        scopedDb,
+        source: lease.source,
+        sourceLease: lease,
+        acquireStoredTotalAdmission: async () =>
+          panic("A run without a cycle budget must not request admission"),
+        countStoredTotalSource: async () =>
+          panic("A run without a cycle budget must not count"),
+      });
+    } finally {
+      await lease.release();
+    }
+    const row = (
+      await db
+        .select({
+          outcome: caseLawSources.storedTotalLastOutcome,
+          since: caseLawSources.storedTotalLastOutcomeSince,
+          total: caseLawSources.storedTotal,
+        })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, sourceId))
+        .limit(1)
+    ).at(0);
+    expect(row?.outcome).toBe(STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET);
+    expect(row?.since).toBeInstanceOf(Date);
+    expect(row?.total).toBeNull();
+    expect(
+      warn.mock.calls.filter(
+        ([event]) => event === "case_law.source_stored_total.no_cycle_budget",
+      ),
+    ).toHaveLength(1);
+  } finally {
+    warn.mockRestore();
     czNsAdapter.fetchPage = originalFetchPage;
     await client.close();
   }

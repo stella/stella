@@ -1669,15 +1669,22 @@ describe("runIngestionPipeline — cycle deadline", () => {
         maxPages: 1,
       });
     czNsAdapter.fetchPage = async () => Result.err(read.error);
-    expect(await run()).toMatchObject({
+    // The verdict the page reader's owner made, read from the failed cycle.
+    const verdictOf = (result: Awaited<ReturnType<typeof run>>) =>
+      result.outcome === CYCLE_OUTCOME.FAILED ||
+      result.outcome === CYCLE_OUTCOME.TIMEOUT
+        ? result.unusableAnswer?.verdict
+        : undefined;
+    const returned = await run();
+    expect(returned).toMatchObject({
       outcome: CYCLE_OUTCOME.FAILED,
       stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
-      unusableAnswer: true,
     });
+    expect(verdictOf(returned)).toBe("unusable");
     czNsAdapter.fetchPage = async () => {
       throw read.error;
     };
-    expect(await run()).toMatchObject({ unusableAnswer: true });
+    expect(verdictOf(await run())).toBe("unusable");
     czNsAdapter.fetchPage = async () => Result.err(emptyBody);
     const unread = await run();
     expect(unread.stopKind).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);

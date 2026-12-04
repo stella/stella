@@ -279,7 +279,7 @@ export const stepLoopWait = ({
     return { run: NO_FAILURE_RUN, delayMs: cadenceDelayMs };
   }
   const failureClass =
-    cycle.unusableAnswer === true
+    cycle.unusableAnswer !== undefined
       ? FAILURE_CLASS.UNUSABLE
       : FAILURE_CLASS.TRANSIENT;
   const failures = run.failures + 1;

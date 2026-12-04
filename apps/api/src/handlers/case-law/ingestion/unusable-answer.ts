@@ -3,6 +3,10 @@ import {
   INGESTION_STOP_KIND,
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
+import {
+  type UnusableAnswer,
+  unusableAnswerVerdict,
+} from "@stll/legal-atlas/unusable-answer";
 
 /** How far a wrapped failure is followed to the page reader's own error. */
 const MAX_CAUSE_DEPTH = 8;
@@ -28,13 +32,16 @@ const isUnusablePublisherAnswer = (failure: unknown): boolean => {
 };
 
 /**
- * Whether a failed cycle stopped on an answer the page reader found unusable:
- * the same answer is expected next time, so the loop backs off longer. A
- * cycle graded otherwise, such as at its deadline, is not.
+ * The verdict a failed cycle carries when it stopped on an answer the page
+ * reader found unusable: the same answer is expected next time, so the loop
+ * backs off longer. A cycle graded otherwise, such as at its deadline,
+ * carries none. This is the only maker of the verdict.
  */
-export const isUnusableAnswerStop = (
+export const unusableAnswerStop = (
   stopKind: IngestionStopKind,
   failure: unknown,
-): boolean =>
+): UnusableAnswer | undefined =>
   stopKind === INGESTION_STOP_KIND.ADAPTER_ERROR &&
-  isUnusablePublisherAnswer(failure);
+  isUnusablePublisherAnswer(failure)
+    ? unusableAnswerVerdict()
+    : undefined;

@@ -30,6 +30,7 @@ import {
   countSourceThroughIngestionRole,
   invalidateSourceStoredTotalTx,
   readSourceReportedTotals,
+  recordSourceStoredTotalWithoutBudget,
   refreshNextSourceStoredTotal,
   refreshSourceStoredTotal,
   setSourceReportedTotal,
@@ -2404,6 +2405,187 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       outcome: STORED_TOTAL_REFRESH_OUTCOME.SPACED,
       since: NOW,
     });
+  });
+
+  test("a run without a cycle budget records the hold on the most overdue source, once", async () => {
+    const overdue = await seedCountedSource(1, new Date(NOW.getTime() - 2000));
+    const alsoDue = await seedCountedSource(1, new Date(NOW.getTime() - 1000));
+    let transactions = 0;
+    const counted: ScopedDb = async (callback) => {
+      transactions += 1;
+      return await scopedDb(callback);
+    };
+    const rowVersion = async () =>
+      (
+        await db.execute(
+          sql`SELECT xmin::text AS version FROM case_law_sources WHERE id = ${overdue}`,
+          "objects",
+        )
+      ).at(0)?.["version"];
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      await recordSourceStoredTotalWithoutBudget({
+        scopedDb: counted,
+        readDatabaseNow: async () => NOW,
+      });
+      expect(transactions).toBe(1);
+      expect(await readOutcome(overdue)).toEqual({
+        outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
+        since: NOW,
+      });
+      expect(await readOutcome(alsoDue)).toEqual({
+        outcome: null,
+        since: null,
+      });
+      // Already held for want of a budget: the row is not written again.
+      const version = await rowVersion();
+      await recordSourceStoredTotalWithoutBudget({
+        scopedDb: counted,
+        readDatabaseNow: async () => new Date(NOW.getTime() + 1),
+      });
+      expect(transactions).toBe(2);
+      expect(await rowVersion()).toBe(version);
+      expect(await readOutcome(overdue)).toEqual({
+        outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
+        since: NOW,
+      });
+      expect(
+        warn.mock.calls.filter(
+          ([event]) => event === "case_law.source_stored_total.no_cycle_budget",
+        ),
+      ).toHaveLength(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a run without a cycle budget schedules a source with no slot and holds it when due", async () => {
+    const sourceId = createSafeId<"caseLawSource">();
+    await db.insert(caseLawSources).values({
+      id: sourceId,
+      adapterKey: `stored-total-${sourceId}`,
+      name: "unscheduled stored total fixture",
+    });
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      await recordSourceStoredTotalWithoutBudget({
+        scopedDb,
+        readDatabaseNow: async () => NOW,
+      });
+    } finally {
+      warn.mockRestore();
+    }
+    const slot = (
+      await db
+        .select({ next: caseLawSources.storedTotalNextRefreshAt })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, sourceId))
+        .limit(1)
+    ).at(0)?.next;
+    // A first slot falls within one interval up to now, so it is due.
+    expect(slot).toBeInstanceOf(Date);
+    expect(slot?.getTime()).toBeLessThanOrEqual(NOW.getTime());
+    expect(await readOutcome(sourceId)).toEqual({
+      outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
+      since: NOW,
+    });
+  });
+
+  test("a run without a cycle budget dates its hold after a claim under way, and holds no claimed source", async () => {
+    const sourceId = await seedCountedSource(1, new Date(NOW.getTime() - 1000));
+    const claimedAt = new Date(NOW.getTime() - 500);
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      await withGatedTestClients(url, async ({ openClient }) => {
+        const locker = await openClient().sql.reserve();
+        let clockReads = 0;
+        let pending: Promise<void> | undefined;
+        await locker.unsafe("BEGIN");
+        try {
+          // A refresh claims the source under the claim lock, as the claim
+          // does: dated before the hold would be, with the slot moved on.
+          await locker.unsafe(
+            "SELECT pg_advisory_xact_lock(hashtextextended('case-law-source-stored-total', 0))",
+          );
+          await locker.unsafe(
+            `UPDATE ${schema}.case_law_sources SET stored_total_attempted_at = $2::timestamptz, stored_total_next_refresh_at = $3::timestamptz WHERE id = $1`,
+            [
+              sourceId,
+              claimedAt.toISOString(),
+              new Date(
+                NOW.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS,
+              ).toISOString(),
+            ],
+          );
+          pending = recordSourceStoredTotalWithoutBudget({
+            scopedDb,
+            readDatabaseNow: async () => {
+              clockReads += 1;
+              return NOW;
+            },
+          });
+          await waitForExternalState({
+            description: "the hold waits on the claim lock",
+            timeoutMs: 3000,
+            read: async () =>
+              (
+                await locker.unsafe<{ waiting: boolean }[]>(
+                  "SELECT count(*) > 0 AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+                )
+              ).at(0)?.waiting === true,
+          });
+          expect(clockReads).toBe(0);
+        } finally {
+          await locker.unsafe("COMMIT");
+          await locker.release();
+        }
+        await pending;
+        expect(clockReads).toBe(1);
+      });
+      // The claimed source is no longer due, so its claim's own outcome
+      // is not fenced out by a later hold.
+      expect(await readOutcome(sourceId)).toEqual({
+        outcome: null,
+        since: null,
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a run without a cycle budget stops waiting on a stalled claim and holds nothing", async () => {
+    const sourceId = await seedCountedSource(1, new Date(NOW.getTime() - 1000));
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      await withGatedTestClients(url, async ({ openClient }) => {
+        const locker = await openClient().sql.reserve();
+        let clockReads = 0;
+        await locker.unsafe("BEGIN");
+        try {
+          await locker.unsafe(
+            "SELECT pg_advisory_xact_lock(hashtextextended('case-law-source-stored-total', 0))",
+          );
+          // Settles while the claim still holds its lock.
+          await recordSourceStoredTotalWithoutBudget({
+            scopedDb,
+            readDatabaseNow: async () => {
+              clockReads += 1;
+              return NOW;
+            },
+          });
+          expect(clockReads).toBe(0);
+        } finally {
+          await locker.unsafe("ROLLBACK");
+          await locker.release();
+        }
+      });
+      expect(await readOutcome(sourceId)).toEqual({
+        outcome: null,
+        since: null,
+      });
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("a source removed during its count keeps no outcome, and its next refresh records its own", async () => {

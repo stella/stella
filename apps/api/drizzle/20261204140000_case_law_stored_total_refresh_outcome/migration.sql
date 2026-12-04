@@ -11,7 +11,7 @@ ALTER TABLE "case_law_sources"
   ADD CONSTRAINT "case_law_sources_stored_total_last_outcome_pair"
   CHECK (("stored_total_last_outcome" IS NULL) = ("stored_total_last_outcome_since" IS NULL)) NOT VALID,
   ADD CONSTRAINT "case_law_sources_stored_total_last_outcome_allowed"
-  CHECK ("stored_total_last_outcome" IS NULL OR "stored_total_last_outcome" IN ('refreshed', 'spaced', 'held_gate', 'held_deadline', 'held_claim', 'count_failed', 'unavailable')) NOT VALID;--> statement-breakpoint
+  CHECK ("stored_total_last_outcome" IS NULL OR "stored_total_last_outcome" IN ('refreshed', 'spaced', 'held_gate', 'held_deadline', 'held_claim', 'held_no_budget', 'count_failed', 'unavailable')) NOT VALID;--> statement-breakpoint
 
 -- The ingestion role's UPDATE on this table is column-scoped: the refresh
 -- records its outcome through these columns only if they are named here.

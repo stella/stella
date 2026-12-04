@@ -16,6 +16,7 @@ import {
   type IngestionCycleTermination,
   type IngestionPipelineResult,
   type IngestionStopKind,
+  type UnusableAnswer,
 } from "@stll/legal-atlas/ingestion-cycle";
 
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
@@ -58,8 +59,11 @@ import {
   writeUnavailableStreaks,
 } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import type { SourceStoredTotalAdmission } from "@/api/handlers/case-law/ingestion/source-total-admission";
-import { refreshNextSourceStoredTotal } from "@/api/handlers/case-law/ingestion/source-totals";
-import { isUnusableAnswerStop } from "@/api/handlers/case-law/ingestion/unusable-answer";
+import {
+  recordSourceStoredTotalWithoutBudget,
+  refreshNextSourceStoredTotal,
+} from "@/api/handlers/case-law/ingestion/source-totals";
+import { unusableAnswerStop } from "@/api/handlers/case-law/ingestion/unusable-answer";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { captureError } from "@/api/lib/analytics/capture";
 import {
@@ -237,14 +241,14 @@ type FailedCycleTermination = Extract<
 
 const failedCycleTermination = (
   stopKind: IngestionStopKind,
-  unusableAnswer = false,
+  unusableAnswer?: UnusableAnswer,
 ): FailedCycleTermination => ({
   outcome:
     stopKind === INGESTION_STOP_KIND.DEADLINE
       ? CYCLE_OUTCOME.TIMEOUT
       : CYCLE_OUTCOME.FAILED,
   stopKind,
-  ...(unusableAnswer ? { unusableAnswer: true } : {}),
+  ...(unusableAnswer === undefined ? {} : { unusableAnswer }),
 });
 
 type LogCycleTerminationOptions = {
@@ -473,7 +477,7 @@ const runScopedIngestionPipeline = async ({
       type: "halt",
       reason: CYCLE_HALT_REASON.TIMEOUT,
       stopKind: INGESTION_STOP_KIND.DEADLINE,
-      unusableAnswer: false,
+      unusableAnswer: undefined,
     } as const;
   };
 
@@ -533,7 +537,7 @@ const runScopedIngestionPipeline = async ({
         type: "halt",
         reason,
         stopKind: pageStopKind,
-        unusableAnswer: isUnusableAnswerStop(
+        unusableAnswer: unusableAnswerStop(
           pageStopKind,
           observedPageResult.value.error,
         ),
@@ -1022,8 +1026,10 @@ const runScopedIngestionPipeline = async ({
 
   // Outside the checkpoint transaction: a durable refresh claim bounds
   // daily counts, including failed attempts, through separate admission. A
-  // run without a cycle budget has no time to give a count.
-  if (deadline !== undefined) {
+  // run without a cycle budget has no time to give a count, and records so.
+  if (deadline === undefined) {
+    await recordSourceStoredTotalWithoutBudget({ scopedDb });
+  } else {
     await refreshNextSourceStoredTotal({
       scopedDb,
       ...(countStoredTotalSource === undefined
