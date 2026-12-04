@@ -131,8 +131,12 @@ describe("date inputs", () => {
     name: "list_things",
     inputSchema: object({ date_from: schema }),
   });
+  const vocabulary = {
+    dateNames: { deadline: "the day something is due", "*_from": "a start" },
+    semanticNames: { "list_things.options_from": "a field path" },
+  };
   const found = (schema: unknown) =>
-    nonCalendarDateInputs(inputsOf(tool(schema)));
+    nonCalendarDateInputs(inputsOf(tool(schema)), vocabulary);
 
   test("a calendar date, alone or nullable, passes", () => {
     expect(found(date)).toEqual([]);
@@ -171,10 +175,32 @@ describe("date inputs", () => {
         subject: object({ date_of_birth: text }),
       }),
     };
-    expect(nonCalendarDateInputs(inputsOf(named))).toEqual([
+    expect(nonCalendarDateInputs(inputsOf(named), vocabulary)).toEqual([
       "save_thing.as_of",
       "save_thing.due_date",
       "save_thing.subject.date_of_birth",
+    ]);
+  });
+
+  test("a name the vocabulary states is a date, or a schema shaped like one, is held", () => {
+    const named: SurfaceTool = {
+      name: "list_things",
+      inputSchema: object({
+        deadline: text,
+        valid_from: text,
+        // A name that means something else there is not read as a date.
+        options_from: text,
+        from: text,
+        reminder: { type: "string", format: "date-time" },
+        opened: { anyOf: [date, text] },
+        closed_on: date,
+      }),
+    };
+    expect(nonCalendarDateInputs(inputsOf(named), vocabulary)).toEqual([
+      "list_things.deadline",
+      "list_things.opened",
+      "list_things.reminder",
+      "list_things.valid_from",
     ]);
   });
 
@@ -383,7 +409,12 @@ describe("capability inputs", () => {
         },
       },
     ]);
-    expect(nonCalendarDateCapabilityInputs(inputs)).toEqual([
+    expect(
+      nonCalendarDateCapabilityInputs(inputs, {
+        dateNames: {},
+        semanticNames: {},
+      }),
+    ).toEqual([
       "things.search.body.window.startDate",
       "things.search.query.dateFrom",
       "things.search.query.dateOfBirth",
@@ -472,6 +503,27 @@ describe("reading a schema", () => {
       "thing.root.children",
     ]);
     expect(read(tree).blind).toEqual([]);
+  });
+
+  test("what stands beside a reference is read with it, or found unread", () => {
+    const defs = { $defs: { Base: closed({ label: text }) } };
+    const beside = {
+      ...closed({
+        widened: {
+          $ref: "#/$defs/Base",
+          description: "the base, and one more key",
+          properties: { extra_id: text },
+        },
+        narrowed: { $ref: "#/$defs/Base", allOf: [closed({ kind: text })] },
+      }),
+      ...defs,
+    };
+    expect(paths(beside)).toEqual(
+      expect.arrayContaining(["thing.widened.label", "thing.widened.extra_id"]),
+    );
+    expect(read(beside).blind).toEqual([
+      "thing.narrowed (unread allOf beside $ref)",
+    ]);
   });
 
   test("a place that cannot be read is found, never passed over", () => {

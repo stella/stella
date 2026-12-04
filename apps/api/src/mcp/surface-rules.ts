@@ -88,7 +88,7 @@ const inspect = (
     found: SchemaInspection;
   },
 ): void => {
-  const { path, depth } = at;
+  const { path } = at;
   const { found } = context;
   if (!isRecord(schema)) {
     found.blind.push(`${path} (no schema)`);
@@ -105,21 +105,18 @@ const inspect = (
         open: new Set([...context.open, target]),
       });
     }
+    // What stands beside a reference applies with it: the keys it names are
+    // read, and any other schema there is a place this reading cannot see.
+    readProperties(schema["properties"], at, context);
+    for (const keyword of Object.keys(schema)) {
+      if (!READ_BESIDE_A_REFERENCE.has(keyword) && !keyword.startsWith("x-")) {
+        found.blind.push(`${path} (unread ${keyword} beside $ref)`);
+      }
+    }
     return;
   }
   const properties: unknown = schema["properties"];
-  if (isRecord(properties)) {
-    for (const [name, property] of Object.entries(properties)) {
-      const propertyPath = `${path}.${name}`;
-      found.properties.push({
-        path: propertyPath,
-        name,
-        depth,
-        schema: property,
-      });
-      inspect(property, { path: propertyPath, depth: depth + 1 }, context);
-    }
-  }
+  readProperties(properties, at, context);
   // A map's values, an array's items and a union's branches share the path
   // of what holds them.
   const patterned: unknown = schema["patternProperties"];
@@ -177,6 +174,49 @@ const inspect = (
     found.blind.push(`${path} (any value)`);
   }
 };
+
+/** Each property an object names, read at the depth below the object. */
+const readProperties = (
+  properties: unknown,
+  { path, depth }: { path: string; depth: number },
+  context: Parameters<typeof inspect>[2],
+): void => {
+  if (!isRecord(properties)) {
+    return;
+  }
+  for (const [name, property] of Object.entries(properties)) {
+    const propertyPath = `${path}.${name}`;
+    context.found.properties.push({
+      path: propertyPath,
+      name,
+      depth,
+      schema: property,
+    });
+    inspect(property, { path: propertyPath, depth: depth + 1 }, context);
+  }
+};
+
+/**
+ * What may stand beside a `$ref` and be read: the reference, the properties
+ * read above, and words about the place that hold no schema. Extension
+ * keywords (`x-…`) are metadata too.
+ */
+const READ_BESIDE_A_REFERENCE: ReadonlySet<string> = new Set([
+  "$ref",
+  "properties",
+  "$comment",
+  "$defs",
+  "$id",
+  "$schema",
+  "default",
+  "definitions",
+  "deprecated",
+  "description",
+  "examples",
+  "readOnly",
+  "title",
+  "writeOnly",
+]);
 
 const CONDITIONAL_KEYWORDS = ["if", "then", "else", "not", "contains"] as const;
 
@@ -425,15 +465,53 @@ export const declaresCalendarDate = (schema: unknown): boolean => {
   });
 };
 
-/** Inputs named like a date that admit something other than an ISO date. */
+/**
+ * What the vocabulary says about date names: the names that are dates, each
+ * a whole name or `*` and the end every such name shares (`*_from`), and the
+ * inputs, by path, whose name means something else there.
+ */
+export type DateVocabulary = {
+  dateNames: Readonly<Record<string, string>>;
+  semanticNames: Readonly<Record<string, string>>;
+};
+
+const hasDateName = (name: string, dateNames: Iterable<string>): boolean =>
+  [...dateNames].some((pattern) =>
+    pattern.startsWith("*")
+      ? name.length > pattern.length - 1 && name.endsWith(pattern.slice(1))
+      : name === pattern,
+  );
+
+/**
+ * Whether a schema says, in itself or any alternative, that it holds a day
+ * or a moment: such an input is a date whatever it is named.
+ */
+const shapedLikeADate = (schema: unknown): boolean =>
+  isRecord(schema) &&
+  (schema["format"] === "date" ||
+    schema["format"] === "date-time" ||
+    (["allOf", "anyOf", "oneOf"] as const).some((keyword) =>
+      branchesOf(schema, keyword).some(shapedLikeADate),
+    ));
+
+/**
+ * Inputs that read as a date, by their name, a name the vocabulary states
+ * is a date, or a schema shaped like one, and that admit something other
+ * than an ISO calendar date.
+ */
 export const nonCalendarDateInputs = (
   inputs: readonly SchemaProperty[],
+  { dateNames, semanticNames }: DateVocabulary,
 ): string[] =>
   uniqueSorted(
     inputs
       .filter(
-        ({ name, schema }) =>
-          DATE_NAME.test(name) && !declaresCalendarDate(schema),
+        ({ path, name, schema }) =>
+          ((!Object.hasOwn(semanticNames, path) &&
+            (DATE_NAME.test(name) ||
+              hasDateName(name, Object.keys(dateNames)))) ||
+            shapedLikeADate(schema)) &&
+          !declaresCalendarDate(schema),
       )
       .map(({ path }) => path),
   );
@@ -701,15 +779,26 @@ const CAPABILITY_DATE_NAME =
  */
 export const nonCalendarDateCapabilityInputs = (
   inputs: readonly SchemaProperty[],
-): string[] =>
-  uniqueSorted(
+  { dateNames, semanticNames }: DateVocabulary,
+): string[] => {
+  const capabilityDateNames = Object.keys(dateNames).map((pattern) =>
+    pattern.replace(/_([a-z])/gu, (_match: string, letter: string) =>
+      letter.toUpperCase(),
+    ),
+  );
+  return uniqueSorted(
     inputs
       .filter(
-        ({ name, schema }) =>
-          CAPABILITY_DATE_NAME.test(name) && !declaresCalendarDate(schema),
+        ({ path, name, schema }) =>
+          ((!Object.hasOwn(semanticNames, path) &&
+            (CAPABILITY_DATE_NAME.test(name) ||
+              hasDateName(name, capabilityDateNames))) ||
+            shapedLikeADate(schema)) &&
+          !declaresCalendarDate(schema),
       )
       .map(({ path }) => path),
   );
+};
 
 const NON_PAGING_CAPABILITY_TOKENS: ReadonlySet<string> = new Set([
   "approvalToken",

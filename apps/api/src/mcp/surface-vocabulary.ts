@@ -11,9 +11,10 @@ import ledger from "./surface-vocabulary.json";
  * `surface-vocabulary.json` has two sections, and the section a table sits in
  * is what decides how it may change:
  *
- * - `vocabulary` is what the surface calls things. It grows with the surface:
- *   a new kind of record brings its id name, each stated with what it
- *   identifies.
+ * - `vocabulary` is what the surface calls things, and what a name or a
+ *   place means on purpose where a rule would read it otherwise. It grows
+ *   with the surface: a new kind of record brings its id name, each stated
+ *   with what it identifies.
  * - `exceptions` is where the surface does not meet a rule yet. It only
  *   shrinks: the test compares the section with the one the change started
  *   from and refuses an entry that was not there, or a ceiling that rose, so
@@ -50,17 +51,17 @@ const named = v.record(
  * copies it rather than infers it. `tool` is the tool that takes the echo and
  * `at` the input it is passed as; without `at` the subtree is that tool's
  * whole arguments. Every value the subtree may hold has to be one that input
- * takes; `looserThanInput` names the places inside it whose output schema
- * does not say so yet, each with the one keyword of the input excused there.
+ * takes.
  */
 const echoedSubtree = v.strictObject({
   tool: v.string(),
   at: v.optional(v.string()),
-  looserThanInput: v.optional(
-    v.array(v.strictObject({ at: v.string(), keyword: v.string() })),
-  ),
   reason,
 });
+
+/** A place inside an echo whose output schema is looser than the input's,
+ *  with the one keyword of the input excused there. */
+const looserPlace = v.strictObject({ at: v.string(), keyword: v.string() });
 
 const vocabularySchema = v.strictObject({
   /**
@@ -89,6 +90,40 @@ const vocabularySchema = v.strictObject({
    * verb the surface already uses for that act instead of a synonym.
    */
   toolVerbs: named,
+  /**
+   * Tool names a connector shape fixes, so they carry no verb of the list:
+   * a client built for that shape calls the tool by that name.
+   */
+  connectorToolNames: reasoned,
+  /**
+   * Inputs named like a date that mean another kind of time on purpose: a
+   * birth date known only to its year or month, a range bound that is a
+   * moment. Every other one declares `format: "date"`.
+   */
+  nonCalendarDateInputs: reasoned,
+  /** The same, for capability inputs. */
+  capabilityNonCalendarDateInputs: reasoned,
+  /**
+   * Input names that are dates beyond the ones the rule reads by itself
+   * (`date`, `as_of`, `date_*`, `*_date`), each a whole name or `*` and the
+   * end such names share, with what the name holds. Capability inputs read
+   * them in camelCase.
+   */
+  dateNames: named,
+  /**
+   * Snake_case output keys spelled as the value they stand for, such as a
+   * count keyed by the stored value it counts.
+   */
+  valueSpelledOutputKeys: reasoned,
+  /** Input-shaped output subtrees, which keep input casing. */
+  echoedInputSubtrees: v.record(v.string(), echoedSubtree),
+  /**
+   * Places whose keys are data: template values keyed by field path, headers
+   * keyed by header name, metadata keyed as its owner chooses. Keyed
+   * `path (what is missing)` like the unread places, since no rule can read
+   * a key that is not a name.
+   */
+  keyedMaps: reasoned,
 });
 
 const exceptionsSchema = v.strictObject({
@@ -103,13 +138,16 @@ const exceptionsSchema = v.strictObject({
    */
   capabilityDateInputsThatAreNotACalendarDate: reasoned,
   /**
-   * The most a model is handed when a client connects to the default
-   * audience: how many tools, and their estimated tokens. A ceiling is a
-   * measurement, so it moves down with the surface and never up.
+   * What a client is handed when it connects to the default audience: how
+   * many tools a model sees and their estimated tokens, and the characters of
+   * every definition together and of the largest one. Each ceiling equals
+   * today's measurement, so it moves down with the surface and never up.
    */
   connectBudgetCeilings: v.strictObject({
     modelVisibleTools: v.pipe(v.number(), v.integer()),
     modelVisibleTokens: v.pipe(v.number(), v.integer()),
+    totalConnectCharacters: v.pipe(v.number(), v.integer()),
+    perToolConnectCharacters: v.pipe(v.number(), v.integer()),
   }),
   /**
    * Date inputs that are not a plain ISO calendar date. Everything else named
@@ -134,8 +172,12 @@ const exceptionsSchema = v.strictObject({
   ),
   /** Output ids still named apart from the input that takes them. */
   outputIdNameDebt: reasoned,
-  /** Input-shaped output subtrees, which keep input casing. */
-  echoedInputSubtrees: v.record(v.string(), echoedSubtree),
+  /**
+   * The places inside an echo whose output schema does not yet say every
+   * value is one its input takes. Keyed `echo -> tool.input`, so pointing an
+   * echo at another input lists its places anew.
+   */
+  echoesLooserThanInput: v.record(v.string(), v.array(looserPlace)),
   /** Snake_case output keys still to be renamed. */
   snakeCaseOutputDebt: reasoned,
   /** Tools whose name is not a listed verb and what it acts on. */
@@ -181,6 +223,41 @@ export const SURFACE_VOCABULARY = file.vocabulary;
 
 /** Where the surface does not meet a rule yet. Only shrinks. */
 export const SURFACE_EXCEPTIONS = file.exceptions;
+
+/** The key an echo's looser places are listed under. */
+export const echoLooserKey = (
+  echo: string,
+  { tool, at }: { tool: string; at?: string | undefined },
+): string => `${echo} -> ${tool}${at === undefined ? "" : `.${at}`}`;
+
+/** Each echo, with the places its output schema is still looser than the input. */
+export const SURFACE_ECHOES: Readonly<
+  Record<
+    string,
+    v.InferOutput<typeof echoedSubtree> & {
+      looserThanInput?: v.InferOutput<typeof looserPlace>[];
+    }
+  >
+> = (() => {
+  const looser = new Map(Object.entries(file.exceptions.echoesLooserThanInput));
+  const echoes = Object.fromEntries(
+    Object.entries(file.vocabulary.echoedInputSubtrees).map(([echo, entry]) => {
+      const key = echoLooserKey(echo, entry);
+      const places = looser.get(key);
+      looser.delete(key);
+      return [
+        echo,
+        places === undefined ? entry : { ...entry, looserThanInput: places },
+      ];
+    }),
+  );
+  const [orphan] = looser.keys();
+  return orphan === undefined
+    ? echoes
+    : panic(
+        `echoesLooserThanInput.${orphan} names no echo of the vocabulary; list it under the echo and the input it is passed as`,
+      );
+})();
 
 /** Where the tables live, from the repository root. */
 export const SURFACE_VOCABULARY_PATH =
@@ -246,6 +323,18 @@ const memberKey = (item: unknown): string =>
         .map(([field, value]) => `${field}=${JSON.stringify(value)}`)
         .join(",");
 
+/** The members a list gained: it may lose members and gain none. */
+const listGrowth = (
+  at: string,
+  now: readonly unknown[],
+  then: readonly unknown[],
+): string[] => {
+  const known = new Set(then.map(memberKey));
+  return now
+    .filter((item) => !known.has(memberKey(item)))
+    .map((item) => `${at}.${memberKey(item)}`);
+};
+
 /**
  * How an entry both revisions hold has widened. A reason is prose and may be
  * reworded; a ceiling may fall. Every other part of an entry says what it
@@ -256,6 +345,9 @@ const memberKey = (item: unknown): string =>
 const entryGrowth = (at: string, value: unknown, before: unknown): string[] => {
   if (typeof value === "string" && typeof before === "string") {
     return [];
+  }
+  if (Array.isArray(value) && Array.isArray(before)) {
+    return listGrowth(at, value, before);
   }
   if (typeof value === "number" && typeof before === "number") {
     return value > before
@@ -278,10 +370,7 @@ const entryGrowth = (at: string, value: unknown, before: unknown): string[] => {
     const now = fields.get(name);
     const then = priorFields.get(name);
     if (Array.isArray(now) || Array.isArray(then)) {
-      const known = new Set(listOf(then).map(memberKey));
-      return listOf(now)
-        .filter((item) => !known.has(memberKey(item)))
-        .map((item) => `${at}.${name}.${memberKey(item)}`);
+      return listGrowth(`${at}.${name}`, listOf(now), listOf(then));
     }
     return JSON.stringify(now) === JSON.stringify(then)
       ? []

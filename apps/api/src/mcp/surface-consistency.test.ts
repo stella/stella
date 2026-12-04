@@ -16,6 +16,7 @@
  * tool that breaks each one.
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -69,7 +70,9 @@ import {
   uniqueSorted,
 } from "@/api/mcp/surface-rules";
 import {
+  echoLooserKey,
   parseSurfaceVocabulary,
+  SURFACE_ECHOES,
   SURFACE_EXCEPTIONS,
   SURFACE_VOCABULARY,
   SURFACE_VOCABULARY_PATH,
@@ -216,8 +219,26 @@ const ownIdNameOf = (listToolName: string): string => {
 
 // --- dates ---------------------------------------------------------------
 
-const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE =
-  SURFACE_EXCEPTIONS.dateInputsThatAreNotACalendarDate;
+/**
+ * Each place a rule reads, by what the vocabulary says it means and by what
+ * the exceptions still excuse. A place is listed in one of the two.
+ */
+const meantAndExcused = (
+  meant: Readonly<Record<string, string>>,
+  excused: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> => {
+  const both = Object.keys(meant).filter((key) => Object.hasOwn(excused, key));
+  return both.length === 0
+    ? { ...meant, ...excused }
+    : panic(
+        `${both.join(", ")} is both meant in the vocabulary and excused in the exceptions; keep the one that says why`,
+      );
+};
+
+const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE = meantAndExcused(
+  SURFACE_VOCABULARY.nonCalendarDateInputs,
+  SURFACE_EXCEPTIONS.dateInputsThatAreNotACalendarDate,
+);
 
 // --- filters and paging --------------------------------------------------
 
@@ -239,11 +260,14 @@ const PUBLISHER_LINK_SYNONYMS: ReadonlySet<string> = new Set([
   "publisherUrl",
 ]);
 
-const ECHOED_INPUT_SUBTREES = SURFACE_EXCEPTIONS.echoedInputSubtrees;
+const ECHOED_INPUT_SUBTREES = SURFACE_ECHOES;
 
-/** The Spanish gazette tool passes the publisher's own field names through. */
+/** Snake_case keys spelled as a value, and the ones still to be renamed. */
 const SNAKE_CASE_OUTPUT_DEBT = Object.keys(
-  SURFACE_EXCEPTIONS.snakeCaseOutputDebt,
+  meantAndExcused(
+    SURFACE_VOCABULARY.valueSpelledOutputKeys,
+    SURFACE_EXCEPTIONS.snakeCaseOutputDebt,
+  ),
 ).toSorted();
 
 const isInsideEchoedInput = (path: string): boolean =>
@@ -668,92 +692,76 @@ describe("MCP surface vocabulary", () => {
     });
   });
 
-  test("an echo entry keeps its target, and its looser places only shrink", () => {
-    const echo = (entry: Record<string, unknown>) => ({
-      exceptions: { echoedInputSubtrees: { "make_thing.fields": entry } },
+  test("an echo's looser places only shrink, and pointing it elsewhere lists them anew", () => {
+    const looser = (
+      key: string,
+      places: readonly Record<string, string>[],
+    ) => ({
+      exceptions: { echoesLooserThanInput: { [key]: places } },
     });
+    const target = "make_thing.fields -> save_thing.fields";
     const label = { at: "label", keyword: "enum" };
     const hint = { at: "hint", keyword: "enum" };
-    const base = echo({
-      tool: "save_thing",
-      at: "fields",
-      looserThanInput: [label, hint],
-      reason: "each field as save_thing takes it back",
-    });
-    // Rewording the reason and dropping a looser place are not growth.
+    const base = looser(target, [label, hint]);
+    // Dropping a looser place, or writing one's fields in another order, is
+    // not growth.
     expect(
       surfaceExceptionGrowth(
-        echo({
-          tool: "save_thing",
-          at: "fields",
-          // Written in another order, it is the same entry.
-          looserThanInput: [{ keyword: "enum", at: "hint" }],
-          reason: "the fields save_thing takes",
-        }),
+        looser(target, [{ keyword: "enum", at: "hint" }]),
         base,
       ),
     ).toEqual([]);
     // A looser place the base did not excuse.
     expect(
       surfaceExceptionGrowth(
-        echo({
-          tool: "save_thing",
-          at: "fields",
-          looserThanInput: [
-            label,
-            hint,
-            { at: "visibleWhen", keyword: "enum" },
-            // Another keyword at a place already listed is a new excuse.
-            { at: "hint", keyword: "maxLength" },
-          ],
-          reason: "each field as save_thing takes it back",
-        }),
+        looser(target, [
+          label,
+          hint,
+          { at: "visible_when", keyword: "enum" },
+          // Another keyword at a place already listed is a new excuse.
+          { at: "hint", keyword: "maxLength" },
+        ]),
         base,
       ),
     ).toEqual([
-      'echoedInputSubtrees.make_thing.fields.looserThanInput.at="visibleWhen",keyword="enum"',
-      'echoedInputSubtrees.make_thing.fields.looserThanInput.at="hint",keyword="maxLength"',
+      `echoesLooserThanInput.${target}.at="visible_when",keyword="enum"`,
+      `echoesLooserThanInput.${target}.at="hint",keyword="maxLength"`,
     ]);
-    // The same key pointed at another tool, another input, or the whole call.
+    // The same echo pointed at another tool, another input, or the whole call.
+    for (const elsewhere of [
+      "make_thing.fields -> keep_thing.values",
+      "make_thing.fields -> save_thing",
+    ]) {
+      expect(
+        surfaceExceptionGrowth(looser(elsewhere, [label, hint]), base),
+      ).toEqual([`echoesLooserThanInput.${elsewhere}`]);
+    }
+    // Looser places where the base listed none.
     expect(
-      surfaceExceptionGrowth(
-        echo({
-          tool: "keep_thing",
-          at: "values",
-          looserThanInput: [label, hint],
-          reason: "each field as save_thing takes it back",
-        }),
-        base,
+      surfaceExceptionGrowth(base, {
+        exceptions: { echoesLooserThanInput: {} },
+      }),
+    ).toEqual([`echoesLooserThanInput.${target}`]);
+  });
+
+  test("every echo's looser places name an echo of the vocabulary", () => {
+    for (const [echo, entry] of Object.entries(
+      SURFACE_VOCABULARY.echoedInputSubtrees,
+    )) {
+      expect(SURFACE_ECHOES[echo]?.looserThanInput).toEqual(
+        SURFACE_EXCEPTIONS.echoesLooserThanInput[echoLooserKey(echo, entry)],
+      );
+    }
+    const echoKeys = new Set(
+      Object.entries(SURFACE_VOCABULARY.echoedInputSubtrees).map(
+        ([echo, entry]) => echoLooserKey(echo, entry),
       ),
-    ).toEqual([
-      "echoedInputSubtrees.make_thing.fields.tool (save_thing to keep_thing)",
-      "echoedInputSubtrees.make_thing.fields.at (fields to values)",
-    ]);
+    );
     expect(
-      surfaceExceptionGrowth(
-        echo({
-          tool: "save_thing",
-          looserThanInput: [label, hint],
-          reason: "each field as save_thing takes it back",
-        }),
-        base,
+      Object.keys(SURFACE_EXCEPTIONS.echoesLooserThanInput).filter(
+        (key) => !echoKeys.has(key),
       ),
-    ).toEqual([
-      "echoedInputSubtrees.make_thing.fields.at (fields to undefined)",
-    ]);
-    // Read-only keys where the base listed none.
-    expect(
-      surfaceExceptionGrowth(
-        echo({
-          tool: "save_thing",
-          looserThanInput: [label],
-          reason: "kept",
-        }),
-        echo({ tool: "save_thing", reason: "kept" }),
-      ),
-    ).toEqual([
-      'echoedInputSubtrees.make_thing.fields.looserThanInput.at="label",keyword="enum"',
-    ]);
+    ).toEqual([]);
   });
 
   test("a ceiling moves down, never up", () => {
@@ -826,8 +834,8 @@ describe("MCP surface vocabulary", () => {
     expect(
       parseSurfaceVocabulary({
         ...FILE,
-        exceptions: {
-          ...SURFACE_EXCEPTIONS,
+        vocabulary: {
+          ...SURFACE_VOCABULARY,
           echoedInputSubtrees: { "make_thing.next": { tool: "save_thing" } },
         },
       }).ok,
@@ -857,7 +865,10 @@ describe("MCP surface consistency", () => {
   });
 
   test("a tool is named by a listed verb and what it acts on, never by its source", () => {
-    const exceptions = SURFACE_EXCEPTIONS.toolNameExceptions;
+    const exceptions = meantAndExcused(
+      SURFACE_VOCABULARY.connectorToolNames,
+      SURFACE_EXCEPTIONS.toolNameExceptions,
+    );
     const verbs = SURFACE_VOCABULARY.toolVerbs;
     const names = uniqueSorted(wireTools.map((tool) => tool.name));
     expect(
@@ -872,7 +883,7 @@ describe("MCP surface consistency", () => {
         (name) =>
           !names.includes(name) || toolNameGaps([name], verbs).length === 0,
       ),
-      "A toolNameExceptions entry names a tool that is gone or that now meets the rule. Remove it.",
+      "A toolNameExceptions or connectorToolNames entry names a tool that is gone or that now meets the rule. Remove it.",
     ).toEqual([]);
     const used = new Set(names.map((name) => name.split("_")[0]));
     expect(
@@ -965,8 +976,8 @@ describe("MCP surface consistency", () => {
 
   test("a date input is an ISO calendar date", () => {
     expect(
-      nonCalendarDateInputs(inputProperties),
-      'A date input admits something other than format "date"; in a union, every alternative but null has to enforce it. Every date on this surface is ISO YYYY-MM-DD, which is also what lets the shared reader repair the spellings a model writes; a publisher\'s own format is converted in the handler. dateInputsThatAreNotACalendarDate only shrinks.',
+      nonCalendarDateInputs(inputProperties, SURFACE_VOCABULARY),
+      'A date input admits something other than format "date"; in a union, every alternative but null has to enforce it. Every date on this surface is ISO YYYY-MM-DD, which is also what lets the shared reader repair the spellings a model writes; a publisher\'s own format is converted in the handler. A date that means another kind of time on purpose is stated in nonCalendarDateInputs; dateInputsThatAreNotACalendarDate only shrinks.',
     ).toEqual(Object.keys(DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE).toSorted());
 
     expect(
@@ -998,15 +1009,22 @@ describe("MCP surface consistency", () => {
   });
 
   test("a stated meaning is for a name the rules would otherwise refuse", () => {
+    // What the date rule reads as a date by its name alone.
+    const readByName = {
+      dateNames: SURFACE_VOCABULARY.dateNames,
+      semanticNames: {},
+    };
     const refused = new Set([
       ...supersededInputs(inputProperties, {}).map((found) =>
         found.slice(0, found.indexOf(" ")),
       ),
       ...misnamedCapabilityInputs(capabilityInputs),
+      ...nonCalendarDateInputs(inputProperties, readByName),
+      ...nonCalendarDateCapabilityInputs(capabilityInputs, readByName),
     ]);
     expect(
       Object.keys(SEMANTIC_NAMES).filter((path) => !refused.has(path)),
-      "A semanticNames entry names an input that is gone, or one no rule reads as a replaced name. Remove it.",
+      "A semanticNames entry names an input that is gone, or one no rule reads as a replaced name or a date. Remove it.",
     ).toEqual([]);
     expect(
       Object.keys(SEMANTIC_NAMES).filter(
@@ -1079,10 +1097,12 @@ describe("MCP surface consistency", () => {
   });
 
   test("a capability date input is an ISO calendar date", () => {
-    const listed =
-      SURFACE_EXCEPTIONS.capabilityDateInputsThatAreNotACalendarDate;
+    const listed = meantAndExcused(
+      SURFACE_VOCABULARY.capabilityNonCalendarDateInputs,
+      SURFACE_EXCEPTIONS.capabilityDateInputsThatAreNotACalendarDate,
+    );
     expect(
-      nonCalendarDateCapabilityInputs(capabilityInputs),
+      nonCalendarDateCapabilityInputs(capabilityInputs, SURFACE_VOCABULARY),
       'A capability input named like a date admits something other than format "date"; in a union, every alternative but null has to enforce it. The caller the tools teach ISO YYYY-MM-DD reads these schemas too. capabilityDateInputsThatAreNotACalendarDate only shrinks.',
     ).toEqual(Object.keys(listed).toSorted());
     expect(
@@ -1107,15 +1127,22 @@ describe("MCP surface consistency", () => {
         receivers: wireTools,
         echoes: ECHOED_INPUT_SUBTREES,
       }),
-      "An output subtree listed in echoedInputSubtrees may hold a value the call it is copied into refuses. The caller sends the echo back as written, so the echo is typed as that input is: the same keys, every required one always present, no value the input does not name, every bound of the input kept to. A looserThanInput entry excuses one keyword of the input at one place: the bound or the undecided keyword the answer names, or else type, enum or const, required, additionalProperties, items, anyOf or oneOf.",
+      "An output subtree listed in the vocabulary's echoedInputSubtrees may hold a value the call it is copied into refuses. The caller sends the echo back as written, so the echo is typed as that input is: the same keys, every required one always present, no value the input does not name, every bound of the input kept to. An echoesLooserThanInput place excuses one keyword of the input at one place: the bound or the undecided keyword the answer names, or else type, enum or const, required, additionalProperties, items, anyOf or oneOf.",
     ).toEqual([]);
   });
 
   test("every schema place is one the rules can read", () => {
     expect(
       unreadPlaces,
-      "A schema has a place the rules above cannot read: a value of any shape, an object of any keys, an array of anything, or a reference that resolves to nothing. Declare what the place holds. unreadSchemaPlaces only shrinks, and an entry that is readable now is removed.",
-    ).toEqual(Object.keys(SURFACE_EXCEPTIONS.unreadSchemaPlaces).toSorted());
+      "A schema has a place the rules above cannot read: a value of any shape, an object of any keys, an array of anything, or a reference that resolves to nothing. Declare what the place holds, or, for a map whose keys are data, state it in keyedMaps. unreadSchemaPlaces only shrinks, and an entry that is readable now is removed.",
+    ).toEqual(
+      Object.keys(
+        meantAndExcused(
+          SURFACE_VOCABULARY.keyedMaps,
+          SURFACE_EXCEPTIONS.unreadSchemaPlaces,
+        ),
+      ).toSorted(),
+    );
     expect(
       openCapabilityInputObjects(repositoryCapabilityCatalog),
       "A capability's request has a different number of objects that take keys they do not declare. A new request object refuses the keys it does not name (a strict object); openCapabilityInputObjects only falls, and a capability that closed one lowers its count.",
@@ -1134,14 +1161,17 @@ describe("MCP surface consistency", () => {
           .estimatedTokens,
       0,
     );
+    // Each ceiling equals the measurement: a smaller surface lowers it in the
+    // same change, and the surface file's base comparison keeps it from
+    // rising.
     expect(
       visible.length,
-      `The default audience hands a model ${String(visible.length)} tools; the ceiling is ${String(MODEL_VISIBLE_TOOL_CEILING)} and the target ${String(MODEL_VISIBLE_TOOL_TARGET)}. Every tool is read at connect whether or not the task needs it: merge into an existing tool, or move a rarely used one behind the capability tools.`,
-    ).toBeLessThanOrEqual(MODEL_VISIBLE_TOOL_CEILING);
+      `The default audience hands a model ${String(visible.length)} tools; the ceiling is ${String(MODEL_VISIBLE_TOOL_CEILING)} and the target ${String(MODEL_VISIBLE_TOOL_TARGET)}. Every tool is read at connect whether or not the task needs it: merge into an existing tool, or move a rarely used one behind the capability tools. Fewer tools lower connectBudgetCeilings.modelVisibleTools to the count.`,
+    ).toBe(MODEL_VISIBLE_TOOL_CEILING);
     expect(
       tokens,
-      `The default audience's tool list is an estimated ${String(tokens)} tokens at connect; the ceiling is ${String(MODEL_VISIBLE_TOKEN_CEILING)} and the target ${String(MODEL_VISIBLE_TOKEN_TARGET)}. Shorten the description or the schema before adding to it.`,
-    ).toBeLessThanOrEqual(MODEL_VISIBLE_TOKEN_CEILING);
+      `The default audience's tool list is an estimated ${String(tokens)} tokens at connect; the ceiling is ${String(MODEL_VISIBLE_TOKEN_CEILING)} and the target ${String(MODEL_VISIBLE_TOKEN_TARGET)}. Shorten the description or the schema before adding to it; a shorter list lowers connectBudgetCeilings.modelVisibleTokens to the estimate.`,
+    ).toBe(MODEL_VISIBLE_TOKEN_CEILING);
     expect(MODEL_VISIBLE_TOOL_TARGET).toBeLessThan(MODEL_VISIBLE_TOOL_CEILING);
     expect(MODEL_VISIBLE_TOKEN_TARGET).toBeLessThan(
       MODEL_VISIBLE_TOKEN_CEILING,

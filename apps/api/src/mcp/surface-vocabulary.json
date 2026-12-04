@@ -1,5 +1,12 @@
 {
   "exceptions": {
+    "capabilityDateInputsThatAreNotACalendarDate": {
+      "legislation.boe.search.query.dateFrom": "the publisher's YYYYMMDD, until the route takes an ISO date and converts it",
+      "legislation.boe.search.query.dateTo": "the publisher's YYYYMMDD, until the route takes an ISO date and converts it",
+      "legislation.borme.summary.get.params.date": "the publisher's YYYYMMDD, until the route takes an ISO date and converts it",
+      "tasks.calendar.list.body.dateFrom": "a calendar window bound is an ISO date-time, until the route takes whole days",
+      "tasks.calendar.list.body.dateTo": "a calendar window bound is an ISO date-time, until the route takes whole days"
+    },
     "capabilityInputNameExceptions": {
       "audit-logs.list.query.from": "the route's earlier name for dateFrom, renamed with the route",
       "audit-logs.list.query.to": "the route's earlier name for dateTo, renamed with the route",
@@ -29,146 +36,83 @@
       "time-entries.report.get.query.from": "the route's earlier name for dateFrom, renamed with the route",
       "time-entries.report.get.query.to": "the route's earlier name for dateTo, renamed with the route"
     },
-    "capabilityDateInputsThatAreNotACalendarDate": {
-      "conflict-checks.create.body.parties.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
-      "contacts.business-registries.check.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
-      "contacts.create.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
-      "contacts.import.body.rows.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
-      "contacts.update.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
-      "legislation.boe.search.query.dateFrom": "the publisher's YYYYMMDD, until the route takes an ISO date and converts it",
-      "legislation.boe.search.query.dateTo": "the publisher's YYYYMMDD, until the route takes an ISO date and converts it",
-      "legislation.borme.summary.get.params.date": "the publisher's YYYYMMDD, until the route takes an ISO date and converts it",
-      "tasks.calendar.list.body.dateFrom": "a calendar window bound is an ISO date-time, until the route takes whole days",
-      "tasks.calendar.list.body.dateTo": "a calendar window bound is an ISO date-time, until the route takes whole days"
-    },
     "connectBudgetCeilings": {
-      "modelVisibleTokens": 56555,
-      "modelVisibleTools": 77
+      "modelVisibleTokens": 56552,
+      "modelVisibleTools": 77,
+      "perToolConnectCharacters": 8110,
+      "totalConnectCharacters": 148341
     },
     "dateInputsThatAreNotACalendarDate": {
-      "check_counterparty.subject.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date",
-      "list_audit_log.date_from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
-      "list_audit_log.date_to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
-      "save_contact.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date",
       "search_boe_legislation.date_from": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
       "search_boe_legislation.date_to": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it"
     },
-    "echoedInputSubtrees": {
-      "configure_template_fields.configure": {
-        "looserThanInput": [
-          { "at": "fields.input_type", "keyword": "enum" },
-          { "at": "fields.source", "keyword": "anyOf" },
-          { "at": "template_id", "keyword": "format" }
-        ],
-        "reason": "the call that configures the remaining fields, echoed so the caller copies it; the payload states an input control and a source as any string and one flat object",
-        "tool": "configure_template_fields"
-      },
-      "configure_template_fields.fields": {
-        "at": "fields",
-        "looserThanInput": [
-          { "at": "date_format", "keyword": "x-stella-agent-input" },
-          { "at": "date_format.style", "keyword": "enum" },
-          { "at": "input_type", "keyword": "enum" },
-          { "at": "source", "keyword": "anyOf" },
-          { "at": "validation.max_items", "keyword": "minimum" },
-          { "at": "validation.max_length", "keyword": "minimum" },
-          { "at": "validation.pattern", "keyword": "minLength" }
-        ],
-        "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under; the payload states an input control, a date style and a source as any string and one flat object",
-        "tool": "configure_template_fields"
-      },
-      "create_template.configure": {
-        "looserThanInput": [
-          { "at": "fields.input_type", "keyword": "enum" },
-          { "at": "fields.source", "keyword": "anyOf" },
-          { "at": "template_id", "keyword": "format" }
-        ],
-        "reason": "the call that configures the new template's fields, echoed so the caller copies it; the payload states an input control and a source as any string and one flat object",
-        "tool": "configure_template_fields"
-      },
-      "create_template.fields": {
-        "at": "fields",
-        "looserThanInput": [
-          { "at": "date_format", "keyword": "x-stella-agent-input" },
-          { "at": "date_format.style", "keyword": "enum" },
-          { "at": "input_type", "keyword": "enum" },
-          { "at": "source", "keyword": "anyOf" },
-          { "at": "validation.max_items", "keyword": "minimum" },
-          { "at": "validation.max_length", "keyword": "minimum" },
-          { "at": "validation.pattern", "keyword": "minLength" }
-        ],
-        "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under; the payload states an input control, a date style and a source as any string and one flat object",
-        "tool": "configure_template_fields"
-      },
-      "list_templates.templates.detail.configure": {
-        "looserThanInput": [
-          { "at": "fields.input_type", "keyword": "enum" },
-          { "at": "fields.source", "keyword": "anyOf" },
-          { "at": "template_id", "keyword": "format" }
-        ],
-        "reason": "the call that configures a described template's fields, echoed so the caller copies it; the payload states an input control and a source as any string and one flat object",
-        "tool": "configure_template_fields"
-      },
-      "list_templates.templates.detail.fields": {
-        "at": "fields",
-        "looserThanInput": [
-          { "at": "date_format", "keyword": "x-stella-agent-input" },
-          { "at": "date_format.style", "keyword": "enum" },
-          { "at": "input_type", "keyword": "enum" },
-          { "at": "source", "keyword": "anyOf" },
-          { "at": "validation.max_items", "keyword": "minimum" },
-          { "at": "validation.max_length", "keyword": "minimum" },
-          { "at": "validation.pattern", "keyword": "minLength" }
-        ],
-        "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under; the payload states an input control, a date style and a source as any string and one flat object",
-        "tool": "configure_template_fields"
-      },
-      "prepare_feedback.approval_token": {
-        "at": "approval_token",
-        "looserThanInput": [{ "at": ".", "keyword": "maxLength" }],
-        "reason": "the token submit_feedback takes once the person approved the report; the input bounds its length, which the comparison does not decide",
-        "tool": "submit_feedback"
-      },
-      "prepare_feedback.report": {
-        "looserThanInput": [
-          { "at": "context.client_version", "keyword": "maxLength" },
-          { "at": "context.error_reference", "keyword": "maxLength" },
-          { "at": "context.request_id", "keyword": "maxLength" },
-          { "at": "context.route", "keyword": "maxLength" },
-          { "at": "evidence", "keyword": "maxLength" },
-          { "at": "expected", "keyword": "maxLength" },
-          { "at": "steps", "keyword": "maxLength" },
-          { "at": "title", "keyword": "maxLength" },
-          { "at": "title", "keyword": "minLength" },
-          { "at": "what_happened", "keyword": "maxLength" },
-          { "at": "what_happened", "keyword": "minLength" }
-        ],
-        "reason": "the report as submit_feedback takes it, shown to the person first; the input bounds the length of each text, which the comparison does not decide",
-        "tool": "submit_feedback"
-      },
-      "prepare_file_comparison.next.source": {
-        "at": "source",
-        "looserThanInput": [
-          { "at": "base_upload_id", "keyword": "format" },
-          { "at": "target_upload_id", "keyword": "format" }
-        ],
-        "reason": "the source compare_documents takes for the two staged files; the input states a format for each id, which the comparison does not decide",
-        "tool": "compare_documents"
-      },
-      "prepare_file_comparison_from_links.next.source": {
-        "at": "source",
-        "looserThanInput": [
-          { "at": "base_upload_id", "keyword": "format" },
-          { "at": "target_upload_id", "keyword": "format" }
-        ],
-        "reason": "the source compare_documents takes for the two staged files; the input states a format for each id, which the comparison does not decide",
-        "tool": "compare_documents"
-      },
-      "read_case_law_decision_blocks.content.provisionAnchors.provision": {
-        "at": "provision",
-        "reason": "the provision a decision cites, as preview_cited_provision takes it unchanged",
-        "tool": "preview_cited_provision"
-      }
+    "echoesLooserThanInput": {
+      "configure_template_fields.configure -> configure_template_fields": [
+        { "at": "fields.input_type", "keyword": "enum" },
+        { "at": "fields.source", "keyword": "anyOf" },
+        { "at": "template_id", "keyword": "format" }
+      ],
+      "configure_template_fields.fields -> configure_template_fields.fields": [
+        { "at": "date_format", "keyword": "x-stella-agent-input" },
+        { "at": "date_format.style", "keyword": "enum" },
+        { "at": "input_type", "keyword": "enum" },
+        { "at": "source", "keyword": "anyOf" },
+        { "at": "validation.max_items", "keyword": "minimum" },
+        { "at": "validation.max_length", "keyword": "minimum" },
+        { "at": "validation.pattern", "keyword": "minLength" }
+      ],
+      "create_template.configure -> configure_template_fields": [
+        { "at": "fields.input_type", "keyword": "enum" },
+        { "at": "fields.source", "keyword": "anyOf" },
+        { "at": "template_id", "keyword": "format" }
+      ],
+      "create_template.fields -> configure_template_fields.fields": [
+        { "at": "date_format", "keyword": "x-stella-agent-input" },
+        { "at": "date_format.style", "keyword": "enum" },
+        { "at": "input_type", "keyword": "enum" },
+        { "at": "source", "keyword": "anyOf" },
+        { "at": "validation.max_items", "keyword": "minimum" },
+        { "at": "validation.max_length", "keyword": "minimum" },
+        { "at": "validation.pattern", "keyword": "minLength" }
+      ],
+      "list_templates.templates.detail.configure -> configure_template_fields": [
+        { "at": "fields.input_type", "keyword": "enum" },
+        { "at": "fields.source", "keyword": "anyOf" },
+        { "at": "template_id", "keyword": "format" }
+      ],
+      "list_templates.templates.detail.fields -> configure_template_fields.fields": [
+        { "at": "date_format", "keyword": "x-stella-agent-input" },
+        { "at": "date_format.style", "keyword": "enum" },
+        { "at": "input_type", "keyword": "enum" },
+        { "at": "source", "keyword": "anyOf" },
+        { "at": "validation.max_items", "keyword": "minimum" },
+        { "at": "validation.max_length", "keyword": "minimum" },
+        { "at": "validation.pattern", "keyword": "minLength" }
+      ],
+      "prepare_feedback.approval_token -> submit_feedback.approval_token": [
+        { "at": ".", "keyword": "maxLength" }
+      ],
+      "prepare_feedback.report -> submit_feedback": [
+        { "at": "context.client_version", "keyword": "maxLength" },
+        { "at": "context.error_reference", "keyword": "maxLength" },
+        { "at": "context.request_id", "keyword": "maxLength" },
+        { "at": "context.route", "keyword": "maxLength" },
+        { "at": "evidence", "keyword": "maxLength" },
+        { "at": "expected", "keyword": "maxLength" },
+        { "at": "steps", "keyword": "maxLength" },
+        { "at": "title", "keyword": "maxLength" },
+        { "at": "title", "keyword": "minLength" },
+        { "at": "what_happened", "keyword": "maxLength" },
+        { "at": "what_happened", "keyword": "minLength" }
+      ],
+      "prepare_file_comparison.next.source -> compare_documents.source": [
+        { "at": "base_upload_id", "keyword": "format" },
+        { "at": "target_upload_id", "keyword": "format" }
+      ],
+      "prepare_file_comparison_from_links.next.source -> compare_documents.source": [
+        { "at": "base_upload_id", "keyword": "format" },
+        { "at": "target_upload_id", "keyword": "format" }
+      ]
     },
     "inputNameExceptions": {
       "set_practice_jurisdictions.jurisdictions.country_code": "the earlier name of country inside each entry, kept until the entry is renamed with an alias row"
@@ -695,8 +639,6 @@
       "upload_document_version.finalizedResult.entityVersionId": "the id version_id takes, under its storage name, renamed to versionId with an alias row"
     },
     "snakeCaseOutputDebt": {
-      "read_case_law_decision.items.decision.citations.citedBy.doctrineCounts.counts.not_stated": "a count keyed by the doctrine value it counts, which is spelled as the value is",
-      "read_case_law_decision.items.decision.citations.cites.doctrineCounts.counts.not_stated": "a count keyed by the doctrine value it counts, which is spelled as the value is",
       "search_boe_legislation.data.diario_numero": "the publisher's own field name, renamed when this tool folds into search_legislation",
       "search_boe_legislation.data.estado_consolidacion": "the publisher's own field name, renamed when this tool folds into search_legislation",
       "search_boe_legislation.data.fecha_actualizacion": "the publisher's own field name, renamed when this tool folds into search_legislation",
@@ -710,16 +652,9 @@
     },
     "toolNameExceptions": {
       "case_law_coverage": "named before the verb list was stated, renamed with the tool's next change",
-      "fetch": "the name the search-and-fetch connector shape fixes for its read tool",
-      "search": "the name the search-and-fetch connector shape fixes for its search tool",
       "search_boe_legislation": "named for the gazette it reads, kept until this tool folds into search_legislation"
     },
     "unreadSchemaPlaces": {
-      "clauses.create.body.metadata (any value)": "free-form metadata whose keys the record's owner chooses",
-      "clauses.create.body.metadata (unread propertyNames)": "free-form metadata whose keys the record's owner chooses",
-      "clauses.update.body.metadata (any value)": "free-form metadata whose keys the record's owner chooses",
-      "clauses.update.body.metadata (unread propertyNames)": "free-form metadata whose keys the record's owner chooses",
-      "compare_documents.results.changeCountsByKind (open object)": "a count keyed by the kind of change it counts",
       "describe_capability.inputSchema (any value)": "a capability's schema, handed over as the catalogue states it",
       "describe_capability.permissions (any value)": "a capability's permissions, handed over as the catalogue states them",
       "entities.filesystem-tree.get.body.filters.children.negated (any value)": "a filter node's negation flag, left untyped by the filter schema",
@@ -751,7 +686,6 @@
       "fields.column-flag.update.body.filters.negated (any value)": "a filter node's negation flag, left untyped by the filter schema",
       "fields.column-flag.update.body.filters.value (any value)": "a filter node's value, typed by the property it filters on",
       "fill_template.structureErrors.source (any value)": "the marker source a structure error quotes, left untyped",
-      "fill_template.values (any value)": "template values keyed by the template's own field paths",
       "list_audit_log.items.changes (any value)": "the changed values of an audit entry, which differ by record kind",
       "list_matters.matters.detail.overview.recentEntities.fieldId (any value)": "an optional id of a recent record, left untyped by the schema conversion",
       "list_matters.matters.detail.overview.recentEntities.pdfFileId (any value)": "an optional id of a recent record, left untyped by the schema conversion",
@@ -778,7 +712,6 @@
       "playbooks.update.body.positions.items.check.condition.children.value (any value)": "a filter node's value, typed by the property it filters on",
       "playbooks.update.body.positions.items.check.condition.negated (any value)": "a filter node's negation flag, left untyped by the filter schema",
       "playbooks.update.body.positions.items.check.condition.value (any value)": "a filter node's value, typed by the property it filters on",
-      "preview_template_conditions.values (any value)": "template values keyed by the template's own field paths",
       "properties.batch.create.body.items.dependencies.condition.children.negated (any value)": "a filter node's negation flag, left untyped by the filter schema",
       "properties.batch.create.body.items.dependencies.condition.children.value (any value)": "a filter node's value, typed by the property it filters on",
       "properties.batch.create.body.items.dependencies.condition.negated (any value)": "a filter node's negation flag, left untyped by the filter schema",
@@ -822,9 +755,7 @@
       "resolve_case_law_decision.document.blocks (any value)": "a decision's body blocks, served in the reader's own block shape",
       "resolve_law_citation.document.blocks (any value)": "a decision's body blocks, served in the reader's own block shape",
       "save_clause.expected_body (any value)": "a clause body compared whole, in the editor's own document shape",
-      "save_clause.metadata (any value)": "free-form metadata whose keys the record's owner chooses",
       "save_filled_template.structureErrors.source (any value)": "the marker source a structure error quotes, left untyped",
-      "save_filled_template.values (any value)": "template values keyed by the template's own field paths",
       "search_boe_legislation.analysis (any value)": "the publisher's own record, passed through until this tool folds into search_legislation",
       "search_boe_legislation.law.analysis (any value)": "the publisher's own record, passed through until this tool folds into search_legislation",
       "search_boe_legislation.law.metadata (any value)": "the publisher's own record, passed through until this tool folds into search_legislation",
@@ -834,10 +765,6 @@
       "tasks.calendar.list.body.filters.negated (any value)": "a filter node's negation flag, left untyped by the filter schema",
       "tasks.calendar.list.body.filters.value (any value)": "a filter node's value, typed by the property it filters on",
       "template-recipes.create.body.definition (any value)": "a recipe definition stored as its author wrote it",
-      "templates.condition-decisions.get.body.values (any value)": "template values keyed by the template's own field paths",
-      "templates.fills.create.body.values (any value)": "template values keyed by the template's own field paths",
-      "templates.fills.download.body.values (any value)": "template values keyed by the template's own field paths",
-      "templates.fills.preview.body.values (any value)": "template values keyed by the template's own field paths",
       "view-templates.create.body.layout.filters.children.negated (any value)": "a filter node's negation flag, left untyped by the filter schema",
       "view-templates.create.body.layout.filters.children.value (any value)": "a filter node's value, typed by the property it filters on",
       "view-templates.create.body.layout.filters.negated (any value)": "a filter node's negation flag, left untyped by the filter schema",
@@ -862,9 +789,6 @@
       "write_capability.input.params (any value)": "a capability's own request part, described by describe_capability",
       "write_capability.input.query (any value)": "a capability's own request part, described by describe_capability",
       "write_capability.result (any value)": "a capability's own response, shaped by the capability called",
-      "fill_template.values (open object)": "template values keyed by the template's own field paths",
-      "preview_template_conditions.values (open object)": "template values keyed by the template's own field paths",
-      "save_filled_template.values (open object)": "template values keyed by the template's own field paths",
       "read_capability.input.body (open object)": "a capability's own request part, described by describe_capability",
       "read_capability.input.params (open object)": "a capability's own request part, described by describe_capability",
       "read_capability.input.query (open object)": "a capability's own request part, described by describe_capability",
@@ -872,9 +796,6 @@
       "write_capability.input.params (open object)": "a capability's own request part, described by describe_capability",
       "write_capability.input.query (open object)": "a capability's own request part, described by describe_capability",
       "save_clause.expected_body (open object)": "a clause body compared whole, in the editor's own document shape",
-      "save_clause.metadata (open object)": "free-form metadata whose keys the record's owner chooses",
-      "prepare_file_comparison.base.headers (open object)": "the headers a staged file is uploaded with, keyed by header name",
-      "prepare_file_comparison.target.headers (open object)": "the headers a staged file is uploaded with, keyed by header name",
       "read_case_law_decision_blocks.content.items (open object)": "a reader block declared without refusing other keys",
       "read_case_law_decision_blocks.content.items.inlines (open object)": "a reader block declared without refusing other keys",
       "read_case_law_decision_blocks.content.items.inlines.pin.parts (unread additionalItems)": "a citation's parsed parts, whose items the schema does not state",
@@ -895,16 +816,100 @@
       "verify_quote.segments.closest.differences (open object)": "a payload declared without refusing other keys",
       "verify_quote.segments.closest.paragraphs (open object)": "a payload declared without refusing other keys",
       "verify_quote.segments.occurrences (open object)": "a payload declared without refusing other keys",
-      "verify_quote.segments.occurrences.paragraphs (open object)": "a payload declared without refusing other keys",
-      "templates.condition-decisions.get.body.values (unread propertyNames)": "template values keyed by the template's own field paths",
-      "templates.fills.create.body.clauseOverrides (unread propertyNames)": "clause overrides keyed by the template's own slot names",
-      "templates.fills.create.body.values (unread propertyNames)": "template values keyed by the template's own field paths",
-      "templates.fills.download.body.clauseOverrides (unread propertyNames)": "clause overrides keyed by the template's own slot names",
-      "templates.fills.download.body.values (unread propertyNames)": "template values keyed by the template's own field paths",
-      "templates.fills.preview.body.values (unread propertyNames)": "template values keyed by the template's own field paths"
+      "verify_quote.segments.occurrences.paragraphs (open object)": "a payload declared without refusing other keys"
     }
   },
   "vocabulary": {
+    "capabilityNonCalendarDateInputs": {
+      "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
+      "audit-logs.list.query.to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
+      "audit-logs.list.query.toExclusive": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
+      "conflict-checks.create.body.parties.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "contacts.business-registries.check.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "contacts.create.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "contacts.import.body.rows.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "contacts.update.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "flows.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
+      "organization-settings.billing-drafts.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
+      "playbooks.approve.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
+      "playbooks.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
+      "search.results.list.body.updatedFrom": "a bound on when a result last changed, an ISO date-time",
+      "search.results.list.body.updatedTo": "a bound on when a result last changed, an ISO date-time",
+      "signals.snoozes.create.body.until": "the moment a snooze ends, an ISO date-time",
+      "style-sets.from-editor.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
+      "tasks.create.body.endAt": "the moment an event ends, an ISO date-time",
+      "tasks.create.body.occurredAt": "the moment something on a list happened, an ISO date-time",
+      "tasks.create.body.remindAt": "the moment a reminder fires, an ISO date-time",
+      "tasks.create.body.startAt": "the moment an event starts, an ISO date-time",
+      "tasks.update.body.endAt": "the moment an event ends, an ISO date-time",
+      "tasks.update.body.occurredAt": "the moment something on a list happened, an ISO date-time",
+      "tasks.update.body.remindAt": "the moment a reminder fires, an ISO date-time",
+      "tasks.update.body.startAt": "the moment an event starts, an ISO date-time",
+      "uploads.create.body.importOrigin.createdAt": "when the imported file was created at its origin, an ISO date-time",
+      "uploads.create.body.importOrigin.modifiedAt": "when the imported file was last changed at its origin, an ISO date-time"
+    },
+    "connectorToolNames": {
+      "fetch": "the name the search-and-fetch connector shape fixes for its read tool",
+      "search": "the name the search-and-fetch connector shape fixes for its search tool"
+    },
+    "dateNames": {
+      "*_from": "the first day of a range",
+      "*_to": "the last day of a range",
+      "deadline": "the day something is due"
+    },
+    "echoedInputSubtrees": {
+      "configure_template_fields.configure": {
+        "tool": "configure_template_fields",
+        "reason": "the call that configures the remaining fields, echoed so the caller copies it; the payload states an input control and a source as any string and one flat object"
+      },
+      "configure_template_fields.fields": {
+        "tool": "configure_template_fields",
+        "at": "fields",
+        "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under; the payload states an input control, a date style and a source as any string and one flat object"
+      },
+      "create_template.configure": {
+        "tool": "configure_template_fields",
+        "reason": "the call that configures the new template's fields, echoed so the caller copies it; the payload states an input control and a source as any string and one flat object"
+      },
+      "create_template.fields": {
+        "tool": "configure_template_fields",
+        "at": "fields",
+        "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under; the payload states an input control, a date style and a source as any string and one flat object"
+      },
+      "list_templates.templates.detail.configure": {
+        "tool": "configure_template_fields",
+        "reason": "the call that configures a described template's fields, echoed so the caller copies it; the payload states an input control and a source as any string and one flat object"
+      },
+      "list_templates.templates.detail.fields": {
+        "tool": "configure_template_fields",
+        "at": "fields",
+        "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under; the payload states an input control, a date style and a source as any string and one flat object"
+      },
+      "prepare_feedback.approval_token": {
+        "tool": "submit_feedback",
+        "at": "approval_token",
+        "reason": "the token submit_feedback takes once the person approved the report; the input bounds its length, which the comparison does not decide"
+      },
+      "prepare_feedback.report": {
+        "tool": "submit_feedback",
+        "reason": "the report as submit_feedback takes it, shown to the person first; the input bounds the length of each text, which the comparison does not decide"
+      },
+      "prepare_file_comparison.next.source": {
+        "tool": "compare_documents",
+        "at": "source",
+        "reason": "the source compare_documents takes for the two staged files; the input states a format for each id, which the comparison does not decide"
+      },
+      "prepare_file_comparison_from_links.next.source": {
+        "tool": "compare_documents",
+        "at": "source",
+        "reason": "the source compare_documents takes for the two staged files; the input states a format for each id, which the comparison does not decide"
+      },
+      "read_case_law_decision_blocks.content.provisionAnchors.provision": {
+        "tool": "preview_cited_provision",
+        "at": "provision",
+        "reason": "the provision a decision cites, as preview_cited_provision takes it unchanged"
+      }
+    },
     "idInputNames": {
       "annotation_id": "a reader annotation",
       "base_upload_id": "the staged file a comparison starts from",
@@ -955,6 +960,39 @@
       "vat_id": "a VAT registration number",
       "version_id": "one version of a matter document"
     },
+    "keyedMaps": {
+      "clauses.create.body.metadata (any value)": "free-form metadata whose keys the record's owner chooses",
+      "clauses.create.body.metadata (unread propertyNames)": "free-form metadata whose keys the record's owner chooses",
+      "clauses.update.body.metadata (any value)": "free-form metadata whose keys the record's owner chooses",
+      "clauses.update.body.metadata (unread propertyNames)": "free-form metadata whose keys the record's owner chooses",
+      "compare_documents.results.changeCountsByKind (open object)": "a count keyed by the kind of change it counts",
+      "fill_template.values (any value)": "template values keyed by the template's own field paths",
+      "preview_template_conditions.values (any value)": "template values keyed by the template's own field paths",
+      "save_clause.metadata (any value)": "free-form metadata whose keys the record's owner chooses",
+      "save_filled_template.values (any value)": "template values keyed by the template's own field paths",
+      "templates.condition-decisions.get.body.values (any value)": "template values keyed by the template's own field paths",
+      "templates.fills.create.body.values (any value)": "template values keyed by the template's own field paths",
+      "templates.fills.download.body.values (any value)": "template values keyed by the template's own field paths",
+      "templates.fills.preview.body.values (any value)": "template values keyed by the template's own field paths",
+      "fill_template.values (open object)": "template values keyed by the template's own field paths",
+      "preview_template_conditions.values (open object)": "template values keyed by the template's own field paths",
+      "save_filled_template.values (open object)": "template values keyed by the template's own field paths",
+      "save_clause.metadata (open object)": "free-form metadata whose keys the record's owner chooses",
+      "prepare_file_comparison.base.headers (open object)": "the headers a staged file is uploaded with, keyed by header name",
+      "prepare_file_comparison.target.headers (open object)": "the headers a staged file is uploaded with, keyed by header name",
+      "templates.condition-decisions.get.body.values (unread propertyNames)": "template values keyed by the template's own field paths",
+      "templates.fills.create.body.clauseOverrides (unread propertyNames)": "clause overrides keyed by the template's own slot names",
+      "templates.fills.create.body.values (unread propertyNames)": "template values keyed by the template's own field paths",
+      "templates.fills.download.body.clauseOverrides (unread propertyNames)": "clause overrides keyed by the template's own slot names",
+      "templates.fills.download.body.values (unread propertyNames)": "template values keyed by the template's own field paths",
+      "templates.fills.preview.body.values (unread propertyNames)": "template values keyed by the template's own field paths"
+    },
+    "nonCalendarDateInputs": {
+      "check_counterparty.subject.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date",
+      "list_audit_log.date_from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
+      "list_audit_log.date_to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
+      "save_contact.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date"
+    },
     "outputIdNames": {
       "advanceInvoiceId": "the advance invoice a deduction draws on",
       "anchorId": "a place inside a law or a decision",
@@ -993,7 +1031,9 @@
       "uploadId": "a staged file"
     },
     "semanticNames": {
+      "configure_template_fields.fields.options_from": "the path of the field whose entered values supply a dependent select's options, which is not the start of a range",
       "read_case_law_decision.page": "a page number inside each decision of a batch read, reached at random, which is not a page of results",
+      "remove_matter_member.reassign_to": "the member who takes over the removed member's work, which is not the end of a range",
       "search_guidance.jurisdiction": "the legal system a body issues guidance for, which may be supranational (EU) and so is not a country",
       "signals.snoozes.create.body.until": "the moment a snooze ends, which is a deadline and not the end of a date range",
       "style-sets.from-editor.create.body.settings.page": "the page layout of a style set, which is not a page of results",
@@ -1030,6 +1070,10 @@
       "upload": "stores the bytes of a file",
       "verify": "confirms a quoted text against its source",
       "write": "runs one capability that changes data"
+    },
+    "valueSpelledOutputKeys": {
+      "read_case_law_decision.items.decision.citations.citedBy.doctrineCounts.counts.not_stated": "a count keyed by the doctrine value it counts, which is spelled as the value is",
+      "read_case_law_decision.items.decision.citations.cites.doctrineCounts.counts.not_stated": "a count keyed by the doctrine value it counts, which is spelled as the value is"
     }
   }
 }
