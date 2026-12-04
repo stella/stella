@@ -26,6 +26,18 @@ const drawnStrip = (page: Page) =>
     has: page.locator('[data-slot="workspace-view-measure"]'),
   });
 
+/**
+ * The tabs the switcher's own strip draws, in strip order. Which views have a
+ * tab, and where, follows the strip's room and the active view, so a view is
+ * named by its tab's name, never by its position here.
+ */
+export const drawnSavedViewTabs = (page: Page): Locator =>
+  drawnStrip(page).getByRole("tab");
+
+/** A view's tab in the switcher's own strip, by the view's name. */
+export const drawnSavedViewTab = (page: Page, name: string): Locator =>
+  drawnStrip(page).getByRole("tab", { exact: true, name });
+
 const moreViews = (page: Page) =>
   viewStrip(page).getByRole("button", {
     exact: true,

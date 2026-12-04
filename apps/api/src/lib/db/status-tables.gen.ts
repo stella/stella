@@ -604,6 +604,7 @@ export const ENUM_COLUMNS = {
   search_history_entries: ["kind"],
   search_history_tombstones: ["kind"],
   search_projection_repair_queue: ["kind"],
+  security_email_log: ["kind", "outcome"],
   session: ["refresh_mode"],
   session_sign_ins: ["location_kind", "review"],
   signal_events: ["type"],

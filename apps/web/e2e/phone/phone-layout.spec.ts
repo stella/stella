@@ -150,4 +150,42 @@ test.describe("pages fit a phone", () => {
   for (const def of PHONE_ROUTE_DEFS) {
     declareRouteTest(def);
   }
+
+  // A sheet is no route of its own, so the walk above never opens one. The
+  // matter info sheet is the densest: a label column beside every control.
+  test("the matter info sheet", async ({ page }) => {
+    if (world === null) {
+      throw new Error("phone-layout world was not initialized in beforeAll");
+    }
+    const network = watchApiActivity(page);
+    try {
+      await page.goto(`/workspaces/${world.workspace.id}`, {
+        waitUntil: "domcontentloaded",
+      });
+      const openSheet = page.getByRole("button", { name: "Matter info" });
+      await expect(openSheet).toBeVisible({
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      });
+      await openSheet.click();
+      // The rows load from their own queries: wait for the reference row's
+      // numbering hint and the visibility row before measuring.
+      await expect(
+        page.getByText("Documents in this matter are numbered"),
+      ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+      await expect(
+        page.getByText("Who can see it", { exact: true }),
+      ).toBeVisible();
+      await network.waitForQuiet({
+        idleMs: NETWORK_QUIET_MS,
+        minimumObservationMs: DEFAULT_SETTLE_MS,
+        timeoutMs: 10_000,
+      });
+      expect(
+        await findPhoneLayoutProblems(page),
+        "the matter info sheet breaks the phone layout rules",
+      ).toEqual([]);
+    } finally {
+      network.detach();
+    }
+  });
 });
