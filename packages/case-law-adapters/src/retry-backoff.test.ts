@@ -5,7 +5,6 @@ import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-e
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { assertProperty } from "@stll/property-testing";
 
-import { testPublisherRefusal } from "./publisher-transport-test-helper";
 import {
   PublisherRateLimitRefusalError,
   publisherRetryDelay,
@@ -21,6 +20,46 @@ const INIT = {
   fetchStage: "listing",
   timeoutMs: HAPPY_PATH_TIMEOUT_MS,
 } as const;
+
+test.each([
+  { publisherGate: "cellar-eu", stored: null },
+  { publisherGate: "uzp-pl", stored: null },
+  { publisherGate: "cellar-eu", stored: NOW + 260_000_000 },
+  { publisherGate: "uzp-pl", stored: NOW + 260_000_000 },
+] as const)(
+  "the $publisherGate transport retains a 72-hour deadline with gate reply $stored",
+  async ({ publisherGate, stored }) => {
+    const waits: number[] = [];
+    const pending = retryPublisherRequest(
+      URL,
+      { ...INIT, publisherGate },
+      {
+        request: async () =>
+          new Response(null, {
+            status: 429,
+            headers: { "Retry-After": "259200" },
+          }),
+        defer: async (delay) => {
+          waits.push(delay);
+          return stored;
+        },
+        sleep: async () => undefined,
+        now: () => NOW,
+        random: () => 0,
+      },
+    );
+    const refusal = await pending.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refusal).toMatchObject({
+      stopKind: "publisher_refusal",
+      httpStatus: 429,
+      cooldownUntilEpochMs: stored ?? NOW + 259_200_000,
+    });
+    expect(waits).toEqual([259_200_000]);
+  },
+);
 
 describe("publisher throttling and transient failures", () => {
   test("raw runtime connection failures retain their kind through adapter wrappers", async () => {
@@ -64,8 +103,22 @@ describe("publisher throttling and transient failures", () => {
   });
 
   for (const httpStatus of [401, 403, 429]) {
-    test(`${httpStatus} is a publisher refusal even through a cause wrapper`, () => {
-      const cause = testPublisherRefusal(httpStatus, INIT.adapterKey);
+    test(`${httpStatus} is a publisher refusal even through a cause wrapper`, async () => {
+      const pending = retryPublisherRequest(
+        URL,
+        { ...INIT, refusalMode: "session-refusal" },
+        {
+          request: async () => new Response(null, { status: httpStatus }),
+          defer: async () => null,
+          sleep: async () => undefined,
+          now: () => NOW,
+          random: () => 0,
+        },
+      );
+      const cause = await pending.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
       expect(
         new AdapterFetchError({
           message: "Page failed",
@@ -152,6 +205,8 @@ describe("publisher throttling and transient failures", () => {
 
   for (const status of [429, 302]) {
     for (const header of headers) {
+      const expectedHold =
+        header.label === "distant date" ? 3_600_000 : header.wait;
       test(`${status} publishes Retry-After ${header.label} and stops after one typed refusal`, async () => {
         let requests = 0;
         const gateWaits: number[] = [];
@@ -205,11 +260,11 @@ describe("publisher throttling and transient failures", () => {
           publisherKey: "cellar-eu",
           status,
           stopKind: "publisher_refusal",
-          cooldownUntilEpochMs: NOW + header.wait,
+          cooldownUntilEpochMs: NOW + expectedHold,
           ...(header.value === null ? {} : { retryAfter: header.value }),
         });
         expect(requests).toBe(1);
-        expect(gateWaits).toEqual([header.wait]);
+        expect(gateWaits).toEqual([expectedHold]);
         expect(waits).toEqual([]);
       });
     }

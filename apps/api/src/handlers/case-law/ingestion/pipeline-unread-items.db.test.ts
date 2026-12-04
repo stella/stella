@@ -17,6 +17,10 @@ import type {
   SyncPage,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ORDERED_DOCUMENT_HOLD_KEY,
+  type OrderedDocumentHold,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -160,6 +164,8 @@ const forbidden = (id: string): UnreadListedItem => ({
 const cycle = async (
   sourceId: SafeId<"caseLawSource">,
   page: Omit<SyncPage, "nextCursor" | "publisherRequest">,
+  maxDecisions?: number,
+  dbSlot?: Parameters<typeof runIngestionPipeline>[0]["dbSlot"],
 ) => {
   const sourceLease =
     (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
@@ -178,6 +184,8 @@ const cycle = async (
     sourceLease,
     scopedDb,
     maxPages: 1,
+    ...(maxDecisions === undefined ? {} : { maxDecisions }),
+    ...(dbSlot === undefined ? {} : { dbSlot }),
     corpus,
   });
   await sourceLease.release();
@@ -277,6 +285,78 @@ describe("a listed item whose read stays unavailable", () => {
         READ_OUTCOME_METADATA_KEY
       ],
     ).toMatchObject({ consecutiveCycles: UNAVAILABLE_CYCLES_BEFORE_MARKING });
+  });
+
+  test("an ordered outage keeps both rows unwritten until a successor proves the isolated failure", async () => {
+    const sourceId = await crawlSource();
+    const held = (attempt: number): OrderedDocumentHold => ({
+      listing: listingOf("first"),
+      state: {
+        documentId: "first",
+        marker: {
+          type: "document-held",
+          scope: "document",
+          stopKind: "source_unreachable",
+          consecutiveCycles: Math.min(attempt, 3),
+          reason: "Publisher page rejected: unexpected-format",
+        },
+      },
+    });
+    for (const attempt of [1, 2, 3, 4, 5]) {
+      const page = await cycle(sourceId, {
+        decisions: [],
+        unreadItemsHoldCursor: "page-1",
+        orderedDocumentHold: held(attempt),
+      });
+      expect(page).toMatchObject({
+        nextCursor: "page-1",
+        outcome: "failed",
+        stopKind: "source_unreachable",
+        documentProgress: false,
+        pagesProcessed: 0,
+      });
+      expect(page.haltReason).toContain(
+        `Listed document first held (source_unreachable, ${Math.min(attempt, 3)} consecutive cycles)`,
+      );
+      expect(await decisionRow(sourceId, "first")).toBeUndefined();
+      expect(await decisionRow(sourceId, "next")).toBeUndefined();
+      expect(
+        (await sourceState(sourceId)).config?.[ORDERED_DOCUMENT_HOLD_KEY],
+      ).toEqual(held(attempt).state);
+    }
+    const pair = {
+      decisions: [],
+      unreadItemsHoldCursor: "page-1",
+      orderedDocumentHold: { ...held(3), successor: fullDecision("next") },
+    };
+    const paused = await cycle(sourceId, pair, 1);
+    expect(paused).toMatchObject({ outcome: "paused", nextCursor: "page-1" });
+    expect(await decisionRow(sourceId, "first")).toBeUndefined();
+    expect(await decisionRow(sourceId, "next")).toBeUndefined();
+    const slotEvents: string[] = [];
+    const paired = await cycle(sourceId, pair, undefined, {
+      acquire: async () => {
+        slotEvents.push("acquire");
+      },
+      release: () => {
+        slotEvents.push("release");
+      },
+    });
+    expect(slotEvents).toEqual(["acquire", "release"]);
+    expect(paired).toMatchObject({
+      nextCursor: "page-2",
+      outcome: "completed",
+      documentProgress: true,
+    });
+    expect(
+      (await decisionRow(sourceId, "first"))?.metadata?.[
+        READ_OUTCOME_METADATA_KEY
+      ],
+    ).toEqual(held(3).state.marker);
+    expect((await decisionRow(sourceId, "next"))?.contentHash).toBeTruthy();
+    expect(
+      (await sourceState(sourceId)).config?.[ORDERED_DOCUMENT_HOLD_KEY],
+    ).toBeUndefined();
   });
 
   test("a stored row keeps its detail byte for byte and records the outcome", async () => {

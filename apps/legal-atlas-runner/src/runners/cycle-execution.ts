@@ -64,6 +64,9 @@ export const executeIngestionCycle = async ({
     inserted: result.inserted,
     skipped: result.skipped,
     pagesProcessed: result.pagesProcessed,
+    ...(result.documentProgress === undefined
+      ? {}
+      : { documentProgress: result.documentProgress }),
     cursorAdvanced: progressCursor !== cursorBefore,
   };
   switch (result.outcome) {

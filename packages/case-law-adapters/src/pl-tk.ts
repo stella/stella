@@ -1,12 +1,3 @@
-// parser-output-unchanged: Checked portal reads leave parsed rulings unchanged and park refused search or listing responses.
-// parser-output-unchanged: [pl-tk] Checked session and page reads retain the publisher's accepted listing rows and case HTML.
-// parser-output-unchanged: [pl-tk] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
-// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
-// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 import { panic, Result } from "better-result";
 
 import { isPolishConstitutionalDocket } from "@stll/api-contract/decision-docket-grammar";
@@ -57,6 +48,16 @@ import type {
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
+import {
+  type DocumentSuccessor,
+  mayProbeAfterDocumentFailure,
+  mayProbeAfterDocumentRefusal,
+  orderedDocumentFailure,
+  type OrderedDocumentHold,
+  orderedDocumentHoldState,
+  probeOrderedDocument,
+  relayHeldDocument,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { inlineStyleIsItalic } from "@stll/case-law-parsers/inline-style";
@@ -136,6 +137,16 @@ import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
 import { readCappedBytes } from "@stll/skills/streaming";
+// parser-output-unchanged: Checked portal reads leave parsed rulings unchanged and park refused search or listing responses.
+// parser-output-unchanged: [pl-tk] Checked session and page reads retain the publisher's accepted listing rows and case HTML.
+// parser-output-unchanged: [pl-tk] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+import { Temporal } from "@stll/time";
 
 import { logDocumentParseFailure } from "./document-parse-failure";
 import {
@@ -152,15 +163,11 @@ import { PL_TK_METADATA_URL_SCHEMA } from "./pl-tk.metadata-urls";
 import {
   PublisherPageError,
   type PublisherPageEvidence,
-  publisherSessionCooldownError,
   publisherSessionLandingFailure,
   readPublisherTextPage,
   unavailablePublisherPageCause,
 } from "./publisher-page";
-import {
-  ADAPTER_PUBLISHER_GATES,
-  publisherRequestIntervalMs,
-} from "./publisher-policy";
+import { publisherRequestIntervalMs } from "./publisher-policy";
 import {
   type PublisherReadInit,
   readPublisher,
@@ -168,12 +175,11 @@ import {
   unreadPublisherError,
   type UnreadPublisherOutcome,
 } from "./publisher-read";
-import { parkPublisherReadRefusal, rethrowCycleStop } from "./retry";
+import { rethrowCycleStop } from "./retry";
 import { adapterCatch } from "./utils";
 
 export {
   createPlTkPublisherSessionCooldown,
-  createPlTkSessionCooldown,
   plTkSessionCooldown,
   PL_TK_SESSION_REFUSAL_COOLDOWN_MS,
 } from "./pl-tk-transport";
@@ -336,7 +342,7 @@ const requestTk = async ({
     fetchStage,
     refusalScope: fetchStage === "listing" ? "source" : "document",
     adapterKey: ADAPTER_KEYS.PL_TK,
-    refusalMode: "stop-refusal",
+    refusalMode: "session-refusal",
     retryPolicy: "publisher-backoff",
     signal,
     timeoutMs: REQUEST_TIMEOUT_MS,
@@ -386,16 +392,6 @@ const requestTk = async ({
       setCookies: [],
       headers: new Headers(),
     });
-  }
-  if (outcome.type === "refused" && fetchStage === "document") {
-    return Result.err(
-      await parkPublisherReadRefusal(
-        ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.PL_TK],
-        outcome,
-        { adapterKey: ADAPTER_KEYS.PL_TK, cursor },
-        signal,
-      ),
-    );
   }
   if (
     outcome.type === "unavailable" &&
@@ -538,27 +534,19 @@ const checkTkPage = <TValue>(
 type Session = { sessionId: string };
 
 const parkSessionRefusalError = async (
-  cursor: string,
   failure: AdapterFetchError,
+  scope: "source" | "document",
 ): Promise<AdapterFetchError> => {
-  const parked = await plTkSessionCooldown.park(cursor, failure.retryAfter);
-  return parked.isErr()
-    ? parked.error
-    : publisherSessionCooldownError({
-        adapterKey: ADAPTER_KEYS.PL_TK,
-        cursor,
-        cooldownUntilEpochMs: parked.value,
-        failure,
-      });
+  const parked = await plTkSessionCooldown.park(failure, scope);
+  return parked.isErr() ? parked.error : parked.value;
 };
 
 const parkTkFailure = async (
   error: AdapterFetchError,
-  cursor: string,
 ): Promise<Result<never, AdapterFetchError>> =>
   Result.err(
     error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-      ? await parkSessionRefusalError(cursor, error)
+      ? await parkSessionRefusalError(error, "source")
       : error,
   );
 
@@ -574,13 +562,7 @@ const openSession = async (
     return cooldownUntil;
   }
   if (cooldownUntil.value !== null) {
-    return Result.err(
-      publisherSessionCooldownError({
-        adapterKey: ADAPTER_KEYS.PL_TK,
-        cursor,
-        cooldownUntilEpochMs: cooldownUntil.value,
-      }),
-    );
+    return Result.err(cooldownUntil.value.error);
   }
   const landed = await requestTk({
     cursor,
@@ -591,7 +573,7 @@ const openSession = async (
   });
   if (Result.isError(landed)) {
     if (landed.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL) {
-      return await parkTkFailure(landed.error, cursor);
+      return await parkTkFailure(landed.error);
     }
     return landed;
   }
@@ -613,7 +595,7 @@ const openSession = async (
     },
     isEmpty: () => false,
   });
-  return checked.isErr() ? await parkTkFailure(checked.error, cursor) : checked;
+  return checked.isErr() ? await parkTkFailure(checked.error) : checked;
 };
 
 const sessionCookie = (session: Session, stage?: PlTkStage): string =>
@@ -640,7 +622,7 @@ const selectStage = async (
     signal,
   });
   if (Result.isError(searched)) {
-    return await parkTkFailure(searched.error, cursor);
+    return await parkTkFailure(searched.error);
   }
   const search = searched.value;
   if (search.status !== 200) {
@@ -676,7 +658,7 @@ const selectStage = async (
     },
     isEmpty: () => false,
   });
-  return checked.isErr() ? await parkTkFailure(checked.error, cursor) : checked;
+  return checked.isErr() ? await parkTkFailure(checked.error) : checked;
 };
 
 // ── Listing ──────────────────────────────────────────────
@@ -901,7 +883,7 @@ const readListingPage = async (
     signal: listing.signal,
   });
   if (Result.isError(requested)) {
-    return await parkTkFailure(requested.error, listing.cursor);
+    return await parkTkFailure(requested.error);
   }
   const response = requested.value;
   if (response.status !== 200) {
@@ -937,7 +919,7 @@ const readListingPage = async (
     isEmpty: (page) => page.rows.length === 0,
   });
   if (checked.isErr()) {
-    return await parkTkFailure(checked.error, listing.cursor);
+    return await parkTkFailure(checked.error);
   }
   const read = { page: checked.value, url: response.url };
   listing.pages.set(index, read);
@@ -1811,16 +1793,119 @@ export const plTkBatchWindow = ({
   return { page, from: oldest - firstOnPage, to: newest - firstOnPage };
 };
 
+const readTkRuling = async ({
+  row,
+  session,
+  cursor,
+  pageCache,
+  signal,
+}: {
+  row: PlTkListingRow;
+  session: Session;
+  cursor: string;
+  pageCache: PlTkPageCache;
+  signal?: AbortSignal | undefined;
+}) =>
+  await buildPlainTextItem({
+    adapterKey: ADAPTER_KEYS.PL_TK,
+    rawListing: JSON.stringify(row),
+    decisionOf: (result) => {
+      if (result.isErr()) {
+        return undefined;
+      }
+      const outcome = result.value;
+      return outcome.type === "built" || outcome.type === "detail-unavailable"
+        ? outcome.decision
+        : undefined;
+    },
+    build: async () =>
+      await buildPlTkDecision({ cursor, pageCache, row, session, signal }),
+  });
+
+const tkListing = (row: PlTkListingRow): IngestionResult | undefined => {
+  const listing = assemblePlTkDecision({
+    row,
+    casePage: undefined,
+    rawParts: plTkRawPartsOf(row, undefined),
+  });
+  return listing.type === "unkeyable" ? undefined : listing.decision;
+};
+
+const probeTkSuccessor = async (
+  hold: OrderedDocumentHold,
+  locate: () => Promise<
+    Result<DocumentSuccessor<PlTkListingRow> | undefined, AdapterFetchError>
+  >,
+  options: Omit<Parameters<typeof readTkRuling>[0], "row">,
+) =>
+  await probeOrderedDocument({
+    hold,
+    locate,
+    read: async (row) => {
+      const captured = await readTkRuling({ ...options, row });
+      if (captured.type === "item_build_failed") {
+        return Result.ok(undefined);
+      }
+      if (captured.value.isErr()) {
+        const failure = captured.value.error;
+        return Result.err(
+          failure.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+            ? await parkSessionRefusalError(failure, "document")
+            : failure,
+        );
+      }
+      const built = captured.value.value;
+      if (built.type === "document-unavailable") {
+        return Result.err(built.error);
+      }
+      return Result.ok(built.type === "built" ? built.decision : undefined);
+    },
+  });
+
+const tkHeldPage = ({
+  hold,
+  probeCursor,
+  holdCursor,
+  decisions,
+  itemBuildFailures,
+  sourceUrl,
+}: {
+  hold: OrderedDocumentHold;
+  probeCursor?: string | undefined;
+  holdCursor: string;
+  decisions: IngestionResult[];
+  itemBuildFailures: number;
+  sourceUrl: string;
+}): Result<SyncPage, AdapterFetchError> =>
+  Result.ok({
+    decisions,
+    ...(itemBuildFailures === 0
+      ? {}
+      : {
+          itemBuildFailures: {
+            type: "item_build_failed",
+            count: itemBuildFailures,
+          },
+        }),
+    orderedDocumentHold: hold,
+    unreadItemsHoldCursor: holdCursor,
+    sourceUrl,
+    publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+    nextCursor: probeCursor ?? holdCursor,
+  });
+
 const plTkFetchPage = async (
   cursorText: string | null,
+  config: Record<string, unknown>,
   signal: AbortSignal | undefined,
 ): Promise<Result<SyncPage, AdapterFetchError>> => {
+  const prior = orderedDocumentHoldState(config);
   const cursor = parsePlTkCursor(cursorText);
   const { stage } = cursor;
   const label = encodePlTkCursor(cursor);
   const listing = await openStageListing(stage, label, signal);
   if (Result.isError(listing)) {
-    return listing;
+    return Result.err(relayHeldDocument(listing.error, prior));
   }
   const size = await stageSize(listing.value);
   if (Result.isError(size)) {
@@ -1852,9 +1937,40 @@ const plTkFetchPage = async (
   const decisions: IngestionResult[] = [];
   let itemBuildFailures = 0;
   const pageCache = createPlTkPageCache();
+  const position = (progress: number) =>
+    encodePlTkCursor({ stage, read: { ...cursor.read, [stage]: progress } });
+  const readOptions = {
+    session: listing.value.session,
+    cursor: label,
+    pageCache,
+    signal,
+  };
   let consumed = 0;
-  let unreadItem: UnreadListedItem | undefined;
-  let refusal: AdapterFetchError | undefined;
+  const locateAfter = async (
+    offset: number,
+    positionRead: number,
+  ): Promise<
+    Result<DocumentSuccessor<PlTkListingRow> | undefined, AdapterFetchError>
+  > => {
+    if (positionRead + 1 >= total) {
+      return Result.ok(undefined);
+    }
+    if (offset > 0) {
+      const row = listed.value.page.rows[offset - 1];
+      return Result.ok(
+        row === undefined
+          ? undefined
+          : { row, nextCursor: position(positionRead + 2) },
+      );
+    }
+    const next = await readListingPage(listing.value, window.page - 1);
+    return next.map(({ page }) => {
+      const row = page.rows.at(-1);
+      return row === undefined
+        ? undefined
+        : { row, nextCursor: position(positionRead + 2) };
+    });
+  };
   for (let offset = window.from; offset >= window.to; offset -= 1) {
     if (signal?.aborted) {
       break;
@@ -1866,36 +1982,37 @@ const plTkFetchPage = async (
         `the ${stage} listing has no row ${offset} on page ${window.page}`,
       );
     }
-    const captured = await buildPlainTextItem({
-      adapterKey: ADAPTER_KEYS.PL_TK,
-
-      rawListing: JSON.stringify(row),
-      decisionOf: (result) => {
-        if (result.isErr()) {
-          return undefined;
-        }
-        const outcome = result.value;
-        switch (outcome.type) {
-          case "built":
-          case "detail-unavailable":
-            return outcome.decision;
-          case "unkeyable":
-          case "document-unavailable":
-            return undefined;
-          default:
-            outcome satisfies never;
-            return panic("Unhandled pl-tk decision projection");
-        }
-      },
-      build: async () =>
-        await buildPlTkDecision({
-          cursor: label,
-          pageCache,
-          row,
-          session: listing.value.session,
-          signal,
-        }),
-    });
+    const positionRead = read + consumed;
+    const prefixBuildFailures = itemBuildFailures;
+    const finishHold = async (initial: OrderedDocumentHold, probe: boolean) => {
+      const settled = probe
+        ? await probeTkSuccessor(
+            initial,
+            async () => await locateAfter(offset, positionRead),
+            readOptions,
+          )
+        : { hold: initial, nextCursor: undefined };
+      return tkHeldPage({
+        hold: settled.hold,
+        probeCursor: settled.nextCursor,
+        holdCursor: position(positionRead),
+        decisions,
+        itemBuildFailures: prefixBuildFailures,
+        sourceUrl: listed.value.url,
+      });
+    };
+    const listingDecision = tkListing(row);
+    if (
+      listingDecision !== undefined &&
+      mayProbeAfterDocumentRefusal(
+        prior,
+        listingDecision,
+        Temporal.Now.instant().epochMilliseconds,
+      )
+    ) {
+      return await finishHold({ listing: listingDecision, state: prior }, true);
+    }
+    const captured = await readTkRuling({ ...readOptions, row });
     if (captured.type === "item_build_failed") {
       itemBuildFailures += 1;
       decisions.push(captured.decision);
@@ -1903,83 +2020,48 @@ const plTkFetchPage = async (
       continue;
     }
     const built = captured.value;
-    if (Result.isError(built)) {
-      const { error } = built;
-      if (error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL) {
-        const parked = await parkSessionRefusalError(label, error);
-        if (
-          consumed === 0 ||
-          parked.stopKind !== INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-        ) {
-          return Result.err(parked);
-        }
-        refusal = parked;
-        break;
+    if (built.isErr()) {
+      if (built.error.stopKind !== INGESTION_STOP_KIND.PUBLISHER_REFUSAL) {
+        return built;
       }
-      return built;
+      const error = await parkSessionRefusalError(built.error, "document");
+      const hold =
+        listingDecision === undefined
+          ? undefined
+          : orderedDocumentFailure({ prior, listing: listingDecision, error });
+      return hold === undefined
+        ? Result.err(error)
+        : await finishHold(hold, false);
     }
     const outcome = built.value;
     if (outcome.type === "document-unavailable") {
-      unreadItem = outcome.unreadItem;
-      consumed += 1;
-      break;
+      const hold = orderedDocumentFailure({
+        prior,
+        listing: outcome.unreadItem.listing,
+        error: outcome.error,
+      });
+      return hold === undefined
+        ? Result.err(outcome.error)
+        : await finishHold(hold, mayProbeAfterDocumentFailure(hold));
     }
-    switch (outcome.type) {
-      case "unkeyable":
-        break;
-      // The cursor moves past the ruling either way, so the crawl keeps the
-      // listing-only row; the reconciliation refuses one.
-      case "detail-unavailable":
-      case "built":
-        decisions.push(outcome.decision);
-        break;
-      default: {
-        outcome satisfies never;
-        return panic(
-          `Unhandled pl-tk build result: ${JSON.stringify(outcome)}`,
-        );
-      }
+    if (outcome.type !== "unkeyable") {
+      decisions.push(outcome.decision);
     }
     consumed += 1;
   }
-
   return Result.ok({
     decisions,
     ...(itemBuildFailures === 0
       ? {}
       : {
           itemBuildFailures: {
-            type: "item_build_failed" as const,
+            type: "item_build_failed",
             count: itemBuildFailures,
-          },
-        }),
-    ...(unreadItem === undefined
-      ? {}
-      : {
-          unreadItems: [unreadItem],
-          unreadItemsHoldCursor: encodePlTkCursor({
-            stage,
-            read: { ...cursor.read, [stage]: read + consumed - 1 },
-          }),
-        }),
-    ...(refusal === undefined
-      ? {}
-      : {
-          holdCheckpoint: {
-            stopKind: refusal.stopKind,
-            reason: refusal.message,
-            cooldownUntil:
-              refusal instanceof PublisherPageError
-                ? refusal.cooldownUntil
-                : undefined,
           },
         }),
     sourceUrl: listed.value.url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-    nextCursor: encodePlTkCursor({
-      stage,
-      read: { ...cursor.read, [stage]: read + consumed },
-    }),
+    nextCursor: position(read + consumed),
   });
 };
 
@@ -2149,7 +2231,7 @@ const buildPlTkFromPayload = async (
     const failure = attempted.error;
     return await Promise.reject(
       failure.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-        ? await parkSessionRefusalError(label, failure)
+        ? await parkSessionRefusalError(failure, "document")
         : failure,
     );
   }
@@ -2240,10 +2322,10 @@ export const plTkAdapter = defineSourceAdapter({
     buildDecision: buildPlTkFromPayload,
   },
 
-  async fetchPage(cursor, _config, signal) {
+  async fetchPage(cursor, config, signal) {
     return Result.flatten(
       await Result.tryPromise({
-        try: async () => await plTkFetchPage(cursor, signal),
+        try: async () => await plTkFetchPage(cursor, config, signal),
         catch: adapterCatch(ADAPTER_KEYS.PL_TK, cursor),
       }),
     );

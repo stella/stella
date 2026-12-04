@@ -1,10 +1,17 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  parkPublisherReadRefusal,
+  readPublisherTextPage,
+} from "@stll/case-law-ingestion-core/publisher-page";
 import { initialBatchState } from "@stll/db-load-gate/health";
+import { Temporal } from "@stll/time";
 
 import { createSafeId } from "@/api/lib/branded-types";
 
+import { withPublisherGateFixture } from "./adapters/publisher-request-gate";
 import {
   type EuCompletionRowOptions,
   type EuCompletionRowOutcome,
@@ -12,10 +19,6 @@ import {
   runEuCompletionTick,
   type RunEuCompletionTickOptions,
 } from "./eu-completion";
-import {
-  capRefusalHold,
-  EU_COMPLETION_STORE_LIMITS,
-} from "./eu-completion-store";
 import type { EuCompletionReceipt } from "./eu-completion-store";
 
 const sourceId = createSafeId<"caseLawSource">();
@@ -75,9 +78,9 @@ const fixture = () => {
       }),
       getApproval: async () => null,
       readSweepCursor: async () => null,
-      reserve: async () => {
+      reserve: async ({ limit }: { limit: number }) => {
         events.push("reserve");
-        return rows;
+        return rows.slice(0, limit);
       },
       pickup: async (id: string) => {
         events.push(`pickup:${id}`);
@@ -263,12 +266,7 @@ describe("bounded EU completion orchestration", () => {
     "%s stops the tick before a second pickup",
     async (type) => {
       const state = fixture();
-      state.dependencies.runRow = async () =>
-        Result.ok(
-          type === "publisher-refused"
-            ? { type, retryAt: new Date(1000) }
-            : { type },
-        );
+      state.dependencies.runRow = async () => Result.ok({ type });
       const report = await state.run();
       expect(report.status).toBe(type === "retryable" ? "failed" : type);
       expect(state.events).toEqual(["reserve", "pickup:first"]);
@@ -307,6 +305,85 @@ describe("bounded EU completion orchestration", () => {
     expect(report.status).toBe("off");
     expect(state.events).toEqual(["reserve", "pickup:first", "refund:first"]);
   });
+  test("completion resumes at the shared Formex refusal deadline", async () => {
+    const state = fixture();
+    let clock = Temporal.Now.instant().epochMilliseconds;
+    let storedDeadline = 0;
+    let sends = 0;
+    const setTime = (time: number) => {
+      clock = time;
+      state.setTime(time);
+    };
+    setTime(clock);
+    const ordinaryRun = state.dependencies.runRow;
+    state.dependencies.runRow = async (row, options) => {
+      sends++;
+      if (sends > 1) {
+        return await ordinaryRun(row, options);
+      }
+      const page = readPublisherTextPage({
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        cursor: null,
+        refusalScope: "part",
+        body: "",
+        headers: new Headers({ "Retry-After": "259200" }),
+        httpStatus: 200,
+        isEmpty: () => true,
+        inspect: () => ({ type: "expected-content-missing" }),
+      });
+      if (page.isOk()) {
+        expect.unreachable();
+      }
+      await parkPublisherReadRefusal("cellar-eu", page.error, {
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        cursor: null,
+      });
+      return Result.ok({ type: "publisher-refused" });
+    };
+    await withPublisherGateFixture(
+      {
+        sleep: async () => {
+          expect.unreachable();
+        },
+        redis: () => ({
+          send: (_command, args) => {
+            const delay = args.at(3);
+            if (delay !== undefined) {
+              storedDeadline = clock + Number(delay);
+              return storedDeadline;
+            }
+            return storedDeadline > clock ? storedDeadline : 0;
+          },
+        }),
+      },
+      async () => {
+        const deadline = clock + 72 * 3_600_000;
+        const first = await state.run();
+        expect(first.status).toBe("publisher-refused");
+        expect(first.publisherCooldownUntil).toBe(deadline);
+
+        setTime(deadline - 1);
+        const early = await state.run();
+        expect(early.status).toBe("publisher-refused");
+        expect(early.publisherCooldownUntil).toBe(deadline);
+        expect(early.attempted).toBe(0);
+        expect(sends).toBe(1);
+
+        // A worker clock ahead of Redis still sees the active shared hold.
+        state.setTime(deadline + 1000);
+        const skewed = await state.run();
+        expect(skewed.publisherCooldownUntil).toBe(deadline);
+        expect(skewed.attempted).toBe(0);
+        expect(sends).toBe(1);
+
+        setTime(deadline);
+        const due = await state.run({ maxRows: 1 });
+        expect(due.status).toBe("completed");
+        expect(due.requests).toBe(1);
+        expect(sends).toBe(2);
+      },
+    );
+  });
   test("soft deadline stops before the next pickup", async () => {
     const state = fixture();
     state.dependencies.runRow = async () => {
@@ -328,13 +405,4 @@ describe("bounded EU completion orchestration", () => {
     expect((await state.run()).status).toBe("cancelled");
     expect(state.events).toEqual(["reserve", "pickup:first", "refund:first"]);
   });
-});
-
-test("a publisher refusal holds completion no longer than the hold cap", () => {
-  const now = 1_000_000;
-  const max = EU_COMPLETION_STORE_LIMITS.refusalMaxHoldMs;
-  expect(capRefusalHold(now + 60_000, now)).toBe(now + 60_000);
-  expect(capRefusalHold(now + max, now)).toBe(now + max);
-  expect(capRefusalHold(now + max + 1, now)).toBe(now + max);
-  expect(capRefusalHold(Number.MAX_SAFE_INTEGER, now)).toBe(now + max);
 });

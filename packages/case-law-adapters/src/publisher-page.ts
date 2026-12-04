@@ -2,7 +2,6 @@
 export {
   type PublisherPageEvidence,
   PublisherPageError,
-  publisherSessionCooldownError,
   publisherSessionLandingFailure,
   readPublisherBytesPage,
   readPublisherTextPage,

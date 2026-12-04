@@ -44,6 +44,7 @@ const STOP_STATUSES = {
   "return-response": [],
   "stop-rate-limit": [429],
   "stop-refusal": [401, 403, 429],
+  "session-refusal": [401, 403, 429, 451],
 } as const satisfies Record<string, readonly number[]>;
 
 export type PublisherRefusalMode = keyof typeof STOP_STATUSES;

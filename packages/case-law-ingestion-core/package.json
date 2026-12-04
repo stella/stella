@@ -115,10 +115,6 @@
       "types": "./src/publisher-page.ts",
       "import": "./src/publisher-page.ts"
     },
-    "./internal/publisher-transport": {
-      "types": "./src/publisher-transport-internal.ts",
-      "import": "./src/publisher-transport-internal.ts"
-    },
     "./publisher-request-gate-hook": {
       "types": "./src/publisher-request-gate-hook.ts",
       "import": "./src/publisher-request-gate-hook.ts"
@@ -158,6 +154,34 @@
     "./stored-raw-reparse-boundary": {
       "types": "./src/stored-raw-reparse-boundary.ts",
       "import": "./src/stored-raw-reparse-boundary.ts"
+    },
+    "./ordered-document-hold": {
+      "types": "./src/ordered-document-hold.ts",
+      "import": "./src/ordered-document-hold.ts"
+    },
+    "./publisher-retry": {
+      "types": "./src/publisher-retry.ts",
+      "import": "./src/publisher-retry.ts"
+    },
+    "./publisher-policy": {
+      "types": "./src/publisher-policy.ts",
+      "import": "./src/publisher-policy.ts"
+    },
+    "./publisher-response-limit": {
+      "types": "./src/publisher-response-limit.ts",
+      "import": "./src/publisher-response-limit.ts"
+    },
+    "./publisher-target": {
+      "types": "./src/publisher-target.ts",
+      "import": "./src/publisher-target.ts"
+    },
+    "./publisher-response": {
+      "types": "./src/publisher-response.ts",
+      "import": "./src/publisher-response.ts"
+    },
+    "./publisher-nalus": {
+      "types": "./src/publisher-nalus.ts",
+      "import": "./src/publisher-nalus.ts"
     }
   },
   "scripts": {

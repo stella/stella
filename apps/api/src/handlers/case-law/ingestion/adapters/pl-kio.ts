@@ -78,7 +78,19 @@ import type {
   SyncPage,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  type DocumentSuccessor,
+  mayProbeAfterDocumentFailure,
+  mayProbeAfterDocumentRefusal,
+  orderedDocumentFailure,
+  type OrderedDocumentHold,
+  type OrderedDocumentHoldState,
+  orderedDocumentHoldState,
+  probeOrderedDocument,
+  relayHeldDocument,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { parsePlDecisionContent } from "@stll/case-law-parsers/pl-courts";
 import { readPlKioLayout } from "@stll/case-law-parsers/pl-kio-layout";
@@ -1751,8 +1763,7 @@ export const fetchPlKioDecision = async ({
       adapterKey: ADAPTER_KEYS.PL_KIO,
       cursor,
     });
-    return detailRequested.outcome.type === "unavailable" &&
-      detailRequested.outcome.cause.kind === "status" &&
+    return detailRequested.outcome.cause.kind === "status" &&
       error.stopKind === INGESTION_STOP_KIND.SOURCE_UNREACHABLE
       ? unreadKioDocument(error, detailRequested.outcome.cause, item, undefined)
       : Result.err(error);
@@ -1830,9 +1841,9 @@ export const fetchPlKioDecision = async ({
       adapterKey: ADAPTER_KEYS.PL_KIO,
       cursor,
     });
-    return content.outcome.type === "unavailable" &&
-      content.outcome.cause.kind === "status" &&
-      error.stopKind === INGESTION_STOP_KIND.SOURCE_UNREACHABLE
+    return content.outcome.cause.kind === "thrown" ||
+      (content.outcome.cause.kind === "status" &&
+        error.stopKind === INGESTION_STOP_KIND.SOURCE_UNREACHABLE)
       ? unreadKioDocument(error, content.outcome.cause, item, detailBody)
       : Result.err(error);
   }
@@ -2007,89 +2018,164 @@ const advanceToPopulatedMonth = async (
     : Result.ok(last);
 };
 
-type Built = {
+type KioDocumentWalk = {
   decisions: IngestionResult[];
   itemBuildFailures: number;
   aborted: boolean;
-  unreadItem?: UnreadListedItem;
-  refusal?: AdapterFetchError;
+  hold?: OrderedDocumentHold;
+  heldIndex?: number;
+  probeCursor?: string | undefined;
 };
 
-const buildRows = async (
-  rows: readonly PlKioListingItem[],
+const readKioRuling = async (
+  item: PlKioListingItem,
   cursor: string,
   signal?: AbortSignal,
-): Promise<Result<Built, AdapterFetchError>> => {
-  const decisions: IngestionResult[] = [];
-  let itemBuildFailures = 0;
-  for (const item of rows) {
-    if (signal?.aborted) {
-      return Result.ok({ decisions, itemBuildFailures, aborted: true });
-    }
-    const captured = await buildPlainTextItem({
-      adapterKey: ADAPTER_KEYS.PL_KIO,
+) =>
+  await buildPlainTextItem({
+    adapterKey: ADAPTER_KEYS.PL_KIO,
+    rawListing: JSON.stringify(item),
+    decisionOf: (result) => (result.isOk() ? result.value.decision : undefined),
+    build: async () =>
+      Result.flatten(
+        await Result.tryPromise({
+          try: async () => await fetchPlKioDecision({ cursor, item, signal }),
+          catch: adapterCatch(ADAPTER_KEYS.PL_KIO, cursor),
+        }),
+      ),
+  });
 
-      rawListing: JSON.stringify(item),
-      decisionOf: (result) =>
-        result.isOk() ? result.value.decision : undefined,
-      build: async () =>
-        Result.flatten(
-          await Result.tryPromise({
-            try: async () => await fetchPlKioDecision({ cursor, item, signal }),
-            catch: adapterCatch(ADAPTER_KEYS.PL_KIO, cursor),
-          }),
-        ),
-    });
+const kioListing = (item: PlKioListingItem): IngestionResult =>
+  assemblePlKioDecision({
+    item,
+    detailHtml: undefined,
+    document: { type: "unavailable" },
+  }).decision;
+
+type KioSuccessor = Result<
+  DocumentSuccessor<PlKioListingItem> | undefined,
+  AdapterFetchError
+>;
+type WalkKioRowsOptions = {
+  rows: readonly PlKioListingItem[];
+  cursor: string;
+  prior: OrderedDocumentHoldState | undefined;
+  locateAfter: (index: number) => Promise<KioSuccessor>;
+  signal?: AbortSignal | undefined;
+};
+
+const probeKioSuccessor = async (
+  hold: OrderedDocumentHold,
+  locate: () => Promise<KioSuccessor>,
+  cursor: string,
+  signal?: AbortSignal,
+) =>
+  await probeOrderedDocument({
+    hold,
+    locate,
+    read: async (item) => {
+      const captured = await readKioRuling(item, cursor, signal);
+      if (captured.type === "item_build_failed") {
+        return Result.ok(undefined);
+      }
+      return captured.value.andThen((built) => {
+        if (built.type === "document-unavailable") {
+          return Result.err(built.error);
+        }
+        return Result.ok(built.type === "built" ? built.decision : undefined);
+      });
+    },
+  });
+
+const buildRows = async ({
+  rows,
+  cursor,
+  prior,
+  locateAfter,
+  signal,
+}: WalkKioRowsOptions): Promise<Result<KioDocumentWalk, AdapterFetchError>> => {
+  const out: KioDocumentWalk = {
+    decisions: [],
+    itemBuildFailures: 0,
+    aborted: false,
+  };
+  for (const [index, item] of rows.entries()) {
+    if (signal?.aborted) {
+      return Result.ok({ ...out, aborted: true });
+    }
+    const listing = kioListing(item);
+    if (
+      mayProbeAfterDocumentRefusal(
+        prior,
+        listing,
+        Temporal.Now.instant().epochMilliseconds,
+      )
+    ) {
+      const probe = await probeKioSuccessor(
+        { listing, state: prior },
+        async () => await locateAfter(index),
+        cursor,
+        signal,
+      );
+      return Result.ok({
+        ...out,
+        hold: probe.hold,
+        heldIndex: index,
+        probeCursor: probe.nextCursor,
+      });
+    }
+    const captured = await readKioRuling(item, cursor, signal);
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
-      decisions.push(captured.decision);
+      out.itemBuildFailures += 1;
+      out.decisions.push(captured.decision);
       continue;
     }
     const attempted = captured.value;
-    if (Result.isError(attempted)) {
-      if (
-        attempted.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
-        decisions.length > 0
-      ) {
-        return Result.ok({
-          decisions,
-          itemBuildFailures,
-          aborted: false,
-          refusal: attempted.error,
-        });
-      }
-      return attempted;
+    const outcome = attempted.isErr()
+      ? { type: "failed" as const, error: attempted.error }
+      : attempted.value;
+    if (outcome.type === "built" || outcome.type === "detail-unavailable") {
+      out.decisions.push(outcome.decision);
+      continue;
     }
-    const built = attempted.value;
-    switch (built.type) {
-      case "document-unavailable":
-        return Result.ok({
-          decisions,
-          itemBuildFailures,
-          aborted: false,
-          unreadItem: built.unreadItem,
-        });
-      case "detail-unavailable":
-      case "built":
-        decisions.push(built.decision);
-        break;
-      default: {
-        built satisfies never;
-        panic(`Unhandled pl-kio build result: ${JSON.stringify(built)}`);
-      }
+    const { error } = outcome;
+    const hold = orderedDocumentFailure({
+      prior,
+      listing:
+        outcome.type === "document-unavailable"
+          ? outcome.unreadItem.listing
+          : listing,
+      error,
+    });
+    if (hold === undefined) {
+      return Result.err(error);
     }
+    if (!mayProbeAfterDocumentFailure(hold)) {
+      return Result.ok({ ...out, hold, heldIndex: index });
+    }
+    const probe = await probeKioSuccessor(
+      hold,
+      async () => await locateAfter(index),
+      cursor,
+      signal,
+    );
+    return Result.ok({
+      ...out,
+      hold: probe.hold,
+      heldIndex: index,
+      probeCursor: probe.nextCursor,
+    });
   }
-  return Result.ok({ decisions, itemBuildFailures, aborted: false });
+  return Result.ok(out);
 };
 
 const kioPageRows = ({
   decisions,
   itemBuildFailures,
-  unreadItem,
-  refusal,
-}: Built): Pick<
+  hold,
+}: KioDocumentWalk): Pick<
   SyncPage,
-  "decisions" | "itemBuildFailures" | "unreadItems" | "holdCheckpoint"
+  "decisions" | "itemBuildFailures" | "orderedDocumentHold"
 > => ({
   decisions,
   ...(itemBuildFailures === 0
@@ -2100,23 +2186,34 @@ const kioPageRows = ({
           count: itemBuildFailures,
         },
       }),
-  ...(unreadItem === undefined ? {} : { unreadItems: [unreadItem] }),
-  ...(refusal === undefined
-    ? {}
-    : { holdCheckpoint: { stopKind: refusal.stopKind } }),
+  ...(hold === undefined ? {} : { orderedDocumentHold: hold }),
 });
 
-const consumedKioRows = (built: Built): number =>
-  built.decisions.length + (built.unreadItem === undefined ? 0 : 1);
+const nextKioListedRow = async ({
+  cursor,
+  offset,
+  month,
+  signal,
+}: {
+  cursor: string;
+  offset: number;
+  month?: string | undefined;
+  signal?: AbortSignal | undefined;
+}): Promise<Result<PlKioListingItem | undefined, AdapterFetchError>> =>
+  (
+    await listPage({
+      cursor,
+      ...(month === undefined ? {} : { range: monthRange(month) }),
+      sort: SORT.DATE_ASC,
+      page: pageOf(offset),
+      signal,
+    })
+  ).map((listed) => rowsFrom(listed, offset)[0]);
 
-/**
- * One page of the tail: the unfiltered ascending listing past every row
- * dated up to the present month's end. Its start moves as dated rulings
- * arrive, so the cursor holds the position inside the tail rather than in
- * the listing.
- */
+/** One page of the ascending listing after the last dated ruling. */
 const fetchTailPage = async (
   parked: PlKioCursor,
+  prior: OrderedDocumentHoldState | undefined,
   signal?: AbortSignal,
 ): Promise<Result<SyncPage, AdapterFetchError>> => {
   const cursor = encodePlKioCursor(parked);
@@ -2127,7 +2224,7 @@ const fetchTailPage = async (
     page: 1,
     signal,
   });
-  if (Result.isError(dated)) {
+  if (dated.isErr()) {
     return dated;
   }
   const start = dated.value.total + parked.tail;
@@ -2137,79 +2234,131 @@ const fetchTailPage = async (
     page: pageOf(start),
     signal,
   });
-  if (Result.isError(listed)) {
+  if (listed.isErr()) {
     return listed;
   }
   const rows = rowsFrom(listed.value, start);
-  const built = await buildRows(rows, cursor, signal);
-  if (Result.isError(built)) {
-    return built;
-  }
-  return Result.ok({
-    ...kioPageRows(built.value),
+  const position = (index: number) =>
+    encodePlKioCursor({ ...parked, tail: parked.tail + index });
+  const locateAfter = async (index: number): Promise<KioSuccessor> => {
+    const offset = start + index + 1;
+    if (offset >= listed.value.total) {
+      return Result.ok(undefined);
+    }
+    const onPage = rows.at(index + 1);
+    const row =
+      onPage === undefined
+        ? await nextKioListedRow({ cursor, offset, signal })
+        : Result.ok(onPage);
+    return row.map((item) =>
+      item === undefined
+        ? undefined
+        : { row: item, nextCursor: position(index + 2) },
+    );
+  };
+  const built = await buildRows({ rows, cursor, prior, locateAfter, signal });
+  return built.map((walk) => ({
+    ...kioPageRows(walk),
     sourceUrl: listed.value.url,
-    ...(built.value.unreadItem === undefined
+    ...(walk.heldIndex === undefined
       ? {}
-      : {
-          unreadItemsHoldCursor: encodePlKioCursor({
-            ...parked,
-            tail: parked.tail + built.value.decisions.length,
-          }),
-        }),
+      : { unreadItemsHoldCursor: position(walk.heldIndex) }),
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-    nextCursor: built.value.aborted
+    nextCursor: walk.aborted
       ? cursor
-      : encodePlKioCursor({
-          ...parked,
-          tail: parked.tail + consumedKioRows(built.value),
-        }),
-  });
+      : (walk.probeCursor ?? position(walk.heldIndex ?? rows.length)),
+  }));
 };
 
 const plKioFetchPage = async (
   rawCursor: string | null,
+  config: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<Result<SyncPage, AdapterFetchError>> => {
+  const prior = orderedDocumentHoldState(config);
+  const held = await readPublisherHold("uzp-pl", {
+    adapterKey: ADAPTER_KEYS.PL_KIO,
+    cursor: rawCursor,
+  });
+  if (held.isErr()) {
+    return held;
+  }
+  if (held.value !== null) {
+    return Result.err(relayHeldDocument(held.value, prior));
+  }
   const advanced = await advanceToPopulatedMonth(
     parsePlKioCursor(rawCursor),
     signal,
   );
-  if (Result.isError(advanced)) {
+  if (advanced.isErr()) {
     return advanced;
   }
   const { atTip, cursor, listed, rows } = advanced.value;
   if (atTip) {
-    // The months are caught up: the rest of this cycle reads the tail.
-    return await fetchTailPage(cursor, signal);
+    return await fetchTailPage(cursor, prior, signal);
   }
-  const built = await buildRows(rows, encodePlKioCursor(cursor), signal);
-  if (Result.isError(built)) {
+  const label = encodePlKioCursor(cursor);
+  const position = (offset: number) => encodePlKioCursor({ ...cursor, offset });
+  const locateAfter = async (index: number): Promise<KioSuccessor> => {
+    const offset = cursor.offset + index + 1;
+    const onPage = rows.at(index + 1);
+    if (onPage !== undefined) {
+      return Result.ok({ row: onPage, nextCursor: position(offset + 1) });
+    }
+    const month =
+      offset < listed.total ? cursor.month : monthAfter(cursor.month);
+    if (month === null) {
+      return Result.ok(undefined);
+    }
+    const successorOffset = month === cursor.month ? offset : 0;
+    const next = await nextKioListedRow({
+      cursor: label,
+      offset: successorOffset,
+      month,
+      signal,
+    });
+    return next.map((row) =>
+      row === undefined
+        ? undefined
+        : {
+            row,
+            nextCursor: encodePlKioCursor({
+              ...cursor,
+              month,
+              offset: successorOffset + 1,
+            }),
+          },
+    );
+  };
+  const built = await buildRows({
+    rows,
+    cursor: label,
+    prior,
+    locateAfter,
+    signal,
+  });
+  if (built.isErr()) {
     return built;
   }
-  const reached = cursor.offset + consumedKioRows(built.value);
-  const next =
-    reached < listed.total || built.value.refusal !== undefined
-      ? null
-      : monthAfter(cursor.month);
-  const advancedCursor =
+  const walk = built.value;
+  const reached = cursor.offset + rows.length;
+  const next = reached < listed.total ? null : monthAfter(cursor.month);
+  const ordinaryNext =
     next === null
-      ? { ...cursor, offset: reached }
-      : { month: next, offset: 0, tail: cursor.tail };
+      ? position(reached)
+      : encodePlKioCursor({ ...cursor, month: next, offset: 0 });
+  const holdCursor =
+    walk.heldIndex === undefined
+      ? undefined
+      : position(cursor.offset + walk.heldIndex);
   return Result.ok({
-    ...kioPageRows(built.value),
+    ...kioPageRows(walk),
     sourceUrl: listed.url,
-    ...(built.value.unreadItem === undefined
-      ? {}
-      : {
-          unreadItemsHoldCursor: encodePlKioCursor({
-            ...cursor,
-            offset: cursor.offset + built.value.decisions.length,
-          }),
-        }),
+    ...(holdCursor === undefined ? {} : { unreadItemsHoldCursor: holdCursor }),
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-    nextCursor: encodePlKioCursor(
-      built.value.aborted ? cursor : advancedCursor,
-    ),
+    nextCursor: walk.aborted
+      ? label
+      : (walk.probeCursor ?? holdCursor ?? ordinaryNext),
   });
 };
 
@@ -2295,7 +2444,8 @@ const plKioTotalCount = async (
   }
   return Result.isError(listed.value)
     ? sourceTotalProbeFailed(
-        listed.value.error.httpStatus === undefined
+        listed.value.error.stopKind !== INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
+          listed.value.error.httpStatus === undefined
           ? SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD
           : SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
       )
@@ -2358,7 +2508,7 @@ export const plKioAdapter = defineSourceAdapter({
   async fetchPage(cursor, _config, signal) {
     return Result.flatten(
       await Result.tryPromise({
-        try: async () => await plKioFetchPage(cursor, signal),
+        try: async () => await plKioFetchPage(cursor, _config, signal),
         catch: adapterCatch(ADAPTER_KEYS.PL_KIO, cursor),
       }),
     );

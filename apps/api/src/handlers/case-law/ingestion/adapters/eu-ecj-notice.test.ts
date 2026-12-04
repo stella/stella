@@ -15,7 +15,6 @@ import {
   caseLawSourceLanguagesOf,
 } from "@stll/api-contract/case-law-source-languages";
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
-import { testPublisherRateLimitRefusal } from "@stll/case-law-adapters/publisher-transport-test-helper";
 import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { withDocumentStageWindow } from "@stll/case-law-ingestion-core/document-stage-observation";
@@ -77,6 +76,7 @@ import {
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
 import { isRecord } from "@/api/lib/type-guards";
+import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -334,7 +334,7 @@ describe("notice publication outcomes", () => {
         }),
       );
       const initial = buildDecision(binding, AbortSignal.timeout(5000));
-      if ([401, 403, 429].includes(status)) {
+      if ([401, 403, 408, 429, 500, 503].includes(status)) {
         const outcome = await Result.tryPromise({
           try: async () => initial,
           catch: (error) => error,
@@ -354,13 +354,9 @@ describe("notice publication outcomes", () => {
         const incompleteParts = decodeSourceRawEnvelope(
           incomplete?.sourceRaw ?? "",
         );
-        let formexState = "formex:unreadable";
-        if ([404, 410].includes(status)) {
-          formexState = "formex:gone";
-        } else if (status === 400) {
-          formexState = "formex:refused:400";
-        }
-        expect(incompleteParts?.["formex-state"]).toBe(formexState);
+        expect(incompleteParts?.["formex-state"]).toBe(
+          status === 400 ? "formex:refused:400" : "formex:gone",
+        );
         formexStatus = 200;
         const complete = await buildDecision(
           binding,
@@ -437,7 +433,7 @@ describe("notice publication outcomes", () => {
           if (url.endsWith("/DOC_1")) {
             formexRequests += 1;
             const refusalHeaders = new Headers(headers);
-            refusalHeaders.set("Retry-After", "90");
+            refusalHeaders.set("Retry-After", "259200");
             return new Response(body, { status: 200, headers: refusalHeaders });
           }
           documentRequests += 1;
@@ -453,13 +449,23 @@ describe("notice publication outcomes", () => {
       expect(page.isErr() ? page.error : undefined).toMatchObject({
         stopKind: "publisher_refusal",
         refusalScope: "part",
-        retryAfter: "90",
+        retryAfter: "259200",
+        cooldownUntil: expect.any(String),
       });
       expect(formexRequests).toBe(1);
       expect(documentRequests).toBe(1);
       expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThanOrEqual(
-        now + 90_000,
+        now + 259_200_000,
       );
+      const parked = await euEcjAdapter.fetchPage(cursor, {});
+      expect(parked.isErr() ? parked.error : undefined).toMatchObject({
+        stopKind: "publisher_refusal",
+        message: expect.stringContaining(
+          "Publisher refusal holds the session until",
+        ),
+      });
+      expect(formexRequests).toBe(1);
+      expect(documentRequests).toBe(1);
     },
   );
 
@@ -473,12 +479,9 @@ describe("notice publication outcomes", () => {
           });
         }
         if (url.endsWith("/DOC_1")) {
-          return new Response(
-            "<service><message>Unavailable</message></service>",
-            {
-              headers: { "Content-Type": "application/xml" },
-            },
-          );
+          return new Response("<NEW.DECISION />", {
+            headers: { "Content-Type": "application/xml" },
+          });
         }
         return new Response(documentEn, {
           headers: { "Content-Type": "application/xhtml+xml" },
@@ -493,6 +496,35 @@ describe("notice publication outcomes", () => {
     expect(parts?.["formex"]).toBeUndefined();
     expect(parts?.["formex-state"]).toBe("formex:unreadable");
   });
+
+  test.each(["DECISION.ECR", "OPINION", "RULING", "SUMMARY.JUDGMENT"])(
+    "accepts the schema's %s document root",
+    async (root) => {
+      const xml = `<${root} />`;
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (url.includes("/resource/celex/")) {
+            return new Response(noticeEn, {
+              headers: { "Content-Type": "application/xml" },
+            });
+          }
+          if (url.endsWith("/DOC_1")) {
+            return new Response(xml, {
+              headers: { "Content-Type": "application/xml" },
+            });
+          }
+          return new Response(documentEn, {
+            headers: { "Content-Type": "application/xhtml+xml" },
+          });
+        }),
+      );
+      const decision = await buildDecision(binding, AbortSignal.timeout(5000));
+      expect(
+        decodeSourceRawEnvelope(decision?.sourceRaw ?? "")?.["formex"],
+      ).toBe(xml);
+    },
+  );
 
   const storedDecision = (result: IngestionResult) =>
     ({
@@ -1183,12 +1215,9 @@ describe("stored Formex refresh", () => {
       expect(outcome).toEqual({ type: expected });
     }
 
-    const refusal = testPublisherRateLimitRefusal({
+    const refusal = await publisherRefusalFixture({
       adapterKey: ADAPTER_KEYS.EU_ECJ,
-      cursor: null,
-      publisherKey: "cellar-eu",
-      status: 429,
-      cooldownUntilEpochMs: 1_800_000_000_000,
+      retryAfter: "60",
     });
     const unreadable = await refreshEcjStoredFormex({
       stored: refreshStored(
@@ -1219,8 +1248,36 @@ describe("stored Formex refresh", () => {
       type: "rate-limited",
       publisherKey: "cellar-eu",
       status: 429,
-      cooldownUntilEpochMs: 1_800_000_000_000,
+      cooldownUntilEpochMs: refusal.cooldownUntilEpochMs,
     });
+  });
+
+  test("reports a 72-hour refusal from a Formex stand-in with a successful HTTP status", async () => {
+    const before = Temporal.Now.instant().epochMilliseconds;
+    const outcome = await refreshEcjStoredFormex({
+      stored: refreshStored(
+        ecjRawParts({
+          binding: { ...binding },
+          html: documentEn,
+          notice: noticeEn,
+          formex: "<old-formex />",
+        }),
+      ),
+      signal,
+      fetchFormex: async () =>
+        new Response(null, { headers: { "Retry-After": "259200" } }),
+    });
+    if (outcome.type !== "rate-limited") {
+      expect.unreachable();
+    }
+    expect(outcome).toMatchObject({
+      publisherKey: "cellar-eu",
+      status: 200,
+      type: "rate-limited",
+    });
+    expect(outcome.cooldownUntilEpochMs).toBeGreaterThanOrEqual(
+      before + 72 * 3_600_000,
+    );
   });
 
   test("treats a stored archive as current without contacting Cellar", async () => {

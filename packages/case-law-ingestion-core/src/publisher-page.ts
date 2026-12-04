@@ -24,12 +24,38 @@ import {
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
+import { Temporal } from "@stll/time";
 
 import { AdapterFetchError, ingestionStopKindOf } from "./adapter-fetch-error";
+import type { AdapterKey } from "./ingestion-constants";
 import { OWNER_STOP_KIND } from "./owned-adapter-failure";
 import {
+  deferPublisherGate,
+  type PublisherGateId,
+  publisherRunControls,
+  readPublisherCooldown,
+} from "./publisher-policy";
+import {
+  getPublisherRequestGate,
+  type PublisherRequestGateConfig,
+  type PublisherRequestGateDependencies,
+  type PublisherRequestGateImplementation,
+  type PublisherRequestSlot,
+} from "./publisher-request-gate-hook";
+import {
+  parsePublisherRetryAfter,
+  publisherRefusalRetryCeiling,
+  publisherRetryDelay,
+} from "./publisher-retry-after";
+import {
+  publisherRateLimitRefusal,
+  runPublisherGateOperation,
+} from "./publisher-transport-internal";
+import {
+  isLiveReadRefusal,
   type ReadOutcome,
   readOutcomeForHttpStatus,
+  type ReadRefusal,
   type ReadRefusalScope,
   type UnavailablePublisherPageCause,
 } from "./read-outcome";
@@ -115,6 +141,7 @@ export class PublisherPageError extends AdapterFetchError {
 
   override readonly name = "PublisherPageError";
   readonly reason: PublisherPageReason;
+  readonly responseStatus: number | undefined;
   readonly #classification: (typeof PUBLISHER_PAGE_CLASSIFICATION)[PublisherPageReason];
   readonly refusalScope: ReadRefusalScope;
   readonly diagnostic: PageDiagnostic | undefined;
@@ -154,6 +181,7 @@ export class PublisherPageError extends AdapterFetchError {
       [OWNER_STOP_KIND]: PUBLISHER_PAGE_STOP_KIND[classification],
     });
     this.reason = reason;
+    this.responseStatus = httpStatus;
     this.#classification = classification;
     this.refusalScope = refusalScope;
     this.diagnostic = diagnostic;
@@ -179,28 +207,14 @@ export const unavailablePublisherPageCause = (
   }
 };
 
-/** Expose the actual deadline written by the publisher gate on both sides of a retry. */
-export const publisherSessionCooldownError = ({
-  cooldownUntilEpochMs,
+const publisherSessionCooldownError = ({
+  expiry,
   failure,
   ...context
-}: {
-  adapterKey: string;
-  cursor: string | null;
-  cooldownUntilEpochMs: number;
+}: PublisherPageContext & {
+  expiry: Date;
   failure?: AdapterFetchError | undefined;
 }): PublisherPageError => {
-  const expiry = new Date(cooldownUntilEpochMs);
-  if (!Number.isFinite(expiry.getTime()) || cooldownUntilEpochMs <= 0) {
-    return panic("Publisher session cooldown has no expiry");
-  }
-  if (
-    failure !== undefined &&
-    ingestionStopKindOf(failure, "adapter") !==
-      INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-  ) {
-    return panic("Publisher session cooldown requires a classified refusal");
-  }
   const cooldownUntil = expiry.toISOString();
   const reason =
     failure instanceof PublisherPageError ? failure.reason : "interstitial";
@@ -215,11 +229,176 @@ export const publisherSessionCooldownError = ({
     cooldownUntil,
     reason,
     message: `Publisher refusal holds the session until ${cooldownUntil}${retryAfter}${detail}`,
-    refusalScope:
-      failure instanceof PublisherPageError ? failure.refusalScope : undefined,
-    httpStatus: failure?.httpStatus,
+    httpStatus:
+      failure instanceof PublisherPageError
+        ? failure.responseStatus
+        : failure?.httpStatus,
   });
 };
+
+/** Read or record a session hold through the current runtime's gate. */
+export const createPublisherSessionGate = ({
+  adapterKey,
+  config,
+  fallbackMs,
+  dependencies,
+}: {
+  adapterKey: string;
+  config: PublisherRequestGateConfig;
+  fallbackMs: number;
+  dependencies?: PublisherRequestGateDependencies | undefined;
+}) => {
+  const slots = new WeakMap<
+    PublisherRequestGateImplementation,
+    PublisherRequestSlot
+  >();
+  const slot = () => {
+    const implementation = getPublisherRequestGate();
+    const cached = slots.get(implementation);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const bound = implementation.createPublisherRequestSlot(
+      config,
+      dependencies,
+    );
+    slots.set(implementation, bound);
+    return bound;
+  };
+  return {
+    read: async (cursor: string) =>
+      await runPublisherGateOperation(
+        async () => {
+          const stored = await slot().readCooldown();
+          const expiry = stored === null ? null : new Date(stored);
+          if (expiry === null || !Number.isFinite(expiry.getTime())) {
+            return null;
+          }
+          return {
+            epochMs: expiry.getTime(),
+            error: publisherSessionCooldownError({
+              adapterKey,
+              cursor,
+              expiry,
+            }),
+          };
+        },
+        {
+          adapterKey,
+          cursor,
+          message: "Publisher session cooldown could not be read",
+        },
+      ),
+    park: async (
+      failure: AdapterFetchError,
+      refusalScope: ReadRefusalScope,
+    ) => {
+      if (
+        ingestionStopKindOf(failure, "adapter") !==
+        INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+      ) {
+        return Result.err(failure);
+      }
+      const now = Temporal.Now.instant().epochMilliseconds;
+      const requested = parsePublisherRetryAfter(
+        failure.retryAfter ?? null,
+        now,
+      );
+      const delay =
+        requested !== null &&
+        Number.isSafeInteger(requested) &&
+        Number.isFinite(new Date(now + requested).getTime())
+          ? Math.max(config.intervalMs, requested)
+          : fallbackMs;
+      return await runPublisherGateOperation(
+        async () => {
+          const stored = await slot().defer(delay);
+          return publisherSessionCooldownError({
+            adapterKey,
+            cursor: failure.cursor,
+            failure,
+            expiry: new Date(stored ?? now + delay),
+            refusalScope,
+          });
+        },
+        {
+          adapterKey,
+          cursor: failure.cursor,
+          message: "Publisher session cooldown could not be persisted",
+        },
+      );
+    },
+  };
+};
+
+/** Hold a publisher after evidence from its checked reader or live HTTP response. */
+export const parkPublisherReadRefusal = async (
+  gateId: PublisherGateId,
+  refusal: PublisherPageError | ReadRefusal,
+  context: { adapterKey: AdapterKey; cursor: string | null },
+  signal?: AbortSignal,
+): Promise<AdapterFetchError> => {
+  if (!(
+    isLiveReadRefusal(refusal) ||
+    (refusal instanceof PublisherPageError &&
+      refusal.classification === "refusal")
+  )) {
+    return new AdapterFetchError({
+      ...context,
+      message: "Publisher hold requires a classified refusal",
+    });
+  }
+  const retryAfter =
+    refusal instanceof PublisherPageError
+      ? (refusal.retryAfter ?? null)
+      : refusal.cause.retryAfter;
+  const now = Temporal.Now.instant().epochMilliseconds;
+  const delay = Math.ceil(
+    publisherRetryDelay({
+      attempt: 0,
+      retryAfter,
+      now,
+      random: Math.random(),
+      retryAfterMaxMs: publisherRefusalRetryCeiling(retryAfter, now),
+    }),
+  );
+  const stored = await deferPublisherGate(gateId, delay, signal);
+  const deadline = stored ?? now + delay;
+  publisherRunControls(gateId)?.onRefusal?.(deadline);
+  return refusal instanceof PublisherPageError
+    ? publisherSessionCooldownError({
+        ...context,
+        expiry: new Date(deadline),
+        failure: refusal,
+        refusalScope: refusal.refusalScope,
+      })
+    : publisherRateLimitRefusal({
+        ...context,
+        publisherKey: gateId,
+        status: refusal.status,
+        retryAfter,
+        cooldownUntilEpochMs: deadline,
+      });
+};
+
+/** Report an active shared publisher hold before a crawl sends a request. */
+export const readPublisherHold = async (
+  gateId: PublisherGateId,
+  context: Pick<PublisherPageContext, "adapterKey" | "cursor">,
+): Promise<Result<PublisherPageError | null, AdapterFetchError>> =>
+  await runPublisherGateOperation(
+    async () => {
+      const deadline = await readPublisherCooldown(gateId);
+      if (deadline === null) {
+        return null;
+      }
+      const expiry = new Date(deadline);
+      return Number.isFinite(expiry.getTime())
+        ? publisherSessionCooldownError({ ...context, expiry })
+        : null;
+    },
+    { ...context, message: "Publisher cooldown could not be read" },
+  );
 
 /** A portal-entry status can withhold the session without stating a refusal. */
 export const publisherSessionLandingFailure = (

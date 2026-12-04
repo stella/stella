@@ -28,7 +28,7 @@ import {
 } from "@stll/api-contract/case-law-source-languages";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
-  type PublisherPageError,
+  PublisherPageError,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 // parser-output-unchanged: publisher reads now route through typed readPublisher/readPublisherText; served payloads and parsed decisions are unchanged.
@@ -96,6 +96,7 @@ import {
   rehydrateMetadataUrls,
 } from "@stll/case-law-ingestion-core/metadata-urls";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
 import type { ParseEcjDecisionInput } from "@stll/case-law-parsers/eu-ecj";
 import {
   ecjConverterVersion,
@@ -2325,17 +2326,33 @@ export const refreshEcjStoredFormex = async ({
     return { type: "notice-missing" };
   }
 
-  const fetchedResult = await Result.tryPromise({
-    try: async () =>
-      await fetchFormex(
-        parseEcjNotice(notice).manifestations,
-        signal,
-        fetchRequest,
-      ),
-    catch: (error) => error,
-  });
+  const fetchedResult = (
+    await Result.tryPromise({
+      try: async () =>
+        await fetchFormex(
+          parseEcjNotice(notice).manifestations,
+          signal,
+          fetchRequest,
+        ),
+      catch: (error) => error,
+    })
+  ).andThen((result) => result);
   if (Result.isError(fetchedResult)) {
     const { error } = fetchedResult;
+    if (
+      error instanceof PublisherPageError &&
+      error.classification === "refusal" &&
+      error.cooldownUntil !== undefined &&
+      error.responseStatus !== undefined
+    ) {
+      return {
+        type: "rate-limited",
+        publisherKey: "cellar-eu",
+        status: error.responseStatus,
+        cooldownUntilEpochMs: Temporal.Instant.from(error.cooldownUntil)
+          .epochMilliseconds,
+      };
+    }
     if (!(error instanceof PublisherRateLimitRefusalError)) {
       if (error instanceof AdapterFetchError) {
         return { type: "retryable-exhausted" };
@@ -2349,10 +2366,7 @@ export const refreshEcjStoredFormex = async ({
       cooldownUntilEpochMs: error.cooldownUntilEpochMs,
     };
   }
-  if (Result.isError(fetchedResult.value)) {
-    return { type: "retryable-exhausted" };
-  }
-  const fetched = fetchedResult.value.value;
+  const fetched = fetchedResult.value;
   if (fetched.type === "not-located") {
     return { type: "formex-not-located" };
   }
@@ -2535,9 +2549,17 @@ type EcjFormexRead =
   | { type: "not-located" }
   | { type: "unreadable" };
 
-// Standalone Formex recordings in parsers/__fixtures__/eu-ecj include
-// judgments (62022CJ0128), orders (62023CO0786) and opinions (62018CC0311).
-const FORMEX_XML_ROOTS = new Set(["JUDGMENT", "ORDER", "CONCLUSION"]);
+// Formex 4 schema 06.02.4 declares these standalone decision elements. The
+// recorded judgments, orders and Advocate General conclusions use three of them.
+const FORMEX_XML_ROOTS = new Set([
+  "CONCLUSION",
+  "DECISION.ECR",
+  "JUDGMENT",
+  "OPINION",
+  "ORDER",
+  "RULING",
+  "SUMMARY.JUDGMENT",
+]);
 
 const FORMEX_XML_EXPECTATION = {
   kind: "xml",
@@ -2545,35 +2567,68 @@ const FORMEX_XML_EXPECTATION = {
   xmlRootNames: FORMEX_XML_ROOTS,
 } as const;
 
-const hasFormexArchiveDocument = (payload: string): boolean =>
-  ecjFormexDocuments(payload).some((body) =>
-    validatePublisherPage({
-      adapterKey: ADAPTER_KEYS.EU_ECJ,
-      cursor: null,
-      refusalScope: "part",
+const FORMEX_READ_CONTEXT = {
+  adapterKey: ADAPTER_KEYS.EU_ECJ,
+  cursor: null,
+  refusalScope: "part",
+} as const;
+
+const hasFormexArchiveDocument = (
+  payload: string,
+): Result<boolean, PublisherPageError> => {
+  for (const body of ecjFormexDocuments(payload)) {
+    const checked = validatePublisherPage({
+      ...FORMEX_READ_CONTEXT,
       body,
       isEmpty: () => false,
       expectation: FORMEX_XML_EXPECTATION,
-    }).isOk(),
-  );
+    });
+    if (checked.isOk()) {
+      return Result.ok(true);
+    }
+    if (checked.error.reason !== "invalid-shape") {
+      return checked;
+    }
+  }
+  return Result.ok(false);
+};
 
 const formexPageFailure = async (
   error: PublisherPageError,
   signal: AbortSignal,
-): Promise<Result<EcjFormexRead, AdapterFetchError>> =>
-  error.classification === "refusal"
-    ? Result.err(
-        await parkPublisherReadRefusal(
-          "cellar-eu",
-          error,
-          {
-            adapterKey: ADAPTER_KEYS.EU_ECJ,
-            cursor: null,
-          },
-          signal,
-        ),
-      )
-    : Result.ok({ type: "unreadable" });
+): Promise<Result<EcjFormexRead, AdapterFetchError>> => {
+  if (error.classification === "refusal") {
+    return Result.err(
+      await parkPublisherReadRefusal(
+        "cellar-eu",
+        error,
+        FORMEX_READ_CONTEXT,
+        signal,
+      ),
+    );
+  }
+  return error.reason === "invalid-shape"
+    ? Result.ok({ type: "unreadable" })
+    : Result.err(error);
+};
+
+class EcjFormexPartError extends AdapterFetchError {
+  override readonly name = "EcjFormexPartError";
+  constructor(cause: unknown) {
+    super({
+      ...FORMEX_READ_CONTEXT,
+      message:
+        cause instanceof Error ? cause.message : "Cellar Formex read failed",
+      cause,
+      ...(cause instanceof AdapterFetchError && cause.httpStatus !== undefined
+        ? { httpStatus: cause.httpStatus }
+        : {}),
+    });
+  }
+}
+
+const formexReadError = (message: string, cause: unknown): AdapterFetchError =>
+  new AdapterFetchError({ ...FORMEX_READ_CONTEXT, message, cause });
 
 /**
  * The Formex manifestation of this expression, addressed from the notice.
@@ -2687,13 +2742,18 @@ const fetchFormex = async (
       body.type !== "present" &&
       !(body.type === "unavailable" && body.cause.kind === "empty-body")
     ) {
-      return Result.ok({ type: "unreadable" });
+      return Result.err(
+        unreadPublisherError({
+          ...FORMEX_READ_CONTEXT,
+          outcome: body,
+          message: "Cellar Formex body unread",
+        }),
+      );
     }
+    const text = body.type === "present" ? body.value : "";
     const checked = validatePublisherPage({
-      adapterKey: ADAPTER_KEYS.EU_ECJ,
-      cursor: null,
-      refusalScope: "part",
-      body: body.type === "present" ? body.value : "",
+      ...FORMEX_READ_CONTEXT,
+      body: text,
       headers: response.headers,
       httpStatus: response.status,
       isEmpty: () => false,
@@ -2702,27 +2762,22 @@ const fetchFormex = async (
     if (checked.isErr()) {
       return await formexPageFailure(checked.error, signal);
     }
-    if (typeof checked.value !== "string") {
-      return panic("Expected XML text after Formex validation");
-    }
     return Result.ok({
       type: "fetched",
-      formex: checked.value,
+      formex: text,
       formexOriginalZip: undefined,
     });
   }
   const bytes = await Result.tryPromise({
     try: async () => await readEcjResponseBytes(response, "Formex ZIP"),
-    catch: errorTag,
+    catch: (error) => error,
   });
   signal.throwIfAborted();
   if (bytes.isErr()) {
-    return Result.ok({ type: "unreadable" });
+    return Result.err(formexReadError("Cellar Formex ZIP unread", bytes.error));
   }
   const checked = validatePublisherPage({
-    adapterKey: ADAPTER_KEYS.EU_ECJ,
-    cursor: null,
-    refusalScope: "part",
+    ...FORMEX_READ_CONTEXT,
     body: bytes.value,
     headers: response.headers,
     httpStatus: response.status,
@@ -2732,16 +2787,22 @@ const fetchFormex = async (
   if (checked.isErr()) {
     return await formexPageFailure(checked.error, signal);
   }
-  if (!(checked.value instanceof Uint8Array)) {
-    return panic("Expected archive bytes after Formex validation");
-  }
-  const archive = checked.value;
+  const archive = bytes.value;
   const decoded = await Result.tryPromise({
     try: async () => await readEcjFormexArchive(new Uint8Array(archive).buffer),
-    catch: errorTag,
+    catch: (error) => error,
   });
   signal.throwIfAborted();
-  return decoded.isErr() || !hasFormexArchiveDocument(decoded.value)
+  if (decoded.isErr()) {
+    return Result.err(
+      formexReadError("Cellar Formex ZIP invalid", decoded.error),
+    );
+  }
+  const document = hasFormexArchiveDocument(decoded.value);
+  if (document.isErr()) {
+    return await formexPageFailure(document.error, signal);
+  }
+  return !document.value
     ? Result.ok({ type: "unreadable" })
     : Result.ok({
         type: "fetched",
@@ -2827,21 +2888,31 @@ export const buildDecision = async (
       const formexRead =
         notice === undefined
           ? undefined
-          : await fetchFormex(parseEcjNotice(notice).manifestations, signal);
-      if (
-        formexRead?.isErr() &&
-        formexRead.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-      ) {
-        return Result.err(formexRead.error);
+          : (
+              await Result.tryPromise({
+                try: async () =>
+                  await fetchFormex(
+                    parseEcjNotice(notice).manifestations,
+                    signal,
+                  ),
+                catch: (cause) => cause,
+              })
+            ).andThen((result) => result);
+      if (formexRead !== undefined && Result.isError(formexRead)) {
+        const failure = formexRead.error;
+        return Result.err(
+          failure instanceof AdapterFetchError &&
+            failure.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+            ? failure
+            : new EcjFormexPartError(failure),
+        );
       }
       signal.throwIfAborted();
       return Result.ok({
         served,
         noticeRead,
         notice,
-        formexResult: formexRead?.unwrapOr({
-          type: "unreadable",
-        } satisfies EcjFormexRead),
+        formexResult: formexRead?.value,
       });
     },
     catch: (error) => error,
@@ -3837,7 +3908,8 @@ const ecjUnreadVariant = (
 ): UnreadListedItem | undefined => {
   if (
     !(error instanceof AdapterFetchError) ||
-    error instanceof PublisherRateLimitRefusalError
+    error instanceof PublisherRateLimitRefusalError ||
+    error instanceof EcjFormexPartError
   ) {
     return undefined;
   }
@@ -4274,6 +4346,16 @@ export const euEcjAdapter = defineSourceAdapter({
   },
 
   async fetchPage(cursor, _config, signal) {
+    const held = await readPublisherHold("cellar-eu", {
+      adapterKey: ADAPTER_KEYS.EU_ECJ,
+      cursor,
+    });
+    if (held.isErr()) {
+      return held;
+    }
+    if (held.value !== null) {
+      return Result.err(held.value);
+    }
     const pageError = (cause: unknown): AdapterFetchError => {
       const error = adapterCatch(ADAPTER_KEYS.EU_ECJ, cursor)(cause);
       if (error instanceof PublisherRateLimitRefusalError) {

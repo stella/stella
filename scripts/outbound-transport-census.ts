@@ -172,7 +172,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
   },
 
   {
-    path: "apps/api/src/handlers/case-law/ingestion/adapters/cz-us-throttle.ts",
+    path: "packages/case-law-ingestion-core/src/publisher-nalus.ts",
     class: "third-party",
     reason: "Paces requests to the Czech court publisher.",
     transports: ["module:@stll/fetch"],

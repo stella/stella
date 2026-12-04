@@ -13,7 +13,6 @@ import {
   DECISION_DOCUMENT_ROLE,
   DECISION_DOCUMENT_ROLE_METADATA_KEY,
 } from "@stll/api-contract/decision-document-role";
-import { testPublisherRefusal } from "@stll/case-law-adapters/publisher-transport-test-helper";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -97,6 +96,7 @@ import type { ObservedDocket } from "@/api/lib/legal-search/ingestion-normalizat
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1633,7 +1633,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
             cursor: source.syncCursor,
             httpStatus,
             ...(stopKind === "publisher_refusal"
-              ? { cause: testPublisherRefusal(httpStatus, "cz-ns") }
+              ? {
+                  cause: await publisherRefusalFixture({ adapterKey: "cz-ns" }),
+                }
               : {}),
           }),
         );

@@ -1,4 +1,7 @@
-import { resetPublisherGateFixtures } from "./publisher-request-gate";
+import {
+  resetPublisherGateFixtures,
+  withPublisherGateFixture,
+} from "./publisher-request-gate";
 import "@/api/lib/case-law/ingestion-user-agent";
 import { panic, Result } from "better-result";
 /**
@@ -24,7 +27,6 @@ import {
   buildPlTkDecision,
   createPlTkPageCache,
   createPlTkPublisherSessionCooldown,
-  createPlTkSessionCooldown,
   encodePlTkCursor,
   parsePlTkCursor,
   parsePlTkListingPage,
@@ -42,18 +44,21 @@ import type {
 } from "@stll/case-law-adapters/pl-tk";
 import { plConstitutionalTribunalRulingKeys } from "@stll/case-law-adapters/pl-tk-ruling-keys";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
+import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ORDERED_DOCUMENT_HOLD_KEY } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { parsePlTkPage } from "@stll/case-law-parsers/pl-tk";
 import { load } from "@stll/html";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { sanitizeMetadata } from "@/api/lib/legal-search/corpus-sanitize";
 import { isRecord } from "@/api/lib/type-guards";
+import { readPublisherFixture } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -337,7 +342,7 @@ describe("portal session outcomes", () => {
         cursor,
       });
       expect(await plTkSessionCooldown.read(cursor)).toMatchObject({
-        value: startedAt + 3000,
+        value: { epochMs: startedAt + 3000 },
       });
       for (let cycle = 0; cycle < 5; cycle++) {
         const parked = await plTkAdapter.fetchPage(cursor, {});
@@ -408,16 +413,32 @@ describe("portal session outcomes", () => {
         }),
         sleep: async () => undefined,
       };
+      const refusal = await readPublisherFixture({
+        adapterKey: ADAPTER_KEYS.PL_TK,
+        status: 403,
+        retryAfter: header,
+      });
+      if (refusal.type !== "refused") {
+        panic("Expected the fixture publisher to refuse the session");
+      }
+      const failure = unreadPublisherError({
+        outcome: refusal,
+        adapterKey: ADAPTER_KEYS.PL_TK,
+        cursor: "cursor",
+        message: "Session refused",
+      });
       const parked = await createPlTkPublisherSessionCooldown(
         dependencies,
-      ).park("cursor", header);
-      expect(parked).toMatchObject({ value: startedAt + wait });
+      ).park(failure, "source");
+      expect(parked.unwrap().cooldownUntil).toBe(
+        new Date(startedAt + wait).toISOString(),
+      );
       expect(writes).toEqual([
         { key: "{case-law:publisher-gate:trybunal-pl}:cooldown", ttl: wait },
       ]);
       expect(
         await createPlTkPublisherSessionCooldown(dependencies).read("cursor"),
-      ).toMatchObject({ value: startedAt + wait });
+      ).toMatchObject({ value: { epochMs: startedAt + wait } });
       now = startedAt + wait;
       expect(
         await createPlTkPublisherSessionCooldown(dependencies).read("cursor"),
@@ -430,22 +451,36 @@ describe("portal session outcomes", () => {
     const cause = Object.assign(new TypeError("Redis command failed"), {
       code: "ECONNRESET",
     });
-    const gate = createPlTkSessionCooldown({
-      read: async () => {
+    const gate = createPlTkPublisherSessionCooldown({
+      redis: () => {
         throw cause;
       },
-      defer: async () => {
-        throw cause;
-      },
+      sleep: async () => undefined,
     });
-    for (const outcome of [await gate.read(cursor), await gate.park(cursor)]) {
+    const refusal = await readPublisherFixture({
+      adapterKey: ADAPTER_KEYS.PL_TK,
+      status: 403,
+    });
+    if (refusal.type !== "refused") {
+      panic("Expected the fixture publisher to refuse the session");
+    }
+    const failure = unreadPublisherError({
+      outcome: refusal,
+      adapterKey: ADAPTER_KEYS.PL_TK,
+      cursor,
+      message: "Session refused",
+    });
+    for (const outcome of [
+      await gate.read(cursor),
+      await gate.park(failure, "source"),
+    ]) {
       if (Result.isOk(outcome)) {
         throw new TypeError("Expected the gate operation to fail");
       }
       expect(outcome.error).toMatchObject({
         stopKind: "internal_error",
         cursor,
-        cause,
+        cause: { cause },
       });
     }
   });
@@ -549,7 +584,7 @@ describe("portal session outcomes", () => {
     expect(seen).toEqual(["/ipo/", "/ipo/Szukaj"]);
     // A search refusal parks the same gate as an entry refusal.
     expect(await plTkSessionCooldown.read("merits:1645,0,0")).toMatchObject({
-      value: fixtureClock + PL_TK_SESSION_REFUSAL_COOLDOWN_MS,
+      value: { epochMs: fixtureClock + PL_TK_SESSION_REFUSAL_COOLDOWN_MS },
     });
     await plTkAdapter.fetchPage("merits:1645,0,0", {});
     expect(seen).toEqual(["/ipo/", "/ipo/Szukaj"]);
@@ -1010,18 +1045,19 @@ describe("a crawl page against the portal", () => {
     const startedAt = Temporal.Now.instant().epochMilliseconds;
     const expiresAt = startedAt + 3 * DAY_IN_MS;
     const cooldownUntil = new Date(expiresAt).toISOString();
-    const page = await plTkAdapter.fetchPage(cursor, {});
-    expect(page.isErr() && page.error).toMatchObject({
-      cursor,
-      classification: "refusal",
-      refusalScope: "document",
+    const page = (await plTkAdapter.fetchPage(cursor, {})).unwrap();
+    expect(page.unreadItemsHoldCursor).toBe(cursor);
+    expect(page.orderedDocumentHold?.state.marker).toMatchObject({
+      scope: "document",
       retryAfter: "259200",
       stopKind: "publisher_refusal",
       cooldownUntil,
+      reason: expect.stringContaining(
+        `Publisher refusal holds the session until ${cooldownUntil} (Retry-After: 259200)`,
+      ),
     });
-    expect((await plTkSessionCooldown.read(cursor)).unwrap()).toBe(expiresAt);
-    expect(page.isErr() ? page.error.message : "").toContain(
-      `Publisher refusal holds the session until ${cooldownUntil} (Retry-After: 259200)`,
+    expect((await plTkSessionCooldown.read(cursor)).unwrap()?.epochMs).toBe(
+      expiresAt,
     );
     setSystemTime(startedAt + 2 * DAY_IN_MS);
     const parked = await plTkAdapter.fetchPage(cursor, {});
@@ -1043,6 +1079,110 @@ describe("a crawl page against the portal", () => {
     ).toHaveLength(2);
   });
 
+  test.each([403, 429])(
+    "a case HTTP %s writes exactly one 60-second cooldown",
+    async (status) => {
+      const durations: number[] = [];
+      await withPublisherGateFixture(
+        {
+          redis: () => ({
+            send: (_command, args) => {
+              if (
+                args.at(2)?.endsWith(":cooldown") &&
+                args.at(3) !== undefined
+              ) {
+                durations.push(Number(args.at(3)));
+                return fixtureClock + 60_000;
+              }
+              return 0;
+            },
+          }),
+          sleep: async () => undefined,
+        },
+        async () => {
+          const seen = installPortal({
+            listingPage: () =>
+              printViewPage([{ id: "16940", date: "2026-03-01" }], 1, 1),
+            casePage: () =>
+              new Response(null, { status, headers: { "Retry-After": "60" } }),
+          });
+          const page = (
+            await plTkAdapter.fetchPage("preliminary:0,0,0", {})
+          ).unwrap();
+          expect(page.orderedDocumentHold?.state.marker).toMatchObject({
+            status,
+            stopKind: "publisher_refusal",
+            cooldownUntil: new Date(fixtureClock + 60_000).toISOString(),
+          });
+          expect(
+            seen.filter(({ url }) => url.pathname === "/ipo/Sprawa"),
+          ).toHaveLength(1);
+        },
+      );
+      expect(durations).toEqual([60_000]);
+    },
+  );
+
+  test("after repeated refusals the successor is read once across a print-page boundary", async () => {
+    const good = await caseFixture("pl-tk-case-k-2-26.html.gz");
+    const cursor = "merits:25,0,0";
+    const config: Record<string, unknown> = {};
+    const seen = installPortal({
+      listingPage: (index) =>
+        printViewPage(
+          Array.from(
+            { length: index === 3 ? 1 : PL_TK_PAGE_SIZE },
+            (_, offset) => ({
+              id:
+                index === 1 && offset === PL_TK_PAGE_SIZE - 1
+                  ? "25564"
+                  : String(20_000 + index * 100 + offset),
+              date: "2026-06-25",
+            }),
+          ),
+          index + 1,
+          4,
+        ),
+      casePage: (id) =>
+        id === "25564"
+          ? good
+          : new Response(null, {
+              status: 429,
+              headers: { "Retry-After": "60" },
+            }),
+    });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      setSystemTime(fixtureClock + 120_000 * attempt);
+      const page = (await plTkAdapter.fetchPage(cursor, config)).unwrap();
+      expect(page.unreadItemsHoldCursor).toBe(cursor);
+      expect(page.nextCursor).toBe(cursor);
+      const hold =
+        page.orderedDocumentHold ?? panic("Expected the held TK row");
+      expect(hold.state.marker.consecutiveCycles).toBe(attempt + 1);
+      expect(hold.successor).toBeUndefined();
+      config[ORDERED_DOCUMENT_HOLD_KEY] = hold.state;
+    }
+    const countBefore = seen.length;
+    setSystemTime(fixtureClock + 3 * 120_000);
+    const page = (await plTkAdapter.fetchPage(cursor, config)).unwrap();
+    expect(page.unreadItemsHoldCursor).toBe(cursor);
+    expect(page.nextCursor).toBe("merits:27,0,0");
+    expect(page.orderedDocumentHold?.successor?.sourceDocumentId).toBe("25564");
+    const probe = seen.slice(countBefore);
+    expect(
+      probe
+        .filter(({ url }) => url.pathname === "/ipo/Sprawa")
+        .map(({ url }) => url.searchParams.get("dokument")),
+    ).toEqual(["25564"]);
+    expect(
+      probe.filter(
+        ({ url }) =>
+          url.pathname === "/ipo/SzukajDrukuj" &&
+          url.searchParams.get("page") === "1",
+      ),
+    ).toHaveLength(1);
+  });
+
   test("a case maintenance page sends the current row through unread escalation only", async () => {
     const seen = installPortal({
       listingPage: () =>
@@ -1060,16 +1200,12 @@ describe("a crawl page against the portal", () => {
       await plTkAdapter.fetchPage("preliminary:0,0,0", {})
     ).unwrap();
     expect(page.decisions).toEqual([]);
-    expect(page.nextCursor).toBe("preliminary:0,0,1");
-    expect(page.unreadItems).toMatchObject([
-      {
-        listing: { sourceDocumentId: "16940", isListingOnly: true },
-        outcome: {
-          type: "unavailable",
-          cause: { kind: "publisher-page", reason: "unexpected-format" },
-        },
-      },
-    ]);
+    expect(page.nextCursor).toBe("preliminary:0,0,0");
+    expect(page.unreadItemsHoldCursor).toBe("preliminary:0,0,0");
+    expect(page.orderedDocumentHold?.state).toMatchObject({
+      documentId: "16940",
+      marker: { stopKind: "source_unreachable", consecutiveCycles: 1 },
+    });
     expect(
       seen.filter(({ url }) => url.pathname === "/ipo/Sprawa"),
     ).toHaveLength(1);

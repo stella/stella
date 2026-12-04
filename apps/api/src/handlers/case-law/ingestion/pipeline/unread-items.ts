@@ -27,6 +27,10 @@ import {
   type UnreadOutcome,
   withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ORDERED_DOCUMENT_HOLD_KEY,
+  type OrderedDocumentHoldState,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
@@ -183,27 +187,27 @@ export const planUnreadItems = (
   };
 };
 
-type WriteStreaksOptions = {
+type SourceReadStateWrite = {
   scopedDb: IngestionScopedDb;
   sourceId: SafeId<"caseLawSource">;
   leaseToken: SafeId<"caseLawSourceIngestionLease">;
-  streaks: UnavailableStreaks;
 };
 
-/**
- * Store the counts under the source's lease; an empty set removes the key.
- * Returns whether the lease still held the row.
- */
-export const writeUnavailableStreaks = async ({
+/** Store the read state under the held source lease. */
+const writeSourceReadState = async ({
   scopedDb,
   sourceId,
   leaseToken,
-  streaks,
-}: WriteStreaksOptions): Promise<boolean> => {
+  key,
+  value,
+}: SourceReadStateWrite & {
+  key: typeof UNAVAILABLE_ITEMS_CONFIG_KEY | typeof ORDERED_DOCUMENT_HOLD_KEY;
+  value: UnavailableStreaks | OrderedDocumentHoldState | null;
+}): Promise<boolean> => {
   const config =
-    Object.keys(streaks).length === 0
-      ? sql`coalesce(${caseLawSources.config}, '{}'::jsonb) - ${UNAVAILABLE_ITEMS_CONFIG_KEY}::text`
-      : sql`jsonb_set(coalesce(${caseLawSources.config}, '{}'::jsonb), ${`{${UNAVAILABLE_ITEMS_CONFIG_KEY}}`}::text[], ${JSON.stringify(streaks)}::text::jsonb)`;
+    value === null
+      ? sql`coalesce(${caseLawSources.config}, '{}'::jsonb) - ${key}::text`
+      : sql`jsonb_set(coalesce(${caseLawSources.config}, '{}'::jsonb), ${`{${key}}`}::text[], ${JSON.stringify(value)}::text::jsonb)`;
   const written = await scopedDb(
     async (tx) =>
       // audit: skip — public case-law corpus bookkeeping, no workspace data
@@ -221,6 +225,28 @@ export const writeUnavailableStreaks = async ({
   );
   return written.length > 0;
 };
+
+export const writeUnavailableStreaks = async ({
+  streaks,
+  ...lease
+}: SourceReadStateWrite & { streaks: UnavailableStreaks }): Promise<boolean> =>
+  await writeSourceReadState({
+    ...lease,
+    key: UNAVAILABLE_ITEMS_CONFIG_KEY,
+    value: Object.keys(streaks).length === 0 ? null : streaks,
+  });
+
+export const writeOrderedDocumentHold = async ({
+  state,
+  ...lease
+}: SourceReadStateWrite & {
+  state: OrderedDocumentHoldState | null;
+}): Promise<boolean> =>
+  await writeSourceReadState({
+    ...lease,
+    key: ORDERED_DOCUMENT_HOLD_KEY,
+    value: state,
+  });
 
 /** Whether two count sets are the same, so an unchanged one is not rewritten. */
 export const sameStreaks = (

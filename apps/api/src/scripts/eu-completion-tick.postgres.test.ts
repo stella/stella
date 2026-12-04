@@ -40,10 +40,7 @@ import {
   withPublisherGateFixture,
 } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { ecjCompletionFingerprint } from "@/api/handlers/case-law/ingestion/eu-completion-protection";
-import {
-  createEuCompletionStore,
-  EU_COMPLETION_STORE_LIMITS,
-} from "@/api/handlers/case-law/ingestion/eu-completion-store";
+import { createEuCompletionStore } from "@/api/handlers/case-law/ingestion/eu-completion-store";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
@@ -603,7 +600,7 @@ if (!databaseUrl || !enabled) {
       { status: 429, retryAfter: "315360000" },
       { status: 403, retryAfter: "315360000" },
     ])(
-      "actual completion treats HTTP $status with Retry-After $retryAfter as a bounded one-request stopped publisher refusal",
+      "actual completion treats HTTP $status with Retry-After $retryAfter as a one-request publisher refusal",
       async ({ status, retryAfter }) => {
         await withSource(async (sourceId) => {
           const { row, store, receipt } = await fetchedApprovedFixture(
@@ -618,7 +615,6 @@ if (!databaseUrl || !enabled) {
                 headers: { "Retry-After": retryAfter },
               }),
             run: async (sent) => {
-              const startedAt = Temporal.Now.instant().epochMilliseconds;
               const report = await withPublisherGateFixture(
                 gate.dependencies,
                 async () =>
@@ -641,30 +637,12 @@ if (!databaseUrl || !enabled) {
               expect(gate.cooldownUntil()).toBeGreaterThan(
                 Temporal.Now.instant().epochMilliseconds,
               );
+              expect(report.publisherCooldownUntil).toBe(gate.cooldownUntil());
               expect(
                 (await store.loadSourceGateState(sourceId)).holdUntil,
-              ).toBeGreaterThan(Temporal.Now.instant().epochMilliseconds);
-              const finishedAt = Temporal.Now.instant().epochMilliseconds;
+              ).toBeNull();
               const refused = await store.getReceipt(receipt.id);
-              const sourceHold = await store.loadSourceGateState(sourceId);
-              if (
-                refused.retryAt === null ||
-                refused.refusalHoldUntil === null
-              ) {
-                panic("Expected durable publisher refusal deadline");
-              }
-              expect(refused.retryAt.getTime()).toBeLessThanOrEqual(
-                finishedAt + EU_COMPLETION_STORE_LIMITS.refusalMaxHoldMs,
-              );
-              expect(refused.refusalHoldUntil.getTime()).toBe(
-                refused.retryAt.getTime(),
-              );
-              expect(sourceHold.holdUntil).toBe(refused.retryAt.getTime());
-              if (retryAfter === "315360000") {
-                expect(refused.retryAt.getTime()).toBeGreaterThanOrEqual(
-                  startedAt + EU_COMPLETION_STORE_LIMITS.refusalMaxHoldMs,
-                );
-              }
+              expect(refused.refusalHoldUntil).toEqual(refused.retryAt);
 
               expect(
                 (
@@ -680,6 +658,76 @@ if (!databaseUrl || !enabled) {
       },
       30_000,
     );
+
+    // timeout: Three real database sessions open and close independent maintenance connections.
+    test("Formex cooldown admits the next scheduled run at the gate deadline", async () => {
+      await withSource(async (sourceId) => {
+        const { store, receipt } = await fetchedApprovedFixture(sourceId, {
+          receiptStage: "pending",
+        });
+        let clock = Temporal.Now.instant().epochMilliseconds;
+        let refusing = true;
+        const now = () => clock;
+        const delay = 72 * 3_600_000;
+        const gate = fixtureGate({
+          clock: now,
+          sleep: async (ms) => {
+            clock += ms;
+          },
+        });
+        const tick = async () =>
+          await runEuCompletionTickFixture(AbortSignal.timeout(20_000), {
+            ...healthyCompletionFixture,
+            now,
+          });
+        await withPublisher({
+          clock: now,
+          respond: async (url, init) =>
+            refusing && url.endsWith("/DOC_1")
+              ? new Response(null, { headers: { "Retry-After": "259200" } })
+              : await successfulPublisher(url, init),
+          run: async (sent) =>
+            await withPublisherGateFixture(gate.dependencies, async () => {
+              const first = await tick();
+              const refusedAt = sent.at(-1)?.at;
+              if (refusedAt === undefined) {
+                panic("Expected a Formex request");
+              }
+              const deadline = refusedAt + delay;
+              expect(sent.at(-1)?.url.endsWith("/DOC_1")).toBe(true);
+              expect(first).toMatchObject({
+                status: "publisher-refused",
+                publisherCooldownUntil: deadline,
+                requests: 4,
+              });
+              expect(gate.cooldownUntil()).toBe(deadline);
+              expect(
+                (await store.loadSourceGateState(sourceId)).holdUntil,
+              ).toBeNull();
+              expect(
+                (await store.getReceipt(receipt.id)).retryAt?.getTime(),
+              ).toBeLessThan(deadline);
+
+              refusing = false;
+              clock = deadline - 1;
+              const before = await tick();
+              expect(before).toMatchObject({
+                status: "publisher-refused",
+                publisherCooldownUntil: deadline,
+                attempted: 0,
+                requests: 0,
+              });
+              expect(sent).toHaveLength(4);
+
+              clock = deadline;
+              const resumed = await tick();
+              expect(resumed.attempted).toBe(1);
+              expect(resumed.requests).toBeGreaterThan(0);
+              expect(sent.at(4)?.at).toBe(deadline);
+            }),
+        });
+      });
+    }, 60_000);
 
     test.each([
       { surface: "notice", status: 403, evidence: "status" },
@@ -790,25 +838,23 @@ if (!databaseUrl || !enabled) {
               expect(sent.at(-1)?.url).toBe(stoppedUrl);
               expect(report.requests).toBe(sent.length);
               expect(await healthyPublisherRows(sourceId)).toBe(0);
-              expect(
-                (await store.loadSourceGateState(sourceId)).holdUntil,
-              ).toBeGreaterThan(Temporal.Now.instant().epochMilliseconds);
-              if (status !== 503) {
+              const sourceHold = (await store.loadSourceGateState(sourceId))
+                .holdUntil;
+              if (status === 503) {
+                expect(sourceHold).toBeGreaterThan(
+                  Temporal.Now.instant().epochMilliseconds,
+                );
+              } else {
+                expect(sourceHold).toBeNull();
                 expect((await store.getReceipt(receipt.id)).status).toBe(
                   "publisher-refused",
                 );
                 expect(gate.cooldownUntil()).toBeGreaterThan(
                   Temporal.Now.instant().epochMilliseconds,
                 );
-                if (evidence === "retry-after") {
-                  const hold = (await store.getReceipt(receipt.id))
-                    .refusalHoldUntil;
-                  const remaining =
-                    (hold?.getTime() ?? 0) -
-                    Temporal.Now.instant().epochMilliseconds;
-                  expect(remaining).toBeGreaterThan(7_180_000);
-                  expect(remaining).toBeLessThanOrEqual(7_200_000);
-                }
+                expect(report.publisherCooldownUntil).toBe(
+                  gate.cooldownUntil(),
+                );
               }
               expect(
                 (

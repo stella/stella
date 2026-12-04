@@ -22,6 +22,7 @@ type CycleCounts = {
   /** Decisions the dedup short-circuit dropped as already stored, unchanged. */
   skipped: number;
   pagesProcessed: number;
+  documentProgress?: boolean | undefined;
   /**
    * Whether the cursor ended the cycle at a new listing position.
    *
@@ -65,9 +66,12 @@ export const cycleMadeProgress = ({
   outcome,
   pagesProcessed,
   holdCheckpointStopKind,
+  documentProgress,
 }: CycleResult): boolean =>
-  pagesProcessed > 0 ||
-  (outcome === CYCLE_OUTCOME.COMPLETED && holdCheckpointStopKind === undefined);
+  documentProgress ??
+  (pagesProcessed > 0 ||
+    (outcome === CYCLE_OUTCOME.COMPLETED &&
+      holdCheckpointStopKind === undefined));
 
 /**
  * What a cycle says about the source's productivity, independent of how the

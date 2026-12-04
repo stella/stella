@@ -1,16 +1,12 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { createPlTkPublisherSessionCooldown } from "@stll/case-law-adapters/pl-tk";
 import {
   PublisherPageError,
   readPublisherTextPage,
 } from "@stll/case-law-adapters/publisher-page";
 import { publisherReadStatusError } from "@stll/case-law-adapters/publisher-read";
-import {
-  testPublisherGateOperation,
-  testPublisherReadOutcome,
-  testPublisherRefusal,
-} from "@stll/case-law-adapters/publisher-transport-test-helper";
 import { relayAdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { FetchBoundaryError } from "@stll/errors";
 import type { FailureGrade, FailureReason } from "@stll/errors";
@@ -19,8 +15,13 @@ import {
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
 
+import "@/api/lib/rate-limit/publisher-request-gate";
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
+import {
+  publisherRefusalFixture,
+  readPublisherFixture,
+} from "@/api/tests/helpers/publisher-read";
 
 import {
   AdapterFetchError,
@@ -46,6 +47,14 @@ const EXPECTED_GRADING = {
   IngestionStopKind,
   { grade: FailureGrade; reason: FailureReason }
 >;
+
+const failedGate = async () =>
+  await createPlTkPublisherSessionCooldown({
+    redis: () => {
+      throw new Error("Gate operation failed");
+    },
+    sleep: async () => undefined,
+  }).read("merits:1,0,0");
 
 const expectGrading = (error: AdapterFetchError) => {
   expect(
@@ -73,7 +82,7 @@ describe("ingestion failure kinds", () => {
   };
   void cannotConstructClassification;
 
-  test("a plain cause cannot choose a kind and a subclass cannot overwrite it", () => {
+  test("a plain cause cannot choose a kind and a subclass cannot overwrite it", async () => {
     const forged = {
       type: "refused",
       status: 403,
@@ -82,9 +91,11 @@ describe("ingestion failure kinds", () => {
       cause: { kind: "http-status", retryAfter: null },
     };
     expect(adapterError(forged).stopKind).toBe("adapter_error");
-    expect(adapterError(testPublisherReadOutcome(403, "source")).stopKind).toBe(
-      "publisher_refusal",
-    );
+    expect(
+      adapterError(
+        await readPublisherFixture({ adapterKey: "pl-tk", status: 403 }),
+      ).stopKind,
+    ).toBe("publisher_refusal");
     class AttemptedOverrideError extends AdapterFetchError {
       override readonly name = "AttemptedOverrideError";
       override readonly stopKind = INGESTION_STOP_KIND.PUBLISHER_REFUSAL;
@@ -109,12 +120,7 @@ describe("ingestion failure kinds", () => {
   });
 
   test("a failed publisher gate operation is internal", async () => {
-    const gate = await testPublisherGateOperation(
-      async () => {
-        throw new Error("Gate operation failed");
-      },
-      { adapterKey: "pl-tk", cursor: null, message: "Gate operation failed" },
-    );
+    const gate = await failedGate();
     const error = gate.isErr() ? gate.error : panic("Expected a gate failure");
     expect(error.stopKind).toBe("internal_error");
     expectGrading(error);
@@ -124,17 +130,15 @@ describe("ingestion failure kinds", () => {
     source_unreachable: adapterError(
       new DOMException("Timeout", "TimeoutError"),
     ),
-    publisher_refusal: testPublisherRefusal(429, "pl-tk"),
     adapter_error: adapterError(new SyntaxError("Invalid source row")),
     deadline: adapterError(new DOMException("Canceled", "AbortError")),
   } satisfies Record<
-    Exclude<IngestionStopKind, "internal_error">,
+    Exclude<IngestionStopKind, "internal_error" | "publisher_refusal">,
     AdapterFetchError
   >;
 
   for (const stopKind of [
     "source_unreachable",
-    "publisher_refusal",
     "adapter_error",
     "deadline",
   ] as const satisfies readonly (keyof typeof examples)[]) {
@@ -144,6 +148,12 @@ describe("ingestion failure kinds", () => {
       expectGrading(error);
     });
   }
+
+  test("grades a transport refusal through the real grader", async () => {
+    const refusal = await publisherRefusalFixture({ adapterKey: "pl-tk" });
+    expect(refusal.stopKind).toBe("publisher_refusal");
+    expectGrading(refusal);
+  });
 
   for (const httpStatus of [
     401, 403, 429, 408, 500, 502, 503, 504, 200, 400, 404,
@@ -207,10 +217,13 @@ describe("ingestion failure kinds", () => {
     expect(ingestionStopKindOf(cause)).toBe("internal_error");
   });
 
-  test("transport grading keeps the observed status if diagnostic fields change", () => {
-    const response = testPublisherReadOutcome(503, "source");
+  test("transport grading keeps the observed status if diagnostic fields change", async () => {
+    const response = await readPublisherFixture({
+      adapterKey: "pl-tk",
+      status: 503,
+    });
     if (response.type !== "unavailable" || response.cause.kind !== "status") {
-      return panic("Expected a status read from transport");
+      panic("Expected a status read from transport");
     }
     const error = publisherReadStatusError(
       Object.assign(response.cause, { status: 429 }),
@@ -273,12 +286,7 @@ describe("ingestion failure kinds", () => {
   });
 
   test("relays a typed cause through the CJEU SPARQL request context", async () => {
-    const gated = await testPublisherGateOperation(
-      async () => {
-        throw new Error("Gate operation failed");
-      },
-      { adapterKey: "eu-ecj", cursor: null, message: "Gate operation failed" },
-    );
+    const gated = await failedGate();
     const cause = gated.isErr()
       ? gated.error
       : panic("Expected a gate failure");

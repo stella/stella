@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { fileURLToPath } from "node:url";
 
 import {
   BodyLengthMismatchError,
@@ -14,7 +13,6 @@ import {
   readPublisherText,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
-import { testPublisherReadOutcome } from "@stll/case-law-adapters/publisher-transport-test-helper";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty } from "@stll/property-testing";
@@ -22,49 +20,9 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { isReadRefusal } from "@/api/lib/errors/read-outcome";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import { readPublisherFixture } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
-
-test("classified publisher transport constructors are confined to their owners", async () => {
-  const repository = new URL("../../../../../../../", import.meta.url);
-  const owners = new Set([
-    "apps/api/src/handlers/case-law/ingestion/adapters/cz-us-throttle.ts",
-    "packages/case-law-adapters/src/pl-tk-transport.ts",
-    "packages/case-law-adapters/src/publisher-read.ts",
-    "packages/case-law-adapters/src/publisher-transport-test-helper.ts",
-    "packages/case-law-adapters/src/retry.ts",
-  ]);
-  const inputs = [
-    "apps/api/src/handlers/case-law/ingestion/adapters/*.ts",
-    "packages/case-law-adapters/src/*.ts",
-  ];
-  const checked = inputs
-    .flatMap((glob) => [
-      ...new Bun.Glob(glob).scanSync(fileURLToPath(repository)),
-    ])
-    .filter((file) => !file.endsWith(".test.ts"));
-  const imports = await Promise.all(
-    checked.map(async (file) => {
-      const source = await Bun.file(new URL(file, repository)).text();
-      return {
-        file,
-        authority: source.includes(
-          "@stll/case-law-ingestion-core/internal/publisher-transport",
-        ),
-        fixtures: source.includes("publisher-transport-test-helper"),
-      };
-    }),
-  );
-  expect(
-    imports
-      .filter(({ authority }) => authority)
-      .map(({ file }) => file)
-      .toSorted(),
-  ).toEqual([...owners].toSorted());
-  expect(
-    imports.filter(({ fixtures }) => fixtures).map(({ file }) => file),
-  ).toEqual([]);
-});
 
 const testFetchState = createTestFetch();
 
@@ -519,7 +477,12 @@ describe("gate refusal results", () => {
   for (const status of [401, 403, 451]) {
     for (const scope of ["document", "part", "source"] as const) {
       test(`HTTP ${status} thrown by a gate retains ${scope} scope`, async () => {
-        const outcome = testPublisherReadOutcome(status, scope, "60");
+        const outcome = await readPublisherFixture({
+          status,
+          scope,
+          retryAfter: "60",
+          adapterKey: ADAPTER_KEYS.CZ_US,
+        });
         if (outcome.type !== "refused") {
           panic("Expected refusal fixture");
         }

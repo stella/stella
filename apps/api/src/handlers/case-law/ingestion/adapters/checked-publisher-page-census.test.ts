@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
 import { createTestClock } from "@stll/test-kit";
 
 import {
@@ -40,6 +39,8 @@ type Entrypoint = "crawl" | "reconciliation";
 type Surface =
   | Entrypoint
   | "count"
+  | "count-listing"
+  | "crawl-listing"
   | "attachment"
   | "branch-notice"
   | "case"
@@ -60,8 +61,16 @@ type Surface =
   | "stage-search";
 type PagePath = `${AdapterKey}/${Surface}`;
 
+type ValidZero = {
+  response: () => Response;
+  accepted: object;
+  refused: object;
+  prerequisite?: CheckedPageFixture["prerequisite"];
+};
+
 type PageCase = CheckedPageFixture & {
   path: PagePath;
+  zero: ValidZero | "no-zero";
   expectOutcome?: (value: unknown, fault: PublisherPageFault) => void;
   requests?: (fault: PublisherPageFault) => number;
 };
@@ -84,9 +93,11 @@ const endpoint =
 const crawl = (
   key: AdapterKey,
   matches: CheckedPageFixture["matches"],
+  zero: PageCase["zero"],
   cursor: string | null = null,
 ): PageCase => ({
   path: `${key}/crawl`,
+  zero,
   matches,
   run: async () => outcomeOf(await adapter(key).fetchPage(cursor, {})),
 });
@@ -94,9 +105,11 @@ const crawl = (
 const reconciliation = (
   key: AdapterKey,
   matches: CheckedPageFixture["matches"],
+  zero: PageCase["zero"],
   slice?: string,
 ): PageCase => ({
   path: `${key}/reconciliation`,
+  zero,
   matches,
   run: async () => {
     const source = adapter(key).reconciliation;
@@ -110,8 +123,10 @@ const reconciliation = (
 const count = (
   key: AdapterKey,
   matches: CheckedPageFixture["matches"],
+  zero: PageCase["zero"],
 ): PageCase => ({
   path: `${key}/count`,
+  zero,
   matches,
   run: async () => await adapter(key).getTotalCount(signal()),
   // This public contract exposes probe failure instead of an adapter error.
@@ -169,6 +184,59 @@ const tkPrerequisite = (request: PageRequest): Response | undefined => {
   return undefined;
 };
 
+const emptyCrawl = { decisions: [] };
+const zeroPage = (
+  response: () => Response,
+  accepted: object = emptyCrawl,
+): ValidZero => ({
+  response,
+  accepted,
+  refused: { stopKind: "publisher_refusal", retryAfter: "60" },
+});
+const zeroCount = (
+  response: () => Response,
+  refusalTag: string,
+): ValidZero => ({
+  response,
+  // Corpus-wide totals remain positive-only after an otherwise valid zero reply.
+  accepted: { type: "probe-failed", errorTag: "unreadable-payload" },
+  refused: { type: "probe-failed", errorTag: refusalTag },
+});
+const zeroJson = (value: object) => () => Response.json(value);
+const dominoZero = zeroJson({ "@toplevelentries": "0", viewentry: [] });
+const regionalZero = zeroJson({ items: [], totalPages: 0 });
+const slovakZero = zeroJson({ rozhodnutieList: [], numFound: 0 });
+const saosZero = zeroJson({ items: [], links: [], info: { totalResults: 0 } });
+const kioZero = () =>
+  publisherHtml('<input type="hidden" value="0,0,0,0,0" id="resultCounts" />');
+const snZero = zeroJson({ success: true, data: [{ success: true, data: [] }] });
+const tkZero = () =>
+  publisherHtml(
+    '<table><tbody id="wyszukiwanie:dataTable_data"><tr class="ui-datatable-empty-message"><td>Brak wyników</td></tr></tbody></table>',
+  );
+const nssZero = () =>
+  publisherHtml("<h6>Počet nalezených záznamů: 0</h6><table></table>");
+const findokZero = () =>
+  new Response(
+    Bun.gzipSync(
+      JSON.stringify({ generierungsdatum: "18.09.2026 06:17", data: [] }),
+    ),
+    { headers: { "content-type": "application/gzip" } },
+  );
+const emptyListing = { items: [] };
+const nssContinuationZero = (accepted: object): ValidZero => ({
+  ...zeroPage(() => publisherHtml(""), accepted),
+  prerequisite: (request) =>
+    nssSearch(request)
+      ? publisherHtml(
+          nssSearchPage.replace(
+            `Počet nalezených záznamů: ${CZ_NSS_FIRST_PAGE_ROWS + 1}`,
+            () => `Počet nalezených záznamů: ${CZ_NSS_FIRST_PAGE_ROWS}`,
+          ),
+        )
+      : nssPrerequisite(request),
+});
+
 const expectFormexOutcome = (
   value: unknown,
   fault: PublisherPageFault,
@@ -177,21 +245,13 @@ const expectFormexOutcome = (
     expectPageFailure(value, fault);
     return;
   }
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("sourceRaw" in value) ||
-    typeof value.sourceRaw !== "string"
-  ) {
-    return panic("Expected the retained XHTML decision with its Formex status");
-  }
-  const parts = decodeSourceRawEnvelope(value.sourceRaw);
-  expect(parts?.["formex-state"]).toBe("formex:unreadable");
-  expect(parts?.["formex"]).toBeUndefined();
+  expect(value).toBeInstanceOf(AdapterFetchError);
+  expect(value).toMatchObject({ adapterKey: "eu-ecj" });
 };
 
 const formexCase = (type: "xml" | "zip", mime: string): PageCase => ({
   path: `eu-ecj/formex-${type}`,
+  zero: "no-zero",
   matches: ({ headers }) => headers.get("accept")?.includes("fmx4") === true,
   enrolled: true,
   mime,
@@ -200,24 +260,35 @@ const formexCase = (type: "xml" | "zip", mime: string): PageCase => ({
 });
 
 const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
-  crawl("cz-ns", endpoint(/\bReadViewEntries\b/u), "1"),
-  crawl("cz-nss", nssSession, `${DAY}:0`),
+  crawl("cz-ns", endpoint(/\bReadViewEntries\b/u), zeroPage(dominoZero), "1"),
+  crawl("cz-nss", nssSession, "no-zero", `${DAY}:0`),
   {
-    ...crawl("cz-nss", nssSearch, `${DAY}:0`),
+    ...crawl("cz-nss", nssSearch, zeroPage(nssZero), `${DAY}:0`),
     prerequisite: nssPrerequisite,
     path: "cz-nss/listing",
   },
   {
-    ...reconciliation("cz-nss", nssSearch, DAY),
+    ...reconciliation(
+      "cz-nss",
+      nssSearch,
+      zeroPage(nssZero, emptyListing),
+      DAY,
+    ),
     prerequisite: nssPrerequisite,
   },
   {
-    ...crawl("cz-nss", nssContinuation, `${DAY}:1`),
+    ...crawl(
+      "cz-nss",
+      nssContinuation,
+      nssContinuationZero({ decisions: [] }),
+      `${DAY}:1`,
+    ),
     path: "cz-nss/continuation",
     prerequisite: nssPrerequisite,
   },
   {
     path: "cz-nss/reconciliation-continuation",
+    zero: nssContinuationZero(emptyListing),
     matches: nssContinuation,
     prerequisite: nssPrerequisite,
     run: async () =>
@@ -226,68 +297,109 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
         page: 1,
       }),
   },
-  crawl("cz-regional", endpoint(/\/api\/opendata\//u), `${DAY}:0`),
-  reconciliation("cz-regional", endpoint(/\/api\/opendata\//u), DAY),
+  crawl(
+    "cz-regional",
+    endpoint(/\/api\/opendata\//u),
+    zeroPage(regionalZero),
+    `${DAY}:0`,
+  ),
+  reconciliation(
+    "cz-regional",
+    endpoint(/\/api\/opendata\//u),
+    zeroPage(regionalZero, emptyListing),
+    DAY,
+  ),
   {
     path: "cz-regional/document",
+    zero: "no-zero",
     matches: endpoint(/\/api\/finaldoc\//u),
     enrolled: true,
     run: czRegionalFixture().buildDecision,
   },
-  crawl("sk-courts", endpoint(/\/rozhodnutie\?/u)),
+  crawl("sk-courts", endpoint(/\/rozhodnutie\?/u), zeroPage(slovakZero)),
   {
-    ...crawl("pl-courts", saosDump),
+    ...crawl("pl-courts", saosDump, zeroPage(saosZero)),
     requests: (fault) => (isPublisherRefusalFault(fault) ? 1 : 2),
   },
-  reconciliation("pl-courts", saosSearch, DAY),
-  count("pl-courts", saosSearch),
-  crawl("pl-kio", kioList, "2025-09:0+0"),
-  reconciliation("pl-kio", kioList, "2025-09-01"),
-  count("pl-kio", kioList),
+  reconciliation(
+    "pl-courts",
+    saosSearch,
+    zeroPage(saosZero, { ...emptyListing, publisherCount: 0 }),
+    DAY,
+  ),
+  count("pl-courts", saosSearch, zeroCount(saosZero, "http-status")),
+  crawl("pl-kio", kioList, zeroPage(kioZero), "2025-09:0+0"),
+  reconciliation(
+    "pl-kio",
+    kioList,
+    zeroPage(kioZero, { ...emptyListing, publisherCount: 0 }),
+    "2025-09-01",
+  ),
+  count("pl-kio", kioList, zeroCount(kioZero, "http-status")),
   {
     path: "pl-kio/detail",
+    zero: "no-zero",
     matches: kioDetail,
     enrolled: true,
     run: plKioFixture().buildDecision,
   },
   {
     path: "pl-kio/attachment",
+    zero: "no-zero",
     matches: kioAttachment,
     enrolled: true,
     run: plKioFixture().buildDecision,
   },
-  crawl("pl-sn", snSearch),
-  reconciliation("pl-sn", snSearch, DAY),
+  crawl("pl-sn", snSearch, zeroPage(snZero)),
+  reconciliation("pl-sn", snSearch, zeroPage(snZero, emptyListing), DAY),
   {
     path: "pl-sn/detail",
+    zero: "no-zero",
     matches: ({ url }) => url.searchParams.get("task") === "detailsOrzeczenie",
     enrolled: true,
     run: plSnFixture().buildDecision,
   },
   {
     path: "pl-sn/document",
+    zero: "no-zero",
     matches: ({ url }) => url.searchParams.get("task") === "OrzeczeniePlikPdf",
     enrolled: true,
     run: plSnFixture().buildDecision,
   },
-  crawl("pl-uokik", uokikView),
-  reconciliation("pl-uokik", uokikView, "2019"),
-  count("pl-uokik", uokikView),
-  crawl("pl-tk", tkEntry, "merits:1645,0,0"),
-  reconciliation("pl-tk", tkEntry),
-  count("pl-tk", tkEntry),
+  crawl("pl-uokik", uokikView, zeroPage(dominoZero)),
+  reconciliation(
+    "pl-uokik",
+    uokikView,
+    zeroPage(dominoZero, emptyListing),
+    "2019",
+  ),
+  count("pl-uokik", uokikView, zeroCount(dominoZero, "http-status")),
+  crawl("pl-tk", tkEntry, "no-zero", "merits:1645,0,0"),
+  reconciliation("pl-tk", tkEntry, "no-zero"),
+  count("pl-tk", tkEntry, "no-zero"),
   {
-    ...crawl("pl-tk", tkSearch, "merits:1645,0,0"),
+    ...count("pl-tk", tkListing, zeroCount(tkZero, "AdapterFetchError")),
+    path: "pl-tk/count-listing",
+    prerequisite: tkPrerequisite,
+  },
+  {
+    ...crawl("pl-tk", tkListing, zeroPage(tkZero), "merits:0,0,0"),
+    path: "pl-tk/crawl-listing",
+    prerequisite: tkPrerequisite,
+  },
+  {
+    ...crawl("pl-tk", tkSearch, "no-zero", "merits:1645,0,0"),
     path: "pl-tk/stage-search",
     prerequisite: tkPrerequisite,
   },
   {
-    ...reconciliation("pl-tk", tkListing),
+    ...reconciliation("pl-tk", tkListing, zeroPage(tkZero, emptyListing)),
     path: "pl-tk/listing",
     prerequisite: tkPrerequisite,
   },
   {
     path: "pl-tk/case",
+    zero: "no-zero",
     matches: endpoint(/\/ipo\/Sprawa\?/u),
     enrolled: true,
     run: plTkFixture().buildDecision,
@@ -301,11 +413,20 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
       }
     },
   },
-  crawl("at-findok", findokManifest),
-  reconciliation("at-findok", findokManifest),
-  count("at-findok", findokManifest),
+  crawl("at-findok", findokManifest, zeroPage(findokZero)),
+  reconciliation(
+    "at-findok",
+    findokManifest,
+    zeroPage(findokZero, emptyListing),
+  ),
+  count(
+    "at-findok",
+    findokManifest,
+    zeroCount(findokZero, "AdapterFetchError"),
+  ),
   {
     path: "at-findok/document",
+    zero: "no-zero",
     matches: ({ url }) => url.pathname.endsWith(".zip"),
     prerequisite: (request) =>
       findokManifest(request)
@@ -320,6 +441,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   },
   {
     path: "uk-fcl/removal",
+    zero: "no-zero",
     matches: endpoint(/\/data\.xml$/u),
     run: async () =>
       outcomeOf(await probeUkFclRemoval("uksc/2024/1", signal())),
@@ -703,7 +825,7 @@ const CHECKED_SCOPES_IN_ALLOWANCE_MODULES: Readonly<
   [`${ADAPTER_SOURCE_ROOT}eu-ecj.ts`]: [
     "fetchFormex/checked",
     "fetchFormex/checked",
-    "hasFormexArchiveDocument",
+    "hasFormexArchiveDocument/checked",
   ],
 };
 
@@ -933,28 +1055,33 @@ for (const fixture of CHECKED_PUBLISHER_PAGES) {
   }
 }
 
-test("Retry-After on a valid zero is classified before the listing settles", async () => {
-  const fixture = reconciliation("pl-kio", kioList, "2025-09-01");
-  const zero = '<input type="hidden" value="0,0,0,0,0" id="resultCounts" />';
-  const answered = await runCheckedPageFixture(fixture, "unavailable", () =>
-    publisherHtml(zero),
-  );
-  expect(answered.unexpected).toEqual([]);
-  expect(answered.hits).toHaveLength(1);
-  expect(answered.value).toMatchObject({ items: [], publisherCount: 0 });
-  const held = await runCheckedPageFixture(
-    fixture,
-    "retry-after-empty",
-    () =>
-      new Response(zero, {
-        headers: { "content-type": "text/html", "Retry-After": "60" },
-      }),
-  );
-  expect(held.unexpected).toEqual([]);
-  expect(held.hits).toHaveLength(1);
-  expect(held.value).toBeInstanceOf(PublisherPageError);
-  expect(held.value).toMatchObject({
-    classification: "refusal",
-    retryAfter: "60",
+for (const fixture of CHECKED_PUBLISHER_PAGES) {
+  if (fixture.zero === "no-zero") {
+    continue;
+  }
+  const zero = fixture.zero;
+  const path =
+    zero.prerequisite === undefined
+      ? fixture
+      : { ...fixture, prerequisite: zero.prerequisite };
+  test(`${fixture.path} / valid zero`, async () => {
+    const answered = await runCheckedPageFixture(
+      path,
+      "unavailable",
+      zero.response,
+    );
+    expect(answered.unexpected).toEqual([]);
+    expect(answered.hits.length).toBeGreaterThan(0);
+    expect(answered.value).toMatchObject(zero.accepted);
   });
-});
+  test(`${fixture.path} / valid zero with Retry-After`, async () => {
+    const held = await runCheckedPageFixture(path, "retry-after-empty", () => {
+      const response = zero.response();
+      response.headers.set("Retry-After", "60");
+      return response;
+    });
+    expect(held.unexpected).toEqual([]);
+    expect(held.hits).toHaveLength(1);
+    expect(held.value).toMatchObject(zero.refused);
+  });
+}

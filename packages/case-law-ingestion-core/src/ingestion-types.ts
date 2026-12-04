@@ -59,6 +59,11 @@ import {
 } from "./document-stage-observation";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { isIngestionRecord } from "./internal-helpers";
+import {
+  type HeldDocumentMarker,
+  type OrderedDocumentHold,
+  readHeldDocumentMarker,
+} from "./ordered-document-hold";
 import type { ObservationDetail } from "./partial-observation";
 import {
   type PlainText,
@@ -676,6 +681,8 @@ export type SyncPage = {
   unreadItems?: readonly UnreadListedItem[] | undefined;
   /** Position before the unread row once the prefix has been applied. */
   unreadItemsHoldCursor?: string | undefined;
+  /** One ordered listing position and, after the threshold, its fully read successor. */
+  orderedDocumentHold?: OrderedDocumentHold | undefined;
   nextCursor: string | null;
   /** Persist retry bookkeeping for this held page and end the cycle. */
   holdCheckpoint?:
@@ -761,7 +768,7 @@ export type UnreadListedItem = {
 /** The stored read marker participates in the listing's observation hash. */
 export const withStoredReadOutcome = (
   listing: IngestionResult,
-  outcome: StoredReadOutcome,
+  outcome: StoredReadOutcome | HeldDocumentMarker,
 ): IngestionResult => {
   // JSONB can return fields in a different order than the original read.
   const stored =
@@ -789,6 +796,12 @@ export const replayUnavailableListing = (
   { hasDocument }: { hasDocument: boolean },
 ): IngestionResult => {
   const outcome = stored.metadata[READ_OUTCOME_METADATA_KEY];
+  if (!hasDocument) {
+    const ordered = readHeldDocumentMarker(outcome);
+    if (ordered !== undefined) {
+      return withStoredReadOutcome(decision, ordered);
+    }
+  }
   return !hasDocument &&
     isStoredReadUnavailable(outcome) &&
     outcome.scope === "document"
@@ -2190,6 +2203,12 @@ export const defineSourceAdapter = <
           if (page.value.supplements !== undefined) {
             for (const supplement of page.value.supplements) {
               await inspectRecord(supplement.document);
+            }
+          }
+          if (page.value.orderedDocumentHold !== undefined) {
+            await inspectRecord(page.value.orderedDocumentHold.listing);
+            if (page.value.orderedDocumentHold.successor !== undefined) {
+              await inspectRecord(page.value.orderedDocumentHold.successor);
             }
           }
           if (page.value.unreadItems !== undefined) {

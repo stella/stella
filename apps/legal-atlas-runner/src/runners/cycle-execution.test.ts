@@ -15,6 +15,7 @@ import {
   CYCLE_CADENCE,
   CYCLE_CADENCE_DELAY_MS,
   CYCLE_PRODUCTIVITY,
+  cycleMadeProgress,
   INITIAL_CADENCE_STREAKS,
   INITIAL_STALL_ALERT,
   type StallAlertState,
@@ -44,9 +45,61 @@ const pipelineStop = (
 });
 
 describe("runner cycle and loop wiring", () => {
-  test("a 72-hour publisher hold records its deadline and is counted as a sustained stall", async () => {
-    const cooldownUntil = "2026-12-07T12:00:00.000Z";
-    const reason = `Publisher refusal holds the session until ${cooldownUntil} (Retry-After: 259200)`;
+  test.each(["pl-tk", "pl-kio", "eu-ecj"])(
+    "a 72-hour %s hold records its deadline and is counted as sustained",
+    async (adapterKey) => {
+      const cooldownUntil = "2026-12-07T12:00:00.000Z";
+      const reason = `Publisher refusal holds the session until ${cooldownUntil} (Retry-After: 259200)`;
+      const sixHours = 6 * 60 * 60 * 1000;
+      let now = Date.parse("2026-12-04T12:00:00.000Z");
+      const health = createIngestionAlertHealth({
+        now: () => now,
+        stallThreshold: 5,
+        sourceUnavailableAfterMs: 4 * sixHours,
+      });
+      for (let poll = 0; poll < 5; poll++) {
+        const cursorBefore = poll === 0 ? "previous-row" : "cursor-1";
+        const { cycle, errorMessage } = await executeIngestionCycle({
+          runPipeline: async () =>
+            pipelineStop(
+              INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+              poll === 0
+                ? reason
+                : `Publisher refusal holds the session until ${cooldownUntil}`,
+            ),
+          cursorBefore,
+          recordPages: () => undefined,
+          describeFailure: () => {
+            throw new Error("Expected a reported publisher refusal");
+          },
+        });
+        expect(errorMessage).toContain(
+          `Publisher refusal holds the session until ${cooldownUntil}`,
+        );
+        if (poll === 0) {
+          expect(errorMessage).toBe(reason);
+        }
+        const step = health.step(adapterKey, cycle);
+        expect(step.stopKind).toBe(INGESTION_STOP_KIND.PUBLISHER_REFUSAL);
+        expect(step.disposition).toBe("source_unavailable");
+        expect(step.stall.sustained).toBe(poll === 4 ? 5 : null);
+        expect(
+          health.record({
+            uptimeSec: 0,
+            pagesSinceStart: 0,
+            activeCycles: 0,
+          }),
+        ).toMatchObject({
+          sourceUnavailableCount: 1,
+          sustainedSourceUnavailableCount: poll === 4 ? 1 : 0,
+          stalledAdapterCount: poll === 4 ? 1 : 0,
+        });
+        now += sixHours;
+      }
+    },
+  );
+
+  test("listing-only passes keep the sustained no-progress signal until a complete document settles", async () => {
     const sixHours = 6 * 60 * 60 * 1000;
     let now = Date.parse("2026-12-04T12:00:00.000Z");
     const health = createIngestionAlertHealth({
@@ -54,43 +107,26 @@ describe("runner cycle and loop wiring", () => {
       stallThreshold: 5,
       sourceUnavailableAfterMs: 4 * sixHours,
     });
-    for (let poll = 0; poll < 5; poll++) {
-      const cursorBefore = poll === 0 ? "previous-row" : "cursor-1";
-      const { cycle, errorMessage } = await executeIngestionCycle({
-        runPipeline: async () =>
-          pipelineStop(
-            INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-            poll === 0
-              ? reason
-              : `Publisher refusal holds the session until ${cooldownUntil}`,
-          ),
-        cursorBefore,
+    for (const attempt of [1, 2, 3, 4, 5, 6]) {
+      const { cycle } = await executeIngestionCycle({
+        runPipeline: async () => ({
+          ...emptyPipelineCounts,
+          pagesProcessed: 1,
+          outcome: CYCLE_OUTCOME.FAILED,
+          nextCursor: "advanced-listing-only",
+          stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+          haltReason: "Listed document held",
+          documentProgress: attempt === 6,
+        }),
+        cursorBefore: "before-listed-document",
         recordPages: () => undefined,
         describeFailure: () => {
-          throw new Error("Expected a reported publisher refusal");
+          throw new Error("Expected a reported hold");
         },
       });
-      expect(errorMessage).toContain(
-        `Publisher refusal holds the session until ${cooldownUntil}`,
-      );
-      if (poll === 0) {
-        expect(errorMessage).toBe(reason);
-      }
-      const step = health.step("pl-tk", cycle);
-      expect(step.stopKind).toBe(INGESTION_STOP_KIND.PUBLISHER_REFUSAL);
-      expect(step.disposition).toBe("source_unavailable");
-      expect(step.stall.sustained).toBe(poll === 4 ? 5 : null);
-      expect(
-        health.record({
-          uptimeSec: 0,
-          pagesSinceStart: 0,
-          activeCycles: 0,
-        }),
-      ).toMatchObject({
-        sourceUnavailableCount: 1,
-        sustainedSourceUnavailableCount: poll === 4 ? 1 : 0,
-        stalledAdapterCount: poll === 4 ? 1 : 0,
-      });
+      const healthStep = health.step("pl-kio", cycle);
+      expect(cycleMadeProgress(cycle)).toBe(attempt === 6);
+      expect(healthStep.stall.sustained).toBe(attempt === 5 ? 5 : null);
       now += sixHours;
     }
   });

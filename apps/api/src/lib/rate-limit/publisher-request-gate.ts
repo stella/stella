@@ -420,11 +420,16 @@ export const createPublisherRequestSlot = (
       ]);
       return deadline === 0 ? null : deadline;
     },
-    defer: async (durationMs: number, signal?: AbortSignal) =>
-      await commandWait(
+    defer: async (
+      durationMs: number,
+      signal?: AbortSignal,
+    ): Promise<number | null> => {
+      const deadline = await commandWait(
         [COOLDOWN_SCRIPT, "1", cooldownKey, String(durationMs)],
         { signal },
-      ),
+      );
+      return deadline > 0 ? deadline : null;
+    },
   });
 };
 

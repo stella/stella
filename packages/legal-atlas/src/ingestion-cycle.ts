@@ -67,6 +67,8 @@ type IngestionPipelineCounts = {
   searchVectorFailures: number;
   s3UploadFailures: number;
   pagesProcessed: number;
+  /** Whether a durable cursor move settled at least one fully read document. */
+  documentProgress?: boolean | undefined;
   nextCursor: string | null;
 };
 
