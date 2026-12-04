@@ -63,7 +63,7 @@ export const useTemplateFillSchema = (
       },
       context: {
         presignedUrl:
-          sourceStamp === undefined ? undefined : detail?.presignedUrl,
+          sourceStamp === undefined ? undefined : detail?.download.downloadUrl,
         fileName: detail?.fileName,
       },
     }),

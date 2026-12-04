@@ -8,6 +8,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { zipStream } from "@stll/docx-core/zip/stream";
+import { createSha256 } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import {
@@ -23,7 +24,8 @@ import { EXPORTED_ACCOUNT_TABLE_NAMES } from "@/api/lib/account-export/registry"
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   openS3ObjectStreamIfPresent,
-  putTemporaryS3ObjectWithSignal,
+  putTemporaryS3Object,
+  type StoredObjectDigest,
 } from "@/api/lib/s3";
 
 export const ACCOUNT_EXPORT_ARCHIVE_LIMITS = {
@@ -48,18 +50,27 @@ type BuildAccountExportArchiveOptions = {
   deps?: AccountExportArchiveDeps;
 };
 
+/** Publishes a spooled archive with the digest it was hashed to. */
+export type ArchivePublisher = (archive: {
+  key: string;
+  bytes: Blob;
+  mimeType: string;
+  signal: AbortSignal;
+  digest: StoredObjectDigest;
+}) => Promise<void>;
+
 export type AccountExportArchiveDeps = {
   rows: typeof exportAccountRows;
   files: typeof exportAccountFiles;
   openObject: typeof openS3ObjectStreamIfPresent;
-  publish: typeof putTemporaryS3ObjectWithSignal;
+  publish: ArchivePublisher;
 };
 
 const archiveDeps = {
   rows: exportAccountRows,
   files: exportAccountFiles,
   openObject: openS3ObjectStreamIfPresent,
-  publish: putTemporaryS3ObjectWithSignal,
+  publish: putTemporaryS3Object,
 } satisfies AccountExportArchiveDeps;
 
 /**
@@ -235,12 +246,13 @@ type SpoolAndPublishZipOptions = {
   entries: Parameters<typeof zipStream>[0];
   objectKey: string;
   signal: AbortSignal;
-  publish: typeof putTemporaryS3ObjectWithSignal;
+  publish: ArchivePublisher;
 };
 
 /**
  * Stream zip entries into one bounded, private spool and publish it under the
- * claimed object key. Every export archive goes through this one ceiling.
+ * claimed object key. Every export archive goes through this one ceiling, and
+ * is hashed on its way to the spool so the store keeps its SHA-256.
  */
 export const spoolAndPublishZip = async ({
   entries,
@@ -255,6 +267,7 @@ export const spoolAndPublishZip = async ({
     await chmod(directory, 0o700);
     const archivePath = path.join(directory, "archive.zip");
     let archiveBytes = 0;
+    const hasher = createSha256();
     const ceiling = new Transform({
       transform: (chunk: unknown, _encoding, callback) => {
         if (!(chunk instanceof Uint8Array)) {
@@ -274,6 +287,7 @@ export const spoolAndPublishZip = async ({
           );
           return;
         }
+        hasher.update(chunk);
         callback(null, chunk);
       },
     });
@@ -284,7 +298,13 @@ export const spoolAndPublishZip = async ({
       { signal },
     );
     signal.throwIfAborted();
-    await publish(objectKey, Bun.file(archivePath), "application/zip", signal);
+    await publish({
+      key: objectKey,
+      bytes: Bun.file(archivePath),
+      mimeType: "application/zip",
+      signal,
+      digest: { sha256Base64: hasher.digest("base64") },
+    });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

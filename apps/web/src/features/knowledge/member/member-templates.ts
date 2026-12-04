@@ -151,7 +151,7 @@ const useTemplateActions = (organizationId: string) => {
       const { data, error } = await api
         .templates({ templateId: toSafeId<"template">(templateId) })
         .get();
-      return error ? null : data.presignedUrl;
+      return error ? null : data.download.downloadUrl;
     },
   };
 };

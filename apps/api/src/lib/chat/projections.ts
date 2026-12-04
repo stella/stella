@@ -66,6 +66,9 @@ import {
   DOCUMENT_PROCESSING_KIND,
   DOCUMENT_PROCESSING_REQUIRED_STATUS,
 } from "@/api/lib/document-processing-contract";
+import { fileDeliverySchema } from "@/api/lib/file-delivery/delivery";
+import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
+import { fileDeliveryTextSchema } from "@/api/lib/file-delivery/text";
 import { legislationAmendmentEffectSchema } from "@/api/lib/legal-search/legislation-amendment-effect";
 import { LEGISLATION_AMENDMENT_CHANGE_KINDS } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type { LegislationAmendmentCoverage } from "@/api/lib/legal-search/legislation-ingestion-types";
@@ -3117,15 +3120,12 @@ export const CREATE_TEMPLATE_PROJECTION = v.strictObject({
 const count = () => v.pipe(v.number(), v.integer());
 
 /**
- * reformat_into_template: the new document (in the source's matter, so its
- * ref is recovered from `entity_id`), the template used and the formatting
+ * Reformatting returns the template used and the formatting
  * note. Block ids are the engine's paragraph handles (`p12`), not tenant ids;
  * `text` quotes the document, so a UUID inside it is masked, not dropped.
  */
-export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
-  entityId: chatEntityRef({ from: "inputEntityWorkspace", param: "entity_id" }),
-  entityVersionId: passthroughId(),
-  fileName: v.string(),
+const reformatDetailsEntries = {
+  ...fileDeliveryOutputAliases.fileName.entries,
   template: v.strictObject({
     templateId: passthroughId(),
     name: v.string(),
@@ -3184,6 +3184,59 @@ export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
     ),
     roleQuestionsOmitted: v.optional(count()),
   }),
+};
+
+export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
+  entityId: chatEntityRef({ from: "inputEntityWorkspace", param: "entity_id" }),
+  entityVersionId: passthroughId(),
+  ...reformatDetailsEntries,
+});
+
+const [
+  availableFileText,
+  noFileTextLayer,
+  unsupportedFileText,
+  oversizedFileText,
+  unrequestedFileText,
+  failedFileText,
+  invalidFileTextCursor,
+  deferredFileText,
+] = fileDeliveryTextSchema.options;
+const READ_FILE_DELIVERY_TEXT_BRANCHES = [
+  projectionBranch(
+    v.strictObject({
+      ...availableFileText.entries,
+      content: contentText(),
+    }),
+  ),
+  projectionBranch(v.strictObject(noFileTextLayer.entries)),
+  projectionBranch(v.strictObject(unsupportedFileText.entries)),
+  projectionBranch(v.strictObject(oversizedFileText.entries)),
+  projectionBranch(v.strictObject(unrequestedFileText.entries)),
+  projectionBranch(v.strictObject(failedFileText.entries)),
+  projectionBranch(v.strictObject(invalidFileTextCursor.entries)),
+] as const;
+
+// read_file_delivery_text answers a busy read with the retryable admission
+// error, so only inline text on a delivery can say it is not read yet.
+const CHAT_FILE_DELIVERY_TEXT_PROJECTION = v.variant("status", [
+  ...READ_FILE_DELIVERY_TEXT_BRANCHES,
+  projectionBranch(v.strictObject(deferredFileText.entries)),
+]);
+
+export const READ_FILE_DELIVERY_TEXT_PROJECTION = v.strictObject({
+  text: v.variant("status", READ_FILE_DELIVERY_TEXT_BRANCHES),
+});
+
+const CHAT_FILE_DELIVERY_PROJECTION = v.strictObject({
+  ...fileDeliverySchema.entries,
+  fileName: contentText(),
+  text: v.optional(CHAT_FILE_DELIVERY_TEXT_PROJECTION),
+});
+
+export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION = v.strictObject({
+  download: CHAT_FILE_DELIVERY_PROJECTION,
+  ...reformatDetailsEntries,
 });
 
 /**

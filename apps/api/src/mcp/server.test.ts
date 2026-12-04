@@ -2039,7 +2039,9 @@ describe("handleMcpHttpRequest", () => {
     expect(response.status).toBe(200);
     // The tool remains visible when its primary scope is present, so the
     // server must not claim that it was omitted from tools/list.
-    expect(response.headers.get("x-stella-scope-omitted-tools")).toBe("");
+    expect(response.headers.get("x-stella-scope-omitted-tools")).toBe(
+      "reformat_into_template_download",
+    );
     expect(parsed?.error).toEqual(
       expect.objectContaining({
         code: "missing_scope",
