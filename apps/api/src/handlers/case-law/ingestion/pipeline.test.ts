@@ -2023,6 +2023,7 @@ describe("processDecision — corpus storage off", () => {
     const existing = {
       redactedAt: null,
       textWithdrawnToken: null,
+      textWithdrawnAt: null,
       id: createSafeId<"caseLawDecision">(),
       sourceId,
       metadata: {},
@@ -2142,6 +2143,7 @@ describe("processDecision — the decision's judges", () => {
     const existing = {
       redactedAt: null,
       textWithdrawnToken: null,
+      textWithdrawnAt: null,
       id: createSafeId<"caseLawDecision">(),
       sourceId,
       metadata: {},
@@ -2270,6 +2272,7 @@ describe("processDecision — fields on an existing row", () => {
     const existing = {
       redactedAt: null,
       textWithdrawnToken: null,
+      textWithdrawnAt: null,
       id: createSafeId<"caseLawDecision">(),
       sourceId,
       metadata: storedMetadata,

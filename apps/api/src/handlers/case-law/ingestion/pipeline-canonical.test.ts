@@ -541,6 +541,7 @@ describe("processDecision — canonical storage mode", () => {
         astS3Key: null,
         redactedAt: null,
         textWithdrawnToken: null,
+        textWithdrawnAt: null,
         sourceRawS3Key: "raw/recovered-detail.html",
         sourceRawContentType: "text/html",
         sourceUrl: "https://publisher.example/detail/1",
@@ -627,6 +628,7 @@ describe("processDecision — canonical storage mode", () => {
       hasStoredDocument: false,
       redactedAt: null,
       textWithdrawnToken: null,
+      textWithdrawnAt: null,
     };
     failTheTransfer();
 
@@ -664,6 +666,7 @@ describe("processDecision — canonical storage mode", () => {
       corpusMirrorStatus: "pending",
       redactedAt: null,
       textWithdrawnToken: null,
+      textWithdrawnAt: null,
       sourceRawS3Key: null,
       sourceRawContentType: null,
       hasStoredDocument: false,
@@ -852,6 +855,7 @@ describe("processDecision — canonical storage mode", () => {
       hasStoredDocument: true,
       redactedAt: null,
       textWithdrawnToken: null,
+      textWithdrawnAt: null,
       sourceRawS3Key: null,
       sourceRawContentType: null,
     };
@@ -921,6 +925,7 @@ describe("processDecision — canonical storage mode", () => {
       hasStoredDocument: true,
       redactedAt: null,
       textWithdrawnToken: null,
+      textWithdrawnAt: null,
       sourceRawS3Key: null,
       sourceRawContentType: null,
     };
@@ -973,6 +978,7 @@ describe("processDecision — canonical storage mode", () => {
       hasStoredDocument: false,
       redactedAt: null,
       textWithdrawnToken: null,
+      textWithdrawnAt: null,
       sourceRawS3Key: null,
       sourceRawContentType: null,
     };
@@ -1099,6 +1105,7 @@ describe("processDecision — a refresh whose raw-source write failed", () => {
       hasStoredDocument: false,
       redactedAt: null,
       textWithdrawnToken: null,
+      textWithdrawnAt: null,
       sourceRawS3Key: "case-law/raw/older",
       sourceRawContentType: "text/html",
     };
@@ -1184,6 +1191,7 @@ describe("runIngestionPipeline — canonical corpus write failure", () => {
       hasStoredDocument: true,
       redactedAt: null,
       textWithdrawnToken: null,
+      textWithdrawnAt: null,
       sourceRawS3Key: null,
       sourceRawContentType: null,
     };
