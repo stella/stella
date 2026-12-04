@@ -16,10 +16,10 @@
     {
       "name": "case_law_coverage",
       "nameChars": 17,
-      "descriptionChars": 295,
+      "descriptionChars": 335,
       "inputSchemaChars": 457,
-      "totalChars": 769,
-      "estimatedTokens": 295
+      "totalChars": 809,
+      "estimatedTokens": 308
     },
     {
       "name": "check_counterparty",
@@ -695,7 +695,7 @@
     }
   ],
   "totals": {
-    "characters": 149595,
-    "estimatedTokens": 59420
+    "characters": 149635,
+    "estimatedTokens": 59433
   }
 }
