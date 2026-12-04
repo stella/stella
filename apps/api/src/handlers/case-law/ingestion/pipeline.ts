@@ -1028,7 +1028,10 @@ const runScopedIngestionPipeline = async ({
   // daily counts, including failed attempts, through separate admission. A
   // run without a cycle budget has no time to give a count, and records so.
   if (deadline === undefined) {
-    await recordSourceStoredTotalWithoutBudget({ scopedDb });
+    await recordSourceStoredTotalWithoutBudget({
+      scopedDb,
+      sourceId: source.id,
+    });
   } else {
     await refreshNextSourceStoredTotal({
       scopedDb,

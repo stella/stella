@@ -12,7 +12,10 @@ import {
   type IngestionPipelineResult,
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
-import { unusableAnswerVerdict } from "@stll/legal-atlas/unusable-answer";
+import {
+  UnusableAnswer,
+  unusableAnswerVerdict,
+} from "@stll/legal-atlas/unusable-answer";
 
 import { executeIngestionCycle } from "./cycle-execution";
 import {
@@ -386,6 +389,16 @@ describe("the adapter loop's wait after failed cycles", () => {
     );
     expect(thrown.waits.length).toBe(14);
     expect(Math.max(...thrown.waits)).toBe(60_000);
+  });
+
+  test("a verdict the mint did not make keeps the minute ceiling", async () => {
+    // Built on the verdict's prototype, past its type: it looks like one.
+    const imitation: UnusableAnswer = Object.create(UnusableAnswer.prototype);
+    expect(imitation).toBeInstanceOf(UnusableAnswer);
+    const { waits } = await waitsAfterFailures(
+      repeated(() => ({ ...unusableAnswer(), unusableAnswer: imitation }), 14),
+    );
+    expect(Math.max(...waits)).toBe(60_000);
   });
 
   test("a change of class never shortens the wait below the run's transient ladder", async () => {

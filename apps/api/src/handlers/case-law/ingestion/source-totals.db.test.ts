@@ -2407,9 +2407,10 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
-  test("a run without a cycle budget records the hold on the most overdue source, once", async () => {
+  test("a run without a cycle budget holds its own due source once, never a more overdue one", async () => {
     const overdue = await seedCountedSource(1, new Date(NOW.getTime() - 2000));
     const alsoDue = await seedCountedSource(1, new Date(NOW.getTime() - 1000));
+    const notDue = await seedCountedSource(1, new Date(NOW.getTime() + 60_000));
     let transactions = 0;
     const counted: ScopedDb = async (callback) => {
       transactions += 1;
@@ -2418,7 +2419,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     const rowVersion = async () =>
       (
         await db.execute(
-          sql`SELECT xmin::text AS version FROM case_law_sources WHERE id = ${overdue}`,
+          sql`SELECT xmin::text AS version FROM case_law_sources WHERE id = ${alsoDue}`,
           "objects",
         )
       ).at(0)?.["version"];
@@ -2426,14 +2427,16 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     try {
       await recordSourceStoredTotalWithoutBudget({
         scopedDb: counted,
+        sourceId: alsoDue,
         readDatabaseNow: async () => NOW,
       });
-      expect(transactions).toBe(1);
-      expect(await readOutcome(overdue)).toEqual({
+      // One short transaction for a first slot, one for the hold.
+      expect(transactions).toBe(2);
+      expect(await readOutcome(alsoDue)).toEqual({
         outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
         since: NOW,
       });
-      expect(await readOutcome(alsoDue)).toEqual({
+      expect(await readOutcome(overdue)).toEqual({
         outcome: null,
         since: null,
       });
@@ -2441,19 +2444,34 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       const version = await rowVersion();
       await recordSourceStoredTotalWithoutBudget({
         scopedDb: counted,
+        sourceId: alsoDue,
         readDatabaseNow: async () => new Date(NOW.getTime() + 1),
       });
-      expect(transactions).toBe(2);
+      expect(transactions).toBe(4);
       expect(await rowVersion()).toBe(version);
-      expect(await readOutcome(overdue)).toEqual({
+      expect(await readOutcome(alsoDue)).toEqual({
         outcome: STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET,
         since: NOW,
+      });
+      // A run whose own source is not due holds nothing.
+      await recordSourceStoredTotalWithoutBudget({
+        scopedDb: counted,
+        sourceId: notDue,
+        readDatabaseNow: async () => NOW,
+      });
+      expect(await readOutcome(notDue)).toEqual({
+        outcome: null,
+        since: null,
+      });
+      expect(await readOutcome(overdue)).toEqual({
+        outcome: null,
+        since: null,
       });
       expect(
         warn.mock.calls.filter(
           ([event]) => event === "case_law.source_stored_total.no_cycle_budget",
         ),
-      ).toHaveLength(2);
+      ).toHaveLength(3);
     } finally {
       warn.mockRestore();
     }
@@ -2470,6 +2488,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     try {
       await recordSourceStoredTotalWithoutBudget({
         scopedDb,
+        sourceId,
         readDatabaseNow: async () => NOW,
       });
     } finally {
@@ -2519,6 +2538,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
           );
           pending = recordSourceStoredTotalWithoutBudget({
             scopedDb,
+            sourceId,
             readDatabaseNow: async () => {
               clockReads += 1;
               return NOW;
@@ -2534,13 +2554,14 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
                 )
               ).at(0)?.waiting === true,
           });
-          expect(clockReads).toBe(0);
+          // Only the first-slot transaction has read the clock.
+          expect(clockReads).toBe(1);
         } finally {
           await locker.unsafe("COMMIT");
           await locker.release();
         }
         await pending;
-        expect(clockReads).toBe(1);
+        expect(clockReads).toBe(2);
       });
       // The claimed source is no longer due, so its claim's own outcome
       // is not fenced out by a later hold.
@@ -2568,12 +2589,14 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
           // Settles while the claim still holds its lock.
           await recordSourceStoredTotalWithoutBudget({
             scopedDb,
+            sourceId,
             readDatabaseNow: async () => {
               clockReads += 1;
               return NOW;
             },
           });
-          expect(clockReads).toBe(0);
+          // The hold never read the clock: only the first-slot transaction did.
+          expect(clockReads).toBe(1);
         } finally {
           await locker.unsafe("ROLLBACK");
           await locker.release();
@@ -2582,6 +2605,59 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       expect(await readOutcome(sourceId)).toEqual({
         outcome: null,
         since: null,
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a run without a cycle budget never holds the claim lock while it waits on a row", async () => {
+    const sourceId = createSafeId<"caseLawSource">();
+    await db.insert(caseLawSources).values({
+      id: sourceId,
+      adapterKey: `stored-total-${sourceId}`,
+      name: "row-locked unscheduled stored total fixture",
+    });
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      await withGatedTestClients(url, async ({ openClient }) => {
+        const rowHolder = await openClient().sql.reserve();
+        const prober = await openClient().sql.reserve();
+        let pending: Promise<void> | undefined;
+        await rowHolder.unsafe("BEGIN");
+        try {
+          await rowHolder.unsafe(
+            `SELECT id FROM ${schema}.case_law_sources WHERE id = $1 FOR UPDATE`,
+            [sourceId],
+          );
+          pending = recordSourceStoredTotalWithoutBudget({
+            scopedDb,
+            sourceId,
+            readDatabaseNow: async () => NOW,
+          });
+          await waitForExternalState({
+            description: "the first slot waits on the held row",
+            timeoutMs: 3000,
+            read: async () =>
+              (
+                await rowHolder.unsafe<{ waiting: boolean }[]>(
+                  "SELECT count(*) > 0 AS waiting FROM pg_locks WHERE locktype IN ('transactionid', 'tuple') AND NOT granted",
+                )
+              ).at(0)?.waiting === true,
+          });
+          // A real claim takes its lock at once meanwhile.
+          await prober.unsafe("BEGIN");
+          const claimable = await prober.unsafe<{ locked: boolean }[]>(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended('case-law-source-stored-total', 0)) AS locked",
+          );
+          await prober.unsafe("ROLLBACK");
+          expect(claimable.at(0)?.locked).toBe(true);
+        } finally {
+          await rowHolder.unsafe("ROLLBACK");
+          await rowHolder.release();
+          await prober.release();
+        }
+        await pending;
       });
     } finally {
       warn.mockRestore();

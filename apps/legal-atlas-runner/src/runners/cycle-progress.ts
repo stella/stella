@@ -15,6 +15,7 @@ import {
   INGESTION_STOP_KIND,
   type IngestionCycleTermination,
   type IngestionStopKind,
+  isUnusableAnswer,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -278,10 +279,10 @@ export const stepLoopWait = ({
   if (cycle.outcome !== CYCLE_OUTCOME.FAILED) {
     return { run: NO_FAILURE_RUN, delayMs: cadenceDelayMs };
   }
-  const failureClass =
-    cycle.unusableAnswer !== undefined
-      ? FAILURE_CLASS.UNUSABLE
-      : FAILURE_CLASS.TRANSIENT;
+  // Graded by whether the page reader's owner made the verdict, never by shape.
+  const failureClass = isUnusableAnswer(cycle.unusableAnswer)
+    ? FAILURE_CLASS.UNUSABLE
+    : FAILURE_CLASS.TRANSIENT;
   const failures = run.failures + 1;
   const classFailures =
     "failureClass" in run && run.failureClass === failureClass

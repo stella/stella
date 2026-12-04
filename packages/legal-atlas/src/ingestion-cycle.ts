@@ -2,8 +2,11 @@
 // parser-output-unchanged: Stop dispositions classify cycle failures; parsed decision output is unchanged.
 import type { UnusableAnswer } from "./unusable-answer";
 
-/** The page reader's verdict on an answer, by type alone: it is made elsewhere. */
-export type { UnusableAnswer } from "./unusable-answer";
+/**
+ * The page reader's verdict on an answer: its type, and the check that grades
+ * it by whether the mint made it. The verdict is made elsewhere.
+ */
+export { isUnusableAnswer, type UnusableAnswer } from "./unusable-answer";
 
 export const INGESTION_STOP_KIND = {
   SOURCE_UNREACHABLE: "source_unreachable",

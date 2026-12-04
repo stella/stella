@@ -8,7 +8,8 @@ export default {
     "A failed cycle carries the unusable-answer verdict only when the shared " +
     "page reader classified the publisher's answer as unusable: the API's " +
     "unusable-answer owner makes it from that classification, the cycle's " +
-    "entry exports its type alone, and the adapter loop reads it to back off.",
+    "entry exports its type and its membership check, and the adapter loop " +
+    "grades by that check to back off.",
   enforcement: {
     kind: "import",
     specifiers: [
@@ -23,12 +24,13 @@ export default {
       },
       {
         path: "packages/legal-atlas/src/ingestion-cycle.ts",
-        reason: "The failed cycle's type names the verdict, by type alone.",
+        reason:
+          "The failed cycle's type names the verdict, and the entry re-exports its membership check, never the mint.",
       },
       {
         path: "packages/legal-atlas/src/unusable-answer.test.ts",
         reason:
-          "Asserts that only the mint makes a verdict and the cycle's entry exports its type alone.",
+          "Asserts that only the mint makes a verdict that passes the membership check.",
       },
       {
         path: "apps/legal-atlas-runner/src/runners/cycle-execution.test.ts",

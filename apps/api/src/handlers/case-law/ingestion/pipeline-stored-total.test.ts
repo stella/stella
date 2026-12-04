@@ -134,7 +134,7 @@ test("a real pipeline deadline admits one exact count and persists its pair", as
 }, 120_000);
 
 // timeout: The test creates a PGlite database and applies every migration before the run.
-test("a pipeline run without a cycle budget records the hold and says so", async () => {
+test("a pipeline run without a cycle budget holds its own source and says so", async () => {
   const client = await createTestPglite();
   const db = drizzle({ client, relations: databaseRelations });
   const scopedDb: ScopedDb = createIngestionRoleScopedDb(db);
@@ -147,6 +147,14 @@ test("a pipeline run without a cycle budget records the hold and says so", async
       adapterKey: ADAPTER_KEYS.CZ_NS,
       // No refresh slot yet: the run schedules it, and it is due at once.
       name: "Pipeline unbudgeted source",
+    });
+    // Another source, more overdue: never the run's to hold.
+    const otherId = createSafeId<"caseLawSource">();
+    await db.insert(caseLawSources).values({
+      id: otherId,
+      adapterKey: `stored-total-${otherId}`,
+      name: "Pipeline other source",
+      storedTotalNextRefreshAt: new Date(0),
     });
     const lease = await acquireCaseLawSourceIngestionLease({
       scopedDb,
@@ -188,6 +196,14 @@ test("a pipeline run without a cycle budget records the hold and says so", async
     expect(row?.outcome).toBe(STORED_TOTAL_REFRESH_OUTCOME.HELD_NO_BUDGET);
     expect(row?.since).toBeInstanceOf(Date);
     expect(row?.total).toBeNull();
+    const other = (
+      await db
+        .select({ outcome: caseLawSources.storedTotalLastOutcome })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, otherId))
+        .limit(1)
+    ).at(0);
+    expect(other?.outcome).toBeNull();
     expect(
       warn.mock.calls.filter(
         ([event]) => event === "case_law.source_stored_total.no_cycle_budget",
