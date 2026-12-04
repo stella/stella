@@ -1116,8 +1116,7 @@ const resolveSourceFile = (
 /**
  * Bare modules a graph-classified package may load without counting as a
  * transport: libraries that compute in process. Everything else bare is a
- * transport unless it is a workspace dependency the census lists no
- * transport in.
+ * transport, a workspace package included, since its own graph is not read.
  */
 const PURE_PACKAGE_DEPENDENCIES: ReadonlySet<string> = new Set([
   "@stll/stdnum",
@@ -1126,7 +1125,23 @@ const PURE_PACKAGE_DEPENDENCIES: ReadonlySet<string> = new Set([
   "temporal-polyfill",
 ]);
 
-const CENSUS_FILE = "scripts/outbound-transport-census.ts";
+/**
+ * Third-party tsconfig presets a tree config may extend that set no `paths`
+ * or `baseUrl`. Any other preset outside the tree cannot be read, so a
+ * config extending it may map a subpath anywhere.
+ */
+const PATHLESS_TSCONFIG_PRESETS: ReadonlySet<string> = new Set([
+  "astro/tsconfigs/strict",
+  "expo/tsconfig.base",
+]);
+
+/**
+ * Where the API typecheck generator writes the configs its projects extend.
+ * They are not committed, and their one writer
+ * (`writeApiTypecheckArtifact`) writes file lists only, so a missing one
+ * maps nothing.
+ */
+const GENERATED_FILE_LIST_CONFIGS = "apps/api/.cache/typecheck-declarations/";
 
 // The bare package a specifier names: `@scope/name` or `name`.
 const packageOfSpecifier = (specifier: string): string =>
@@ -1155,21 +1170,6 @@ const workspacePackages = (reader: RepositoryReader): Map<string, string> =>
       return typeof name === "string" ? [[name, `packages/${entry}`]] : [];
     }),
   );
-
-// The package directories the tree's own census lists a transport in, or
-// undefined when the census cannot be read, so no dependency counts as free.
-const censusPackageDirectories = (
-  reader: RepositoryReader,
-): ReadonlySet<string> | undefined => {
-  const census = reader.read(CENSUS_FILE);
-  return census === undefined
-    ? undefined
-    : new Set(
-        [...census.matchAll(/path:\s*"(packages\/[^/"]+)\//gu)].flatMap(
-          ([, directory]) => (directory === undefined ? [] : [directory]),
-        ),
-      );
-};
 
 type GraphClassifiedPackage = (typeof GRAPH_CLASSIFIED_PACKAGES)[number];
 
@@ -1202,26 +1202,18 @@ const packageExports = (
   return byId;
 };
 
+// A config's effective `paths`, with the directory its targets resolve
+// from: the `baseUrl` nearest in the `extends` chain, else the directory of
+// the config that states the `paths`.
+type PathMapping = { readonly paths: object; readonly base: string };
+
 // The file a tsconfig `paths` entry gives a specifier, when one does: an
 // exact key first, else the longest `prefix*suffix` pattern that matches.
 const pathMappedFile = (
   specifier: string,
-  tsconfig: string,
+  { paths, base }: PathMapping,
   reader: RepositoryReader,
 ): string | undefined => {
-  const options = recordField(
-    readJson(reader.read(tsconfig)),
-    "compilerOptions",
-  );
-  const paths = recordField(options, "paths");
-  if (typeof paths !== "object" || paths === null) {
-    return undefined;
-  }
-  const baseUrl = recordField(options, "baseUrl");
-  const base = path.posix.join(
-    path.posix.dirname(tsconfig),
-    typeof baseUrl === "string" ? baseUrl : ".",
-  );
   const matches = Object.entries(paths).flatMap(([key, targets]) => {
     const [prefix = "", suffix = ""] = key.split("*");
     const exact = !key.includes("*") && key === specifier;
@@ -1262,9 +1254,132 @@ const pathMappedFile = (
     .find((file) => file !== undefined);
 };
 
-// Every tsconfig of the root, an app or a package that maps a module path.
-// One that extends another is covered by reading the one that states it.
-const pathMappingConfigs = (reader: RepositoryReader): string[] =>
+// The configs a tsconfig extends, nearest last as TypeScript applies them;
+// undefined for one that cannot be read from the tree.
+const extendedConfigs = (
+  tsconfig: string,
+  config: unknown,
+  workspaces: ReadonlyMap<string, string>,
+  reader: RepositoryReader,
+): (string | undefined)[] => {
+  const extended = recordField(config, "extends");
+  let targets: unknown[] = [];
+  if (typeof extended === "string") {
+    targets = [extended];
+  } else if (Array.isArray(extended)) {
+    targets = extended;
+  }
+  return targets.flatMap((target): (string | undefined)[] => {
+    if (typeof target !== "string") {
+      return [undefined];
+    }
+    if (PATHLESS_TSCONFIG_PRESETS.has(target)) {
+      return [];
+    }
+    let file: string | undefined;
+    if (target.startsWith("./") || target.startsWith("../")) {
+      file = path.posix.join(path.posix.dirname(tsconfig), target);
+    } else {
+      const name = packageOfSpecifier(target);
+      const directory = workspaces.get(name);
+      const rest = target.slice(name.length).replace(/^\//u, "");
+      file =
+        directory === undefined
+          ? undefined
+          : path.posix.join(directory, rest === "" ? "tsconfig.json" : rest);
+    }
+    if (file === undefined) {
+      return [undefined];
+    }
+    const found = [file, `${file}.json`].find(
+      (candidate) => reader.read(candidate) !== undefined,
+    );
+    if (found === undefined && file.startsWith(GENERATED_FILE_LIST_CONFIGS)) {
+      return [];
+    }
+    return [found];
+  });
+};
+
+// What a config's `extends` chain settles, nearest config winning: the
+// `paths` with the directory of the config stating them, and the `baseUrl`
+// as a directory. Undefined when a config in the chain cannot be read.
+type ChainOptions = {
+  readonly paths?: { readonly paths: object; readonly directory: string };
+  readonly baseUrl?: string;
+};
+
+const chainOptions = (
+  tsconfig: string,
+  workspaces: ReadonlyMap<string, string>,
+  reader: RepositoryReader,
+  visiting: ReadonlySet<string> = new Set(),
+): ChainOptions | undefined => {
+  const config = readJson(reader.read(tsconfig));
+  if (config === undefined || visiting.has(tsconfig)) {
+    return undefined;
+  }
+  let settled: ChainOptions = {};
+  for (const parent of extendedConfigs(tsconfig, config, workspaces, reader)) {
+    const options =
+      parent === undefined
+        ? undefined
+        : chainOptions(
+            parent,
+            workspaces,
+            reader,
+            new Set([...visiting, tsconfig]),
+          );
+    if (options === undefined) {
+      return undefined;
+    }
+    settled = {
+      paths: options.paths ?? settled.paths,
+      baseUrl: options.baseUrl ?? settled.baseUrl,
+    };
+  }
+  const compilerOptions = recordField(config, "compilerOptions");
+  const paths = recordField(compilerOptions, "paths");
+  const baseUrl = recordField(compilerOptions, "baseUrl");
+  const directory = path.posix.dirname(tsconfig);
+  return {
+    paths:
+      typeof paths === "object" && paths !== null
+        ? { paths, directory }
+        : settled.paths,
+    baseUrl:
+      typeof baseUrl === "string"
+        ? path.posix.join(directory, baseUrl)
+        : settled.baseUrl,
+  };
+};
+
+// A config's effective path mapping: null when it maps nothing, undefined
+// when a config in its `extends` chain cannot be read.
+const effectivePathMapping = (
+  tsconfig: string,
+  workspaces: ReadonlyMap<string, string>,
+  reader: RepositoryReader,
+): PathMapping | null | undefined => {
+  const options = chainOptions(tsconfig, workspaces, reader);
+  if (options === undefined) {
+    return undefined;
+  }
+  if (options.paths === undefined) {
+    return null;
+  }
+  return {
+    paths: options.paths.paths,
+    base: options.baseUrl ?? options.paths.directory,
+  };
+};
+
+// The effective path mapping of every tsconfig of the root, an app or a
+// package; undefined stands for one whose `extends` chain cannot be read.
+const pathMappings = (
+  workspaces: ReadonlyMap<string, string>,
+  reader: RepositoryReader,
+): (PathMapping | undefined)[] =>
   [
     "",
     ...["apps", "packages"].flatMap((root) =>
@@ -1274,8 +1389,14 @@ const pathMappingConfigs = (reader: RepositoryReader): string[] =>
     reader
       .list(directory)
       .filter((file) => /^tsconfig[\w.-]*\.json$/u.test(file))
-      .map((file) => (directory === "" ? file : `${directory}/${file}`))
-      .filter((file) => reader.read(file)?.includes('"paths"') === true),
+      .flatMap((file) => {
+        const mapping = effectivePathMapping(
+          directory === "" ? file : `${directory}/${file}`,
+          workspaces,
+          reader,
+        );
+        return mapping === null ? [] : [mapping];
+      }),
   );
 
 // Why a file cannot be followed or reaches a transport by itself, and the
@@ -1287,38 +1408,37 @@ type FileEdges =
 /**
  * The subpaths of each graph-classified package whose module graph inside
  * the package reaches no transport. Only what the tree itself states is
- * read: its manifests, its tsconfig path maps and its census. A file that
+ * read: its manifests and its tsconfig path maps. A file that
  * acquires a transport ends the walk; so does anything that cannot be
  * followed, which counts as a transport: a file or export that is not there,
  * a relative path out of the package, a module loaded by a computed name, an
- * alias, an undeclared or transport-listing dependency, or an import a
+ * alias, a bare module outside PURE_PACKAGE_DEPENDENCIES, or an import a
  * tsconfig maps to another file than the export does.
  */
 export const readTransportFreeSubpaths = (
   reader: RepositoryReader,
 ): ReadonlySet<string> => {
   const free = new Set<string>();
-  const workspaces = workspacePackages(reader);
-  const transportDirectories = censusPackageDirectories(reader);
-  const configs = pathMappingConfigs(reader);
+  const mappings = pathMappings(workspacePackages(reader), reader);
+  // A specifier some tsconfig maps to another file than the export names,
+  // or that a config whose chain cannot be read may map anywhere.
+  const mappedElsewhere = (specifier: string, file: string): boolean =>
+    mappings.some((mapping) => {
+      if (mapping === undefined) {
+        return true;
+      }
+      const mapped = pathMappedFile(specifier, mapping, reader);
+      return mapped !== undefined && mapped !== file;
+    });
   for (const pkg of GRAPH_CLASSIFIED_PACKAGES) {
     const manifest = readJson(reader.read(`${pkg.directory}/package.json`));
     const exports = packageExports(pkg, manifest);
-    const dependencies = recordField(manifest, "dependencies");
-    const pureDependency = (dependency: string): boolean => {
-      if (PURE_PACKAGE_DEPENDENCIES.has(dependency)) {
-        return true;
-      }
-      const directory = workspaces.get(dependency);
-      return (
-        directory !== undefined &&
-        recordField(dependencies, dependency) !== undefined &&
-        transportDirectories !== undefined &&
-        !transportDirectories.has(directory)
-      );
+    const ownExport = (specifier: string, from: string) => {
+      const file = exports.get(canonicalModuleId(specifier, from));
+      return file === undefined || mappedElsewhere(specifier, file)
+        ? undefined
+        : file;
     };
-    const ownExport = (specifier: string, from: string) =>
-      exports.get(canonicalModuleId(specifier, from));
     const edges = new Map<string, FileEdges>();
     const edgesOf = (file: string): FileEdges => {
       const known = edges.get(file);
@@ -1349,7 +1469,7 @@ export const readTransportFreeSubpaths = (
             // An alias or an absolute path names no package to read.
             return (
               !/^(?:[#/~]|@\/)/u.test(specifier) &&
-              pureDependency(packageOfSpecifier(specifier))
+              PURE_PACKAGE_DEPENDENCIES.has(packageOfSpecifier(specifier))
             );
           }
           if (target === undefined || !target.startsWith(`${pkg.directory}/`)) {
@@ -1384,12 +1504,11 @@ export const readTransportFreeSubpaths = (
       return false;
     };
     for (const [id, file] of exports) {
-      const specifier = id;
-      const mappedElsewhere = configs.some((config) => {
-        const mapped = pathMappedFile(specifier, config, reader);
-        return mapped !== undefined && file !== undefined && mapped !== file;
-      });
-      if (file !== undefined && !mappedElsewhere && !reachesTransport(file)) {
+      if (
+        file !== undefined &&
+        !mappedElsewhere(id, file) &&
+        !reachesTransport(file)
+      ) {
         free.add(id);
       }
     }

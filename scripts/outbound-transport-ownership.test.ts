@@ -940,34 +940,20 @@ describe("registry package subpaths", () => {
     ).toBe(false);
   });
 
-  test("a bare dependency is free only when declared and listing no transport", () => {
-    const pureWorkspace = {
+  test("a bare module is free only on the pure allowlist", () => {
+    const workspace = {
       "packages/country-codes/package.json": JSON.stringify({
         name: "@stll/country-codes",
       }),
-      "packages/fetch/package.json": JSON.stringify({ name: "@stll/fetch" }),
-      "scripts/outbound-transport-census.ts":
-        'export const OUTBOUND_TRANSPORT_CENSUS = [{ path: "packages/fetch/src/client.ts" }];',
     };
-    const declared = {
-      "@stll/country-codes": "workspace:*",
-      "@stll/fetch": "workspace:*",
-    };
+    const declared = { "@stll/country-codes": "workspace:*" };
     const entry = (module: string) =>
       `import { value } from "${module}";\nexport const x = value;`;
-    expect(isFree(entry("@stll/country-codes"), declared, pureWorkspace)).toBe(
-      true,
+    // A declared workspace package is not read, so it may reach a transport.
+    expect(isFree(entry("@stll/country-codes"), declared, workspace)).toBe(
+      false,
     );
-    expect(isFree(entry("@stll/fetch"), declared, pureWorkspace)).toBe(false);
-    expect(isFree(entry("@stll/country-codes"), {}, pureWorkspace)).toBe(false);
-    // Without the tree's census no workspace dependency can be read as free.
-    expect(
-      isFree(entry("@stll/country-codes"), declared, {
-        "packages/country-codes/package.json": JSON.stringify({
-          name: "@stll/country-codes",
-        }),
-      }),
-    ).toBe(false);
+    expect(isFree(entry("@stll/country-codes"))).toBe(false);
     expect(isFree(entry("better-result"))).toBe(true);
     expect(isFree(entry("@stll/stdnum/browser"))).toBe(true);
   });
@@ -1015,6 +1001,107 @@ describe("registry package subpaths", () => {
         tsconfig(`../../${PACKAGE}/src/*.ts`),
       ).has(`${NAME}/pure`),
     ).toBe(true);
+  });
+
+  test("a self-import of a subpath a tsconfig maps elsewhere is a transport", () => {
+    const files = {
+      "src/pure.ts": 'export { trim } from "./strings.js";',
+      "src/other.ts": 'export { lookup } from "./client.js";',
+      "src/self-pure.ts": `export { trim } from "${NAME}/pure";`,
+    };
+    const exports = subpaths(["pure", "self-pure"]);
+    expect(free(files, exports).has(`${NAME}/self-pure`)).toBe(true);
+    const read = free(
+      files,
+      exports,
+      {},
+      {
+        "apps/api/tsconfig.json": JSON.stringify({
+          compilerOptions: {
+            paths: { [`${NAME}/pure`]: [`../../${PACKAGE}/src/other.ts`] },
+          },
+        }),
+      },
+    );
+    expect(read.has(`${NAME}/self-pure`)).toBe(false);
+    expect(read.has(`${NAME}/pure`)).toBe(false);
+  });
+
+  test("a tsconfig maps through what it extends", () => {
+    const pure = {
+      "src/pure.ts": 'export { trim } from "./strings.js";',
+      "src/pure/index.ts": 'export { lookup } from "../client.js";',
+    };
+    const isPure = (rest: Record<string, string>) =>
+      free(pure, subpaths(["pure"]), {}, rest).has(`${NAME}/pure`);
+    const elsewhere = JSON.stringify({
+      compilerOptions: {
+        baseUrl: ".",
+        paths: { [`${NAME}/*`]: [`${PACKAGE}/src/*/index.ts`] },
+      },
+    });
+    const extending = (target: string) =>
+      JSON.stringify({ extends: target, compilerOptions: { strict: true } });
+    // Paths a parent states, relative to its baseUrl.
+    expect(
+      isPure({
+        "tsconfig.base.json": elsewhere,
+        "apps/api/tsconfig.json": extending("../../tsconfig.base.json"),
+      }),
+    ).toBe(false);
+    // A workspace config package, named the way a manifest names it.
+    expect(
+      isPure({
+        "packages/typescript-config/package.json": JSON.stringify({
+          name: "@stll/typescript-config",
+        }),
+        "packages/typescript-config/base.json": elsewhere.replace(
+          '"."',
+          '"../.."',
+        ),
+        "apps/api/tsconfig.json": extending(
+          "@stll/typescript-config/base.json",
+        ),
+      }),
+    ).toBe(false);
+    // A chain that maps nothing, or ends in a preset known to map nothing.
+    expect(
+      isPure({
+        "tsconfig.base.json": JSON.stringify({ compilerOptions: {} }),
+        "apps/api/tsconfig.json": extending("../../tsconfig.base.json"),
+        "apps/mobile/tsconfig.json": extending("expo/tsconfig.base"),
+      }),
+    ).toBe(true);
+    // The API typecheck generator's file lists are not in the tree.
+    expect(
+      isPure({
+        "apps/api/tsconfig.src.json": JSON.stringify({
+          extends: [
+            "./tsconfig.json",
+            "./.cache/typecheck-declarations/src.json",
+          ],
+        }),
+        "apps/api/tsconfig.json": JSON.stringify({ compilerOptions: {} }),
+      }),
+    ).toBe(true);
+    // A config whose chain cannot be read may map the subpath anywhere.
+    for (const target of [
+      "../../missing.json",
+      "unknown-preset/tsconfig.json",
+      "@stll/unknown-config/base.json",
+    ]) {
+      expect(
+        isPure({ "apps/api/tsconfig.json": extending(target) }),
+        target,
+      ).toBe(false);
+    }
+    // A cycle in `extends` cannot be settled either.
+    expect(
+      isPure({
+        "apps/api/tsconfig.json": extending("./tsconfig.other.json"),
+        "apps/api/tsconfig.other.json": extending("./tsconfig.json"),
+      }),
+    ).toBe(false);
   });
 
   test("an import counts by the subpath it names", () => {
