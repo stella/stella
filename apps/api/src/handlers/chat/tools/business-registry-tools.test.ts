@@ -436,11 +436,12 @@ describe("the Czech energy licence register", () => {
     const calls: unknown[] = [];
     const { tool } = executeWith([recordingAres(calls), recordingEru(calls)]);
     const { inputSchema } = tool;
-    if (!("~standard" in inputSchema)) {
-      return panic("Expected a validating input schema");
-    }
+    const standard =
+      "~standard" in inputSchema
+        ? inputSchema["~standard"]
+        : panic("Expected a validating input schema");
 
-    const validation = await inputSchema["~standard"].validate({
+    const validation = await standard.validate({
       jurisdiction: "CZ",
       registry: "eru",
       query: "Lhotická energetika",

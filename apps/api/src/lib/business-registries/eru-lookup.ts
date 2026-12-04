@@ -87,7 +87,7 @@ const requestFailure = (
  * is answered by one) and the page size capped.
  */
 const send = async (
-  request: EruRequest,
+  outbound: EruRequest,
   call: EruCall,
 ): Promise<Result<EruResponse, EruCallError>> => {
   if (call.deadline.aborted) {
@@ -107,10 +107,10 @@ const send = async (
   }
   observeRegistryRequest(call.options.observer);
   const response = await safeOutboundFetchBytes({
-    url: request.url,
-    method: request.method,
-    headers: request.headers,
-    body: request.body,
+    url: outbound.url,
+    method: outbound.method,
+    headers: outbound.headers,
+    body: outbound.body,
     permit: call.options.permit,
     signal: call.deadline,
     maxBytes: ERU_MAX_PAGE_BYTES,
@@ -120,7 +120,7 @@ const send = async (
     redirect: "manual",
   });
   if (response.isErr()) {
-    return Result.err(requestFailure(request, response.error, call));
+    return Result.err(requestFailure(outbound, response.error, call));
   }
   const { status, headers, body } = response.value;
   return Result.ok({ status, headers, body: new Uint8Array(body) });
