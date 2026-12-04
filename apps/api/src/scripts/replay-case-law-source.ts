@@ -248,8 +248,9 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
           sourceId: source.id,
           readStoredRaw,
           sourceLease,
-          // An operator's dry run says what each write would change.
-          fieldPreview: sourceLease === null,
+          // An operator's dry run says what each write would change, in
+          // the results file; with none, there is nowhere to say it.
+          fieldPreview: sourceLease === null && recordRow !== undefined,
           bound,
           pageSize,
           after,

@@ -2134,6 +2134,33 @@ const alreadyProvedReplayInput = async ({
   );
 };
 
+/** Whether the row is still the version the walk read. */
+const rowStillAsWalked = async ({
+  row,
+  scopedDb,
+}: {
+  row: ReplayDecisionRow;
+  scopedDb: ScopedDb;
+}): Promise<boolean> => {
+  const [still] = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({ id: caseLawDecisions.id })
+        .from(caseLawDecisions)
+        .where(
+          and(
+            eq(caseLawDecisions.id, row.id),
+            timestampMatchesCasToken(
+              caseLawDecisions.updatedAt,
+              row.updateToken,
+            ),
+          ),
+        )
+        .limit(1),
+  );
+  return still !== undefined;
+};
+
 /**
  * Apply one re-parsed result, or say what applying it would do.
  *
@@ -2235,6 +2262,18 @@ const replayRow = async ({
     return reading;
   }
   const changed = rowChangeApplies(reading.value.change);
+  // A dry run's reading reads the page snapshot and the live row; a row
+  // written in between would mix two versions in its answer. Said so,
+  // rather than reported as one. A write's proof checks the same token.
+  if (sourceLease === null && !(await rowStillAsWalked({ row, scopedDb }))) {
+    return Result.ok({
+      ...base,
+      outcome: changed
+        ? REPLAY_ROW_OUTCOME.WOULD_APPLY
+        : REPLAY_ROW_OUTCOME.UNCHANGED,
+      fieldPreview: { type: "row-changed" },
+    });
+  }
 
   if (
     !changed &&

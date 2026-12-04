@@ -38,6 +38,7 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
 import {
   CASE_LAW_REPLAY_SCOPE,
   REPLAY_NOT_COMPARED,
@@ -58,6 +59,7 @@ import {
   splitStoredDecisionTextMetadata,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { zstdCompress } from "@/api/lib/compression";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   readCorpusAst,
@@ -971,12 +973,30 @@ describe("a dry run's preview equals what the write then changes", () => {
 
   test("a held tree that cannot be read is not said to be lost, nor kept", async () => {
     const seeded = await seedRow();
-    // The row keeps its tree in storage, and storage cannot serve it.
+    // The row keeps its tree in storage, readable there.
     const astS3Key = `case-law/ast/${seeded.id}.json`;
+    fake.put(
+      envBase.LEGAL_CORPUS_S3_BUCKET ?? envBase.S3_BUCKET,
+      astS3Key,
+      zstdCompress(JSON.stringify(HELD_AST)),
+    );
     await db
       .update(caseLawDecisions)
       .set({ astS3Key })
       .where(eq(caseLawDecisions.id, seeded.id));
+    const healthy = previewed(
+      await replay({
+        seeded,
+        reparse: { fulltext: "Alpha.", documentAst: EMPTY_AST },
+        write: false,
+      }),
+    );
+    expect(healthy.document.before.tree).toEqual({
+      type: "read",
+      blocks: HELD_AST.blocks.length,
+    });
+    // Then storage cannot serve it.
+    const requests = fake.requests.length;
     fake.failNext({
       method: "GET",
       keyIncludes: astS3Key,
@@ -990,6 +1010,12 @@ describe("a dry run's preview equals what the write then changes", () => {
       write: false,
     });
     expect(report.outcome).toBe(REPLAY_ROW_OUTCOME.WOULD_APPLY);
+    // The failure is the one injected, on the tree's own key.
+    expect(
+      fake.requests
+        .slice(requests)
+        .some(({ method, key }) => method === "GET" && key === astS3Key),
+    ).toBe(true);
     const preview = previewed(report);
     expect(preview.document.before.tree).toEqual({ type: "unreadable" });
     expect(preview.document.treeLost).toBeNull();
@@ -1083,6 +1109,25 @@ describe("what a preview costs, and when it is given", () => {
       },
     });
     expect(report.outcome).toBe(REPLAY_ROW_OUTCOME.WOULD_APPLY);
+    expect(report.fieldPreview).toEqual({ type: "row-changed" });
+  });
+
+  test("an unchanged row that moves while it is read is said to have changed", async () => {
+    const seeded = await seedRow();
+    const report = await replay({
+      seeded,
+      // The seeded observation again: unchanged, read across a write.
+      reparse: {},
+      write: false,
+      readStoredRaw: async () => {
+        await db
+          .update(caseLawDecisions)
+          .set({ updatedAt: new Date(Date.UTC(2030, 0, 1)) })
+          .where(eq(caseLawDecisions.id, seeded.id));
+        return new TextEncoder().encode(STORED_PAYLOAD);
+      },
+    });
+    expect(report.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
     expect(report.fieldPreview).toEqual({ type: "row-changed" });
   });
 
