@@ -301,17 +301,11 @@ export const setSourceReportedTotal = async (
       message: `reported total must be a positive integer no greater than ${POSTGRES_INTEGER_MAX}, got: ${total}`,
     });
   }
-  if (Number.isNaN(asOf.getTime())) {
+  const readAt =
+    options.origin === SOURCE_TOTAL_ORIGIN.OPERATOR ? asOf : options.readAt;
+  if (Number.isNaN(asOf.getTime()) || Number.isNaN(readAt.getTime())) {
     throw new SourceReportedTotalError({
-      message: "reported total asOf must be a valid date",
-    });
-  }
-  if (
-    options.origin !== SOURCE_TOTAL_ORIGIN.OPERATOR &&
-    Number.isNaN(options.readAt.getTime())
-  ) {
-    throw new SourceReportedTotalError({
-      message: "reported total readAt must be a valid date",
+      message: `reported total dates must be valid, got asOf: ${String(asOf)}, readAt: ${String(readAt)}`,
     });
   }
 
