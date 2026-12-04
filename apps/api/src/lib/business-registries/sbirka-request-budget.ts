@@ -6,7 +6,7 @@ import { DAY_IN_MS } from "@stll/time";
 import {
   deployedPublisherGateClient,
   type PublisherGateClient,
-} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+} from "@/api/lib/rate-limit/publisher-request-gate";
 import { coordinationKey } from "@/api/lib/redis-keys";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -67,8 +67,11 @@ end
 return 1
 `;
 
-class SbirkaBudgetReplyError extends TaggedError("SbirkaBudgetReplyError")<{
+export class SbirkaBudgetReplyError extends TaggedError(
+  "SbirkaBudgetReplyError",
+)<{
   message: string;
+  cause?: unknown;
 }> {}
 
 export type SbirkaActor = {
@@ -113,34 +116,52 @@ export const createSbirkaRequestBudget = ({
       signal,
       timeoutMs: BUDGET_COMMAND_TIMEOUT_MS,
     });
-  const publishCooldown = async (milliseconds: number) => {
-    const reply = await command([
-      COOLDOWN_SCRIPT,
-      "1",
-      cooldownKey,
-      String(milliseconds),
-    ]);
-    if (reply !== 1) {
-      throw new SbirkaBudgetReplyError({
-        message: "The Czech collection of deeds cooldown reply was invalid",
+  const publishCooldown = async (
+    milliseconds: number,
+  ): Promise<Result<void, SbirkaBudgetReplyError>> => {
+    const notStored = (cause?: unknown) =>
+      new SbirkaBudgetReplyError({
+        message: "The Czech collection of deeds cooldown was not stored",
+        cause,
       });
+    const reply = await Result.tryPromise({
+      try: async () =>
+        await command([
+          COOLDOWN_SCRIPT,
+          "1",
+          cooldownKey,
+          String(milliseconds),
+        ]),
+      catch: notStored,
+    });
+    if (reply.isErr()) {
+      return reply;
     }
+    return reply.value === 1 ? Result.ok(undefined) : Result.err(notStored());
   };
-  const confirmCooldown = async (deadline: number) => {
+  const confirmCooldown = async (
+    deadline: number,
+  ): Promise<Result<void, SbirkaBudgetReplyError>> => {
     const milliseconds = Math.ceil(deadline - now());
     if (milliseconds > 0) {
-      await publishCooldown(milliseconds);
+      const published = await publishCooldown(milliseconds);
+      if (published.isErr()) {
+        return published;
+      }
     }
     if (pendingCooldownUntil === deadline) {
       pendingCooldownUntil = 0;
     }
+    return Result.ok(undefined);
   };
-  const onBlocked = async (retryAfterSeconds: number) => {
+  const onBlocked = async (
+    retryAfterSeconds: number,
+  ): Promise<Result<void, SbirkaBudgetReplyError>> => {
     pendingCooldownUntil = Math.max(
       pendingCooldownUntil,
       now() + retryAfterSeconds * 1000,
     );
-    await confirmCooldown(pendingCooldownUntil);
+    return await confirmCooldown(pendingCooldownUntil);
   };
   const reserveRequest = async (
     { organizationId, userId }: SbirkaActor,
@@ -149,10 +170,8 @@ export const createSbirkaRequestBudget = ({
     const cooldown = pendingCooldownUntil;
     const pending = Math.ceil(cooldown - now());
     if (pending > 0) {
-      const confirmed = await Result.tryPromise(() =>
-        confirmCooldown(cooldown),
-      );
-      if (Result.isError(confirmed)) {
+      const confirmed = await confirmCooldown(cooldown);
+      if (confirmed.isErr()) {
         return retryIn(Math.max(pending, STORE_RETRY_SECONDS * 1000));
       }
       return retryIn(pending);

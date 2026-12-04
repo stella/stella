@@ -412,10 +412,9 @@ export const createBusinessRegistryFilingReadTools = ({
         },
         refRegistry,
       });
-      if (Result.isError(result)) {
-        throw result.error;
-      }
-      return result.value;
+      return Result.isError(result)
+        ? raiseChatToolError(result.error)
+        : result.value;
     });
   return {
     [listDefinition.name]: register(listDefinition),

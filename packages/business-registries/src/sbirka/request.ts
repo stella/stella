@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { CheerioAPI } from "@stll/html/bounded";
 
 import { normalizeIco, validateIco } from "../ares/validation.js";
@@ -200,8 +201,12 @@ export const readSbirkaHop = (
 ): Result<SbirkaHop, SbirkaError> => {
   const { status, headers, body } = response;
   if (status === 200) {
-    return Number(headers.get("content-length")) > request.maxBytes ||
-      body.byteLength > request.maxBytes
+    // A declared length is read only when it is a plain byte count; the
+    // body's own size decides otherwise.
+    const declared = parseIntegerToken(headers.get("content-length"), {
+      sign: "unsigned",
+    }).unwrapOr(0);
+    return declared > request.maxBytes || body.byteLength > request.maxBytes
       ? Result.err(sbirkaTooLarge(request.maxBytes))
       : Result.ok({ type: "answer", response });
   }
@@ -245,9 +250,12 @@ const readPage = ({
   SbirkaRead<CheerioAPI>,
   SbirkaUpstreamUnavailableError
 > => {
-  const parsed = parseSbirkaHtml(new TextDecoder().decode(body));
+  const parsed = Result.try({
+    try: () => new TextDecoder("utf-8", { fatal: true }).decode(body),
+    catch: () => invalidPage(),
+  }).andThen((html) => parseSbirkaHtml(html).mapError(() => invalidPage()));
   if (parsed.isErr()) {
-    return Result.err(invalidPage());
+    return Result.err(parsed.error);
   }
   return isSbirkaBlockPage(parsed.value)
     ? Result.ok(blocked(headers))
@@ -351,9 +359,14 @@ export const readSbirkaAttachment = (
   const contentType = sbirkaFileFormat(body, headers.get("content-type"));
   if (contentType !== PDF_CONTENT_TYPE) {
     // A pause answers a download with an HTML page instead of the file.
-    const html = parseSbirkaHtml(
-      new TextDecoder().decode(body.subarray(0, BLOCK_PAGE_PREFIX_BYTES)),
-    );
+    // The prefix may end inside a character; streaming leaves that tail
+    // undecoded. Bytes that are not UTF-8 are not a block page.
+    const html = Result.try(() =>
+      new TextDecoder("utf-8", { fatal: true }).decode(
+        body.subarray(0, BLOCK_PAGE_PREFIX_BYTES),
+        { stream: true },
+      ),
+    ).andThen(parseSbirkaHtml);
     if (html.isOk() && isSbirkaBlockPage(html.value)) {
       return Result.ok(blocked(headers));
     }

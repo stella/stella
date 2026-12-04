@@ -105,8 +105,8 @@ describe.skipIf(!enabled)("shared Czech collection of deeds quotas", () => {
 
   test("keeps the longest upstream pause for all callers across workers", async () => {
     await withLedger(async ({ createWorker }) => {
-      await createWorker().onBlocked(90);
-      await createWorker().onBlocked(15);
+      expect((await createWorker().onBlocked(90)).isOk()).toBe(true);
+      expect((await createWorker().onBlocked(15)).isOk()).toBe(true);
       const reservation = await createWorker().reserveRequest({
         userId: "different-user",
         organizationId: "different-org",

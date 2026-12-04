@@ -78,7 +78,7 @@ type SbirkaClientDependencies = {
   /** Authorize and count each real GET, including an allowed redirect hop. */
   reserveRequest: (signal?: AbortSignal) => Promise<RequestReservation>;
   /** Share the register's pause with other callers. */
-  onBlocked?: (retryAfterSeconds: number) => Promise<void>;
+  onBlocked?: (retryAfterSeconds: number) => Promise<Result<void, unknown>>;
   signal?: AbortSignal | undefined;
 };
 
@@ -95,16 +95,15 @@ export const createSbirkaClient = ({
   signal: callerSignal,
 }: SbirkaClientDependencies) => {
   const shareBlock = async (retryAfterSeconds: number) => {
-    const recorded = await Result.tryPromise({
-      try: async () => await onBlocked?.(retryAfterSeconds),
-      catch: () =>
-        sbirkaUnavailable(
-          "The register cooldown could not be recorded.",
-          retryAfterSeconds,
-        ),
-    });
+    const recorded =
+      (await onBlocked?.(retryAfterSeconds)) ?? Result.ok(undefined);
     return recorded.isErr()
-      ? Result.err(recorded.error)
+      ? Result.err(
+          sbirkaUnavailable(
+            "The register cooldown could not be recorded.",
+            retryAfterSeconds,
+          ),
+        )
       : Result.err(sbirkaBlockedError(retryAfterSeconds));
   };
 

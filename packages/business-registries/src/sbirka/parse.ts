@@ -1,6 +1,7 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { type CheerioAPI, loadWithAllocationBudget } from "@stll/html/bounded";
 
 import { normalizeIco } from "../ares/validation.js";
@@ -27,22 +28,18 @@ const CONTENT_TITLE = "Obsah";
 const DIGITAL_ROW = "Digitální podoba:";
 const MAX_DOM_ALLOCATIONS = 120_000;
 
-class SbirkaPageBudgetError extends TaggedError("SbirkaPageBudgetError")<{
-  message: string;
-}> {}
-
 const clean = (text: string): string => text.replaceAll(/\s+/gu, " ").trim();
 
-export const parseSbirkaHtml = (html: string) =>
+export const parseSbirkaHtml = (
+  html: string,
+): Result<CheerioAPI, "invalid_page"> =>
   Result.try({
     try: () =>
       loadWithAllocationBudget(html, {
         maxDomAllocations: MAX_DOM_ALLOCATIONS,
-        reject: () => {
-          throw new SbirkaPageBudgetError({
-            message: "Register page exceeds the HTML parse budget",
-          });
-        },
+        // The parser stops only by throwing; the catch below reads that
+        // stop as a page this adapter will not read.
+        reject: () => panic("Register page exceeds the HTML parse budget"),
       }),
     catch: () => "invalid_page" as const,
   });
@@ -108,20 +105,21 @@ const isoDate = (text: string): string | null | undefined => {
   if (day === undefined || month === undefined || year === undefined) {
     return undefined;
   }
-  return Result.try({
-    try: () =>
-      Temporal.PlainDate.from(
-        { day: Number(day), month: Number(month), year: Number(year) },
-        { overflow: "reject" },
-      ).toString(),
-    catch: () => undefined,
+  const unsigned = { sign: "unsigned" } as const;
+  return Result.gen(function* () {
+    const fields = {
+      day: yield* parseIntegerToken(day, unsigned),
+      month: yield* parseIntegerToken(month, unsigned),
+      year: yield* parseIntegerToken(year, unsigned),
+    };
+    return Result.try(() =>
+      Temporal.PlainDate.from(fields, { overflow: "reject" }).toString(),
+    );
   }).unwrapOr(undefined);
 };
 
-const optionalCount = (text: string): number | null => {
-  const value = Number(text);
-  return /^\d+$/u.test(text) && Number.isSafeInteger(value) ? value : null;
-};
+const optionalCount = (text: string): number | null =>
+  parseIntegerToken(text, { sign: "unsigned" }).unwrapOr(null);
 
 export const parseSbirkaFilings = (
   $: CheerioAPI,

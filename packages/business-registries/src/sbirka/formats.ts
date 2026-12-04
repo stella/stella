@@ -8,11 +8,13 @@ export const XHTML_CONTENT_TYPE = "application/xhtml+xml";
 const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 const XML_CHUNK_BYTES = 64 * 1024;
 
+// PDF markers are ASCII bytes; each byte is read as its own character, so
+// binary content around them is never decoded as text.
+const byteText = (bytes: Uint8Array): string => String.fromCodePoint(...bytes);
+
 const isPdf = (bytes: Uint8Array): boolean =>
-  /^%PDF-[12]\.\d(?:\r|\n)/u.test(
-    new TextDecoder().decode(bytes.subarray(0, 16)),
-  ) &&
-  new TextDecoder().decode(bytes.subarray(-1024)).trimEnd().endsWith("%%EOF");
+  /^%PDF-[12]\.\d(?:\r|\n)/u.test(byteText(bytes.subarray(0, 16))) &&
+  byteText(bytes.subarray(-1024)).trimEnd().endsWith("%%EOF");
 
 const isXhtml = (bytes: Uint8Array): boolean => {
   const littleEndian = bytes.at(0) === 0xff && bytes.at(1) === 0xfe;

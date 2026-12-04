@@ -1,8 +1,6 @@
 import { TaggedError } from "better-result";
 import { expect, test } from "bun:test";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
-
 import { createSbirkaRequestBudget } from "./sbirka-request-budget";
 
 const actor = { userId: "user-a", organizationId: "org-a" };
@@ -51,7 +49,8 @@ test("keeps an upstream pause when its first shared write fails", async () => {
       };
     },
   });
-  expect(await rejectionOf(budget.onBlocked(45))).toBeInstanceOf(
+  const blocked = await budget.onBlocked(45);
+  expect(blocked.isErr() && blocked.error.cause).toBeInstanceOf(
     BudgetStoreOffline,
   );
   available = true;

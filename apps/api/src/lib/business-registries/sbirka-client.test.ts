@@ -89,7 +89,7 @@ const setup = (...responses: Response[]) => {
     },
     onBlocked: (seconds) => {
       cooldowns.push(seconds);
-      return Promise.resolve();
+      return Promise.resolve(Result.ok(undefined));
     },
   });
   return { client, reserved, cooldowns, requests };

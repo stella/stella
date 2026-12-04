@@ -12,7 +12,6 @@ import {
 import { sha256Base64Url } from "@stll/sha256/bun";
 import { stripDiacritics } from "@stll/text-normalize";
 
-import { captureError } from "@/api/lib/analytics/capture";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import {
   listSbirkaFilings,
@@ -31,7 +30,6 @@ import {
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { DOCUMENT_BYTES_ADMISSION } from "@/api/lib/load/document-bytes-admission";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   decodePaginationCursor,
   encodePaginationCursor,
@@ -290,7 +288,11 @@ export const handleListBusinessRegistryFilings = withThirdPartyOutbound<
   );
   let offset = 0;
   if (cursor !== undefined) {
-    const [binding, start] = decodePaginationCursor(cursor) ?? [];
+    const parts = decodePaginationCursor(cursor);
+    if (parts === null) {
+      return invalidListCursor();
+    }
+    const [binding, start] = parts;
     if (
       binding !== fingerprint ||
       typeof start !== "number" ||
@@ -407,13 +409,9 @@ export const handleReadBusinessRegistryFiling =
       );
       if (Result.isError(scanned)) {
         const error = scanned.error;
+        // The scan owner already reported a scanner failure; the caller only
+        // needs to know the read can be repeated.
         if (error.status === 503) {
-          captureError(
-            error,
-            handlerErrorContext("mcp.readBusinessRegistryFiling.scan", {
-              source: "mcp",
-            }),
-          );
           return structuredErrorResult({
             code: "internal_error",
             message: error.message,

@@ -1,47 +1,66 @@
-import { TaggedError } from "better-result";
+import { TaggedError, type TaggedErrorClass } from "better-result";
 
-export class SbirkaInvalidIcoError extends TaggedError("invalid_ico")<{
+const SbirkaInvalidIcoErrorBase: TaggedErrorClass<"invalid_ico"> =
+  TaggedError("invalid_ico");
+
+export class SbirkaInvalidIcoError extends SbirkaInvalidIcoErrorBase<{
   message: string;
 }> {}
 
-export class SbirkaInvalidFilingIdError extends TaggedError(
-  "invalid_filing_id",
-)<{
+const SbirkaInvalidFilingIdErrorBase: TaggedErrorClass<"invalid_filing_id"> =
+  TaggedError("invalid_filing_id");
+
+export class SbirkaInvalidFilingIdError extends SbirkaInvalidFilingIdErrorBase<{
   message: string;
 }> {}
 
-export class SbirkaCompanyNotFoundError extends TaggedError(
-  "company_not_found",
-)<{
+const SbirkaCompanyNotFoundErrorBase: TaggedErrorClass<"company_not_found"> =
+  TaggedError("company_not_found");
+
+export class SbirkaCompanyNotFoundError extends SbirkaCompanyNotFoundErrorBase<{
   message: string;
 }> {}
 
-export class SbirkaNoFilingsError extends TaggedError("no_filings")<{
+const SbirkaNoFilingsErrorBase: TaggedErrorClass<"no_filings"> =
+  TaggedError("no_filings");
+
+export class SbirkaNoFilingsError extends SbirkaNoFilingsErrorBase<{
   message: string;
 }> {}
 
-export class SbirkaFilingNotFoundError extends TaggedError("filing_not_found")<{
+const SbirkaFilingNotFoundErrorBase: TaggedErrorClass<"filing_not_found"> =
+  TaggedError("filing_not_found");
+
+export class SbirkaFilingNotFoundError extends SbirkaFilingNotFoundErrorBase<{
   message: string;
 }> {}
 
-export class SbirkaNoDigitalCopyError extends TaggedError("no_digital_copy")<{
+const SbirkaNoDigitalCopyErrorBase: TaggedErrorClass<"no_digital_copy"> =
+  TaggedError("no_digital_copy");
+
+export class SbirkaNoDigitalCopyError extends SbirkaNoDigitalCopyErrorBase<{
   message: string;
 }> {}
 
-export class SbirkaUnsupportedFormatError extends TaggedError(
-  "unsupported_format",
-)<{
+const SbirkaUnsupportedFormatErrorBase: TaggedErrorClass<"unsupported_format"> =
+  TaggedError("unsupported_format");
+
+export class SbirkaUnsupportedFormatError extends SbirkaUnsupportedFormatErrorBase<{
   message: string;
 }> {}
 
-export class SbirkaTooLargeError extends TaggedError("too_large")<{
+const SbirkaTooLargeErrorBase: TaggedErrorClass<"too_large"> =
+  TaggedError("too_large");
+
+export class SbirkaTooLargeError extends SbirkaTooLargeErrorBase<{
   message: string;
   maxBytes: number;
 }> {}
 
-export class SbirkaUpstreamUnavailableError extends TaggedError(
-  "upstream_unavailable",
-)<{
+const SbirkaUpstreamUnavailableErrorBase: TaggedErrorClass<"upstream_unavailable"> =
+  TaggedError("upstream_unavailable");
+
+export class SbirkaUpstreamUnavailableError extends SbirkaUpstreamUnavailableErrorBase<{
   message: string;
   retryAfterSeconds: number;
 }> {}
