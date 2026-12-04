@@ -5,7 +5,9 @@ import type { STELLA_MCP_TOOL_NAMES } from "./mcp-tool-names.gen";
  * with the rule for an input that arrives under an old name. The server
  * applies both to a call and to its listing; an app that reads a call's
  * arguments from its host applies the same rule, because the host hands it
- * the arguments as the caller wrote them.
+ * the arguments as the caller wrote them. The file delivery outputs and
+ * tools kept for one release are the second list:
+ * `FILE_DELIVERY_LEGACY_PATHS` in `apps/api/src/lib/file-delivery/output-aliases.ts`.
  *
  * A client that listed the tools before a rename keeps sending the old input
  * name and reading the old output key until it lists again. For one stable

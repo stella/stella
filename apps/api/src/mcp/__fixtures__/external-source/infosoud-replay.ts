@@ -5,8 +5,12 @@ import { InfoSoudClient } from "@stll/infosoud";
 import { isRecord } from "@/api/lib/type-guards";
 
 export const INFO_SOUD_LOOKUP_ARGS = {
-  source: { type: "cz-infosoud", court: "Nejvyšší soud", file_number: "30 Cdo 161/2024" },
-};
+  source: {
+    type: "cz-infosoud",
+    court: "Nejvyšší soud",
+    file_number: "30 Cdo 161/2024",
+  },
+} as const;
 
 export const replayInfoSoudClient = (body: string) => {
   const requests: string[] = [];
