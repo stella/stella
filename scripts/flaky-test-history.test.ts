@@ -869,7 +869,9 @@ describe("evidence collection", () => {
     },
   );
 
-  test("refuses a truncated artifact listing", async () => {
+  const collectWithArtifactPages = (
+    pages: readonly { total_count: number; createdAt: readonly string[] }[],
+  ) => {
     const gh: Gh = async (args) => {
       const url = args.at(-1) ?? "";
       if (url.includes("/runs?")) {
@@ -877,20 +879,64 @@ describe("evidence collection", () => {
           JSON.stringify([{ total_count: 0, workflow_runs: [] }]),
         );
       }
-      return Result.ok(JSON.stringify([{ total_count: 1, artifacts: [] }]));
+      return Result.ok(
+        JSON.stringify(
+          pages.map((page) => ({
+            total_count: page.total_count,
+            artifacts: page.createdAt.map((createdAt) => ({
+              expired: false,
+              created_at: createdAt,
+              workflow_run: null,
+            })),
+          })),
+        ),
+      );
     };
-    const collected = await collectEvidence({
+    return collectEvidence({
       gh,
       repository: "stella/stella",
       now: NOW,
       workdir: tmpdir(),
     });
+  };
+
+  test("refuses an artifact listing that stops on a full page inside the window", async () => {
+    const collected = await collectWithArtifactPages([
+      {
+        total_count: 250,
+        createdAt: Array.from({ length: 100 }, () => at(1)),
+      },
+    ]);
     expect(collected.isErr()).toBe(true);
     if (collected.isErr()) {
       expect(collected.error.message).toContain(
         "Incomplete artifact listing for ci-failures",
       );
     }
+  });
+
+  test("accepts a listing that runs out below GitHub's reported total", async () => {
+    const collected = await collectWithArtifactPages([
+      {
+        total_count: 102,
+        createdAt: Array.from({ length: 100 }, () => at(1)),
+      },
+      { total_count: 102, createdAt: [] },
+    ]);
+    expect(collected.isOk()).toBe(true);
+  });
+
+  test("accepts a full listing that already reaches past the window", async () => {
+    const collected = await collectWithArtifactPages([
+      {
+        total_count: 250,
+        createdAt: [
+          ...Array.from({ length: 99 }, () => at(1)),
+          at(HISTORY_WINDOW_DAYS + 1),
+        ],
+      },
+    ]);
+    expect(collected.isOk()).toBe(true);
   });
 
   test("the latest published history is read from its artifact", async () => {
