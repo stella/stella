@@ -423,7 +423,7 @@ export const CONFIGURE_TEMPLATE_FIELDS_TOOL_DEFINITION = defineValibotMcpTool({
     "Configure a template's field owner, input control, options and " +
     "validation. Rewrites its field markers and affected {% if %} or " +
     "registry markers, then publishes. Entries name existing field paths; " +
-    "omitted properties keep their marker settings. " +
+    "omitted keys stay as marked. " +
     `Read ${TEMPLATE_FIELD_REFERENCE_URI} first. Returns the configuration ` +
     "and unapplied entries.",
   inputSchema: configureTemplateFieldsArgsSchema,
