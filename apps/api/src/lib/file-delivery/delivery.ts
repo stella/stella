@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { API_STORABLE_INSTANT_CHECK } from "@stll/api-contract/api-date";
 import {
   booleanFromString,
   numberFromString,
@@ -23,7 +24,7 @@ export const fileDeliverySchema = v.strictObject({
   sizeBytes: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
   sha256: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u)),
   downloadUrl: v.pipe(v.string(), v.url()),
-  expiresAt: v.pipe(v.string(), v.isoTimestamp()),
+  expiresAt: v.pipe(v.string(), v.isoTimestamp(), API_STORABLE_INSTANT_CHECK),
   source_url: v.optional(v.pipe(v.string(), v.url())),
   text: v.optional(fileDeliveryTextSchema),
 });

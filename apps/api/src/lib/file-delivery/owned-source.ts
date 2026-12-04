@@ -130,16 +130,18 @@ export const readOwnedFileDelivery = async ({
       AbortSignal.timeout(60_000),
     ]);
     const size = yield* Result.await(
-      Result.tryPromise(() =>
-        readTenantS3ObjectSize({ key, scope, signal: requestSignal }),
+      Result.tryPromise(
+        async () =>
+          await readTenantS3ObjectSize({ key, scope, signal: requestSignal }),
       ),
     );
     if (size !== file.sizeBytes) {
       return Result.err(unavailable());
     }
     const bytes = yield* Result.await(
-      Result.tryPromise(() =>
-        readTenantS3ArrayBuffer({ key, scope, signal: requestSignal }),
+      Result.tryPromise(
+        async () =>
+          await readTenantS3ArrayBuffer({ key, scope, signal: requestSignal }),
       ),
     );
     if (
