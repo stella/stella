@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import type { BaselineEntry } from "./dependency-audit";
 import type {
   AdvisoryAssessment,
+  AuditDisposition,
   InstallableRelease,
 } from "./dependency-audit-assessment";
 
@@ -97,47 +98,33 @@ const acceptanceDraft = (
 const accepts = (version: string, requirement: string): boolean =>
   Bun.semver.satisfies(version, requirement);
 
-const candidateVersions = (assessment: AdvisoryAssessment): string[] => {
-  switch (assessment.disposition.status) {
-    case "fix_available":
-      return [
-        ...assessment.disposition.installableVersions,
-        ...assessment.disposition.quarantinedVersions.map(
-          ({ version }) => version,
-        ),
-      ];
-    case "fix_in_quarantine":
-      return assessment.disposition.quarantinedVersions.map(
-        ({ version }) => version,
-      );
-    case "pinned_resolution_blocked":
-    case "upstream_blocked":
-      return assessment.disposition.patchedVersions;
-    case "accepted":
-      return [];
-    default:
-      assessment.disposition satisfies never;
-      return panic("Unhandled dependency audit remediation disposition");
-  }
+type ActionableAssessment = AdvisoryAssessment & {
+  disposition: Extract<
+    AuditDisposition,
+    { status: "fix_available" | "fix_in_quarantine" }
+  >;
 };
 
+const isActionable = (
+  assessment: AdvisoryAssessment,
+): assessment is ActionableAssessment =>
+  assessment.disposition.status === "fix_available" ||
+  assessment.disposition.status === "fix_in_quarantine";
+
 const quarantinedCandidates = (
-  assessments: readonly AdvisoryAssessment[],
+  assessments: readonly ActionableAssessment[],
 ): Map<string, InstallableRelease> =>
   new Map(
     assessments.flatMap(({ disposition }) =>
-      disposition.status === "fix_available" ||
-      disposition.status === "fix_in_quarantine"
-        ? disposition.quarantinedVersions.map(
-            (release) => [release.version, release] as const,
-          )
-        : [],
+      disposition.quarantinedVersions.map(
+        (release) => [release.version, release] as const,
+      ),
     ),
   );
 
 type ReleaseSelectionOptions = {
   group: readonly AdvisoryAssessment[];
-  actionable: readonly AdvisoryAssessment[];
+  actionable: readonly ActionableAssessment[];
   quarantined: ReadonlyMap<string, InstallableRelease>;
   packageName: string;
 };
@@ -159,45 +146,29 @@ const fixedAcceptedCount = (
       !Bun.semver.satisfies(version, advisory.vulnerableVersions),
   ).length;
 
-// A copy may take any release that fixes every actionable advisory, is a
-// forward upgrade of that copy and satisfies the copy's own requirements, so
-// copies on different release lines each stay on theirs.
-const candidatesForCopy = ({
-  actionable,
-  copyPath,
-  locked,
-  requirements,
-}: {
-  actionable: readonly AdvisoryAssessment[];
-  copyPath: string;
-  locked: string | undefined;
-  requirements: readonly string[];
-}): string[] => {
-  const affecting = actionable.filter(({ affectedPaths }) =>
-    affectedPaths.includes(copyPath),
-  );
-  return [...new Set(affecting.flatMap(candidateVersions))]
-    .filter((version) =>
+// A copy may take a release that every advisory affecting it assessed as
+// selectable for that copy (a forward upgrade its requirements accept) and
+// that fixes every actionable advisory.
+const candidatesForCopy = (
+  actionable: readonly ActionableAssessment[],
+  copyPath: string,
+): string[] => {
+  const [first = [], ...rest] = actionable
+    .filter(({ affectedPaths }) => affectedPaths.includes(copyPath))
+    .map(
+      ({ advisory, copyCandidates }) =>
+        copyCandidates.find((candidate) => candidate.copyPath === copyPath)
+          ?.versions ??
+        panic(`${advisory.id} has no assessed candidates for ${copyPath}`),
+    );
+  return first.filter(
+    (version) =>
+      rest.every((versions) => versions.includes(version)) &&
       actionable.every(
         ({ advisory }) =>
           !Bun.semver.satisfies(version, advisory.vulnerableVersions),
       ),
-    )
-    .filter((version) =>
-      affecting.every((assessment) =>
-        candidateVersions(assessment).includes(version),
-      ),
-    )
-    .filter(
-      (version) =>
-        locked === undefined || Bun.semver.order(version, locked) > 0,
-    )
-    .filter((version) =>
-      requirements.length > 0
-        ? requirements.every((requirement) => accepts(version, requirement))
-        : locked === undefined ||
-          version.split(".").at(0) === locked.split(".").at(0),
-    );
+  );
 };
 
 // Copies that share a resolution key must share its release.
@@ -236,10 +207,9 @@ const selectReleases = ({
   const targetedCopies = [
     ...new Set(actionable.flatMap(({ affectedPaths }) => affectedPaths)),
   ];
-  const copyVersions = new Map(
-    group.flatMap(({ copies }) =>
-      copies.map(({ path, version }) => [path, version] as const),
-    ),
+  const targeted = new Set(targetedCopies);
+  const allCopies = new Set(
+    group.flatMap(({ copies }) => copies.map(({ path }) => path)),
   );
   const resolutionPaths = group.flatMap(
     ({ resolutionPaths: assessmentPaths }) => assessmentPaths,
@@ -251,17 +221,7 @@ const selectReleases = ({
   const candidates = new Map(
     targetedCopies.map(
       (copyPath) =>
-        [
-          copyPath,
-          candidatesForCopy({
-            actionable,
-            copyPath,
-            locked: copyVersions.get(copyPath),
-            requirements: pathsOf(copyPath).map(
-              ({ requirement }) => requirement,
-            ),
-          }),
-        ] as const,
+        [copyPath, candidatesForCopy(actionable, copyPath)] as const,
     ),
   );
   if (
@@ -306,7 +266,7 @@ const selectReleases = ({
   );
   if (
     shared !== undefined &&
-    [...copyVersions.keys()].every((path) => candidates.has(path)) &&
+    [...allCopies].every((path) => targeted.has(path)) &&
     resolutionPaths.every(
       ({ repositoryResolution }) => repositoryResolution !== true,
     )
@@ -356,11 +316,7 @@ export const planDependencyAuditRemediation = ({
 
   const groups = Map.groupBy(assessments, ({ advisory }) => advisory.package);
   for (const [packageName, group] of groups) {
-    const actionable = group.filter(
-      ({ disposition }) =>
-        disposition.status === "fix_available" ||
-        disposition.status === "fix_in_quarantine",
-    );
+    const actionable = group.filter(isActionable);
     // An advisory with an existing acceptance is waived even when the
     // assessment reports it as blocked, so it never vetoes its siblings' fix.
     const blocked = group.some(

@@ -1028,6 +1028,10 @@ describe("copies on different release lines each take their own patch", () => {
             { path: "two/parent/example", version: "1.2.0" },
             { path: "example", version: "2.0.0" },
           ],
+          copyCandidates: [
+            { copyPath: "one/parent/example", versions: ["1.1.0", "1.3.0"] },
+            { copyPath: "two/parent/example", versions: ["1.3.0"] },
+          ],
           resolutionPaths: [
             {
               copyPath: "one/parent/example",
@@ -1045,6 +1049,45 @@ describe("copies on different release lines each take their own patch", () => {
       ],
     });
     expect([...plan.pins]).toEqual([["parent/example", "1.3.0"]]);
+    expect(plan.acceptanceDrafts).toEqual([]);
+  });
+
+  test("the plan never pins a release one copy's requirements reject", () => {
+    // `parent` lists example twice; its peer range rejects 1.4.1, which the
+    // other copy needs and the union of patches still offers.
+    const assessments = assessAdvisories({
+      advisories: [
+        { ...ws, package: "example", vulnerableVersions: "<=1.4.0" },
+      ],
+      accepted: [],
+      lockfile: JSON.stringify({
+        packages: {
+          parent: [
+            "parent@1.0.0",
+            "",
+            {
+              dependencies: { example: "^1.0.0" },
+              peerDependencies: { example: ">=1.5.0" },
+            },
+          ],
+          other: ["other@1.0.0", "", { dependencies: { example: "~1.4.0" } }],
+          "parent/example": ["example@1.4.0", "", {}],
+          "other/example": ["example@1.4.0", "", {}],
+        },
+      }),
+      manifest: {},
+      versions: new Map([["example", ["1.4.0", "1.4.1", "1.5.0"]]]),
+    });
+    expect(assessments.at(0)?.copyCandidates).toEqual([
+      { copyPath: "parent/example", versions: ["1.5.0"] },
+      { copyPath: "other/example", versions: ["1.4.1"] },
+    ]);
+
+    const plan = planDependencyAuditRemediation({ assessments, now });
+    expect(Object.fromEntries(plan.pins)).toEqual({
+      "parent/example": "1.5.0",
+      "other/example": "1.4.1",
+    });
     expect(plan.acceptanceDrafts).toEqual([]);
   });
 });

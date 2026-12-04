@@ -52,6 +52,28 @@ const currentAdvisory: Advisory = {
   package: "pkg",
   title: "test advisory",
 };
+// The patches an assessment of a single copy finds selectable for it.
+const patchesOf = (
+  disposition: AdvisoryAssessment["disposition"],
+): string[] => {
+  switch (disposition.status) {
+    case "fix_available":
+      return [
+        ...disposition.installableVersions,
+        ...disposition.quarantinedVersions.map(({ version }) => version),
+      ];
+    case "fix_in_quarantine":
+      return disposition.quarantinedVersions.map(({ version }) => version);
+    case "pinned_resolution_blocked":
+    case "upstream_blocked":
+      return disposition.patchedVersions;
+    case "accepted":
+      return [];
+    default:
+      disposition satisfies never;
+      throw new TypeError("Unhandled disposition");
+  }
+};
 
 test("remediation plans pins, quarantine exclusions, and dated blocker acceptances", () => {
   const assessment = (
@@ -63,6 +85,9 @@ test("remediation plans pins, quarantine exclusions, and dated blocker acceptanc
     acceptance: undefined,
     affectedPaths: [packageName],
     copies: [{ path: packageName, version: "1.4.0" }],
+    copyCandidates: [
+      { copyPath: packageName, versions: patchesOf(disposition) },
+    ],
     resolutionPaths: [],
     action: "test action",
   });
@@ -189,6 +214,7 @@ describe("remediation selects one complete package fix", () => {
     acceptance: undefined,
     affectedPaths: ["pkg"],
     copies: [{ path: "pkg", version: "1.4.0" }],
+    copyCandidates: [{ copyPath: "pkg", versions: patchesOf(disposition) }],
     resolutionPaths: [],
     action: "test action",
   });
@@ -357,6 +383,7 @@ describe("remediation verifies the resolver result", () => {
       { path: "parent/example", version: "1.4.0" },
       { path: "parent@2/example", version: "2.0.0" },
     ],
+    copyCandidates: [{ copyPath: "parent/example", versions: ["1.4.1"] }],
     resolutionPaths: [
       {
         copyPath: "parent/example",
@@ -563,6 +590,7 @@ describe("remediation verifies the resolver result", () => {
       advisory: { ...currentAdvisory, package: "pkg" },
       affectedPaths: ["pkg"],
       copies: [{ path: "pkg", version: "1.4.0" }],
+      copyCandidates: [{ copyPath: "pkg", versions: ["1.4.1"] }],
       resolutionPaths: [],
     } satisfies AdvisoryAssessment;
     const plan = await verifyDependencyAuditRemediation({
@@ -609,6 +637,7 @@ describe("remediation verifies the resolver result", () => {
       ...assessment,
       affectedPaths: ["pkg"],
       copies: [{ path: "pkg", version: "1.4.0" }],
+      copyCandidates: [{ copyPath: "pkg", versions: ["1.4.1"] }],
       resolutionPaths: [],
     } satisfies AdvisoryAssessment;
     const second = {
@@ -616,6 +645,7 @@ describe("remediation verifies the resolver result", () => {
       advisory: { ...first.advisory, package: "second" },
       affectedPaths: ["second"],
       copies: [{ path: "second", version: "1.4.0" }],
+      copyCandidates: [{ copyPath: "second", versions: ["1.4.1"] }],
       resolutionPaths: [],
     } satisfies AdvisoryAssessment;
     let firstReverted = false;
@@ -653,6 +683,7 @@ describe("remediation verifies the resolver result", () => {
         advisory: { ...assessment.advisory, package: name },
         affectedPaths: [name],
         copies: [{ path: name, version: "1.4.0" }],
+        copyCandidates: [{ copyPath: name, versions: ["1.4.1"] }],
         resolutionPaths: [],
       }) satisfies AdvisoryAssessment;
     const events: string[] = [];
@@ -699,6 +730,7 @@ test("a shared copy retains every parent-qualified resolution", () => {
     acceptance: undefined,
     affectedPaths: ["example"],
     copies: [{ path: "example", version: "1.4.0" }],
+    copyCandidates: [{ copyPath: "example", versions: ["1.4.1"] }],
     resolutionPaths: [
       {
         copyPath: "example",
