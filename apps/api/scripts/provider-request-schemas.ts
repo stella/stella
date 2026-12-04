@@ -55,28 +55,22 @@ export type RequestSchemaSource = {
   /** How a failure names the API: the provider, then the endpoint. */
   label: string;
   selection: Selection;
-  /** The specification, or how to find it. */
-  url: string | (() => Promise<string>);
+  /** The specification's keyless public URL. */
+  url: string;
+  /** How the download is compressed, when it is. */
+  compression?: "gzip" | undefined;
   /** Where the extracted schema reads more than the specification states. */
   notes?: readonly string[] | undefined;
 };
 
-const ANTHROPIC_STATS_URL =
-  "https://raw.githubusercontent.com/anthropics/anthropic-sdk-typescript/main/.stats.yml";
 /**
- * The last specification the SDK's `.stats.yml` named: later revisions stopped
- * publishing `openapi_spec_url` (last named at commit f31cbb5a, 2026-09-02).
+ * The OpenAPI specification the official TypeScript SDK is generated from.
+ * The SDK bundles it, gzip-compressed, for its mock server, and its code
+ * generator rewrites it with every API change; `.stats.yml` no longer names
+ * a specification URL.
  */
-const ANTHROPIC_LAST_PUBLISHED_SPEC_URL =
-  "https://storage.googleapis.com/stainless-sdk-openapi-specs/anthropic/anthropic-465bff21a179090915396565d1ae8f705cf8596e2ec920eb121072f25b8a7d68.yml";
-
-/** The URL the Anthropic SDK's `.stats.yml` publishes, or the last one it
- *  did. */
-const anthropicSpecUrl = async (): Promise<string> => {
-  const stats = await fetchText(ANTHROPIC_STATS_URL);
-  const named = /^openapi_spec_url:\s*(\S+)\s*$/mu.exec(stats)?.[1];
-  return named ?? ANTHROPIC_LAST_PUBLISHED_SPEC_URL;
-};
+const ANTHROPIC_SDK_SPEC_URL =
+  "https://raw.githubusercontent.com/anthropics/anthropic-sdk-typescript/main/scripts/mock-spec.json.gz";
 
 const BOTOCORE_BEDROCK_RUNTIME_URL =
   "https://raw.githubusercontent.com/boto/botocore/develop/botocore/data/bedrock-runtime/2023-09-30/service-2.json";
@@ -97,9 +91,10 @@ export const REQUEST_SCHEMA_SOURCES = [
       method: "post",
       path: "/v1/messages?beta=true",
     },
-    url: anthropicSpecUrl,
+    url: ANTHROPIC_SDK_SPEC_URL,
+    compression: "gzip",
     notes: [
-      "The source is the OpenAPI specification the official TypeScript SDK's .stats.yml names (openapi_spec_url); when it names none, the last one it named.",
+      "The source is the OpenAPI specification the official TypeScript SDK bundles (scripts/mock-spec.json.gz), which its code generator rewrites with every API change.",
     ],
   },
   {
@@ -161,7 +156,7 @@ const FETCH_TIMEOUT_MS = 60_000;
 /** One download of `url`: its body, or why there is none. */
 const downloadOnce = async (
   url: string,
-): Promise<{ bytes: Uint8Array } | { problem: string }> =>
+): Promise<{ bytes: Uint8Array<ArrayBuffer> } | { problem: string }> =>
   await fetch(url, {
     redirect: "follow",
     // A host that stalls mid-response fails the attempt instead of hanging
@@ -181,7 +176,7 @@ const downloadOnce = async (
 export const fetchBytes = async (
   url: string,
   attempt = 1,
-): Promise<Uint8Array> => {
+): Promise<Uint8Array<ArrayBuffer>> => {
   const outcome = await downloadOnce(url);
   if ("bytes" in outcome) {
     return outcome.bytes;
@@ -195,8 +190,22 @@ export const fetchBytes = async (
   return await fetchBytes(url, attempt + 1);
 };
 
-const fetchText = async (url: string): Promise<string> =>
-  new TextDecoder().decode(await fetchBytes(url));
+/** A downloaded specification's text, decompressed as its source states. */
+export const decodeSpecificationBytes = (
+  bytes: Uint8Array<ArrayBuffer>,
+  compression: RequestSchemaSource["compression"],
+): string => {
+  if (compression === undefined) {
+    return new TextDecoder().decode(bytes);
+  }
+  // Every gzip member starts with the magic bytes 1f 8b (RFC 1952).
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+    return panic(
+      "The download is not gzip-compressed; check the source's URL and compression",
+    );
+  }
+  return new TextDecoder().decode(Bun.gunzipSync(bytes));
+};
 
 /** `value` with every object's keys sorted. */
 export const canonicalJson = (value: unknown): unknown => {
@@ -781,19 +790,18 @@ export const readRecordedSource = (
     : undefined;
 };
 
-const resolveUrl = async (source: RequestSchemaSource): Promise<string> =>
-  typeof source.url === "string" ? source.url : await source.url();
-
 /** Downloads `source`'s specification once per URL. */
 const createSpecificationCache = () => {
   const cache = new Map<string, Promise<JsonObject>>();
-  return async (url: string) => {
+  return async ({ compression, url }: RequestSchemaSource) => {
     const cached = cache.get(url);
     if (cached !== undefined) {
       return await cached;
     }
     const loading = (async () =>
-      parseSpecification(new TextDecoder().decode(await fetchBytes(url))))();
+      parseSpecification(
+        decodeSpecificationBytes(await fetchBytes(url), compression),
+      ))();
     cache.set(url, loading);
     return await loading;
   };
@@ -812,13 +820,12 @@ const extractAll = async (): Promise<Extracted[]> => {
   const sources: readonly RequestSchemaSource[] = REQUEST_SCHEMA_SOURCES;
   return await Promise.all(
     sources.map(async (source) => {
-      const url = await resolveUrl(source);
-      const spec = await load(url);
+      const spec = await load(source);
       return {
         schema: extractRequestSchema(spec, source.selection),
         sha256: specificationSha256(spec),
         source,
-        url,
+        url: source.url,
       };
     }),
   );
