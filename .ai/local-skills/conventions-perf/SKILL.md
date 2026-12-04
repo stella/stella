@@ -22,14 +22,16 @@ up as a reviewable diff in the PR. The guards include:
   `scripts/bundle-baseline.json`):
   blocking in the web-build CI job, on the build's Start manifest and hidden
   sourcemaps. The initial graph is the manifest's `__root__` preloads, which
-  carry the route tree and every route file. Four gates: its gzip may grow at
+  carry the route tree and every route file. Five gates: its gzip may grow at
   most 8 KiB over the committed budget; `*.pending.tsx` views in it stay under
   6 KiB minified each and within 1 KiB of the committed `pending` total
   together; it holds no page code (`*.page.tsx` or route-local `-*-page.tsx`
   modules, `?tsr-shared=1` modules, or route-file code only the route's
   `component` reaches); and every page a route loads
   with `import()` is in that route's manifest preloads, so a cold load never
-  waits an extra hop. No offender is exempt. Per-group gzip sizes (entry,
+  waits an extra hop; and no message catalog but the English `core` domain is
+  in it (catalogs load by domain through the loader table
+  `packages/scripts/src/i18n-namespaces.ts` generates). No offender is exempt. Per-group gzip sizes (entry,
   `vendor-*`, routes) stay a report in the default mode.
 - **React Compiler bailout guard** (`scripts/rc-bailouts.ts` +
   `scripts/react-compiler-bailouts.json`): tracks every component the compiler
@@ -240,6 +242,10 @@ offender with its minified bytes.
   `lazyRouteComponent(() => import(...))` or `await import(...)`, which the
   manifest cannot preload. Import the page statically from the route file's
   `component` and let the router split it. [check: scripts/bundle-baseline.ts]
+- **Message catalog at startup.** A production module imports a merged
+  `langs/<locale>.json` or a domain catalog directly. Load it through
+  `loadLocaleMessages` in `@/i18n/i18n-store`; `no-eager-message-catalog`
+  reports the import before the build does. [check: scripts/bundle-baseline.ts]
 - **Pending layer over budget.** The loading views grew past the committed
   `pending` total. Trim them, or re-anchor with `--write-baseline` and state
   in the pull request why every cold visit should pay for it.
