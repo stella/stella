@@ -72,6 +72,7 @@ const bodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   // The run is queued here; its worker takes a background slot.

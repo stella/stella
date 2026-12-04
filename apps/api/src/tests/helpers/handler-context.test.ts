@@ -141,6 +141,7 @@ describe("handler contexts require explicit collaborators", () => {
     });
     const endpoint = createSafeHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -170,6 +171,7 @@ describe("handler contexts require explicit collaborators", () => {
     const workspaceIds: (SafeId<"workspace"> | null | undefined)[] = [];
     const endpoint = createSafeHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,

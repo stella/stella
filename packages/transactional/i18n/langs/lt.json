@@ -57,7 +57,11 @@
     "preview": "Naudokite šį kodą savo tapatybei patvirtinti",
     "signIn": "Naudokite šį kodą prisijungimui prie savo stella paskyros.",
     "subject": "Jūsų stella patvirtinimo kodas",
-    "twoFactorManage": "Naudokite šį kodą dviejų veiksnių autentifikavimo nustatymų pakeitimams patvirtinti."
+    "twoFactorDisable": "Naudokite šį kodą dviejų veiksnių autentifikavimui išjungti savo stella paskyroje.",
+    "twoFactorEnable": "Naudokite šį kodą dviejų veiksnių autentifikavimui įjungti savo stella paskyroje.",
+    "twoFactorGenerateBackupCodes": "Naudokite šį kodą naujiems atsarginiams kodams sugeneruoti savo stella paskyrai.",
+    "twoFactorGetTotpUri": "Naudokite šį kodą autentifikavimo programėlės nustatymo raktui peržiūrėti.",
+    "unlinkAccount": "Naudokite šį kodą prisijungimo būdui pašalinti iš savo stella paskyros."
   },
   "pushAlert": {
     "announcement": "Jūsų organizacija paskelbė pranešimą",
@@ -79,5 +83,40 @@
     "failedPreview": "Jūsų ataskaitos eksporto nepavyko užbaigti",
     "failedSubject": "Jūsų ataskaitos eksporto nepavyko užbaigti",
     "privacy": "Šiame el. laiške nėra ataskaitos turinio ar failų pavadinimų."
+  },
+  "securityAlert": {
+    "action": "Peržiūrėti saugos nustatymus",
+    "actionNote": "Mygtukas atidaro Nustatymai › Sauga.",
+    "guidance": "Jei šį pakeitimą atlikote jūs, nieko daryti nereikia. Jei ne, nedelsdami atidarykite stella ir peržiūrėkite saugos nustatymus.",
+    "organizationRoleElevated": {
+      "body": "Jūsų vaidmuo organizacijoje {organizationName} buvo pakeistas į {role, select, owner {savininkas} other {administratorius}}.",
+      "heading": "Organizacijos vaidmuo atnaujintas",
+      "preview": "Jūsų vaidmuo organizacijoje {organizationName} dabar yra {role, select, owner {savininkas} other {administratorius}}",
+      "subject": "Jūsų vaidmuo organizacijoje {organizationName} buvo atnaujintas"
+    },
+    "signInMethodUnlinked": {
+      "body": "Iš jūsų stella paskyros buvo pašalintas prisijungimo būdas.",
+      "heading": "Prisijungimo būdas pašalintas",
+      "preview": "Iš jūsų stella paskyros pašalintas prisijungimo būdas",
+      "subject": "Prisijungimo būdas pašalintas iš jūsų stella paskyros"
+    },
+    "twoFactorBackupCodesRegenerated": {
+      "body": "Jūsų stella paskyrai buvo sugeneruoti nauji atsarginiai kodai. Ankstesni nepanaudoti atsarginiai kodai nebegalioja.",
+      "heading": "Sugeneruoti nauji atsarginiai kodai",
+      "preview": "Jūsų stella paskyrai sugeneruoti nauji atsarginiai kodai",
+      "subject": "Nauji atsarginiai kodai jūsų stella paskyrai"
+    },
+    "twoFactorDisabled": {
+      "body": "Jūsų stella paskyroje buvo išjungtas dviejų veiksnių autentifikavimas.",
+      "heading": "Dviejų veiksnių autentifikavimas išjungtas",
+      "preview": "Jūsų stella paskyroje išjungtas dviejų veiksnių autentifikavimas",
+      "subject": "Dviejų veiksnių autentifikavimas išjungtas jūsų stella paskyroje"
+    },
+    "twoFactorEnabled": {
+      "body": "Jūsų stella paskyroje buvo nustatytas arba atnaujintas dviejų veiksnių autentifikavimas.",
+      "heading": "Dviejų veiksnių autentifikavimas įjungtas",
+      "preview": "Jūsų stella paskyroje įjungtas dviejų veiksnių autentifikavimas",
+      "subject": "Dviejų veiksnių autentifikavimas įjungtas jūsų stella paskyroje"
+    }
   }
 }

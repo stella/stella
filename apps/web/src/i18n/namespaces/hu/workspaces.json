@@ -869,7 +869,21 @@
       "wasNamed": "korábban {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Nem sikerült betölteni a bíróságok listáját.",
+      "description": "Keressen eljárást a cseh bírósági nyilvántartásban. A nyilvántartás adatai cseh nyelven jelennek meg.",
+      "events": "Rögzített események",
+      "fileNumber": "Bírósági ügyszám",
+      "fileNumberExample": "pl. 21 C 123/2024",
+      "hearings": "Tárgyalások",
+      "importAndTrack": "Importálás és követés",
+      "importFailed": "Nem sikerült importálni az időpontokat és eseményeket. Próbálja újra.",
+      "imported": "Hozzáadva: {created}. Már szerepelt az ügyben: {skipped}.",
+      "lookupFailed": "A keresés sikertelen. Ellenőrizze az ügyszámot, majd próbálja újra.",
+      "lookupRequired": "Válasszon bíróságot, és adja meg az ügyszámot.",
+      "notFound": "A megadott bíróságon nincs találat erre az ügyszámra.",
+      "relatedCases": "Kapcsolódó eljárások",
+      "title": "InfoSoud",
+      "trackingDescription": "Importálja a bírósági időpontokat és eseményeket ebbe az ügybe, és kövesse a változásokat az InfoSoud adatai alapján."
     },
     "justification": "Indoklás:",
     "kanban": {
@@ -1425,7 +1439,10 @@
         "week": "Hét"
       },
       "useTemplate": "Előbeállítás használata…",
-      "viewSettings": "Nézetbeállítások"
+      "viewSettings": "Nézetbeállítások",
+      "viewSettingsFiltersActive": "Nézetbeállítások, a szűrők aktívak",
+      "viewSettingsFiltersAndSortActive": "Nézetbeállítások, a szűrők és a rendezés aktívak",
+      "viewSettingsSortActive": "Nézetbeállítások, a rendezés aktív"
     },
     "visibility": {
       "adminsAndAssigned": "Adminisztrátorok és hozzárendeltek",

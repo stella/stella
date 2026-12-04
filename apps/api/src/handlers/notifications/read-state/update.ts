@@ -12,6 +12,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Mark one of the caller's notifications read. Idempotent: marking an " +

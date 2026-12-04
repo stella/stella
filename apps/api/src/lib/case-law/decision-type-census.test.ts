@@ -34,6 +34,8 @@ import {
 import inventory from "@/api/lib/case-law/decision-type-inventory.json" with { type: "json" };
 import { decisionTypeKey } from "@/api/lib/case-law/decision-type-key";
 import {
+  DECISION_TYPE_KIND_KEY_BUDGET,
+  decisionTypeKeysOf,
   decisionTypeKind,
   readDecisionType,
   STATED_DECISION_TYPE_KINDS,
@@ -224,4 +226,13 @@ test("every title the competition authority prints is a stated type with a kind"
   }
   expect(decisionTypeKind("příkaz")).toBe("decision");
   expect(decisionTypeKind("PŘÍKAZ")).toBe("decision");
+});
+
+test("every kind holds no more keys than the listing opens ranges for", () => {
+  const overBudget = DECISION_TYPE_KINDS.filter(
+    (kind) =>
+      kind !== DECISION_TYPE_KIND_OTHER &&
+      decisionTypeKeysOf(kind).length > DECISION_TYPE_KIND_KEY_BUDGET,
+  ).map((kind) => `${kind}: ${String(decisionTypeKeysOf(kind).length)} keys`);
+  expect(overBudget).toEqual([]);
 });

@@ -15,6 +15,7 @@ const linkTemplateClauseParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Link a clause from the library into a template, optionally pinning one " +

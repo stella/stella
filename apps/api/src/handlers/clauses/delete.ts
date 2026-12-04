@@ -92,6 +92,7 @@ export const deleteClauseHandler = async function* ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete a clause and all its variants and versions from the " +

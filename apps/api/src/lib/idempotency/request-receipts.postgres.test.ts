@@ -223,6 +223,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
       let creates = 0;
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           permissions: { contact: ["create"] },
           accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -295,6 +296,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
       let calls = 0;
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           permissions: { contact: ["create"] },
           accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -347,6 +349,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
       let attempts = 0;
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           permissions: { contact: ["create"] },
           accountAccess: ACCOUNT_ACCESS.sandbox,

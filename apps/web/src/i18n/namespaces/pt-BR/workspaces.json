@@ -869,7 +869,21 @@
       "wasNamed": "era {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Não foi possível carregar a lista de órgãos judiciais.",
+      "description": "Busque um processo no registro judicial da República Tcheca. Os dados do processo são exibidos em tcheco.",
+      "events": "Movimentações registradas",
+      "fileNumber": "Número do processo judicial",
+      "fileNumberExample": "ex.: 21 C 123/2024",
+      "hearings": "Audiências",
+      "importAndTrack": "Importar e acompanhar",
+      "importFailed": "Não foi possível importar as datas e movimentações. Tente novamente.",
+      "imported": "Adicionados: {created}. Já neste caso: {skipped}.",
+      "lookupFailed": "Não foi possível consultar o processo. Confira o número e tente novamente.",
+      "lookupRequired": "Selecione o órgão judicial e informe o número do processo.",
+      "notFound": "Nenhum processo com esse número foi encontrado no órgão judicial selecionado.",
+      "relatedCases": "Processos relacionados",
+      "title": "InfoSoud",
+      "trackingDescription": "Importe as datas e movimentações para este caso e acompanhe as atualizações do InfoSoud."
     },
     "justification": "Justificativa:",
     "kanban": {
@@ -1425,7 +1439,10 @@
         "week": "Semana"
       },
       "useTemplate": "Usar predefinição…",
-      "viewSettings": "Configurações da visualização"
+      "viewSettings": "Configurações da visualização",
+      "viewSettingsFiltersActive": "Configurações da visualização, filtros ativos",
+      "viewSettingsFiltersAndSortActive": "Configurações da visualização, filtros e ordenação ativos",
+      "viewSettingsSortActive": "Configurações da visualização, ordenação ativa"
     },
     "visibility": {
       "adminsAndAssigned": "Administradores e atribuídos",

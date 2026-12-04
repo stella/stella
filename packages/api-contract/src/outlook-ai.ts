@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { ownedResult } from "./ai-execution";
+
 /** Maximum email text accepted by the Outlook AI endpoints. */
 export const OUTLOOK_AI_INPUT_MAX_CHARS = 20_000;
 
@@ -13,8 +15,10 @@ export const OUTLOOK_AI_LANGUAGE_MAX_CHARS = 32;
 export const truncateOutlookAIInput = (value: string): string =>
   value.slice(0, OUTLOOK_AI_INPUT_MAX_CHARS);
 
-const outlookAISummaryResponseSchema = v.object({ summary: v.string() });
-const outlookAIDraftResponseSchema = v.object({ draft: v.string() });
+// Each answer also says where it ran (`ownedResult`): the member's computer
+// through the harness signed in there, or stella's cloud.
+const outlookAISummaryResponseSchema = ownedResult({ summary: v.string() });
+const outlookAIDraftResponseSchema = ownedResult({ draft: v.string() });
 const outlookAIAskSourceSchema = v.object({
   number: v.pipe(v.number(), v.integer(), v.minValue(1)),
   entityId: v.string(),
@@ -22,7 +26,7 @@ const outlookAIAskSourceSchema = v.object({
   fieldId: v.nullable(v.string()),
   title: v.string(),
 });
-const outlookAIAskResponseSchema = v.object({
+const outlookAIAskResponseSchema = ownedResult({
   answer: v.string(),
   sources: v.array(outlookAIAskSourceSchema),
 });

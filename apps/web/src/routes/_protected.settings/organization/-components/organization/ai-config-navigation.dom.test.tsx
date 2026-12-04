@@ -304,10 +304,12 @@ const router = await import("@tanstack/react-router");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AIConfigForm } = await import("./ai-config-card");
+const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(() => {
+  stellaToast.dismiss();
   cleanup();
   for (const client of clients) {
     client.clear();
@@ -414,7 +416,9 @@ const mount = async (
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <PendingTextIntlScope formattingLocale="en">
             <FormattingProvider locale="en" timeZone="UTC">
-              <router.RouterProvider router={appRouter} />
+              <ToastProvider>
+                <router.RouterProvider router={appRouter} />
+              </ToastProvider>
             </FormattingProvider>
           </PendingTextIntlScope>
         </IntlProvider>
@@ -500,6 +504,11 @@ const settingsSectionQueries = (title: string) => {
 
 const deeplQueries = () =>
   settingsSectionQueries(messages.translate.settings.title);
+
+const toastTitles = () =>
+  [...document.querySelectorAll('[data-slot="toast-title"]')].map(
+    (node) => node.textContent,
+  );
 
 const writes = () =>
   requests.filter(({ method }) => method === "POST" || method === "DELETE");
@@ -799,7 +808,7 @@ test("Advanced shows catalog defaults, saves only explicit overrides and resets 
     screen.getByText(messages.organization.aiConfig.defaultRationale.chat),
   ).toBeDefined();
   const overrideId = getModelOptionsForRole({
-    provider: "google",
+    source: { provider: "google" },
     role: "chat",
   }).find((modelId) => modelId !== BYOK_DEFAULT_MODELS.google.chat.modelId);
   if (overrideId === undefined) {
@@ -870,7 +879,7 @@ test("provider title and trailing add action share the section header", async ()
 
 test("Advanced displays defaults returned by the server even when catalog recommendations differ", async () => {
   const modelId = getModelOptionsForRole({
-    provider: "google",
+    source: { provider: "google" },
     role: "chat",
   }).find((candidate) => candidate !== GOOGLE_DEFAULTS.chat.modelId);
   if (modelId === undefined) {
@@ -1170,7 +1179,7 @@ test("replacing the first saved key preserves provider order and every default r
 
 test("resetting and reselecting the saved override clears dirty state and the leave prompt", async () => {
   const modelId = getModelOptionsForRole({
-    provider: "google",
+    source: { provider: "google" },
     role: "chat",
   }).find((candidate) => candidate !== BYOK_DEFAULT_MODELS.google.chat.modelId);
   if (modelId === undefined) {
@@ -1426,7 +1435,7 @@ test("one page header save writes credential, model and decision changes togethe
     }),
   );
   const modelId = getModelOptionsForRole({
-    provider: "google",
+    source: { provider: "google" },
     role: "chat",
   }).find((candidate) => candidate !== BYOK_DEFAULT_MODELS.google.chat.modelId);
   if (modelId === undefined) {
@@ -1718,11 +1727,11 @@ test("one page Save commits both provider drafts and all auxiliary sections", as
       : [messages.settings.organization.memoryExtraction.title]),
   ];
   for (const title of savedSections) {
-    expect(settingsSectionQueries(title).getByRole("status").textContent).toBe(
-      messages.common.saved,
-    );
+    expect(settingsSectionQueries(title).queryByRole("status")).toBeNull();
     expect(settingsSectionQueries(title).queryByRole("alert")).toBeNull();
   }
+  // One Save click reports once, through the toaster.
+  await waitFor(() => expect(toastTitles()).toEqual([messages.common.saved]));
 });
 
 test("a failed auxiliary section retains its draft while successful sections clear and retry only sends the failed section", async () => {
@@ -1769,11 +1778,11 @@ test("a failed auxiliary section retains its draft while successful sections cle
     messages.webSearch.settings.searchTitle,
     messages.settings.organization.promptCaching.title,
   ]) {
-    expect(settingsSectionQueries(title).getByRole("status").textContent).toBe(
-      messages.common.saved,
-    );
+    expect(settingsSectionQueries(title).queryByRole("status")).toBeNull();
     expect(settingsSectionQueries(title).queryByRole("alert")).toBeNull();
   }
+  // A click with a failed section is not reported as saved.
+  expect(toastTitles()).toEqual([]);
   expect(hasUnsavedWork()).toBe(true);
   expect(writes()).toHaveLength(3);
   await act(async () => {
@@ -1795,11 +1804,7 @@ test("a failed auxiliary section retains its draft while successful sections cle
     apiKey: "fixture-deepl-key",
   });
   expect(deepl).toHaveProperty("value", "");
-  expect(
-    settingsSectionQueries(messages.translate.settings.title).getByRole(
-      "status",
-    ).textContent,
-  ).toBe(messages.common.saved);
+  await waitFor(() => expect(toastTitles()).toEqual([messages.common.saved]));
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -2073,4 +2078,116 @@ test("recovering readable AI settings cancels pending removal and preserves auxi
   expect(JSON.parse(writes().at(0)?.body ?? "null")).toEqual({
     apiKey: "fixture-deepl-key",
   });
+});
+
+test("an Azure resource saved before validation lists its deployments, picks one per mode and saves them", async () => {
+  const labels = messages.organization.aiConfig;
+  const endpoint = "https://fixture.openai.azure.com/openai";
+  const azureConfig = {
+    configured: true,
+    defaultModels: EMPTY_DEFAULTS,
+    providerDefaultModels: [
+      { provider: "azure_foundry", defaultModels: EMPTY_DEFAULTS },
+    ],
+    instanceProvisioned: false,
+    decisionInstanceProvisioned: false,
+    verificationDecisionModel: { enabled: false, available: false },
+    providers: [
+      {
+        provider: "azure_foundry",
+        apiKeyMasked: "abcd****wxyz",
+        endpoint,
+        deployments: { status: "needs-validation" },
+        region: "global",
+      },
+    ],
+    overrideModels: null,
+    decision: null,
+  } satisfies OrganizationAIConfig;
+  await mount(azureConfig);
+  expect(
+    providerQueries().getByText(labels.azure.needsValidation),
+  ).toBeDefined();
+  // No catalog default exists, so the mode pickers open and say why saving waits.
+  expect(
+    screen
+      .getByRole("button", { name: messages.common.advanced })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  expect(screen.getByText(labels.azure.chooseDeployments)).toBeDefined();
+
+  fireEvent.change(
+    providerQueries().getByLabelText(labels.deploymentNamePlaceholder),
+    {
+      target: { value: "contracts-gpt" },
+    },
+  );
+  fireEvent.click(
+    providerQueries().getByRole("combobox", { name: labels.azure.family }),
+  );
+  const family = await screen.findByRole("option", { name: "OpenAI" });
+  act(() => {
+    fireEvent.pointerDown(family, { pointerType: "mouse", button: 0 });
+    fireEvent.click(family);
+  });
+  fireEvent.click(
+    providerQueries().getByRole("button", { name: labels.azure.addDeployment }),
+  );
+  const pickDeployment = async (role: keyof typeof labels.roles) => {
+    const roleLabel = labels.roles[role];
+    const row = screen.getByRole("group", { name: roleLabel });
+    fireEvent.click(
+      within(row).getByLabelText(
+        labels.providerForRole.replace("{role}", () => roleLabel),
+      ),
+    );
+    const provider = await screen.findByRole("option", {
+      name: "Azure AI Foundry",
+    });
+    act(() => {
+      fireEvent.pointerDown(provider, { pointerType: "mouse", button: 0 });
+      fireEvent.click(provider);
+    });
+    await waitFor(() => {
+      const model = within(row).getByLabelText(
+        labels.modelForRole.replace("{role}", () => roleLabel),
+      );
+      expect(model instanceof HTMLInputElement ? model.value : null).toBe(
+        "contracts-gpt",
+      );
+    });
+  };
+  // Browse follows fast and PDF is not Azure's, so these three are required.
+  await pickDeployment("chat");
+  await pickDeployment("fast");
+  await pickDeployment("reasoning");
+  expect(screen.queryByText(labels.azure.chooseDeployments)).toBeNull();
+  // PDF has no Azure option: no listed deployment is a Claude one.
+  expect(
+    within(screen.getByRole("group", { name: labels.roles.pdf })).getByText(
+      labels.roleUnavailable.replace("{provider}", () => "Azure AI Foundry"),
+    ),
+  ).toBeDefined();
+
+  savePage();
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  const deployment = { provider: "azure_foundry", modelId: "contracts-gpt" };
+  const written: unknown = JSON.parse(writes().at(0)?.body ?? "null");
+  expect(written).toMatchObject({
+    providers: [
+      {
+        provider: "azure_foundry",
+        endpoint,
+        deployments: [{ name: "contracts-gpt", family: "openai" }],
+        region: "global",
+      },
+    ],
+    overrideModels: {
+      chat: deployment,
+      fast: deployment,
+      reasoning: deployment,
+    },
+  });
+  // The saved key stays on the server; none is sent.
+  expect(JSON.stringify(written)).not.toContain("apiKey");
 });

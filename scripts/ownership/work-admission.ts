@@ -12,6 +12,10 @@ export default {
     names: ["admitWork"],
     allowed: [
       {
+        path: "apps/api/src/lib/file-delivery/text.ts",
+        reason: "Admits bounded parser work for requested file text windows.",
+      },
+      {
         path: "apps/api/src/lib/files/office-evidence.ts",
         reason: "Office evidence extraction holds the heavy-sidecar pool.",
       },

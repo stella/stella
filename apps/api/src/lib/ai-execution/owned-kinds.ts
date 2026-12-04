@@ -10,6 +10,9 @@ import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 export const OWNED_COMPLETION_KINDS = [
   "documents.describe",
   "time-entries.polish-narrative",
+  "email.ask",
+  "email.draft-reply",
+  "email.summarize",
 ] as const satisfies readonly ActionKind[];
 
 /**

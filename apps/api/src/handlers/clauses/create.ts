@@ -188,6 +188,7 @@ export const createClauseHandler = async function* ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Create a clause in the organization's clause library: a title and an " +

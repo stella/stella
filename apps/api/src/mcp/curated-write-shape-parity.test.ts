@@ -10,7 +10,7 @@ const CURATED_WRITE_CAPABILITIES = {
   },
   compare_documents: {
     noCapabilityReason:
-      "This native tool owns document comparison orchestration.",
+      "This native tool owns legacy comparison orchestration.",
   },
   configure_template_fields: {
     noCapabilityReason: "This native tool owns template configuration.",

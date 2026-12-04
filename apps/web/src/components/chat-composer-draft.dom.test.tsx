@@ -1,6 +1,7 @@
 import type { Ref } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -16,6 +17,8 @@ import type {
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
 const { createRef, useImperativeHandle } = await import("react");
+const { useLayoutSyncEffect, useMountLayoutEffect } =
+  await import("@stll/ui/effects");
 const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
@@ -25,6 +28,7 @@ const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { CHAT_SEND_KEPT, CHAT_SEND_SENT, ChatEditorProvider, useChatEditor } =
   await import("./chat-editor-provider");
 const { PromptEditorContent } = await import("./prompt-editor");
+const { getLiveEditor } = await import("./live-editor");
 const { ChatDraftAttachmentChips } =
   await import("./chat/chat-draft-attachment-chips");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
@@ -369,4 +373,140 @@ test("a draft of chips alone is sent: a quoted passage is content", async () => 
 
   expect(sent).toHaveLength(1);
   expect(sent[0]?.html).toContain("Quoted");
+});
+
+/** What a composer page saw at the end of the commit that mounted it. */
+type CommitView = { focused: boolean; text: string | undefined };
+
+/** The composer surface's autofocus, as `ChatInputSurface` does it. */
+const AutoFocus = ({ controller }: { controller: ChatEditorController }) => {
+  const { focus } = controller;
+  useLayoutSyncEffect(() => {
+    focus();
+  }, [focus]);
+  return null;
+};
+
+/**
+ * A chat page: its own composer for `threadRef`, autofocused. `keysAtCommit`
+ * are typed as the commit that mounts it ends, before its passive effects
+ * run: keys a member presses right after the page appears.
+ */
+const ComposerPage = ({
+  keysAtCommit,
+  onCommit,
+  ref,
+  threadRef,
+}: {
+  keysAtCommit?: string;
+  onCommit: (view: CommitView) => void;
+  ref: Ref<ChatEditorController>;
+  threadRef: ChatThreadRef;
+}) => {
+  const controller = useChatEditor({ threadRef });
+  useImperativeHandle(ref, () => controller, [controller]);
+  // Runs last in the commit, as a key pressed right after it would meet the
+  // page: after the surface's focus and the composer's own layout work.
+  useMountLayoutEffect(() => {
+    const editor = getLiveEditor(controller.editor);
+    onCommit({
+      focused: editor !== null && document.activeElement === editor.view.dom,
+      text: editor?.getText(),
+    });
+    if (keysAtCommit !== undefined) {
+      editor?.chain().focus("end").insertContent(keysAtCommit).run();
+    }
+  });
+  return (
+    <>
+      <PromptEditorContent editor={controller.editor} />
+      <AutoFocus controller={controller} />
+    </>
+  );
+};
+
+// A new chat's first send moves to the chat's own page while the member may
+// still be typing: the page's composer replaces the new-chat composer in one
+// commit. A key pressed right after that commit must reach the page's
+// composer, holding everything typed before it; one that met the page itself,
+// or a composer without the draft's last keys, was lost.
+const openNewChatThenItsPage = async ({
+  keysAtCommit,
+  typedBefore,
+}: {
+  keysAtCommit?: string;
+  typedBefore: string;
+}) => {
+  const indexRef = createRef<ChatEditorController>();
+  const pageRef = createRef<ChatEditorController>();
+  const commits = new Map<string, CommitView>();
+  const client = new QueryClient();
+  clients.push(client);
+  const tree = (route: "index" | "thread") => (
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages}>
+        <ChatThreadTestRouter>
+          <ChatEditorProvider>
+            <ComposerPage
+              key={route}
+              {...(route === "thread" && keysAtCommit !== undefined
+                ? { keysAtCommit }
+                : {})}
+              onCommit={(view) => {
+                commits.set(route, view);
+              }}
+              ref={route === "index" ? indexRef : pageRef}
+              threadRef={firstThread}
+            />
+          </ChatEditorProvider>
+        </ChatThreadTestRouter>
+      </IntlProvider>
+    </QueryClientProvider>
+  );
+  const ui = render(tree("index"));
+  await waitFor(() =>
+    expect(indexRef.current?.editor?.isInitialized).toBe(true),
+  );
+  if (typedBefore !== "") {
+    type(
+      indexRef.current ?? panic("Expected the new-chat composer"),
+      typedBefore,
+    );
+  }
+  // Still inside the debounce window: only the composer holds these keys.
+  expect(storedText(firstKey)).toBeUndefined();
+
+  act(() => {
+    ui.rerender(tree("thread"));
+  });
+  return {
+    commit: commits.get("thread"),
+    page: () => pageRef.current ?? panic("Expected the page's composer"),
+  };
+};
+
+test("a composer replacing another of the same thread holds its keys and the focus as the commit ends", async () => {
+  const { commit, page } = await openNewChatThenItsPage({
+    typedBefore: "Also check",
+  });
+
+  expect(commit).toEqual({ focused: true, text: "Also check" });
+  type(page(), " the annex");
+  await waitFor(() =>
+    expect(page().editor?.getText()).toBe("Also check the annex"),
+  );
+});
+
+// The page's composer syncs the stored draft in a passive effect, after the
+// browser may already have handed it a key; the store has no draft yet then.
+test("a key pressed as the chat's page appears outlives the page's first draft sync", async () => {
+  const { page } = await openNewChatThenItsPage({
+    keysAtCommit: "A",
+    typedBefore: "",
+  });
+
+  type(page(), "lso check the annex");
+  await waitFor(() =>
+    expect(page().editor?.getText()).toBe("Also check the annex"),
+  );
 });

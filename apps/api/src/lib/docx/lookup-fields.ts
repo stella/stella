@@ -1,4 +1,7 @@
-import { validateIco as validateAresIco } from "@stll/business-registries/ares";
+import {
+  type AresCompany,
+  validateIco as validateAresIco,
+} from "@stll/business-registries/ares";
 /**
  * Registry lookup fields.
  *
@@ -25,6 +28,7 @@ import {
   getAresCourtNameInstrumental,
 } from "@stll/business-registries/ares/court-names";
 import {
+  ARES_ACTIVE_TRADE_LICENCES_TOKEN,
   ARES_DEFAULT_FORMAT_PARTS,
   ARES_FILE_REFERENCE_TOKEN,
   ARES_IDENTIFIER_SPACED_TOKEN,
@@ -98,10 +102,13 @@ import type {
   RichPatchValue,
   RichRun,
 } from "@stll/docx-engine/types";
+import { validateGleifLei } from "@stll/registry-protocols/gleif";
+import { normalizeFdicCertificate } from "@stll/registry-protocols/us-fdic";
 import { assertNever, resolvePath } from "@stll/template-conditions";
 import { parseIsoDateLocal } from "@stll/time";
 
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { activeAresLicencesText } from "@/api/lib/business-registries/ares-licences";
 import type {
   BusinessRegistryHit,
   RegistryHandler,
@@ -111,6 +118,7 @@ import {
   executeRegistryLookup,
   NO_REGISTRY_WEB_SEARCH,
 } from "@/api/lib/business-registries/dispatch";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 true satisfies [
   Exclude<LookupRegistry, RegistryFormatSlug>,
@@ -134,11 +142,13 @@ const LOOKUP_VALUE_VALIDATORS: Record<
   denue: validateEstablishmentId,
   edgar: validateCik,
   gcis: validateTaxId,
+  gleif: validateGleifLei,
   krs: validateKrsNumber,
   orsr: validateOrsrIco,
   prh: validateBusinessId,
   "recherche-entreprises": hasRechercheEntreprisesShape,
   rpo: isRpoIcoShape,
+  "us-fdic": (input) => normalizeFdicCertificate(input) !== null,
   vies: validateVatFormat,
 };
 
@@ -160,7 +170,7 @@ export const isPlausibleLookupValue = (
 export type LookupOutcome =
   | { type: "hit"; hit: BusinessRegistryHit }
   | { type: "not-found" }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; upstreamFailure?: HandlerError };
 
 export type LookupResolver = (input: {
   registry: LookupRegistry;
@@ -202,11 +212,18 @@ export const createDispatchLookupResolver =
       loadWebSearch: NO_REGISTRY_WEB_SEARCH,
       handler,
       query,
+      detail: registry === "ares" ? "full" : undefined,
       observer,
       permit,
     });
-    if (response instanceof Error) {
-      return { type: "error", message: response.message };
+    if (HandlerError.is(response)) {
+      return {
+        type: "error",
+        message: response.message,
+        ...(registry === "orsr" && response.code === "upstream_unavailable"
+          ? { upstreamFailure: response }
+          : {}),
+      };
     }
     if (response.type !== "lookup" || response.hit === null) {
       return { type: "not-found" };
@@ -360,6 +377,13 @@ export const renderLookupHit = (hit: BusinessRegistryHit): string => {
       return renderEdgarLookupHit(hit);
     case "gcis":
       return renderGcisLookupHit(hit);
+    case "gleif":
+      return renderLabelledParts(hit.name, [`LEI ${hit.id}`, addressText(hit)]);
+    case "us-fdic":
+      return renderLabelledParts(hit.name, [
+        `FDIC certificate ${hit.id}`,
+        addressText(hit),
+      ]);
     case "rpo":
       return renderRpoLookupHit(hit);
     case "vies":
@@ -408,6 +432,71 @@ const orsrDetailTokens = (
   };
 };
 
+const lookupTokenDetails = (details: BusinessRegistryHit["details"]) =>
+  details?.registry === "gleif" || details?.registry === "us-fdic"
+    ? undefined
+    : details;
+
+const addAresCompanyTokens = (
+  tokens: Map<string, string | null | undefined>,
+  company: AresCompany,
+) => {
+  tokens.set(
+    "legal form",
+    company.legalForm
+      ? (getAresLegalFormName(company.legalForm) ?? company.legalForm)
+      : null,
+  );
+  if (company.rzp.status === "complete") {
+    tokens.set(
+      ARES_ACTIVE_TRADE_LICENCES_TOKEN,
+      activeAresLicencesText(company.rzp.licences),
+    );
+  }
+  tokens.set("share capital", company.shareCapital);
+  tokens.set("court file", formatCourtFile(company.courtFile));
+  tokens.set(
+    ARES_COURT_INSTRUMENTAL_TOKEN,
+    company.courtFile
+      ? getAresCourtNameInstrumental(company.courtFile.court)
+      : null,
+  );
+  tokens.set(
+    ARES_COURT_GENITIVE_TOKEN,
+    company.courtFile
+      ? getAresCourtNameGenitive(company.courtFile.court)
+      : null,
+  );
+  tokens.set(
+    ARES_FILE_REFERENCE_TOKEN,
+    company.courtFile?.section.trim() && company.courtFile.insert.trim()
+      ? `${company.courtFile.section.trim()} ${company.courtFile.insert.trim()}`
+      : null,
+  );
+  tokens.set(
+    "registered on",
+    company.dateRegistered === null
+      ? null
+      : formatAresDate(company.dateRegistered),
+  );
+  tokens.set("acting clause", company.actingClause);
+  tokens.set(
+    "statutory bodies",
+    company.statutoryBodies
+      .map(({ organName, members }) =>
+        [
+          organName,
+          ...members.map(({ name, role, address, since }) =>
+            [name, role, address, since ? `od ${formatAresDate(since)}` : null]
+              .filter((part) => part !== null && part !== "")
+              .join(", "),
+          ),
+        ].join("\n"),
+      )
+      .join("\n\n"),
+  );
+};
+
 /** The [token] names the config UI offers, mapped onto hit fields. The
  *  baseline tokens come from the cross-registry hit (every registry); the
  *  switch adds and overrides per-registry tokens from the typed `details`
@@ -451,68 +540,14 @@ const lookupTemplateTokens = (
   if (hit.registry === "companies-house") {
     tokens.set("legal form", companiesHouseLegalFormName(hit.legalForm));
   }
-  const details = hit.details;
+  const details = lookupTokenDetails(hit.details);
   if (details === undefined) {
     return Object.fromEntries(tokens);
   }
   switch (details.registry) {
-    case "ares": {
-      const { company } = details;
-      tokens.set(
-        "legal form",
-        company.legalForm
-          ? (getAresLegalFormName(company.legalForm) ?? company.legalForm)
-          : null,
-      );
-      tokens.set("share capital", company.shareCapital);
-      tokens.set("court file", formatCourtFile(company.courtFile));
-      tokens.set(
-        ARES_COURT_INSTRUMENTAL_TOKEN,
-        company.courtFile
-          ? getAresCourtNameInstrumental(company.courtFile.court)
-          : null,
-      );
-      tokens.set(
-        ARES_COURT_GENITIVE_TOKEN,
-        company.courtFile
-          ? getAresCourtNameGenitive(company.courtFile.court)
-          : null,
-      );
-      tokens.set(
-        ARES_FILE_REFERENCE_TOKEN,
-        company.courtFile?.section.trim() && company.courtFile.insert.trim()
-          ? `${company.courtFile.section.trim()} ${company.courtFile.insert.trim()}`
-          : null,
-      );
-      tokens.set(
-        "registered on",
-        company.dateRegistered === null
-          ? null
-          : formatAresDate(company.dateRegistered),
-      );
-      tokens.set("acting clause", company.actingClause);
-      tokens.set(
-        "statutory bodies",
-        company.statutoryBodies
-          .map(({ organName, members }) =>
-            [
-              organName,
-              ...members.map(({ name, role, address, since }) =>
-                [
-                  name,
-                  role,
-                  address,
-                  since ? `od ${formatAresDate(since)}` : null,
-                ]
-                  .filter((part) => part !== null && part !== "")
-                  .join(", "),
-              ),
-            ].join("\n"),
-          )
-          .join("\n\n"),
-      );
+    case "ares":
+      addAresCompanyTokens(tokens, details.company);
       break;
-    }
     case "orsr": {
       for (const [key, value] of Object.entries(
         orsrDetailTokens(details.company),

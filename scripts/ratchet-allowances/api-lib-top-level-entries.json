@@ -1,0 +1,5 @@
+{
+  "metric": "api-lib-top-level-entries",
+  "delta": 1,
+  "reason": "The shared file-delivery owner consolidates temporary storage, expiring grants, integrity, and text pagination across API and MCP download producers."
+}

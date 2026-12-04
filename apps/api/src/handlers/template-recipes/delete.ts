@@ -13,6 +13,7 @@ const deleteTemplateRecipeParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete one template recipe (a reusable, pre-configured block " +

@@ -8,7 +8,7 @@ import { Button } from "@stll/ui/button";
 import { CheckIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
-import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
+import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
 
 import { SsoDomains } from "./sso-domains";
 

@@ -105,8 +105,8 @@ export const useDesktopActionGate = (
               title: t(DESKTOP_LINK_REFUSAL_MESSAGE[outcome.reason]),
               ...(outcome.reason === "account_conflict"
                 ? {
-                    actionProps: {
-                      children: t("settings.account.desktopSwitchAccount"),
+                    action: {
+                      label: t("settings.account.desktopSwitchAccount"),
                       onClick: switchAccount,
                     },
                   }

@@ -102,6 +102,7 @@ export const deleteBillingCodeInTx = async ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete one billing code (a task or activity code) from a " +

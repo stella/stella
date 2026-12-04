@@ -17,6 +17,7 @@ const bodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Set or clear the short label on one version of a document, up to 128 " +

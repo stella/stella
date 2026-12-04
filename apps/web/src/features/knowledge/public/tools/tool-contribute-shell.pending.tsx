@@ -80,7 +80,7 @@ export const ToolContributeFormPending = () => (
       <ContributeFieldFace label="common.description">
         <InputFace className="min-h-18 max-sm:min-h-21" />
       </ContributeFieldFace>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <ContributeFieldFace label="publicTools.contribute.form.authorLabel">
           <InputFace />
         </ContributeFieldFace>
@@ -88,7 +88,7 @@ export const ToolContributeFormPending = () => (
           <InputFace />
         </ContributeFieldFace>
       </div>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <ContributeFieldFace label="publicTools.contribute.form.licenseLabel">
           <SelectTriggerFace>{DEFAULT_SKILL_LICENSE}</SelectTriggerFace>
         </ContributeFieldFace>

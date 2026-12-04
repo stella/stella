@@ -27,6 +27,7 @@ const updateSkillResourceBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

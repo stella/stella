@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setImmediate } from "node:timers/promises";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -16,6 +17,7 @@ import {
   INSTALL_STALL_MS,
   installStoreProgress,
   installWarningBudgetMs,
+  parseInstallRestoreOutcome,
   retryStalledInstall,
   runLoggedInstall,
 } from "./ci-install";
@@ -39,6 +41,15 @@ test("caller warning budgets retain platform validation", () => {
     "within the platform limit",
   );
 });
+test("restore telemetry distinguishes cold, seeded, and uncached installs", () => {
+  for (const outcome of ["hit", "cold", "partial", "uncached"] as const) {
+    expect(parseInstallRestoreOutcome(outcome)).toBe(outcome);
+  }
+  expect(parseInstallRestoreOutcome(undefined)).toBe("cold");
+  expect(() => parseInstallRestoreOutcome("missing")).toThrow(
+    "Invalid installer cache restore outcome",
+  );
+});
 test("the workflow leaves install budgets to the platform owner", () => {
   const workflow = readFileSync(
     new URL("../.github/workflows/ci.yml", import.meta.url),
@@ -53,7 +64,7 @@ afterEach(() => {
   }
 });
 
-test("failed installers do not retry and stalled installers retry exactly once", async () => {
+test("a failed installer records both output streams and exits without retrying", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "ci-install-"));
   roots.push(root);
   const logFile = path.join(root, "logs/install.log");
@@ -71,36 +82,23 @@ test("failed installers do not retry and stalled installers retry exactly once",
   expect(failed).toContain("stdout evidence");
   expect(failed).toContain("stderr evidence");
   expect(failed.match(/Install started/gu)).toHaveLength(1);
-  expect(
-    await runLoggedInstall({
-      command: [
-        process.execPath,
-        "-e",
-        'console.log("partial output before hang"); setInterval(() => {}, 1000)',
-      ],
-      logFile,
-      budgetMs: installWarningBudgetMs("linux", "500"),
-      stallMs: 500,
-      progressRoots: [],
-    }),
-  ).not.toBe(0);
-  const hung = readFileSync(logFile, "utf-8");
-  expect(hung).toContain("partial output before hang");
-  expect(hung).toContain("Install finished;");
-  expect(hung).toContain("kind=infra class=install-stall");
-  expect(hung.match(/Install started/gu)).toHaveLength(2);
-  expect(hung).toContain("class=install-stall");
 });
 
-test("a stalled fake child is killed, retried once, and can recover", async () => {
-  const attempts: number[] = [];
-  const result = await retryStalledInstall(async (attempt) => {
-    attempts.push(attempt);
-    return attempt === 1
-      ? { exitCode: 137, stalled: true }
-      : { exitCode: 0, stalled: false };
-  });
-  expect(attempts).toEqual([1, 2]);
+test("a stalled attempt waits for backoff before retrying once", async () => {
+  const events: string[] = [];
+  const result = await retryStalledInstall(
+    async (attempt) => {
+      events.push(`attempt ${attempt}`);
+      return attempt === 1
+        ? { exitCode: 137, stalled: true }
+        : { exitCode: 0, stalled: false };
+    },
+    async () => {
+      await Promise.resolve();
+      events.push("backoff complete");
+    },
+  );
+  expect(events).toEqual(["attempt 1", "backoff complete", "attempt 2"]);
   expect(result).toEqual({ exitCode: 0, stalled: false, retried: true });
 });
 
@@ -584,27 +582,65 @@ test("file extraction and growing downloads count as progress without installer 
 test.each(["hit", "cold"] as const)(
   "a progressing child succeeds after its %s warning budget",
   async (restoreOutcome) => {
-    const root = mkdtempSync(path.join(tmpdir(), "ci-install-slow-"));
+    const root = mkdtempSync(path.join(tmpdir(), "ci-install-budget-"));
     roots.push(root);
     const messages: string[] = [];
-    const result = await runLoggedInstall({
-      command: [
-        process.execPath,
-        "-e",
-        'const timer = setInterval(() => console.log("extracting"), 10); setTimeout(() => { clearInterval(timer); process.exit(0); }, 100)',
-      ],
+    const budgetMs = 20;
+    const extracted = Promise.withResolvers<undefined>();
+    const exited = Promise.withResolvers<number>();
+    let exitCode: number | null = null;
+    const finish = (code: number) => {
+      exitCode ??= code;
+      exited.resolve(exitCode);
+    };
+    let now = 0;
+    let poll: () => void = () => undefined;
+    const install = runLoggedInstall({
+      command: ["fake-install"],
       logFile: path.join(root, "install.log"),
-      budgetMs: 20,
-      stallMs: 1000,
+      budgetMs,
       restoreOutcome,
       storeKey: restoreOutcome === "hit" ? "test-key" : undefined,
       progressRoots: [],
+      now: () => now,
+      scheduleInterval: (callback) => {
+        poll = callback;
+        return () => {
+          poll = () => undefined;
+        };
+      },
+      record: (descriptor, chunk) => {
+        writeFileSync(descriptor, chunk);
+        if (Buffer.from(chunk).toString() === "extracting\n") {
+          extracted.resolve(undefined);
+        }
+      },
+      spawn: () => ({
+        pid: 123,
+        stdout: new Blob(["extracting\n"]).stream(),
+        stderr: new Blob().stream(),
+        exited: exited.promise,
+        get exitCode() {
+          return exitCode;
+        },
+        signalCode: null,
+        kill: () => {
+          finish(137);
+        },
+      }),
       report: (message) => {
         messages.push(message);
       },
     });
-    expect(result).toBe(0);
-    expect(messages.join("")).toContain("::warning title=install-budget::");
+    try {
+      await extracted.promise;
+      now = budgetMs;
+      poll();
+      expect(messages.join("")).toContain("::warning title=install-budget::");
+    } finally {
+      finish(0);
+    }
+    expect(await install).toBe(0);
     expect(messages.join("")).toContain(
       `restore=${restoreOutcome} key=${restoreOutcome === "hit" ? "test-key" : "uncached:filtered-install"}`,
     );
@@ -617,26 +653,71 @@ test("silent extraction continues beyond the stall interval while files change",
   roots.push(root);
   const store = path.join(root, "store");
   mkdirSync(store);
+  const download = path.join(store, "download");
+  let sample = await installStoreProgress([store]);
   const messages: string[] = [];
-  expect(
-    await runLoggedInstall({
-      command: [
-        process.execPath,
-        "-e",
-        'const fs = require("node:fs"); let bytes = ""; const timer = setInterval(() => { bytes += "x"; fs.writeFileSync(process.argv.at(-1), bytes); }, 30); setTimeout(() => { clearInterval(timer); process.exit(0); }, 1000)',
-        path.join(store, "download"),
-      ],
-      logFile: path.join(root, "install.log"),
-      budgetMs: 20,
-      stallMs: 300,
-      progressRoots: [store],
-      report: (message) => {
-        messages.push(message);
+  const stallMs = 300;
+  let now = 0;
+  let pollInterval = 0;
+  let poll: () => void = () => undefined;
+  let exitCode: number | null = null;
+  const exited = Promise.withResolvers<number>();
+  const finish = (code: number) => {
+    exitCode ??= code;
+    exited.resolve(exitCode);
+  };
+  const install = runLoggedInstall({
+    command: ["fake-install"],
+    logFile: path.join(root, "install.log"),
+    budgetMs: 20,
+    stallMs,
+    progressRoots: [store],
+    now: () => now,
+    sampleStore: async () => sample,
+    scheduleInterval: (callback, milliseconds) => {
+      poll = callback;
+      pollInterval = milliseconds;
+      return () => {
+        poll = () => undefined;
+      };
+    },
+    spawn: () => ({
+      pid: 123,
+      stdout: new Blob().stream(),
+      stderr: new Blob().stream(),
+      exited: exited.promise,
+      get exitCode() {
+        return exitCode;
+      },
+      signalCode: null,
+      kill: () => {
+        finish(137);
       },
     }),
-  ).toBe(0);
-  expect(messages.join("")).toContain("::warning");
-  expect(messages.join("")).not.toContain("class=install-stall");
+    inspectProcess: async () => "fake install process",
+    report: (message) => {
+      messages.push(message);
+    },
+  });
+  try {
+    // Real filesystem progress, with watchdog time advancing only after I/O.
+    for (const bytes of [1, 2, 3, 4, 5]) {
+      await Bun.write(download, "x".repeat(bytes));
+      sample = await installStoreProgress([store]);
+      now += pollInterval;
+      poll();
+      await setImmediate();
+    }
+  } finally {
+    finish(0);
+  }
+
+  expect(await install).toBe(0);
+  expect(now).toBeGreaterThan(stallMs * 2);
+  const reported = messages.join("");
+  expect(reported).toContain("::warning title=install-budget::");
+  expect(reported).not.toContain("class=install-stall");
+  expect(reported).toContain(`max_progress_gap_ms=${pollInterval}\n`);
 });
 
 test("external installer termination preserves the platform signal evidence", async () => {

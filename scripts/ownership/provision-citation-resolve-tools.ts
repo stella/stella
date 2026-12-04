@@ -19,12 +19,32 @@ export default {
     ],
     allowed: [
       {
+        path: "packages/legal-atlas/src/provision-profile-round-trip.test-support.ts",
+        reason:
+          "The round-trip self-check every registered profile must pass reads and prints with the profile under check.",
+      },
+      {
+        path: "packages/legal-atlas/src/provision-profile-position.test.ts",
+        reason:
+          "Exercises terms after their values and wrapped values with a built Hungarian-style profile.",
+      },
+      {
+        path: "packages/legal-atlas/src/provision-checked-path.test.ts",
+        reason:
+          "Checks that a profile-checked path is made only by a check and refused by another profile's renderer.",
+      },
+      {
         path: "packages/legal-atlas/src/provision-citation-resolve.test.ts",
         reason: "Exercises the reader with built Slovak profiles.",
       },
       {
         path: "packages/legal-atlas/src/provision-citation-resolve.property.test.ts",
         reason: "Generates titles and citations against the raw Czech profile.",
+      },
+      {
+        path: "packages/legal-atlas/src/provision-path-schema.test.ts",
+        reason:
+          "Round-trips paths read with built Polish and Hungarian-style profiles.",
       },
       {
         path: "packages/legal-atlas/src/provision-profile-designators.test.ts",

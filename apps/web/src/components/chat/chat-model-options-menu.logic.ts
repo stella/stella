@@ -1,5 +1,6 @@
 import {
   getModelDisplayMetadata,
+  isTanStackDeploymentAIProvider,
   RECOMMENDED_CHAT_MODELS,
 } from "@stll/ai-catalog";
 import type { ModelDisplayMetadata, ReasoningEffort } from "@stll/ai-catalog";
@@ -75,11 +76,17 @@ const isRecommendedProduct = ({
     );
   });
 
-/** Picker values are encoded selections ("provider::modelId"). */
+/**
+ * Picker values are encoded selections ("provider::modelId"). A deployment
+ * (Azure) is named by the organization, so the catalogue says nothing about
+ * it, even when its name matches a catalogue model id.
+ */
 const catalogueLineage = (value: string): ModelLineage | undefined => {
   const selection = decodeModelSelection(value);
   const metadata =
-    selection === null ? null : getModelDisplayMetadata(selection.modelId);
+    selection === null || isTanStackDeploymentAIProvider(selection.provider)
+      ? null
+      : getModelDisplayMetadata(selection.modelId);
   if (metadata === null) {
     return undefined;
   }

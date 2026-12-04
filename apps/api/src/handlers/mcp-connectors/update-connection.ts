@@ -17,6 +17,7 @@ const routeParams = v.object({
 const requestBody = v.object({ enabled: v.boolean() });
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { integration: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

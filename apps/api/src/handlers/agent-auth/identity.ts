@@ -90,6 +90,7 @@ const agentIdentityErrorResponseSchema = v.object({
  * (empty-by-default) trusted-issuer allow-list.
  */
 const config = {
+  effect: "write",
   contract: "patch",
   body: v.union([
     v.object({

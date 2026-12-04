@@ -13,6 +13,7 @@ import { LEGAL_LIST_TASK_FEATURE_ACCESS } from "@/api/lib/tasks/legal-list-acces
 export const createTaskForFeatures = (features: TaskDeploymentFeatures) =>
   createSafeHandler(
     {
+      effect: "write",
       contract: "patch",
       // A retried create (a lost response, a double submit) replays the
       // first response instead of writing a second task or fact.

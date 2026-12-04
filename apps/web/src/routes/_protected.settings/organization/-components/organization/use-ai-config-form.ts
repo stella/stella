@@ -4,6 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { stellaToast } from "@stll/ui/toast";
+
 import {
   getProviderValues,
   projectDefaultRoleModels,
@@ -34,8 +36,13 @@ import { useAISettingsKeys } from "@/routes/_protected.settings/organization/-ho
 import { useAISettingsToggles } from "@/routes/_protected.settings/organization/-hooks/use-ai-settings-toggles";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
-import { canSaveAIConfig, hasAIConfigEdits } from "./ai-config-form.logic";
+import {
+  canSaveAIConfig,
+  hasAIConfigEdits,
+  savedEverySection,
+} from "./ai-config-form.logic";
 import type { AIConfigFeedback } from "./ai-config-form.logic";
+import type { SectionSaveOutcome } from "./ai-settings-section";
 import { useAIConfigDefaults } from "./use-ai-config-defaults";
 import { useAIConfigDrafts } from "./use-ai-config-drafts";
 
@@ -169,7 +176,7 @@ export const useAIConfigForm = ({
     nextRoles,
   }: PersistAIConfigOptions) => {
     const serialized = serializeRoleOverrides({
-      providers: getProviderValues(nextProviders),
+      providers: nextProviders,
       overrides: nextRoles,
     });
     if (serialized.kind === "invalid") {
@@ -204,7 +211,7 @@ export const useAIConfigForm = ({
     setStoredProviders(saved);
     const savedOverrides = roleOverridesFromStoredModels({
       overrideModels: data.overrideModels,
-      providers: getProviderValues(saved),
+      providers: saved,
     });
     setRoleModels(savedOverrides);
     setSavedRoles(savedOverrides);
@@ -237,9 +244,9 @@ export const useAIConfigForm = ({
       );
       setProviders(saved);
     },
-    onSuccess: () => setFeedback({ status: "saved" }),
+    onSuccess: () => setFeedback({ status: "idle" }),
   });
-  const saveAI = async () => {
+  const saveAI = async (): Promise<SectionSaveOutcome> => {
     setFeedback({ status: "saving" });
     const result = await Result.tryPromise({
       try: async () => await aiMutation.mutateAsync(),
@@ -250,15 +257,20 @@ export const useAIConfigForm = ({
       setFeedback(
         saveFailureFeedback(result.error, common("somethingWentWrong")),
       );
+      return "failed";
     }
+    return "saved";
   };
   const saveSettings = async () => {
     setSaveState("saving");
-    await Promise.all([
+    const outcomes = await Promise.all([
       ...(isAIDirty ? [saveAI()] : []),
       ...dirtyAuxiliarySections.map(async (section) => await section.save()),
     ]);
     setSaveState("idle");
+    if (savedEverySection(outcomes)) {
+      stellaToast.success(common("saved"));
+    }
   };
 
   return {

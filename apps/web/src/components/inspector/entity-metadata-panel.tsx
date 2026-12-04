@@ -763,10 +763,8 @@ const DocumentReferenceChip = ({ reference }: { reference: string }) => {
     >
       {/* The reference and the confirmation share one cell, as in
           CopyButton, so the chip keeps its width while it confirms. The
-          `before` box widens the hit area without growing the chip; it stays
-          narrower horizontally so it cannot swallow clicks meant for the
-          row's other content. */}
-      <span className="bg-muted/60 text-foreground-strong-muted hover:bg-muted hover:text-foreground text-2xs relative grid rounded-sm px-1.5 py-0.5 font-mono before:absolute before:-inset-x-2 before:-inset-y-3 before:content-['']">
+          button's shared touch reach is the chip's. */}
+      <span className="bg-muted/60 text-foreground-strong-muted hover:bg-muted hover:text-foreground text-2xs relative grid rounded-sm px-1.5 py-0.5 font-mono">
         <span
           aria-hidden={copied}
           className={cn(CHIP_SWAP_CLASS, copied ? "opacity-0" : "opacity-100")}

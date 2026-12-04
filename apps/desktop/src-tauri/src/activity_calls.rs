@@ -169,6 +169,19 @@ impl CallDetector {
     self.observe(&detected_apps())
   }
 
+  #[cfg(test)]
+  pub(crate) fn replay_macos_poll(&mut self, bundle_ids: &[&str]) -> Option<Call> {
+    self.observe(&capturing_macos_apps(bundle_ids.iter().copied()))
+  }
+
+  #[cfg(test)]
+  pub(crate) fn replay_windows_poll(
+    &mut self,
+    records: &[ConsentRecord],
+  ) -> Option<Call> {
+    self.observe(&capturing_windows_apps(records))
+  }
+
   /// The call the last [`Self::sample`] settled on, without reading the
   /// microphone or counting a sample: confirming a call counts samples on
   /// the steady cadence only.
@@ -251,23 +264,31 @@ fn required_samples(kind: CallAppKind) -> u8 {
   }
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn capturing_macos_apps<'a>(
+  bundle_ids: impl Iterator<Item = &'a str>,
+) -> Vec<DetectedApp> {
+  bundle_ids.filter_map(classify_macos).collect()
+}
+
 #[cfg(target_os = "macos")]
 fn detected_apps() -> Vec<DetectedApp> {
-  stella_desktop_macos::microphone_input_bundle_ids()
-    .iter()
-    .filter_map(|bundle_id| classify_macos(bundle_id))
-    .collect()
+  capturing_macos_apps(
+    stella_desktop_macos::microphone_input_bundle_ids()
+      .iter()
+      .map(String::as_str),
+  )
 }
 
 /// One app's last microphone use as the Windows consent store records it.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-struct ConsentRecord {
+pub(crate) struct ConsentRecord {
   /// A package family name, or for desktop apps the executable path with
   /// `#` in place of `\`.
-  name: String,
-  packaged: bool,
-  last_used_start: Option<u64>,
-  last_used_stop: Option<u64>,
+  pub(crate) name: String,
+  pub(crate) packaged: bool,
+  pub(crate) last_used_start: Option<u64>,
+  pub(crate) last_used_stop: Option<u64>,
 }
 
 /// An app whose last use has a start but no stop is capturing now.

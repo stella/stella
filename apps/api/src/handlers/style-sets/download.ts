@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { Temporal } from "@stll/time";
+
 import { styleSets } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -10,12 +12,17 @@ import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { storedKeyForOrganization } from "@/api/lib/file-key";
+import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { STYLE_SET_DOWNLOAD_TTL_SECONDS } from "@/api/lib/style-sets";
+import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const paramsSchema = v.object({ styleSetId: resourceIdSchema("styleSet") });
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
   contentDelivery: { type: "audited" },
@@ -36,7 +43,14 @@ const config = {
 
 export default createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, params, user, recordAuditEvent }) {
+  async function* ({
+    safeDb,
+    session,
+    params,
+    user,
+    recordAuditEvent,
+    request,
+  }) {
     const result = yield* Result.await(
       safeDb(async (tx) => {
         const [styleSet] = await tx
@@ -66,7 +80,7 @@ export default createSafeRootHandler(
           return null;
         }
 
-        const presignedUrl = await auditedPresignDownload({
+        const signedUrl = await auditedPresignDownload({
           readSessionAuthority: ownerSyntheticSessionAuthorityReader,
           tx,
           recordAuditEvent,
@@ -80,7 +94,7 @@ export default createSafeRootHandler(
           organizationId: session.activeOrganizationId,
           metadata: { sizeBytes: styleSet.sizeBytes },
         });
-        return { presignedUrl };
+        return { signedUrl, fileName: styleSet.fileName, s3Key };
       }),
     );
 
@@ -89,6 +103,44 @@ export default createSafeRootHandler(
         new HandlerError({ status: 404, message: "Style set not found" }),
       );
     }
-    return Result.ok(result);
+    const metadata = yield* Result.await(
+      readDownloadFileMetadata({
+        key: result.s3Key,
+        signal: request.signal,
+        message: "Failed to verify the style set file.",
+      }),
+    );
+    if (metadata === null) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: "not_found",
+          message: "Style set file not found",
+        }),
+      );
+    }
+    const download = describeFileDelivery({
+      ...metadata,
+      fileName: result.fileName,
+      contentType: DOCX_MIME_TYPE,
+      downloadUrl: result.signedUrl,
+      owner: {
+        organizationId: session.activeOrganizationId,
+        userId: user.id,
+        source: {
+          type: "stored",
+          workspaceId: null,
+          key: result.s3Key,
+          keyspace: "tenant",
+        },
+      },
+      expiresAt: Temporal.Now.instant()
+        .add({ seconds: STYLE_SET_DOWNLOAD_TTL_SECONDS })
+        .toString(),
+    });
+    return Result.ok({
+      ...download,
+      ...fileDeliveryOutputAliases.presignedUrl.project(download),
+    });
   },
 );

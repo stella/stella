@@ -66,6 +66,8 @@ import {
   isOutboundProductionModule,
   LOCAL_MODULE_CAPABILITIES,
   outboundTransportReferences,
+  readTransportFreeSubpaths,
+  repositoryReader,
 } from "./outbound-transport-ownership";
 import {
   ROOT_CONNECTION_DOORS,
@@ -1440,6 +1442,41 @@ export const countPublicCorpusMembership: FileCounter = (content, { file }) => {
   return 0;
 };
 
+/**
+ * Entries of `AI_PROVIDERS_WITHOUT_RUNTIME`, the providers stella lists but
+ * runs nothing on. The list is the only place a provider may sit without a
+ * runtime (`AI_PROVIDER_RUNTIME` binds it), so its length only shrinks.
+ */
+export const countAIProvidersWithoutRuntime: FileCounter = (
+  content,
+  { file },
+) => {
+  const { program } = parseSyntax({ fileName: file, text: content });
+  for (const topLevel of program.body) {
+    const statement =
+      topLevel.type === "ExportNamedDeclaration"
+        ? topLevel.declaration
+        : topLevel;
+    if (statement?.type !== "VariableDeclaration") {
+      continue;
+    }
+    for (const declaration of statement.declarations) {
+      if (!isIdentifierNamed(declaration.id, "AI_PROVIDERS_WITHOUT_RUNTIME")) {
+        continue;
+      }
+      const initializer =
+        declaration.init?.type === "TSAsExpression"
+          ? declaration.init.expression
+          : declaration.init;
+      if (initializer?.type !== "ArrayExpression") {
+        panic("AI_PROVIDERS_WITHOUT_RUNTIME must be an explicit array literal");
+      }
+      return initializer.elements.length;
+    }
+  }
+  return 0;
+};
+
 const countAuditSkipDirectives: FileCounter = (content, { file }) =>
   countMatches(content, AUDIT_SKIP_DIRECTIVE) -
   countCodeMatches({
@@ -2746,7 +2783,27 @@ const countReviewOnlyInstructionRules: FileCounter = (content) => {
 
 type CachedOutboundRefs = {
   readonly content: string;
+  /** The tree's transport-free package subpaths the refs were read with. */
+  readonly freeSubpaths: string;
   readonly refs: readonly string[];
+};
+
+// A package subpath's classification follows its module graph, so each tree
+// reads its own.
+const TRANSPORT_FREE_SUBPATHS = new WeakMap<
+  ScanContext,
+  { readonly set: ReadonlySet<string>; readonly key: string }
+>();
+
+const transportFreeSubpathsOf = (context: ScanContext) => {
+  const known = TRANSPORT_FREE_SUBPATHS.get(context);
+  if (known !== undefined) {
+    return known;
+  }
+  const set = readTransportFreeSubpaths(repositoryReader(context.root));
+  const read = { set, key: [...set].toSorted().join("\n") };
+  TRANSPORT_FREE_SUBPATHS.set(context, read);
+  return read;
 };
 
 const OUTBOUND_TRANSPORT_REFS_CACHE = new WeakMap<
@@ -2773,15 +2830,17 @@ const cachedOutboundTransportReferences = (
     return cached.refs;
   }
   const content = readSource(context, file);
+  const free = transportFreeSubpathsOf(context);
   const earlier = PREVIOUS_OUTBOUND_REFS.get(context)?.get(file);
   const refs =
-    earlier?.content === content
+    earlier?.content === content && earlier.freeSubpaths === free.key
       ? earlier.refs
       : outboundTransportReferences({
           file,
           text: content,
+          transportFreeSubpaths: free.set,
         });
-  byFile.set(file, { content, refs });
+  byFile.set(file, { content, freeSubpaths: free.key, refs });
   return refs;
 };
 
@@ -3664,6 +3723,7 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
       [
         "apps/web/src/components/public-workspace-shell.tsx",
         "apps/web/src/routes/auth/-organization.page.tsx",
+        "apps/web/src/routes/auth/-components/sso-organization-screens.tsx",
         "apps/web/src/routes/dev/-components/ui-playground.tsx",
         "apps/web/src/components/ai-suggestions/review-panel.impl.tsx",
       ].includes(file),
@@ -3751,6 +3811,15 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     include: ["apps/api/src/lib/db/public-corpus-audit/membership.ts"],
     exclude: () => false,
     count: countPublicCorpusMembership,
+  },
+  {
+    scope: "file",
+    id: "ai-providers-without-runtime",
+    description:
+      "Providers in `AI_PROVIDERS_WITHOUT_RUNTIME`, listed in `AI_PROVIDERS` but with no runtime; a provider joins only with a reviewed allowance, and leaves by gaining a runtime or leaving `AI_PROVIDERS`",
+    include: ["packages/ai-catalog/src/index.ts"],
+    exclude: () => false,
+    count: countAIProvidersWithoutRuntime,
   },
   {
     scope: "file",

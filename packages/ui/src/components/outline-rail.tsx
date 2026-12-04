@@ -35,6 +35,7 @@ import {
 } from "../effects/effects";
 import { ChevronRightIcon as ChevronRight } from "../icons";
 import { DOCUMENT_PANEL_SAFE_BOTTOM } from "../lib/panel-inset";
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import { ReviewAuthorAvatar } from "../review/review-author-avatar";
 import { DirectionalIcon } from "./directional-icon";
@@ -122,8 +123,7 @@ export type OutlineRailProps = {
 type TreeNode = { item: OutlineItem; index: number; children: TreeNode[] };
 
 export const OUTLINE_CONTROL_MIN_SIZE = 32;
-const OUTLINE_CONTROL_TARGET_CLASS =
-  "relative pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11";
+const OUTLINE_CONTROL_TARGET_CLASS = cn("relative", TOUCH_TARGET_CLASS);
 const RAIL_WIDTH = OUTLINE_CONTROL_MIN_SIZE;
 const PANEL_GAP = 6;
 const TICK_BASE_WIDTH = 6;
@@ -907,7 +907,8 @@ export const OutlineRail = ({
                         // Its card is reached by resting on the tick, so the
                         // tick is a target a pointer can stop on, not 2px.
                         portraits !== undefined &&
-                          "focus-visible:outline-ring z-10 after:absolute after:-inset-x-2 after:-inset-y-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:after:-inset-x-3.5 pointer-coarse:after:-inset-y-5",
+                          "focus-visible:outline-ring z-10 focus-visible:outline-2 focus-visible:outline-offset-2 pointer-fine:after:absolute pointer-fine:after:-inset-x-2 pointer-fine:after:-inset-y-2.5",
+                        portraits !== undefined && TOUCH_TARGET_CLASS,
                       )}
                       onBlur={(event) => {
                         // Focus moving to another tick or into the panel keeps

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import type { AIProvider, TanStackAIProvider } from "@stll/ai-catalog";
+import type { AIProvider, OrganizationAIProvider } from "@stll/ai-catalog";
 import type { TranscriptionModelId } from "@stll/ai-catalog/transcription";
 import type {
   CaseLawResearchAnswerFailureReason,
@@ -165,8 +165,8 @@ export const emitReasoningReplayDroppedMetric = ({
   count,
   ...dimensions
 }: {
-  fromProvider: TanStackAIProvider | "unknown";
-  toProvider: TanStackAIProvider;
+  fromProvider: OrganizationAIProvider | "unknown";
+  toProvider: OrganizationAIProvider;
   reason:
     | "missing-provenance"
     | "incompatible-provenance"
@@ -772,7 +772,7 @@ type PromptCacheMetricInput = {
   cachedInputTokens: number;
   /** Every input token of the call: uncached, cache reads and cache writes. */
   inputTokens: number;
-  provider: TanStackAIProvider;
+  provider: OrganizationAIProvider;
   surface: PromptCacheMetricSurface;
 };
 

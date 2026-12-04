@@ -29,6 +29,7 @@ import {
 import { chatRuntimeBuildGuard } from "./chat-runtime-build-guard.ts";
 import { devRouteBuildGuard } from "./dev-route-build-guard.ts";
 import { routeTreeOptions } from "./route-tree.config.ts";
+import { chunkModulesPlugin } from "./scripts/chunk-modules-plugin.ts";
 import { routeTemplateManifestPlugin } from "./scripts/route-template-manifest.ts";
 import { workerEntryFileName } from "./scripts/runtime-asset-contracts.ts";
 
@@ -456,6 +457,7 @@ export default defineConfig(({ mode, command }) => {
     stellaLogoPlugin(),
     devRouteBuildGuard(),
     chatRuntimeBuildGuard(),
+    chunkModulesPlugin(),
     // Emits @stll/anonymize-wasm's binding + glue as build assets and
     // rewrites its runtime asset URLs so `vite build` can resolve them
     // (the package computes them at runtime, which Rollup can't follow

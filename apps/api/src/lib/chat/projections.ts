@@ -35,6 +35,7 @@ import {
   ENTITY_CHECK_NOT_COVERED_REASONS,
   ENTITY_CHECK_SUBJECT_TYPES,
   ENTITY_CHECK_UNAVAILABLE_REASONS,
+  PL_VAT_STATUSES,
 } from "@stll/business-registries/entity-checks";
 import { TEMPLATE_WARNING_CODES } from "@stll/docx-engine/template-warnings";
 import { DECISION_PARAGRAPH_NUMBERING } from "@stll/legal-ast/court-paragraph-number";
@@ -46,6 +47,7 @@ import {
   SANCTIONS_COMPANY_ID_COUNTRIES,
   SANCTIONS_COMPANY_REGISTRIES,
 } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import { SK_TAX_CHECK_KINDS } from "@/api/lib/business-registries/sk-tax-check";
 import type { CITATION_TREATMENTS } from "@/api/lib/case-law/citation-vocabulary";
 import {
   CENSUS_VERDICTS,
@@ -64,6 +66,9 @@ import {
   DOCUMENT_PROCESSING_KIND,
   DOCUMENT_PROCESSING_REQUIRED_STATUS,
 } from "@/api/lib/document-processing-contract";
+import { fileDeliverySchema } from "@/api/lib/file-delivery/delivery";
+import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
+import { fileDeliveryTextSchema } from "@/api/lib/file-delivery/text";
 import { legislationAmendmentEffectSchema } from "@/api/lib/legal-search/legislation-amendment-effect";
 import { LEGISLATION_AMENDMENT_CHANGE_KINDS } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type { LegislationAmendmentCoverage } from "@/api/lib/legal-search/legislation-ingestion-types";
@@ -2497,8 +2502,36 @@ const czVatPayerRecordProjection = v.strictObject({
   ),
 });
 
+const skVatRecordProjection = v.strictObject({
+  type: v.literal("vat"),
+  registrationType: v.string(),
+  registeredOn: v.nullable(v.string()),
+  payerSince: v.nullable(v.string()),
+});
+const skTaxReliabilityProjection = v.strictObject({
+  type: v.literal("reliability"),
+  grade: v.string(),
+});
+const skVatCancellationProjection = v.strictObject({
+  type: v.literal("vat-cancellation"),
+  publishedOn: v.nullable(v.string()),
+  groundsYear: v.nullable(v.string()),
+});
+const skTaxArrearsProjection = v.strictObject({
+  type: v.literal("arrears"),
+  amountEur: v.string(),
+});
+const skTaxRecordProjection = v.optional(
+  v.nullable(v.union([skVatRecordProjection, skTaxReliabilityProjection])),
+);
+const plVatStatusRecordProjection = v.strictObject({
+  publisherRequestId: v.string(),
+  requestedDate: v.string(),
+  vatStatus: v.picklist(PL_VAT_STATUSES),
+});
+
 const entityCheckOutcomeEntries = {
-  kind: v.picklist(ENTITY_CHECK_KINDS),
+  kind: v.picklist([...ENTITY_CHECK_KINDS, ...SK_TAX_CHECK_KINDS]),
   source: entityCheckSourceProjection,
   subject: entityCheckSubjectProjection,
 };
@@ -2609,6 +2642,7 @@ const sanctionsCheckProjection = v.strictObject({
   checkedAt: v.string(),
   cutoff: v.number(),
   lists: v.array(sanctionsListOutcomeProjection),
+  coverageNote: v.optional(v.string()),
 });
 
 /**
@@ -2626,6 +2660,8 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
       record: v.nullable(czVatPayerRecordProjection),
+      skTaxRecord: skTaxRecordProjection,
+      vatRegistration: v.optional(plVatStatusRecordProjection),
     }),
   ),
   projectionBranch(
@@ -2635,10 +2671,17 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
       findings: v.array(
-        v.union([czInsolvencyFindingProjection, czVatFindingProjection]),
+        v.union([
+          czInsolvencyFindingProjection,
+          czVatFindingProjection,
+          skTaxReliabilityProjection,
+          skVatCancellationProjection,
+          skTaxArrearsProjection,
+        ]),
       ),
       totalMatches: v.number(),
       record: v.nullable(czVatPayerRecordProjection),
+      skTaxRecord: skTaxRecordProjection,
     }),
   ),
   projectionBranch(
@@ -2647,6 +2690,7 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       ...entityCheckOutcomeEntries,
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
+      vatRegistration: v.optional(plVatStatusRecordProjection),
     }),
   ),
   projectionBranch(
@@ -3076,15 +3120,12 @@ export const CREATE_TEMPLATE_PROJECTION = v.strictObject({
 const count = () => v.pipe(v.number(), v.integer());
 
 /**
- * reformat_into_template: the new document (in the source's matter, so its
- * ref is recovered from `entity_id`), the template used and the formatting
+ * Reformatting returns the template used and the formatting
  * note. Block ids are the engine's paragraph handles (`p12`), not tenant ids;
  * `text` quotes the document, so a UUID inside it is masked, not dropped.
  */
-export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
-  entityId: chatEntityRef({ from: "inputEntityWorkspace", param: "entity_id" }),
-  entityVersionId: passthroughId(),
-  fileName: v.string(),
+const reformatDetailsEntries = {
+  ...fileDeliveryOutputAliases.fileName.entries,
   template: v.strictObject({
     templateId: passthroughId(),
     name: v.string(),
@@ -3143,6 +3184,59 @@ export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
     ),
     roleQuestionsOmitted: v.optional(count()),
   }),
+};
+
+export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
+  entityId: chatEntityRef({ from: "inputEntityWorkspace", param: "entity_id" }),
+  entityVersionId: passthroughId(),
+  ...reformatDetailsEntries,
+});
+
+const [
+  availableFileText,
+  noFileTextLayer,
+  unsupportedFileText,
+  oversizedFileText,
+  unrequestedFileText,
+  failedFileText,
+  invalidFileTextCursor,
+  deferredFileText,
+] = fileDeliveryTextSchema.options;
+const READ_FILE_DELIVERY_TEXT_BRANCHES = [
+  projectionBranch(
+    v.strictObject({
+      ...availableFileText.entries,
+      content: contentText(),
+    }),
+  ),
+  projectionBranch(v.strictObject(noFileTextLayer.entries)),
+  projectionBranch(v.strictObject(unsupportedFileText.entries)),
+  projectionBranch(v.strictObject(oversizedFileText.entries)),
+  projectionBranch(v.strictObject(unrequestedFileText.entries)),
+  projectionBranch(v.strictObject(failedFileText.entries)),
+  projectionBranch(v.strictObject(invalidFileTextCursor.entries)),
+] as const;
+
+// read_file_delivery_text answers a busy read with the retryable admission
+// error, so only inline text on a delivery can say it is not read yet.
+const CHAT_FILE_DELIVERY_TEXT_PROJECTION = v.variant("status", [
+  ...READ_FILE_DELIVERY_TEXT_BRANCHES,
+  projectionBranch(v.strictObject(deferredFileText.entries)),
+]);
+
+export const READ_FILE_DELIVERY_TEXT_PROJECTION = v.strictObject({
+  text: v.variant("status", READ_FILE_DELIVERY_TEXT_BRANCHES),
+});
+
+const CHAT_FILE_DELIVERY_PROJECTION = v.strictObject({
+  ...fileDeliverySchema.entries,
+  fileName: contentText(),
+  text: v.optional(CHAT_FILE_DELIVERY_TEXT_PROJECTION),
+});
+
+export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION = v.strictObject({
+  download: CHAT_FILE_DELIVERY_PROJECTION,
+  ...reformatDetailsEntries,
 });
 
 /**

@@ -5,6 +5,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
+import { CHAT_TOOL_SEARCH_CANDIDATES_PER_HIT } from "@/api/handlers/chat/tools/chat-tool-copies";
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -56,13 +57,22 @@ describe("chat history tools", () => {
       { query: "earlier context" },
       asTestRaw<Parameters<NonNullable<typeof searchTool.execute>>[1]>({}),
     );
-    const query = queries.at(0);
+    // The ranked search follows the read of the chat's subject decision.
+    const query = queries.find((candidate) =>
+      new PgDialect()
+        .sqlToQuery(candidate)
+        .sql.includes("chat_message_search_documents"),
+    );
     expect(query).toBeDefined();
     if (query === undefined) {
       return;
     }
     const compiled = new PgDialect().sqlToQuery(query);
-    expect(compiled.params).toContain(LIMITS.chatHistorySearchPageSizeDefault);
+    // The page default, times the candidates read for each hit.
+    expect(compiled.params).toContain(
+      LIMITS.chatHistorySearchPageSizeDefault *
+        CHAT_TOOL_SEARCH_CANDIDATES_PER_HIT,
+    );
     expect(compiled.params).not.toContain(undefined);
   });
 
@@ -113,7 +123,12 @@ describe("chat history tools", () => {
       asTestRaw<Parameters<NonNullable<typeof searchTool.execute>>[1]>({}),
     );
 
-    const query = queries.at(0);
+    // The ranked search follows the read of the chat's subject decision.
+    const query = queries.find((candidate) =>
+      new PgDialect()
+        .sqlToQuery(candidate)
+        .sql.includes("chat_message_search_documents"),
+    );
     expect(query).toBeDefined();
     if (!query) {
       return;

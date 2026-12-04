@@ -5,7 +5,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 GlobalRegistrator.register();
 
-const { QueryClient, QueryObserver } = await import("@tanstack/react-query");
+const { InfiniteQueryObserver, QueryClient, QueryObserver } =
+  await import("@tanstack/react-query");
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
@@ -20,10 +21,11 @@ afterAll(async () => {
 
 const renderFeedback = (
   view: Parameters<typeof QueryViewFeedback>[0]["view"],
+  props: Omit<Parameters<typeof QueryViewFeedback>[0], "view"> = {},
 ) =>
   render(
     <IntlProvider locale="en" messages={messages}>
-      <QueryViewFeedback view={view} />
+      <QueryViewFeedback view={view} {...props} />
     </IntlProvider>,
   );
 
@@ -94,3 +96,54 @@ for (const cached of [[], ["cached-item"]]) {
     client.clear();
   });
 }
+
+test("a failed next batch names what failed and retries only that batch", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const readPage = mock(async (cursor: string) => ({
+    items: [cursor === "" ? "first" : "second"],
+    next: cursor === "" ? "page-2" : null,
+  }));
+  readPage.mockImplementationOnce(async () => ({
+    items: ["first"],
+    next: "page-2",
+  }));
+  readPage.mockImplementationOnce(async () => {
+    throw new Error("next batch failed");
+  });
+  const observer = new InfiniteQueryObserver(client, {
+    queryKey: ["batched-feedback"],
+    queryFn: async ({ pageParam }: { pageParam: string }) =>
+      await readPage(pageParam),
+    initialPageParam: "",
+    getNextPageParam: (page: { next: string | null }) => page.next,
+    enabled: false,
+  });
+  await observer.refetch();
+  const failed = await observer.fetchNextPage();
+  expect(failed.isFetchNextPageError).toBe(true);
+  const view = queryView(failed);
+  expect(view.type === "items" && view.refetchError !== undefined).toBe(true);
+  const feedback = renderFeedback(view, {
+    message: messages.knowledge.library.kinds.templates.loadFailed,
+    onRetry: observer.fetchNextPage.bind(observer),
+  });
+  expect(feedback.getByRole("alert").textContent).toContain(
+    messages.knowledge.library.kinds.templates.loadFailed,
+  );
+  fireEvent.click(
+    feedback.getByRole("button", { name: messages.common.retry }),
+  );
+  await waitFor(() =>
+    expect(observer.getCurrentResult().data?.pages).toHaveLength(2),
+  );
+  // The first batch was read once; the retry read the second, not both.
+  expect(readPage.mock.calls.map(([cursor]) => cursor)).toEqual([
+    "",
+    "page-2",
+    "page-2",
+  ]);
+  observer.destroy();
+  client.clear();
+});

@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "No notifications yet",
+    "emptyUnread": "No unread notifications",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> is waiting for your approval",
@@ -100,6 +101,23 @@
       "apiKeyPlaceholder": "Enter your API key",
       "apiKeySaved": "Saved key {key}",
       "apiKeyUpdatePlaceholder": "Enter new key to update",
+      "azure": {
+        "addDeployment": "Add deployment",
+        "chooseDeployments": "Choose an Azure deployment for each required mode under Advanced.",
+        "chooseFamily": "Choose the deployment’s model family first.",
+        "deploymentDuplicate": "{deployment} is already listed.",
+        "deploymentInvalid": "A deployment name starts with a letter or digit and uses only letters, digits, dots, hyphens and underscores, up to 64 characters.",
+        "deploymentLimit": "The list is full. Remove a deployment to add another.",
+        "deployments": "Deployments",
+        "deploymentsHint": "Enter each deployment name exactly as it appears in Azure.",
+        "endpointHint": "The resource endpoint or a Foundry project endpoint, as shown in the Azure portal. Deployments are always called through the resource, Claude deployments through its Foundry host.",
+        "family": "Model family",
+        "familyFor": "Model family of {deployment}",
+        "needsValidation": "Enter this resource’s endpoint and deployments again and save to validate them. Until then, AI requests through Azure fail.",
+        "noDeployments": "No deployments listed yet.",
+        "removeDeployment": "Remove {deployment}",
+        "scope": "Choose for each deployment whether it runs an OpenAI model or a Claude model. Claude deployments also serve the PDF mode. Other Foundry models, such as Mistral, Llama or DeepSeek, are not supported."
+      },
       "azureModelNotEnabled": "Check that the model deployment exists in the selected Azure resource and region, and that this key can access it.",
       "baseUrl": "Base URL",
       "bedrockModelNotEnabled": "Check model availability in the selected AWS region, model access and your IAM permissions. Enable or choose an accessible model, then retry.",
@@ -400,6 +418,25 @@
         "deviceActions": "More actions: {device}",
         "devicesDescription": "Locations are approximate, based on the IP address. Hover over or select a place to see it on a map.",
         "devicesTitle": "Signed-in devices",
+        "emails": {
+          "description": "Recent security emails stella dispatched for your account. Open this list directly in stella to check whether a security email came from us.",
+          "empty": "No security emails recorded in the last {days} days.",
+          "kind": {
+            "newDeviceSignIn": "New device sign-in notice",
+            "organizationRoleElevated": "Organization role updated",
+            "signInMethodUnlinked": "Sign-in method removed",
+            "twoFactorBackupCodesRegenerated": "Backup codes regenerated",
+            "twoFactorDisabled": "Two-factor authentication disabled",
+            "twoFactorEnabled": "Two-factor authentication enabled"
+          },
+          "outcome": {
+            "accepted": "Dispatched",
+            "acceptedUntracked": "Sent (untracked)",
+            "failed": "Failed to send",
+            "skipped": "Not sent"
+          },
+          "title": "Security emails"
+        },
         "mapLabel": "Map: {place}",
         "navReviewCount": "{count, plural, one {# sign-in to review} other {# sign-ins to review}}",
         "newBadge": "New · to review",
@@ -830,6 +867,7 @@
           "requireConfirm": "Require SSO",
           "requireConfirmBody": "Members will be able to access the organization only after signing in through the identity provider. SSO can be required once every member has signed in through SSO at least once.",
           "requireConfirmTitle": "Require SSO?",
+          "requiredBlocked": "Members who have not signed in through SSO yet: {count}. Everyone must sign in through SSO once before it can be required.",
           "requiredDescription": "Access to the organization requires signing in through the identity provider. A member whose account is deactivated at the provider loses access when the current session ends, or at once with SCIM provisioning.",
           "requiredTitle": "SSO only",
           "requirementDescription": "Applies to every member of the organization.",
@@ -860,11 +898,14 @@
           "certificateLoaded": "Loaded",
           "clientIdLabel": "Client ID",
           "clientSecretLabel": "Client secret",
+          "connectionCheck": "Your identity provider must have exactly these values. They contain this connection’s ID, which a setup continued from another administrator’s link keeps.",
+          "connectionIdLabel": "Connection ID",
           "discoveryEndpointLabel": "Discovery endpoint (optional)",
           "discoveryFailed": "Could not verify the OpenID Connect discovery document",
           "discoverySuccess": "OpenID Connect discovery document verified",
           "discoveryVerifiedDetail": "Verified issuer: {issuer}",
           "domainMissing": "Select at least one domain.",
+          "domainNotVerified": "Verify a domain to save the connection.",
           "domainsDescription": "Members with an email address on these verified domains sign in through this provider.",
           "domainsLabel": "Domains",
           "entityId": "Entity ID",
@@ -992,6 +1033,7 @@
           "spValuesRail": "Copy values into Okta",
           "spValuesTitle": "Copy the stella values into Okta"
         },
+        "organizationLine": "Organization: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Choose provider",
           "domainDescription": "Verification proves that your organization manages the email addresses in the domain. SSO can be used only for verified domains.",
@@ -1009,6 +1051,10 @@
         },
         "picker": {
           "back": "Back to SSO",
+          "continueAction": "Open setup",
+          "continueInvalid": "Paste a setup link from stella or a connection ID that starts with sso_.",
+          "continueLabel": "Continuing a setup you were sent? Paste its link or connection ID",
+          "continueWithId": "Choose the identity provider below. Its setup continues with connection {connection}.",
           "description": "Choose the service in which your organization manages user accounts. For Microsoft 365, this is Microsoft Entra ID.",
           "entraHint": "Microsoft 365, formerly Azure Active Directory",
           "googleHint": "Google accounts managed by your organization",

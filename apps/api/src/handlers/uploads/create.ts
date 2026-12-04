@@ -96,6 +96,7 @@ const toPurposeData = (purposeBody: PresignBody): PresignPurposeData => {
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Step 1 of 3 of the file-upload flow: reserve an upload and mint a " +

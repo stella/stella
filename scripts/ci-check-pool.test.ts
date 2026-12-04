@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import {
+  closeSync,
+  constants,
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   rmSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -597,47 +601,121 @@ test("a launched check runs as a bash step with its env, output and timeout", as
   }
 });
 
-const launchIn = async (
-  run: string,
-  options: { budgetMinutes?: number; stuckAfterMs: number },
-) => {
+const makeFifo = (directory: string, name: string) => {
+  const fifo = path.join(directory, name);
+  expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
+  return fifo;
+};
+
+type AdvanceWatchdog = (
+  ms: number,
+  cpuByPid?: ReadonlyMap<number, number>,
+) => void;
+type WatchedCheckOptions = {
+  advance: (tick: AdvanceWatchdog) => void;
+  budgetMinutes?: number;
+};
+
+const runWatchedCheck = async ({
+  advance,
+  budgetMinutes = 10,
+}: WatchedCheckOptions) => {
   const directory = mkdtempSync(path.join(tmpdir(), "ci-check-pool-watch-"));
+  const hold = makeFifo(directory, "hold.fifo");
+  const ready = makeFifo(directory, "ready.fifo");
+  const writer = openSync(hold, constants.O_RDWR);
+  const readyReader = openSync(ready, constants.O_RDWR);
+  const witness = Bun.spawn(
+    [
+      "bash",
+      "-c",
+      'read -r pid < "$1" && printf "%s\\n" "$pid"',
+      "ready",
+      ready,
+    ],
+    { stdout: "pipe", timeout: 4000 },
+  );
+  let now = 0;
+  let cpu = new Map<number, number>();
+  let sample: (() => void) | undefined;
+  let cap: { callback: () => void; delayMs: number } | undefined;
+  const stop = () => cap?.callback();
+  const launch = processLauncher({
+    root,
+    directory,
+    budgetMinutes: () => budgetMinutes,
+    stuckAfterMs: 60_000,
+    readCpu: () => cpu,
+    clock: {
+      now: () => now,
+      repeat: (callback) => {
+        sample = callback;
+        return () => {
+          sample = undefined;
+        };
+      },
+      schedule: (callback, delayMs) => {
+        cap = { callback, delayMs };
+        return () => {
+          cap = undefined;
+        };
+      },
+    },
+  });
+  const launched = launch(
+    0,
+    check("watched", {
+      run: [
+        'exec 3< "$FIXTURE_HOLD_FIFO"',
+        "read -r command <&3",
+        "echo started",
+        'printf "%s\n" "$$" > "$FIXTURE_READY_FIFO"',
+        "read -r command <&3",
+      ].join("\n"),
+    }),
+    { FIXTURE_HOLD_FIFO: hold, FIXTURE_READY_FIFO: ready },
+  );
   try {
-    const launch = processLauncher({
-      root,
-      directory,
-      budgetMinutes: () => options.budgetMinutes ?? 1,
-      stuckAfterMs: options.stuckAfterMs,
-      sampleMs: 50,
+    // The launcher sampled its baseline before the shell may write its log.
+    writeSync(writer, "start\n");
+    const pid = (await new Response(witness.stdout).text()).trim();
+    expect(await witness.exited).toBe(0);
+    expect(pid).toMatch(/^[1-9]\d*$/u);
+    advance((ms, cpuByPid = cpu) => {
+      now += ms;
+      cpu = new Map(cpuByPid);
+      sample?.();
+      if (cap !== undefined && now >= cap.delayMs) {
+        cap.callback();
+      }
     });
-    const launched = await launch(0, check("watched", { run }), {});
+    writeSync(writer, "finish\n");
     return {
-      launched,
+      launched: await launched,
       log: readFileSync(path.join(directory, "000.log"), "utf-8"),
+      pid,
     };
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    stop();
+    closeSync(writer);
+    try {
+      await launched;
+    } finally {
+      closeSync(readyReader);
+      rmSync(directory, { recursive: true, force: true });
+    }
   }
 };
 
-test("a slow check that keeps writing output is never stopped", async () => {
-  const { launched } = await launchIn(
-    'for step in $(seq 1 15); do echo "step $step"; sleep 0.1; done',
-    { stuckAfterMs: 500 },
-  );
+test("a check that writes output at the idle boundary is never stopped", async () => {
+  const { launched } = await runWatchedCheck({
+    advance: (tick) => {
+      tick(60_000);
+      tick(30_000);
+    },
+  });
   expect(launched).toMatchObject({ exitCode: 0, stopped: undefined });
 });
-
-// `ps` reports CPU time in whole seconds on Linux, so the busy loop outlasts
-// two of them inside one stuck window.
-// timeout: the loop runs a fixed 4 s of CPU; the default 5 s leaves no slack.
-test("a silent check that keeps using CPU is never stopped", async () => {
-  const { launched } = await launchIn(
-    "end=$((SECONDS + 4)); while (( SECONDS < end )); do :; done",
-    { stuckAfterMs: 2500 },
-  );
-  expect(launched).toMatchObject({ exitCode: 0, stopped: undefined });
-}, 15_000);
 
 test("progress compares each process, so a finished busy child hides nothing", () => {
   const sample = (outputBytes: number, cpu: [number, number][]) => ({
@@ -685,46 +763,48 @@ test("progress compares each process, so a finished busy child hides nothing", (
   ).toBe(false);
 });
 
-// timeout: one 3 s busy child, then three 2 s ones, all silent.
-test("silent busy children, each lighter than the first, are never stuck", async () => {
-  const busy = (secondsBusy: number) =>
-    `(end=$((SECONDS + ${secondsBusy})); while (( SECONDS < end )); do :; done)`;
-  const { launched } = await launchIn(
-    [busy(3), busy(2), busy(2), busy(2)].join("\n"),
-    {
-      stuckAfterMs: 2500,
+test("advancing CPU keeps a check alive after a heavier child leaves", async () => {
+  const { launched } = await runWatchedCheck({
+    advance: (tick) => {
+      tick(0); // Sample the shell's startup output before checking CPU progress.
+      tick(60_000, new Map([[10, 300]]));
+      tick(60_000, new Map([[11, 1]]));
+      tick(60_000, new Map([[11, 2]]));
     },
-  );
+  });
   expect(launched).toMatchObject({ exitCode: 0, stopped: undefined });
-}, 30_000);
+});
 
 test("a silent, idle check is stopped as stuck with its process tree", async () => {
-  const { launched, log } = await launchIn("echo started\nsleep 600", {
-    stuckAfterMs: 500,
+  const { launched, log, pid } = await runWatchedCheck({
+    advance: (tick) => {
+      tick(30_000);
+      tick(60_000);
+    },
   });
-  expect(launched.stopped).toEqual({ reason: "stuck", idleMinutes: 0 });
+  expect(launched.stopped).toEqual({ reason: "stuck", idleMinutes: 1 });
   expect(launched.exitCode).not.toBe(0);
   expect(log).toStartWith("started\n");
   expect(log).toContain(
-    "error: stuck: no output and no CPU progress for 0 min; its processes when stopped:",
+    "error: stuck: no output and no CPU progress for 1 min; its processes when stopped:",
   );
   expect(log).toMatch(/^\s*PID\s+PPID\s+PGID/mu);
-  expect(log).toContain("sleep 600");
+  expect(log).toMatch(new RegExp(`^\\s*${pid}\\s`, "mu"));
 });
 
 test("a check that keeps progressing still stops at its budget", async () => {
-  const { launched, log } = await launchIn(
-    "while true; do echo tick; sleep 0.05; done",
-    {
-      budgetMinutes: 0.01,
-      stuckAfterMs: 60_000,
+  const { launched, log } = await runWatchedCheck({
+    budgetMinutes: 2,
+    advance: (tick) => {
+      tick(60_000);
+      tick(60_000, new Map([[10, 1]]));
     },
-  );
+  });
   expect(launched.stopped).toEqual({
     reason: "over-budget",
-    budgetMinutes: 0.01,
+    budgetMinutes: 2,
   });
-  expect(log).toContain("error: over budget: still running after 0.01 min");
+  expect(log).toContain("error: over budget: still running after 2 min");
 });
 
 test("a stopped check reports its stop as the failure cause", () => {
@@ -1003,6 +1083,33 @@ test("a peak a quarter above the measured one asks for a budget refresh", () => 
   ).toBeUndefined();
 });
 
+// The lifetime pipe stays open while the child blocks. EOF while the hold
+// pipe is still open proves the pool killed the child, even if it is a zombie.
+const blockedFixtureChild = (setup = "") => `perl -MPOSIX -e '
+  ${setup}
+  open my $lifetime, ">", $ENV{FIXTURE_LIFETIME_FIFO} or die $!;
+  $lifetime->autoflush(1);
+  print {$lifetime} "$$\\n";
+  open my $hold, "<", $ENV{FIXTURE_HOLD_FIFO} or die $!;
+  open my $ready, ">", $ENV{FIXTURE_READY_FIFO} or die $!;
+  print {$ready} "ready\\n";
+  close $ready;
+  <$hold>;
+' &\nwait`;
+
+const readPoolOutput = async (
+  stdout: ReadableStream<Uint8Array>,
+  onOutput: (output: string) => void | Promise<void>,
+) => {
+  let output = "";
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  for await (const chunk of stdout) {
+    output += decoder.decode(chunk, { stream: true });
+    await onOutput(output);
+  }
+  return output + decoder.decode();
+};
+
 // timeout: The signal fixture has a 10 s child watchdog; allow its forced
 // cleanup to finish before the outer test can terminate.
 test("cancellation retains bounded running and buffered failure diagnostics and stops children", async () => {
@@ -1018,9 +1125,9 @@ test("cancellation retains bounded running and buffered failure diagnostics and 
   ]) {
     copyFileSync(path.join(root, "scripts", file), path.join(scripts, file));
   }
-  const fifo = path.join(directory, "ready.fifo");
-  const pidFile = path.join(directory, "child.pid");
-  expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
+  const ready = makeFifo(directory, "ready.fifo");
+  const hold = makeFifo(directory, "hold.fifo");
+  const lifetime = makeFifo(directory, "lifetime.fifo");
   writeFileSync(path.join(directory, "needs.json"), "{}");
   writeFileSync(
     path.join(registry, "ci-checks-rest.yml"),
@@ -1030,24 +1137,29 @@ test("cancellation retains bounded running and buffered failure diagnostics and 
           name: "Blocked first",
           run: [
             `printf '%s\\n' discarded-prefix '${"x".repeat(20 * 1024)}' 'Checking fixture-generator'`,
-            "sleep 600 &",
-            'echo $! > "$FIXTURE_CHILD_PID"',
-            'printf "ready\\n" > "$FIXTURE_READY_FIFO"',
-            "wait",
+            blockedFixtureChild(),
           ].join("\n"),
-          env: { FIXTURE_CHILD_PID: pidFile, FIXTURE_READY_FIFO: fifo },
+          env: {
+            FIXTURE_HOLD_FIFO: hold,
+            FIXTURE_READY_FIFO: ready,
+            FIXTURE_LIFETIME_FIFO: lifetime,
+          },
         },
         {
           name: "Buffered failure",
           run: 'read -r ready < "$FIXTURE_READY_FIFO"\necho "::error::buffered fixture failure"\nexit 1',
-          env: { FIXTURE_READY_FIFO: fifo },
+          env: { FIXTURE_READY_FIFO: ready },
         },
         ...Array.from({ length: 9 }, (_, index) => ({
           name: `Buffered log ${index}`,
           // Long lines: the 40-line tail still reaches the byte limits.
           run: `printf '%s\\n' '${`${index % 2 === 0 ? "x".repeat(1024) : "é🙂".repeat(400)}\n`.repeat(20)}'`,
         })),
-        { name: "Later check", run: "sleep 600" },
+        {
+          name: "Later check",
+          run: 'read -r ready < "$FIXTURE_HOLD_FIFO"',
+          env: { FIXTURE_HOLD_FIFO: hold },
+        },
       ].map((entry) => ({ ...entry, if: "true" })),
     }),
   );
@@ -1070,6 +1182,12 @@ test("cancellation retains bounded running and buffered failure diagnostics and 
       "code-quality-web-rest": {},
     }),
   );
+  const holdWriter = openSync(hold, constants.O_RDWR);
+  const observer = Bun.spawn(["cat", lifetime], {
+    stdout: "pipe",
+    timeout: 10_000,
+  });
+  const childPid = new Response(observer.stdout).text();
   const child = Bun.spawn(
     [
       process.execPath,
@@ -1094,29 +1212,24 @@ test("cancellation retains bounded running and buffered failure diagnostics and 
     },
   );
   const stderr = new Response(child.stderr).text();
-  let output = "";
   let status: "waiting" | "signalled" = "waiting";
-  const decoder = new TextDecoder("utf-8", { fatal: true });
   try {
-    for await (const chunk of child.stdout) {
-      output += decoder.decode(chunk, { stream: true });
+    const output = await readPoolOutput(child.stdout, (current) => {
       if (
         status === "waiting" &&
-        output.includes("Starting check: Later check")
+        current.includes("Starting check: Later check")
       ) {
         // The FIFO proves the first log was written; worker reuse proves the
         // second check settled, while registry ordering still holds its log.
-        expect(output).not.toContain("::group::Buffered failure");
+        expect(current).not.toContain("::group::Buffered failure");
         child.kill("SIGTERM");
         status = "signalled";
       }
-    }
-    output += decoder.decode();
+    });
     expect(await stderr).toBe("");
-    expect(status).toBe("signalled");
+    expect(output).toContain("Starting check: Later check");
     expect(await child.exited).toBe(130);
     expect(output).toContain("::group::Processes of running checks");
-    expect(output).toContain("sleep 600");
     expect(output).toContain("Received SIGTERM: stopping the check pool.");
     expect(output).toMatch(/^Still running: Blocked first \(\d+\.\d s\)$/mu);
     expect(output).toMatch(
@@ -1144,16 +1257,17 @@ test("cancellation retains bounded running and buffered failure diagnostics and 
     expect([...diagnostics.matchAll(/^::group::/gmu)]).toHaveLength(
       [...diagnostics.matchAll(/^::endgroup::$/gmu)].length,
     );
-    const pid = readFileSync(pidFile, "utf-8").trim();
+    expect(await observer.exited).toBe(0);
+    const pid = (await childPid).trim();
     expect(pid).toMatch(/^[1-9]\d*$/u);
-    const state = Bun.spawnSync(["ps", "-o", "stat=", "-p", pid]);
-    // Linux may retain an already-killed orphan briefly as a zombie.
-    expect(new TextDecoder().decode(state.stdout).trim()).toMatch(/^Z.*$|^$/u);
+    expect(output).toMatch(new RegExp(`^\\s*${pid}\\s`, "mu"));
   } finally {
     if (child.exitCode === null) {
       child.kill("SIGTERM");
     }
-    await child.exited;
+    closeSync(holdWriter);
+    observer.kill();
+    await Promise.all([child.exited, observer.exited, childPid]);
     rmSync(directory, { recursive: true, force: true });
   }
 }, 20_000);
@@ -1279,8 +1393,7 @@ test("the deadline counts from the job's start and falls back to the pool's star
   );
 });
 
-// timeout: The pool fixture has a 15 s watchdog; its deadline falls about
-// 3 s after it starts.
+// timeout: The pool fixture has a 15 s child watchdog; allow time for cleanup.
 test("the pool stops before its job's timeout and names the check still running", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "ci-check-pool-deadline-"));
   const scripts = path.join(directory, "scripts");
@@ -1294,6 +1407,9 @@ test("the pool stops before its job's timeout and names the check still running"
   ]) {
     copyFileSync(path.join(root, "scripts", file), path.join(scripts, file));
   }
+  const ready = makeFifo(directory, "ready.fifo");
+  const hold = makeFifo(directory, "hold.fifo");
+  const lifetime = makeFifo(directory, "lifetime.fifo");
   // The deadline is read from the job's own timeout-minutes.
   writeFileSync(
     path.join(directory, ".github/workflows/ci.yml"),
@@ -1313,15 +1429,22 @@ test("the pool stops before its job's timeout and names the check still running"
         {
           name: "Hung check",
           // A child in its own session leaves the check's process group.
-          run: [
-            `perl -MPOSIX -e 'POSIX::setsid(); sleep 600' &`,
-            'echo $! > "$FIXTURE_DETACHED_PID"',
-            'for i in $(seq 1 50); do echo "hung line $i"; done',
-            "sleep 600",
-          ].join("\n"),
-          env: { FIXTURE_DETACHED_PID: path.join(directory, "detached.pid") },
+          run: blockedFixtureChild(`
+            POSIX::setsid() >= 0 or die $!;
+            STDOUT->autoflush(1);
+            print map { "hung line $_\\n" } (1..50);
+          `),
+          env: {
+            FIXTURE_HOLD_FIFO: hold,
+            FIXTURE_READY_FIFO: ready,
+            FIXTURE_LIFETIME_FIFO: lifetime,
+          },
         },
-        { name: "Quick check", run: "echo quick" },
+        {
+          name: "Quick check",
+          run: 'read -r ready < "$FIXTURE_READY_FIFO"\necho quick',
+          env: { FIXTURE_READY_FIFO: ready },
+        },
       ].map((entry) => ({ ...entry, if: "true" })),
     }),
   );
@@ -1337,44 +1460,70 @@ test("the pool stops before its job's timeout and names the check still running"
     }),
   );
   writeFileSync(path.join(directory, "needs.json"), "{}");
-  // This job started 57 s ago, so of the one minute its timeout leaves
-  // before the margin, 3 s remain.
-  const jobStart = Date.now() - 57_000;
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      path.join(scripts, "ci-check-pool.ts"),
-      "run",
-      "ci-checks-rest",
-    ],
-    {
-      cwd: directory,
-      env: {
-        PATH: process.env["PATH"] ?? "",
-        RUNNER_TEMP: directory,
-        GITHUB_JOB: "ci-checks-rest",
-        CI_CHECK_POOL_JOB_STARTED_AT: String(jobStart),
-        CI_CHECK_POOL_CONCURRENCY: "2",
-        CI_CHECK_POOL_NEEDS_FILE: path.join(directory, "needs.json"),
-        CI_CHECK_POOL_STEPS: "{}",
-        CI_CHECK_POOL_INPUTS: "{}",
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: 15_000,
-      killSignal: "SIGKILL",
+  const jobStart = Date.UTC(2026, 0, 1);
+  // Advance the deadline only after the parent sees the quick check finish.
+  const driver = path.join(scripts, "deadline-driver.ts");
+  writeFileSync(
+    driver,
+    `import { runCheckPool } from "./ci-check-pool";
+let expire: (() => void) | undefined;
+await Promise.all([
+  runCheckPool({
+    now: () => ${jobStart + 30_000},
+    schedule(callback, delayMs) {
+      if (delayMs !== 30_000) throw new Error(\`unexpected deadline delay: \${delayMs}\`);
+      expire = callback;
+      return () => { expire = undefined; };
     },
+  }),
+  new Response(Bun.stdin.stream()).text().then((command) => {
+    if (command !== "expire\\n" || expire === undefined) throw new Error("deadline was not armed");
+    expire();
+  }),
+]);
+`,
   );
+  const holdWriter = openSync(hold, constants.O_RDWR);
+  const observer = Bun.spawn(["cat", lifetime], {
+    stdout: "pipe",
+    timeout: 15_000,
+  });
+  const detachedPid = new Response(observer.stdout).text();
+  const child = Bun.spawn([process.execPath, driver, "run", "ci-checks-rest"], {
+    cwd: directory,
+    env: {
+      PATH: process.env["PATH"] ?? "",
+      RUNNER_TEMP: directory,
+      GITHUB_JOB: "ci-checks-rest",
+      CI_CHECK_POOL_JOB_STARTED_AT: String(jobStart),
+      CI_CHECK_POOL_CONCURRENCY: "2",
+      CI_CHECK_POOL_NEEDS_FILE: path.join(directory, "needs.json"),
+      CI_CHECK_POOL_STEPS: "{}",
+      CI_CHECK_POOL_INPUTS: "{}",
+    },
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: 15_000,
+    killSignal: "SIGKILL",
+  });
+  const stderr = new Response(child.stderr).text();
+  let status: "waiting" | "triggered" = "waiting";
   try {
-    const [output, stderr, exitCode] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    expect(stderr).toBe("");
-    expect(exitCode).toBe(1);
-    expect(output).toMatch(
-      /^Check pool deadline: \S+ \(job timeout-minutes 4 less 3\)$/mu,
+    const output = await readPoolOutput(child.stdout, async (current) => {
+      if (
+        status === "waiting" &&
+        current.includes("Finished check: Quick check (success, ")
+      ) {
+        await child.stdin.write("expire\n");
+        await child.stdin.end();
+        status = "triggered";
+      }
+    });
+    expect(await stderr).toBe("");
+    expect(await child.exited).toBe(1);
+    expect(output).toContain(
+      "Check pool deadline: 2026-01-01T00:01:00.000Z (job timeout-minutes 4 less 3)",
     );
     expect(output).toMatch(/^Finished check: Quick check \(success, /mu);
     expect(output).toContain(
@@ -1393,19 +1542,17 @@ test("the pool stops before its job's timeout and names the check still running"
     expect(output).toMatch(/^\| hung line 11$/mu);
     expect(output).not.toMatch(/^\| hung line 10$/mu);
     expect(output).not.toContain("| Check | Result |");
-    const detached = readFileSync(
-      path.join(directory, "detached.pid"),
-      "utf-8",
-    ).trim();
+    expect(await observer.exited).toBe(0);
+    const detached = (await detachedPid).trim();
     expect(detached).toMatch(/^[1-9]\d*$/u);
-    const state = Bun.spawnSync(["ps", "-o", "stat=", "-p", detached]);
-    // Linux may retain an already-killed orphan briefly as a zombie.
-    expect(new TextDecoder().decode(state.stdout).trim()).toMatch(/^Z.*$|^$/u);
+    expect(output).toMatch(new RegExp(`^\\s*${detached}\\s`, "mu"));
   } finally {
     if (child.exitCode === null) {
       child.kill("SIGKILL");
     }
-    await child.exited;
+    closeSync(holdWriter);
+    observer.kill();
+    await Promise.all([child.exited, observer.exited, detachedPid]);
     rmSync(directory, { recursive: true, force: true });
   }
 }, 25_000);

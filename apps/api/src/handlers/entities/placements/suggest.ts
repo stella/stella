@@ -864,6 +864,7 @@ const normalizeIsoDate = (value: string | null): string | null => {
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: {
     type: "handler",

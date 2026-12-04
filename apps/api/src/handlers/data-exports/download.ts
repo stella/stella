@@ -41,6 +41,7 @@ const UNAVAILABLE_MESSAGE = {
 } as const satisfies Record<DataExportStatus, string>;
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Get a download link for one part of a ready data export, or for its " +

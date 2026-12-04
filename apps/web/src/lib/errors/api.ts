@@ -33,6 +33,10 @@ import {
   CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunRefusal,
 } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatThreadShareRefusalCode,
+} from "@stll/api-contract/chat-thread-shares";
 import { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "@stll/api-contract/correspondence";
 import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
@@ -57,7 +61,11 @@ import {
   SHAREPOINT_REFUSAL_CODE,
   type SharepointRefusalCode,
 } from "@stll/api-contract/sharepoint";
-import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
+import {
+  SSO_SETTINGS_REFUSAL_CODE,
+  SSO_SIGN_IN_REQUIRED_CODE,
+} from "@stll/api-contract/sso";
+import type { SsoSettingsRefusalCode } from "@stll/api-contract/sso";
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-contacts";
 
@@ -319,6 +327,30 @@ const CHAT_INPUT_REFUSAL_ERROR_KEYS = {
   [CHAT_INPUT_REFUSAL_CODE.toolsUnsupported]: "chat.sendErrorToolsUnsupported",
 } as const satisfies Record<ChatInputRefusalCode, TranslationKey>;
 
+/** Why sharing a chat, ending a share or leaving one was refused. */
+const CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS = {
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeNotMember]:
+    "errors.apiCodes.chatShareInviteeNotMember",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess]:
+    "errors.apiCodes.chatShareInviteeLacksMatterAccess",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeIsOwner]:
+    "errors.apiCodes.chatShareInviteeIsOwner",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.alreadyParticipant]:
+    "errors.apiCodes.chatShareAlreadyParticipant",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.limitReached]:
+    "errors.apiCodes.chatShareLimitReached",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.notParticipant]:
+    "errors.apiCodes.chatShareNotParticipant",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.threadHasNoMatter]:
+    "errors.apiCodes.chatShareThreadHasNoMatter",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter]:
+    "errors.apiCodes.chatShareNotSharedWithMatter",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.matterShareCannotBeLeft]:
+    "errors.apiCodes.chatShareMatterShareCannotBeLeft",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly]:
+    "errors.apiCodes.chatShareOwnerOnly",
+} as const satisfies Record<ChatThreadShareRefusalCode, TranslationKey>;
+
 /** Why a SharePoint or OneDrive read or import was refused. */
 const SHAREPOINT_REFUSAL_ERROR_KEYS = {
   [SHAREPOINT_REFUSAL_CODE.notConnected]:
@@ -336,6 +368,50 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.sharepointFileTooLarge",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
+/** Why the organization's SSO settings refused a change, in plain words. */
+const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
+  [SSO_SETTINGS_REFUSAL_CODE.invalidConfig]: "errors.apiCodes.ssoInvalidConfig",
+  [SSO_SETTINGS_REFUSAL_CODE.lastProviderWhileRequired]:
+    "errors.apiCodes.ssoLastProviderWhileRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.providerRequired]:
+    "errors.apiCodes.ssoProviderRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.membersNotSignedIn]:
+    "errors.apiCodes.ssoMembersNotSignedIn",
+  [SSO_SETTINGS_REFUSAL_CODE.providerNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.domainNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.domainAlreadyExists]:
+    "errors.apiCodes.ssoDomainAlreadyExists",
+  [SSO_SETTINGS_REFUSAL_CODE.domainVerifiedElsewhere]:
+    "errors.apiCodes.ssoDomainVerifiedElsewhere",
+  [SSO_SETTINGS_REFUSAL_CODE.domainDnsFailed]:
+    "errors.apiCodes.ssoDomainDnsFailed",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcInvalidUrl]: "errors.apiCodes.ssoInvalidUrl",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcInvalidDocument]:
+    "errors.apiCodes.ssoOidcInvalidDocument",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcIssuerMismatch]:
+    "errors.apiCodes.ssoOidcIssuerMismatch",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcUnsupportedIssuer]:
+    "errors.apiCodes.ssoOidcUnsupportedIssuer",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcFetchFailed]:
+    "errors.apiCodes.ssoProviderUnreachable",
+  [SSO_SETTINGS_REFUSAL_CODE.samlMetadataInvalidUrl]:
+    "errors.apiCodes.ssoInvalidUrl",
+  [SSO_SETTINGS_REFUSAL_CODE.samlMetadataInvalidDocument]:
+    "errors.apiCodes.ssoSamlMetadataInvalidDocument",
+  [SSO_SETTINGS_REFUSAL_CODE.samlMetadataFetchFailed]:
+    "errors.apiCodes.ssoProviderUnreachable",
+  [SSO_SETTINGS_REFUSAL_CODE.pendingNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.seatLimitReached]:
+    "errors.apiCodes.ssoSeatLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.alreadyReviewed]:
+    "errors.apiCodes.ssoAlreadyReviewed",
+  [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.scimTokenLimitReached]:
+    "errors.apiCodes.scimTokenLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.scimOperationFailed]:
+    "errors.apiCodes.scimOperationFailed",
+} as const satisfies Record<SsoSettingsRefusalCode, TranslationKey>;
+
 const CODE_ERROR_KEYS = {
   [TIME_ENTRY_RATE_REQUIRED_CODE]: "billing.rates.effectiveRateRequired",
   [IDEMPOTENCY_IN_PROGRESS_CODE]: "errors.apiCodes.idempotencyInProgress",
@@ -346,6 +422,8 @@ const CODE_ERROR_KEYS = {
   ...MODEL_RUN_CAP_ERROR_KEYS,
   ...INVOICE_ISSUE_ERROR_KEYS,
   ...SHAREPOINT_REFUSAL_ERROR_KEYS,
+  ...SSO_SETTINGS_REFUSAL_ERROR_KEYS,
+  ...CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS,
   [FILE_PROPERTY_TYPE_IMMUTABLE_CODE]:
     "errors.apiCodes.filePropertyTypeImmutable",
   [MATTER_CONTACT_CAPACITY_CODE.reached]:
@@ -409,6 +487,7 @@ const CODE_ERROR_KEYS = {
   mcp_oauth_binding_invalid: "errors.apiCodes.mcpAuthorizationApprovalRequired",
   mcp_authorization_approval_required:
     "errors.apiCodes.mcpAuthorizationApprovalRequired",
+  mcp_oauth_registration_refused: "errors.apiCodes.mcpOAuthRegistrationRefused",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:
@@ -422,7 +501,7 @@ const CODE_ERROR_KEYS = {
   [SKILL_FROM_CHAT_REFUSAL_CODE.withdrawn]:
     "errors.apiCodes.skillFromChatWithdrawn",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
-  [SSO_SIGN_IN_REQUIRED_CODE]: "auth.sso.signInRequiredDescription",
+  [SSO_SIGN_IN_REQUIRED_CODE]: "session.sso.signInRequiredDescription",
   third_party_boundary_refusal: "errors.apiCodes.thirdPartyBoundaryRefusal",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,

@@ -31,6 +31,7 @@ const clipBodySchema = v.object({
 
 export default createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Save an external source as a link entity in the current matter: a " +

@@ -16,7 +16,7 @@ describe("listSignalsQuerySchema", () => {
         routes: routes({
           "/signals": {
             GET: defineEndpoint.public(
-              { query: listSignalsQuerySchema },
+              { effect: "read", query: listSignalsQuerySchema },
               ({ query }) => {
                 received = query;
                 return "ok";

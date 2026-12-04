@@ -3,6 +3,8 @@ import { getDomain } from "tldts";
 import * as v from "valibot";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
+import { classifyFailure } from "@stll/errors";
+import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
@@ -45,16 +47,36 @@ export const MCP_OAUTH_BINDING_FAILURE_CODE = "mcp_oauth_binding_invalid";
 export const MCP_OAUTH_INVALID_GRANT_CODE = "mcp_oauth_invalid_grant";
 /** The token endpoint refused the refresh for a reason only new credentials or configuration fix. */
 export const MCP_OAUTH_REFRESH_REFUSED_CODE = "mcp_oauth_refresh_refused";
+/** The registration endpoint refused stella's client; only the connector's configuration changes that. */
+export const MCP_OAUTH_REGISTRATION_REFUSED_CODE =
+  "mcp_oauth_registration_refused";
 export const MCP_OAUTH_DISCOVERY_TIMEOUT_CODE = "mcp_oauth_discovery_timeout";
 const OAUTH_FETCH_MAX_BYTES = 1_000_000;
 // A revocation response carries no content worth reading (RFC 7009 §2.2).
 const OAUTH_REVOCATION_MAX_BYTES = 64_000;
 const PKCE_VERIFIER_BYTES = 48;
 
+/**
+ * RFC 7591 errors that say the registration request stella built is invalid,
+ * rather than that the server refuses to register it.
+ */
+const INVALID_REGISTRATION_REQUEST_ERRORS = [
+  "invalid_redirect_uri",
+  "invalid_client_metadata",
+] as const;
+type InvalidRegistrationRequestError =
+  (typeof INVALID_REGISTRATION_REQUEST_ERRORS)[number];
+
 class McpDiscoveryError extends TaggedError("McpDiscoveryError")<{
   message: string;
+  // The RFC 7591 error naming what was wrong with stella's registration request.
+  reason?: InvalidRegistrationRequestError;
   cause?: unknown;
-}> {}
+}> {
+  static {
+    declareFingerprintFields(this, ["reason"]);
+  }
+}
 
 const protectedResourceMetadataSchema = v.looseObject({
   resource: v.pipe(v.string(), v.url()),
@@ -794,6 +816,84 @@ const oauthEndpointFailureCode = (
     ? "internal_error"
     : "upstream_unavailable";
 
+const registrationErrorSchema = v.object({
+  error: v.picklist(INVALID_REGISTRATION_REQUEST_ERRORS),
+});
+
+/**
+ * Who a registration error status blames. A 400 answer naming an RFC 7591
+ * error about stella's own request blames that request; any other answer is
+ * the server's decision.
+ */
+type RegistrationErrorBlame =
+  | { type: "request"; error: InvalidRegistrationRequestError }
+  | { type: "server" };
+
+const registrationErrorBlame = (
+  cause: FetchBoundaryError,
+): RegistrationErrorBlame => {
+  const { body } = cause;
+  const named =
+    cause.status === 400 && body !== undefined
+      ? Result.try(() => v.parse(registrationErrorSchema, JSON.parse(body)))
+      : null;
+  return named !== null && Result.isOk(named)
+    ? { type: "request", error: named.value.error }
+    : { type: "server" };
+};
+
+/**
+ * RFC 7591 answers every refused registration with an error status. A policy
+ * refusal (an unapproved software statement, a client the server will not
+ * register, an unauthorized caller) cannot change on retry; only whoever
+ * configures the connector or its authorization server can change it, so it is
+ * a refusal rather than an outage. An error that faults the request stella
+ * built (its redirect URI or client metadata) is not the connector's
+ * configuration but a fault here: an internal failure that records the error
+ * it names. A retry-later status and every other failure keep the endpoint
+ * failure code.
+ */
+const registrationFailure = (
+  error: McpDiscoveryError,
+): HandlerError<409 | 502> => {
+  const { cause } = error;
+  if (
+    cause instanceof FetchBoundaryError &&
+    cause.status !== undefined &&
+    !isRetryLaterStatus(cause.status)
+  ) {
+    const blame = registrationErrorBlame(cause);
+    if (blame.type === "server") {
+      return new HandlerError({
+        status: 409,
+        code: MCP_OAUTH_REGISTRATION_REFUSED_CODE,
+        message:
+          "The connector's authorization server refused to register stella",
+        cause: error,
+      });
+    }
+    return classifyFailure(
+      new HandlerError({
+        status: 502,
+        code: "internal_error",
+        message: "Failed to register stella with MCP authorization server",
+        cause: new McpDiscoveryError({
+          message: "The registration request was rejected as invalid",
+          reason: blame.error,
+          cause: error,
+        }),
+      }),
+      "provider_request_rejected",
+    );
+  }
+  return new HandlerError({
+    status: 502,
+    code: oauthEndpointFailureCode(cause),
+    message: "Failed to register stella with MCP authorization server",
+    cause: error,
+  });
+};
+
 export const registerOAuthClient = async ({
   metadata,
   permit,
@@ -808,7 +908,7 @@ export const registerOAuthClient = async ({
   connectorSlug: string;
   redirectUri: string;
   requestedScopes: string[];
-}): Promise<Result<RegisteredOAuthClient, HandlerError<502>>> => {
+}): Promise<Result<RegisteredOAuthClient, HandlerError<409 | 502>>> => {
   const { authorizationServer } = metadata;
   if (!authorizationServer.registration_endpoint) {
     return Result.err(
@@ -840,14 +940,7 @@ export const registerOAuthClient = async ({
   });
 
   if (Result.isError(response)) {
-    return Result.err(
-      new HandlerError({
-        status: 502,
-        code: oauthEndpointFailureCode(response.error.cause),
-        message: "Failed to register stella with MCP authorization server",
-        cause: response.error,
-      }),
-    );
+    return Result.err(registrationFailure(response.error));
   }
 
   return Result.ok({

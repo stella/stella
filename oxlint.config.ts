@@ -399,6 +399,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-test-support-import.fixture.ts", [
     "no-test-support-import/no-test-support-import",
   ]),
+  fixtureRuleOverride("no-eager-message-catalog.fixture.ts", [
+    "no-eager-message-catalog/no-eager-message-catalog",
+  ]),
   fixtureRuleOverride("retention-source-independence.fixture.ts", [
     "retention-source-independence/retention-source-independence",
   ]),
@@ -443,6 +446,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("docs-source-policy.fixture.ts", [
     "docs-source-policy/docs-source-policy",
+  ]),
+  fixtureRuleOverride("third-party-notices.fixture.ts", [
+    "third-party-notices/third-party-notices",
   ]),
   fixtureRuleOverride("mcp-security.fixture.ts", [
     "mcp-security/no-direct-oauth-client-join",
@@ -690,9 +696,15 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-raw-file-input.fixture.tsx", [
     "no-raw-file-input/no-raw-file-input",
   ]),
+  fixtureRuleOverride("no-ad-hoc-file-delivery.fixture.ts", [
+    "no-ad-hoc-file-delivery/no-ad-hoc-file-delivery",
+  ]),
   fixtureRuleOverride("no-native-ui.fixture.tsx", NO_NATIVE_UI_RULE_IDS),
   fixtureRuleOverride("plain-button-placement-only.fixture.tsx", [
     "plain-button-placement-only/plain-button-placement-only",
+  ]),
+  fixtureRuleOverride("form-layout-owner.fixture.tsx", [
+    "form-layout-owner/form-layout-owner",
   ]),
   fixtureRuleOverride("disabled-switch-needs-reason.fixture.tsx", [
     "disabled-switch-needs-reason/disabled-switch-needs-reason",
@@ -829,6 +841,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-same-fixture-member-oracle.fixture.ts", [
     "no-same-fixture-member-oracle/no-same-fixture-member-oracle",
+  ]),
+  fixtureRuleOverride("test-timing.fixture.tsx", [
+    "test-timing/no-ci-fixture-delay",
   ]),
   fixtureRuleOverride("test-timing.fixture.ts", [
     "test-timing/no-real-time-wait",
@@ -970,6 +985,7 @@ const fixtureRuleOverrides = [
     "result-boundary/no-throw-outside-boundary",
     "result-boundary/no-try-catch-outside-boundary",
     "result-boundary/no-rejected-result-error",
+    "result-boundary/no-wrapped-rejection-type-test",
   ]),
 ];
 
@@ -1942,6 +1958,10 @@ const config = defineConfig({
     "no-spread-input-in-query-key/no-spread-input-in-query-key": "error",
     "no-facade-imports/no-facade-imports": "error",
     "docs-source-policy/docs-source-policy": "error",
+    // Code or data ported from a named third-party project is backed by a
+    // notice file that names it, and a published package ships that notice.
+    // Changed lines only until its rollout in scripts/guard-rollouts ends.
+    "third-party-notices/third-party-notices": "error",
     "no-unsafe-inner-html/no-unsafe-inner-html": "error",
     "no-static-devtools-import/no-static-devtools-import": "error",
     "no-static-catalogue-route-import/no-static-catalogue-route-import": [
@@ -1977,12 +1997,14 @@ const config = defineConfig({
     "confine-server-reads/confine-server-reads": "error",
     "no-direct-matter-glyph/no-direct-matter-glyph": "error",
     "no-unowned-icon/no-unowned-icon": "error",
+    "form-layout-owner/form-layout-owner": "error",
     "no-direct-entity-glyph/no-direct-entity-glyph": "error",
     "no-direct-lucide-import/no-direct-lucide-import": "error",
     "no-raw-property-assert/no-raw-property-assert": "error",
     "no-raw-user-avatar-primitive/no-raw-user-avatar-primitive": "error",
     "no-shadowed-user-name-helpers/no-shadowed-user-name-helpers": "error",
     "no-hand-rolled-user-identity/no-hand-rolled-user-identity": "error",
+    "no-hand-rolled-contact-mark/no-hand-rolled-contact-mark": "error",
     "no-hand-rolled-reference-chip/no-hand-rolled-reference-chip": "error",
     "no-unpaired-playbook-verdict/no-unpaired-playbook-verdict": "error",
     "require-relative-time-helpers/require-relative-time-helpers": "error",
@@ -2211,6 +2233,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-date-input.ts",
     "./.oxlint-plugins/no-native-ui.ts",
     "./.oxlint-plugins/plain-button-placement-only.ts",
+    "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
     "./.oxlint-plugins/no-checkbox-in-settings-row.ts",
     "./.oxlint-plugins/require-entity-actions-row.ts",
@@ -2273,6 +2296,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-direct-lucide-import.ts",
     "./.oxlint-plugins/no-raw-property-assert.ts",
     "./.oxlint-plugins/no-test-support-import.ts",
+    "./.oxlint-plugins/no-eager-message-catalog.ts",
     "./.oxlint-plugins/retention-source-independence.ts",
     "./.oxlint-plugins/retention-oracle-owner.ts",
     "./.oxlint-plugins/settings-layout-primitives.ts",
@@ -2281,6 +2305,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-hand-built-step-marker.ts",
     "./.oxlint-plugins/no-custom-account-modal.ts",
     "./.oxlint-plugins/no-raw-file-input.ts",
+    "./.oxlint-plugins/no-ad-hoc-file-delivery.ts",
     "./.oxlint-plugins/no-person-select.ts",
     "./.oxlint-plugins/searchable-long-select.ts",
     "./.oxlint-plugins/no-ad-hoc-text-mark.ts",
@@ -2288,6 +2313,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-user-avatar-primitive.ts",
     "./.oxlint-plugins/no-shadowed-user-name-helpers.ts",
     "./.oxlint-plugins/no-hand-rolled-user-identity.ts",
+    "./.oxlint-plugins/no-hand-rolled-contact-mark.ts",
     "./.oxlint-plugins/no-hand-rolled-reference-chip.ts",
     "./.oxlint-plugins/no-unpaired-playbook-verdict.ts",
     "./.oxlint-plugins/require-relative-time-helpers.ts",
@@ -2366,6 +2392,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-deployment-feature-read.ts",
     "./.oxlint-plugins/require-caller-feature-access.ts",
     "./.oxlint-plugins/docs-source-policy.ts",
+    "./.oxlint-plugins/third-party-notices.ts",
     "./.oxlint-plugins/confine-server-reads.ts",
     "./.oxlint-plugins/no-facade-imports.ts",
     "./.oxlint-plugins/no-secret-in-log-sink.ts",
@@ -2466,6 +2493,8 @@ const config = defineConfig({
     "./.oxlint-plugins/no-global-fetch-replacement.ts",
     "./.oxlint-plugins/no-shared-checkout-mutation.ts",
     "./.oxlint-plugins/no-centered-scroll-column.ts",
+    "./.oxlint-plugins/touch-target-owner.ts",
+    "./.oxlint-plugins/responsive-grid-base-columns.ts",
     "./.oxlint-plugins/inspector-header-title.ts",
     "./.oxlint-plugins/no-raw-overflow-scroll.ts",
     "./.oxlint-plugins/no-control-beside-textbox.ts",
@@ -2748,6 +2777,21 @@ const config = defineConfig({
       ],
       rules: { "no-test-support-import/no-test-support-import": "error" },
     },
+    // Web message catalogs load by domain; see the rule's row in
+    // .oxlint-plugins/restricted-import.ts. Tests and their support modules
+    // may read any catalog directly.
+    {
+      files: ["apps/web/src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.test.{ts,tsx}",
+        "**/*-dom-page.tsx",
+        "apps/web/src/test-setup.ts",
+        "apps/web/src/testing/**",
+      ],
+      rules: {
+        "no-eager-message-catalog/no-eager-message-catalog": "error",
+      },
+    },
     // Settings and admin pages compose from @stll/ui/settings; see the rule's
     // row in .oxlint-plugins/restricted-import.ts.
     {
@@ -2981,6 +3025,12 @@ const config = defineConfig({
         "test-timing/no-real-time-wait": "error",
         "test-timing/no-polling-loop": "error",
         "test-timing/no-file-existence-wait": "error",
+      },
+    },
+    {
+      files: ["scripts/ci-*.test.ts"],
+      rules: {
+        "test-timing/no-ci-fixture-delay": "error",
       },
     },
     {
@@ -4534,6 +4584,38 @@ const config = defineConfig({
       },
     },
     {
+      // A touch area's reach is owned by TOUCH_TARGET_CLASS
+      // (@stll/ui/touch-target): 2px past the control on every side, so no
+      // control's area covers its neighbour's face.
+      files: [
+        "apps/web/src/**/*.{ts,tsx}",
+        "apps/desktop/src/**/*.{ts,tsx}",
+        "packages/ui/src/**/*.{ts,tsx}",
+        "packages/chat/src/**/*.{ts,tsx}",
+        "packages/workspace-ui/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/touch-target-owner.fixture.tsx",
+      ],
+      excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
+      rules: {
+        "touch-target-owner/touch-target-owner": "error",
+      },
+    },
+    {
+      // A grid that sets its columns only from a breakpoint leaves the phone
+      // one implicit `auto` column, which content that does not wrap widens
+      // past the screen; it names its narrow columns too (`grid-cols-1`).
+      files: [
+        "apps/web/src/**/*.{ts,tsx}",
+        "apps/desktop/src/**/*.{ts,tsx}",
+        "packages/ui/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/responsive-grid-base-columns.fixture.tsx",
+      ],
+      excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
+      rules: {
+        "responsive-grid-base-columns/responsive-grid-base-columns": "error",
+      },
+    },
+    {
       files: [
         "apps/web/src/components/inspector/**/*.tsx",
         "apps/web/src/**/*{inspector,side-panel}*.tsx",
@@ -4554,6 +4636,17 @@ const config = defineConfig({
       ],
       rules: {
         "icon-button-requires-tooltip/icon-button-requires-tooltip": "error",
+      },
+    },
+    {
+      // Tooltip content is not an accessible name: an icon-only control in a
+      // Tooltip still needs its own aria-label.
+      files: [
+        ...productUiComponentFiles,
+        ".oxlint-plugins/__fixtures__/icon-button-requires-tooltip.fixture.tsx",
+      ],
+      rules: {
+        "icon-button-requires-tooltip/tooltip-is-not-a-name": "error",
       },
     },
     {
@@ -8221,6 +8314,18 @@ const config = defineConfig({
       files: ["apps/web/src/**/*.{ts,tsx}"],
       rules: {
         "result-boundary/no-rejected-result-error": "error",
+      },
+    },
+    {
+      // better-result boundary lint, part 1c: `Result.try(fn)` and
+      // `Result.tryPromise(fn)` without a `catch` mapper wrap every failure
+      // in `UnhandledException`, so a type test on that error never matches
+      // what the callback threw. Test the cause instead, or map the failure.
+      // Every file in scope, tests and scripts included: none is a boundary
+      // for this.
+      files: ["apps/api/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
+      rules: {
+        "result-boundary/no-wrapped-rejection-type-test": "error",
       },
     },
     {

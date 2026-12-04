@@ -18,6 +18,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { pickDefined } from "@/api/lib/pick-defined";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Update an active issuer profile in the active organization. Omitted " +

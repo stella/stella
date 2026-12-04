@@ -19,12 +19,18 @@ const otpTypeKey = {
   "forget-password": "otp.forgetPassword",
   "change-email": "otp.changeEmail",
   "delete-account": "otp.deleteAccount",
-  "two-factor-manage": "otp.twoFactorManage",
+  "two-factor-enable": "otp.twoFactorEnable",
+  "two-factor-disable": "otp.twoFactorDisable",
+  "two-factor-get-totp-uri": "otp.twoFactorGetTotpUri",
+  "two-factor-generate-backup-codes": "otp.twoFactorGenerateBackupCodes",
+  "unlink-account": "otp.unlinkAccount",
 } as const;
+
+export type OtpEmailType = keyof typeof otpTypeKey;
 
 type Props = {
   otp: string;
-  type: keyof typeof otpTypeKey;
+  type: OtpEmailType;
   lang: SupportedLang;
 };
 

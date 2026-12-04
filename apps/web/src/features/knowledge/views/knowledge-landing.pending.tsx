@@ -2,7 +2,6 @@ import type { ComponentType, ReactNode, SVGProps } from "react";
 
 import { cn } from "@stll/ui/utils";
 
-import { PendingText } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
 import type { KnowledgeSection } from "@/lib/knowledge/navigation";
 
@@ -22,7 +21,7 @@ export const KnowledgeLandingFrame = ({
   footer?: ReactNode;
 }) => (
   <div className="flex flex-1 flex-col p-6" data-slot="knowledge-landing">
-    <div className="grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {children}
     </div>
     {footer}
@@ -77,37 +76,3 @@ export const knowledgeSectionDescriptionKey = (
   key: KnowledgeSection["key"],
 ): (typeof SECTION_DESCRIPTION_KEYS)[KnowledgeSection["key"]] =>
   SECTION_DESCRIPTION_KEYS[key];
-
-/**
- * The landing while it loads: the cards of the sections it will show, their
- * words as the app's messages give them, or the empty grid while which
- * sections those are is not known yet.
- */
-export const KnowledgeLandingPendingView = ({
-  sections,
-}: {
-  sections: readonly KnowledgeSection[] | null;
-}) => (
-  <KnowledgeLandingFrame>
-    {sections?.map((section) => (
-      <div
-        aria-hidden="true"
-        className={KNOWLEDGE_CARD_CLASS}
-        data-section={section.key}
-        data-slot="knowledge-section-card-pending"
-        key={section.key}
-      >
-        <KnowledgeCardBody
-          description={
-            <PendingText
-              barClassName="w-48"
-              id={knowledgeSectionDescriptionKey(section.key)}
-            />
-          }
-          icon={section.icon}
-          title={<PendingText barClassName="w-20" id={section.titleKey} />}
-        />
-      </div>
-    ))}
-  </KnowledgeLandingFrame>
-);

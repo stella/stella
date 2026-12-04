@@ -36,6 +36,7 @@ import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { broadcastSessionEvent, revokeWorkspaceSseAccess } from "@/api/lib/sse";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Remove one member from a matter, revoking their live access and " +

@@ -33,7 +33,15 @@ const API_KEY_PLACEHOLDER = {
   openrouter: "sk-or-v1-...",
   mistral: "...",
   bedrock: "...",
+  azure_foundry: "...",
 } as const satisfies Record<ProviderValue, string>;
+
+/*
+ * The editor offers the catalog providers only. An Azure AI Foundry row needs
+ * an endpoint and its deployment list, which the organization's AI settings
+ * page edits; a stored Azure row still shows here under its own name.
+ */
+const OFFERED_PROVIDERS = PROVIDER_KEYS;
 
 export type ProviderRowStatus =
   "idle" | "checking" | "valid" | "invalid" | "saved";
@@ -60,7 +68,11 @@ export const AIConfigProvidersEditor = ({
 }: AIConfigProvidersEditorProps) => {
   const t = useTranslations("organization");
   const tCommon = useTranslations("common");
-  const canAddProvider = providers.length < PROVIDER_KEYS.length;
+  const addableProvider = getNextAvailableProvider({
+    offered: OFFERED_PROVIDERS,
+    providers,
+  });
+  const canAddProvider = addableProvider !== null;
 
   const updateProvider = (
     index: number,
@@ -74,11 +86,13 @@ export const AIConfigProvidersEditor = ({
   };
 
   const addProvider = () => {
-    const provider = getNextAvailableProvider(providers);
-    if (!provider) {
+    if (!addableProvider) {
       return;
     }
-    onProvidersChange([...providers, createProviderCredentialDraft(provider)]);
+    onProvidersChange([
+      ...providers,
+      createProviderCredentialDraft(addableProvider),
+    ]);
   };
 
   const removeProvider = (index: number) => {
@@ -118,6 +132,7 @@ export const AIConfigProvidersEditor = ({
         {providers.map((providerDraft, index) => {
           const providerOptions = getAvailableProviderKeys({
             currentProvider: providerDraft.provider,
+            offered: OFFERED_PROVIDERS,
             providers,
           });
           const savedKey = providerDraft.apiKeyMasked;
@@ -265,7 +280,7 @@ export const AIConfigProvidersEditor = ({
               // oxlint-disable-next-line react/no-array-index-key -- ProviderCredentialDraft (shared across onboarding/settings/require-ai-key) has no id field; rows are fully controlled from the draft object with no uncontrolled local state, so index-assisted keys never mismatch rendered content. Adding an id would require a schema change across every call site.
               key={`${providerDraft.provider}-${index}`}
             >
-              <div className="grid gap-2 sm:grid-cols-[minmax(8rem,0.85fr)_minmax(0,1fr)] sm:items-start">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(8rem,0.85fr)_minmax(0,1fr)] sm:items-start">
                 <Field className="min-w-0">
                   <FieldLabel>{t("aiConfig.provider")}</FieldLabel>
                   <Select
@@ -361,7 +376,7 @@ export const AIConfigProvidersEditor = ({
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {showKeyInput && (
                   <Field>
                     <FieldLabel>

@@ -66,6 +66,7 @@ export const ACTION_DESKTOP_PATHS = {
   "versions.summarize": COMPLETION,
   "properties.suggest-prompt": COMPLETION,
   "properties.preview": COMPLETION,
+  "cells.translate": COMPLETION,
   "search.refine": COMPLETION,
   "search.summarize": COMPLETION,
   "email.summarize": COMPLETION,

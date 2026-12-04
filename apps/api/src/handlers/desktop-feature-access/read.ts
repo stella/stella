@@ -17,6 +17,7 @@ const decisionSchema = v.strictObject({
 });
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "auth_plumbing" },

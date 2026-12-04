@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -43,8 +44,8 @@ const assertIdentity = (name: string, value: string) => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const normalizedLock = (source: string) => {
-  const lock: unknown = Bun.JSONC.parse(source);
+const normalizedLock = (lockfile: string) => {
+  const lock: unknown = Bun.JSONC.parse(readFileSync(lockfile, "utf-8"));
   if (!isRecord(lock) || !isRecord(lock["workspaces"])) {
     throw new InstallStoreInvariantError("Invalid bun.lock workspaces");
   }
@@ -56,7 +57,32 @@ const normalizedLock = (source: string) => {
     // Retain every other lock field, including dependency versions and integrity.
     delete workspace["version"];
   }
-  return JSON.stringify(lock);
+  const patches = lock["patchedDependencies"] ?? {};
+  if (!isRecord(patches)) {
+    throw new InstallStoreInvariantError(
+      "Invalid bun.lock patchedDependencies",
+    );
+  }
+  const root = realpathSync(path.dirname(lockfile));
+  const patchDigests = Object.values(patches).map((filename) => {
+    if (typeof filename !== "string" || path.isAbsolute(filename)) {
+      throw new InstallStoreInvariantError("Invalid bun.lock patch path");
+    }
+    const resolved = realpathSync(path.resolve(root, filename));
+    const relative = path.relative(root, resolved);
+    if (
+      relative === "" ||
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    ) {
+      throw new InstallStoreInvariantError(
+        "Install-store patch must be inside the repository",
+      );
+    }
+    return createSha256().update(readFileSync(resolved)).digest("hex");
+  });
+  return { lockSource: JSON.stringify(lock), patchDigests };
 };
 
 export const parseGlobalStoreMode = (
@@ -116,13 +142,13 @@ export const completeInstallStoreKey = ({
     );
   }
 
+  const { lockSource, patchDigests } = normalizedLock(lockfile);
   const digest = createSha256()
     .update(
       JSON.stringify({
         format: STORE_CACHE_VERSION,
-        lock: createSha256()
-          .update(normalizedLock(readFileSync(lockfile, "utf-8")))
-          .digest("hex"),
+        lock: createSha256().update(lockSource).digest("hex"),
+        patchDigests,
         configuration: createSha256()
           .update(readFileSync(configuration))
           .digest("hex"),

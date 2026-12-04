@@ -91,6 +91,7 @@ ${numbered}`;
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "clauses.rewrite" },
   description:

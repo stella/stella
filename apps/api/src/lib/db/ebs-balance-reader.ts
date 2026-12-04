@@ -37,7 +37,10 @@ const METRICS = {
 } as const;
 const PERIOD_SECONDS = 300;
 
-const newestPoint = (result: MetricDataResult | undefined) => {
+const newestPoint = (
+  result: MetricDataResult | undefined,
+  maximumValue = 100,
+) => {
   if (result?.StatusCode !== "Complete" || result.Timestamps === undefined) {
     return Result.err(
       new EbsBalanceReadError({
@@ -53,7 +56,7 @@ const newestPoint = (result: MetricDataResult | undefined) => {
       value === undefined ||
       !Number.isFinite(value) ||
       value < 0 ||
-      value > 100 ||
+      value > maximumValue ||
       !Number.isFinite(time)
     ) {
       return Result.err(
@@ -155,5 +158,81 @@ export const createEbsBalanceReader = ({
         Math.min(byte.value.timestamp, io.value.timestamp),
       ).toISOString(),
     });
+  };
+};
+
+const FREE_STORAGE_MAX_AGE_MS = 5 * 60_000;
+
+export type RdsFreeStorageReading =
+  | { type: "available"; freeBytes: number }
+  | {
+      type: "unavailable";
+      reason: "request-failed" | "invalid-sample" | "stale-sample";
+    };
+
+export const createRdsFreeStorageReader = (
+  instanceIdentifier: string,
+  injectedClient?: MetricClient,
+  clock = () => Temporal.Now.instant().epochMilliseconds,
+) => {
+  let client = injectedClient;
+  return async (): Promise<RdsFreeStorageReading> => {
+    const now = clock();
+    const response = await Result.tryPromise({
+      try: async () => {
+        client ??= new CloudWatchClient({});
+        return await client.send(
+          new GetMetricDataCommand({
+            StartTime: new Date(now - FREE_STORAGE_MAX_AGE_MS),
+            EndTime: new Date(now),
+            ScanBy: "TimestampDescending",
+            MetricDataQueries: [
+              {
+                Id: "free_storage",
+                ReturnData: true,
+                MetricStat: {
+                  Metric: {
+                    Namespace: "AWS/RDS",
+                    MetricName: "FreeStorageSpace",
+                    Dimensions: [
+                      {
+                        Name: "DBInstanceIdentifier",
+                        Value: instanceIdentifier,
+                      },
+                    ],
+                  },
+                  Period: 60,
+                  Stat: "Minimum",
+                },
+              },
+            ],
+          }),
+          {
+            abortSignal: AbortSignal.timeout(
+              loadGateHealthConfig().readTimeoutMs,
+            ),
+          },
+        );
+      },
+      catch: (cause: unknown) => cause,
+    });
+    if (response.isErr()) {
+      return { type: "unavailable", reason: "request-failed" };
+    }
+    const point = newestPoint(
+      response.value.MetricDataResults?.find(({ Id }) => Id === "free_storage"),
+      Number.MAX_SAFE_INTEGER,
+    );
+    if (point.isErr()) {
+      return { type: "unavailable", reason: "invalid-sample" };
+    }
+    const validatedAt = clock();
+    if (
+      point.value.timestamp > validatedAt ||
+      point.value.timestamp < validatedAt - FREE_STORAGE_MAX_AGE_MS
+    ) {
+      return { type: "unavailable", reason: "stale-sample" };
+    }
+    return { type: "available", freeBytes: Math.floor(point.value.value) };
   };
 };

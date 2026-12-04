@@ -13,6 +13,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readEmailFile } from "@/api/lib/files/read-email-file";
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: { type: "audited" },
   permissions: { workspace: ["read"] },

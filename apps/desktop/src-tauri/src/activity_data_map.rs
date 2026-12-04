@@ -148,6 +148,11 @@ const RECORDS: [Record; 9] = [
         Leaves::Never,
       ),
       field(
+        "scopedExclusions",
+        "Apps and title keywords that keep future matching windows at app name only.",
+        Leaves::Never,
+      ),
+      field(
         "ignoreCalls",
         "The member's choice not to detect calls.",
         Leaves::Never,
@@ -202,6 +207,11 @@ const RECORDS: [Record; 9] = [
         "The stretches each pending entry covers.",
         Leaves::Never,
       ),
+      field(
+        "scrubVersion",
+        "Which credential and account number checks the day's titles and documents passed, so a day kept before a newer check is scrubbed again.",
+        Leaves::Never,
+      ),
     ],
   },
   Record {
@@ -224,12 +234,12 @@ const RECORDS: [Record; 9] = [
       ),
       field(
         "windowTitle",
-        "The window or browser tab title without unread counts, unsaved markers or Word's own decorations, only with details on and, for a browser, only in browsers the member allowed; never a password manager's.",
+        "The window or browser tab title without unread counts, unsaved markers or Word's own decorations, only with details on and, for a browser, only in browsers the member allowed; never a password manager's. Credentials, IBANs, card numbers and birth numbers in it are replaced with [redacted].",
         Leaves::InAiDraftRequest,
       ),
       field(
         "document",
-        "The open document's path, with details on. A draft request carries the document's name only, never its path.",
+        "The open document's path, with details on, with credentials, IBANs, card numbers and birth numbers in its names replaced with [redacted]. A draft request carries the document's name only, never its path.",
         Leaves::InAiDraftRequest,
       ),
       field(
@@ -393,6 +403,11 @@ const RECORDS: [Record; 9] = [
         "How often a candidate rule was confirmed or declined.",
         Leaves::Never,
       ),
+      field(
+        "scrubVersion",
+        "Which credential and account number checks the learning passed: nothing is learned from what they replace.",
+        Leaves::Never,
+      ),
     ],
   },
   Record {
@@ -515,6 +530,13 @@ fn samples(kind: RecordKind) -> Vec<Value> {
       capture_details: true,
       app_name_only_apps: app("com.example.terminal", "Terminal"),
       browser_title_apps: app("com.google.chrome", "Chrome"),
+      scoped_exclusions: vec![
+        crate::activity_scoped_exclusions::ScopedExclusion::new(
+          &AppExclusion::new("com.microsoft.outlook", "Microsoft Outlook").unwrap(),
+          "Osobní",
+        )
+        .unwrap(),
+      ],
       ignore_calls: true,
       calendar_source: ActivityCalendarSource::Microsoft365,
       extra: std::collections::BTreeMap::new(),

@@ -9,6 +9,8 @@
 
 import type { Locator, Page } from "@playwright/test";
 
+import { TOUCH_TARGET_REACH_PX } from "@stll/ui/touch-target";
+
 import { composerReferenceStates } from "../../src/routes/dev/-visual-metadata";
 import { findControlsOverText } from "../helpers/control-over-text";
 import {
@@ -242,10 +244,10 @@ for (const source of ["skill", "prompt"] as const) {
 
 /** The chip scale's height; a finger's target never grows the drawing. */
 const CHIP_HEIGHT_PX = 20;
-/** The touch target a chip control gets: WCAG 2.5.8's minimum, centred. */
-const TOUCH_TARGET_PX = 24;
-/** Inside a target's edge but outside a 20px chip's drawing. */
-const NEAR_EDGE_PX = TOUCH_TARGET_PX / 2 - 1;
+/** Inside a 20px chip's touch reach but outside its drawing. */
+const NEAR_EDGE_PX = CHIP_HEIGHT_PX / 2 + TOUCH_TARGET_REACH_PX - 1;
+/** Inside a control's touch reach but outside its drawing, from its centre. */
+const nearEdge = (size: number) => size / 2 + TOUCH_TARGET_REACH_PX - 1;
 
 const newPhoneContext = async (
   browser: Parameters<typeof newWatchedContext>[0],
@@ -406,10 +408,12 @@ test("a wrapped attachment tray gives every title, Expand and Remove its own tar
     const expand = await centreOf(page, first.expand);
     const remove = await centreOf(page, first.remove);
     const title = await centreOf(page, first.title);
-    const between = (expand.x + remove.x) / 2;
-    // One pixel either side of the midpoint, in reading order (RTL too).
-    const towardExpand = between + Math.sign(expand.x - remove.x);
-    const towardRemove = between - Math.sign(expand.x - remove.x);
+    // Just past each action's drawing toward the other, inside its own
+    // touch reach, in reading order (RTL too).
+    const towardRemove = Math.sign(remove.x - expand.x);
+    const towardExpand = expand.x + towardRemove * nearEdge(expand.box.width);
+    const towardRemoveEdge =
+      remove.x - towardRemove * nearEdge(remove.box.width);
     // The title's last pixel before the actions, at whichever side they sit.
     const titleEnd =
       expand.x > title.x ? title.box.x + title.box.width - 1 : title.box.x + 1;
@@ -429,12 +433,12 @@ test("a wrapped attachment tray gives every title, Expand and Remove its own tar
         [
           { x: expand.x, y: expand.y },
           { x: remove.x, y: remove.y },
-          // Either side of the midpoint between Expand and Remove.
+          // Each action's reach toward the other stays its own.
           { x: towardExpand, y: expand.y },
-          { x: towardRemove, y: expand.y },
+          { x: towardRemoveEdge, y: expand.y },
           // Inside each target's top and bottom edges, outside the drawing.
-          { x: expand.x, y: expand.y - NEAR_EDGE_PX },
-          { x: remove.x, y: remove.y + NEAR_EDGE_PX },
+          { x: expand.x, y: expand.y - nearEdge(expand.box.height) },
+          { x: remove.x, y: remove.y + nearEdge(remove.box.height) },
           // The title's last pixel stays the title's.
           { x: titleEnd, y: title.y },
           // Between the wrapped rows, no control answers.
@@ -455,12 +459,18 @@ test("a wrapped attachment tray gives every title, Expand and Remove its own tar
     const lastAction = page.getByTestId("chip-action");
     await page.touchscreen.tap(towardExpand, expand.y);
     await expect(lastAction).toHaveText("expand:first");
-    await page.touchscreen.tap(towardRemove, expand.y);
+    await page.touchscreen.tap(towardRemoveEdge, expand.y);
     await expect(lastAction).toHaveText("remove:first");
-    await page.touchscreen.tap(expand.x, expand.y - NEAR_EDGE_PX);
+    await page.touchscreen.tap(
+      expand.x,
+      expand.y - nearEdge(expand.box.height),
+    );
     await expect(lastAction).toHaveText("expand:first");
     const secondExpand = await centreOf(page, second.expand);
-    await page.touchscreen.tap(secondExpand.x, secondExpand.y - NEAR_EDGE_PX);
+    await page.touchscreen.tap(
+      secondExpand.x,
+      secondExpand.y - nearEdge(secondExpand.box.height),
+    );
     await expect(lastAction).toHaveText("expand:second");
   } finally {
     await context.close();

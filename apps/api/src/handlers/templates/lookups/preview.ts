@@ -7,7 +7,10 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { getOrganizationRegistryHandler } from "@/api/lib/business-registries/credentials";
-import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
+import {
+  BUSINESS_REGISTRY_DISPATCH,
+  validateRegistryLookupSelection,
+} from "@/api/lib/business-registries/dispatch";
 import {
   createDispatchLookupResolver,
   isPlausibleLookupValue,
@@ -26,9 +29,11 @@ const lookupPreviewBodySchema = v.object({
   registry: v.picklist(LOOKUP_REGISTRIES),
   number: v.pipe(v.string(), v.maxLength(64)),
   format: v.nullable(v.pipe(v.string(), v.maxLength(2000))),
+  purpose: v.optional(v.literal("commercial-register-extract")),
 });
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Preview a registry-lookup field: resolve a company number against the " +
@@ -67,6 +72,15 @@ const lookupPreview = createSafeRootHandler(
     const { registry, format } = body;
     const number = body.number.trim();
     const registryName = lookupRegistryName(registry);
+    const invalidSelection = validateRegistryLookupSelection(
+      registry,
+      undefined,
+      number,
+      body.purpose,
+    );
+    if (invalidSelection) {
+      return Result.err(invalidSelection);
+    }
 
     if (!isPlausibleLookupValue(registry, number)) {
       return Result.err(
@@ -136,11 +150,12 @@ const lookupPreview = createSafeRootHandler(
     }
     if (outcome.type === "error") {
       return Result.err(
-        new HandlerError({
-          status: 502,
-          code: "internal_error",
-          message: `${registryName} lookup failed: ${outcome.message}`,
-        }),
+        outcome.upstreamFailure ??
+          new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message: `${registryName} lookup failed: ${outcome.message}`,
+          }),
       );
     }
 

@@ -550,7 +550,7 @@
     "file": "apps/api/src/db/migration-runner.ts",
     "fingerprint": "3a246ee5e2905dfb05ad059d85c62d13efcc33803c66f50861cb4af1f23331c8",
     "count": 1,
-    "reason": "The existing preflight transaction uses a per-attempt lock timeout instead of a fixed timeout. Same transaction boundary and ledger table lock, with no additional acquisition."
+    "reason": "The preflight adoption update reads its receipts through jsonb_to_recordset instead of a VALUES list; same transaction boundary, same ledger rows, no additional acquisition."
   },
   {
     "file": "apps/api/src/db/migration-runner.ts",
@@ -1341,12 +1341,6 @@
     "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/legislation/ingestion.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/legislation/slug-backfill.ts",
-    "fingerprint": "81e886dfaec93032544ce162e2a11ea68402ae3fa8be9ec62e605a4b3a2c3b05",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/legislation/slug-backfill.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
     "file": "apps/api/src/handlers/legislation/withdrawal.ts",
     "fingerprint": "47249739147ed3b4a64497b2dfd731468879ef36d1d093abab74c2f93445ca57",
     "count": 1,
@@ -1861,6 +1855,12 @@
   },
   {
     "file": "apps/api/src/lib/auth.ts",
+    "fingerprint": "357dc67c217ed8c2107bf3fbb7f6643abf7833ad43431ce9f828054c2386a9a8",
+    "count": 1,
+    "reason": "The member removal transaction passes its typed removal actor instead of a bare user id; same transaction boundary, no additional acquisition."
+  },
+  {
+    "file": "apps/api/src/lib/auth.ts",
     "fingerprint": "7df306809a7a175c21518c91d74c93d9b682c9ae94811599316e7aee7be41e22",
     "count": 1,
     "reason": "The provider write transaction also reads the organization's SSO decision for the token's session after the credential fence; it takes no new lock and the single in-transaction create is unchanged."
@@ -1871,12 +1871,6 @@
     "count": 1,
     "reason": "for key share in apps/api/src/lib/auth.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/lib/auth.ts",
-    "fingerprint": "357dc67c217ed8c2107bf3fbb7f6643abf7833ad43431ce9f828054c2386a9a8",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/auth.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
   },
   {
     "file": "apps/api/src/lib/auth/registration-adapter.ts",
@@ -2096,7 +2090,7 @@
     "file": "apps/api/src/lib/confirmation-otp.ts",
     "fingerprint": "5af193b0566223362b875d993b153855632e847de1e4ba4e585b60dc11bfdc29",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/confirmation-otp.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
+    "reason": "The consuming transaction compares the stored confirmation code through the shared code-storage helper instead of plain equality; same transaction boundary, same rows, no additional acquisition."
   },
   {
     "file": "apps/api/src/lib/db/account-row.ts",
@@ -3721,9 +3715,9 @@
   },
   {
     "file": "apps/api/src/scripts/better-auth-migration-audit-command.ts",
-    "fingerprint": "fc0f0097cd1ab3f2ca6229c95a53ce6b468bb40137d87ce8a48882666d9c9f4a",
+    "fingerprint": "9f08625205fa5f5b401ee7f52f0944c0a9020e9dcbbddb5632a38719607c7685",
     "count": 1,
-    "reason": "Move the migration audit command out of its entry so the backfill imports it without importing an entrypoint; the transaction and count are unchanged."
+    "reason": "The audit command keeps its single read-only audit transaction, now in a helper shared with the restored-copy audit."
   },
   {
     "file": "apps/api/src/scripts/case-law-source-total.ts",

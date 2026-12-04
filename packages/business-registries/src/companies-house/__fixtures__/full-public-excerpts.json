@@ -1,0 +1,45 @@
+{
+  "reportedControl": {
+    "start_index": 0,
+    "total_results": 2,
+    "items": [
+      {
+        "kind": "corporate-entity-person-with-significant-control",
+        "name": "National Grid Electricity System Operator Limited",
+        "notified_on": "2019-04-01",
+        "ceased_on": "2024-10-01",
+        "natures_of_control": ["ownership-of-shares-75-to-100-percent"]
+      },
+      {
+        "kind": "corporate-entity-person-with-significant-control",
+        "name": "National Grid Electricity Transmission Plc",
+        "notified_on": "2016-04-06",
+        "ceased_on": "2019-04-01",
+        "natures_of_control": ["ownership-of-shares-75-to-100-percent"]
+      }
+    ]
+  },
+  "pscStatements": {
+    "start_index": 0,
+    "total_results": 1,
+    "items": [
+      {
+        "kind": "persons-with-significant-control-statement",
+        "statement": "no-individual-or-entity-with-signficant-control",
+        "notified_on": "2024-10-01"
+      }
+    ]
+  },
+  "charges": {
+    "total_count": 18,
+    "items": [
+      {
+        "charge_number": 18,
+        "charge_code": "110316320018",
+        "status": "outstanding",
+        "created_on": "2025-06-30",
+        "delivered_on": "2025-07-08"
+      }
+    ]
+  }
+}

@@ -8,6 +8,10 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingestion-types";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
+import {
+  withTimeout,
+  type WithTimeoutScheduler,
+} from "@stll/concurrency/with-timeout";
 
 import { envBase } from "@/api/env-base";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
@@ -17,6 +21,7 @@ import {
   readS3ObjectBounded,
   S3ObjectBudgetError,
 } from "@/api/lib/s3";
+import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 /** A stored payload is one document; nothing here should take longer. */
 const STORED_RAW_READ_TIMEOUT_MS = 30_000;
@@ -27,38 +32,56 @@ const STORED_RAW_READ_TIMEOUT_MS = 30_000;
  * supplement is parked for another attempt rather than stored as if its
  * judgment had no payload.
  */
-export const readStoredRawFromS3 = async (
-  key: string,
-  maxBytes = LIMITS.corpusPayloadMaxDecompressedBytes,
-  signal?: AbortSignal,
-): ReturnType<StoredRawResultReader> => {
-  const timeout = AbortSignal.timeout(STORED_RAW_READ_TIMEOUT_MS);
-  const read = await Result.tryPromise({
-    try: async () =>
-      await readS3ObjectBounded({
-        bucket: envBase.S3_BUCKET,
+export const createStoredRawS3Reader =
+  (readObject = readS3ObjectBounded, scheduleTimeout?: WithTimeoutScheduler) =>
+  async (
+    key: string,
+    maxBytes = LIMITS.corpusPayloadMaxDecompressedBytes,
+    signal?: AbortSignal,
+    s3Policy?: S3CredentialRefreshOptions,
+  ): ReturnType<StoredRawResultReader> => {
+    const signals = [signal, s3Policy?.signal].filter(
+      (candidate) => candidate !== undefined,
+    );
+    const read = await Result.tryPromise({
+      try: async () =>
+        await withTimeout(
+          async (deadline) =>
+            await readObject({
+              bucket: envBase.S3_BUCKET,
+              key,
+              maxBytes,
+              ...(s3Policy === undefined
+                ? {}
+                : { s3Policy: { mode: s3Policy.mode, signal: deadline } }),
+              signal: deadline,
+            }),
+          {
+            label: "Stored raw read",
+            timeoutMs: STORED_RAW_READ_TIMEOUT_MS,
+            signal: signals.length === 0 ? undefined : AbortSignal.any(signals),
+            scheduleTimeout,
+          },
+        ),
+      catch: (cause) => cause,
+    });
+    if (Result.isOk(read)) {
+      return Result.ok(read.value);
+    }
+    if (isMissingS3ObjectError(read.error)) {
+      return Result.ok(null);
+    }
+    return Result.err(
+      new StoredRawReadError({
+        message: `Stored payload read failed for ${key}`,
         key,
-        maxBytes,
-        signal:
-          signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
+        cause: read.error,
+        permanent: read.error instanceof S3ObjectBudgetError,
       }),
-    catch: (cause) => cause,
-  });
-  if (Result.isOk(read)) {
-    return Result.ok(read.value);
-  }
-  if (isMissingS3ObjectError(read.error)) {
-    return Result.ok(null);
-  }
-  return Result.err(
-    new StoredRawReadError({
-      message: `Stored payload read failed for ${key}`,
-      key,
-      cause: read.error,
-      permanent: read.error instanceof S3ObjectBudgetError,
-    }),
-  );
-};
+    );
+  };
+
+export const readStoredRawFromS3 = createStoredRawS3Reader();
 
 /** Rebuild a fingerprint input from the raw payload and files stored for it. */
 export const sourceFingerprintFromStoredRaw = async (

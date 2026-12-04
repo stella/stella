@@ -3,7 +3,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import { CheckIcon, EyeOffIcon } from "@stll/ui/icons";
+import { CheckIcon, HideIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 
 import type {
@@ -135,7 +135,7 @@ export const TitlesAccessStrip = ({ onCommand }: CaptureCommandProps) => {
       data-activity-titles-access=""
     >
       <div className="flex min-w-0 flex-1 basis-64 gap-3">
-        <EyeOffIcon
+        <HideIcon
           aria-hidden="true"
           className="text-muted-foreground mt-0.5 size-4 shrink-0"
         />

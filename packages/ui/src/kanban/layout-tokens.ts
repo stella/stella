@@ -1,3 +1,5 @@
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
+
 /**
  * The heights the board's chrome rows are built from.
  *
@@ -40,17 +42,12 @@ export const KANBAN_BAND_CAPTION_ROW_HEIGHT = KANBAN_CHROME_ROW_HEIGHT;
 export const KANBAN_BAND_CAPTION_ROW_HEIGHT_PX = KANBAN_CHROME_ROW_HEIGHT_PX;
 
 /**
- * A finger's 44px target on a control the chrome row keeps at its own height.
- *
- * The same pseudo-element the shared `Button` extends its own targets with:
- * the visible control keeps the row's height, and only the touch surface
- * grows. The surface is a fixed 44px centred on the control rather than an
- * inset off its edges, so a 28px toggle and a 36px one both reach the same
- * distance either way, and neither spills into the row underneath: an inset
- * grows a short control downwards by whatever it is short by.
+ * The touch target of a control the chrome row keeps at its own height: the
+ * shared reach (`TOUCH_TARGET_CLASS`) the `Button` draws too, so the visible
+ * control keeps the row's height and the touch surface never spills into the
+ * row underneath.
  */
-export const KANBAN_CHROME_TOGGLE_COARSE_TARGET_CLASS =
-  "relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:top-1/2 pointer-coarse:after:h-11 pointer-coarse:after:-translate-y-1/2";
+export const KANBAN_CHROME_TOGGLE_COARSE_TARGET_CLASS = `relative ${TOUCH_TARGET_CLASS}`;
 
 /**
  * Sticks a card's identity row under everything pinned above it. The fallback

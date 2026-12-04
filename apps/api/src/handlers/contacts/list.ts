@@ -30,6 +30,7 @@ const readContactsQuerySchema = v.object({
 
 const readContacts = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     description:
       "List the organization address book alphabetically by display name, " +

@@ -17,6 +17,7 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   description:

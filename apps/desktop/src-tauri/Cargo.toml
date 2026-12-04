@@ -117,6 +117,9 @@ dirs = "7"
 flate2 = "1"
 futures-util = "0.3"
 hex = "0.4"
+icu_casemap = "2"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+icu_properties = "2"
 image = { version = "0.25", default-features = false, features = [
   "bmp",
   "gif",
@@ -130,6 +133,7 @@ keyring-core = "1"
 minisign-verify = "0.3"
 opener = "0.9"
 notify = "9"
+regex = "1"
 ring = "0.17"
 reqwest = { version = "0.13", features = [
   "json",

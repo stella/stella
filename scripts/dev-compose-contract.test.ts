@@ -379,9 +379,12 @@ describe("local Quickwit generation", () => {
     if (!isRecord(engine)) {
       throw new TypeError("CI service suites must start the corpus engine");
     }
-    expect(stringField(engine, "run")).toContain(
-      `\${{ needs.ci-plan.outputs.quickwit }} run`,
+    expect(stringField(recordField(engine, "env"), "QUICKWIT_IMAGE")).toBe(
+      `\${{ needs.ci-plan.outputs.quickwit }}`,
     );
+    const run = stringField(engine, "run");
+    expect(run).toContain('--pull-images "$QUICKWIT_IMAGE"');
+    expect(run).toContain('"$image" run');
     const image = images.find(({ name }) => name === "quickwit");
     if (image === undefined) {
       throw new TypeError("CI image inventory must declare Quickwit");

@@ -197,7 +197,6 @@ export const ListSourceForm = ({
     PDF_MIME;
   return (
     <Form
-      className="space-y-2"
       noValidate
       errors={formErrors}
       dirty={dirty}

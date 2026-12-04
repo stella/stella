@@ -15,6 +15,7 @@ import { clearLearnedFixes } from "@/api/lib/dictation/learned-fixes";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { dictationLearnedFix: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

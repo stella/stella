@@ -380,10 +380,10 @@ const PublicSidebar = ({
             authStatus.status === "unavailable") && (
             <SidebarMenuItem>
               <Tooltip
-                content={isCollapsed ? t("auth.signIn") : null}
+                content={isCollapsed ? t("session.signIn") : null}
                 render={
                   <SidebarIdentityButton
-                    aria-label={t("auth.signIn")}
+                    aria-label={t("session.signIn")}
                     onClick={() => requestAuth(currentHref)}
                   />
                 }
@@ -394,7 +394,7 @@ const PublicSidebar = ({
                     <CircleUserRoundIcon className="size-4" />
                   </AvatarFallback>
                 </Avatar>
-                {!isCollapsed && <span>{t("auth.signIn")}</span>}
+                {!isCollapsed && <span>{t("session.signIn")}</span>}
               </Tooltip>
             </SidebarMenuItem>
           )}

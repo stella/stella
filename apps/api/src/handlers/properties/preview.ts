@@ -54,6 +54,7 @@ const previewBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "properties.preview" },
   contentDelivery: {

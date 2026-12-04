@@ -12,6 +12,7 @@ const syncAllTemplateClausesParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Re-pin every outdated clause link of one template to its clause's " +

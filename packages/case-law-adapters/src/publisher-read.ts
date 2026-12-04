@@ -38,7 +38,7 @@
  * Cancellation by the caller's signal also rejects.
  */
 
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import {
@@ -174,12 +174,51 @@ const readGatedResponse = async ({
  * payload verification ceiling, so anything larger could not be stored and
  * verified as a raw source payload anyway.
  */
+// parser-output-unchanged: a live response whose body differs from its stated length fails the read; a stored payload is never read through here.
+/** A body that ended before, or ran past, the length its response stated. */
+export class BodyLengthMismatchError extends TaggedError(
+  "BodyLengthMismatchError",
+)<{
+  message: string;
+  stated: number;
+  read: number;
+}> {}
+
+const CONTENT_LENGTH = /^\d{1,15}$/u;
+
+/**
+ * The length a response states for the bytes this reader receives, when it
+ * states one. A compressed body's `Content-Length` counts the compressed
+ * bytes, not the decoded ones read here, so it bounds nothing and is ignored.
+ */
+const statedBodyLength = (response: Response): number | undefined => {
+  const encoding = response.headers.get("content-encoding")?.trim();
+  if (
+    encoding !== undefined &&
+    encoding !== "" &&
+    encoding.toLowerCase() !== "identity"
+  ) {
+    return undefined;
+  }
+  const stated = response.headers.get("content-length")?.trim();
+  if (stated === undefined || !CONTENT_LENGTH.test(stated)) {
+    return undefined;
+  }
+  let length = 0;
+  for (const digit of stated) {
+    // The pattern above admits ASCII digits only.
+    length = length * 10 + ((digit.codePointAt(0) ?? 48) - 48);
+  }
+  return length;
+};
+
 /**
  * The body of a present read, whole, up to {@link PUBLISHER_BODY_MAX_BYTES}.
  * A body over the ceiling stops the read at the ceiling and is `too-large`; a
- * served but empty body is `empty-body`; a body that fails after the headers
- * is `thrown`. All three are failures to read, never a document. Any other
- * outcome passes through unread.
+ * served but empty body is `empty-body`; a body that fails after the headers,
+ * or whose length differs from the length its response states, is `thrown`.
+ * All are failures to read, never a document: a body cut short must not reach
+ * a parser as if it were whole. Any other outcome passes through unread.
  */
 const readBodyBytes = async (
   outcome: ReadOutcome<Response>,
@@ -215,9 +254,21 @@ const readBodyBytes = async (
       maxBytes: PUBLISHER_BODY_MAX_BYTES,
     });
   }
-  return bytes.value.length === 0
-    ? readUnavailable({ kind: "empty-body", status })
-    : readPresent(bytes.value);
+  if (bytes.value.length === 0) {
+    return readUnavailable({ kind: "empty-body", status });
+  }
+  const stated = statedBodyLength(outcome.value);
+  if (stated !== undefined && stated !== bytes.value.length) {
+    return readUnavailable({
+      kind: "thrown",
+      error: new BodyLengthMismatchError({
+        message: `Body of ${bytes.value.length} bytes where the response states ${stated}`,
+        stated,
+        read: bytes.value.length,
+      }),
+    });
+  }
+  return readPresent(bytes.value);
 };
 
 /**

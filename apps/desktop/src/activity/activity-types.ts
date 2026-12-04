@@ -68,6 +68,11 @@ export type ActivityAppExclusion = {
   name: string;
 };
 
+export type ActivityScopedExclusion = {
+  app: ActivityAppExclusion;
+  keyword: string;
+};
+
 /** A range filed under a matter by id. The matter's name is read under the
  * member's current access, never from local history. */
 export type ActivityManualAssignment = {
@@ -152,6 +157,7 @@ export type ActivitySettingsSnapshot = ActivityCaptureSettings &
     deletionStatus: ActivityDeletionStatus;
     retention: ActivityRetention;
     excludedApps: ActivityAppExclusion[];
+    scopedExclusions: ActivityScopedExclusion[];
     detectCalls: boolean;
     calendarSource: ActivityCalendarSource;
     otherAccountHistoryDays: number;
@@ -306,6 +312,12 @@ const isExclusion = (value: unknown): value is ActivityAppExclusion => {
   const { identifier, name } = value;
   return typeof identifier === "string" && typeof name === "string";
 };
+
+const isScopedExclusion = (value: unknown): value is ActivityScopedExclusion =>
+  isRecord(value) &&
+  isExclusion(value["app"]) &&
+  typeof value["keyword"] === "string" &&
+  value["keyword"].trim().length > 0;
 
 const isDraftedEntry = (value: unknown) => {
   if (!isRecord(value)) {
@@ -473,11 +485,13 @@ export const isActivitySettingsSnapshot = (
   if (!isRecord(value)) {
     return false;
   }
-  const { apps } = value;
+  const { apps, scopedExclusions } = value;
   return (
     isSettingsState(value) &&
     isRecordingState(value) &&
     Array.isArray(apps) &&
-    apps.every(isExclusion)
+    apps.every(isExclusion) &&
+    Array.isArray(scopedExclusions) &&
+    scopedExclusions.every(isScopedExclusion)
   );
 };

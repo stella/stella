@@ -1,6 +1,6 @@
 {
   "name": "@stll/ai-catalog",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Provider-neutral AI model roles, capabilities, and curated model metadata.",
   "keywords": [
     "ai",
@@ -29,6 +29,7 @@
     ".": "./src/index.ts",
     "./benchmark-frontier": "./src/benchmark-frontier.ts",
     "./benchmarks": "./src/benchmarks.ts",
+    "./deployment-capabilities": "./src/deployment-capabilities.ts",
     "./model-defaults-ledger": "./src/model-defaults-ledger.ts",
     "./transcription": "./src/transcription.ts"
   },

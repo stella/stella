@@ -1602,7 +1602,7 @@ const parseUpdateBody = async (
       routes: routes({
         "/line": {
           PATCH: defineEndpoint.public(
-            { body: updateInvoiceLine.config.body },
+            { effect: "write", body: updateInvoiceLine.config.body },
             ({ body: decoded }) => {
               received.push(decoded);
               return "ok";

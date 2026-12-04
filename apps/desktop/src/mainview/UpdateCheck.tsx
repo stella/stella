@@ -21,6 +21,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import type { DesktopErrorReport } from "../telemetry/desktop-telemetry";
@@ -29,12 +30,16 @@ import type { DesktopErrorReport } from "../telemetry/desktop-telemetry";
 export const UPDATER_STATE_EVENT = "updater-state";
 
 /** Reports a failure of the updater's view to the desktop's telemetry. */
-type ReportUpdaterFailure = (code: DesktopErrorReport["code"]) => void;
+type ReportUpdaterFailure = (
+  code: DesktopErrorReport["code"],
+  rejection?: unknown,
+) => void;
 
-const reportUpdaterFailure: ReportUpdaterFailure = (code) => {
+const reportUpdaterFailure: ReportUpdaterFailure = (code, rejection) => {
   reportDesktopError({
     code,
     operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+    ...rejectionReason(rejection),
     window: DESKTOP_TELEMETRY_WINDOWS.main,
   });
 };
@@ -70,7 +75,7 @@ const createUpdaterStore = (reportFailure: ReportUpdaterFailure) => {
     if (Result.isOk(answer)) {
       accept(answer.value);
     } else {
-      reportFailure(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed);
+      reportFailure(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed, answer.error);
     }
   };
 
@@ -81,8 +86,11 @@ const createUpdaterStore = (reportFailure: ReportUpdaterFailure) => {
       handler: (event) => {
         accept(event.payload);
       },
-      onError: () => {
-        reportFailure(DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed);
+      onError: (rejection) => {
+        reportFailure(
+          DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+          rejection,
+        );
       },
       // Read once the event is live, so no change falls between the two.
       onSubscribed: () => {

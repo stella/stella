@@ -268,6 +268,11 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   }),
 ];
 
+// The routes the phone layout walk visits. Redirect aliases are skipped: each
+// target is its own entry in the table.
+export const PHONE_ROUTE_DEFS: readonly SmokeRouteDef[] =
+  SMOKE_ROUTE_DEFS.filter((def) => def.expectation?.kind !== "redirectsTo");
+
 /** The validated scale fixture grants lists to both measured organizations. */
 // These routes need richer domain setup than cheap route smoke should own.
 // Keeping them explicit means a newly added authenticated route fails the

@@ -1,29 +1,33 @@
 import type { Locator } from "@playwright/test";
 
+import { TOUCH_TARGET_REACH_PX } from "@stll/ui/touch-target";
+
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
 /**
- * A chip control's touch target: under a coarse pointer a pseudo-element at
- * least 24px square centred on the control, which leaves the chip's drawing
- * at the chip scale and stops short of the neighbouring control's target.
+ * A chip control's touch target: under a coarse pointer a pseudo-element
+ * reaching the shared 2px past the control on every side, which leaves the
+ * chip's drawing at the chip scale and stops short of the neighbouring
+ * control.
  */
 const touchTarget = async (control: Locator) =>
   await control.evaluate((element) => {
+    const box = element.getBoundingClientRect();
     const after = getComputedStyle(element, "::after");
     return {
       control: getComputedStyle(element).position,
       position: after.position,
-      minHeight: after.minHeight,
-      minWidth: after.minWidth,
+      reachX: Math.round((Number.parseFloat(after.width) - box.width) / 2),
+      reachY: Math.round((Number.parseFloat(after.height) - box.height) / 2),
     };
   });
 
 const FINGER_TARGET = {
   control: "relative",
   position: "absolute",
-  minHeight: "24px",
-  minWidth: "24px",
+  reachX: TOUCH_TARGET_REACH_PX,
+  reachY: TOUCH_TARGET_REACH_PX,
 };
 
 for (const pointer of ["fine", "coarse"]) {

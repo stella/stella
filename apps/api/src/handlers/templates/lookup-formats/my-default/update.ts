@@ -9,6 +9,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { setLookupFormatUserDefault } from "@/api/lib/templates/lookup-formats/set-user-default";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Choose or clear your own default company specification format for a business registry, overriding the organization's default for you alone.",

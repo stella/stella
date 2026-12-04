@@ -31,6 +31,7 @@ import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 const THREAD_FILE_CLEANUP_BATCH_SIZE = 200;
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete one of your own chat threads with its messages and the " +

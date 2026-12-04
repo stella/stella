@@ -17,6 +17,7 @@ import {
 } from "./shared";
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   description:

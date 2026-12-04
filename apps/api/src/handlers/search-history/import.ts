@@ -28,6 +28,7 @@ import {
 } from "./scope-precondition";
 
 const config = {
+  effect: "write",
   contract: "patch",
   query: searchHistoryScopeQuery,
   permissions: { searchHistory: ["create"] },

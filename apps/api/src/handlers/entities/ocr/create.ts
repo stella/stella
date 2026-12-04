@@ -36,6 +36,7 @@ const createOcrParams = workspaceParams({
 const createOcrBody = v.object({ fieldId: resourceIdSchema("field") });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Queue an unencrypted PDF field for the next searchable-text " +

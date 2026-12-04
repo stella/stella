@@ -21,6 +21,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Archive a matter: it stops being writable and is cleared from members' " +

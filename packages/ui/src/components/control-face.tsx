@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
 
-import { ChevronDownIcon, ChevronsUpDownIcon } from "../icons";
+import { ChevronDownIcon, ChevronsUpDownIcon, SearchIcon } from "../icons";
 import { CONTROL_SIZE } from "../lib/control-size";
 import type { ControlSize } from "../lib/control-size";
 import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
@@ -15,8 +15,14 @@ import {
 } from "./button-classes";
 import type { ButtonTokenVariant } from "./button.shared";
 import {
-  FIELD_CLASS_NAME,
   FIELD_DESCRIPTION_CLASS_NAME,
+  fieldBoxClassName,
+  formBoxClassName,
+} from "./field-classes";
+import type {
+  FieldDensity,
+  FieldLayout,
+  FormArrangement,
 } from "./field-classes";
 import {
   INPUT_CONTROL_CLASS_NAME,
@@ -24,6 +30,11 @@ import {
   INPUT_SIZE_CLASS_NAMES,
 } from "./input-control";
 import { LABEL_VARIANT_CLASS_NAME } from "./label-classes";
+import {
+  SEARCH_FIELD_FACE_BOX_CLASS,
+  SEARCH_FIELD_FACE_LINE_CLASS,
+} from "./search-field-classes";
+import type { SearchFieldFaceSize } from "./search-field-classes";
 import {
   SELECT_TRIGGER_ICON_CLASS_NAME,
   SELECT_TRIGGER_SIZE_CLASS_NAMES,
@@ -35,7 +46,9 @@ import {
   TABS_LIST_BASE_CLASS,
   TABS_LIST_DEFAULT_CLASS,
   TABS_TAB_CLASS,
+  TABS_TAB_SIZE_CLASS,
 } from "./tabs-classes";
+import type { TabsSize } from "./tabs-classes";
 import {
   CHECKBOX_CLASS_NAME,
   SWITCH_ROOT_CLASS_NAME,
@@ -181,6 +194,31 @@ export const InputFace = ({
       {children}
     </span>
   </span>
+);
+
+/**
+ * A search field's face: the box, the magnifier and the placeholder, at the
+ * same size as the `SearchField` it stands in for.
+ */
+export const SearchFieldFace = ({
+  children,
+  className,
+  size = "default",
+}: {
+  /** The placeholder line, as the field shows it while empty. */
+  children?: ReactNode;
+  /** Classes for the box (its share of the row). */
+  className?: string | undefined;
+  size?: SearchFieldFaceSize;
+}) => (
+  <InputFace
+    className={cn(SEARCH_FIELD_FACE_BOX_CLASS[size], className)}
+    fieldClassName={SEARCH_FIELD_FACE_LINE_CLASS[size]}
+    icon={<SearchIcon />}
+    size={size}
+  >
+    {children}
+  </InputFace>
 );
 
 type SelectTriggerFaceProps = {
@@ -368,28 +406,27 @@ export const ChoiceFace = ({
   </span>
 );
 
-/**
- * How a field's face lays out its parts, in `Form`'s names: `stack` puts the
- * caption over the control over its lines (the field's column), `inline` a
- * checkbox or switch beside its caption.
- */
-type FieldFaceLayout = "stack" | "inline";
-
-const FIELD_FACE_LAYOUT_CLASS_NAMES = {
-  stack: "",
-  inline: "flex-row items-center",
-} as const satisfies Record<FieldFaceLayout, string>;
+type FormFaceProps = FormArrangement & {
+  children: ReactNode;
+  /** Places the box, as on `Form`. */
+  className?: string | undefined;
+  /** The live form's landmark (`search`). */
+  role?: "search" | undefined;
+};
 
 /**
- * How close a field's face sets its parts: `snug` a step closer (a checkbox
- * row over its line).
+ * A form's box, as `Form` draws it: a pending view's column of field faces
+ * takes the live form's `layout` and `density`, so the two share one box.
  */
-type FieldFaceDensity = "default" | "snug";
-
-const FIELD_FACE_DENSITY_CLASS_NAMES = {
-  default: "",
-  snug: "gap-1",
-} as const satisfies Record<FieldFaceDensity, string>;
+export const FormFace = (props: FormFaceProps) => (
+  <div
+    className={cn(formBoxClassName(props), props.className)}
+    data-slot="form-face"
+    role={props.role}
+  >
+    {props.children}
+  </div>
+);
 
 /**
  * A form field's face, as `Field` draws it: the caption, the control's face
@@ -398,21 +435,16 @@ const FIELD_FACE_DENSITY_CLASS_NAMES = {
 export const FieldFace = ({
   children,
   className,
-  density = "default",
-  layout = "stack",
+  density,
+  layout,
 }: {
   children: ReactNode;
   className?: string | undefined;
-  density?: FieldFaceDensity | undefined;
-  layout?: FieldFaceLayout | undefined;
+  density?: FieldDensity | undefined;
+  layout?: FieldLayout | undefined;
 }) => (
   <div
-    className={cn(
-      FIELD_CLASS_NAME,
-      FIELD_FACE_LAYOUT_CLASS_NAMES[layout],
-      FIELD_FACE_DENSITY_CLASS_NAMES[density],
-      className,
-    )}
+    className={cn(fieldBoxClassName({ density, layout }), className)}
     data-slot="field-face"
   >
     {children}
@@ -441,12 +473,15 @@ export const FieldDescriptionFace = ({
  */
 export const TabsFace = ({
   activeIndex = 0,
+  size = "default",
   tabs,
 }: {
   /** The tabs in order, each with its label (or a bar). */
   tabs: readonly { key: string; label: ReactNode }[];
   /** Which tab is open when the strip mounts. */
   activeIndex?: number | undefined;
+  /** The live strip's size (`TabsList`'s `size`). */
+  size?: TabsSize | undefined;
 }) => (
   <span
     aria-hidden="true"
@@ -462,6 +497,7 @@ export const TabsFace = ({
       <span
         className={cn(
           TABS_TAB_CLASS,
+          TABS_TAB_SIZE_CLASS[size],
           index === activeIndex && "text-foreground",
         )}
         key={tab.key}

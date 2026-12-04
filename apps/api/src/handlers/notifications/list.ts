@@ -24,6 +24,7 @@ import {
 } from "./read-model";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "List the caller's own notifications in their active organization, newest " +

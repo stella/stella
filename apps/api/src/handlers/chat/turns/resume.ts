@@ -41,6 +41,7 @@ import {
 } from "@/api/lib/sse";
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: {
     type: "none",

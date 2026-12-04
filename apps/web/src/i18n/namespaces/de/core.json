@@ -475,6 +475,16 @@
       "aiUnknown": "Die KI-Anfrage ist fehlgeschlagen. Versuchen Sie es erneut.",
       "alreadyOrganizationMember": "Diese Person ist bereits Mitglied dieser Organisation.",
       "browserSiteGrantLimitReached": "Sie können höchstens 100 Websites erlauben. Entfernen Sie zuerst eine unter Einstellungen, Verbindungen.",
+      "chatShareAlreadyParticipant": "Dieser Chat ist bereits mit dieser Person geteilt.",
+      "chatShareInviteeIsOwner": "Dieser Chat gehört bereits Ihnen. Wählen Sie eine Person aus, mit der Sie ihn teilen möchten.",
+      "chatShareInviteeLacksMatterAccess": "Diese Person kann eine Akte, auf die sich dieser Chat stützt, nicht öffnen. Geben Sie ihr zuerst Zugriff auf die Akte und teilen Sie dann den Chat.",
+      "chatShareInviteeNotMember": "Diese Person ist kein Mitglied Ihrer Organisation, daher kann der Chat nicht mit ihr geteilt werden.",
+      "chatShareLimitReached": "Dieser Chat ist bereits mit der höchstmöglichen Zahl von Personen geteilt. Entfernen Sie jemanden, bevor Sie eine weitere Person hinzufügen.",
+      "chatShareMatterShareCannotBeLeft": "Sie sehen diesen Chat, weil er mit allen in seiner Akte geteilt ist. Nur die Person, der er gehört, kann das Teilen beenden.",
+      "chatShareNotParticipant": "Diese Person hat keinen Zugriff mehr auf diesen Chat.",
+      "chatShareNotSharedWithMatter": "Dieser Chat ist nicht mehr mit seiner Akte geteilt.",
+      "chatShareOwnerOnly": "Nur die Person, der dieser Chat gehört, kann das tun.",
+      "chatShareThreadHasNoMatter": "Dieser Chat gehört zu keiner Akte und kann daher nicht mit einer Akte geteilt werden. Teilen Sie ihn stattdessen mit einzelnen Personen.",
       "clauseDirectivesInvalid": "Eine verknüpfte Klausel enthält ungültige Anweisungen. Korrigieren Sie die Klausel, bevor Sie die Vorlage ausfüllen.",
       "clauseDirectivesInvalidDetails": "Die Klausel {clauseName} im Platzhalter {slotName} enthält ungültige Direktiven. Öffnen Sie den Klauseleditor, korrigieren Sie die angegebenen Absätze und füllen Sie die Vorlage erneut aus.",
       "clauseDirectivesOverrideInvalidDetails": "Die Überschreibung für Klausel {clauseName} im Platzhalter {slotName} enthält ungültige Anweisungen. Korrigieren Sie die Überschreibung für diesen Ausfüllvorgang und versuchen Sie es erneut.",
@@ -519,6 +529,7 @@
       "matterStewardHandoverRequired": "Wenn nur zugewiesene Personen eine Akte sehen, muss ihr mindestens ein Teammitglied zugewiesen bleiben. Weisen Sie zuerst jemanden zu.",
       "matterVisibilityWideningUnconfirmed": "Diese Änderung macht die Akte für mehr Personen sichtbar. Bestätigen Sie sie und versuchen Sie es erneut.",
       "mcpAuthorizationApprovalRequired": "Ein Administrator muss diesen Connector genehmigen, bevor Sie eine Verbindung herstellen können.",
+      "mcpOAuthRegistrationRefused": "Der Dienst hinter diesem Connector hat die Registrierung von stella abgelehnt. Bitten Sie einen Administrator, diesen Connector zu prüfen.",
       "notOrganizationMember": "Sie sind kein Mitglied dieser Organisation.",
       "organizationDataBoxLimitReached": "Diese Organisation hat die Höchstzahl an Databoxen erreicht. Entfernen Sie eine Databox, bevor Sie eine weitere hinzufügen.",
       "organizationDataBoxesChanged": "Die Databoxen der Organisation wurden zwischenzeitlich geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
@@ -528,6 +539,8 @@
       "providerRateLimited": "Das Anfragelimit des Anbieters wurde erreicht. Versuchen Sie es in Kürze erneut.",
       "runActiveLimitReached": "Ihre Organisation hat das Limit für gleichzeitig laufende Vorgänge erreicht. Warten Sie, bis einer abgeschlossen ist, und versuchen Sie es erneut.",
       "runDailyLimitReached": "Ihre Organisation hat das Tageslimit für Vorgänge erreicht. Versuchen Sie es nach Mitternacht (Europe/Prague) erneut.",
+      "scimOperationFailed": "Die SCIM-Änderung konnte nicht abgeschlossen werden. Versuchen Sie es gleich noch einmal.",
+      "scimTokenLimitReached": "Das Token-Limit ist erreicht. Widerrufen Sie zuerst ein Token, das Sie nicht mehr verwenden.",
       "sharepointAccessDenied": "Microsoft hat den Zugriff auf diese Website, Bibliothek oder Datei verweigert.",
       "sharepointFileTooLarge": "Diese Datei ist zu groß für den Import.",
       "sharepointInvalidCursor": "Die Liste hat sich während des Durchsuchens geändert. Öffnen Sie den Ordner erneut.",
@@ -542,6 +555,21 @@
       "skillFromChatThreadNotFound": "Diese Konversation wurde nicht gefunden.",
       "skillFromChatWithdrawn": "Der Inhalt dieser Konversation wurde zurückgezogen, daher kann daraus kein Skill erstellt werden.",
       "skillSourceUnreachable": "Die Skill-Quelle konnte nicht geladen werden. Prüfen Sie, ob der Link auf ein öffentliches GitHub-Repository verweist, oder versuchen Sie es später erneut.",
+      "ssoAlreadyReviewed": "Diese Anfrage wurde bereits genehmigt oder abgelehnt.",
+      "ssoDomainAlreadyExists": "Diese Domain ist bereits hinzugefügt.",
+      "ssoDomainDnsFailed": "Die DNS-Abfrage ist fehlgeschlagen. Versuchen Sie es in ein paar Minuten erneut.",
+      "ssoDomainVerifiedElsewhere": "Eine andere Organisation hat diese Domain bereits bestätigt.",
+      "ssoInvalidConfig": "Die Verbindungseinstellungen sind ungültig. Prüfen Sie die Werte Ihres Identitätsanbieters.",
+      "ssoInvalidUrl": "Geben Sie eine gültige https-Adresse ein.",
+      "ssoLastProviderWhileRequired": "Dies ist der letzte Identitätsanbieter, während SSO verpflichtend ist. Machen Sie SSO zuerst optional.",
+      "ssoMembersNotSignedIn": "Einige Mitglieder haben sich noch nicht über SSO angemeldet. Alle müssen sich einmal über SSO anmelden, bevor es verpflichtend werden kann.",
+      "ssoOidcInvalidDocument": "Die Adresse lieferte keine gültige OpenID-Connect-Konfiguration.",
+      "ssoOidcIssuerMismatch": "Der Aussteller in der Konfiguration des Anbieters stimmt nicht mit der eingegebenen Adresse überein.",
+      "ssoOidcUnsupportedIssuer": "Dieser Identitätsanbieter wird nicht unterstützt.",
+      "ssoProviderRequired": "Verbinden Sie einen Identitätsanbieter, bevor Sie SSO verpflichtend machen.",
+      "ssoProviderUnreachable": "Der Identitätsanbieter war nicht erreichbar. Versuchen Sie es gleich noch einmal.",
+      "ssoSamlMetadataInvalidDocument": "Die Datei oder Adresse enthält keine gültigen SAML-Metadaten.",
+      "ssoSeatLimitReached": "Das Platzlimit ist erreicht. Erhöhen Sie es, um weitere Personen zu genehmigen.",
       "thirdPartyBoundaryRefusal": "Die Anfrage hat versucht, Inhalte außerhalb des erlaubten Arbeitsbereichs-Kontexts zu verwenden.",
       "usageLimitExceeded": "Nutzungslimit erreicht.",
       "validationInvalid": "Ein Feld enthält einen Wert, der nicht gespeichert werden kann.",
@@ -634,6 +662,7 @@
   "navigation": {
     "chat": "Chat",
     "contacts": "Kontakte",
+    "goToMatters": "Zu Akten",
     "inbox": "Posteingang",
     "knowledge": "Analytik",
     "openClipboardHistory": "Zwischenablageverlauf öffnen",
@@ -720,7 +749,10 @@
     "registryCredentialUserAgent": "Kontaktangaben für die SEC",
     "registryCredentialUserAgentHint": "Geben Sie den Organisationsnamen und eine Kontakt-E-Mail-Adresse ein. Die Angaben werden für alle in Ihrer Organisation sicher gespeichert.",
     "registryDetails": {
-      "enrichmentUnavailable": "Details aus dem Unternehmensregister sind vorübergehend nicht verfügbar"
+      "enrichmentUnavailable": "Details aus dem Unternehmensregister sind vorübergehend nicht verfügbar",
+      "tradeLicence": "Gewerbeberechtigung",
+      "tradeLicencesAbsent": "In ARES sind keine Gewerbeberechtigungen eingetragen.",
+      "tradeRegisterUnavailable": "Die Angaben aus dem Gewerberegister sind vorübergehend nicht verfügbar."
     },
     "registryKrsHint": "KRS sucht nach der Registernummer, nicht nach dem Firmennamen. Geben Sie eine zehnstellige KRS-Nummer einschließlich führender Nullen ein (z. B. 0000006865).",
     "registryNameSearchNotFound": "Kein verifiziertes Unternehmen stimmt mit diesem Namen überein. Folgende Kandidaten wurden verworfen:",
@@ -758,6 +790,16 @@
       "month": "Letzte 30 Tage",
       "week": "Letzte 7 Tage",
       "year": "Letztes Jahr"
+    }
+  },
+  "session": {
+    "expired": "Ihre Sitzung ist abgelaufen",
+    "expiredDescription": "Melden Sie sich in einem neuen Tab an. Ihre Eingaben bleiben auf dieser Seite erhalten.",
+    "signIn": "Anmelden",
+    "sso": {
+      "continueWithSso": "Mit SSO fortfahren",
+      "signInRequiredDescription": "Diese Organisation erfordert die Anmeldung über ihren Identitätsanbieter. Ihre Sitzungen in anderen Organisationen bleiben aktiv.",
+      "signInRequiredTitle": "SSO-Anmeldung erforderlich"
     }
   },
   "success": {

@@ -18,6 +18,7 @@ import { toSavedSearchResponse } from "./response";
 import { createSavedSearchBodySchema } from "./schema";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { savedSearch: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

@@ -304,6 +304,7 @@ const validateAttachmentInputs = async (
 
 const addEntries = createSafeHandler(
   {
+    effect: "write",
     moneyResponse: invoiceTotalMoneyResponse,
     contract: "patch",
     description:

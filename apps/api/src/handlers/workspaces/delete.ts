@@ -15,6 +15,7 @@ import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete a matter with its documents, tasks, fields and " +

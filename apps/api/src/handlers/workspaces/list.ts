@@ -35,6 +35,7 @@ import { readWorkspaceListRows } from "@/api/lib/workspaces/list-query";
 import { effectiveMatterVisibility } from "@/api/lib/workspaces/matter-visibility";
 
 const config = {
+  effect: "read",
   contract: "patch",
   description: "List the matters you can access.",
   permissions: {

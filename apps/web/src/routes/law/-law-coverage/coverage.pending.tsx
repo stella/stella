@@ -122,7 +122,7 @@ export const CoverageHero = ({
   legend: ReactNode;
 }) => (
   <div
-    className="grid items-center gap-6 py-2 md:grid-cols-2"
+    className="grid grid-cols-1 items-center gap-6 py-2 md:grid-cols-2"
     data-slot="law-coverage-hero"
   >
     <div className="flex flex-col gap-5">

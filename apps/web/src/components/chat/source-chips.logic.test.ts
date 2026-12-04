@@ -373,7 +373,7 @@ describe("external source extraction from tool output", () => {
 const decisionPart = (output: unknown) => ({
   type: "tool-call" as const,
   id: "search",
-  name: "infosoud_lookup_case" as const,
+  name: "lookup_court_proceeding" as const,
   state: "complete" as const,
   arguments: "{}",
   input: {},

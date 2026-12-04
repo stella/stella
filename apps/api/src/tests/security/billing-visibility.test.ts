@@ -228,6 +228,7 @@ test.each(["plain", "status"] as const)(
   async (shape) => {
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,

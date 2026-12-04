@@ -327,6 +327,7 @@ const sellerProfileIsAvailable = async (
 
 const updateInvoice = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Change a draft invoice's number, issue date (invoiceDate), taxable " +

@@ -34,6 +34,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const config = {
+  effect: "write",
   contract: "patch",
   // The run is queued here; its worker takes a background slot.
   actionAdmission: {

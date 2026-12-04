@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
+import path from "node:path";
 
 import {
   assessMeasurements,
@@ -141,4 +142,29 @@ test("raw numeric coercions count non-literal conversions and ignore syntax nois
       metrics: [guard],
     }).allowed,
   ).toBe(false);
+});
+
+test("providers without a runtime count the entries of their one list", async () => {
+  const guard =
+    RATCHET_METRICS.find(({ id }) => id === "ai-providers-without-runtime") ??
+    panic("Missing providers-without-runtime metric");
+  if (guard.scope !== "file") {
+    panic("Expected a file metric for providers without a runtime");
+  }
+  const file = "packages/ai-catalog/src/index.ts";
+  expect(guard.include).toEqual([file]);
+  const listed = (entries: string) =>
+    guard.count(
+      `export const AI_PROVIDERS_WITHOUT_RUNTIME = [${entries}] as const;\nexport const OTHER = ["a", "b", "c"] as const;`,
+      { file, role: "head" },
+    );
+  expect(listed('"openai_compatible", "huggingface"')).toBe(2);
+  expect(listed('"huggingface"')).toBe(1);
+  expect(listed("")).toBe(0);
+  expect(
+    guard.count(
+      await Bun.file(path.resolve(import.meta.dir, "..", file)).text(),
+      { file, role: "head" },
+    ),
+  ).toBe(2);
 });

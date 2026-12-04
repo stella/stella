@@ -30,6 +30,7 @@ const updateAnonymizationBlacklistBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

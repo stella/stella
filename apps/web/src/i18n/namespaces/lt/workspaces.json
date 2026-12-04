@@ -869,7 +869,21 @@
       "wasNamed": "anksčiau {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Nepavyko įkelti teismų sąrašo.",
+      "description": "Ieškokite bylos Čekijos teismų registre. Registro duomenys pateikiami čekų kalba.",
+      "events": "Užregistruoti įvykiai",
+      "fileNumber": "Teismo bylos numeris",
+      "fileNumberExample": "pvz., 21 C 123/2024",
+      "hearings": "Teismo posėdžiai",
+      "importAndTrack": "Importuoti ir sekti",
+      "importFailed": "Nepavyko importuoti posėdžių ir įvykių. Bandykite dar kartą.",
+      "imported": "Pridėta: {created}. Jau buvo byloje: {skipped}.",
+      "lookupFailed": "Bylos paieška nepavyko. Patikrinkite bylos numerį ir bandykite dar kartą.",
+      "lookupRequired": "Pasirinkite teismą ir įrašykite bylos numerį.",
+      "notFound": "Pasirinktame teisme byla tokiu numeriu nerasta.",
+      "relatedCases": "Susijusios bylos",
+      "title": "InfoSoud",
+      "trackingDescription": "Įtraukite teismo posėdžius ir įvykius į šią bylą ir sekite jų pasikeitimus per „InfoSoud“."
     },
     "justification": "Pagrindimas:",
     "kanban": {
@@ -1425,7 +1439,10 @@
         "week": "Savaitė"
       },
       "useTemplate": "Naudoti išankstinį nustatymą…",
-      "viewSettings": "Rodinio nustatymai"
+      "viewSettings": "Rodinio nustatymai",
+      "viewSettingsFiltersActive": "Rodinio nustatymai, filtrai aktyvūs",
+      "viewSettingsFiltersAndSortActive": "Rodinio nustatymai, filtrai ir rikiavimas aktyvūs",
+      "viewSettingsSortActive": "Rodinio nustatymai, rikiavimas aktyvus"
     },
     "visibility": {
       "adminsAndAssigned": "Administratoriai ir priskirtieji",

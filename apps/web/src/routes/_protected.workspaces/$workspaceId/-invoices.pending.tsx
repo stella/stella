@@ -25,11 +25,13 @@ export const InvoicesShell = ({
   children: ReactNode;
 }) => (
   <div className="flex h-full flex-col">
-    <header className="flex items-center justify-between border-b px-4 py-3">
+    {/* The actions wrap under the title on a phone instead of running past
+        the screen's edge. */}
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
       <h1 className="text-sm font-medium">
         <PendingText id="common.invoices" />
       </h1>
-      <div className="flex items-center gap-2">{actions}</div>
+      <div className="flex flex-wrap items-center gap-2">{actions}</div>
     </header>
     <ScrollArea className="flex-1">
       <div className="p-4">{children}</div>

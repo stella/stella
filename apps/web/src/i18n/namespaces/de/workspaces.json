@@ -869,7 +869,21 @@
       "wasNamed": "war {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Die Gerichtsliste konnte nicht geladen werden.",
+      "description": "Suchen Sie nach einem Verfahren im tschechischen Gerichtsregister. Die Verfahrensdaten werden auf Tschechisch angezeigt.",
+      "events": "Erfasste Ereignisse",
+      "fileNumber": "Gerichtliches Aktenzeichen",
+      "fileNumberExample": "z. B. 21 C 123/2024",
+      "hearings": "Verhandlungstermine",
+      "importAndTrack": "Importieren und verfolgen",
+      "importFailed": "Termine und Ereignisse konnten nicht importiert werden. Versuchen Sie es erneut.",
+      "imported": "Hinzugefügt: {created}. Bereits in der Akte: {skipped}.",
+      "lookupFailed": "Das Verfahren konnte nicht abgerufen werden. Prüfen Sie das Aktenzeichen und versuchen Sie es erneut.",
+      "lookupRequired": "Wählen Sie ein Gericht aus und geben Sie das Aktenzeichen ein.",
+      "notFound": "Bei diesem Gericht wurde kein Verfahren mit diesem Aktenzeichen gefunden.",
+      "relatedCases": "Verbundene Verfahren",
+      "title": "InfoSoud",
+      "trackingDescription": "Übernehmen Sie Termine und Ereignisse aus dem Gerichtsregister in diese Akte und halten Sie sie über InfoSoud aktuell."
     },
     "justification": "Begründung:",
     "kanban": {
@@ -1425,7 +1439,10 @@
         "week": "Woche"
       },
       "useTemplate": "Voreinstellung verwenden…",
-      "viewSettings": "Ansichtseinstellungen"
+      "viewSettings": "Ansichtseinstellungen",
+      "viewSettingsFiltersActive": "Ansichtseinstellungen, Filter aktiv",
+      "viewSettingsFiltersAndSortActive": "Ansichtseinstellungen, Filter und Sortierung aktiv",
+      "viewSettingsSortActive": "Ansichtseinstellungen, Sortierung aktiv"
     },
     "visibility": {
       "adminsAndAssigned": "Admins und Zugewiesene",

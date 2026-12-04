@@ -1,0 +1,13 @@
+{
+  "result": {
+    "subject": {
+      "nip": "7740001454",
+      "status": "Podmiot o podanym identyfikatorze podatkowym NIP jest zarejestrowany jako podatnik VAT czynny",
+      "statusCode": "C",
+      "statusVat": "Czynny",
+      "requestedDate": "02-12-2026",
+      "responseDateTime": "02-12-2026 11:25:56",
+      "requestId": "etPq5-99dln4k"
+    }
+  }
+}

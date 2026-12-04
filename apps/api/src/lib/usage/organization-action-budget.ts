@@ -122,6 +122,7 @@ export const FREE_WITHOUT_OWN_KEY = {
   "versions.summarize": "counts",
   "properties.suggest-prompt": "off",
   "properties.preview": "counts",
+  "cells.translate": "counts",
   "search.refine": "counts",
   "search.summarize": "counts",
   "email.summarize": "counts",

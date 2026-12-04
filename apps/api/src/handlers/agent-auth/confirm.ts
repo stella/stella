@@ -16,6 +16,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
  * exchange. Ownership comes from the validated session — never the body.
  */
 const config = {
+  effect: "write",
   contract: "patch",
   body: v.object({
     user_code: v.pipe(

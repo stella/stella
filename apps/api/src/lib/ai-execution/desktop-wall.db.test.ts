@@ -5,7 +5,7 @@ import * as v from "valibot";
 
 import "@/api/tests/setup-env";
 
-import type { AIRanOn } from "@stll/api-contract/ai-execution";
+import { type AIRanOn, aiRanOnSchema } from "@stll/api-contract/ai-execution";
 import {
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_PROTOCOL,
@@ -35,7 +35,11 @@ import type { RlsDatabase } from "@/api/db/scoped";
 import type { RootDatabase, Transaction } from "@/api/db/types";
 import { registerMockAI } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
+import { createAskEmail } from "@/api/handlers/ai/ask-email";
+import { createDraftEmail } from "@/api/handlers/ai/draft-email";
+import { createSummarizeEmail } from "@/api/handlers/ai/summarize";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   customerCompletionDeps,
   type CustomerObjectDeps,
@@ -131,6 +135,8 @@ type Behaviour =
   | { type: "answer"; text: string }
   | { type: "finish"; outcome: "limit_reached" };
 
+const DAY_MS = 86_400_000;
+
 /** A member's computer: connected, with Claude Code taking completions. */
 const connectComputer = async () => {
   const desktopId = Bun.randomUUIDv7();
@@ -165,10 +171,18 @@ const connectComputer = async () => {
   return binding;
 };
 
+/**
+ * The computer goes away, as a closed socket leaves it: not connected, and
+ * last seen before the next case's computer, which a member's computers are
+ * read newest first by.
+ */
 const disconnect = async (desktopId: string) => {
   await testDb
     .update(desktopRunners)
-    .set({ connection: "disconnected" })
+    .set({
+      connection: "disconnected",
+      lastSeenAt: new Date(clock.now() - DAY_MS),
+    })
     .where(eq(desktopRunners.desktopId, desktopId));
 };
 
@@ -423,7 +437,65 @@ const proofDeps = (
   return { cloud, deps };
 };
 
-type KindRun = { text: string; ranOn: AIRanOn | null };
+/**
+ * What an owned kind's handler answered: its text, and where it ran, which
+ * every owned kind's response must say (`ownedResult`).
+ */
+type KindRun = { text: string; ranOn: AIRanOn };
+
+/**
+ * One Outlook email action through its real handler: the email travels in
+ * the request, and the handler answers with its text under `field`.
+ */
+const driveEmailHandler = async ({
+  actionKind,
+  handler,
+  body,
+  field,
+}: {
+  actionKind: (typeof OWNED_COMPLETION_KINDS)[number];
+  handler: {
+    handler: (context: never) => Promise<unknown>;
+  };
+  body: Record<string, unknown>;
+  field: "summary" | "draft" | "answer";
+}): Promise<KindRun> => {
+  const context = createTestHandlerContext<Record<string, unknown>>({
+    audit: NO_AUDIT,
+    session: { activeOrganizationId: ids.orgA },
+    user: { id: ids.userA1 },
+    safeDb: memberSafeDb(),
+    scopedDb: asTestRaw<ScopedDb>(
+      createScopedDb(markRlsDatabase(testDb), [], ids.orgA, ids.userA1),
+    ),
+    modelAdmission: admitFixtureModelDispatch({
+      userId: ids.userA1,
+      organizationId: ids.orgA,
+      actionKind,
+      modelTier: MANAGED_MODEL_TIER.standard,
+    }),
+    orgAIConfig: null,
+    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+    managedAIResidency: "eu",
+    promptCachingEnabled: false,
+    getWorkspaceAccess: async () =>
+      await Promise.reject(new Error("the email names no matter")),
+    request: new Request("https://api.example.test/email"),
+    body,
+  });
+  const response = await handler.handler(asTestRaw<never>(context));
+  const answered = v.parse(v.record(v.string(), v.unknown()), response);
+  const checked = v.safeParse(
+    v.object({ text: v.string(), ranOn: aiRanOnSchema }),
+    { text: answered[field], ranOn: answered["ranOn"] },
+  );
+  if (!checked.success) {
+    throw new Error(
+      `the handler answered ${JSON.stringify(response).slice(0, 400)}`,
+    );
+  }
+  return { text: checked.output.text, ranOn: checked.output.ranOn };
+};
 
 /** How the proof drives each owned kind's real handler. */
 const OWNED_KIND_DRIVERS: Record<
@@ -533,7 +605,7 @@ const OWNED_KIND_DRIVERS: Record<
     const checked = v.safeParse(
       v.object({
         narrative: v.string(),
-        ranOn: v.optional(v.nullable(v.looseObject({ target: v.string() }))),
+        ranOn: aiRanOnSchema,
       }),
       response,
     );
@@ -545,9 +617,36 @@ const OWNED_KIND_DRIVERS: Record<
     const parsed = checked.output;
     return {
       text: parsed.narrative,
-      ranOn: asTestRaw<AIRanOn | null>(parsed.ranOn ?? null),
+      ranOn: parsed.ranOn,
     };
   },
+  "email.summarize": async (deps) =>
+    await driveEmailHandler({
+      actionKind: "email.summarize",
+      handler: createSummarizeEmail(deps),
+      body: { text: "Please confirm the lease signing on 5 May at 10:00." },
+      field: "summary",
+    }),
+  "email.draft-reply": async (deps) =>
+    await driveEmailHandler({
+      actionKind: "email.draft-reply",
+      handler: createDraftEmail(deps),
+      body: {
+        intent: "Confirm the time and thank them.",
+        originalBody: "Can we sign the lease on 5 May at 10:00?",
+      },
+      field: "draft",
+    }),
+  "email.ask": async (deps) =>
+    await driveEmailHandler({
+      actionKind: "email.ask",
+      handler: createAskEmail(deps),
+      body: {
+        question: "When is the signing?",
+        originalBody: "Can we sign the lease on 5 May at 10:00?",
+      },
+      field: "answer",
+    }),
 };
 
 /**

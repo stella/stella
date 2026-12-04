@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "لا توجد إشعارات بعد",
+    "emptyUnread": "لا توجد إشعارات غير مقروءة",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "مسار العمل <bdi>{flowName}</bdi> بانتظار موافقتك",
@@ -100,6 +101,23 @@
       "apiKeyPlaceholder": "أدخل مفتاح API الخاص بك",
       "apiKeySaved": "تم حفظ المفتاح {key}",
       "apiKeyUpdatePlaceholder": "أدخل مفتاحًا جديدًا للتحديث",
+      "azure": {
+        "addDeployment": "إضافة عملية نشر",
+        "chooseDeployments": "اختر عملية نشر من Azure لكل وضع مطلوب ضمن خيارات متقدمة.",
+        "chooseFamily": "اختر عائلة نماذج عملية النشر أولًا.",
+        "deploymentDuplicate": "{deployment} موجود في القائمة بالفعل.",
+        "deploymentInvalid": "يبدأ اسم عملية النشر بحرف أو رقم، ولا يحتوي إلا على أحرف وأرقام ونقاط وشرطات وشرطات سفلية، بحد أقصى 64 حرفًا.",
+        "deploymentLimit": "القائمة ممتلئة. أزل عملية نشر لإضافة أخرى.",
+        "deployments": "عمليات النشر",
+        "deploymentsHint": "أدخل اسم كل عملية نشر تمامًا كما يظهر في Azure.",
+        "endpointHint": "نقطة نهاية المورد أو نقطة نهاية مشروع Foundry، كما تظهر في بوابة Azure. تُستدعى عمليات النشر دائمًا عبر المورد نفسه، وعمليات نشر Claude عبر مضيف Foundry الخاص به.",
+        "family": "عائلة النماذج",
+        "familyFor": "عائلة نماذج {deployment}",
+        "needsValidation": "أدخل نقطة نهاية هذا المورد وعمليات النشر الخاصة به مرة أخرى واحفظ للتحقق منها. حتى ذلك الحين، تفشل طلبات الذكاء الاصطناعي عبر Azure.",
+        "noDeployments": "لم تُضف أي عمليات نشر بعد.",
+        "removeDeployment": "إزالة {deployment}",
+        "scope": "اختر لكل عملية نشر ما إذا كانت تشغّل نموذج OpenAI أو نموذج Claude. تخدم عمليات نشر Claude أيضًا وضع PDF. لا تُدعم نماذج Foundry الأخرى مثل Mistral أو Llama أو DeepSeek."
+      },
       "azureModelNotEnabled": "تحقق من وجود نشر النموذج في مورد Azure والمنطقة المحددين، ومن أن هذا المفتاح يملك صلاحية الوصول إليه.",
       "baseUrl": "عنوان URL الأساسي",
       "bedrockModelNotEnabled": "تحقق من توفر النموذج في منطقة AWS المحددة، ومن صلاحية الوصول إلى النموذج وأذونات IAM لديك. فعّل نموذجًا أو اختر نموذجًا يمكنك الوصول إليه، ثم حاول مرة أخرى.",
@@ -400,6 +418,25 @@
         "deviceActions": "إجراءات أخرى: {device}",
         "devicesDescription": "المواقع تقريبية وتستند إلى عنوان IP. مرّر المؤشر فوق مكان أو اختره لرؤيته على الخريطة.",
         "devicesTitle": "الأجهزة المسجَّل الدخول منها",
+        "emails": {
+          "description": "رسائل البريد الإلكتروني الأمنية الأخيرة التي أرسلتها stella لحسابك. افتح هذه القائمة مباشرة في stella للتحقق مما إذا كانت رسالة الأمان صادرة عنا فعلاً.",
+          "empty": "لم يتم تسجيل أي رسائل أمان خلال آخر {days} يوماً.",
+          "kind": {
+            "newDeviceSignIn": "إشعار تسجيل دخول من جهاز جديد",
+            "organizationRoleElevated": "تم تحديث دور المؤسسة",
+            "signInMethodUnlinked": "تمت إزالة طريقة تسجيل دخول",
+            "twoFactorBackupCodesRegenerated": "تم إنشاء رموز احتياطية جديدة",
+            "twoFactorDisabled": "تم تعطيل المصادقة الثنائية",
+            "twoFactorEnabled": "تم تفعيل المصادقة الثنائية"
+          },
+          "outcome": {
+            "accepted": "تم الإرسال",
+            "acceptedUntracked": "تم الإرسال (غير متتبَّع)",
+            "failed": "فشل الإرسال",
+            "skipped": "لم يُرسل"
+          },
+          "title": "رسائل الأمان"
+        },
         "mapLabel": "خريطة: {place}",
         "navReviewCount": "{count, plural, zero {لا شيء للمراجعة} one {تسجيل دخول واحد للمراجعة} two {تسجيلا دخول للمراجعة} few {# عمليات تسجيل دخول للمراجعة} many {# عملية تسجيل دخول للمراجعة} other {# عملية تسجيل دخول للمراجعة}}",
         "newBadge": "جديد · للمراجعة",
@@ -830,6 +867,7 @@
           "requireConfirm": "فرض SSO",
           "requireConfirmBody": "لن يتمكن الأعضاء من الوصول إلى المؤسسة إلا بعد تسجيل الدخول عبر موفر الهوية. يمكن فرض SSO بعد أن يسجل كل عضو الدخول عبر SSO مرة واحدة على الأقل.",
           "requireConfirmTitle": "هل تريد فرض SSO؟",
+          "requiredBlocked": "الأعضاء الذين لم يسجلوا الدخول عبر SSO بعد: {count}. يجب على الجميع تسجيل الدخول عبر SSO مرة واحدة قبل أن يصبح إلزاميًا.",
           "requiredDescription": "يتطلب الوصول إلى المؤسسة تسجيل الدخول عبر موفر الهوية. إذا ألغى الموفر تنشيط حساب أحد الأعضاء، فقد العضو وصوله عند انتهاء الجلسة الحالية، أو فورا مع الإدارة التلقائية للأعضاء (SCIM).",
           "requiredTitle": "SSO فقط",
           "requirementDescription": "ينطبق على جميع أعضاء المؤسسة.",
@@ -860,11 +898,14 @@
           "certificateLoaded": "تم الاستيراد",
           "clientIdLabel": "معرف العميل (Client ID)",
           "clientSecretLabel": "سر العميل (Client Secret)",
+          "connectionCheck": "يجب أن تكون لدى موفر الهوية هذه القيم تمامًا. فهي تتضمن معرّف هذا الاتصال، الذي يحتفظ به الإعداد المتابَع من رابط مسؤول آخر.",
+          "connectionIdLabel": "معرّف الاتصال",
           "discoveryEndpointLabel": "نقطة نهاية الاكتشاف (اختياري)",
           "discoveryFailed": "تعذر التحقق من مستند اكتشاف OpenID Connect",
           "discoverySuccess": "تم التحقق من مستند اكتشاف OpenID Connect",
           "discoveryVerifiedDetail": "المُصدر الذي تم التحقق منه: {issuer}",
           "domainMissing": "اختر نطاقا واحدا على الأقل.",
+          "domainNotVerified": "تحقق من نطاق لحفظ الاتصال.",
           "domainsDescription": "يسجل الأعضاء الذين لديهم عنوان بريد إلكتروني في هذه النطاقات الموثقة الدخول عبر هذا الموفر.",
           "domainsLabel": "النطاقات",
           "entityId": "Entity ID",
@@ -992,6 +1033,7 @@
           "spValuesRail": "نسخ القيم إلى Okta",
           "spValuesTitle": "انسخ قيم stella إلى Okta"
         },
+        "organizationLine": "المؤسسة: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "اختيار الموفر",
           "domainDescription": "يثبت التوثيق أن مؤسستك تدير عناوين البريد الإلكتروني في النطاق. لا يمكن استخدام SSO إلا للنطاقات الموثقة.",
@@ -1009,6 +1051,10 @@
         },
         "picker": {
           "back": "العودة إلى SSO",
+          "continueAction": "فتح الإعداد",
+          "continueInvalid": "الصق رابط إعداد من stella أو معرّف اتصال يبدأ بـ sso_.",
+          "continueLabel": "هل تتابع إعدادًا أُرسل إليك؟ الصق رابطه أو معرّف الاتصال",
+          "continueWithId": "اختر موفر الهوية أدناه. يتابع إعداده مع الاتصال {connection}.",
           "description": "اختر الخدمة التي تدير فيها مؤسستك حسابات المستخدمين. بالنسبة إلى Microsoft 365، هذه الخدمة هي Microsoft Entra ID.",
           "entraHint": "Microsoft 365، المعروف سابقا باسم Azure Active Directory",
           "googleHint": "حسابات Google التي تديرها مؤسستك",

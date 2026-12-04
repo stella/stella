@@ -731,6 +731,11 @@ const PlaybookEditorForm = ({
   const descriptionId = `${fieldIdPrefix}-description`;
   const documentTypeId = `${fieldIdPrefix}-document-type`;
   const navigationLeaveRequestedRef = useRef(false);
+  // The page leaves the editor by navigating, and the route blocker below is
+  // the one place that asks about unsaved work. An exit with nothing left to
+  // lose (the save went through, the playbook is gone) says so here first,
+  // because the form still reads as dirty until it renders again.
+  const settledExitRef = useRef(false);
   const tourAnchors = host.type === "page" ? host.tourAnchors : NO_TOUR_ANCHORS;
 
   // A pane that was left for another inspector tab comes back as it was.
@@ -786,7 +791,6 @@ const PlaybookEditorForm = ({
   // A playbook being deleted takes no more autosaves.
   const deletionRef = useRef<"idle" | "in-flight" | "deleted">("idle");
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   // Non-null while confirming a graded → extract conversion that would drop
   // authored tiers.
   const [convertConfirmId, setConvertConfirmId] = useState<string | null>(null);
@@ -898,21 +902,19 @@ const PlaybookEditorForm = ({
     // The pane closes with its tab rather than on navigation; only a browser
     // close or hard reload would lose its unsaved work.
     ...(host.type === "page"
-      ? { guard: "confirm-navigation" }
+      ? {
+          guard: "confirm-navigation",
+          shouldBlockNavigation: () => !settledExitRef.current,
+        }
       : { guard: "unload" }),
     isDirty: host.type === "page" && isDirty,
   });
 
   const onBack = host.type === "page" ? host.onBack : null;
+  // Unsaved edits are asked about by the navigation blocker, which Back
+  // trips like any other way out of the page.
   const requestBack = useLatestCallback(() => {
-    if (onBack === null) {
-      return;
-    }
-    if (isDirty) {
-      setLeaveConfirmOpen(true);
-      return;
-    }
-    onBack();
+    onBack?.();
   });
 
   // Publish the open playbook to the breadcrumb (Knowledge › Playbooks › Name)
@@ -999,8 +1001,8 @@ const PlaybookEditorForm = ({
       stellaToast.add({
         title: t("knowledge.playbooks.positionRemoved"),
         timeout: POSITION_REMOVED_TOAST_TIMEOUT_MS,
-        actionProps: {
-          children: t("common.undo"),
+        action: {
+          label: t("common.undo"),
           onClick: () => {
             scheduleAutosaveFromEdit();
             setPositions((prev) =>
@@ -1461,6 +1463,7 @@ const PlaybookEditorForm = ({
 
   const leaveIfSaved = (saved: boolean) => {
     if (saved && host.type === "page") {
+      settledExitRef.current = true;
       host.onSaved();
     }
   };
@@ -1504,6 +1507,7 @@ const PlaybookEditorForm = ({
       "playbook-editor.invalidate",
     );
     if (host.type === "page") {
+      settledExitRef.current = true;
       host.onSaved();
     } else {
       clearPlaybookPaneDraft({ tabId: host.tabId, playbookId });
@@ -1825,24 +1829,6 @@ const PlaybookEditorForm = ({
           playbookId={playbookId}
         />
       )}
-
-      <LeaveConfirmDialog
-        cancelLabel={t("common.goBackToEditing")}
-        description={t("common.unsavedLeaveConfirm")}
-        onOpenChange={setLeaveConfirmOpen}
-        open={leaveConfirmOpen}
-        primary={{
-          label: t("common.saveAndLeave"),
-          onClick: () => {
-            detached(saveThen(leaveIfSaved), "playbook-editor.save-and-leave");
-          },
-        }}
-        secondary={{
-          label: t("knowledge.playbooks.discardChanges"),
-          onClick: () => leaveEditor(host),
-          variant: "destructive",
-        }}
-      />
 
       <LeaveConfirmDialog
         cancelLabel={t("common.goBackToEditing")}
