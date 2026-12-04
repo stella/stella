@@ -152,7 +152,7 @@ export const toTemplateDetailPayload = (
     ...toTemplateFieldWireInput(field),
     input_type: field.inputType,
     required: field.required,
-    visibleWhen: field.visibleWhen,
+    visible_when: field.visibleWhen,
   }));
   return {
     ...payload,

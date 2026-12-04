@@ -882,7 +882,7 @@ describe("MCP template tools", () => {
       fields: [
         expect.objectContaining({
           hint: "Enter the KRS number",
-          visibleWhen: null,
+          visible_when: null,
           // The whole lookup, registry included, in the shape the `fields`
           // overlay accepts: read, edit, send back.
           source: {
@@ -893,7 +893,7 @@ describe("MCP template tools", () => {
           validation: { required: true },
         }),
         expect.objectContaining({
-          visibleWhen: "signed",
+          visible_when: "signed",
           source: {
             type: "ai",
             prompt: "Draft the scope of this power of attorney",
@@ -902,7 +902,7 @@ describe("MCP template tools", () => {
         }),
         expect.objectContaining({
           options: ["director", "proxy"],
-          visibleWhen: null,
+          visible_when: null,
           options_from: "parties",
           source: {
             type: "party",
@@ -938,6 +938,7 @@ describe("MCP template tools", () => {
       throw new TypeError("Expected a configure field skeleton");
     }
     for (const field of payload["configure"]["fields"]) {
+      expect(field).not.toHaveProperty("visible_when");
       expect(field).not.toHaveProperty("visibleWhen");
       expect(field).not.toHaveProperty("itemAliases");
     }
@@ -4610,13 +4611,31 @@ describe("MCP template tools", () => {
       );
     });
 
-    test("a described field sent back under its described key is applied", async () => {
+    test("a described field sent back under the previous release's key is applied", async () => {
       const result = await configureConditions([
         { path: "company", label: "Company", visibleWhen: "type == 'corp'" },
+        {
+          path: "signed_on",
+          label: "Signed on",
+          visible_when: null,
+          visibleWhen: null,
+        },
       ]);
 
       expect(result.isError).toBeFalsy();
-      expect(configuredPaths()).toEqual(["company"]);
+      expect(configuredPaths()).toEqual(["company", "signed_on"]);
+    });
+
+    test("a path the description does not list is left to the configuration to report", async () => {
+      const result = await configureConditions([
+        { path: "compnay", label: "Company", visible_when: "type == 'corp'" },
+      ]);
+
+      expect(result.isError).toBeFalsy();
+      expect(configuredPaths()).toEqual(["compnay"]);
+      expect(parseToolPayload(result)).toEqual(
+        expect.objectContaining({ issues: [] }),
+      );
     });
 
     test.each([
@@ -4630,7 +4649,9 @@ describe("MCP template tools", () => {
         stated: "the document puts this field under `type == 'corp'`",
       },
       {
-        change: "a removed condition",
+        // A strict client sends every declared key, so its null states "no
+        // condition" and is compared like any other.
+        change: "a strict client's null on a conditioned field",
         entry: { path: "company", label: "Company", visible_when: null },
         stated: "the document puts this field under `type == 'corp'`",
       },
@@ -4660,7 +4681,7 @@ describe("MCP template tools", () => {
                 path: "fields.1.visible_when",
                 index: 1,
                 message: `The entry was not applied: ${stated}.`,
-                hint: expect.stringContaining("{% if %}"),
+                hint: "A field's condition is the `{% if %}` around its marker: edit it in the template document. To configure the rest of the entry, send the described condition.",
               },
             ],
           }),

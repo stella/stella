@@ -1,7 +1,10 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as v from "valibot";
 
-import { resolveDeprecatedInputAliases } from "@stll/api-contract/mcp-deprecated-aliases";
+import {
+  mcpItemAliasConflict,
+  resolveDeprecatedInputAliases,
+} from "@stll/api-contract/mcp-deprecated-aliases";
 import type {
   FieldSource,
   fieldSourceToolInputSchema,
@@ -121,7 +124,7 @@ describe("template field input schema", () => {
         conditions: [],
       }),
     );
-    expect(described.fields.map((field) => field.visibleWhen)).toEqual([
+    expect(described.fields.map((field) => field.visible_when)).toEqual([
       "type == 'corp'",
       null,
     ]);
@@ -168,6 +171,55 @@ describe("template field input schema", () => {
         structuredClone(described.configure),
       ).success,
     ).toBe(true);
+  });
+
+  test("a described field served under both condition keys goes back as one entry", () => {
+    // A listed client of the previous release reads the condition under
+    // `visibleWhen`, so the answer carries it under both keys.
+    const served = [
+      { path: "company", visible_when: "type == 'corp'" },
+      { path: "signed_on", visible_when: null },
+    ].map((field) => ({ ...field, visibleWhen: field.visible_when }));
+
+    const sent = resolveDeprecatedInputAliases("configure_template_fields", {
+      template_id: TEMPLATE_ID,
+      fields: served,
+    });
+    if (!sent.ok) {
+      throw new Error(JSON.stringify(sent.issues));
+    }
+    const parsed = v.safeParse(configureTemplateFieldsArgsSchema, sent.value);
+
+    expect(parsed.issues).toBeUndefined();
+    expect(parsed.output).toEqual({
+      template_id: TEMPLATE_ID,
+      fields: [
+        { path: "company", visible_when: "type == 'corp'" },
+        { path: "signed_on", visible_when: null },
+      ],
+    });
+  });
+
+  test("an entry whose two condition keys disagree is refused on its own", () => {
+    const entry = {
+      path: "company",
+      visible_when: "type == 'corp'",
+      visibleWhen: "type == 'llc'",
+    };
+    const sent = resolveDeprecatedInputAliases("configure_template_fields", {
+      template_id: TEMPLATE_ID,
+      fields: [{ path: "other" }, entry],
+    });
+    if (!sent.ok) {
+      throw new Error(JSON.stringify(sent.issues));
+    }
+
+    expect(mcpItemAliasConflict("configure_template_fields", entry)).toEqual(
+      expect.objectContaining({ old: "visibleWhen", new: "visible_when" }),
+    );
+    expect(
+      v.safeParse(configureTemplateFieldsArgsSchema, sent.value).success,
+    ).toBe(false);
   });
 
   test("refuses the flat derived keys the source union replaced", () => {

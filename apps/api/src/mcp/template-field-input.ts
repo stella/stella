@@ -197,11 +197,12 @@ const templateFieldInputObjectSchema = v.strictObject({
   // The branch condition a described field sits under, so a described field
   // is an entry as it stands. Nothing is stored from it: the condition is the
   // `{% if %}` the marker sits in, so an entry whose condition differs from
-  // the document's is not applied. `null` is a field under no condition.
+  // the document's is not applied. `null` states a field under no condition;
+  // only an absent key leaves the condition unstated.
   visible_when: v.optional(
     v.pipe(
       v.nullable(v.string()),
-      v.description("Read-only: the document's {% if %}"),
+      v.description("Read-only {% if %}, null if none"),
     ),
   ),
 });
@@ -228,10 +229,10 @@ export const templateFieldInputSchema = v.pipe(
 
 type TemplateFieldInput = v.InferOutput<typeof templateFieldInputSchema>;
 
-/** A described field: the same entry `configure_template_fields` accepts,
- *  with `source` always spelled out so the caller never has to infer the
- *  default. Its condition is described as `visibleWhen`, the key the
- *  deprecated alias still takes back as `visible_when`. */
+/** A described field's configuration: the same entry
+ *  `configure_template_fields` accepts, with `source` always spelled out so
+ *  the caller never has to infer the default. The describe payload adds the
+ *  field's condition beside it, since the document decides that. */
 export type DescribedTemplateField = Omit<
   TemplateFieldInput,
   "source" | "visible_when"

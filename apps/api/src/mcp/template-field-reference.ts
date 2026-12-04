@@ -91,7 +91,7 @@ const FIELD_PROPERTY_DOCS = {
     "Who fills the field. ONE object with a `type`; the branches are listed below. Omit it for a field the person fills.",
   date_format: `Locale-aware rendering for a date field: \`locale\` is a BCP-47 tag (\`cs\`, \`de\`, \`pl\`), \`style\` is one of ${DATE_FORMAT_STYLES.join(", ")}. The stored tag is the canonical spelling; \`cs_CZ\` and \`cs-cz\` are read as \`cs-CZ\`.`,
   visible_when:
-    "Read-only. The branch condition a described field sits under (`visibleWhen` in the description), or null. Accepted so a described field can be sent back as it is; nothing is stored from it. An entry whose condition differs from the document's is not applied: change the `{% if %}` around the marker in the document instead.",
+    "Read-only. The branch condition a described field sits under, or null for a field under none. Accepted so a described field can be sent back as it is; nothing is stored from it. An entry whose condition differs from the document's, null included, is not applied: change the `{% if %}` around the marker in the document instead.",
 } as const satisfies Record<FieldConfigProperty, string>;
 
 /** One branch of the `source` union, keyed by its `type`. Total over the

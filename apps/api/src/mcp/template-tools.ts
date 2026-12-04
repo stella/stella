@@ -2724,11 +2724,13 @@ const conditionsTheDocumentDoesNotState = async ({
     return described;
   }
   const documented = new Map(
-    described.fields.map((field) => [field.path, field.visibleWhen ?? null]),
+    described.fields.map((field) => [field.path, field.visible_when]),
   );
   return conditions.flatMap(({ position, path, visibleWhen }) => {
-    const condition = documented.get(path) ?? null;
-    return visibleWhen === condition
+    const condition = documented.get(path);
+    // A path the description does not list (a mistyped one, a loop item's)
+    // is the configuration's to report, so its condition is not compared.
+    return condition === undefined || visibleWhen === condition
       ? []
       : [
           {
@@ -2738,7 +2740,7 @@ const conditionsTheDocumentDoesNotState = async ({
               condition === null
                 ? "The entry was not applied: the document puts this field under no condition."
                 : `The entry was not applied: the document puts this field under \`${condition}\`.`,
-            hint: "A field's condition is the `{% if %}` around its marker: edit it in the template document. To configure the rest of the entry, send it with the described condition or without `visible_when`.",
+            hint: "A field's condition is the `{% if %}` around its marker: edit it in the template document. To configure the rest of the entry, send the described condition.",
           },
         ];
   });
