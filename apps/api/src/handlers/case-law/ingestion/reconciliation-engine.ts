@@ -49,10 +49,12 @@ import type {
   SourceReconciliation,
   StoredRawReparseInput,
   StoredRawResultReader,
+  WholeSourceSlice,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   listingIdentityKey,
   parseListingIdentityKey,
+  SOURCE_TOTAL_BASIS,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sanitizeQueryErrorText } from "@stll/errors";
@@ -69,8 +71,12 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
 import {
+  chargeWholeSourceDocumentRequests,
+  closeWholeSourceRequestDay,
+  documentRequestsLeft,
   recordSliceCoverage,
   recordSliceWalkFailure,
+  reserveWholeSourceDocumentRequests,
   touchSliceCoverages,
 } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
@@ -87,6 +93,7 @@ import type {
   LedgerSlice,
   ReconciliationWorkUnit,
   SliceWalkReason,
+  WholeSourceLedger,
 } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import {
   floorSliceWalk,
@@ -95,7 +102,9 @@ import {
   RECONCILIATION_SETTLED_RECHECK_MS,
   RECONCILIATION_SLICE_STALE_MS,
   selectReconciliationWorkUnit,
+  SLICE_WALK_REASON,
   tipWindowSlices,
+  wholeSourceBacklogOf,
 } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import {
   listReconciliationSlice,
@@ -103,6 +112,10 @@ import {
   SLICE_LISTING_PASSES,
   SLICE_LISTING_PROOF,
 } from "@/api/handlers/case-law/ingestion/slice-listing";
+import {
+  setSourceReportedTotal,
+  sourceTotalOriginOf,
+} from "@/api/handlers/case-law/ingestion/source-totals";
 import type { SafeId } from "@/api/lib/branded-types";
 import { censusScope } from "@/api/lib/case-law/completeness-census";
 import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
@@ -125,6 +138,7 @@ import {
 } from "@/api/lib/legal-search/partial-observation-sql";
 import {
   countTerminalReconciliationItemsBySlice,
+  countTrackedReconciliationItems,
   parkReconciliationItem,
   pruneUnlistedReconciliationItems,
   refreshTrackedReconciliationItems,
@@ -931,6 +945,82 @@ const selectTipCheckedAt = async (
   );
 };
 
+/**
+ * The whole-source slice's ledger row and its tracked items, or null before
+ * its first walk.
+ */
+/** The UTC day a whole-source slice's document requests are counted in. */
+const utcDayOf = (at: Date): string => at.toISOString().slice(0, 10);
+
+const selectWholeSourceLedger = async (
+  scopedDb: ScopedDb,
+  {
+    day,
+    slice,
+    sourceId,
+    wholeSource,
+  }: {
+    day: string;
+    slice: string;
+    sourceId: SafeId<"caseLawSource">;
+    wholeSource: WholeSourceSlice;
+  },
+): Promise<WholeSourceLedger | null> => {
+  const [row, tracked] = await Promise.all([
+    scopedDb(
+      async (tx) =>
+        await tx
+          .select({
+            reported: caseLawCoverageSlices.reported,
+            collected: caseLawCoverageSlices.collected,
+            walkError: caseLawCoverageSlices.walkError,
+            documentRequestDay: caseLawCoverageSlices.documentRequestDay,
+            documentRequests: caseLawCoverageSlices.documentRequests,
+          })
+          .from(caseLawCoverageSlices)
+          .where(
+            and(
+              eq(caseLawCoverageSlices.sourceId, sourceId),
+              eq(caseLawCoverageSlices.slice, slice),
+            ),
+          )
+          .limit(1),
+    ),
+    countTrackedReconciliationItems(scopedDb, { sourceId, slice }),
+  ]);
+  const ledger = row.at(0);
+  if (ledger === undefined) {
+    return null;
+  }
+  const left = documentRequestsLeft({
+    ceiling: wholeSource.dailyDocumentRequests,
+    day,
+    spentDay: ledger.documentRequestDay,
+    spent: ledger.documentRequests,
+  });
+  if (ledger.walkError !== null) {
+    return {
+      slice,
+      reported: 0,
+      collected: 0,
+      ...tracked,
+      failed: true,
+      documentRequestsLeft: left,
+    };
+  }
+  if (ledger.reported === null || ledger.collected === null) {
+    panic(`coverage slice ${slice} is neither counted nor failed`);
+  }
+  return {
+    slice,
+    reported: ledger.reported,
+    collected: ledger.collected,
+    ...tracked,
+    failed: false,
+    documentRequestsLeft: left,
+  };
+};
+
 type SelectStaleShortSlicesOptions = {
   sourceId: SafeId<"caseLawSource">;
   staleBefore: Date;
@@ -1193,9 +1283,16 @@ const hasDueParkedItems = async (
   scopedDb: ScopedDb,
   sourceId: SafeId<"caseLawSource">,
   now: Date,
+  exceptSlice: string | undefined,
 ): Promise<boolean> =>
-  (await selectDueReconciliationItems(scopedDb, { sourceId, now, limit: 1 }))
-    .length > 0;
+  (
+    await selectDueReconciliationItems(scopedDb, {
+      sourceId,
+      now,
+      limit: 1,
+      exceptSlice,
+    })
+  ).length > 0;
 
 type Processed = Awaited<ReturnType<typeof processDecision>>;
 
@@ -1498,6 +1595,135 @@ const ingestListedItem = async ({
   }
 };
 
+/** What reserving one item's document requests came to. */
+type ItemRequestReservation =
+  /** No whole-source allowance applies, or the item makes no request. */
+  | { type: "free" }
+  | {
+      type: "reserved";
+      cost: number;
+      day: string;
+      slice: string;
+      sourceId: SafeId<"caseLawSource">;
+    }
+  /** The day cannot cover the item; the rest of it is now spent. */
+  | { type: "spent" };
+
+type ReserveItemDocumentRequestsOptions = {
+  lease: CaseLawSourceIngestionLease;
+  now: () => Date;
+  payload: unknown;
+  scopedDb: ScopedDb;
+  slice: string;
+  sourceId: SafeId<"caseLawSource">;
+  /** The source's whole-source declaration when the item is of that slice. */
+  wholeSource: WholeSourceSlice | undefined;
+};
+
+/**
+ * Reserve an item's document requests for the UTC day of the request, before
+ * any is made. A refusal spends the rest of the day, so neither the walk nor
+ * the parked arm takes another turn on the slice before the next UTC day.
+ */
+const reserveItemDocumentRequests = async ({
+  lease,
+  now,
+  payload,
+  scopedDb,
+  slice,
+  sourceId,
+  wholeSource,
+}: ReserveItemDocumentRequestsOptions): Promise<ItemRequestReservation> => {
+  if (wholeSource === undefined) {
+    return { type: "free" };
+  }
+  const cost = wholeSource.documentRequestsOf(payload);
+  if (cost === 0) {
+    return { type: "free" };
+  }
+  const day = utcDayOf(now());
+  const request = {
+    ceiling: wholeSource.dailyDocumentRequests,
+    day,
+    slice,
+    sourceId,
+  };
+  await lease.beforeDatabaseMark();
+  if (
+    await reserveWholeSourceDocumentRequests(scopedDb, { ...request, cost })
+  ) {
+    return { type: "reserved", cost, day, slice, sourceId };
+  }
+  await lease.beforeDatabaseMark();
+  await closeWholeSourceRequestDay(scopedDb, request);
+  return { type: "spent" };
+};
+
+const WHOLE_SOURCE_REQUEST_CHARGE_FAILURE_SINK = failureSink({
+  event: "case_law.reconciliation.request_charge_failed",
+  expected: [],
+});
+
+/**
+ * Fetch one item within its slice's daily document requests.
+ *
+ * Its requests are reserved for the UTC day of the request before any is
+ * made; `spent` when the day cannot cover them, and nothing is fetched. A
+ * build whose requests run past UTC midnight is charged to the new day as
+ * well, whether it finished or threw, so the new day's allowance counts what
+ * was asked on it. A charge that cannot be written is reported with what it
+ * would have charged, and never replaces the build's own error.
+ */
+const ingestWithinRequestDay = async ({
+  adapterKey,
+  ingest,
+  ...request
+}: ReserveItemDocumentRequestsOptions & {
+  adapterKey: string;
+  ingest: () => Promise<void>;
+}): Promise<"spent" | "ingested"> => {
+  const { lease, now, scopedDb } = request;
+  const reservation = await reserveItemDocumentRequests(request);
+  if (reservation.type === "spent") {
+    return "spent";
+  }
+  const ingested = await Result.tryPromise({
+    try: ingest,
+    catch: (error: unknown) => error,
+  });
+  const day = utcDayOf(now());
+  if (reservation.type === "reserved" && day !== reservation.day) {
+    const charged = await Result.tryPromise({
+      try: async () => {
+        await lease.beforeDatabaseMark();
+        await chargeWholeSourceDocumentRequests(scopedDb, {
+          cost: reservation.cost,
+          day,
+          slice: reservation.slice,
+          sourceId: reservation.sourceId,
+        });
+      },
+      catch: (error: unknown) => error,
+    });
+    if (Result.isError(charged)) {
+      observeFailure(charged.error, {
+        sink: WHOLE_SOURCE_REQUEST_CHARGE_FAILURE_SINK,
+        ctx: {
+          adapterKey,
+          step: `charge ${String(reservation.cost)} requests of ${reservation.slice} to ${day}`,
+        },
+      });
+      if (Result.isOk(ingested)) {
+        await Promise.reject.bind(Promise, charged.error)();
+      }
+    }
+  }
+  if (Result.isError(ingested)) {
+    await Promise.reject.bind(Promise, ingested.error)();
+  }
+  return "ingested";
+};
+
 type WalkSliceOptions = {
   publisherScope: ReturnType<typeof censusScope>;
   adapterKey: string;
@@ -1613,6 +1839,13 @@ const walkSlice = async ({
     reconciliation.createSliceBuildDecision?.() ?? reconciliation.buildDecision;
   const fillable = untracked.slice(0, ingestBudget);
   summary.deferred = untracked.length - fillable.length;
+  // Every walk of a whole-source slice spends the same daily allowance of
+  // document requests, whatever armed it: the tip walk lists the same items
+  // the backlog does.
+  const wholeSource =
+    reconciliation.wholeSource?.slice === slice
+      ? reconciliation.wholeSource
+      : undefined;
   for (const [index, item] of fillable.entries()) {
     signal?.throwIfAborted();
     if (index > 0) {
@@ -1628,21 +1861,39 @@ const walkSlice = async ({
       break;
     }
     // db-await-in-loop: paced publisher fetch per item, under a lease and a wall-clock budget
-    await ingestListedItem({
+    const fetched = await ingestWithinRequestDay({
       adapterKey,
-      item,
       lease,
-      now: now(),
-      buildDecision,
-      reconciliation,
-      reparseStoredRaw,
+      now,
+      payload: item.payload,
       scopedDb,
-      resolveSourceContract,
       slice,
       sourceId,
-      summary,
-      signal,
+      wholeSource,
+      ingest: async () => {
+        await ingestListedItem({
+          adapterKey,
+          item,
+          lease,
+          now: now(),
+          buildDecision,
+          reconciliation,
+          reparseStoredRaw,
+          scopedDb,
+          resolveSourceContract,
+          slice,
+          sourceId,
+          summary,
+          signal,
+        });
+      },
     });
+    // Out of the day's requests: what is left is owed exactly as when the
+    // clock runs out, and the slice waits for the next day.
+    if (fetched === "spent") {
+      summary.deferred += fillable.length - index;
+      break;
+    }
   }
 
   // Only a completed listing is authoritative about withdrawals. Remove
@@ -1673,6 +1924,20 @@ const walkSlice = async ({
   }
   summary.pruned = pruned;
 
+  if (
+    wholeSource !== undefined &&
+    reason === SLICE_WALK_REASON.BACKLOG &&
+    summary.written === 0
+  ) {
+    await lease.beforeDatabaseMark();
+    await closeWholeSourceRequestDay(scopedDb, {
+      ceiling: wholeSource.dailyDocumentRequests,
+      day: utcDayOf(now()),
+      slice,
+      sourceId,
+    });
+  }
+
   await recordSliceCoverage(scopedDb, {
     sourceId,
     coverage: {
@@ -1681,6 +1946,18 @@ const walkSlice = async ({
       collected: summary.heldBefore + summary.written,
     },
   });
+  // A slice that lists everything the publisher holds states its total: the
+  // reported total follows the listing on every walk of it.
+  if (reconciliation.wholeSource?.slice === slice && summary.keyable > 0) {
+    await lease.beforeDatabaseMark();
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: summary.keyable,
+      asOf: now(),
+      origin: sourceTotalOriginOf(SOURCE_TOTAL_BASIS.OWN_LISTING),
+    });
+  }
   await lease.beforeDatabaseMark();
   await recordCompletenessCensus(scopedDb, {
     adapterKey,
@@ -1864,6 +2141,11 @@ type RetryParkedOptions = {
   sleep: (ms: number) => Promise<void>;
   sourceId: SafeId<"caseLawSource">;
   signal?: AbortSignal | undefined;
+  /**
+   * The whole-source slice when its UTC day has no document requests left:
+   * its due items wait, still due, for the next day.
+   */
+  spentWholeSourceSlice: string | undefined;
 };
 
 /**
@@ -1884,12 +2166,14 @@ const retryParkedItems = async ({
   sleep,
   sourceId,
   signal,
+  spentWholeSourceSlice,
 }: RetryParkedOptions): Promise<ReconciliationUnitSummary> => {
   const summary = emptySummary("parked-retries");
   const due = await selectDueReconciliationItems(scopedDb, {
     sourceId,
     now: now(),
     limit: PARKED_RETRY_BATCH,
+    exceptSlice: spentWholeSourceSlice,
   });
   summary.keyable = due.length;
 
@@ -1937,6 +2221,10 @@ const retryParkedItems = async ({
     SourceReconciliation["buildDecision"]
   >();
   let fetched = 0;
+  // A retry of a whole-source item spends the same daily allowance its walks
+  // do; once the day is spent, the slice's remaining items stay due.
+  const wholeSource = reconciliation.wholeSource;
+  let wholeSourceSpent = false;
   for (const [index, item] of outstanding.entries()) {
     signal?.throwIfAborted();
     if (fetched > 0) {
@@ -1949,6 +2237,12 @@ const retryParkedItems = async ({
       summary.deferred += outstanding.length - index;
       break;
     }
+    const itemWholeSource =
+      wholeSource?.slice === item.slice ? wholeSource : undefined;
+    if (itemWholeSource !== undefined && wholeSourceSpent) {
+      summary.deferred += 1;
+      continue;
+    }
     let buildDecision = sliceBuilders.get(item.slice);
     if (buildDecision === undefined) {
       buildDecision =
@@ -1956,23 +2250,42 @@ const retryParkedItems = async ({
         reconciliation.buildDecision;
       sliceBuilders.set(item.slice, buildDecision);
     }
-    fetched += 1;
+    const build = buildDecision;
     // db-await-in-loop: paced publisher fetch per due item, under a lease and a clock budget
-    await ingestListedItem({
+    const ingested = await ingestWithinRequestDay({
       adapterKey,
-      item,
       lease,
-      now: now(),
-      buildDecision,
-      reconciliation,
-      reparseStoredRaw,
+      now,
+      payload: item.payload,
       scopedDb,
-      resolveSourceContract,
       slice: item.slice,
       sourceId,
-      summary,
-      signal,
+      wholeSource: itemWholeSource,
+      ingest: async () => {
+        await ingestListedItem({
+          adapterKey,
+          item,
+          lease,
+          now: now(),
+          buildDecision: build,
+          reconciliation,
+          reparseStoredRaw,
+          scopedDb,
+          resolveSourceContract,
+          slice: item.slice,
+          sourceId,
+          summary,
+          signal,
+        });
+      },
     });
+    // A build that throws ends the unit, so only a returned fetch paces the next.
+    if (ingested === "spent") {
+      wholeSourceSpent = true;
+      summary.deferred += 1;
+    } else {
+      fetched += 1;
+    }
   }
   return summary;
 };
@@ -1993,6 +2306,7 @@ type ExecuteReconciliationUnitOptions = Pick<
   reconciliation: SourceReconciliation;
   sliceIngestBudget: number;
   sliceRetries: SliceRetrySchedule;
+  spentWholeSourceSlice: string | undefined;
   unit: ReconciliationWorkUnit;
 };
 
@@ -2009,6 +2323,7 @@ const executeReconciliationUnit = async ({
   sliceRetries,
   sleep,
   sourceId,
+  spentWholeSourceSlice,
   unit,
   signal,
 }: ExecuteReconciliationUnitOptions): Promise<ReconciliationUnitOutcome> => {
@@ -2035,6 +2350,7 @@ const executeReconciliationUnit = async ({
               sleep,
               sourceId,
               signal,
+              spentWholeSourceSlice,
             }),
           };
         case "textless-detail-rechecks":
@@ -2062,7 +2378,10 @@ const executeReconciliationUnit = async ({
               publisherScope,
               adapterKey,
               fetchDelayMs,
-              ingestBudget: sliceIngestBudget,
+              ingestBudget:
+                reconciliation.wholeSource?.slice === unit.slice
+                  ? reconciliation.wholeSource.ingestBudget
+                  : sliceIngestBudget,
               lease,
               now,
               reason: unit.reason,
@@ -2134,6 +2453,99 @@ const executeReconciliationUnit = async ({
  * daemon lives. A source another writer holds reports `leased`, which is not
  * an error — the next iteration asks again.
  */
+/**
+ * Refuse a unit whose budgets or whole-source declaration no walk could keep
+ * to. A programming error in the adapter's declaration, never a runtime state.
+ */
+const assertReconciliationDeclaration = ({
+  adapterKey,
+  reconciliation: adapterReconciliation,
+  sliceIngestBudget,
+}: {
+  adapterKey: string;
+  reconciliation: SourceReconciliation;
+  sliceIngestBudget: number;
+}): void => {
+  if (
+    !Number.isInteger(sliceIngestBudget) ||
+    sliceIngestBudget < 1 ||
+    sliceIngestBudget > MAX_SLICE_INGEST_BUDGET
+  ) {
+    panic(
+      `reconciliation slice ingest budget must be an integer in 1..${MAX_SLICE_INGEST_BUDGET}: ${sliceIngestBudget}`,
+    );
+  }
+  const declaredWholeSource = adapterReconciliation.wholeSource;
+  if (
+    declaredWholeSource !== undefined &&
+    (!Number.isInteger(declaredWholeSource.ingestBudget) ||
+      declaredWholeSource.ingestBudget < 1 ||
+      declaredWholeSource.ingestBudget > MAX_SLICE_INGEST_BUDGET)
+  ) {
+    panic(
+      `${adapterKey}: whole-source ingest budget must be an integer in 1..${MAX_SLICE_INGEST_BUDGET}: ${declaredWholeSource.ingestBudget}`,
+    );
+  }
+  if (
+    declaredWholeSource !== undefined &&
+    (!Number.isInteger(declaredWholeSource.dailyDocumentRequests) ||
+      declaredWholeSource.dailyDocumentRequests < 1)
+  ) {
+    panic(
+      `${adapterKey}: whole-source daily document requests must be a positive integer: ${declaredWholeSource.dailyDocumentRequests}`,
+    );
+  }
+  // The textless recheck builds from a stored row, which states no listing
+  // payload to count requests from: it could not keep to the daily ceiling.
+  if (
+    declaredWholeSource !== undefined &&
+    adapterReconciliation.textlessHeldRecheck !== undefined
+  ) {
+    panic(
+      `${adapterKey}: a whole-source slice's daily document requests cannot bound the textless held recheck; declare one or the other`,
+    );
+  }
+};
+
+/**
+ * The whole-source slice's ledger for today, read before the other plan
+ * reads. A slice whose day is spent, or that has no ledger row to reserve on
+ * yet, keeps its due parked items waiting, so the parked arm does not take
+ * turns it cannot spend.
+ */
+const readWholeSourceDay = async ({
+  reconciliation,
+  scopedDb,
+  sourceId,
+  startedAt,
+}: {
+  reconciliation: SourceReconciliation;
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  startedAt: Date;
+}): Promise<{
+  wholeSourceLedger: WholeSourceLedger | null;
+  spentWholeSourceSlice: string | undefined;
+}> => {
+  const wholeSource = reconciliation.wholeSource;
+  if (wholeSource === undefined) {
+    return { wholeSourceLedger: null, spentWholeSourceSlice: undefined };
+  }
+  const wholeSourceLedger = await selectWholeSourceLedger(scopedDb, {
+    day: utcDayOf(startedAt),
+    sourceId,
+    slice: wholeSource.slice,
+    wholeSource,
+  });
+  return {
+    wholeSourceLedger,
+    spentWholeSourceSlice:
+      wholeSourceLedger === null || wholeSourceLedger.documentRequestsLeft === 0
+        ? wholeSource.slice
+        : undefined,
+  };
+};
+
 export const runReconciliationWorkUnit = async ({
   adapterKey,
   fetchDelayMs,
@@ -2151,15 +2563,11 @@ export const runReconciliationWorkUnit = async ({
   if (isSignalAborted(signal)) {
     return { type: "aborted" };
   }
-  if (
-    !Number.isInteger(sliceIngestBudget) ||
-    sliceIngestBudget < 1 ||
-    sliceIngestBudget > MAX_SLICE_INGEST_BUDGET
-  ) {
-    panic(
-      `reconciliation slice ingest budget must be an integer in 1..${MAX_SLICE_INGEST_BUDGET}: ${sliceIngestBudget}`,
-    );
-  }
+  assertReconciliationDeclaration({
+    adapterKey,
+    reconciliation: adapterReconciliation,
+    sliceIngestBudget,
+  });
   const startedAt = now();
 
   // Everything below reads the floored walk, so the configured floor is
@@ -2210,6 +2618,15 @@ export const runReconciliationWorkUnit = async ({
   }
   const heldSlices = [...sliceRetries.keys()];
 
+  const { wholeSourceLedger, spentWholeSourceSlice } = await readWholeSourceDay(
+    {
+      reconciliation,
+      scopedDb,
+      sourceId,
+      startedAt,
+    },
+  );
+
   const [
     tipCheckedAt,
     shortRows,
@@ -2227,7 +2644,7 @@ export const runReconciliationWorkUnit = async ({
       fromSlice,
     }),
     selectOldestLedgerSlice(scopedDb, { sourceId, fromSlice }),
-    hasDueParkedItems(scopedDb, sourceId, startedAt),
+    hasDueParkedItems(scopedDb, sourceId, startedAt, spentWholeSourceSlice),
     // Asked every turn rather than only once the higher priorities come up
     // empty: idle is the steady state of a surveyed source, so the branch
     // that skipped it would almost never be taken, and one more bounded read
@@ -2301,6 +2718,7 @@ export const runReconciliationWorkUnit = async ({
       tipCheckedAt.map(({ slice, checkedAt }) => [slice, checkedAt]),
     ),
     unsettledShortSlices: unsettled,
+    wholeSourceBacklog: wholeSourceBacklogOf(wholeSourceLedger),
     failedCandidate,
     sweepSlice: reconciliation.previousSlice(frontier),
     recheckCandidate,
@@ -2330,6 +2748,7 @@ export const runReconciliationWorkUnit = async ({
         sliceRetries,
         sleep,
         sourceId,
+        spentWholeSourceSlice,
         unit,
       }),
     catch: (error) => error,

@@ -25,6 +25,7 @@ import { panic } from "better-result";
 
 import type {
   SourceAdapter,
+  SourceTotalBasis,
   SourceTotalCount,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 
@@ -73,6 +74,8 @@ export type RecordSourceTotalOptions = {
   adapterKey: string;
   asOf: Date;
   total: number;
+  /** What the count measures; the writer labels it from this alone. */
+  basis: SourceTotalBasis;
 };
 
 export type SourceTotalPollOptions = {
@@ -164,6 +167,7 @@ const recordProbedTotal = async ({
           adapterKey: adapter.key,
           asOf,
           total: count.total,
+          basis: count.basis,
         });
 
         // An adapter the sources table does not carry is registry drift: the

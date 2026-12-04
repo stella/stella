@@ -49,12 +49,12 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/br-tjdft";
 import { buildBrTstDecision } from "@/api/handlers/case-law/ingestion/adapters/br-tst";
 import { buildCzNsSbirkaDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
-import { parseCzUohsDocumentPdf as uncheckedParseCzUohsDocumentPdf } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
+import { parseCzUohsDocument as uncheckedParseCzUohsDocumentPdf } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import type { ProcessedFieldSourceKey } from "@/api/lib/legal-search/processed-field-inventory";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
-const parseCzUohsDocumentPdf = guardParser(uncheckedParseCzUohsDocumentPdf);
+const parseCzUohsDocument = guardParser(uncheckedParseCzUohsDocumentPdf);
 const parseEcjDecisionHtml = guardParser(uncheckedParseEcjDecisionHtml);
 const parseFindokDecisionXml = guardParser(uncheckedParseFindokDecisionXml);
 const parseHuBhgyDecision = guardParser(uncheckedParseHuBhgyDecision);
@@ -129,7 +129,7 @@ const readCzNs: EvidenceReader = async (fixture) =>
 const readCzUohs: EvidenceReader = async (fixture) => [
   {
     id: fixture,
-    ast: await parseCzUohsDocumentPdf(await bytesOf(fixture), {
+    ast: await parseCzUohsDocument(await bytesOf(fixture), {
       caseNumber: path.basename(fixture),
       sourceUrl: fixture,
     }),

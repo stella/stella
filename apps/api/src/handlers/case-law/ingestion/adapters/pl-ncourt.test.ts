@@ -1617,6 +1617,7 @@ describe("counting a court", () => {
     ).toEqual({
       type: "count",
       total: readPlNcourtListing(body)?.total ?? panic("no total"),
+      basis: "publisher-stated",
     });
   });
 });
