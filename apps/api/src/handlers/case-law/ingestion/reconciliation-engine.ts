@@ -132,7 +132,7 @@ import {
 } from "@/api/lib/errors/utils";
 import type {
   RenewingCaseLawSourceIngestionLease as ReconciliationLease,
-  WaitForSourceLeaseRenewal,
+  WaitForSourceLeaseTimer,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   SOURCE_LEASE_LOSS_MESSAGE,
@@ -384,7 +384,7 @@ export type ReconciliationWorkUnitOptions = {
   /** Stored-raw reader; injectable for bounded repair work. */
   readStoredRaw?: StoredRawResultReader | undefined;
   signal?: AbortSignal | undefined;
-  waitForLeaseRenewal?: WaitForSourceLeaseRenewal | undefined;
+  waitForLeaseTimer?: WaitForSourceLeaseTimer | undefined;
 };
 
 const isSignalAborted = (signal: AbortSignal | undefined): boolean =>
@@ -1463,6 +1463,7 @@ const ingestListedItem = async ({
   };
 
   try {
+    await lease.beforePublisherRequest();
     signal.throwIfAborted();
     const built = await buildDecision(
       item.payload,
@@ -1794,7 +1795,11 @@ const walkSlice = async ({
   const listing = await listReconciliationSlice({
     adapterKey,
     proof: SLICE_LISTING_PROOF.IDENTITIES,
-    listSlicePage: reconciliation.listSlicePage,
+    listSlicePage: async (options) => {
+      await lease.beforePublisherRequest();
+      options.signal?.throwIfAborted();
+      return await reconciliation.listSlicePage(options);
+    },
     pageDelayMs: LIST_DELAY_MS,
     pageTimeoutMs: LIST_TIMEOUT_MS,
     slice,
@@ -2316,7 +2321,7 @@ type ExecuteReconciliationUnitOptions = Pick<
   | "sleep"
   | "sourceId"
   | "signal"
-  | "waitForLeaseRenewal"
+  | "waitForLeaseTimer"
 > & {
   publisherScope: ReturnType<typeof censusScope>;
   readStoredRaw: StoredRawResultReader;
@@ -2343,7 +2348,7 @@ const executeReconciliationUnit = async ({
   spentWholeSourceSlice,
   unit,
   signal: callerSignal,
-  waitForLeaseRenewal,
+  waitForLeaseTimer,
 }: ExecuteReconciliationUnitOptions): Promise<ReconciliationUnitOutcome> => {
   if (unit.type === "idle") {
     return { type: "idle" };
@@ -2353,7 +2358,7 @@ const executeReconciliationUnit = async ({
       scopedDb,
       sourceId,
       signal: callerSignal,
-      waitForRenewal: waitForLeaseRenewal,
+      waitForTimer: waitForLeaseTimer,
     },
     async ({ lease, signal }): Promise<ReconciliationUnitOutcome> => {
       const resolveSourceContract = createSourceContractResolver(scopedDb);
@@ -2417,7 +2422,7 @@ const executeReconciliationUnit = async ({
               sourceId,
               signal,
             }).catch(async (error: unknown) => {
-              if (signal.aborted) {
+              if (isSignalAborted(signal)) {
                 throw error;
               }
               // The walk is all-or-nothing by design: a listing that failed part
@@ -2441,7 +2446,7 @@ const executeReconciliationUnit = async ({
                   walkError: describeWalkError(error),
                 });
               } finally {
-                if (!signal.aborted) {
+                if (!isSignalAborted(signal)) {
                   sliceRetries.set(
                     unit.slice,
                     now().getTime() + RECONCILIATION_SLICE_RETRY_MS,
@@ -2476,7 +2481,14 @@ const executeReconciliationUnit = async ({
   if (outcome.type === "finished") {
     return outcome.value;
   }
+  if (outcome.type === "failed") {
+    await Promise.reject.bind(Promise, outcome.error)();
+    return panic("Promise rejection unexpectedly resolved");
+  }
   const slice = unit.type === "slice" ? unit.slice : null;
+  if (slice !== null) {
+    sliceRetries.set(slice, now().getTime() + RECONCILIATION_SLICE_RETRY_MS);
+  }
   logger.info("case_law.reconciliation.lease_lost", {
     adapterKey,
     sourceId,
@@ -2604,7 +2616,7 @@ export const runReconciliationWorkUnit = async ({
   sliceRetries,
   sourceId,
   signal,
-  waitForLeaseRenewal,
+  waitForLeaseTimer,
 }: ReconciliationWorkUnitOptions): Promise<ReconciliationUnitOutcome> => {
   if (isSignalAborted(signal)) {
     return { type: "aborted" };
@@ -2790,7 +2802,7 @@ export const runReconciliationWorkUnit = async ({
         reconciliation,
         scopedDb,
         signal,
-        waitForLeaseRenewal,
+        waitForLeaseTimer,
         sliceIngestBudget,
         sliceRetries,
         sleep,

@@ -10,7 +10,10 @@ import { caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
-import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  acquireCaseLawSourceIngestionLease,
+  withRenewingCaseLawSourceIngestionLease,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { runReconciliationWorkUnit } from "./reconciliation-engine";
@@ -25,9 +28,6 @@ const leaseFixture = () => {
     Temporal.Instant.fromEpochMilliseconds(nowMs),
   );
   const sourceId = createSafeId<"caseLawSource">();
-  const sourceRow = Object.keys(getTableColumns(caseLawSources)).map((key) =>
-    key === "id" ? sourceId : null,
-  );
   const state = {
     leaseExpiresAtMs: 0,
     beforeRenewal: async () => await Promise.resolve(),
@@ -86,6 +86,18 @@ const leaseFixture = () => {
         query.startsWith('select "id", "adapter_key",') &&
         query.includes('from "case_law_sources"')
       ) {
+        const sourceRow = Object.keys(getTableColumns(caseLawSources)).map(
+          (key) => {
+            switch (key) {
+              case "id":
+                return sourceId;
+              case "ingestionLeaseExpiresAt":
+                return new Date(state.leaseExpiresAtMs);
+              default:
+                return null;
+            }
+          },
+        );
         return { rows: [sourceRow] };
       }
       if (
@@ -114,35 +126,41 @@ const leaseFixture = () => {
     return result;
   };
 
-  let heartbeat: { at: number; wake: () => void } | undefined;
-  const waitForLeaseRenewal = (
+  const timers = new Set<{ at: number; wake: () => void }>();
+  const waitForLeaseTimer = async (
     ms: number,
     signal: AbortSignal,
   ): Promise<void> => {
     const tick = Promise.withResolvers<undefined>();
-    const wake = () => {
-      signal.removeEventListener("abort", wake);
-      heartbeat = undefined;
-      tick.resolve(undefined);
+    const timer = {
+      at: nowMs + ms,
+      wake: () => {
+        signal.removeEventListener("abort", timer.wake);
+        timers.delete(timer);
+        tick.resolve(undefined);
+      },
     };
-    heartbeat = { at: nowMs + ms, wake };
-    signal.addEventListener("abort", wake, { once: true });
-    return tick.promise;
+    timers.add(timer);
+    signal.addEventListener("abort", timer.wake, { once: true });
+    await tick.promise;
   };
   const advance = async (minutes: number) => {
     nowMs += minutes * MINUTE_MS;
-    if (heartbeat !== undefined && nowMs >= heartbeat.at) {
-      heartbeat.wake();
-      // Flush the mock transport and its promise continuations before the
-      // next publisher request. Only the fixture clock advances elapsed time.
-      await new Promise<void>((resolve) => {
-        setImmediate(resolve);
-      });
+    for (const timer of timers) {
+      if (nowMs >= timer.at) {
+        timer.wake();
+      }
     }
+    // Flush the mock transport and its promise continuations before the
+    // next publisher request. Only the fixture clock advances elapsed time.
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
   };
   const buildDecision = mock(
     async () => ({ type: "detail-unavailable" }) as const,
   );
+  const sliceRetries = new Map<string, number>();
   const run = async (
     listSlicePage: SourceReconciliation["listSlicePage"],
     signal?: AbortSignal,
@@ -162,11 +180,11 @@ const leaseFixture = () => {
       },
       reparseStoredRaw: undefined,
       scopedDb,
-      sliceRetries: new Map(),
+      sliceRetries,
       now: () => new Date(nowMs),
       fetchDelayMs: 0,
       sleep: async () => await Promise.resolve(),
-      waitForLeaseRenewal,
+      waitForLeaseTimer,
       signal,
     });
   const contender = async () =>
@@ -179,8 +197,10 @@ const leaseFixture = () => {
     events,
     ledgerWrites,
     run,
+    scopedDb,
     sourceId,
     state,
+    waitForLeaseTimer,
   };
 };
 
@@ -316,7 +336,7 @@ test("release waits for the in-flight renewal when a turn is cancelled", async (
   const finishRenewal = Promise.withResolvers<undefined>();
   const pageFinished = Promise.withResolvers<undefined>();
   try {
-    fixture.state.beforeRenewal = () => finishRenewal.promise;
+    fixture.state.beforeRenewal = async () => await finishRenewal.promise;
     const run = fixture.run(async () => {
       await fixture.advance(11);
       stop.abort();
@@ -344,6 +364,146 @@ test("release waits for the in-flight renewal when a turn is cancelled", async (
     ]);
   } finally {
     finishRenewal.resolve(undefined);
+    fixture.clock.mockRestore();
+  }
+});
+
+test.each([
+  { startedAt: 10, allowance: 1 },
+  { startedAt: 58.5, allowance: 0.5 },
+])(
+  "an unsettled renewal at $startedAt minutes stops before the next listing page",
+  async ({ startedAt, allowance }) => {
+    const fixture = leaseFixture();
+    const pageFinished = Promise.withResolvers<undefined>();
+    const renewal = Promise.withResolvers<undefined>();
+    const pages: number[] = [];
+    try {
+      fixture.state.beforeRenewal = async () => await renewal.promise;
+      const turn = fixture.run(async ({ page }) => {
+        pages.push(page);
+        await fixture.advance(startedAt);
+        pageFinished.resolve(undefined);
+        return { items: [], totalPages: 2 };
+      });
+      await pageFinished.promise;
+      await fixture.advance(allowance);
+      expect(await turn).toMatchObject({
+        type: "aborted",
+        cause: { type: "lease-lost", reason: "unconfirmed" },
+      });
+      expect(pages).toEqual([0]);
+      expect(fixture.ledgerWrites).toEqual([]);
+      expect(fixture.events).toEqual(["renewal-started", "released"]);
+    } finally {
+      renewal.resolve(undefined);
+      fixture.clock.mockRestore();
+    }
+  },
+);
+
+test("an in-flight listing receives the lease-loss cancellation", async () => {
+  const fixture = leaseFixture();
+  const request = Promise.withResolvers<AbortSignal>();
+  let requests = 0;
+  try {
+    fixture.state.beforeRenewal = async () => {
+      fixture.state.leaseExpiresAtMs = 0;
+    };
+    const turn = fixture.run(async ({ signal }) => {
+      requests += 1;
+      if (signal === undefined) {
+        throw new AdapterFetchError({
+          message: "Listing signal missing",
+          adapterKey: ADAPTER_KEY,
+          cursor: SLICE,
+        });
+      }
+      const aborted = Promise.withResolvers<undefined>();
+      signal.addEventListener("abort", () => aborted.resolve(undefined), {
+        once: true,
+      });
+      request.resolve(signal);
+      await aborted.promise;
+      signal.throwIfAborted();
+      return { items: [], totalPages: 2 };
+    });
+    const signal = await request.promise;
+    expect(signal.aborted).toBe(false);
+    await fixture.advance(10);
+    expect(await turn).toMatchObject({
+      type: "aborted",
+      cause: { reason: "rejected" },
+    });
+    expect(signal.aborted).toBe(true);
+    expect(requests).toBe(1);
+    expect(fixture.ledgerWrites).toEqual([]);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a slice waits before each retry after losing ownership", async () => {
+  const fixture = leaseFixture();
+  const list = mock(async () => {
+    await fixture.advance(10);
+    return { items: [], totalPages: 1 };
+  });
+  try {
+    fixture.state.beforeRenewal = async () => {
+      fixture.state.leaseExpiresAtMs = 0;
+    };
+    expect(await fixture.run(list)).toMatchObject({
+      type: "aborted",
+      cause: { type: "lease-lost" },
+    });
+    expect(await fixture.run(list)).toEqual({ type: "idle" });
+    expect(list).toHaveBeenCalledTimes(1);
+    await fixture.advance(60);
+    expect(await fixture.run(list)).toMatchObject({
+      type: "aborted",
+      cause: { type: "lease-lost" },
+    });
+    expect(await fixture.run(list)).toEqual({ type: "idle" });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(fixture.ledgerWrites).toEqual([]);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a renewal settling during cleanup preserves completed work", async () => {
+  const fixture = leaseFixture();
+  const renewal = Promise.withResolvers<undefined>();
+  const workFinished = Promise.withResolvers<undefined>();
+  try {
+    fixture.state.beforeRenewal = async () => await renewal.promise;
+    const turn = withRenewingCaseLawSourceIngestionLease(
+      {
+        scopedDb: fixture.scopedDb,
+        sourceId: fixture.sourceId,
+        waitForTimer: fixture.waitForLeaseTimer,
+        signal: undefined,
+      },
+      async () => {
+        await fixture.advance(10);
+        workFinished.resolve(undefined);
+        return "applied";
+      },
+    );
+    await workFinished.promise;
+    await fixture.advance(0);
+    expect(fixture.events).toEqual(["renewal-started"]);
+    fixture.state.leaseExpiresAtMs = 0;
+    renewal.resolve(undefined);
+    expect(await turn).toEqual({ type: "finished", value: "applied" });
+    expect(fixture.events).toEqual([
+      "renewal-started",
+      "renewal-finished",
+      "released",
+    ]);
+  } finally {
+    renewal.resolve(undefined);
     fixture.clock.mockRestore();
   }
 });

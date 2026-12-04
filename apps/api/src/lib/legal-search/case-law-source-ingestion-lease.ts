@@ -186,31 +186,40 @@ export const withCaseLawSourceIngestionLease = async <T>(
   }
 };
 
+const SOURCE_LEASE_RENEWAL_MARGIN_MS = 60_000;
+const SOURCE_LEASE_RENEWAL_TIMEOUT_MS = 60_000;
+
 type SourceLeaseLoss = {
   type: "lease-lost";
   reason: keyof typeof SOURCE_LEASE_LOSS_MESSAGE;
   message: string;
 };
 
-export type WaitForSourceLeaseRenewal = (
+export type WaitForSourceLeaseTimer = (
   delayMs: number,
   signal: AbortSignal,
 ) => Promise<void>;
 
 type RenewingSourceLeaseOptions = AcquireCaseLawSourceIngestionLeaseOptions & {
   signal: AbortSignal | undefined;
-  waitForRenewal: WaitForSourceLeaseRenewal | undefined;
+  waitForTimer: WaitForSourceLeaseTimer | undefined;
 };
 
 export type RenewingCaseLawSourceIngestionLease = Pick<
   CaseLawSourceIngestionLease,
   "beforeDatabaseMark" | "leaseToken"
-> & { fencedDb: ScopedDb };
+> & { beforePublisherRequest: () => Promise<void>; fencedDb: ScopedDb };
 
 type RenewingSourceLease = {
   lease: RenewingCaseLawSourceIngestionLease;
   signal: AbortSignal;
 };
+
+type RenewingSourceLeaseOutcome<T> =
+  | { type: "finished"; value: T }
+  | { type: "failed"; error: unknown }
+  | SourceLeaseLoss
+  | null;
 
 const SOURCE_LEASE_RELEASE_FAILURE = failureSink({
   event: "case_law.source_ingestion_lease.release_failed",
@@ -221,15 +230,17 @@ const SOURCE_LEASE_RELEASE_FAILURE = failureSink({
 export const withRenewingCaseLawSourceIngestionLease = async <T>(
   {
     signal: callerSignal,
-    waitForRenewal = async (ms, signal) => {
+    waitForTimer = async (ms, signal) => {
       await sleep(ms, { signal });
     },
     ...options
   }: RenewingSourceLeaseOptions,
   work: (owned: RenewingSourceLease) => Promise<T>,
-): Promise<{ type: "finished"; value: T } | SourceLeaseLoss | null> => {
+): Promise<RenewingSourceLeaseOutcome<T>> => {
   let loss: SourceLeaseLoss | undefined;
-  return await withCaseLawSourceIngestionLease(options, async (claimed) => {
+  const runOwnedUnit = async (
+    claimed: CaseLawSourceIngestionLease,
+  ): Promise<RenewingSourceLeaseOutcome<T>> => {
     const ownership = new AbortController();
     const stop = new AbortController();
     const signal =
@@ -237,13 +248,28 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
         ? ownership.signal
         : AbortSignal.any([callerSignal, ownership.signal]);
     const heartbeatSignal = AbortSignal.any([signal, stop.signal]);
+    const heartbeatStopped = (): boolean => heartbeatSignal.aborted;
+    let completed = false;
+    let expiresAtMs = claimed.source.ingestionLeaseExpiresAt?.getTime() ?? 0;
     const lose = (reason: SourceLeaseLoss["reason"]): void => {
+      if (completed) {
+        return;
+      }
       loss ??= {
         type: "lease-lost",
         reason,
         message: SOURCE_LEASE_LOSS_MESSAGE[reason],
       };
       ownership.abort(loss);
+    };
+
+    const remainingRenewalTime = (nowMs: number): number =>
+      expiresAtMs - nowMs - SOURCE_LEASE_RENEWAL_MARGIN_MS;
+    const assertLeaseTime = (): void => {
+      if (remainingRenewalTime(Temporal.Now.instant().epochMilliseconds) <= 0) {
+        lose("unconfirmed");
+      }
+      signal.throwIfAborted();
     };
 
     let pending: Promise<void> | undefined;
@@ -254,17 +280,46 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
         return;
       }
       pending ??= (async () => {
-        const result = await Result.tryPromise({
+        const startedAtMs = Temporal.Now.instant().epochMilliseconds;
+        const timeoutMs = Math.min(
+          remainingRenewalTime(startedAtMs),
+          SOURCE_LEASE_RENEWAL_TIMEOUT_MS,
+        );
+        if (timeoutMs <= 0) {
+          lose("unconfirmed");
+          return;
+        }
+        const timer = new AbortController();
+        const renewal = Result.tryPromise({
           try: claimed.beforeDatabaseMark,
+          catch: (error) =>
+            ConcurrentModificationError.is(error)
+              ? ("rejected" as const)
+              : ("unconfirmed" as const),
+        });
+        const deadline = Result.tryPromise({
+          try: async () => await waitForTimer(timeoutMs, timer.signal),
           catch: (error) => error,
+        }).then(() => Result.err("unconfirmed" as const));
+        // A transport that settles late cannot revive this unit. Its SQL
+        // still needs the old, unexpired token and release remains token-scoped.
+        const result = await Promise.race([renewal, deadline]).finally(() => {
+          timer.abort();
         });
         if (Result.isError(result)) {
-          lose(
-            ConcurrentModificationError.is(result.error)
-              ? "rejected"
-              : "unconfirmed",
-          );
+          lose(result.error);
+          return;
         }
+        if (
+          Temporal.Now.instant().epochMilliseconds >=
+          startedAtMs + timeoutMs
+        ) {
+          lose("unconfirmed");
+          return;
+        }
+        // The write computes its expiry inside the transaction. The attempt's
+        // start gives a conservative bound before any pool or lock wait.
+        expiresAtMs = startedAtMs + SOURCE_INGESTION_LEASE_MS;
       })().finally(() => {
         pending = undefined;
       });
@@ -275,6 +330,14 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
       signal.throwIfAborted();
       await renew();
       signal.throwIfAborted();
+    };
+    const beforePublisherRequest = async (): Promise<void> => {
+      assertLeaseTime();
+      const renewal = pending;
+      if (renewal !== undefined) {
+        await renewal;
+      }
+      assertLeaseTime();
     };
     const fencedDb: ScopedDb = async (write) =>
       await options.scopedDb(async (tx) => {
@@ -295,56 +358,72 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
       });
     const lease = {
       beforeDatabaseMark,
+      beforePublisherRequest,
       fencedDb,
       leaseToken: claimed.leaseToken,
     };
 
     const heartbeat = async (): Promise<void> => {
-      while (!heartbeatSignal.aborted) {
-        const waited = await Result.tryPromise({
-          try: async () =>
-            await waitForRenewal(SOURCE_LEASE_HEARTBEAT_MS, heartbeatSignal),
-          catch: (error) => error,
-        });
-        if (heartbeatSignal.aborted) {
-          return;
-        }
-        if (Result.isError(waited)) {
-          lose("interrupted");
-          return;
-        }
-        // db-await-in-loop: one renewal per heartbeat, joined before release
-        await renew();
+      if (heartbeatStopped()) {
+        return;
       }
+      const waited = await Result.tryPromise({
+        try: async () =>
+          await waitForTimer(SOURCE_LEASE_HEARTBEAT_MS, heartbeatSignal),
+        catch: (error) => error,
+      });
+      if (heartbeatStopped()) {
+        return;
+      }
+      if (Result.isError(waited)) {
+        lose("interrupted");
+        return;
+      }
+      // Schedule the next tick only once this renewal settles.
+      await renew();
+      await heartbeat();
     };
     const renewing = heartbeat();
-    const result = await Result.tryPromise({
-      try: async () => {
-        signal.throwIfAborted();
-        return await work({ lease, signal });
-      },
-      catch: (error) => error,
-    }).finally(async () => {
-      stop.abort();
-      await renewing;
-    });
+    const result = await (async () => {
+      try {
+        return await Result.tryPromise({
+          try: async () => {
+            signal.throwIfAborted();
+            const value = await work({ lease, signal });
+            completed = true;
+            return value;
+          },
+          catch: (error) => error,
+        });
+      } finally {
+        stop.abort();
+        await renewing;
+      }
+    })();
     if (loss !== undefined) {
       return loss;
     }
     if (Result.isError(result)) {
-      throw result.error;
+      return { type: "failed", error: result.error };
     }
-    return { type: "finished" as const, value: result.value };
-  }).catch((error: unknown) => {
-    if (loss === undefined) {
-      throw error;
-    }
-    observeFailure(error, {
+    return { type: "finished", value: result.value };
+  };
+  const owned = await Result.tryPromise({
+    try: async () =>
+      await withCaseLawSourceIngestionLease(options, runOwnedUnit),
+    catch: (error) => error,
+  });
+  if (Result.isOk(owned)) {
+    return owned.value;
+  }
+  if (loss !== undefined) {
+    observeFailure(owned.error, {
       sink: SOURCE_LEASE_RELEASE_FAILURE,
       ctx: { source: options.sourceId },
     });
     return loss;
-  });
+  }
+  return { type: "failed", error: owned.error };
 };
 
 export type HeldCaseLawSourceIngestionLease = {
