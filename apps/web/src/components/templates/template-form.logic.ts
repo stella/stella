@@ -1,12 +1,3 @@
-import { Result } from "better-result";
-import * as v from "valibot";
-
-import {
-  CLAUSE_WARNINGS_HEADER,
-  clauseWarningCountHeaderSchema,
-  UNDECIDED_CONDITIONS_HEADER,
-  undecidedConditionsHeaderSchema,
-} from "@stll/api-contract/template-fill-headers";
 import { evaluateCondition } from "@stll/template-conditions";
 
 import type {
@@ -14,23 +5,6 @@ import type {
   ResolvedField,
 } from "@/components/templates/template-discover-types";
 import { optionalArray } from "@/lib/arrays";
-
-const aiFieldErrorPathsSchema = v.array(
-  v.object({ fieldPath: v.pipe(v.string(), v.nonEmpty()) }),
-);
-
-/** Decode the download diagnostics without trusting the HTTP header shape. */
-export const readAiFieldErrorPaths = (headers: Headers) =>
-  Result.try(() => {
-    const encoded = headers.get("X-Ai-Field-Errors");
-    if (encoded === null) {
-      return [];
-    }
-    const decoded: unknown = JSON.parse(decodeURIComponent(encoded));
-    return v
-      .parse(aiFieldErrorPathsSchema, decoded)
-      .map(({ fieldPath }) => fieldPath);
-  });
 
 /** How a warning names an undecided condition: its label, or its path when
  *  the template authored an empty label. */
@@ -41,19 +15,6 @@ const undecidedConditionName = ({
   label: string;
   path: string;
 }): string => (label === "" ? path : label);
-
-/** The labels of the AI-decided conditions a download left undecided. */
-export const readUndecidedConditionLabels = (headers: Headers) =>
-  Result.try(() => {
-    const encoded = headers.get(UNDECIDED_CONDITIONS_HEADER);
-    if (encoded === null) {
-      return [];
-    }
-    const decoded: unknown = JSON.parse(decodeURIComponent(encoded));
-    return v
-      .parse(undecidedConditionsHeaderSchema, decoded)
-      .map(undecidedConditionName);
-  });
 
 /** What a fill saved into a matter reports back, as far as the notices read
  *  it. */
@@ -224,14 +185,6 @@ export const groupFieldsByPrefix = (
         },
   );
 };
-
-export const readClauseWarnings = (headers: Headers) =>
-  Result.try(() =>
-    v.parse(
-      clauseWarningCountHeaderSchema,
-      headers.get(CLAUSE_WARNINGS_HEADER) ?? "0",
-    ),
-  );
 
 /**
  * The values an item field's `visibleWhen` reads for one item, as the fill

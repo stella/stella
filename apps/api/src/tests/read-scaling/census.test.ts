@@ -72,6 +72,7 @@ import {
 import { eInvoicePreviewScalingScenario } from "./e-invoice";
 import { emailReadingScalingScenario } from "./email-reading";
 import { fileContentScalingScenario } from "./file-content";
+import { fileDeliveryScalingScenario } from "./file-delivery";
 import { filePartListScalingScenario } from "./file-part-list";
 import { graphToolsScalingScenarios } from "./graph-tools";
 import { invoicePaymentScalingScenarios } from "./invoice-payments";
@@ -150,6 +151,7 @@ const measuredApiScenarios = [
   exactIconScalingScenario,
   decisionSummaryScalingScenario,
   fileContentScalingScenario,
+  fileDeliveryScalingScenario,
   decisionAnchorRedirectsScalingScenario,
   decisionFilterValidationScalingScenario,
   browseCalendarScalingScenario,

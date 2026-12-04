@@ -215,6 +215,7 @@ type ExtractFileTextResultOptions = {
    * character past its own limit and refuses when it gets that many.
    */
   maxChars?: number;
+  maxRssBytes?: number;
   /** Standalone chat uploads have no separately filed attachment documents. */
   includeContainerAttachments?: boolean;
   signal?: AbortSignal;
@@ -314,6 +315,7 @@ const extractTextInWorker = async (
   file: ScannedFile,
   {
     maxChars = LIMITS.extractedContentMaxChars,
+    maxRssBytes,
     includeContainerAttachments = false,
     signal,
     timeoutMs = LIMITS.extractionTimeoutMs,
@@ -353,6 +355,7 @@ const extractTextInWorker = async (
     ],
     ...(signal ? { signal } : {}),
     stdin: new Blob([buffer]),
+    maxRssBytes,
     timeoutMs,
     onStderr: (stderr) => {
       reportAttachmentIssues(stderr, normalizedMimeType);

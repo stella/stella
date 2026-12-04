@@ -1183,7 +1183,10 @@ export type HeadObjectResult = {
   contentLength: number;
   /** Base64 SHA-256 stored on the object, if it was uploaded with one. */
   checksumSHA256: string | null;
+  checksumType?: "COMPOSITE" | "FULL_OBJECT";
   lastModified: Date | null;
+  /** The object's validator; a `-N` suffix marks an N-part upload. */
+  etag?: string;
 };
 
 /**
@@ -1197,9 +1200,11 @@ export type HeadObjectResult = {
  */
 export const headObject = async (
   key: string,
+  signal?: AbortSignal,
 ): Promise<Result<HeadObjectResult, S3ObjectMissingError | S3PresignError>> =>
   await Result.tryPromise({
     try: async () => {
+      const requestTimeout = AbortSignal.timeout(AWS_SDK_REQUEST_TIMEOUT_MS);
       const client = await getAwsS3Client();
       const response = await client.send(
         new HeadObjectCommand({
@@ -1207,12 +1212,21 @@ export const headObject = async (
           Key: key,
           ChecksumMode: "ENABLED",
         }),
-        { abortSignal: AbortSignal.timeout(AWS_SDK_REQUEST_TIMEOUT_MS) },
+        {
+          abortSignal:
+            signal === undefined
+              ? requestTimeout
+              : AbortSignal.any([signal, requestTimeout]),
+        },
       );
       return {
         contentLength: response.ContentLength ?? 0,
         checksumSHA256: response.ChecksumSHA256 ?? null,
+        ...(response.ChecksumType === undefined
+          ? {}
+          : { checksumType: response.ChecksumType }),
         lastModified: response.LastModified ?? null,
+        ...(response.ETag === undefined ? {} : { etag: response.ETag }),
       };
     },
     catch: (cause) =>

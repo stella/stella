@@ -1,0 +1,161 @@
+import { Result } from "better-result";
+import * as v from "valibot";
+
+import { classifyFailure } from "@stll/errors";
+
+import type { ScopedDb } from "@/api/db/safe-db-types";
+import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
+import type { TokenHandlerConfig, VerifyCaller } from "@/api/lib/api-handlers";
+import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
+import type { SafeId } from "@/api/lib/branded-types";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  deliveryGrantParam,
+  readFileDeliveryGrant,
+} from "@/api/lib/file-delivery/grant";
+import { markContentDeliveryIntent } from "@/api/lib/files/content-delivery";
+import { openWithinDeadline } from "@/api/lib/files/storage-open-deadline";
+import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
+import { openS3ObjectStreamWithSignal } from "@/api/lib/s3";
+import {
+  brandPersistedFileComparisonUploadId,
+  brandPersistedOrganizationId,
+  brandPersistedUserId,
+  brandPersistedWorkspaceId,
+} from "@/api/lib/safe-id-boundaries";
+import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
+import { secureDocumentResponse } from "@/api/lib/secure-document-response";
+import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
+import { VISIBLE_WORKSPACE_FILTER } from "@/api/lib/workspaces/visible-workspace-sql";
+
+const STORAGE_OPEN_TIMEOUT_MS = 30_000;
+
+const config = {
+  effect: "unverified",
+  contract: "patch",
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  contentDelivery: {
+    type: "public",
+    reason:
+      "Redeems an expiring encrypted grant issued for an authorized storage download.",
+  },
+  mcp: { type: "internal", reason: "upload_mechanics" },
+  params: v.strictObject({ grant: deliveryGrantParam }),
+} satisfies TokenHandlerConfig;
+
+const unavailable = () =>
+  new HandlerError({
+    status: 404,
+    code: "not_found",
+    message: "File delivery grant not found.",
+  });
+
+type DeliveryGrant = NonNullable<ReturnType<typeof readFileDeliveryGrant>>;
+const verifyDeliveryGrant: VerifyCaller<DeliveryGrant> = ({ params }) => {
+  const grant = readFileDeliveryGrant(params["grant"] ?? "");
+  return grant === null ? Result.err(unavailable()) : Result.ok(grant);
+};
+
+type RedeemDeliveryDependencies = {
+  database?: (grantee: {
+    organizationId: SafeId<"organization">;
+    userId: SafeId<"user">;
+  }) => ScopedDb;
+  openObject?: typeof openS3ObjectStreamWithSignal;
+};
+
+export const createRedeemDeliveryEndpoint = ({
+  database = createRootMembershipScopedDb,
+  openObject = openS3ObjectStreamWithSignal,
+}: RedeemDeliveryDependencies = {}) =>
+  createSafeTokenHandler(
+    config,
+    verifyDeliveryGrant,
+    async function* ({ caller, request }) {
+      const file = caller.ownedFile;
+      const source = file?.source;
+      if (
+        source?.type === "temporary" &&
+        source.workspaceId !== undefined &&
+        file !== undefined
+      ) {
+        const workspaceId = brandPersistedWorkspaceId(source.workspaceId);
+        const organizationId = brandPersistedOrganizationId(
+          file.organizationId,
+        );
+        const userId = brandPersistedUserId(file.userId);
+        const scopedDb = database({ organizationId, userId });
+        const workspace = yield* Result.await(
+          Result.tryPromise(
+            async () =>
+              await scopedDb(
+                async (tx) =>
+                  await tx.query.workspaces.findFirst({
+                    columns: { id: true },
+                    where: {
+                      id: { eq: workspaceId },
+                      status: VISIBLE_WORKSPACE_FILTER,
+                    },
+                  }),
+              ),
+          ),
+        );
+        if (workspace === undefined) {
+          return Result.err(unavailable());
+        }
+        const key = fileComparisonObjectKey({
+          organizationId,
+          uploadId: brandPersistedFileComparisonUploadId(source.uploadId),
+        });
+        // Serve matter reads here so the grant is checked on every download.
+        const opened = yield* Result.await(
+          Result.tryPromise(
+            async () =>
+              await openWithinDeadline({
+                open: async (signal) => await openObject(key, signal),
+                signal: request.signal,
+                timeoutMs: STORAGE_OPEN_TIMEOUT_MS,
+              }),
+          ),
+        );
+        return Result.ok(
+          secureDocumentResponse({
+            body: opened.body,
+            ...(opened.contentLength === undefined
+              ? {}
+              : { contentLength: opened.contentLength }),
+            disposition: "attachment",
+            contentType: file.contentType,
+            fileName: sanitizeFilenamePreservingExtension(file.fileName),
+            additionalHeaders: {
+              [CACHE_CONTROL_HEADER]: PRIVATE_CACHE_CONTROL,
+            },
+          }),
+        );
+      }
+
+      markContentDeliveryIntent();
+      const response = yield* Result.try({
+        try: () =>
+          new Response(null, {
+            status: 302,
+            headers: {
+              Location: caller.url,
+              [CACHE_CONTROL_HEADER]: PRIVATE_CACHE_CONTROL,
+              "Referrer-Policy": "no-referrer",
+            },
+          }),
+        catch: () =>
+          classifyFailure(
+            new HandlerError({
+              status: 500,
+              message: "File link could not be redeemed.",
+            }),
+            "response_invalid",
+          ),
+      });
+      return Result.ok(response);
+    },
+  );
+
+export const redeemDeliveryEndpoint = createRedeemDeliveryEndpoint();

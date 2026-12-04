@@ -14,7 +14,6 @@
   "templates.create",
   "templates.document.update",
   "templates.fill",
-  "templates.fills.download",
   "templates.from-styles.create",
   "templates.prepare",
   "time-entries.pdf.export",

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -14,6 +14,7 @@ import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import { fillTemplate } from "@/api/lib/docx/patch-template";
 import { writeFieldFilters } from "@/api/lib/docx/write-field-filters";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
+import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { readTestJson } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -446,7 +447,9 @@ describe("handler MIME validation", () => {
       body: { file: pdfFile, values: "{}" },
     });
 
-    expect(result).toBeInstanceOf(Response);
+    if (!(result instanceof Response)) {
+      panic("Expected a fill rejection");
+    }
     const resp = result;
     expect(resp.status).toBe(400);
     const body = await readTestJson<{ error: string }>(resp);
@@ -469,7 +472,9 @@ describe("fill handler validation", () => {
       body: { file, values: "not json{" },
     });
 
-    expect(result).toBeInstanceOf(Response);
+    if (!(result instanceof Response)) {
+      panic("Expected a fill rejection");
+    }
     const resp = result;
     expect(resp.status).toBe(400);
     const body = await readTestJson<{ error: string }>(resp);
@@ -488,7 +493,9 @@ describe("fill handler validation", () => {
       body: { file, values: "[1, 2, 3]" },
     });
 
-    expect(result).toBeInstanceOf(Response);
+    if (!(result instanceof Response)) {
+      panic("Expected a fill rejection");
+    }
     const resp = result;
     expect(resp.status).toBe(400);
     const body = await readTestJson<{ error: string }>(resp);
@@ -507,7 +514,9 @@ describe("fill handler validation", () => {
       body: { file, values: "null" },
     });
 
-    expect(result).toBeInstanceOf(Response);
+    if (!(result instanceof Response)) {
+      panic("Expected a fill rejection");
+    }
     const resp = result;
     expect(resp.status).toBe(400);
     const body = await readTestJson<{ error: string }>(resp);
@@ -526,7 +535,9 @@ describe("fill handler validation", () => {
       body: { file, values: '{"name": null}' },
     });
 
-    expect(result).toBeInstanceOf(Response);
+    if (!(result instanceof Response)) {
+      panic("Expected a fill rejection");
+    }
     const resp = result;
     expect(resp.status).toBe(400);
     const body = await readTestJson<{ error: string }>(resp);
@@ -548,7 +559,9 @@ describe("fill handler validation", () => {
       },
     });
 
-    expect(result).toBeInstanceOf(Response);
+    if (!(result instanceof Response)) {
+      panic("Expected a fill rejection");
+    }
     const resp = result;
     expect(resp.status).toBe(400);
     const body = await readTestJson<{ error: string }>(resp);
@@ -585,7 +598,9 @@ describe("fill handler required fields", () => {
       body: { file, values: "{}" },
     });
 
-    expect(result).toBeInstanceOf(Response);
+    if (!(result instanceof Response)) {
+      panic("Expected a fill rejection");
+    }
     expect(result.status).toBe(400);
     const body = await readTestJson<{
       error: string;
@@ -613,7 +628,9 @@ describe("fill handler required fields", () => {
       body: { file, values: '{"governing_law": "   "}' },
     });
 
-    expect(result).toBeInstanceOf(Response);
+    if (!(result instanceof Response)) {
+      panic("Expected a fill rejection");
+    }
     expect(result.status).toBe(400);
     const body = await readTestJson<{ error: string }>(result);
     expect(body.error).toBe("missing_required_fields");
@@ -635,8 +652,7 @@ describe("fill handler required fields", () => {
       body: { file, values: '{"governing_law": "Czech"}' },
     });
 
-    expect(result).toBeInstanceOf(Response);
-    expect(result.status).toBe(200);
+    expect(result).toMatchObject({ contentType: DOCX_MIME_TYPE });
   });
 
   test("rejects when a required loop item field is missing in one row", async () => {
@@ -668,7 +684,9 @@ describe("fill handler required fields", () => {
       },
     });
 
-    expect(result).toBeInstanceOf(Response);
+    if (!(result instanceof Response)) {
+      panic("Expected a fill rejection");
+    }
     expect(result.status).toBe(400);
     const body = await readTestJson<{
       error: string;
@@ -709,15 +727,14 @@ describe("fill handler required fields", () => {
       },
     });
 
-    expect(result).toBeInstanceOf(Response);
-    expect(result.status).toBe(200);
+    expect(result).toMatchObject({ contentType: DOCX_MIME_TYPE });
   });
 });
 
 // ── Handler: fill diagnostic headers ─────────────────────
 
-describe("fill handler diagnostic headers", () => {
-  test("sets X-Unmatched-Placeholders header", async () => {
+describe("fill handler diagnostics", () => {
+  test("reports unmatched placeholders", async () => {
     const xml = WRAP([P("{{name}}"), P("{{city}}")].join(""));
     const buf = await makeDocx(xml);
     const file = await makeDocxFile(buf);
@@ -731,14 +748,13 @@ describe("fill handler diagnostic headers", () => {
       body: { file, values: JSON.stringify({ name: "Alice" }) },
     });
 
-    expect(result).toBeInstanceOf(Response);
-    const resp = result;
-    expect(resp.status).toBe(200);
-    const header = resp.headers.get("X-Unmatched-Placeholders");
-    expect(header).toContain("city");
+    if (result instanceof Response) {
+      panic("Expected a rendered fill");
+    }
+    expect(result.diagnostics.unmatchedPlaceholders).toContain("city");
   });
 
-  test("sets X-Unused-Values header", async () => {
+  test("reports unused values", async () => {
     const xml = WRAP(P("{{name}}"));
     const buf = await makeDocx(xml);
     const file = await makeDocxFile(buf);
@@ -755,14 +771,13 @@ describe("fill handler diagnostic headers", () => {
       },
     });
 
-    expect(result).toBeInstanceOf(Response);
-    const resp = result;
-    expect(resp.status).toBe(200);
-    const header = resp.headers.get("X-Unused-Values");
-    expect(header).toContain("extra");
+    if (result instanceof Response) {
+      panic("Expected a rendered fill");
+    }
+    expect(result.diagnostics.unusedValues).toContain("extra");
   });
 
-  test("omits diagnostic headers when everything matches", async () => {
+  test("reports no diagnostics when everything matches", async () => {
     const xml = WRAP(P("{{name}}"));
     const buf = await makeDocx(xml);
     const file = await makeDocxFile(buf);
@@ -779,15 +794,15 @@ describe("fill handler diagnostic headers", () => {
       },
     });
 
-    expect(result).toBeInstanceOf(Response);
-    const resp = result;
-    expect(resp.status).toBe(200);
-    expect(resp.headers.get("X-Unmatched-Placeholders")).toBeNull();
-    expect(resp.headers.get("X-Unused-Values")).toBeNull();
-    expect(resp.headers.get("X-Structure-Errors")).toBeNull();
+    if (result instanceof Response) {
+      panic("Expected a rendered fill");
+    }
+    expect(result.diagnostics.unmatchedPlaceholders).toEqual([]);
+    expect(result.diagnostics.unusedValues).toEqual([]);
+    expect(result.diagnostics.structureErrors).toEqual([]);
   });
 
-  test("a directive the renderer could not apply records the fill as partial and travels URI-encoded", async () => {
+  test("a directive the renderer could not apply records the fill as partial and reports the directive", async () => {
     const rows: Record<string, unknown>[] = [];
     const { scopedDb, safeDb } = createScopedDbMock({
       query: { businessRegistryCredentials: { findMany: async () => [] } },
@@ -811,7 +826,9 @@ describe("fill handler diagnostic headers", () => {
       body: { file, values: JSON.stringify({ oops: true }) },
     });
 
-    expect(result.status).toBe(200);
+    if (result instanceof Response) {
+      panic("Expected a rendered fill");
+    }
     // An uploaded template is not stored: the analytics row has no template.
     expect(rows).toEqual([
       {
@@ -829,18 +846,16 @@ describe("fill handler diagnostic headers", () => {
         ],
       },
     ]);
-    expect(
-      JSON.parse(
-        decodeURIComponent(result.headers.get("X-Structure-Errors") ?? "[]"),
-      ),
-    ).toMatchObject([{ paragraphIndex: 0, directive: "{% if oops %}" }]);
+    expect(result.diagnostics.structureErrors).toMatchObject([
+      { paragraphIndex: 0, directive: "{% if oops %}" },
+    ]);
   });
 });
 
 // ── Handler: fill download stays binary-safe ─────────────
 
 describe("fill handler download response", () => {
-  test("serves the DOCX as application/octet-stream with intact ZIP bytes", async () => {
+  test("prepares the DOCX with its media type and intact ZIP bytes", async () => {
     const xml = WRAP(P("Pełnomocnik: {{name}}"));
     const buf = await makeDocx(xml);
     const file = await makeDocxFile(buf);
@@ -857,15 +872,12 @@ describe("fill handler download response", () => {
       },
     });
 
-    expect(result).toBeInstanceOf(Response);
-    const resp = result;
-    expect(resp.status).toBe(200);
-    // The API client decodes application/octet-stream as an ArrayBuffer,
-    // which is how the browser reads the filled DOCX.
-    expect(resp.headers.get("Content-Type")).toBe("application/octet-stream");
-    expect(resp.headers.get("Content-Disposition")).toContain("attachment");
-
-    const bytes = Buffer.from(await resp.arrayBuffer());
+    if (result instanceof Response) {
+      panic("Expected a rendered fill");
+    }
+    expect(result.contentType).toBe(DOCX_MIME_TYPE);
+    expect(result.fileName).toEndWith(".docx");
+    const bytes = result.body;
     const zip = await ZipArchive.read(bytes);
     const docXml = await zip.entry("word/document.xml")?.text();
     expect(docXml).toContain("Małgorzata Wróblewska-Żak");
