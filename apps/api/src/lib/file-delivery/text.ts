@@ -94,7 +94,7 @@ export const pageFileDeliveryText = (
   ) {
     return {
       status: "invalid_cursor",
-      hint: "Pass 0 as text_cursor to start again at the beginning of the file.",
+      hint: "Pass 0 as the text cursor to start again at the beginning of the file.",
     };
   }
   if (text.length === 0) {
