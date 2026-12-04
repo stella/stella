@@ -18,6 +18,14 @@ import {
 } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  createFeatureAccessSnapshot,
+  decideFeatureAccess,
+} from "@/api/lib/feature-access/policy";
+import {
+  FEATURE_REGISTRY,
+  LEGAL_LISTS_FEATURE_ID,
+} from "@/api/lib/feature-access/registry";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { isRecord } from "@/api/lib/type-guards";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
@@ -147,9 +155,18 @@ let ownTemplates: readonly [string, string, string];
 let otherOrganizationTemplate: string;
 
 /** Resolved per call, as one MCP request does: matters change between calls. */
-const requestContext = async (): Promise<AuthorizedMcpRequestContext> => {
+const requestContext = async (
+  legalLists = false,
+): Promise<AuthorizedMcpRequestContext> => {
   const { organizationId, userId } = caller;
-  const identity = { organizationId, serverValidatedWorkspaceIds: [], userId };
+  const identity = {
+    organizationId,
+    serverValidatedWorkspaceIds: [],
+    userId,
+    // A Legal Lists caller's scope reads every list item; without the
+    // feature, the database keeps a scope to work tasks.
+    ...(legalLists ? { featureAccessSnapshot: legalListsSnapshot() } : {}),
+  };
   const scopedDb = asTestRaw<ScopedDb>(
     createMembershipScopedDb(testDb, identity),
   );
@@ -178,10 +195,38 @@ const requestContext = async (): Promise<AuthorizedMcpRequestContext> => {
     toolConfirmation: TOOL_CONFIRMATION.caller,
     userId,
     userEmail: "owner@example.test",
-    featureAccessSnapshot: enrolledTimeBillingSnapshot({
-      organizationId,
-      userId,
-    }),
+    featureAccessSnapshot: legalLists
+      ? legalListsSnapshot()
+      : enrolledTimeBillingSnapshot({ organizationId, userId }),
+  });
+};
+
+/** The caller enrolled in time billing and granted Legal Lists. */
+const legalListsSnapshot = () => {
+  const { organizationId, userId } = caller;
+  const timeBilling = enrolledTimeBillingSnapshot(caller);
+  return createFeatureAccessSnapshot({
+    organizationId,
+    userId,
+    decisions: new Map([
+      ...timeBilling.decisions,
+      [
+        LEGAL_LISTS_FEATURE_ID,
+        decideFeatureAccess({
+          registry: FEATURE_REGISTRY,
+          featureId: LEGAL_LISTS_FEATURE_ID,
+          organizationId,
+          userId,
+          membership: true,
+          user: { email: "owner@example.test", emailVerified: true },
+          grants: {
+            [LEGAL_LISTS_FEATURE_ID]: [
+              { type: "organization", organizationId },
+            ],
+          },
+        }),
+      ],
+    ]),
   });
 };
 
@@ -197,6 +242,18 @@ const call = async (
       ...(await requestContext()),
       ...(testDependencies === undefined ? {} : { testDependencies }),
     },
+    toolName,
+  });
+
+/** A call by the caller granted Legal Lists. */
+const callWithLegalLists = async (
+  toolName: string,
+  args: Record<string, unknown>,
+) =>
+  await handleMcpToolCall({
+    mode: "advanced",
+    args,
+    context: await requestContext(true),
     toolName,
   });
 
@@ -724,6 +781,63 @@ describe.each(NARROWING)(
     });
   },
 );
+
+describe("list_tasks reads a list item of any type by its id", () => {
+  /** A fact on the matter's list, which only a Legal Lists caller sees. */
+  const factItem = async (): Promise<string> => {
+    const id = payloadOf(
+      await callWithLegalLists("save_task", {
+        matter_id: matterId,
+        name: "Lease signed on the first",
+        item_type: "fact",
+      }),
+    )["taskId"];
+    if (typeof id !== "string") {
+      throw new TypeError("save_task returned no taskId");
+    }
+    return id;
+  };
+
+  test("a listing of the matter keeps to work tasks", async () => {
+    const fact = await factItem();
+
+    const payload = payloadOf(
+      await callWithLegalLists("list_tasks", {
+        matter_id: matterId,
+        limit: 100,
+      }),
+    );
+
+    expect(idsOf(recordsOf(payload, "tasks"))).not.toContain(fact);
+  });
+
+  test.each([
+    { detail: "summary", inMatter: true },
+    { detail: "full", inMatter: false },
+  ])("ids answer it at $detail", async ({ detail, inMatter }) => {
+    const fact = await factItem();
+
+    const payload = payloadOf(
+      await callWithLegalLists("list_tasks", {
+        ...(inMatter ? { matter_id: matterId } : {}),
+        ids: [fact],
+        detail,
+      }),
+    );
+
+    expect(idsOf(recordsOf(payload, "tasks"))).toEqual([fact]);
+  });
+
+  test("a caller without Legal Lists is not answered", async () => {
+    const fact = await factItem();
+
+    const refused = refusalOf(
+      await call("list_tasks", { matter_id: matterId, ids: [fact] }),
+    );
+
+    expect(refused["code"]).toBe("not_found");
+  });
+});
 
 describe("list_matters reads a named matter whatever its status", () => {
   test("a full read and the earlier input ignore the status a listing takes", async () => {

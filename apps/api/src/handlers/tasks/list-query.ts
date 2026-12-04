@@ -38,7 +38,7 @@ import {
   taskAssigneeCondition,
 } from "@/api/lib/tasks/assigned";
 import type { TaskAssigneeFilter } from "@/api/lib/tasks/assigned";
-import { workTask } from "@/api/lib/tasks/work-task";
+import { listItem, workTask } from "@/api/lib/tasks/work-task";
 
 /** Keyset position: the last row's due date (null sorts last) and id. */
 type TaskListCursor = {
@@ -228,7 +228,7 @@ export const listTasksPage = async ({
         and(
           inArray(entities.workspaceId, [...workspaceIds]),
           query.everyItemType === true
-            ? eq(entities.kind, "task")
+            ? listItem(entities)
             : workTask(entities),
           query.ids === undefined
             ? undefined
