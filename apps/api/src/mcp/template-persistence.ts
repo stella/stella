@@ -126,7 +126,9 @@ export const claimTemplatePersistenceRequest = async ({
     }
     const reclaimed = await tx
       .update(templatePersistenceRequests)
-      .set({ claimToken, claimedAt })
+      // The claim takes this request's fingerprint, so a row stored under an
+      // earlier input name is completed under the one the retry carries.
+      .set({ claimToken, claimedAt, requestFingerprint })
       .where(
         and(
           eq(templatePersistenceRequests.organizationId, organizationId),
