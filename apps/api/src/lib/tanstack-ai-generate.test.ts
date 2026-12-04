@@ -2536,6 +2536,12 @@ class ForeignTaggedError extends TaggedError("ForeignTaggedError")<{
   message: string;
 }> {}
 
+/** A chat run's reader failing on the run error the run yielded in-band. */
+class InBandRunError extends TaggedError("InBandRunError")<{
+  message: string;
+  cause: unknown;
+}> {}
+
 describe("provider status recovery preserves failure ownership", () => {
   for (const error of [
     new HandlerError({
@@ -3857,11 +3863,15 @@ describe("a model request's failure is recorded once, after its last send", () =
       failureUsage: FAILED_SEND_USAGE,
       // A chat run hands its reader the failure in-band.
       expectFailure: (failure: unknown) => {
-        expect(failure).toMatchObject({
-          type: EventType.RUN_ERROR,
-          code: "provider_unavailable",
-          usage: FAILED_SEND_USAGE,
-        });
+        expect(failure).toBeInstanceOf(InBandRunError);
+        expect(failure).toHaveProperty(
+          "cause",
+          expect.objectContaining({
+            type: EventType.RUN_ERROR,
+            code: "provider_unavailable",
+            usage: FAILED_SEND_USAGE,
+          }),
+        );
       },
       answer: (): ProviderRun => ({
         type: "text",
@@ -3880,7 +3890,10 @@ describe("a model request's failure is recorded once, after its last send", () =
           analytics: requestAnalytics().forModel(testModel),
         })) {
           if (chunk.type === EventType.RUN_ERROR) {
-            throw chunk;
+            throw new InBandRunError({
+              message: "The chat run failed",
+              cause: chunk,
+            });
           }
         }
       },
@@ -3905,22 +3918,27 @@ describe("a model request's failure is recorded once, after its last send", () =
       } & ReturnType<typeof failureOriginOf>);
 
   const requestEvents = () =>
+    // Every other captured event (call records, exceptions) is left out.
     analytics.events.flatMap((captured): RequestEvent[] => {
-      switch (captured.event) {
-        case SERVER_ANALYTICS_EVENTS.aiGenerationAttemptFailed:
-          return [
-            { event: captured.event, attempt: captured.properties.attempt },
-          ];
-        case SERVER_ANALYTICS_EVENTS.aiGenerationCompleted:
-        case SERVER_ANALYTICS_EVENTS.aiGenerationCancelled:
-          return [
-            { event: captured.event, attempts: captured.properties.attempts },
-          ];
-        case SERVER_ANALYTICS_EVENTS.aiGenerationFailed:
-          return [{ event: captured.event, ...failureOriginOf(captured) }];
-        default:
-          return [];
+      if (
+        captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationAttemptFailed
+      ) {
+        return [
+          { event: captured.event, attempt: captured.properties.attempt },
+        ];
       }
+      if (
+        captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationCompleted ||
+        captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationCancelled
+      ) {
+        return [
+          { event: captured.event, attempts: captured.properties.attempts },
+        ];
+      }
+      if (captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed) {
+        return [{ event: captured.event, ...failureOriginOf(captured) }];
+      }
+      return [];
     });
 
   const failureOriginOf = ({
@@ -4627,7 +4645,10 @@ describe("a model request's failure is recorded once, after its last send", () =
           analytics: family.forModel(testModel),
         })) {
           if (chunk.type === EventType.RUN_ERROR) {
-            throw chunk;
+            throw new InBandRunError({
+              message: "The chat run failed",
+              cause: chunk,
+            });
           }
         }
       });
@@ -4732,7 +4753,7 @@ describe("a model request's failure is recorded once, after its last send", () =
         yield {
           type: EventType.RUN_STARTED,
           runId: runId ?? "run",
-          threadId: threadId ?? "test-thread",
+          threadId,
           model,
           timestamp,
         } satisfies AdapterYieldChunk;

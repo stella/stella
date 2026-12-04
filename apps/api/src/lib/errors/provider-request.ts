@@ -166,7 +166,7 @@ const openAttempt = (
     },
     settle: (next) => {
       if (verdict !== undefined) {
-        return panic("A provider attempt is settled once");
+        panic("A provider attempt is settled once");
       }
       verdict = next;
       for (const listener of listeners.splice(0)) {
@@ -302,7 +302,7 @@ export const streamProviderRequest = async function* <T>(
         ending = { type: "threw", error: step.error };
         // Awaited again, the failed step rejects with the stream's failure.
         await next;
-        return panic("A failed stream step settled");
+        panic("A failed stream step settled");
       }
       if (step.value.done === true) {
         ending = { type: "returned" };

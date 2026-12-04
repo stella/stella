@@ -2444,7 +2444,7 @@ describe("a failed generation is recorded once per callbacks family", () => {
               }
               default:
                 kind satisfies never;
-                return panic("Unhandled step");
+                panic("Unhandled step");
             }
           }
 
