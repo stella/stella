@@ -465,13 +465,14 @@ describe("MODEL_RATES economic ordering", () => {
         }
         // A priced cache write costs at least fresh input; a provider that
         // does not bill cache writes publishes exactly zero.
-        if (
-          "cachedWriteInputPerMTok" in amount &&
-          amount.cachedWriteInputPerMTok !== 0
-        ) {
-          expect(amount.cachedWriteInputPerMTok).toBeGreaterThanOrEqual(
-            amount.inputPerMTok,
-          );
+        // Typed as a price, not the generated literals: today's snapshot may
+        // carry no zero yet, while the contract allows one.
+        const cachedWrite: number | undefined =
+          "cachedWriteInputPerMTok" in amount
+            ? amount.cachedWriteInputPerMTok
+            : undefined;
+        if (cachedWrite !== undefined && cachedWrite !== 0) {
+          expect(cachedWrite).toBeGreaterThanOrEqual(amount.inputPerMTok);
         }
         expect(Number.isFinite(amount.outputPerMTok)).toBe(true);
       }
