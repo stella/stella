@@ -5,7 +5,10 @@ import {
   BUSINESS_REGISTRY_CREDENTIAL_SLUGS,
   isBusinessRegistryCredentialSlug,
 } from "@stll/api-contract";
-import type { BusinessRegistrySlug } from "@stll/api-contract";
+import type {
+  BusinessRegistryCredentialSlug,
+  BusinessRegistrySlug,
+} from "@stll/api-contract";
 import { CompaniesHouseAuthError } from "@stll/business-registries/companies-house";
 import { DenueAuthError } from "@stll/business-registries/denue";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
@@ -43,6 +46,18 @@ export const encryptRegistryCredential = async (
   });
 };
 
+/**
+ * The query a new credential is tried with before it is saved. Each one is
+ * refused on a bad credential before the register looks the record up, so a
+ * record that does not exist still tells a working credential apart: Companies
+ * House answers 401 for a bad key and 404 for an unallocated number.
+ */
+export const REGISTRY_CREDENTIAL_PROBE_QUERIES = {
+  "companies-house": "99999999",
+  denue: "restaurante",
+  edgar: "320193",
+} as const satisfies Record<BusinessRegistryCredentialSlug, string>;
+
 export const bindRegistryCredential = (
   handler: RegistryHandler,
   credential: string,
@@ -59,6 +74,9 @@ export const bindRegistryCredential = (
         : async (input, options) =>
             await search(input, { ...options, credential }),
     mapError: (error) => {
+      if (HandlerError.is(error)) {
+        return error;
+      }
       if (
         error instanceof CompaniesHouseAuthError ||
         error instanceof DenueAuthError

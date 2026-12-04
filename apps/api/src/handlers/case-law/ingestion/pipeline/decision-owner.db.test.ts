@@ -507,6 +507,7 @@ describe("an observation reaching another source's decision", () => {
       identity.existing ?? panic("The owner's decision must be stored");
     const plan = (
       await planDecisionWrite({
+        adapterKey: foreign.adapterKey,
         result: observed.observed,
         existing,
         decisionId: existing.id,

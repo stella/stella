@@ -3,10 +3,8 @@
  * against the migrated Postgres test database; skipped elsewhere.
  */
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { and, eq, getTableName, isNull, sql } from "drizzle-orm";
-
-import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
 
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/root";
@@ -54,6 +52,7 @@ import {
 } from "@/api/lib/scheduler/tasks/case-law-publisher-removals";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -984,14 +983,15 @@ if (!databaseUrl || !runPostgresTests) {
         sourceId,
         now: attemptAt,
         probe: publisherRemovalProbe(async () => {
-          throw new PublisherRateLimitRefusalError({
-            adapterKey: "uk-fcl",
-            publisherKey: "fcl-uk",
-            status: 429,
-            cursor: null,
-            retryAfter: "7200",
-            cooldownUntilEpochMs: attemptAt.getTime() + 15 * 60_000,
-          });
+          setSystemTime(attemptAt);
+          try {
+            throw await publisherRefusalFixture({
+              adapterKey: "uk-fcl",
+              retryAfter: "7200",
+            });
+          } finally {
+            setSystemTime();
+          }
         }),
       });
       const resumeAt = new Date(attemptAt.getTime() + 2 * 3_600_000);

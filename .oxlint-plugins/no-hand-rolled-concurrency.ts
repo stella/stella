@@ -101,7 +101,9 @@ const duplicateName = ({
     return "chunk";
   }
   if (
-    filename.endsWith("packages/case-law-adapters/src/retry.ts") &&
+    filename.endsWith(
+      "packages/case-law-ingestion-core/src/publisher-retry.ts",
+    ) &&
     id.name === "backoffMs"
   ) {
     return "backoff";

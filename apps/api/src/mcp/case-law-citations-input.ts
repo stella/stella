@@ -77,8 +77,7 @@ export const readCaseLawCitationsArgsSchema = nullAsAbsent(
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous read_case_law_citations call to read the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );

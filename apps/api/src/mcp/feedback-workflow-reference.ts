@@ -93,7 +93,7 @@ const STEPS = [
     detail:
       `Call ${PREPARE} with the fields above. It stores and sends nothing. ` +
       "It answers with `report` (the same object, sanitized), `redactions` " +
-      "(how many substitutions were made) and `redacted_fields` (which " +
+      "(how many substitutions were made) and `redactedFields` (which " +
       "fields they were in).",
   },
   {

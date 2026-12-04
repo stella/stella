@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import activeFixture from "./__fixtures__/company-active.json" with { type: "json" };
 import missingFixture from "./__fixtures__/company-missing.json" with { type: "json" };
-import tescoFixture from "./__fixtures__/company-tesco.json" with { type: "json" };
-import officersFixture from "./__fixtures__/officers-tesco.json" with { type: "json" };
-import searchFixture from "./__fixtures__/search-tesco.json" with { type: "json" };
+import officersFixture from "./__fixtures__/officers.json" with { type: "json" };
+import searchFixture from "./__fixtures__/search.json" with { type: "json" };
 import {
   lookupByCompanyNumber,
   lookupOfficersByCompanyNumber,
@@ -78,11 +78,11 @@ describe("lookupByCompanyNumber validation", () => {
 
   test("rejects empty API key", async () => {
     const error = await captureThrown(
-      lookupByCompanyNumber("00445790", { observer: "unobserved", apiKey: "" }),
+      lookupByCompanyNumber("99000001", { observer: "unobserved", apiKey: "" }),
     );
     expect(error).toBeInstanceOf(CompaniesHouseAuthError);
     const whitespace = await captureThrown(
-      lookupByCompanyNumber("00445790", {
+      lookupByCompanyNumber("99000001", {
         observer: "unobserved",
         apiKey: "   ",
       }),
@@ -123,20 +123,20 @@ describe("lookupByCompanyNumber mocked", () => {
     restore();
   });
 
-  test("returns the parsed Tesco profile on hit and zero-pads the URL", async () => {
-    const ctx = captureRequest(200, JSON.stringify(tescoFixture));
+  test("returns the parsed profile on hit", async () => {
+    const ctx = captureRequest(200, JSON.stringify(activeFixture));
     restore = ctx.restore;
 
-    const result = await lookupByCompanyNumber("445790", {
+    const result = await lookupByCompanyNumber("99000001", {
       observer: "unobserved",
       apiKey: TEST_API_KEY,
     });
     expect(result).not.toBeNull();
-    expect(result?.companyNumber).toBe("00445790");
-    expect(result?.name).toBe("TESCO PLC");
+    expect(result?.companyNumber).toBe("99000001");
+    expect(result?.name).toBe("HALLOWBY TRADING PLC");
     expect(result?.status.type).toBe("active");
     expect(ctx.captured.url).toBe(
-      "https://api.company-information.service.gov.uk/company/00445790",
+      "https://api.company-information.service.gov.uk/company/99000001",
     );
     // HTTP Basic with empty password: base64("test-api-key-not-real:")
     expect(ctx.captured.authorization).toBe(
@@ -145,11 +145,11 @@ describe("lookupByCompanyNumber mocked", () => {
   });
 
   test("rejects a profile that belongs to a different company number", async () => {
-    const ctx = captureRequest(200, JSON.stringify(tescoFixture));
+    const ctx = captureRequest(200, JSON.stringify(activeFixture));
     restore = ctx.restore;
 
     const error = await captureThrown(
-      lookupByCompanyNumber("00243011", {
+      lookupByCompanyNumber("99000009", {
         observer: "unobserved",
         apiKey: TEST_API_KEY,
       }),
@@ -173,7 +173,7 @@ describe("lookupByCompanyNumber mocked", () => {
     restore = ctx.restore;
 
     const error = await captureThrown(
-      lookupByCompanyNumber("00445790", {
+      lookupByCompanyNumber("99000001", {
         observer: "unobserved",
         apiKey: TEST_API_KEY,
       }),
@@ -186,7 +186,7 @@ describe("lookupByCompanyNumber mocked", () => {
     restore = ctx.restore;
 
     const error = await captureThrown(
-      lookupByCompanyNumber("00445790", {
+      lookupByCompanyNumber("99000001", {
         observer: "unobserved",
         apiKey: TEST_API_KEY,
       }),
@@ -199,7 +199,7 @@ describe("lookupByCompanyNumber mocked", () => {
     restore = ctx.restore;
 
     const error = await captureThrown(
-      lookupByCompanyNumber("00445790", {
+      lookupByCompanyNumber("99000001", {
         observer: "unobserved",
         apiKey: TEST_API_KEY,
       }),
@@ -215,17 +215,17 @@ describe("searchByName mocked", () => {
     restore();
   });
 
-  test("parses the Tesco search fixture into 5 hits", async () => {
+  test("parses the search fixture into 5 hits", async () => {
     const ctx = captureRequest(200, JSON.stringify(searchFixture));
     restore = ctx.restore;
 
-    const results = await searchByName("Tesco", {
+    const results = await searchByName("Hallowby", {
       observer: "unobserved",
       apiKey: TEST_API_KEY,
     });
     expect(results).toHaveLength(5);
-    expect(results[0]?.name).toBe("TESCO PLC");
-    expect(ctx.captured.url).toContain("/search/companies?q=Tesco");
+    expect(results[0]?.name).toBe("HALLOWBY TRADING PLC");
+    expect(ctx.captured.url).toContain("/search/companies?q=Hallowby");
     expect(ctx.captured.url).toContain("items_per_page=20");
   });
 
@@ -234,7 +234,7 @@ describe("searchByName mocked", () => {
     restore = ctx.restore;
 
     await searchByName(
-      "Tesco",
+      "Hallowby",
       { observer: "unobserved", apiKey: TEST_API_KEY },
       { limit: 500 },
     );
@@ -259,17 +259,15 @@ describe("lookupOfficersByCompanyNumber mocked", () => {
     const ctx = captureRequest(200, JSON.stringify(officersFixture));
     restore = ctx.restore;
 
-    const result = await lookupOfficersByCompanyNumber("00445790", {
+    const result = await lookupOfficersByCompanyNumber("99000001", {
       observer: "unobserved",
       apiKey: TEST_API_KEY,
     });
-    // Fixture is a captured live slice; we only assert the path
-    // dispatch + the first row shape, not how many officers Tesco
-    // currently has on file (that drifts).
+    // Assert the path dispatch and the first row shape.
     expect(result.length).toBeGreaterThan(0);
     expect(result[0]?.role.code).toBeTruthy();
     expect(ctx.captured.url).toContain(
-      "https://api.company-information.service.gov.uk/company/00445790/officers?",
+      "https://api.company-information.service.gov.uk/company/99000001/officers?",
     );
     expect(ctx.captured.url).toContain("items_per_page=100");
     expect(ctx.captured.url).toContain("start_index=0");

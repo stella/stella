@@ -18,11 +18,9 @@ import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import {
-  isReadRefusal,
-  readOutcomeOfStatus,
-} from "@/api/lib/errors/read-outcome";
+import { isReadRefusal } from "@/api/lib/errors/read-outcome";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import { readPublisherFixture } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -479,7 +477,12 @@ describe("gate refusal results", () => {
   for (const status of [401, 403, 451]) {
     for (const scope of ["document", "part", "source"] as const) {
       test(`HTTP ${status} thrown by a gate retains ${scope} scope`, async () => {
-        const outcome = readOutcomeOfStatus(status, scope, "60");
+        const outcome = await readPublisherFixture({
+          status,
+          scope,
+          retryAfter: "60",
+          adapterKey: ADAPTER_KEYS.CZ_US,
+        });
         if (outcome.type !== "refused") {
           panic("Expected refusal fixture");
         }
