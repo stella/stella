@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 
 import type { QueryClient } from "@tanstack/react-query";
 
+import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
 
 import { MobileTableOrientationGateFace } from "@/components/workspaces/table/mobile-table-orientation-gate.pending";
@@ -85,7 +86,10 @@ const TableViewPendingBody = ({
   };
   return (
     <div aria-hidden="true" className={WORKSPACE_TABLE_FRAME_CLASS}>
-      <div className={WORKSPACE_TABLE_SCROLL_CLASS}>
+      <div
+        className={WORKSPACE_TABLE_SCROLL_CLASS}
+        {...SIDEWAYS_SCROLLER_PROPS}
+      >
         <div
           className={cn(WORKSPACE_TABLE_GRID_CLASS, "min-h-full")}
           style={style}
