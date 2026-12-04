@@ -881,14 +881,36 @@ export const replayCapability = (adapter: SourceAdapter): ReplayCapability =>
 
 /**
  * What a write may change that replay does not compare, so a dry run's
- * `unchanged` is never "nothing would change": the host claims on the
- * decision's identifier rows, its judge rows, and its corpus object
- * pointers when the stored content hash already matches.
+ * `unchanged` is never "nothing would change":
+ *
+ * - `host-identifier-claims`: the host claims on the identifier rows;
+ * - `judge-rows`: the decision's judge rows;
+ * - `corpus-object-pointers`: the corpus object keys, when the stored
+ *   content hash already matches;
+ * - `inline-payload-columns`: in-row text, sections and tree the write
+ *   clears under corpus storage, when the content hash already matches;
+ * - `docket-family-key`: the derived docket family key;
+ * - `fallback-identity-aliases`: the fallback identity alias rows;
+ * - `source-identity-reservations`: the publisher document ids reserved
+ *   for the decision;
+ * - `review-rows`: the decision's review rows;
+ * - `citation-graph-rows`: the citation rows drawn from the document, when
+ *   its content hash already matches;
+ * - `provenance`: the parser stamp, the parsed-input proof and the
+ *   observation watermark, which the input proof answers for on a write and
+ *   a dry run does not consult.
  */
 export const REPLAY_NOT_COMPARED = [
   "host-identifier-claims",
   "judge-rows",
   "corpus-object-pointers",
+  "inline-payload-columns",
+  "docket-family-key",
+  "fallback-identity-aliases",
+  "source-identity-reservations",
+  "review-rows",
+  "citation-graph-rows",
+  "provenance",
 ] as const;
 export type ReplayNotCompared = (typeof REPLAY_NOT_COMPARED)[number];
 
@@ -978,7 +1000,11 @@ export type ReplayFieldPreview =
       otherColumnsChanged: ReplayChangedColumn[];
       textFields: Record<DecisionTextFieldKey, ReplayTextFieldChange>;
       document: {
-        /** The re-parse carries no document, so the write keeps the held one. */
+        /**
+         * The re-parse carries no document and the row holds a settled one,
+         * so the write keeps it. False for a pending mirror, whose payload
+         * the write settles (unchanged when the held one is valid).
+         */
         keptByWrite: boolean;
         before: ReplayDocumentSide;
         after: ReplayDocumentSide;
@@ -1007,7 +1033,7 @@ export const replayResultLine = (row: ReplayRowReport): string =>
     rejection: row.rejection ?? null,
     detail: row.detail ?? null,
     fieldPreview: row.fieldPreview ?? null,
-    notCompared: row.notCompared ?? null,
+    ...(row.notCompared === undefined ? {} : { notCompared: row.notCompared }),
   })}\n`;
 
 /** Content-free terminal result for a receipt at one parser generation. */

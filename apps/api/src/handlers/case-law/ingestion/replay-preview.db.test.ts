@@ -843,6 +843,9 @@ describe("a dry run's preview equals what the write then changes", () => {
       // The dry run states what it does not compare; the write has no need.
       expect(report.notCompared).toEqual(REPLAY_NOT_COMPARED);
       expect(written.notCompared).toBeUndefined();
+      expect(JSON.parse(replayResultLine(written))).not.toHaveProperty(
+        "notCompared",
+      );
       const preview = previewed(report);
       expect(preview).toMatchObject(state.shows);
       expect(preview).toMatchObject(previewOfDifference(before, after));
