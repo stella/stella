@@ -663,6 +663,44 @@ export const countReconciliationItems = async (
 };
 
 const LISTING_REVISION_BATCH_SIZE = 250;
+
+const sliceBasisRank = (slice: string): number => {
+  if (slice.startsWith(PUBLICATION_RANGE_PREFIX)) {
+    return 2;
+  }
+  return slice.startsWith(RETIRED_ANNUAL_SLICE_PREFIX) ? 0 : 1;
+};
+
+const publicationMonthLength =
+  PUBLICATION_RANGE_PREFIX.length + "YYYY-MM".length;
+const publicationSliceDepth = (slice: string): number => {
+  const suffix = slice.slice(publicationMonthLength);
+  if (suffix === "-first" || suffix === "-last") {
+    return 1;
+  }
+  return suffix === "" ? 0 : 2;
+};
+
+/** Prefer publication evidence and, within a month, the most specific proved range. */
+const takesOverSlice = (candidate: string, owner: string): boolean => {
+  const basis = sliceBasisRank(candidate) - sliceBasisRank(owner);
+  if (basis !== 0) {
+    return basis > 0;
+  }
+  if (
+    candidate.startsWith(PUBLICATION_RANGE_PREFIX) &&
+    candidate.slice(0, publicationMonthLength) ===
+      owner.slice(0, publicationMonthLength)
+  ) {
+    const depth =
+      publicationSliceDepth(candidate) - publicationSliceDepth(owner);
+    if (depth !== 0) {
+      return depth > 0;
+    }
+  }
+  return candidate > owner;
+};
+
 type RefreshTrackedReconciliationItemsOptions = ReconciliationLease &
   ReconciliationRevision & {
     items: readonly { identityKey: string; slice: string; payload: unknown }[];
@@ -732,6 +770,10 @@ export const refreshTrackedReconciliationItems = async (
         if (item === undefined) {
           return panic("Tracked revision was not in its listing batch");
         }
+        const rehomed = row.slice !== item.slice;
+        if (rehomed && !takesOverSlice(item.slice, row.slice)) {
+          continue;
+        }
         const payloadHash = fingerprintReconciliationPayload(
           revisionOf(item.payload),
         );
@@ -743,7 +785,6 @@ export const refreshTrackedReconciliationItems = async (
           changed &&
           (row.status !== RECONCILIATION_ITEM_STATUS.TERMINAL ||
             row.revivalCount < RECONCILIATION_MAX_REVIVALS);
-        const rehomed = row.slice !== item.slice;
         if (revived || rehomed) {
           refreshed.push(row.identityKey);
         }
@@ -759,8 +800,9 @@ export const refreshTrackedReconciliationItems = async (
         });
       }
       if (updates.length > 0) {
-        const updated = executedRows(
-          await tx.execute(sql`
+        // The candidates are locked. Replay the evidence without rewriting
+        // an identical row, and advance the prune fence only when it moves.
+        await tx.execute(sql`
         UPDATE ${caseLawReconciliationItems} AS tracked
         SET slice = incoming.slice, payload_hash = incoming.payload_hash,
           payload = CASE WHEN incoming.replace_payload THEN incoming.payload ELSE tracked.payload END,
@@ -774,14 +816,15 @@ export const refreshTrackedReconciliationItems = async (
           AS incoming(id uuid, slice text, payload jsonb, replace_payload boolean, payload_hash text, expected_hash text, disposition text)
         WHERE tracked.id = incoming.id AND tracked.source_id = ${sourceId}
           AND tracked.payload_hash IS NOT DISTINCT FROM incoming.expected_hash
-        RETURNING tracked.id
-      `),
-        );
-        if (updated.length !== updates.length) {
-          return panic(
-            "Locked reconciliation listing revision changed during refresh",
-          );
-        }
+          AND (
+            tracked.slice IS DISTINCT FROM incoming.slice
+            OR tracked.payload_hash IS DISTINCT FROM incoming.payload_hash
+            OR incoming.replace_payload
+            OR tracked.listing_observed_at IS DISTINCT FROM greatest(
+              tracked.listing_observed_at, ${listingObservedAt}::timestamptz
+            )
+          )
+      `);
       }
       return {
         outcome: "refreshed" as const,

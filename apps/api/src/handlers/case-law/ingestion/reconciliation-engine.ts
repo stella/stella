@@ -1961,7 +1961,12 @@ const settleListedSlice = async ({
   // withdrawn row survives to a later retry and coverage is recorded only
   // once the slice holds no unlisted row.
   let pruned = 0;
-  let batchRemoved = PRUNE_ROW_LIMIT;
+  const canProveAbsence =
+    listing.standIn !== true &&
+    listing.unidentifiable === 0 &&
+    (listing.publisherCount === undefined ||
+      listing.keyed.size >= listing.publisherCount);
+  let batchRemoved = canProveAbsence ? PRUNE_ROW_LIMIT : 0;
   while (batchRemoved === PRUNE_ROW_LIMIT) {
     await lease.beforeDatabaseMark();
     // db-await-in-loop: bounded delete batches under the lease, until the slice holds no unlisted row

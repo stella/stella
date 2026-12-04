@@ -47,6 +47,7 @@ const leaseFixture = (
   let leaseToken: string | undefined;
   const ledgerWrites: string[] = [];
   const censusWrites: string[] = [];
+  const withdrawalReads: string[] = [];
   const events: string[] = [];
   const slice = pilot ? publicationMonthKey("2025-12") : SLICE;
   const scopedDb: ScopedDb = async (work) => {
@@ -54,6 +55,14 @@ const leaseFixture = (
     const stagedWrites: string[] = [];
     const stagedCensus: string[] = [];
     const transport = drizzle(async (query, params) => {
+      if (
+        query.includes('from "case_law_reconciliation_items"') &&
+        query.includes("jsonb_array_elements_text")
+      ) {
+        expect(fence).toBe(true);
+        withdrawalReads.push(query);
+        return { rows: [] };
+      }
       if (query.startsWith('update "case_law_sources"')) {
         const expiryParam = /"ingestion_lease_expires_at" = \$(\d+)/u
           .exec(query)
@@ -292,8 +301,51 @@ const leaseFixture = (
     sourceId,
     state,
     waitForLeaseTimer,
+    withdrawalReads,
   };
 };
+
+test.each([
+  "stand-in",
+  "partial",
+  "failed",
+  "cannot-fit",
+  "verified-empty",
+] as const)("owner withdrawals require identity proof (%s)", async (kind) => {
+  const fixture = leaseFixture(true);
+  try {
+    const run = fixture.run(async () => {
+      if (kind === "failed") {
+        throw new AdapterFetchError({
+          message: "Owner listing unavailable",
+          adapterKey: "cz-us",
+          cursor: "0000pub:2025-12",
+        });
+      }
+      if (kind === "cannot-fit") {
+        return { items: [], totalPages: 80, publisherCount: 4000 };
+      }
+      if (kind === "stand-in") {
+        return { items: [], totalPages: 0 };
+      }
+      return {
+        items: [],
+        totalPages: 1,
+        publisherCount: kind === "partial" ? 1 : 0,
+      };
+    });
+    if (kind === "failed") {
+      expect(await rejectionOf(run)).toBeInstanceOf(AdapterFetchError);
+    } else {
+      await run;
+    }
+    expect(fixture.withdrawalReads).toHaveLength(
+      kind === "verified-empty" ? 1 : 0,
+    );
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
 
 test("a listing keeps its source lease through both passes", async () => {
   const fixture = leaseFixture();

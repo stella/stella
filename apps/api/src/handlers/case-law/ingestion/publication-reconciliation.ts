@@ -58,6 +58,7 @@ const classifyPublicationRange = (
     slice,
     row,
     cannotFit,
+    cannotFitAt,
     wideDay,
     recheck,
     needsWiderBudget,
@@ -69,6 +70,25 @@ const classifyPublicationRange = (
   const checkedAt = recheck?.proofObservedAt ?? row?.checkedAt;
   if (held) {
     return { type: "waiting" } as const;
+  }
+  if (
+    cannotFitAt !== undefined &&
+    row?.slice === slice &&
+    typeof row.walkError === "string" &&
+    checkedAt !== undefined
+  ) {
+    return {
+      type: "failed",
+      slice,
+      checkedAt: new Date(
+        Math.max(
+          row.checkedAt.getTime(),
+          checkedAt.getTime(),
+          cannotFitAt.getTime(),
+        ),
+      ),
+      wideDay,
+    } as const;
   }
   if (needsWiderBudget && checkedAt !== undefined) {
     return row?.walkError === PUBLICATION_WIDE_LISTING_FAILED &&

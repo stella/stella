@@ -101,7 +101,6 @@ export const PUBLICATION_OPEN_MARKERS = {
     suffix: PUBLICATION_RANGE_FAILURE.cannotFit,
     yearField: "cannotFitSlices",
   },
-  refused: { suffix: "refused", yearField: "cannotFitSlices" },
   recheck: { suffix: "recheck", yearField: "incompleteRechecks" },
 } as const;
 
@@ -136,6 +135,7 @@ export const publicationCoverageLeaves = <Row extends PublicationCoverageRow>(
   slice: string;
   row: Row | undefined;
   cannotFit: boolean;
+  cannotFitAt: Date | undefined;
   wideDay: boolean;
   recheck: Row | undefined;
   needsWiderBudget: boolean;
@@ -149,18 +149,9 @@ export const publicationCoverageLeaves = <Row extends PublicationCoverageRow>(
     const observed = rows.get(slice);
     const proofAt =
       observed?.reported === null ? undefined : observed?.checkedAt;
-    const refused = [
-      PUBLICATION_OPEN_MARKERS.cannotFit,
-      PUBLICATION_OPEN_MARKERS.refused,
-    ]
-      .flatMap(({ suffix }) => {
-        const row = rows.get(`${slice}:${suffix}`);
-        return row === undefined ? [] : [row];
-      })
-      .toSorted(
-        (left, right) => right.checkedAt.getTime() - left.checkedAt.getTime(),
-      )
-      .at(0);
+    const refused = rows.get(
+      `${slice}:${PUBLICATION_OPEN_MARKERS.cannotFit.suffix}`,
+    );
     const cannotFit =
       refused !== undefined &&
       (proofAt === undefined || refused.checkedAt >= proofAt);
@@ -175,6 +166,7 @@ export const publicationCoverageLeaves = <Row extends PublicationCoverageRow>(
         slice,
         row: observed ?? refused,
         cannotFit,
+        cannotFitAt: cannotFit ? refused?.checkedAt : undefined,
         wideDay: refused !== undefined,
         recheck,
         needsWiderBudget:

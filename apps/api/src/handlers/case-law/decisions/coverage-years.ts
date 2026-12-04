@@ -312,7 +312,7 @@ export const summarizePublicationCoverage = (
       row !== undefined && row.reported !== null && row.collected !== null
         ? row.checkedAt.toISOString()
         : null;
-    if (recheck !== undefined) {
+    if (recheck !== undefined && proofObservedAt !== null) {
       counts.incompleteRechecks ??= [];
       counts.incompleteRechecks.push({
         slice: publicationRangeLabel(slice),

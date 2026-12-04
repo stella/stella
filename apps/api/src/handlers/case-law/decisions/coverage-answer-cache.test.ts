@@ -131,6 +131,17 @@ describe("coverage summary publication eligibility", () => {
               ...source,
               adapterKey: ADAPTER_KEYS.CZ_US,
             })),
+          readCensus: async (sources) =>
+            new Map(
+              sources.map(({ id }) => [
+                String(id),
+                {
+                  ...unmeasuredSourceCensus(ADAPTER_KEYS.CZ_US),
+                  verdict: "complete",
+                  publisher: 0,
+                },
+              ]),
+            ),
           readYearCompleteness: async (sources) =>
             new Map(
               sources.map(({ id }) => [
@@ -160,6 +171,12 @@ describe("coverage summary publication eligibility", () => {
             ),
         },
       });
+      if ("message" in computation.answer) {
+        panic("Expected computed coverage");
+      }
+      const measurement = computation.answer.countries.at(0)?.sources.at(0)
+        ?.publisherCensus.measurement;
+      expect(measurement?.verdict).toBe(pilot ? "unmeasured" : "complete");
       const summary = { answer: computation.answer, policyCurrent: true };
       const readDb = asTestRaw<CaseLawPublicReadDb>(
         async (read: Parameters<CaseLawPublicReadDb>[0]) =>

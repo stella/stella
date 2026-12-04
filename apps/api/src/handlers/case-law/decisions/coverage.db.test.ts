@@ -362,6 +362,37 @@ test("the completeness snapshot keeps census observations after a ledger SQL fai
       measuredSlices: 1,
       stored: 16,
     });
+
+    const neverProved = `${month}-02`;
+    await db.insert(caseLawCoverageSlices).values([
+      {
+        sourceId,
+        slice: neverProved,
+        walkError: "deadline",
+        checkedAt: failureAt,
+      },
+      {
+        sourceId,
+        slice: `${neverProved}:recheck`,
+        reported: 2,
+        collected: 2,
+        checkedAt: failureAt,
+      },
+    ]);
+    const ledger = await snapshotDb(
+      async (tx) => await readCaseLawCoverageYearsQuery(tx, [source], NOW),
+      { isolation: "repeatable-read" },
+    );
+    expect(ledger.get(sourceId)).toMatchObject({
+      type: "reconciled",
+      summary: { unlistedSlices: 2, needsWiderBudgetSlices: 1 },
+    });
+    const gaps = ledger.get(sourceId);
+    if (gaps?.type === "reconciled") {
+      expect(
+        gaps.years.find(({ year }) => year === 2026)?.incompleteRechecks,
+      ).toBeUndefined();
+    }
   } finally {
     await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
   }
