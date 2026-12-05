@@ -39,6 +39,7 @@ import { createAskEmail } from "@/api/handlers/ai/ask-email";
 import { createDraftEmail } from "@/api/handlers/ai/draft-email";
 import { createSummarizeEmail } from "@/api/handlers/ai/summarize";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
+import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   customerCompletionDeps,
@@ -531,6 +532,7 @@ const OWNED_KIND_DRIVERS: Record<
             ),
           describe: async (options, safeDb) =>
             await generateCustomerObject(options, deps(safeDb)),
+          loadAISettings: loadOrgAISettings,
           recordDescription: recordDocumentDescription,
           rlsDatabase: asTestRaw<RlsDatabase<Transaction>>(testDb),
         },
