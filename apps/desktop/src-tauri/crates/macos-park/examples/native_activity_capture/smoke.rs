@@ -67,7 +67,9 @@ pub fn run() -> Result<(), String> {
   let second = Fixture::launch(&launcher, &scratch.0, 1)?;
   #[cfg(target_os = "macos")]
   {
-    second.activate(None)?;
+    // macOS 14+ activation is cooperative: the launched fixture comes forward
+    // only when the active one yields to it.
+    second.activate(Some(&first))?;
     first.activate(Some(&second))?;
   }
   for (previous, next) in [(&first, &second), (&second, &first), (&first, &second)] {
