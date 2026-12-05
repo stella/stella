@@ -44,19 +44,6 @@ const testFetchState = createTestFetch();
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
-testState.setEnvIfAbsent("EMAIL_PROVIDER", "smtp");
-testState.setEnvIfAbsent("GOTENBERG_PASSWORD", "gotenberg");
-testState.setEnvIfAbsent("GOTENBERG_URL", "http://localhost:3003");
-testState.setEnvIfAbsent("GOTENBERG_USERNAME", "gotenberg");
-testState.setEnv("AI_PROVIDER", "openai");
-testState.setEnvIfAbsent("OPENAI_API_KEY", "test-openai-instance-key");
-testState.setEnvIfAbsent("OPENROUTER_API_KEY", "test-openrouter-instance-key");
-testState.setEnvIfAbsent("BEDROCK_API_KEY", "test-bedrock-instance-key");
-testState.setEnvIfAbsent("MISTRAL_API_KEY", "test-mistral-instance-key");
-testState.setEnvIfAbsent("REDIS_URL", "redis://localhost:6379");
-testState.setEnvIfAbsent("SMTP_HOST", "localhost");
-testState.setEnvIfAbsent("SMTP_PORT", "1025");
-
 testState.setConfig("AI_PROVIDER", "openai");
 testState.setConfig("OPENAI_API_KEY", "test-openai-instance-key");
 testState.setConfig("OPENROUTER_API_KEY", "test-openrouter-instance-key");
