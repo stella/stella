@@ -9,14 +9,14 @@ export default {
     "advertises. `uncheckedMcpToolHandler` takes any arguments, still checks " +
     "the name against the set, and carries its reason at the call, so a test " +
     "can send what the schema refuses. " +
-    "This row covers source files, which may not call it; the tests " +
+    "This row covers source and script files, which may not call it; the tests " +
     "that may, each with its reason, are listed in " +
     "apps/api/src/tests/helpers/mcp-tool-args.census.test.ts, " +
     "since `confine-owner` skips tests.",
   enforcement: {
     kind: "function-call",
     name: "uncheckedMcpToolHandler",
-    within: ["apps/api/src/"],
+    within: ["apps/api/src/", "apps/api/scripts/"],
     allowed: [],
   },
 } as const satisfies OwnershipEntry;
