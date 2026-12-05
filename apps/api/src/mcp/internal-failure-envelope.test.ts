@@ -450,6 +450,31 @@ describe("internalFailureResult preserves expected handler errors", () => {
     expect(MCP_UPSTREAM_NOT_RETRYABLE_HINT).not.toMatch(/^Retry/u);
   });
 
+  test("a retryable outage keeps its own next step", () => {
+    const envelope: { error: unknown } = JSON.parse(
+      envelopeText(
+        internalFailureResult(
+          new HandlerError({
+            code: "upstream_unavailable",
+            status: 503,
+            message: "The register is busy",
+            hint: "Retry the licence lookup after retryAfterMs.",
+            retryable: true,
+            retryAfterMs: 4000,
+          }),
+          "mcp.result.failure",
+        ),
+      ),
+    );
+    expect(envelope.error).toEqual({
+      code: "upstream_unavailable",
+      message: "The register is busy",
+      hint: "Retry the licence lookup after retryAfterMs.",
+      retryable: true,
+      retryAfterMs: 4000,
+    });
+  });
+
   test("BOE outages reach the transient grading owner and caller failures stay actionable", () => {
     for (const cause of [
       new BoeAPIError({ message: DB_INTERNAL_LEAK_TOKEN, httpStatus: 502 }),
