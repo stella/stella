@@ -263,6 +263,7 @@
     "scripts/fast-required-predicates.test.ts": ["**"],
     "scripts/fetch-public-documents.test.ts": ["**"],
     "scripts/fix-bridge-version.test.sh": ["scripts/fix-bridge-version.sh"],
+    "scripts/fix-patched-dependencies.test.ts": ["**"],
     "scripts/fix-tauri-package-alignment.test.ts": ["**"],
     "scripts/fix-tests-on-base.test.ts": ["**"],
     "scripts/flake-gate-command.test.ts": ["**"],
