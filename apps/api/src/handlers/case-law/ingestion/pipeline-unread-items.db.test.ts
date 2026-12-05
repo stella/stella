@@ -33,12 +33,15 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources, relations } from "@/api/db/schema";
+import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
 import { readPlKioListing } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
 import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
+import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { selectDocumentCanary } from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
+import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -52,6 +55,11 @@ import {
   UNAVAILABLE_CYCLES_BEFORE_MARKING,
 } from "@/api/lib/errors/read-outcome";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import {
+  CorpusPackError,
+  type EncodedPack,
+} from "@/api/lib/legal-search/corpus-pack";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -95,12 +103,98 @@ afterEach(() => {
   testFetchState.restore();
 });
 
+/** Every pack the canonical writes of this file handed to the transfer. */
+const transferred: EncodedPack[] = [];
+/** Packs whose reads fail, as an unreachable corpus object store does. */
+const unreadablePacks = new Set<string>();
+
 const corpus: CaseLawCorpusDependencies = {
   mode: "canonical",
   transfer: {
     layout: "packs",
-    putPacks: async () => await Promise.resolve(Result.ok(undefined)),
+    putPacks: async ({ packs }) => {
+      transferred.push(...packs);
+      return await Promise.resolve(Result.ok(undefined));
+    },
   },
+  readBytes: {
+    readRange: async ({ key, offset, length }) => {
+      const pack = transferred.find(({ packKey }) => packKey === key);
+      if (pack === undefined || unreadablePacks.has(key)) {
+        throw new Error(`Pack not readable: ${key}`);
+      }
+      return await Promise.resolve(pack.bytes.slice(offset, offset + length));
+    },
+  },
+};
+
+/** Keeps the document in the row, as a deployment without a corpus does. */
+const postgresOnly: CaseLawCorpusDependencies = {
+  mode: "off",
+  transfer: {
+    layout: "packs",
+    putPacks: () => {
+      throw new TypeError("a postgres-only write must not transfer packs");
+    },
+  },
+};
+
+/** A canonical write whose upload never lands, so its mirror stays pending. */
+const unsettledUpload: CaseLawCorpusDependencies = {
+  ...corpus,
+  transfer: {
+    layout: "packs",
+    putPacks: async () =>
+      await Promise.resolve(
+        Result.err(new CorpusPackError({ message: "Fixture upload refused" })),
+      ),
+  },
+};
+
+let observationOrder = 0n;
+
+/** Stores a decision through the ingestion writer and returns its row. */
+const storeDecision = async (
+  sourceId: SafeId<"caseLawSource">,
+  input: IngestionResult,
+  storage: CaseLawCorpusDependencies = corpus,
+) => {
+  observationOrder += 1n;
+  await processDecision({
+    input,
+    observationOrder,
+    sourceId,
+    scopedDb,
+    observedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, Number(observationOrder))),
+    refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+    corpus: storage,
+  });
+  return (
+    (await decisionRow(
+      sourceId,
+      input.sourceDocumentId ?? panic("Expected a keyed decision"),
+    )) ?? panic(`Expected ${String(input.sourceDocumentId)} to be stored`)
+  );
+};
+
+/** Whether a stored row keeps its document in the corpus, not in the row. */
+const storedCanonically = (row: {
+  fulltext: string | null;
+  textS3Key: string | null;
+  corpusMirrorStatus: string;
+}) =>
+  row.fulltext === null &&
+  row.textS3Key !== null &&
+  row.corpusMirrorStatus === "settled";
+
+/** The pack a canonical row's text object lives in. */
+const textPackOf = (row: { textS3Key: string | null }): string => {
+  const location = parseCorpusLocation(
+    row.textS3Key ?? panic("Expected a text object"),
+  );
+  return location.type === "packed"
+    ? location.packKey
+    : panic("Expected a packed text object");
 };
 
 /** A fresh source under the registered adapter key the tests drive. */
@@ -387,9 +481,12 @@ describe("a listed item whose read stays unavailable", () => {
 
   test("a hold at the canary cap reports that no canary is servable", async () => {
     const sourceId = await crawlSource();
-    const removedCanaryIds = Array.from(
+    const skippedCanaries = Array.from(
       { length: MAX_DOCUMENT_CANARY_SKIPS },
-      () => createSafeId<"caseLawDecision">(),
+      () => ({
+        id: createSafeId<"caseLawDecision">(),
+        reason: "removed" as const,
+      }),
     );
     const page = await cycle(sourceId, {
       decisions: [],
@@ -399,7 +496,7 @@ describe("a listed item whose read stays unavailable", () => {
         resumeCursor: "page-2",
         state: {
           documentId: "first",
-          removedCanaryIds,
+          skippedCanaries,
           marker: {
             type: "document-held",
             scope: "document",
@@ -504,7 +601,10 @@ describe("a listed item whose read stays unavailable", () => {
     expect(
       (await sourceState(sourceId)).config?.[ORDERED_DOCUMENT_HOLD_KEY],
     ).toMatchObject({
-      removedCanaryIds: [mismatched?.id, removed?.id, oldestRemoved?.id],
+      skippedCanaries: [mismatched, removed, oldestRemoved].map((row) => ({
+        id: row?.id,
+        reason: "removed",
+      })),
     });
     const storedSource = await sourceState(sourceId);
     const hold =
@@ -556,6 +656,190 @@ describe("a listed item whose read stays unavailable", () => {
         READ_OUTCOME_METADATA_KEY
       ],
     ).toMatchObject({ consecutiveCycles: 3 });
+  });
+
+  test("the canary is chosen among decisions read in full, wherever their text is stored", async () => {
+    const heldState = (documentId: string) => ({
+      documentId,
+      marker: {
+        type: "document-held" as const,
+        scope: "document" as const,
+        stopKind: "source_unreachable" as const,
+        consecutiveCycles: 3,
+        reason: "Document request unavailable",
+      },
+    });
+    const selected = async (
+      sourceId: SafeId<"caseLawSource">,
+      documentId: string,
+    ) =>
+      (
+        await scopedDb(
+          async (tx) =>
+            await selectDocumentCanary(tx, {
+              sourceId,
+              state: heldState(documentId),
+            }),
+        )
+      ).map(({ documentId: id, inlineText }) => ({ id, inlineText }));
+    const blankText = (id: string): IngestionResult => ({
+      ...fullDecision(id),
+      fulltext: " \t\n\u00a0 ",
+      rawHash: `blank-${id}`,
+    });
+
+    const canonicalSource = await crawlSource();
+    const full = await storeDecision(
+      canonicalSource,
+      fullDecision("canonical-full"),
+    );
+    const blank = await storeDecision(
+      canonicalSource,
+      blankText("canonical-blank"),
+    );
+    await storeDecision(canonicalSource, listingOf("canonical-listing"));
+    const redacted = await storeDecision(
+      canonicalSource,
+      fullDecision("canonical-redacted"),
+    );
+    await storeDecision(canonicalSource, fullDecision("held"));
+    const pending = await storeDecision(
+      canonicalSource,
+      fullDecision("canonical-pending"),
+      unsettledUpload,
+    );
+    expect(
+      Result.isOk(
+        await redactCaseLawDecision({
+          decisionId: redacted.id,
+          scopedDb: async (callback) =>
+            await db.transaction(async (tx) => await callback(asTestRaw(tx))),
+        }),
+      ),
+    ).toBe(true);
+    // The writer kept both documents only in the corpus, the blank one
+    // included: the row cannot tell its text from the full one's.
+    expect([full, blank].map(storedCanonically)).toEqual([true, true]);
+    expect(pending.corpusMirrorStatus).toBe("pending");
+    expect(await selected(canonicalSource, "held")).toEqual([
+      { id: "canonical-blank", inlineText: false },
+      { id: "canonical-full", inlineText: false },
+    ]);
+
+    const inlineSource = await crawlSource();
+    await storeDecision(
+      inlineSource,
+      fullDecision("inline-full"),
+      postgresOnly,
+    );
+    const listedWithText = await storeDecision(
+      inlineSource,
+      { ...fullDecision("inline-listing"), isListingOnly: true },
+      postgresOnly,
+    );
+    await storeDecision(inlineSource, blankText("inline-blank"), postgresOnly);
+    // A listing-only observation is not a full read, even with text stored.
+    expect(listedWithText.fulltext?.trim()).toBeTruthy();
+    expect(partialObservationFromMetadata(listedWithText.metadata).detail).toBe(
+      OBSERVATION_DETAIL.LISTING_ONLY,
+    );
+    expect(await selected(inlineSource, "inline-other")).toEqual([
+      { id: "inline-full", inlineText: true },
+    ]);
+  });
+
+  test("real KIO cycles serve a canonically stored canary after stepping over a blank stored text", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    const listing = await fixtureText("pl-kio-listing-2025-09-01-p1.html");
+    const detail = await fixtureText("pl-kio-detail-30308.html");
+    const document = await fixtureText("pl-kio-content-30308.html.gz");
+    const rows = readPlKioListing(listing)?.rows;
+    if (rows === undefined) {
+      panic("Expected the recorded listing");
+    }
+    const stored = (documentId: string, payload: unknown, fulltext: string) =>
+      plainTextIngestionResult({
+        country: "POL",
+        language: "pl",
+        court: "Fixture court",
+        caseNumber: `Decision ${documentId}`,
+        sourceDocumentId: documentId,
+        fulltext,
+        sourceRaw: encodeSourceRawEnvelope({
+          listing: JSON.stringify(payload),
+        }),
+        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+        textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+        metadata: {},
+        rawHash: `kio-${documentId}`,
+        documentAst: {},
+      });
+    const full = await storeDecision(
+      sourceId,
+      stored("30317", rows[9], "Izba uwzględnia odwołanie w całości."),
+    );
+    const blank = await storeDecision(
+      sourceId,
+      stored("30313", rows[5], " \n\u00a0 "),
+    );
+    expect([full, blank].map(storedCanonically)).toEqual([true, true]);
+    expect(textPackOf(full)).not.toBe(textPackOf(blank));
+    const seen: string[] = [];
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname === "/Home/GetResults") {
+          return new Response(listing);
+        }
+        if (url.pathname.startsWith("/Home/Details/")) {
+          return new Response(detail);
+        }
+        if (url.pathname.startsWith("/Home/ContentHtml/")) {
+          seen.push(url.pathname);
+          return new Response(
+            url.pathname.endsWith("/30317")
+              ? document
+              : "<h1>Przerwa techniczna</h1>",
+          );
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+    // The full text cannot be read back this cycle: the canary is
+    // unavailable, and the full row stays out of the skip set.
+    unreadablePacks.add(textPackOf(full));
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const held = await runSourceCycle(sourceId);
+        expect(held).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+        if (attempt === 2) {
+          expect(held.haltReason).toContain("stored canary text unreadable");
+        }
+      }
+    } finally {
+      unreadablePacks.clear();
+    }
+    expect(seen).toEqual([
+      "/Home/ContentHtml/30306",
+      "/Home/ContentHtml/30306",
+      "/Home/ContentHtml/30306",
+    ]);
+    expect(
+      orderedDocumentHoldState((await sourceState(sourceId)).config)
+        ?.skippedCanaries,
+    ).toEqual([{ id: blank.id, reason: "stored-text-empty" }]);
+
+    seen.length = 0;
+    expect(await runSourceCycle(sourceId)).toMatchObject({
+      nextCursor: "2025-09:1+0",
+      outcome: "completed",
+    });
+    expect(seen).toEqual([
+      "/Home/ContentHtml/30306",
+      "/Home/ContentHtml/30317",
+    ]);
   });
 
   test("real TK cycles keep an unusable case and escalate only after a stored ruling reads fully", async () => {

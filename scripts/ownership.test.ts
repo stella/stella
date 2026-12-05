@@ -1403,6 +1403,36 @@ describe("organization opaque slug alphabet ownership", () => {
   });
 });
 
+describe("stored decision read-in-full ownership", () => {
+  test("allows the trimmed-text whitespace in the owner and rejects it elsewhere", async () => {
+    const door = OWNERSHIP.find(
+      ({ id }) => id === "stored-decision-read-in-full",
+    );
+    if (!door || door.enforcement.kind !== "literal-pattern") {
+      throw new TypeError(
+        "The stored read-in-full predicate requires literal confinement",
+      );
+    }
+    const whitespace = String.fromCodePoint(0x16_80, 0x20_00, 0x20_01, 0x20_02);
+    const source = `const trimmed = sql\`btrim(\${fulltext}, ' ${whitespace}') <> ''\`;`;
+    const ruleOptionsForRoot = () => ({ entries: [door] });
+
+    expect(
+      await lintSingleRule("confine-owner", source, {
+        sourcePath: "apps/api/src/lib/case-law/stored-payload.ts",
+        ruleOptionsForRoot,
+      }),
+    ).toEqual([]);
+    expect(
+      await lintSingleRule("confine-owner", source, {
+        sourcePath:
+          "apps/api/src/handlers/case-law/ingestion/pipeline/document-canary.ts",
+        ruleOptionsForRoot,
+      }),
+    ).toEqual([1]);
+  });
+});
+
 describe("MCP OAuth channel literal ownership", () => {
   test("allows channel literals in the owner and rejects them in unrelated web files", async () => {
     const door = OWNERSHIP.find(({ id }) => id === "mcp-oauth-channel");

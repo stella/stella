@@ -300,6 +300,28 @@ const logCycleTermination = ({
   }
 };
 
+/** Why a held document still holds after its canary was or was not read. */
+const canaryHoldReason = ({
+  canary,
+  skips,
+  fallback,
+}: {
+  canary: DocumentCanaryOutcome | undefined;
+  skips: number;
+  fallback: string;
+}): string => {
+  if (canary?.type === "none" || skips >= MAX_DOCUMENT_CANARY_SKIPS) {
+    return "no servable canary";
+  }
+  if (
+    canary?.type === "unavailable" &&
+    canary.reason === "stored-text-unreadable"
+  ) {
+    return "stored canary text unreadable";
+  }
+  return fallback;
+};
+
 const publisherErrorReason = (
   message: string,
   cooldown: string | undefined,
@@ -689,6 +711,7 @@ const runScopedIngestionPipeline = async ({
     const timeout = AbortSignal.timeout(pageTimeout);
     return await readDocumentCanary({
       scopedDb,
+      corpus,
       sourceId: source.id,
       state: held.state,
       buildDecision: adapter.reconciliation.buildDecision,
@@ -715,18 +738,16 @@ const runScopedIngestionPipeline = async ({
       return await persistDocumentHold(null);
     }
     cursor = page.unreadItemsHoldCursor ?? cursor;
-    const { removedIds = [] } = canary ?? {};
-    const { removedCanaryIds = [] } = held.state;
+    const { skipped: canarySkips = [] } = canary ?? {};
+    const { skippedCanaries = [] } = held.state;
     const state = {
       ...held.state,
       ...(canary === undefined
         ? {}
-        : { canaryAttempted: canary.type !== "removal-limit" }),
-      ...(removedIds.length === 0
+        : { canaryAttempted: canary.type !== "skip-limit" }),
+      ...(canarySkips.length === 0
         ? {}
-        : {
-            removedCanaryIds: [...removedCanaryIds, ...removedIds],
-          }),
+        : { skippedCanaries: [...skippedCanaries, ...canarySkips] }),
     };
     if (canary?.type === "served") {
       const failures = s3UploadFailures;
@@ -761,17 +782,21 @@ const runScopedIngestionPipeline = async ({
       return persistFailed;
     }
     const { marker } = state;
-    const failure = canary?.type === "unavailable" ? canary.error : undefined;
+    const failure =
+      canary?.type === "unavailable" && canary.reason === "publisher"
+        ? canary.error
+        : undefined;
     termination = failedCycleTermination(failure?.stopKind ?? marker.stopKind);
     const cooldown =
       failure === undefined ? marker.cooldownUntil : cooldownOf(failure);
     return heldDocumentReason(
       state,
       publisherErrorReason(
-        canary?.type === "none" ||
-          (state.removedCanaryIds?.length ?? 0) >= MAX_DOCUMENT_CANARY_SKIPS
-          ? "no servable canary"
-          : (failure?.message ?? marker.reason),
+        canaryHoldReason({
+          canary,
+          skips: state.skippedCanaries?.length ?? 0,
+          fallback: failure?.message ?? marker.reason,
+        }),
         cooldown,
       ),
     );
