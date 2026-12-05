@@ -3,7 +3,7 @@ import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { panic } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
 import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { ASCII_FOLD_TABLE } from "@stll/text-normalize";
@@ -718,19 +718,69 @@ const actedOnPublicRelations = (executable: string): string[] =>
   });
 
 /**
- * Whether a replayed gate statement still applies to the pushed schema. The
- * gate migrations are history: a statement on a relation that a later
- * migration dropped has no relation to act on. A routine is kept whole, since
- * its body is only resolved when it runs.
+ * Gated relations a later migration dropped, each with the migration that
+ * drops it. The gate migrations are history, so their statements on these
+ * relations have nothing to act on in the pushed schema.
  */
-const appliesToPushedSchema = (
+export const RETIRED_GATE_RELATIONS: ReadonlyMap<string, string> = new Map([
+  [
+    "entity_version_ai_summaries",
+    "20261205195630_drop_entity_version_ai_summaries",
+  ],
+]);
+
+/** Every retired relation names a committed migration that drops it. */
+export const assertRetiredGateRelations = (
+  retired: ReadonlyMap<string, string>,
+): void => {
+  for (const [relation, migration] of retired) {
+    const migrationPath = nodePath.join(
+      DRIZZLE_DIR,
+      migration,
+      "migration.sql",
+    );
+    if (!existsSync(migrationPath)) {
+      panic(
+        `Migration ${migration} for the retired ${relation} is not committed`,
+      );
+    }
+    const statements =
+      readMigrationStatements(migrationPath).map(executableSql);
+    const drop = new RegExp(
+      `^DROP TABLE (?:IF EXISTS )?(?:"?public"?\\.)?"?${relation}"?(?![a-z0-9_])`,
+      "iu",
+    );
+    if (!statements.some((statement) => drop.test(statement))) {
+      panic(`Migration ${migration} does not drop the retired ${relation}`);
+    }
+  }
+};
+
+/**
+ * Whether a replayed gate statement runs against the pushed schema. A routine
+ * is kept whole, since its body is only resolved when it runs. A statement on
+ * a retired relation that the schema no longer holds is skipped; one on any
+ * other missing relation is a migration bug and fails the build.
+ */
+export const gateReplayStatementApplies = (
   executable: string,
   relations: ReadonlySet<string>,
-): boolean =>
-  /^CREATE (?:OR REPLACE )?FUNCTION\b/iu.test(executable) ||
-  actedOnPublicRelations(executable).every((relation) =>
-    relations.has(relation),
+  retired: ReadonlyMap<string, string>,
+): boolean => {
+  if (/^CREATE (?:OR REPLACE )?FUNCTION\b/iu.test(executable)) {
+    return true;
+  }
+  const missing = actedOnPublicRelations(executable).filter(
+    (relation) => !relations.has(relation),
   );
+  const unknown = missing.filter((relation) => !retired.has(relation));
+  if (unknown.length > 0) {
+    panic(
+      `A gate migration acts on relations the schema does not hold and no migration retired: ${[...new Set(unknown)].join(", ")}`,
+    );
+  }
+  return missing.length === 0;
+};
 
 /** Replay the committed gate migration's transactional setup against pushed schema. */
 export const installPgliteEntityFeatureGateMaintenance = async (
@@ -738,6 +788,7 @@ export const installPgliteEntityFeatureGateMaintenance = async (
   /** The public relations the database holds before the replay. */
   relations: ReadonlySet<string>,
 ): Promise<void> => {
+  assertRetiredGateRelations(RETIRED_GATE_RELATIONS);
   const statements = readMigrationStatements(
     ENTITY_FEATURE_GATE_MIGRATION_PATH,
   );
@@ -753,7 +804,7 @@ export const installPgliteEntityFeatureGateMaintenance = async (
     if (
       executable.length === 0 ||
       /^SET\s+(?:lock_timeout|statement_timeout)\b/iu.test(executable) ||
-      !appliesToPushedSchema(executable, relations)
+      !gateReplayStatementApplies(executable, relations, RETIRED_GATE_RELATIONS)
     ) {
       continue;
     }
@@ -786,7 +837,11 @@ const installPgliteGeneratedEntityFeatureGates = async (
       const executable = executableSql(statement);
       if (
         /^SET\s+(?:lock_timeout|statement_timeout)\b/iu.test(executable) ||
-        !appliesToPushedSchema(executable, relations)
+        !gateReplayStatementApplies(
+          executable,
+          relations,
+          RETIRED_GATE_RELATIONS,
+        )
       ) {
         continue;
       }
