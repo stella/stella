@@ -219,32 +219,18 @@ mod tests {
   async fn clients_offer_post_quantum_key_exchange_first() {
     install_tls_provider();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("https://{}/", listener.local_addr().unwrap());
-    // Bounded on both sides: a client sent elsewhere (a proxy from the
-    // environment) or one that hangs up fails the test instead of hanging it.
+    let address = listener.local_addr().unwrap();
+    let url = format!("https://{address}/");
+    let accepting = listener.try_clone().unwrap();
     let server = std::thread::spawn(move || {
-      listener.set_nonblocking(true).unwrap();
-      let deadline = std::time::Instant::now() + Duration::from_secs(10);
-      let mut stream = loop {
-        match listener.accept() {
-          Ok((stream, _)) => break stream,
-          Err(error)
-            if error.kind() == std::io::ErrorKind::WouldBlock
-              && std::time::Instant::now() < deadline =>
-          {
-            std::thread::sleep(Duration::from_millis(10));
-          }
-          Err(error) => panic!("no client reached the listener: {error}"),
-        }
-      };
-      stream.set_nonblocking(false).unwrap();
+      let (mut stream, _) = accepting.accept().unwrap();
       stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
       let mut acceptor = rustls::server::Acceptor::default();
       loop {
         let read = acceptor.read_tls(&mut stream).unwrap();
-        assert_ne!(read, 0, "the client hung up before its ClientHello");
+        assert_ne!(read, 0, "no ClientHello reached the listener");
         if let Some(accepted) = acceptor.accept().unwrap() {
           return accepted.client_hello().named_groups().map(<[_]>::to_vec);
         }
@@ -257,6 +243,11 @@ mod tests {
     .unwrap();
     // The server reads the ClientHello and hangs up.
     assert!(client.get(&url).send().await.is_err());
+    // A client sent elsewhere (a proxy from the environment) never reaches
+    // the listener; this empty connection then fails the server instead of
+    // leaving it blocked in accept. Otherwise it waits unaccepted in the
+    // backlog of the still-open listener.
+    drop(std::net::TcpStream::connect(address).unwrap());
     let groups = server.join().unwrap().unwrap();
     assert_eq!(
       groups.first(),
