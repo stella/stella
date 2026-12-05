@@ -1537,6 +1537,136 @@ const publisherCensusProjection = v.union(
   ).options.map((option) => projectionBranch(option)),
 );
 
+/**
+ * A source's state with what dates it. The handler is typed against this
+ * projection, so a state the coverage read adds fails to compile there.
+ */
+const caseLawSourceHealthProjection = v.variant("state", [
+  projectionBranch(
+    v.strictObject({
+      state: v.picklist(["current", "delayed", "stalled"]),
+      lastSyncAt: v.string(),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("failing"),
+      since: v.string(),
+      failedAttempts: v.number(),
+      lastSyncAt: v.nullable(v.string()),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("parked"),
+      since: v.string(),
+      nextAttemptAt: v.string(),
+      lastSyncAt: v.nullable(v.string()),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("not-run"),
+      lastAttemptAt: v.nullable(v.string()),
+      lastSyncAt: v.nullable(v.string()),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({ state: v.picklist(["disabled", "snapshot", "unknown"]) }),
+  ),
+]);
+
+const caseLawPublishedCountUnreadableProjection = v.strictObject({
+  type: v.literal("published-count-unreadable"),
+  since: v.string(),
+});
+
+const caseLawCompletenessReasonProjection = v.variant("type", [
+  projectionBranch(
+    v.strictObject({
+      type: v.picklist([
+        "self-measured",
+        "snapshot-denominator",
+        "operator-stated",
+        "window-suspect",
+        "held-exceeds-published",
+        "units-differ",
+        "updates-not-current",
+      ]),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      type: v.picklist(["held-count-stale", "published-count-stale"]),
+      asOf: v.string(),
+    }),
+  ),
+  projectionBranch(caseLawPublishedCountUnreadableProjection),
+]);
+
+const caseLawCompletenessMeasurementProjection = {
+  stored: v.number(),
+  storedAsOf: v.string(),
+  reported: v.number(),
+  reportedAsOf: v.string(),
+  reportedBy: v.picklist(["publisher", "listing", "operator"]),
+  publisherStatement: v.nullable(
+    v.variant("type", [
+      projectionBranch(
+        v.strictObject({
+          type: v.picklist(["stated-total", "search-results"]),
+        }),
+      ),
+      projectionBranch(
+        v.strictObject({
+          type: v.literal("derived"),
+          arithmetic: v.picklist(["sum", "difference"]),
+        }),
+      ),
+    ]),
+  ),
+};
+
+/** Complete, how many are missing, or not verified with every reason. */
+const caseLawSourceCompletenessProjection = v.variant("state", [
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("complete"),
+      ...caseLawCompletenessMeasurementProjection,
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("incomplete"),
+      missing: v.number(),
+      ...caseLawCompletenessMeasurementProjection,
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("unverified"),
+      reasons: v.array(caseLawCompletenessReasonProjection),
+      ...caseLawCompletenessMeasurementProjection,
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.picklist(["not-measured-yet", "not-counted-yet"]),
+      reasons: v.array(caseLawPublishedCountUnreadableProjection),
+    }),
+  ),
+]);
+
+const caseLawIngestionRunProjection = v.variant("state", [
+  projectionBranch(v.strictObject({ state: v.literal("running") })),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("not-running"),
+      lastEventAt: v.nullable(v.string()),
+    }),
+  ),
+]);
+
 const {
   summary: publicationProofSummaryFields,
   year: publicationProofYearFields,
@@ -1553,6 +1683,10 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
       status: v.picklist(Object.values(CASE_LAW_COVERAGE_FRESHNESS)),
       ageSeconds: v.number(),
     }),
+    // Every typed state below has its English sentence beside it; the
+    // sentence never carries a fact the typed value does not.
+    ingestionRun: caseLawIngestionRunProjection,
+    ingestionRunSentence: v.nullable(v.string()),
     countries: v.array(
       v.strictObject({
         country: v.string(),
@@ -1577,6 +1711,11 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
               ),
             ]),
             lastSyncAt: v.nullable(v.string()),
+            health: caseLawSourceHealthProjection,
+            healthSentence: v.string(),
+            completeness: caseLawSourceCompletenessProjection,
+            // The verdict first, then one sentence per reason.
+            completenessSentences: v.array(v.string()),
             decisionYearFrom: v.nullable(v.number()),
             decisionYearTo: v.nullable(v.number()),
             pendingTextCount: v.number(),

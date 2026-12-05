@@ -1,0 +1,167 @@
+/**
+ * The operator's poll reads a probe by the same rule as the standing sweep:
+ * a failed or thrown probe is recorded as unreadable, a count on a basis the
+ * adapter does not declare is refused, and only a declared count is written.
+ */
+import { describe, expect, test } from "bun:test";
+
+import { UNDECLARED_TOTAL_BASIS } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  defineSourceAdapter,
+  type SourceAdapter,
+  sourceTotalListed,
+  sourceTotalRead,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+
+import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
+import {
+  POLL_OUTCOME,
+  pollSourceTotalOnce,
+} from "@/api/handlers/case-law/ingestion/source-total-poll-once";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+
+const AS_OF = new Date("2026-08-11T12:00:00.000Z");
+
+/** CZ_US declares a count its publisher states, in stored rows. */
+const adapter = (getTotalCount: SourceAdapter["getTotalCount"]) =>
+  defineSourceAdapter({
+    key: ADAPTER_KEYS.CZ_US,
+    documentStage: "inline",
+    sourceFields: {
+      status: "declared",
+      fields: {},
+      listSourceFields: () => [],
+    },
+    sourceSurfaces: { surfaces: {} },
+    language: "cs",
+    minRequestIntervalMs: 1000,
+    fetchPage: () => {
+      throw new Error("fetchPage is not exercised by the poll");
+    },
+    getTotalCount,
+    reconciliation: {
+      revisionOf: (payload) => payload,
+      firstSlice: "1970-01-01",
+      sliceOf: () => "1970-01-01",
+      nextSlice: () => null,
+      previousSlice: () => null,
+      tipWindowDays: 1,
+      listSlicePage: async () => {
+        throw new Error("the totals poll must never list a source");
+      },
+      buildDecision: async () => {
+        throw new Error("the totals poll must never build a decision");
+      },
+    },
+  });
+
+const pollWith = async (getTotalCount: SourceAdapter["getTotalCount"]) => {
+  const totals: unknown[] = [];
+  const unreadable: unknown[] = [];
+  const reported: string[] = [];
+  const result = await pollSourceTotalOnce({
+    adapter: adapter(getTotalCount),
+    now: () => AS_OF,
+    timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+    recordTotal: async (options) => {
+      totals.push(options);
+      return true;
+    },
+    recordUnreadable: async (options) => {
+      unreadable.push(options);
+    },
+    reportError: (message) => {
+      reported.push(message);
+    },
+  });
+  return { result, totals, unreadable, reported };
+};
+
+describe("operator total poll", () => {
+  test("a failed probe is recorded as unreadable and writes no total", async () => {
+    const { result, totals, unreadable } = await pollWith(async () => ({
+      type: "probe-failed",
+      errorTag: "http-status",
+    }));
+    expect(result.outcome).toBe(POLL_OUTCOME.FAILED);
+    expect(totals).toEqual([]);
+    expect(unreadable).toEqual([
+      { adapterKey: ADAPTER_KEYS.CZ_US, at: AS_OF, errorTag: "http-status" },
+    ]);
+  });
+
+  test("a thrown probe is reported and recorded as unreadable", async () => {
+    const { result, totals, unreadable, reported } = await pollWith(
+      async () => {
+        throw new TypeError("connection reset");
+      },
+    );
+    expect(result.outcome).toBe(POLL_OUTCOME.FAILED);
+    expect(totals).toEqual([]);
+    expect(unreadable).toHaveLength(1);
+    expect(reported).toEqual([`${ADAPTER_KEYS.CZ_US}: poll failed`]);
+  });
+
+  test("a count on a basis the adapter does not declare is refused", async () => {
+    const { result, totals, unreadable } = await pollWith(async () =>
+      sourceTotalListed(500),
+    );
+    expect(result.outcome).toBe(POLL_OUTCOME.FAILED);
+    expect(totals).toEqual([]);
+    expect(unreadable).toEqual([
+      {
+        adapterKey: ADAPTER_KEYS.CZ_US,
+        at: AS_OF,
+        errorTag: UNDECLARED_TOTAL_BASIS,
+      },
+    ]);
+  });
+
+  test("the figure is dated when the publisher answered", async () => {
+    const answeredAt = new Date(AS_OF.getTime() + 60_000);
+    let answered = false;
+    const totals: unknown[] = [];
+    await pollSourceTotalOnce({
+      adapter: adapter(async () => {
+        answered = true;
+        return sourceTotalRead(1234);
+      }),
+      now: () => (answered ? answeredAt : AS_OF),
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      recordTotal: async (options) => {
+        totals.push(options);
+        return true;
+      },
+      recordUnreadable: async () => undefined,
+      reportError: () => undefined,
+    });
+    expect(totals).toMatchObject([{ asOf: answeredAt, readAt: answeredAt }]);
+  });
+
+  test("a declared count is written with its origin", async () => {
+    const { result, totals, unreadable } = await pollWith(async () =>
+      sourceTotalRead(1234),
+    );
+    expect(result.outcome).toBe(POLL_OUTCOME.RECORDED);
+    expect(unreadable).toEqual([]);
+    expect(totals).toEqual([
+      {
+        adapterKey: ADAPTER_KEYS.CZ_US,
+        total: 1234,
+        asOf: AS_OF,
+        origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+        readAt: AS_OF,
+      },
+    ]);
+  });
+
+  test("a publisher with no count records nothing", async () => {
+    const { result, totals, unreadable } = await pollWith(async () => ({
+      type: "no-count-endpoint",
+    }));
+    expect(result.outcome).toBe(POLL_OUTCOME.NO_COUNT);
+    expect(totals).toEqual([]);
+    expect(unreadable).toEqual([]);
+  });
+});

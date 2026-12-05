@@ -2418,6 +2418,32 @@ const installPgliteChatThreadCowork = async (
   }
 };
 
+/** The failure-run function and the public attempts read omitted by schema push. */
+export const installPgliteCaseLawSourceAttempts = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261205072600_case_law_source_reported_total_read",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION") ||
+      source.startsWith("REVOKE ALL ON FUNCTION") ||
+      source.startsWith("GRANT EXECUTE ON FUNCTION")
+    );
+  });
+  if (statements.length !== 6) {
+    panic("Expected the two source attempt functions with their grants");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** Install the production population projection triggers omitted by schema push. */
 export const installPgliteCaseLawPopulationCounts = async (
   db: PgliteSchemaDb,

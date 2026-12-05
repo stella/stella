@@ -1048,6 +1048,22 @@
           },
           "required": ["status", "ageSeconds"]
         },
+        "ingestionRun": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "examples": ["running", "not-running"],
+              "type": "string"
+            },
+            "lastEventAt": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["state"]
+        },
+        "ingestionRunSentence": {
+          "type": ["string", "null"]
+        },
         "countries": {
           "type": "array",
           "items": {

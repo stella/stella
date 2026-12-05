@@ -31,6 +31,7 @@ import {
 import type { CitationWithPassage } from "@/api/handlers/case-law/decisions/citation-passages";
 import type { readCaseLawCoverageHandler } from "@/api/handlers/case-law/decisions/coverage";
 import {
+  CASE_LAW_COMPLETENESS_REASON,
   CASE_LAW_COVERAGE_HEALTH,
   CASE_LAW_TOTAL_REPORTER,
 } from "@/api/handlers/case-law/decisions/coverage-health";
@@ -229,19 +230,71 @@ const courts = v.pipe(
   v.array(courtStatus),
   v.maxLength(LIMITS.caseLawFacetLimit + 1),
 );
+const instant = boundedString(128);
+/** A country's headline never reads failing, parked or not run. */
+const countryHealth = v.picklist([
+  CASE_LAW_COVERAGE_HEALTH.CURRENT,
+  CASE_LAW_COVERAGE_HEALTH.DELAYED,
+  CASE_LAW_COVERAGE_HEALTH.STALLED,
+  CASE_LAW_COVERAGE_HEALTH.DISABLED,
+  CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
+  CASE_LAW_COVERAGE_HEALTH.UNKNOWN,
+]);
+const sourceHealth = v.variant("state", [
+  v.object({
+    state: v.picklist([
+      CASE_LAW_COVERAGE_HEALTH.CURRENT,
+      CASE_LAW_COVERAGE_HEALTH.DELAYED,
+      CASE_LAW_COVERAGE_HEALTH.STALLED,
+    ]),
+    lastSyncAt: instant,
+  }),
+  v.object({
+    state: v.literal(CASE_LAW_COVERAGE_HEALTH.FAILING),
+    since: instant,
+    failedAttempts: v.number(),
+    lastSyncAt: v.nullable(instant),
+  }),
+  v.object({
+    state: v.literal(CASE_LAW_COVERAGE_HEALTH.PARKED),
+    since: instant,
+    nextAttemptAt: instant,
+    lastSyncAt: v.nullable(instant),
+  }),
+  v.object({
+    state: v.literal(CASE_LAW_COVERAGE_HEALTH.NOT_RUN),
+    lastAttemptAt: v.nullable(instant),
+    lastSyncAt: v.nullable(instant),
+  }),
+  v.object({
+    state: v.picklist([
+      CASE_LAW_COVERAGE_HEALTH.DISABLED,
+      CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
+      CASE_LAW_COVERAGE_HEALTH.UNKNOWN,
+    ]),
+  }),
+]);
+const ingestionRun = v.variant("state", [
+  v.object({ state: v.literal("running") }),
+  v.object({
+    state: v.literal("not-running"),
+    lastEventAt: v.nullable(instant),
+  }),
+]);
 export const corpusStatusResponseSchema = v.object({
   countsFreshness: v.optional(populationCountsReadFreshnessSchema),
   decisions: v.number(),
   updatedAt: date,
-  health: v.enum(CASE_LAW_COVERAGE_HEALTH),
+  health: countryHealth,
   syncedAt: date,
+  ingestionRun: v.nullable(ingestionRun),
   sources: v.pipe(
     v.array(
       v.object({
         adapterKey: boundedString(512),
         name: boundedString(2048),
         publicHomeUrl: boundedString(8192),
-        health: v.enum(CASE_LAW_COVERAGE_HEALTH),
+        health: sourceHealth,
         lastSyncAt: date,
       }),
     ),
@@ -385,11 +438,19 @@ export const sitemapDecisionsResponseSchema = sitemapPage(
 );
 const stored = v.object({ decisions: v.number(), asOf: date });
 const completeness = v.object({
+  state: v.picklist([
+    "complete",
+    "incomplete",
+    "unverified",
+    "not-measured-yet",
+  ]),
   measuredSources: v.number(),
   stored: v.number(),
   reported: v.number(),
   storedAsOf: date,
-  staleSources: v.number(),
+  completeSources: v.number(),
+  incompleteSources: v.number(),
+  unverifiedSources: v.number(),
   notMeasuredSources: v.number(),
   notCountedSources: v.number(),
 });
@@ -399,12 +460,61 @@ const measurement = {
   reported: v.number(),
   reportedAsOf: boundedString(128),
   reportedBy: v.enum(CASE_LAW_TOTAL_REPORTER),
+  publisherStatement: v.nullable(
+    v.variant("type", [
+      v.object({ type: v.picklist(["stated-total", "search-results"]) }),
+      v.object({
+        type: v.literal("derived"),
+        arithmetic: v.picklist(["sum", "difference"]),
+      }),
+    ]),
+  ),
 };
-const sourceCompleteness = v.union([
-  v.object({ state: v.literal("measured"), ...measurement }),
-  v.object({ state: v.literal("stale"), ...measurement }),
-  v.object({ state: v.literal("not-measured-yet") }),
-  v.object({ state: v.literal("not-counted-yet") }),
+const publishedCountUnreadable = v.object({
+  type: v.literal(CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE),
+  since: instant,
+});
+const completenessReason = v.variant("type", [
+  v.object({
+    type: v.picklist([
+      CASE_LAW_COMPLETENESS_REASON.SELF_MEASURED,
+      CASE_LAW_COMPLETENESS_REASON.SNAPSHOT_DENOMINATOR,
+      CASE_LAW_COMPLETENESS_REASON.OPERATOR_STATED,
+      CASE_LAW_COMPLETENESS_REASON.WINDOW_SUSPECT,
+      CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED,
+      CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER,
+      CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT,
+    ]),
+  }),
+  v.object({
+    type: v.picklist([
+      CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+      CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_STALE,
+    ]),
+    asOf: instant,
+  }),
+  publishedCountUnreadable,
+]);
+/** The one reason a source with nothing to compare yet can carry. */
+const earlyReasons = v.pipe(v.array(publishedCountUnreadable), v.maxLength(1));
+const sourceCompleteness = v.variant("state", [
+  v.object({ state: v.literal("complete"), ...measurement }),
+  v.object({
+    state: v.literal("incomplete"),
+    missing: v.number(),
+    ...measurement,
+  }),
+  v.object({
+    state: v.literal("unverified"),
+    // At most one of each reason, so bounded by the reason list.
+    reasons: v.pipe(
+      v.tupleWithRest([completenessReason], completenessReason),
+      v.maxLength(Object.keys(CASE_LAW_COMPLETENESS_REASON).length),
+    ),
+    ...measurement,
+  }),
+  v.object({ state: v.literal("not-measured-yet"), reasons: earlyReasons }),
+  v.object({ state: v.literal("not-counted-yet"), reasons: earlyReasons }),
 ]);
 /**
  * The parts a refresh could not read. A summary stored before the field
@@ -429,7 +539,7 @@ const countryCoverage = {
       CASE_LAW_JURISDICTIONS.map((country) => [country, country]),
     ),
   ),
-  health: v.enum(CASE_LAW_COVERAGE_HEALTH),
+  health: countryHealth,
   stored,
   addedLastWeek: numberOrNull,
   completeness,
@@ -441,7 +551,7 @@ const countryCoverage = {
         adapterKey: boundedString(512),
         name: boundedString(2048),
         publicHomeUrl: boundedString(8192),
-        health: v.enum(CASE_LAW_COVERAGE_HEALTH),
+        health: sourceHealth,
         edition: v.variant("type", [
           v.object({ type: v.literal("live") }),
           v.object({
@@ -560,6 +670,7 @@ const coverageSnapshotEntries = {
   // Existing stored summaries predate the population fold metadata.
   countsFreshness: v.optional(populationCountsFreshnessSchema),
   generatedAt: boundedString(128),
+  ingestionRun,
   unreadParts,
   provisionProcessing: v.pipe(
     v.array(

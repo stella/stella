@@ -2,12 +2,23 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
 
-import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { ADAPTER_SCHEDULE } from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  ADAPTER_KEYS,
+  type AdapterKey,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   CYCLE_OUTCOME,
+  CYCLE_OUTCOMES,
   INGESTION_PAUSE_REASON,
 } from "@stll/legal-atlas/ingestion-cycle";
+import {
+  assertProperty,
+  propertyConfig,
+  propertyTestTimeout,
+} from "@stll/property-testing";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
@@ -21,7 +32,19 @@ import {
   caseLawSources,
   RECONCILIATION_ITEM_STATUS,
   relations,
+  SOURCE_TOTAL_ORIGIN,
 } from "@/api/db/schema";
+import {
+  coverageAttemptTimesOf,
+  coverageSourceAttempts,
+} from "@/api/handlers/case-law/decisions/coverage";
+import {
+  CASE_LAW_COVERAGE_HEALTH,
+  caseLawSourceCompleteness,
+  caseLawSourceHealth,
+  FAILING_MIN_ATTEMPTS,
+} from "@/api/handlers/case-law/decisions/coverage-health";
+import { readAdapterFailureRunsIn } from "@/api/handlers/case-law/ingestion/adapter-park";
 import {
   getIngestionStatus,
   latestIngestionEventsQuery,
@@ -575,3 +598,415 @@ test("a paused cycle exposes its typed reason without becoming a failure", async
       .where(eq(caseLawIngestionEvents.id, id));
   }
 });
+
+test("a failure that shares its finish time with the success before it still starts a run", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  // The reads order by finish time, then id: the failure sorts after the
+  // success it ties with, so it is the latest event and the run's start.
+  const [successId, failureId] = [
+    createSafeId<"caseLawIngestionEvent">(),
+    createSafeId<"caseLawIngestionEvent">(),
+  ].toSorted();
+  const tied = minutesAgo(15);
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: ADAPTER_KEYS.AT_BKS,
+    name: "tied source",
+  });
+  await db.insert(caseLawIngestionEvents).values([
+    {
+      id: successId ?? panic("two ids were generated"),
+      sourceId,
+      status: "completed",
+      inserted: 1,
+      durationMs: 1,
+      startedAt: tied,
+      finishedAt: tied,
+    },
+    {
+      id: failureId ?? panic("two ids were generated"),
+      sourceId,
+      status: "failed",
+      durationMs: 1,
+      errorMessage: "Page fetch failed: the same refusal",
+      startedAt: tied,
+      finishedAt: tied,
+    },
+  ]);
+
+  const runs = await scopedDb(
+    async (tx) => await readAdapterFailureRunsIn(tx, [sourceId]),
+  );
+  expect(runs.get(sourceId)).toEqual({
+    failedCycles: 1,
+    failingSinceMs: tied.getTime(),
+    lastAtMs: tied.getTime(),
+    park: { cycles: 1, startedAtMs: tied.getTime(), lastAtMs: tied.getTime() },
+  });
+});
+
+/**
+ * One source with these events, oldest first, a minute apart. Sources stay
+ * between tests, so each test seeds its own adapter key.
+ */
+const seedEvents = async (
+  adapterKey: AdapterKey,
+  events: readonly SeededEvent[],
+  endMinutesAgo = 1,
+) => {
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey,
+    name: "failure run source",
+  });
+  const { at, runs } = await replaceEvents(sourceId, events, endMinutesAgo);
+  return { runs, at, sourceId };
+};
+
+type SeededEvent = {
+  status: (typeof CYCLE_OUTCOMES)[number];
+  pagesProcessed?: number;
+  errorMessage?: string;
+};
+
+/**
+ * Replaces one source's events with these, oldest first, a minute apart, and
+ * reads its failure runs.
+ */
+const replaceEvents = async (
+  sourceId: SafeId<"caseLawSource">,
+  events: readonly SeededEvent[],
+  endMinutesAgo = 1,
+) => {
+  await db
+    .delete(caseLawIngestionEvents)
+    .where(eq(caseLawIngestionEvents.sourceId, sourceId));
+  const at = (index: number) =>
+    minutesAgo(endMinutesAgo + events.length - 1 - index);
+  // One statement for any length; Postgres takes at most 65535 parameters.
+  for (let start = 0; start < events.length; start += 2000) {
+    await db.insert(caseLawIngestionEvents).values(
+      events.slice(start, start + 2000).map((event, offset) => ({
+        id: createSafeId<"caseLawIngestionEvent">(),
+        sourceId,
+        status: event.status,
+        pauseReason:
+          event.status === CYCLE_OUTCOME.PAUSED
+            ? INGESTION_PAUSE_REASON.DECISION_ALLOWANCE_EXHAUSTED
+            : null,
+        pagesProcessed: event.pagesProcessed ?? 0,
+        durationMs: 1,
+        errorMessage: event.errorMessage ?? null,
+        startedAt: at(start + offset),
+        finishedAt: at(start + offset),
+      })),
+    );
+  }
+  const runs = await scopedDb(
+    async (tx) => await readAdapterFailureRunsIn(tx, [sourceId]),
+  );
+  return { runs: runs.get(sourceId), at };
+};
+
+test("the coverage read states a source's last attempt, whatever its status", async () => {
+  const { at, sourceId } = await seedEvents(ADAPTER_KEYS.AT_ASYLGH, [
+    completed,
+    { status: "failed", pagesProcessed: 0 },
+  ]);
+  const [row] = await db
+    .select({ attempts: coverageSourceAttempts })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.id, sourceId));
+  const times = coverageAttemptTimesOf(
+    row?.attempts ?? panic("the seeded source is read"),
+    sourceId,
+  );
+  expect(times.lastAttemptAt?.getTime()).toBe(at(1).getTime());
+  expect(times.lastEventAt?.getTime()).toBeGreaterThanOrEqual(at(1).getTime());
+  // A source with no events has no last attempt.
+  const silentId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: silentId,
+    adapterKey: ADAPTER_KEYS.AT_UBAS,
+    name: "silent source",
+  });
+  expect(
+    coverageAttemptTimesOf(
+      row?.attempts ?? panic("the seeded source is read"),
+      silentId,
+    ).lastAttemptAt,
+  ).toBeNull();
+});
+
+const failed = (errorMessage: string, pagesProcessed = 0) =>
+  ({ status: "failed", errorMessage, pagesProcessed }) as const;
+const completed = { status: "completed", pagesProcessed: 1 } as const;
+
+test("a cycle that stores page one and then fails is in the failing run, and parks nothing", async () => {
+  const { runs, at } = await seedEvents(ADAPTER_KEYS.AT_VFGH, [
+    completed,
+    failed("[x] page two refused", 1),
+    failed("[x] page two refused", 1),
+    failed("[x] page two refused", 1),
+  ]);
+  expect(runs).toEqual({
+    failedCycles: 3,
+    failingSinceMs: at(1).getTime(),
+    lastAtMs: at(3).getTime(),
+    park: null,
+  });
+});
+
+test("an error text that varies does not end the failing run; the park run is the identical tail", async () => {
+  const { runs, at } = await seedEvents(ADAPTER_KEYS.AT_VWGH, [
+    completed,
+    failed("[x] request 1 refused"),
+    failed("[x] request 2 refused"),
+    failed("[x] the same refusal"),
+    failed("[x] the same refusal"),
+  ]);
+  expect(runs).toEqual({
+    failedCycles: 4,
+    failingSinceMs: at(1).getTime(),
+    lastAtMs: at(4).getTime(),
+    park: {
+      cycles: 2,
+      startedAtMs: at(3).getTime(),
+      lastAtMs: at(4).getTime(),
+    },
+  });
+});
+
+test("a failure with no message is in the failing run, and parks nothing", async () => {
+  const { runs, at } = await seedEvents(ADAPTER_KEYS.AT_BVWG, [
+    completed,
+    { status: "failed" },
+    { status: "failed" },
+    { status: "failed" },
+  ]);
+  expect(runs).toEqual({
+    failedCycles: 3,
+    failingSinceMs: at(1).getTime(),
+    lastAtMs: at(3).getTime(),
+    park: null,
+  });
+});
+
+test("a source that never succeeded dates its run from its first attempt and counts it up to the bound", async () => {
+  const { runs, at } = await seedEvents(
+    ADAPTER_KEYS.AT_LVWG,
+    Array.from({ length: 1002 }, () => failed("[x] the same refusal")),
+  );
+  expect(runs).toEqual({
+    failedCycles: 1000,
+    failingSinceMs: at(0).getTime(),
+    lastAtMs: at(1001).getTime(),
+    park: {
+      cycles: 1000,
+      startedAtMs: at(2).getTime(),
+      lastAtMs: at(1001).getTime(),
+    },
+  });
+});
+
+const timedOut = (pagesProcessed = 0) =>
+  ({
+    status: "timeout",
+    errorMessage: "[x] the cycle deadline passed",
+    pagesProcessed,
+  }) as const;
+const paused = { status: "paused" } as const;
+
+test("a timed-out cycle is a failed attempt: failed, failed, timed out is three, and parks nothing", async () => {
+  const { runs, at } = await seedEvents(ADAPTER_KEYS.AT_UVS, [
+    completed,
+    failed("[x] the same refusal"),
+    failed("[x] the same refusal"),
+    timedOut(),
+  ]);
+  expect(runs).toEqual({
+    failedCycles: 3,
+    failingSinceMs: at(1).getTime(),
+    lastAtMs: at(3).getTime(),
+    park: null,
+  });
+});
+
+test("a source whose every cycle stores a page and then times out is in a failing run", async () => {
+  const { runs, at } = await seedEvents(ADAPTER_KEYS.AT_VERG, [
+    completed,
+    timedOut(1),
+    timedOut(1),
+    timedOut(1),
+  ]);
+  expect(runs).toEqual({
+    failedCycles: 3,
+    failingSinceMs: at(1).getTime(),
+    lastAtMs: at(3).getTime(),
+    park: null,
+  });
+});
+
+test("only a completed cycle ends a run; a paused one neither extends nor ends it", async () => {
+  const { runs, at } = await seedEvents(ADAPTER_KEYS.AT_UMSE, [
+    completed,
+    failed("[x] the same refusal"),
+    paused,
+    timedOut(),
+    paused,
+    failed("[x] the same refusal"),
+    paused,
+  ]);
+  expect(runs).toEqual({
+    failedCycles: 3,
+    failingSinceMs: at(1).getTime(),
+    lastAtMs: at(5).getTime(),
+    park: {
+      cycles: 1,
+      startedAtMs: at(5).getTime(),
+      lastAtMs: at(5).getTime(),
+    },
+  });
+});
+
+test("a timeout ends the park run of identical failures", async () => {
+  const { runs, at } = await seedEvents(ADAPTER_KEYS.AT_FINDOK, [
+    failed("[x] the same refusal"),
+    failed("[x] the same refusal"),
+    timedOut(),
+    failed("[x] the same refusal"),
+    failed("[x] the same refusal"),
+  ]);
+  expect(runs).toEqual({
+    failedCycles: 5,
+    failingSinceMs: at(0).getTime(),
+    lastAtMs: at(4).getTime(),
+    park: {
+      cycles: 2,
+      startedAtMs: at(3).getTime(),
+      lastAtMs: at(4).getTime(),
+    },
+  });
+});
+
+/**
+ * The attempts the rule counts, read straight off the sequence: a paused
+ * cycle is no attempt.
+ */
+const attemptsIn = (events: readonly SeededEvent[]) =>
+  events.flatMap((event, index) =>
+    event.status === CYCLE_OUTCOME.PAUSED ? [] : [{ ...event, index }],
+  );
+
+/** The attempts since the latest completed one, oldest first. */
+const notCompletedTail = (events: readonly SeededEvent[]) => {
+  const attempts = attemptsIn(events);
+  const lastCompleted = attempts.findLastIndex(
+    ({ status }) => status === CYCLE_OUTCOME.COMPLETED,
+  );
+  return attempts.slice(lastCompleted + 1);
+};
+
+const FRESH_COUNTS = {
+  publisherTotal: {
+    type: "count",
+    basis: "publisher-stated",
+    statement: { type: "stated-total" },
+    unit: { type: "stored-row" },
+  },
+  reportedTotal: 120,
+  reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+  publishedTotalRead: { state: "read" },
+  storedTotal: 120,
+} as const;
+
+test(
+  "generated cycle histories: never up to date or complete while the last three attempts did not complete",
+  async () => {
+    const sourceId = createSafeId<"caseLawSource">();
+    await db.insert(caseLawSources).values({
+      id: sourceId,
+      adapterKey: ADAPTER_KEYS.UK_FCL,
+      name: "generated history source",
+    });
+    const seen = new Set<string>();
+    const event = fc.record({
+      status: fc.constantFrom(...CYCLE_OUTCOMES),
+      stored: fc.boolean(),
+      message: fc.constantFrom("[x] the same refusal", "[x] another refusal"),
+    });
+    await assertProperty(
+      "generated cycle histories: never up to date or complete while the last three attempts did not complete",
+      fc.asyncProperty(
+        fc.array(event, { minLength: 1, maxLength: 9 }),
+        async (generated) => {
+          const events: SeededEvent[] = generated.map(
+            ({ status, stored, message }) => {
+              seen.add(status);
+              return status === CYCLE_OUTCOME.PAUSED
+                ? { status }
+                : {
+                    status,
+                    pagesProcessed: stored ? 1 : 0,
+                    ...(status === CYCLE_OUTCOME.COMPLETED
+                      ? {}
+                      : { errorMessage: message }),
+                  };
+            },
+          );
+          const { runs, at } = await replaceEvents(sourceId, events);
+          const tail = notCompletedTail(events);
+          const latestAttempt = attemptsIn(events).at(-1);
+
+          // The run is exactly the attempts since the latest completed one.
+          if (tail.length === 0) {
+            expect(runs).toBeUndefined();
+          } else {
+            const first = tail[0] ?? panic("a non-empty tail has a first");
+            const latest =
+              latestAttempt ?? panic("a tail has a latest attempt");
+            expect(runs?.failedCycles).toBe(tail.length);
+            expect(runs?.failingSinceMs).toBe(at(first.index).getTime());
+            expect(runs?.lastAtMs).toBe(at(latest.index).getTime());
+          }
+
+          // The worst case for the reader: every attempt stored a page, so the
+          // sync is as fresh as it can be, and both counts are fresh and equal.
+          const health = caseLawSourceHealth({
+            edition: { type: "live" },
+            schedule: ADAPTER_SCHEDULE.STANDING,
+            enabled: true,
+            failureRun: runs ?? null,
+            lastAttemptAt: at(events.length - 1),
+            lastEventAt: at(events.length - 1),
+            lastSyncAt: at(events.length - 1),
+            now: FIXED_NOW,
+          });
+          const completeness = caseLawSourceCompleteness({
+            ...FRESH_COUNTS,
+            edition: { type: "live" },
+            health,
+            reportedTotalAsOf: FIXED_NOW,
+            storedTotalAsOf: FIXED_NOW,
+            now: FIXED_NOW,
+          });
+          if (tail.length >= FAILING_MIN_ATTEMPTS) {
+            expect(
+              health.state === CASE_LAW_COVERAGE_HEALTH.FAILING ||
+                health.state === CASE_LAW_COVERAGE_HEALTH.PARKED,
+            ).toBe(true);
+            expect(completeness.state).not.toBe("complete");
+          }
+          if (completeness.state === "complete") {
+            expect(health.state).toBe(CASE_LAW_COVERAGE_HEALTH.CURRENT);
+          }
+        },
+      ),
+      propertyConfig({ numRuns: 200 }),
+    );
+    // Every status was generated, the timeout included.
+    expect([...seen].toSorted()).toEqual([...CYCLE_OUTCOMES].toSorted());
+  },
+  propertyTestTimeout(60_000),
+);

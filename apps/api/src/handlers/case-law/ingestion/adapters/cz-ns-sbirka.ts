@@ -87,8 +87,8 @@ import {
   readStoredRawListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   SOURCE_TOTAL_PROBE_FAILURE,
+  sourceTotalListed,
   sourceTotalProbeFailed,
-  sourceTotalRead,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -1155,6 +1155,7 @@ const countEntries = async (
   return Result.ok(total);
 };
 
+// parser-output-unchanged: [cz-ns-sbirka] the total is stated as counted from the listing; parsed output is unchanged.
 const totalCount = async (signal: AbortSignal): Promise<SourceTotalCount> => {
   const counted = await Result.tryPromise({
     try: async () => await countEntries(signal),
@@ -1168,7 +1169,7 @@ const totalCount = async (signal: AbortSignal): Promise<SourceTotalCount> => {
   }
   return counted.value.value === null
     ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS)
-    : sourceTotalRead(counted.value.value);
+    : sourceTotalListed(counted.value.value);
 };
 
 // ── Reconciliation ───────────────────────────────────────

@@ -658,6 +658,61 @@ test("a walk of the slice that lists the whole source records its total", async 
   expect(await walkTip(OWED_SLICE)).toEqual({ total: null, origin: null });
 });
 
+test("a walk dates the whole source's total by when its listing finished", async () => {
+  // Every clock reading is a second after the one before. The total carries
+  // the first reading after the last listing page answered, not one the walk
+  // takes later, after the listing.
+  let readings = 0;
+  let readingsAtLastPage: number | undefined;
+  let listedAt: Date | undefined;
+  const sourceId = await seedSource();
+  await runReconciliationWorkUnit({
+    adapterKey: `reconciliation-${sourceId}`,
+    sourceId,
+    reconciliation: {
+      ...stubReconciliation,
+      listSlicePage: async (options) => {
+        const page = await stubReconciliation.listSlicePage(options);
+        readingsAtLastPage = readings;
+        return page;
+      },
+      wholeSource: {
+        slice: day(0),
+        ingestBudget: 50,
+        dailyDocumentRequests: 4000,
+        documentRequestsOf: () => 1,
+      },
+    },
+    reparseStoredRaw: undefined,
+    scopedDb,
+    now: () => {
+      readings += 1;
+      const at = new Date(NOW.getTime() + readings * 1000);
+      if (readingsAtLastPage === readings - 1) {
+        listedAt = at;
+      }
+      return at;
+    },
+    fetchDelayMs: 0,
+    sleep: async () => {
+      await Promise.resolve();
+    },
+    sliceRetries: new Map(),
+  });
+  const [row] = await db
+    .select({
+      asOf: caseLawSources.reportedTotalAsOf,
+      readAt: caseLawSources.reportedTotalReadAt,
+    })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.id, sourceId));
+  const listingDate = listedAt ?? panic("expected the listing to be read");
+  // The walk read the clock again after the listing, so a later date was
+  // there to take.
+  expect(readings).toBeGreaterThan((readingsAtLastPage ?? readings) + 1);
+  expect(row).toEqual({ asOf: listingDate, readAt: listingDate });
+});
+
 test("a walk ingests no more than the unit's slice budget and defers the rest", async () => {
   // Two listed misses, a budget of one: the walk fetches one and records the
   // other as deferred, so the slice stays short and is selected again.

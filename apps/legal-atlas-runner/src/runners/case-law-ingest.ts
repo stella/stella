@@ -1,6 +1,10 @@
 import { panic, Result } from "better-result";
 
 import {
+  ADAPTER_MANIFESTS,
+  ADAPTER_SCHEDULE,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
   ADAPTER_KEYS,
   type AdapterKey,
   MAX_CYCLE_MS,
@@ -63,6 +67,7 @@ import {
 import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
+  recordSourceReportedTotalUnreadable,
   runSourceStoredTotalMaintenanceTurn,
   setSourceReportedTotal,
   SOURCE_STORED_TOTAL_GLOBAL_SPACING,
@@ -633,6 +638,15 @@ if (DISABLED_ADAPTER_KEYS.size > 0) {
   logInfo(`Disabled adapters: ${[...DISABLED_ADAPTER_KEYS].join(", ")}`);
 }
 
+/**
+ * The adapters the daemon runs on its own schedule. One whose manifest says
+ * its cycles run on request is run only when named on the command line.
+ */
+const STANDING_SOURCES = SOURCES.filter(
+  ({ adapterKey }) =>
+    ADAPTER_MANIFESTS[adapterKey].schedule === ADAPTER_SCHEDULE.STANDING,
+);
+
 const ensureSource = async (
   adapterKey: AdapterKey,
   name: string,
@@ -1044,7 +1058,7 @@ export const runCaseLawIngest = async (
       : 1;
   }
 
-  if (SOURCES.length === 0) {
+  if (STANDING_SOURCES.length === 0) {
     logError("No adapters enabled. Check DISABLED_ADAPTERS env var.");
     return 1;
   }
@@ -1058,7 +1072,7 @@ export const runCaseLawIngest = async (
   writeHeartbeat();
 
   const adapterLoops: Promise<void>[] = [];
-  for (const source of SOURCES) {
+  for (const source of STANDING_SOURCES) {
     adapterLoops.push(runAdapterLoop(source));
   }
 
@@ -1679,7 +1693,15 @@ export const runCaseLawIngest = async (
           total,
           asOf,
           origin: sourceTotalOriginOf(basis),
+          // The sweep reads the publisher at the moment its figure describes.
+          readAt: asOf,
         }),
+      recordUnreadable: async (unreadable) => {
+        await recordSourceReportedTotalUnreadable({
+          scopedDb: ingestionDb,
+          ...unreadable,
+        });
+      },
       report: (summary) => {
         // An adapter the sources table does not carry is registry drift: a
         // number was read from a publisher and then had nowhere to go. That
