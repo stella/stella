@@ -25,9 +25,10 @@ import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps"
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { readChatStepRefTargets } from "@stll/api-contract/chat-step-ledger";
-import type {
-  ChatThreadAuthorship,
-  ChatThreadPerson,
+import {
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatThreadAuthorship,
+  type ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
 import {
   groupProcessParts,
@@ -237,7 +238,10 @@ import {
   queueMoveTarget,
 } from "@/features/chat/chat-queue.logic";
 import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
-import type { ChatActivitySession } from "@/features/chat/chat-runtime";
+import {
+  type ChatActivitySession,
+  hasChatErrorCode,
+} from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
@@ -246,7 +250,13 @@ import {
   ChatAnswerAttribution,
   ChatMessageSender,
 } from "@/features/chat/thread-shares/chat-message-author";
+import { ContinueInOwnChatButton } from "@/features/chat/thread-shares/continue-in-own-chat-button";
 import { messageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
+import {
+  queuedMessageRights,
+  viewerActsOnTurn,
+} from "@/features/chat/thread-shares/thread-cowork.logic";
+import type { ChatThreadSeat } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useMaybeStickToBottomContext } from "@/hooks/use-stick-to-bottom";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -554,6 +564,7 @@ export const ChatThreadMessages = ({
   onOpenPlaybook,
   readOnly = false,
   authorship = PRIVATE_AUTHORSHIP,
+  viewer,
   showToolCallDetails,
   showToolCalls,
   stickyUserMessages = false,
@@ -573,11 +584,13 @@ export const ChatThreadMessages = ({
   const messages = useMemo(() => dedupeById(rawMessages), [rawMessages]);
   // A reader of a shared chat answers and approves nothing: no card waits on
   // them, so each shows its settled face.
-  const awaitedAssistantMessageId = useMemo(
-    () => (readOnly ? null : getAwaitedAssistantMessageId(messages)),
-    [messages, readOnly],
+  const authorOf = viewerMessageAuthors(authorship, viewer);
+  const turnActionFor = turnActionsBy({ authorOf, authorship, viewer });
+  const awaitedAssistantMessageId = useAwaitedAnswerId(
+    messages,
+    readOnly,
+    turnActionFor,
   );
-  const authorOf = messageAuthors(authorship);
   const generationActive = error === undefined && isGenerating;
   const retryableAssistantMessageId = useMemo(
     () => getRetryableAssistantMessageId(messages),
@@ -609,7 +622,9 @@ export const ChatThreadMessages = ({
       return null;
     }
     const canFork = answerCanFork({ generationActive, message, messages });
-    const author = authorOf(message.id);
+    const author = authorOf(message);
+    const turnAction = turnActionFor(message);
+    const askUserEditAndRerun = turnAction(onAskUserEditAndRerun);
     const turnRunning = activeTurnMessageIds.has(message.id);
     return (
       <ChatRenderErrorBoundary
@@ -661,7 +676,7 @@ export const ChatThreadMessages = ({
                               message.id === retryableAssistantMessageId
                             }
                             message={message}
-                            onAskUserEditAndRerun={onAskUserEditAndRerun}
+                            onAskUserEditAndRerun={askUserEditAndRerun}
                             onAskUserEditingChange={onAskUserEditingChange}
                             onAskUserSubmit={onAskUserSubmit}
                             onCreateDocumentResolve={onCreateDocumentResolve}
@@ -680,7 +695,7 @@ export const ChatThreadMessages = ({
                           <AnswerFooter
                             message={message}
                             latestMessageId={retryableAssistantMessageId}
-                            onContinue={continuePaused}
+                            onContinue={turnAction(continuePaused)}
                           >
                             <AssistantMessageActions
                               canFork={canFork}
@@ -694,7 +709,7 @@ export const ChatThreadMessages = ({
                                 !turnRunning && endedAtFailedStep(message.parts)
                               }
                               message={message}
-                              onResend={onResend}
+                              onResend={turnAction(onResend)}
                               threadRef={threadRef}
                             />
                             {!turnRunning && (
@@ -707,13 +722,11 @@ export const ChatThreadMessages = ({
                             <AssistantAnswerMetadata
                               message={message}
                               workspaceId={workspaceId}
-                              threadId={
-                                readOnly ? undefined : threadRef?.threadId
-                              }
+                              threadId={turnAction(threadRef?.threadId)}
                               disabled={
                                 generationActive || !!awaitedAssistantMessageId
                               }
-                              onAnswerEdited={onAnswerEdited}
+                              onAnswerEdited={turnAction(onAnswerEdited)}
                             />
                           </AnswerFooter>
                           {followUps?.messageId === message.id && (
@@ -724,7 +737,7 @@ export const ChatThreadMessages = ({
                     case "text":
                       return (
                         <UserMessageBody
-                          actions={userMessageEdit}
+                          actions={turnAction(userMessageEdit)}
                           author={author}
                           index={index}
                           isGenerating={generationActive}
@@ -758,7 +771,7 @@ export const ChatThreadMessages = ({
             source={branchSource}
             messages={messages}
             isGenerating={generationActive}
-            onAnswerEdited={onAnswerEdited}
+            onAnswerEdited={ownChatOnly(viewer, onAnswerEdited)}
             answerRewriteAvailability={answerRewriteAvailability}
           />
         )}
@@ -809,8 +822,8 @@ export const ChatThreadMessages = ({
               key={turn.header.id}
               messages={messages}
               scrollRef={scrollRef}
-              sender={authorOf(turn.header.id)}
-              userMessageEdit={userMessageEdit}
+              sender={authorOf(turn.header)}
+              userMessageEdit={turnActionFor(turn.header)(userMessageEdit)}
             >
               {body}
               {live.afterTurn}
@@ -830,7 +843,7 @@ export const ChatThreadMessages = ({
           <ComputerWaitIndicator wait={computerWait} />
         )}
         {queue !== undefined && queue.items.length > 0 && (
-          <QueuedUserMessages queue={queue} />
+          <QueuedUserMessages queue={queue} viewer={viewer} />
         )}
       </ReferenceRenderScope>
     </ChatActivitySessionContext>
@@ -1582,6 +1595,26 @@ const OpenDesktopAndResendButton = ({
   );
 };
 
+/**
+ * A co-worker's send refused because it would bring in matters someone in
+ * the chat cannot open: beside the sentence that names them and says to ask
+ * the owner, the one way out they can take themselves.
+ */
+const ScopeLockedWayOut = ({
+  error,
+  threadRef,
+}: {
+  error: Error;
+  threadRef: ChatThreadRef | undefined;
+}) =>
+  threadRef !== undefined &&
+  hasChatErrorCode(error, CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked) ? (
+    <ContinueInOwnChatButton
+      threadRef={threadRef}
+      variant="destructive-outline"
+    />
+  ) : null;
+
 export const ChatErrorMessage = ({
   error,
   isGenerating,
@@ -1726,6 +1759,7 @@ export const ChatErrorMessage = ({
               onResend={onResend}
             />
           )}
+          <ScopeLockedWayOut error={error} threadRef={threadRef} />
           {onResend && canRetryChatRequest(error) && (
             <Button
               disabled={isGenerating}
@@ -2046,6 +2080,12 @@ type ChatThreadMessagesProps = {
    * private thread names no one and renders as it always has.
    */
   authorship?: ChatThreadAuthorship | undefined;
+  /**
+   * Who looks at a shared chat, for what is theirs in it: the prompts of an
+   * answer they asked for, and the queued messages they may change. Omitted
+   * where the chat is the member's alone.
+   */
+  viewer?: ChatThreadViewer | undefined;
   /** Editing the user's sent messages; omitted, no message offers it. */
   userMessageEdit?: UserMessageEditActions | undefined;
   workspaceId?: string | undefined;
@@ -2060,7 +2100,103 @@ type ChatResendOptions = {
  * dimmed bubbles, each with its actions (the same list on its "…" button and
  * on right-click), and the line that says what holds them.
  */
-const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
+/**
+ * The answer whose cards wait on the member, or null. A viewer answers
+ * nothing, and in a shared chat an answer waits only on whoever asked for it.
+ */
+const useAwaitedAnswerId = (
+  messages: Parameters<typeof getAwaitedAssistantMessageId>[0],
+  readOnly: boolean,
+  turnActionFor: TurnActionsFor,
+): string | null => {
+  const awaited = useMemo(
+    () => (readOnly ? null : getAwaitedAssistantMessageId(messages)),
+    [messages, readOnly],
+  );
+  // An answer's prompts are a per-turn action like any other.
+  return awaited === null
+    ? null
+    : (turnActionFor({ id: awaited, role: "assistant" })(awaited) ?? null);
+};
+
+/** A turn's per-turn actions for the member, from any message of the turn. */
+type TurnActionsFor = (message: {
+  id: string;
+  role: string;
+}) => <T>(action: T) => T | undefined;
+
+const turnActionsBy =
+  ({
+    authorOf,
+    authorship,
+    viewer,
+  }: {
+    authorOf: (message: {
+      id: string;
+      role: string;
+    }) => ChatThreadPerson | null;
+    authorship: ChatThreadAuthorship;
+    viewer: ChatThreadViewer | undefined;
+  }): TurnActionsFor =>
+  (message) =>
+    turnActionOf({ author: authorOf(message), authorship, viewer });
+
+/**
+ * A turn's per-turn actions (retry, edit, resend, continue, revision
+ * restore, a prompt's edit and rerun) for the member looking at it: each
+ * kept on a turn of their own, and left out on anyone else's.
+ */
+const turnActionOf =
+  ({
+    author,
+    authorship,
+    viewer,
+  }: {
+    author: ChatThreadPerson | null;
+    authorship: ChatThreadAuthorship;
+    viewer: ChatThreadViewer | undefined;
+  }) =>
+  <T,>(action: T): T | undefined =>
+    viewer === undefined ||
+    viewerActsOnTurn({
+      authorship,
+      authorOf: author,
+      viewerUserId: viewer.userId,
+    })
+      ? action
+      : undefined;
+
+/** Each message's author, the member's own unsaved messages naming them. */
+const viewerMessageAuthors = (
+  authorship: ChatThreadAuthorship,
+  viewer: ChatThreadViewer | undefined,
+) => messageAuthors(authorship, viewer === undefined ? null : viewer.self);
+
+/**
+ * A selection spans anyone's answers, so only a chat of the member's own
+ * offers rewriting an answer from it.
+ */
+const ownChatOnly = <T,>(
+  viewer: ChatThreadViewer | undefined,
+  action: T,
+): T | undefined => (viewer === undefined ? action : undefined);
+
+/** The member looking at a shared chat, and how its queue names a sender. */
+export type ChatThreadViewer = {
+  userId: string;
+  /** The member as a shared thread names them, for their own unsaved messages. */
+  self: ChatThreadPerson;
+  seat: ChatThreadSeat;
+  senderOf: (userId: string) => ChatThreadPerson;
+};
+
+const QueuedUserMessages = ({
+  queue,
+  viewer,
+}: {
+  queue: ChatQueueView;
+  viewer: ChatThreadViewer | undefined;
+}) => {
   const t = useTranslations();
   const { actions, hold, items } = queue;
   // Send now over a turn that waits on the member ends what it waits on:
@@ -2133,20 +2269,40 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
         });
         const refused =
           hold?.reason === "send-refused" && hold.queuedMessageId === queued.id;
+        // In a shared chat each waiting message shows who queued it, and
+        // only what the API lets this member do with it is offered.
+        const rights =
+          viewer === undefined
+            ? { sendNow: true, edit: true, move: true, remove: true }
+            : queuedMessageRights({
+                seat: viewer.seat,
+                senderUserId: queued.senderUserId,
+                viewerUserId: viewer.userId,
+              });
+        const sender =
+          viewer === undefined ? null : viewer.senderOf(queued.senderUserId);
         const itemActions: EntityAction[] = [
-          {
-            label: t("chat.sendQueuedMessageNow"),
-            onClick: () => {
-              sendNow(queued.id);
-            },
-          },
-          {
-            label: t("common.edit"),
-            onClick: () => {
-              actions.edit(queued.id);
-            },
-          },
-          ...(up === undefined
+          ...(rights.sendNow
+            ? [
+                {
+                  label: t("chat.sendQueuedMessageNow"),
+                  onClick: () => {
+                    sendNow(queued.id);
+                  },
+                },
+              ]
+            : []),
+          ...(rights.edit
+            ? [
+                {
+                  label: t("common.edit"),
+                  onClick: () => {
+                    actions.edit(queued.id);
+                  },
+                },
+              ]
+            : []),
+          ...(!rights.move || up === undefined
             ? []
             : [
                 {
@@ -2156,7 +2312,7 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
                   },
                 },
               ]),
-          ...(down === undefined
+          ...(!rights.move || down === undefined
             ? []
             : [
                 {
@@ -2166,14 +2322,18 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
                   },
                 },
               ]),
-          {
-            label: t("chat.cancelQueuedMessage"),
-            onClick: () => {
-              actions.remove(queued.id);
-            },
-            separatorBefore: true,
-            variant: "destructive",
-          },
+          ...(rights.remove
+            ? [
+                {
+                  label: t("chat.cancelQueuedMessage"),
+                  onClick: () => {
+                    actions.remove(queued.id);
+                  },
+                  separatorBefore: true,
+                  variant: "destructive" as const,
+                },
+              ]
+            : []),
         ];
         return (
           <EntityActions
@@ -2183,6 +2343,7 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
           >
             <Message from="user">
               <div className="flex w-full items-start gap-1">
+                {sender === null ? null : <ChatMessageSender person={sender} />}
                 <MessageContent className="min-w-0 flex-1 opacity-60">
                   {text.length > 0 && (
                     <UserMessageText
@@ -2204,19 +2365,21 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
                     </span>
                   )}
                 </MessageContent>
-                <Button
-                  aria-label={t("chat.sendQueuedMessageNow")}
-                  className="mt-0.5 shrink-0"
-                  onClick={() => {
-                    sendNow(queued.id);
-                  }}
-                  size="icon-xs"
-                  title={t("chat.sendQueuedMessageNow")}
-                  variant="ghost"
-                >
-                  <ArrowUpIcon className="size-3.5" />
-                </Button>
-                <EntityActionsButton />
+                {rights.sendNow ? (
+                  <Button
+                    aria-label={t("chat.sendQueuedMessageNow")}
+                    className="mt-0.5 shrink-0"
+                    onClick={() => {
+                      sendNow(queued.id);
+                    }}
+                    size="icon-xs"
+                    title={t("chat.sendQueuedMessageNow")}
+                    variant="ghost"
+                  >
+                    <ArrowUpIcon className="size-3.5" />
+                  </Button>
+                ) : null}
+                {itemActions.length > 0 ? <EntityActionsButton /> : null}
               </div>
             </Message>
           </EntityActions>

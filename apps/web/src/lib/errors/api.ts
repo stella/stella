@@ -29,6 +29,7 @@ import {
   isActionAdmissionCode,
 } from "@stll/api-contract/action-admission";
 import { BROWSER_SITE_GRANT_REFUSAL_CODE } from "@stll/api-contract/browser-site-grants";
+import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunRefusal,
@@ -327,7 +328,10 @@ const CHAT_INPUT_REFUSAL_ERROR_KEYS = {
   [CHAT_INPUT_REFUSAL_CODE.toolsUnsupported]: "chat.sendErrorToolsUnsupported",
 } as const satisfies Record<ChatInputRefusalCode, TranslationKey>;
 
-/** Why sharing a chat, ending a share or leaving one was refused. */
+/**
+ * Why sharing a chat, changing a role, ending a share, leaving one or acting
+ * in a chat shared with the caller was refused.
+ */
 const CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS = {
   [CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeNotMember]:
     "errors.apiCodes.chatShareInviteeNotMember",
@@ -361,7 +365,11 @@ const CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.chatShareTurnRunning",
   [CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender]:
     "errors.apiCodes.chatShareNotQueuedMessageSender",
-} as const satisfies Record<ChatThreadShareRefusalCode, TranslationKey>;
+  [CHAT_QUEUE_ERROR_CODE.senderFull]: "errors.apiCodes.chatQueueSenderFull",
+} as const satisfies Record<
+  ChatThreadShareRefusalCode | typeof CHAT_QUEUE_ERROR_CODE.senderFull,
+  TranslationKey
+>;
 
 /** Why a SharePoint or OneDrive read or import was refused. */
 const SHAREPOINT_REFUSAL_ERROR_KEYS = {
@@ -659,6 +667,24 @@ export const internalToolErrorMessage = (error: APIError): string => {
   return error.message;
 };
 
+/** The names of the matters a refusal lists in its `matters` detail. */
+export const namedMatters = (
+  details: Record<string, unknown> | undefined,
+): string[] => {
+  const matters = details?.["matters"];
+  if (!Array.isArray(matters)) {
+    return [];
+  }
+  return matters.flatMap((matter: unknown) =>
+    typeof matter === "object" &&
+    matter !== null &&
+    "name" in matter &&
+    typeof matter.name === "string"
+      ? [matter.name]
+      : [],
+  );
+};
+
 type LocalizeAPIErrorInput = {
   code?: string | undefined;
   details?: Record<string, unknown> | undefined;
@@ -666,6 +692,15 @@ type LocalizeAPIErrorInput = {
 };
 
 const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
+  const lockedMatters =
+    code === CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked
+      ? namedMatters(details)
+      : [];
+  if (lockedMatters.length > 0) {
+    return getCoreTranslator()("errors.apiCodes.chatShareScopeLockedMatters", {
+      matters: lockedMatters.join(", "),
+    });
+  }
   if (
     code === CLAUSE_DIRECTIVES_INVALID_CODE &&
     typeof details?.["clause"] === "object" &&

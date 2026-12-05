@@ -11,6 +11,12 @@ import { caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
+import {
+  publicationCoverageLeaves,
+  type PublicationCoverageRow,
+  publicationMonthKey,
+  publicationRange,
+} from "@/api/lib/case-law/publication-ranges";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { withRenewingCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -21,8 +27,11 @@ const SLICE = "2026-01-02";
 const ADAPTER_KEY = "engine-fixture";
 const MINUTE_MS = 60_000;
 
-const leaseFixture = () => {
-  let nowMs = Date.parse(`${SLICE}T00:00:00Z`);
+const leaseFixture = (
+  pilot = false,
+  startedAt = new Date(`${SLICE}T00:00:00Z`),
+) => {
+  let nowMs = startedAt.getTime();
   const clock = spyOn(Temporal.Now, "instant").mockImplementation(() =>
     Temporal.Instant.fromEpochMilliseconds(nowMs),
   );
@@ -32,14 +41,28 @@ const leaseFixture = () => {
     beforeRenewal: async () => await Promise.resolve(),
     beforeRelease: async () => await Promise.resolve(),
     beforeLedgerWrite: async () => await Promise.resolve(),
+    beforePublicationPlanning: async () => await Promise.resolve(),
+    publicationRows: [] as PublicationCoverageRow[],
   };
   let leaseToken: string | undefined;
   const ledgerWrites: string[] = [];
+  const censusWrites: string[] = [];
+  const withdrawalReads: string[] = [];
   const events: string[] = [];
+  const slice = pilot ? publicationMonthKey("2025-12") : SLICE;
   const scopedDb: ScopedDb = async (work) => {
     let fence = false;
     const stagedWrites: string[] = [];
+    const stagedCensus: string[] = [];
     const transport = drizzle(async (query, params) => {
+      if (
+        query.includes('from "case_law_reconciliation_items"') &&
+        query.includes("jsonb_array_elements_text")
+      ) {
+        expect(fence).toBe(true);
+        withdrawalReads.push(query);
+        return { rows: [] };
+      }
       if (query.startsWith('update "case_law_sources"')) {
         const expiryParam = /"ingestion_lease_expires_at" = \$(\d+)/u
           .exec(query)
@@ -118,7 +141,33 @@ const leaseFixture = () => {
       if (query.startsWith('insert into "case_law_completeness_census"')) {
         expect(fence).toBe(true);
         events.push("census-written");
+        stagedCensus.push("census");
         return { rows: [] };
+      }
+      if (query.startsWith('update "case_law_coverage_slices"')) {
+        expect(fence).toBe(true);
+        expect(params).toContain(sourceId);
+        events.push("requests-charged");
+        return { rows: [[SLICE]] };
+      }
+      if (pilot && query.startsWith('update "case_law_reconciliation_items"')) {
+        expect(fence).toBe(true);
+        return { rows: [] };
+      }
+      if (
+        pilot &&
+        query.includes("WITH changed AS") &&
+        query.includes('UPDATE "case_law_reconciliation_items"')
+      ) {
+        expect(fence).toBe(true);
+        return { rows: [{ count: 0 }] };
+      }
+      if (
+        pilot &&
+        query.startsWith('insert into "case_law_reconciliation_items"')
+      ) {
+        expect(fence).toBe(true);
+        return { rows: [[sourceId]] };
       }
       if (query.startsWith('insert into "case_law_coverage_slices"')) {
         expect(fence).toBe(true);
@@ -128,11 +177,54 @@ const leaseFixture = () => {
         );
         return { rows: [] };
       }
+      if (
+        pilot &&
+        query.startsWith(
+          'select "slice", "reported", "collected", "checked_at"',
+        )
+      ) {
+        await state.beforePublicationPlanning();
+        return {
+          rows: state.publicationRows.map(
+            ({
+              slice: key,
+              reported,
+              collected,
+              checkedAt,
+              walkError,
+              proofObservedAt,
+            }) => [
+              key,
+              reported,
+              collected,
+              checkedAt,
+              walkError ?? null,
+              proofObservedAt ?? null,
+            ],
+          ),
+        };
+      }
+      if (
+        pilot &&
+        query.startsWith('select "slice", "checked_at", "reported"')
+      ) {
+        expect(fence).toBe(true);
+        return {
+          rows: state.publicationRows
+            .filter((row) => params.includes(row.slice))
+            .map(({ slice: key, checkedAt, reported }) => [
+              key,
+              checkedAt,
+              reported,
+            ]),
+        };
+      }
       expect(query).toStartWith("select ");
       return { rows: [] };
     });
     const result = await work(asTestRaw<Transaction>(transport));
     ledgerWrites.push(...stagedWrites);
+    censusWrites.push(...stagedCensus);
     return result;
   };
 
@@ -176,12 +268,12 @@ const leaseFixture = () => {
     signal?: AbortSignal,
   ) =>
     await runReconciliationWorkUnit({
-      adapterKey: ADAPTER_KEY,
+      adapterKey: pilot ? "cz-us" : ADAPTER_KEY,
       sourceId,
       reconciliation: {
         revisionOf: (payload) => payload,
-        firstSlice: SLICE,
-        sliceOf: () => SLICE,
+        firstSlice: slice,
+        sliceOf: () => slice,
         nextSlice: () => null,
         previousSlice: () => null,
         tipWindowDays: 1,
@@ -201,6 +293,7 @@ const leaseFixture = () => {
     advance,
     buildDecision,
     clock,
+    censusWrites,
     events,
     ledgerWrites,
     run,
@@ -208,8 +301,51 @@ const leaseFixture = () => {
     sourceId,
     state,
     waitForLeaseTimer,
+    withdrawalReads,
   };
 };
+
+test.each([
+  "stand-in",
+  "partial",
+  "failed",
+  "cannot-fit",
+  "verified-empty",
+] as const)("owner withdrawals require identity proof (%s)", async (kind) => {
+  const fixture = leaseFixture(true);
+  try {
+    const run = fixture.run(async () => {
+      if (kind === "failed") {
+        throw new AdapterFetchError({
+          message: "Owner listing unavailable",
+          adapterKey: "cz-us",
+          cursor: "0000pub:2025-12",
+        });
+      }
+      if (kind === "cannot-fit") {
+        return { items: [], totalPages: 80, publisherCount: 4000 };
+      }
+      if (kind === "stand-in") {
+        return { items: [], totalPages: 0 };
+      }
+      return {
+        items: [],
+        totalPages: 1,
+        publisherCount: kind === "partial" ? 1 : 0,
+      };
+    });
+    if (kind === "failed") {
+      expect(await rejectionOf(run)).toBeInstanceOf(AdapterFetchError);
+    } else {
+      await run;
+    }
+    expect(fixture.withdrawalReads).toHaveLength(
+      kind === "verified-empty" ? 1 : 0,
+    );
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
 
 test("a listing keeps its source lease through both passes", async () => {
   const fixture = leaseFixture();
@@ -317,6 +453,49 @@ test("a coverage transaction rolls back when renewal becomes uncertain", async (
   }
 });
 
+test("losing the lease between census and coverage commits neither and the slice retries", async () => {
+  const fixture = leaseFixture(true, new Date("2026-01-02T00:00:00Z"));
+  const askedSlices: string[] = [];
+  const list = mock<SourceReconciliation["listSlicePage"]>(
+    async ({ slice }) => {
+      askedSlices.push(slice);
+      return {
+        items: [],
+        publisherCount: 0,
+        totalPages: 1,
+      };
+    },
+  );
+  try {
+    fixture.state.beforeLedgerWrite = async () => {
+      expect(fixture.events).toContain("census-written");
+      fixture.state.beforeRenewal = async () => {
+        fixture.state.leaseExpiresAtMs = 0;
+      };
+      await fixture.advance(11);
+    };
+    expect(await fixture.run(list)).toMatchObject({
+      type: "aborted",
+      cause: { type: "lease-lost", reason: "rejected" },
+    });
+    expect(fixture.censusWrites).toEqual([]);
+    expect(fixture.ledgerWrites).toEqual([]);
+    expect(list).toHaveBeenCalledTimes(1);
+    fixture.state.beforeLedgerWrite = async () => await Promise.resolve();
+    fixture.state.beforeRenewal = async () => await Promise.resolve();
+    // Let the process-local lease-loss hold expire without crossing a month boundary.
+    await fixture.advance(60);
+    expect(await fixture.run(list)).toMatchObject({ type: "worked" });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(fixture.censusWrites).toEqual(["census"]);
+    const closedMonth = publicationMonthKey("2025-12");
+    expect(askedSlices).toEqual([closedMonth, closedMonth]);
+    expect(fixture.ledgerWrites).toContain(closedMonth);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
 test("a listing failure cannot write a ledger row after its lease expires", async () => {
   const fixture = leaseFixture();
   try {
@@ -355,6 +534,366 @@ test("the worker boundary reports an owned listing failure to the loop", async (
     ).toBe(failure);
     expect(fixture.ledgerWrites).toContain(
       "AdapterFetchError: Listing unavailable",
+    );
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a changing publisher count fails the listing and releases the source", async () => {
+  const fixture = leaseFixture();
+  let publisherCount = 0;
+  try {
+    const error = await rejectionOf(
+      fixture.run(async () => ({
+        items: [
+          {
+            identity: { type: "document", sourceDocumentId: "entry" },
+            payload: null,
+          },
+        ],
+        publisherCount: ++publisherCount,
+        totalPages: 1,
+      })),
+    );
+    expect(AdapterFetchError.is(error)).toBe(true);
+    expect(publisherCount).toBe(2);
+    expect(fixture.events.at(-1)).toBe("released");
+    expect(fixture.buildDecision).not.toHaveBeenCalled();
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a publisher count above capacity splits the range and releases", async () => {
+  const fixture = leaseFixture(true);
+  const pages: number[] = [];
+  const slice = publicationMonthKey("2025-12");
+  try {
+    const result = await fixture.run(async ({ page }) => {
+      pages.push(page);
+      return { items: [], publisherCount: 533, totalPages: 7 };
+    });
+    expect(result).toEqual({
+      type: "aborted",
+      cause: {
+        type: "cannot-fit",
+        adapterKey: "cz-us",
+        slice,
+        split: true,
+      },
+    });
+    expect(pages).toEqual([0]);
+    expect(fixture.ledgerWrites).toContain(`${slice}:split`);
+    expect(fixture.ledgerWrites).not.toContain(slice);
+    expect(fixture.events.at(-1)).toBe("released");
+    fixture.state.publicationRows = [
+      {
+        slice: `${slice}:split`,
+        reported: null,
+        collected: null,
+        checkedAt: new Date(`${SLICE}T00:00:00Z`),
+      },
+    ];
+    const resumed = await fixture.run(async () => ({
+      items: [],
+      totalPages: 0,
+    }));
+    expect(resumed).toMatchObject({
+      type: "worked",
+      summary: { slice: `${slice}-last` },
+    });
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a timed-out publication month stays whole and retries", async () => {
+  const fixture = leaseFixture(true);
+  const slice = publicationMonthKey("2025-12");
+  try {
+    const error = await rejectionOf(
+      fixture.run(async () => {
+        await fixture.advance(15);
+        return { items: [], publisherCount: 0, totalPages: 0 };
+      }),
+    );
+    expect(AdapterFetchError.is(error)).toBe(true);
+    expect(fixture.ledgerWrites).toContain(slice);
+    expect(fixture.ledgerWrites).not.toContain(`${slice}:split`);
+    expect(fixture.events.at(-1)).toBe("released");
+    fixture.state.publicationRows = [
+      {
+        slice,
+        reported: null,
+        collected: null,
+        checkedAt: new Date(`${SLICE}T00:15:00Z`),
+        walkError: "listing timeout",
+      },
+    ];
+    await fixture.advance(25 * 60);
+    const retried = await fixture.run(async () => ({
+      items: [],
+      totalPages: 0,
+    }));
+    expect(retried).toMatchObject({ type: "worked", summary: { slice } });
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("the next eligible wide listing replaces the proof marker after two timeouts", async () => {
+  const fixture = leaseFixture(true);
+  const slice = publicationMonthKey("2025-12");
+  const priorFailure = new Date("2026-01-01T00:15:00Z");
+  const marker = {
+    slice: `${slice}:recheck`,
+    reported: 1,
+    collected: 1,
+    checkedAt: priorFailure,
+    proofObservedAt: priorFailure,
+  };
+  try {
+    fixture.state.publicationRows = [
+      {
+        ...marker,
+        slice,
+        reported: null,
+        collected: null,
+        walkError: "timeout",
+      },
+      marker,
+    ];
+    await fixture.advance(25 * 60);
+    const result = await fixture.run(async () => {
+      await fixture.advance(15);
+      return { items: [], publisherCount: 400, totalPages: 5 };
+    });
+    expect(result).toMatchObject({
+      type: "aborted",
+      cause: { type: "needs-wider-budget", slice },
+    });
+    expect(fixture.ledgerWrites).toContain(`${slice}:recheck`);
+    expect(fixture.ledgerWrites).not.toContain(`${slice}:split`);
+    const failedAt = new Date(Temporal.Now.instant().epochMilliseconds);
+    const paused = {
+      ...marker,
+      reported: 2,
+      collected: 2,
+      proofObservedAt: failedAt,
+    };
+    const other = publicationMonthKey("2025-11");
+    fixture.state.publicationRows = [
+      {
+        ...paused,
+        slice,
+        reported: null,
+        collected: null,
+        walkError: "needs-wider-budget",
+      },
+      paused,
+      {
+        ...paused,
+        slice: `${other}:recheck`,
+        proofObservedAt: new Date(failedAt.getTime() + 1),
+      },
+    ];
+    await fixture.advance(61);
+    const proofAt = new Date(Temporal.Now.instant().epochMilliseconds);
+    const next = await fixture.run(async (options) => {
+      expect(options.slice).toBe(slice);
+      await fixture.advance(16);
+      return { items: [], totalPages: 0 };
+    });
+    expect(next).toMatchObject({ type: "worked", summary: { slice } });
+    expect(fixture.ledgerWrites).toContain(proofAt.toISOString());
+    const proved = { slice, reported: 0, collected: 0, checkedAt: proofAt };
+    expect(
+      publicationCoverageLeaves(
+        [slice],
+        new Map([
+          [slice, proved],
+          [paused.slice, paused],
+        ]),
+      ),
+    ).toMatchObject([
+      { row: proved, recheck: undefined, needsWiderBudget: false },
+    ]);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a failed wide listing keeps the range out of the ordinary arms", async () => {
+  const fixture = leaseFixture(true);
+  const slice = publicationMonthKey("2025-12");
+  const checkedAt = new Date("2026-01-01T00:15:00Z");
+  const marker = {
+    slice: `${slice}:recheck`,
+    reported: 2,
+    collected: 2,
+    checkedAt,
+    proofObservedAt: checkedAt,
+  };
+  const row = { ...marker, slice, reported: null, collected: null };
+  try {
+    fixture.state.publicationRows = [
+      { ...row, walkError: "needs-wider-budget" },
+      marker,
+    ];
+    expect(
+      await fixture.run(async (options) => {
+        expect(options.slice).toBe(slice);
+        throw new AdapterFetchError({
+          message: "listing unavailable",
+          adapterKey: ADAPTER_KEY,
+          cursor: slice,
+        });
+      }),
+    ).toMatchObject({
+      type: "aborted",
+      cause: { type: "wide-listing-failed", slice },
+    });
+    expect(fixture.ledgerWrites).toContain("wide-listing-failed");
+    expect(fixture.ledgerWrites).toContain(marker.slice);
+    expect(fixture.ledgerWrites).not.toContain(`${slice}:split`);
+
+    const failedAt = new Date(Temporal.Now.instant().epochMilliseconds);
+    fixture.state.publicationRows = [
+      { ...row, walkError: "wide-listing-failed" },
+      { ...marker, proofObservedAt: failedAt },
+    ];
+    await fixture.advance(61);
+    expect(
+      await fixture.run(async (options) => {
+        expect(options.slice).not.toBe(slice);
+        return { items: [], totalPages: 0 };
+      }),
+    ).toMatchObject({ type: "worked" });
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("the publication tip precedes a wide retry and the historical sweep", async () => {
+  const fixture = leaseFixture(true);
+  const tip = publicationMonthKey("2025-12");
+  const paused = publicationMonthKey("2025-11");
+  const checkedAt = new Date(`${SLICE}T00:00:00Z`);
+  const list = mock(async () => ({ items: [], totalPages: 0 }));
+  try {
+    fixture.state.publicationRows = [
+      {
+        slice: paused,
+        reported: null,
+        collected: null,
+        checkedAt,
+        walkError: "needs-wider-budget",
+      },
+      {
+        slice: `${paused}:recheck`,
+        reported: 2,
+        collected: 2,
+        checkedAt,
+        proofObservedAt: checkedAt,
+      },
+    ];
+    expect(await fixture.run(list)).toMatchObject({
+      type: "worked",
+      summary: { slice: tip, reason: "tip" },
+    });
+    expect(list).toHaveBeenCalledTimes(1);
+    fixture.state.publicationRows.push({
+      slice: tip,
+      reported: 0,
+      collected: 0,
+      checkedAt,
+    });
+    expect(await fixture.run(list)).toMatchObject({
+      type: "worked",
+      summary: { slice: paused, reason: "retry" },
+    });
+    expect(list).toHaveBeenCalledTimes(2);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("an oversized publication day gets a bounded full proof turn", async () => {
+  const fixture = leaseFixture(true);
+  const month = publicationMonthKey("2025-12");
+  const day = `${month}-31`;
+  const pages: number[] = [];
+  const row = (slice: string, count: number | null) => ({
+    slice,
+    reported: count,
+    collected: count,
+    checkedAt: new Date(`${SLICE}T00:00:00Z`),
+  });
+  try {
+    fixture.state.publicationRows = [
+      row(`${month}:split`, null),
+      row(`${month}-last:split`, null),
+      row(`${month}-first`, 0),
+      row(`${day}:cannot-fit`, null),
+      ...publicationRange(`${month}-last`)
+        .children.filter((slice) => slice !== day)
+        .map((slice) => row(slice, 0)),
+    ];
+    const result = await fixture.run(async ({ slice, page }) => {
+      expect(slice).toBe(day);
+      pages.push(page);
+      return { items: [], publisherCount: 533, totalPages: 7 };
+    });
+    expect(result).toMatchObject({ type: "worked", summary: { slice: day } });
+    expect(pages).toEqual([0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4, 5, 6]);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a publication turn with no listing time left asks the publisher nothing", async () => {
+  const fixture = leaseFixture(true);
+  const list = mock(async () => ({ items: [], totalPages: 0 }));
+  try {
+    fixture.state.beforePublicationPlanning = async () =>
+      await fixture.advance(15);
+    expect(await fixture.run(list)).toMatchObject({
+      type: "aborted",
+      cause: { type: "cannot-fit", split: false },
+    });
+    expect(list).not.toHaveBeenCalled();
+    expect(fixture.ledgerWrites).toEqual([]);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("a publication month ingests an older decision published on its last day", async () => {
+  const fixture = leaseFixture(true);
+  const cases = [
+    { id: "late", decidedOn: "2020-06-22", publishedOn: "2025-12-31" },
+    { id: "outside", decidedOn: "2025-12-01", publishedOn: "2026-01-01" },
+  ];
+  try {
+    const result = await fixture.run(async ({ slice }) => {
+      const { from, to } = publicationRange(slice);
+      const items = cases
+        .filter(({ publishedOn }) => publishedOn >= from && publishedOn <= to)
+        .map((payload) => ({
+          identity: { type: "document" as const, sourceDocumentId: payload.id },
+          payload,
+        }));
+      return { items, publisherCount: items.length, totalPages: 1 };
+    });
+    expect(result).toMatchObject({
+      type: "worked",
+      summary: { listed: 1, parked: 1 },
+    });
+    expect(fixture.buildDecision).toHaveBeenCalledTimes(1);
+    expect(fixture.buildDecision).toHaveBeenCalledWith(
+      cases[0],
+      expect.any(AbortSignal),
     );
   } finally {
     fixture.clock.mockRestore();
@@ -608,7 +1147,6 @@ test.each(["held", "expired"])(
   async (ownership) => {
     const fixture = leaseFixture();
     const stop = new AbortController();
-    const charge = mock(async () => "charged");
     try {
       const outcome = await withRenewingCaseLawSourceIngestionLease(
         {
@@ -622,18 +1160,22 @@ test.each(["held", "expired"])(
           if (ownership === "expired") {
             fixture.state.leaseExpiresAtMs = 0;
           }
-          return await lease.settlementDb(charge);
+          await lease.chargeDocumentRequests({
+            cost: 1,
+            day: SLICE,
+            slice: SLICE,
+          });
         },
       );
       if (ownership === "held") {
-        expect(outcome).toEqual({ type: "finished", value: "charged" });
-        expect(charge).toHaveBeenCalledTimes(1);
+        expect(outcome).toEqual({ type: "finished", value: undefined });
+        expect(fixture.events).toEqual(["requests-charged", "released"]);
       } else {
         expect(outcome).toMatchObject({
           type: "failed",
           error: { type: "lease-lost", reason: "rejected" },
         });
-        expect(charge).not.toHaveBeenCalled();
+        expect(fixture.events).toEqual(["released"]);
       }
     } finally {
       fixture.clock.mockRestore();

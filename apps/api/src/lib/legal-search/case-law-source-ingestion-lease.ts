@@ -9,6 +9,7 @@ import { caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { chargeWholeSourceDocumentRequests } from "@/api/lib/case-law/whole-source-request-ledger";
 import { lockCaseLawSourceIngestionLease } from "@/api/lib/db/aggregate-lock";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -211,8 +212,12 @@ export type RenewingCaseLawSourceIngestionLease = Pick<
 > & {
   beforePublisherRequest: () => Promise<void>;
   fencedDb: ScopedDb;
-  /** Settle effects already performed, even if the caller cancelled. */
-  settlementDb: ScopedDb;
+  /** Charge the new UTC day for requests already made across midnight. */
+  chargeDocumentRequests: (request: {
+    cost: number;
+    day: string;
+    slice: string;
+  }) => Promise<void>;
 };
 
 type RenewingSourceLease = {
@@ -368,11 +373,16 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
           writeSignal.throwIfAborted();
           return result;
         });
-    const lease = {
+    const settlementDb = fenceWrites(ownership.signal);
+    const lease: RenewingCaseLawSourceIngestionLease = {
       beforeDatabaseMark,
       beforePublisherRequest,
       fencedDb: fenceWrites(signal),
-      settlementDb: fenceWrites(ownership.signal),
+      chargeDocumentRequests: async (request) =>
+        await chargeWholeSourceDocumentRequests(settlementDb, {
+          ...request,
+          sourceId: options.sourceId,
+        }),
       leaseToken: claimed.leaseToken,
     };
 

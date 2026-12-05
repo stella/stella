@@ -1,5 +1,8 @@
+import { panic } from "better-result";
+
 import {
   CHAT_THREAD_ACCESS_TYPE,
+  CHAT_THREAD_PARTICIPANT_ROLE,
   CHAT_THREAD_SHARE_TARGET,
   type ChatThreadAccess,
   type ChatThreadPerson,
@@ -16,6 +19,36 @@ export const readerAccessOf = (
   access: ChatThreadAccess,
 ): ChatThreadReaderAccess | null =>
   access.type === CHAT_THREAD_ACCESS_TYPE.participant ? access : null;
+
+/**
+ * Where the signed-in member sits in a thread: its owner, who runs it and
+ * changes its settings; a co-worker, who sends into it as themselves; or a
+ * viewer, who follows it. The thread page draws its controls from this one
+ * answer.
+ */
+export type ChatThreadSeat =
+  | { type: "owner" }
+  | { type: "cowork"; access: ChatThreadReaderAccess }
+  | { type: "view"; access: ChatThreadReaderAccess };
+
+export const threadSeatOf = (access: ChatThreadAccess): ChatThreadSeat => {
+  if (access.type === CHAT_THREAD_ACCESS_TYPE.owner) {
+    return { type: "owner" };
+  }
+  switch (access.role) {
+    case CHAT_THREAD_PARTICIPANT_ROLE.cowork:
+      return { type: "cowork", access };
+    case CHAT_THREAD_PARTICIPANT_ROLE.view:
+      return { type: "view", access };
+    default:
+      access.role satisfies never;
+      return panic("Unhandled chat thread participant role");
+  }
+};
+
+/** Whether the member sends into the thread: its owner or a co-worker. */
+export const canSendInThread = (seat: ChatThreadSeat): boolean =>
+  seat.type !== "view";
 
 /**
  * Whether the reader can leave the thread: only a share naming them can be

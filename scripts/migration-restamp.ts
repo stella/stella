@@ -8,12 +8,14 @@ import path from "node:path";
 import {
   findMigrationTimestampViolations,
   MIGRATION_TIMESTAMP,
+  MigrationOperationInProgressError,
   readMigrationBaseSnapshot,
 } from "./migration-stamps";
 import { PR_GENERATORS } from "./pr-regeneration";
 
 export {
   findMigrationTimestampViolations,
+  MigrationOperationInProgressError,
   readMigrationBaseSnapshot,
   readMigrationChanges,
 } from "./migration-stamps";
@@ -56,7 +58,8 @@ export const TEST_REFERENCE_OUTPUTS: readonly string[] = [
 ];
 
 const HOUR = 3_600_000;
-const MINUTE = 60_000;
+/** Stamps carry whole seconds, the finest unit the 14-digit name holds. */
+const SECOND = 1000;
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
@@ -185,7 +188,7 @@ export const restampMigrations = ({
   cwd,
   updateTests = false,
   forwardHours,
-  now = new Date(),
+  now,
 }: {
   baseRef: string;
   cwd: string;
@@ -197,7 +200,12 @@ export const restampMigrations = ({
    * not make it stale again before it lands.
    */
   forwardHours?: number;
-  now?: Date;
+  /**
+   * The clock a re-stamp reads. Branches re-stamped against the same base at
+   * different seconds get different stamps, so one landing does not leave
+   * the others stamped at or before it.
+   */
+  now: Date;
 }) => {
   if (
     forwardHours !== undefined &&
@@ -227,7 +235,7 @@ export const restampMigrations = ({
     }
   }
   // Plan over every migration the branch adds, in its own order: each keeps
-  // its stamp when that is still at least a minute after the previous one,
+  // its stamp when that is still at least a second after the previous one,
   // and moves just past it otherwise, so a re-stamp never reorders the set.
   const added = snapshot.changes.addedDirectories
     .filter((directory) =>
@@ -241,16 +249,16 @@ export const restampMigrations = ({
       }
       return leftName > rightName ? 1 : 0;
     });
-  // The first added migration lands at least a minute after the newest base
-  // one and, with --forward, at least that many hours ahead of now (in whole
-  // minutes, like every other stamp).
+  // The first added migration lands a second after the newest base one, and
+  // no earlier than the clock (plus --forward hours), in whole seconds. A
+  // clock behind the base still yields a stamp after it.
+  const clock =
+    Math.floor(now.getTime() / SECOND) * SECOND + (forwardHours ?? 0) * HOUR;
   let earliest = Math.max(
     baseStamp === undefined
       ? Number.NEGATIVE_INFINITY
-      : stampToDate(baseStamp).getTime() + MINUTE,
-    forwardHours === undefined
-      ? Number.NEGATIVE_INFINITY
-      : Math.floor(now.getTime() / MINUTE) * MINUTE + forwardHours * HOUR,
+      : stampToDate(baseStamp).getTime() + SECOND,
+    clock,
   );
   const moves = added.flatMap((directory) => {
     const stamp = MIGRATION_TIMESTAMP.exec(path.posix.basename(directory))?.at(
@@ -261,7 +269,7 @@ export const restampMigrations = ({
     }
     const own = stampToDate(stamp).getTime();
     const target = Math.max(own, earliest);
-    earliest = target + MINUTE;
+    earliest = target + SECOND;
     return target === own ? [] : [{ directory, target: new Date(target) }];
   });
   const plan = moves.map(({ directory, target }) => {
@@ -460,21 +468,25 @@ if (import.meta.main) {
     process.exit(2);
   }
   const { mode, baseRef, updateTests, forwardHours } = parsed;
-  if (mode === "--write") {
-    const moved = restampMigrations({
-      baseRef,
-      cwd: REPO_ROOT,
-      updateTests,
-      ...(forwardHours === undefined ? {} : { forwardHours }),
-    });
-    for (const { oldName, newName } of moved) {
-      console.log(`${oldName} -> ${newName}`);
-    }
-  }
   try {
+    if (mode === "--write") {
+      const moved = restampMigrations({
+        baseRef,
+        cwd: REPO_ROOT,
+        updateTests,
+        ...(forwardHours === undefined ? {} : { forwardHours }),
+        now: new Date(),
+      });
+      for (const { oldName, newName } of moved) {
+        console.log(`${oldName} -> ${newName}`);
+      }
+    }
     checkMigrationStamps({ baseRef, cwd: REPO_ROOT });
   } catch (error) {
-    if (!(error instanceof StaleMigrationStampError)) {
+    if (
+      !(error instanceof StaleMigrationStampError) &&
+      !(error instanceof MigrationOperationInProgressError)
+    ) {
       throw error;
     }
     console.error(error.message);
