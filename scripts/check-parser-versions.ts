@@ -4,6 +4,10 @@ import {
   PARSER_ENTRY_DIRECTORY,
   PARSER_REGISTRY_OUTPUT,
 } from "./parser-registry";
+import {
+  compareSharedTextRules,
+  SHARED_TEXT_RULE_VERSIONS_PATH,
+} from "./shared-text-rule-guard";
 
 /**
  * Parser versions cover the source modules that can shape persisted parser
@@ -1396,6 +1400,41 @@ const boundaryErrors = (
     return [];
   });
 
+const sharedRuleTree = (
+  tree: StaticTree,
+  owners: SourceOwnersResult["owners"],
+) => ({
+  files: tree.files,
+  comparableSource: (file: string) => tree.comparableSource(file),
+  owners,
+});
+
+const addedUnchangedMarker =
+  (base: SourceTree, head: SourceTree) =>
+  (file: string, key?: string): boolean => {
+    const baseLines = new Set((base.get(file) ?? "").split("\n"));
+    return (head.get(file) ?? "").split("\n").some((line) => {
+      if (baseLines.has(line)) {
+        return false;
+      }
+      const marker = OUTPUT_UNCHANGED.exec(line);
+      const owner = marker?.at(1);
+      return (
+        marker !== null &&
+        (key === undefined || owner === undefined || owner === key)
+      );
+    });
+  };
+
+type OwnerComparison = {
+  key: string;
+  /** How the version is named in an error: the source key or the constant. */
+  label: string;
+  previous: SourceOwner;
+  current: SourceOwner;
+  scope: "source" | "record";
+};
+
 export const checkParserVersions = ({
   base,
   head,
@@ -1414,6 +1453,13 @@ export const checkParserVersions = ({
   ];
   const replay = readReplayDeclarations(head);
   errors.push(...replay.errors);
+  const hasNewUnchangedMarker = addedUnchangedMarker(base, head);
+  const sharedRules = compareSharedTextRules({
+    base: sharedRuleTree(baseTree, before.owners),
+    head: sharedRuleTree(headTree, after.owners),
+    hasNewUnchangedMarker,
+  });
+  errors.push(...sharedRules.errors);
   for (const declaration of replay.declarations) {
     if (!after.owners.has(declaration.source)) {
       errors.push(
@@ -1432,13 +1478,13 @@ export const checkParserVersions = ({
   const headPatches = headTree.dependencyPatches();
   errors.push(...basePatches.errors, ...headPatches.errors);
 
-  const compare = (
-    key: string,
-    /** How the version is named in an error: the source key or the constant. */
-    label: string,
-    previous: SourceOwner,
-    current: SourceOwner,
-  ): void => {
+  const compare = ({
+    key,
+    label,
+    previous,
+    current,
+    scope,
+  }: OwnerComparison): void => {
     if (current.version < previous.version) {
       errors.push(
         `${label}: parser version ${current.version} must not be lower than base ${previous.version}`,
@@ -1449,6 +1495,7 @@ export const checkParserVersions = ({
       ...new Set([...previous.parsers, ...current.parsers]),
     ].filter(
       (file) =>
+        file !== SHARED_TEXT_RULE_VERSIONS_PATH &&
         baseTree.comparableSource(file) !== headTree.comparableSource(file),
     );
     // A patch changes what every module importing its package reads, so it
@@ -1490,16 +1537,7 @@ export const checkParserVersions = ({
     // repository now gets it from the registry; only that package's deleted
     // files are covered by the marker.
     const externalizedRoots = [...current.parsers].flatMap((file) => {
-      const baseLines = new Set((base.get(file) ?? "").split("\n"));
-      const marked = (head.get(file) ?? "").split("\n").some((line) => {
-        if (baseLines.has(line)) {
-          return false;
-        }
-        const marker = OUTPUT_UNCHANGED.exec(line);
-        const owner = marker?.at(1);
-        return marker !== null && (owner === undefined || owner === key);
-      });
-      if (!marked) {
+      if (!hasNewUnchangedMarker(file, key)) {
         return [];
       }
       return (file.endsWith("x") ? jsxTranspiler : transpiler)
@@ -1517,6 +1555,9 @@ export const checkParserVersions = ({
         });
     });
     const unexempted = changed.filter((file) => {
+      if (scope === "source" && sharedRules.accountsFor(key, file)) {
+        return false;
+      }
       if (movedSources.has(file) || deletedReexports.has(file)) {
         return false;
       }
@@ -1541,15 +1582,7 @@ export const checkParserVersions = ({
       ) {
         return false;
       }
-      const baseLines = new Set((base.get(file) ?? "").split("\n"));
-      return !(head.get(file) ?? "").split("\n").some((line) => {
-        if (baseLines.has(line)) {
-          return false;
-        }
-        const marker = OUTPUT_UNCHANGED.exec(line);
-        const owner = marker?.at(1);
-        return marker !== null && (owner === undefined || owner === key);
-      });
+      return !hasNewUnchangedMarker(file, key);
     });
     const unexplained = [...unexempted, ...changedPatches, ...changedReads];
     if (unexplained.length > 0) {
@@ -1578,17 +1611,18 @@ export const checkParserVersions = ({
         `${key}: parser version ${current.version} requires a replay declaration (pending-enrolment-wave or typed no-stored-row-effect)`,
       );
     }
-    compare(key, key, previous, current);
+    compare({ key, label: key, previous, current, scope: "source" });
   }
   for (const [key, current] of after.recordOwners) {
     const previous = before.recordOwners.get(key);
     if (previous !== undefined) {
-      compare(
-        current.name.toLowerCase().replaceAll("_", "-"),
-        `${current.name} in ${current.file}`,
+      compare({
+        key: current.name.toLowerCase().replaceAll("_", "-"),
+        label: `${current.name} in ${current.file}`,
         previous,
         current,
-      );
+        scope: "record",
+      });
     }
   }
   for (const [identity, previous] of before.recordOwners) {
@@ -1727,7 +1761,8 @@ export const readGitTree = (
       /\.[cm]?[jt]sx?$/u.test(file) ||
       file.endsWith("/package.json") ||
       file === ROOT_MANIFEST ||
-      file === PARSER_REPLAY_DECLARATIONS_PATH
+      file === PARSER_REPLAY_DECLARATIONS_PATH ||
+      file === SHARED_TEXT_RULE_VERSIONS_PATH
     ) {
       sources.push({ file, object });
     }

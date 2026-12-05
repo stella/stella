@@ -28,6 +28,7 @@ export type BackgroundReplayBatch = {
   decisionId: SafeId<"caseLawDecision">;
   parserVersionFrom: number | null;
   targetParserVersion: number;
+  targetSharedTextRuleEpoch: number;
   /** Captured immutable input; null is an unknown legacy reservation. */
   sourceRawS3Key: string | null;
   /** Persisted readmission epoch captured by the reservation owner. */
@@ -36,6 +37,7 @@ export type BackgroundReplayBatch = {
 
 export type BackgroundReplayReservation =
   | { type: "reserved"; batch: BackgroundReplayBatch }
+  | { type: "advanced-rule-metadata" }
   | { type: "budget-exhausted" }
   | { type: "empty" };
 
@@ -183,6 +185,7 @@ const admitReplayBatch = async ({
   }
   switch (pending.type) {
     case "reserved":
+    case "advanced-rule-metadata":
     case "budget-exhausted":
       return pending;
     case "empty":
@@ -454,6 +457,23 @@ const runReplayLoop = async ({
         ? ("time-limit" as const)
         : null;
     };
+    const rowLimitStatus =
+      source.mode === "enrolled" && source.dailyBudget < maxRows
+        ? "budget-exhausted"
+        : "row-limit";
+    const afterRow = async (sleepMs: number) => {
+      if (report.attempted >= rowLimit) {
+        return rowLimitStatus;
+      }
+      if (sleepMs <= 0) {
+        return null;
+      }
+      if (dependencies.now() - start + sleepMs >= maxDurationMs) {
+        return "time-limit" as const;
+      }
+      await dependencies.sleep(sleepMs);
+      return null;
+    };
     while (report.attempted < rowLimit) {
       const beforeHealth = await stopRequested();
       if (beforeHealth !== null) {
@@ -520,6 +540,16 @@ const runReplayLoop = async ({
       if (admission.type === "empty") {
         return finish("complete");
       }
+      if (admission.type === "advanced-rule-metadata") {
+        report.attempted += 1;
+        await releaseSlot?.();
+        releaseSlot = null;
+        const paced = await afterRow(plan.sleepMs);
+        if (paced !== null) {
+          return finish(paced);
+        }
+        continue;
+      }
       const batch = admission.batch;
       const afterAdmission = await stopRequested();
       if (afterAdmission !== null) {
@@ -565,18 +595,9 @@ const runReplayLoop = async ({
       if (afterReplay !== null) {
         return finish(afterReplay);
       }
-      if (report.attempted >= rowLimit) {
-        return finish(
-          source.mode === "enrolled" && source.dailyBudget < maxRows
-            ? "budget-exhausted"
-            : "row-limit",
-        );
-      }
-      if (plan.sleepMs > 0) {
-        if (dependencies.now() - start + plan.sleepMs >= maxDurationMs) {
-          return finish("time-limit");
-        }
-        await dependencies.sleep(plan.sleepMs);
+      const paced = await afterRow(plan.sleepMs);
+      if (paced !== null) {
+        return finish(paced);
       }
     }
     return finish("row-limit");

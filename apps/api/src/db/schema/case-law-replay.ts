@@ -54,6 +54,10 @@ export const caseLawReplayBatches = p.pgTable.withRLS(
     lastDecisionId: safeUuid<"caseLawDecision">("last_decision_id").notNull(),
     parserVersionFrom: p.integer("parser_version_from"),
     parserVersionTo: p.integer("parser_version_to").notNull(),
+    sharedTextRuleEpoch: p
+      .integer("shared_text_rule_epoch")
+      .default(0)
+      .notNull(),
     /** Immutable raw generation captured when this reservation was created; null for legacy reservations. */
     sourceRawS3Key: p.varchar("source_raw_s3_key", { length: 512 }),
     budgetDay: p.date("budget_day").notNull(),
@@ -164,6 +168,10 @@ export const caseLawReplayBlocked = p.pgTable.withRLS(
     sourceRawS3Key: p.varchar("source_raw_s3_key", { length: 512 }),
     parserVersionFrom: p.integer("parser_version_from"),
     parserVersionTo: p.integer("parser_version_to").notNull(),
+    sharedTextRuleEpoch: p
+      .integer("shared_text_rule_epoch")
+      .default(0)
+      .notNull(),
     outcome: p.text({ enum: REPLAY_TERMINAL_OUTCOMES }).notNull(),
     reason: p.text({ enum: REPLAY_BLOCKED_REASONS }),
     detail: p.text(),

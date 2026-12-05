@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import type { StoredRawReader } from "@stll/case-law-ingestion-core/ingestion-types";
+import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -64,8 +65,11 @@ const readBackgroundStoredRaw = async (
 const readReservedReplayInput = async (
   rootDb: CaseLawRootHandle,
   batch: Parameters<BackgroundReplayDependencies["replay"]>[0],
-) =>
-  (
+) => {
+  if (batch.targetSharedTextRuleEpoch !== SHARED_TEXT_RULE_CURRENT_EPOCH) {
+    return panic("The reserved shared text rule identity is not current");
+  }
+  return (
     await withAggregateTransaction(
       rootDb,
       async (tx) =>
@@ -73,6 +77,7 @@ const readReservedReplayInput = async (
           .select({
             id: caseLawDecisions.id,
             parserVersion: caseLawDecisions.parserVersion,
+            sharedTextRuleEpoch: caseLawDecisions.sharedTextRuleEpoch,
             redactedAt: caseLawDecisions.redactedAt,
             rawKey: caseLawDecisions.sourceRawS3Key,
             corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
@@ -90,6 +95,15 @@ const readReservedReplayInput = async (
           .limit(1),
     )
   ).at(0);
+};
+
+const supersededReplayInput = (
+  row: NonNullable<Awaited<ReturnType<typeof readReservedReplayInput>>>,
+  batch: Parameters<BackgroundReplayDependencies["replay"]>[0],
+) =>
+  row.rawKey !== batch.sourceRawS3Key ||
+  row.sharedTextRuleEpoch > batch.targetSharedTextRuleEpoch ||
+  (row.parserVersion !== null && row.parserVersion > batch.targetParserVersion);
 
 /** The preview event states a row without a field preview as null. */
 const fieldPreviewOf = (report: ReplayRowReport | undefined) =>
@@ -208,11 +222,7 @@ export const createBackgroundReplayRunner = ({
         reports.set(reportKey(batch), report);
         return replaySingleRowReport(report);
       }
-      if (
-        row.rawKey !== expectedRawS3Key ||
-        (row.parserVersion !== null &&
-          row.parserVersion > batch.targetParserVersion)
-      ) {
+      if (supersededReplayInput(row, batch)) {
         const report: ReplayRowReport = {
           id: batch.decisionId,
           caseNumber: "",

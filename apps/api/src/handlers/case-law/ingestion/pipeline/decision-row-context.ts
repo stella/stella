@@ -1,7 +1,12 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, sql } from "drizzle-orm";
 
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  captureSharedTextRuleEvidence,
+  SHARED_TEXT_RULE_CURRENT_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
@@ -25,6 +30,7 @@ import type { OwnCollectionPart } from "@/api/handlers/case-law/ingestion/pipeli
 import type { DecisionInputProvenance } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { StoredSupplement } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
@@ -195,20 +201,39 @@ export const recordParsedGenerationTx = async (
   ) {
     return;
   }
+  const proof = replayWrite(caseLawDecisions, {
+    parsedSourceHash: result.rawHash,
+    parsedSourceHashVersion: sourceFingerprintVersion,
+    parsedSourceRawS3Key: sourceRawS3Key,
+    sharedTextRuleEpoch: SHARED_TEXT_RULE_CURRENT_EPOCH,
+    sharedTextRuleVersions: SHARED_TEXT_RULE_CURRENT_VERSIONS,
+    sharedTextRuleEvidence: captureSharedTextRuleEvidence({
+      projection: "incomplete",
+      storedText: [
+        result.caseNumber.toString(),
+        result.court.toString(),
+        result.ecli?.toString(),
+        result.fulltext?.toString(),
+        result.textFields,
+        result.metadata,
+      ],
+    }),
+    updatedAt: sql`${caseLawDecisions.updatedAt}`,
+  });
   // audit: skip — metadata-only public corpus parse proof; canonical ingestion owns the row transaction
   await tx
     .update(caseLawDecisions)
-    .set({
-      parsedSourceHash: result.rawHash,
-      parsedSourceHashVersion: sourceFingerprintVersion,
-      parsedSourceRawS3Key: sourceRawS3Key,
-      updatedAt: sql`${caseLawDecisions.updatedAt}`,
-    })
+    .set(proof.set)
     .where(
       and(
+        proof.setWhere,
         eq(caseLawDecisions.id, decisionId),
         eq(caseLawDecisions.sourceId, write.sourceId),
         eq(caseLawDecisions.parserVersion, result.parserVersion ?? 0),
+        lte(
+          caseLawDecisions.sharedTextRuleEpoch,
+          SHARED_TEXT_RULE_CURRENT_EPOCH,
+        ),
         eq(caseLawDecisions.sourceHash, result.rawHash),
         eq(caseLawDecisions.sourceHashVersion, sourceFingerprintVersion),
         eq(caseLawDecisions.sourceRawS3Key, sourceRawS3Key),

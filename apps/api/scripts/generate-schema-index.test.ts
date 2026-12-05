@@ -106,6 +106,36 @@ test("derives view columns from the referenced table declaration", () => {
   );
 });
 
+test("indexes only the source fields retained by a view's column projection", () => {
+  const indexed = indexSchemaSource({
+    fileName: "decisions.ts",
+    source: `
+export const decisions = p.pgTable("decisions", {
+  id: p.text(),
+  receipt: p.jsonb("replay_receipt"),
+  evidence: p.jsonb("failure_evidence"),
+});
+const { receipt: _receipt, evidence, ...readColumns } = getTableColumns(decisions);
+export const publicDecisions = p.pgView("public_decisions").as((qb) =>
+  qb.select(readColumns).from(decisions),
+);
+`,
+  });
+
+  expect(
+    indexed.map(({ sqlName, columns }) => ({
+      sqlName,
+      columns: columns.map((column) => column.sqlName),
+    })),
+  ).toEqual([
+    {
+      sqlName: "decisions",
+      columns: ["id", "replay_receipt", "failure_evidence"],
+    },
+    { sqlName: "public_decisions", columns: ["id"] },
+  ]);
+});
+
 test("reads a column's SQL name, builder and flags from its builder chain", () => {
   expect(tables.at(0)?.columns).toEqual([
     {

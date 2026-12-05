@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, getTableColumns } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
@@ -27,6 +27,11 @@ import {
 import { DECISION_SUPPLEMENT_KINDS } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { PORTRAIT_SOURCES } from "@stll/case-law-ingestion-core/judges-consts";
 import type { JudgeExternalRefs } from "@stll/case-law-ingestion-core/judges-consts";
+import type {
+  SharedTextRuleEvidenceVector,
+  SharedTextRuleId,
+  SharedTextRuleVersionVector,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_TYPES,
@@ -40,6 +45,7 @@ import {
   INGESTION_PAUSE_REASON,
 } from "@stll/legal-atlas/ingestion-cycle";
 
+import { CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX } from "@/api/db/case-law-parsed-input-state";
 import {
   SITEMAP_LANGUAGE_GROUP_INDEX,
   SITEMAP_MONTH_INDEX,
@@ -710,8 +716,16 @@ const replayPendingIndex = (t: ReplayPendingIndexColumns) =>
     .on(t.sourceId, t.parserVersion, t.parsedInputState, t.id)
     .where(sql`${t.sourceRawS3Key} IS NOT NULL AND ${t.redactedAt} IS NULL`);
 const parsedInputStateTableItems = (
-  t: ReplayPendingIndexColumns & { parsedInputState: SQLWrapper },
-) => [parsedInputStateCheck(t), replayPendingIndex(t)] as const;
+  t: ReplayPendingIndexColumns & { sharedTextRuleEpoch: PgColumn },
+) =>
+  [
+    parsedInputStateCheck(t),
+    replayPendingIndex(t),
+    p
+      .index(CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX.name)
+      .on(t.sourceId, t.sharedTextRuleEpoch, t.id)
+      .where(sql`${t.redactedAt} IS NULL`),
+  ] as const;
 const parsedSourcePendingIndex = (t: ParsedSourceSchemaColumns) =>
   p
     .index("case_law_decisions_parse_pending_idx")
@@ -1060,6 +1074,18 @@ export const caseLawDecisions = p.pgTable(
      * ASTs are re-parsed lazily from sourceRaw in S3.
      */
     parserVersion: p.smallint("parser_version").default(0),
+    /** Legacy rows inherit the baseline epoch without a data backfill. */
+    sharedTextRuleEpoch: p
+      .integer("shared_text_rule_epoch")
+      .default(0)
+      .notNull(),
+    sharedTextRuleVersions: p
+      .jsonb("shared_text_rule_versions")
+      .$type<SharedTextRuleVersionVector>(),
+    /** Missing coverage is never proof that a rule could not change output. */
+    sharedTextRuleEvidence: p
+      .jsonb("shared_text_rule_evidence")
+      .$type<SharedTextRuleEvidenceVector>(),
     /** Version of the header/holding appeal extraction last completed; null means unexamined. */
     reviewExtractionVersion: p.smallint("review_extraction_version"),
     /**
@@ -1566,12 +1592,20 @@ export const caseLawDecisions = p.pgTable(
   ],
 );
 
+// Derived views exclude replay owner receipts and failure evidence.
+const {
+  sharedTextRuleEpoch: _sharedTextRuleEpoch,
+  sharedTextRuleVersions: _sharedTextRuleVersions,
+  sharedTextRuleEvidence: _sharedTextRuleEvidence,
+  ...caseLawDecisionReadColumns
+} = getTableColumns(caseLawDecisions);
+
 /** Published decisions, with columns and types derived from the base table. */
 export const publishedCaseLawDecisions = p
   .pgView("case_law_published_decisions")
   .as((qb) =>
     qb
-      .select()
+      .select(caseLawDecisionReadColumns)
       .from(caseLawDecisions)
       .where(publishedCaseLawDecisionFor(caseLawDecisions)),
   );
@@ -1581,7 +1615,7 @@ export const unredactedCaseLawDecisions = p
   .pgView("case_law_unredacted_decisions")
   .as((qb) =>
     qb
-      .select()
+      .select(caseLawDecisionReadColumns)
       .from(caseLawDecisions)
       .where(unredactedCaseLawDecisionFor(caseLawDecisions)),
   );
@@ -5231,6 +5265,10 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
     /** Versioned JSON text with explicit base64 binary fields; retained verbatim. */
     payload: p.text().notNull(),
     errorType: p.varchar("error_type", { length: 128 }).notNull(),
+    refusedTextRule: p
+      .varchar("refused_text_rule", { length: 64 })
+      .$type<SharedTextRuleId>(),
+    refusedTextRuleVersion: p.integer("refused_text_rule_version"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
   },
   (t) => [

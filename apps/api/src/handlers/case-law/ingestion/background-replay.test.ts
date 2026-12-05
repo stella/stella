@@ -41,6 +41,7 @@ const fixture = (dailyBudget = 3) => {
     decisionId: createSafeId<"caseLawDecision">(),
     parserVersionFrom: 1,
     targetParserVersion: 3,
+    targetSharedTextRuleEpoch: 0,
     sourceRawS3Key: `fixture/receipt-${spent}`,
     claimReadmission: 0,
   });
@@ -183,6 +184,29 @@ test("every tick respects both the daily reservation budget and its own bound", 
       expect(state.counts().slotted).toBe(false);
     }
   }
+});
+
+test("metadata-only rule advancement consumes the normal budget without reading publisher raw", async () => {
+  const state = fixture(1);
+  let rawReads = 0;
+  const replay = state.dependencies.replay;
+  state.dependencies.reserveBatch = async () => ({
+    type: "advanced-rule-metadata",
+  });
+  state.dependencies.replay = async (batch, options) => {
+    rawReads += 1;
+    return await replay(batch, options);
+  };
+
+  const report = await state.run(2);
+  expect(report).toMatchObject({
+    status: "budget-exhausted",
+    attempted: 1,
+    applied: 0,
+  });
+  expect(rawReads).toBe(0);
+  expect(state.counts().leased).toBe(false);
+  expect(state.counts().slotted).toBe(false);
 });
 
 test("invalid invocation bounds fail before reading or reserving a source", async () => {

@@ -27,3 +27,17 @@ export const CASE_LAW_REPLAY_PENDING_INDEX = {
 } as const satisfies OnlineIndexDeclaration & {
   introducedBy: OnlineStepIntroduction;
 };
+
+/** The shared-rule replay and metadata-only passes use the same epoch range. */
+export const CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX = {
+  introducedBy: "20261205102401_shared_text_rule_replay_identity",
+  createSql:
+    'CREATE INDEX CONCURRENTLY "case_law_decisions_shared_rule_epoch_idx" ON public."case_law_decisions" USING btree ("source_id", "shared_text_rule_epoch", "id") WHERE "redacted_at" IS NULL',
+  definitionBody:
+    "ON public.case_law_decisions USING btree (source_id, shared_text_rule_epoch, id) WHERE (redacted_at IS NULL)",
+  isUnique: false,
+  name: "case_law_decisions_shared_rule_epoch_idx",
+  tableName: "case_law_decisions",
+} as const satisfies OnlineIndexDeclaration & {
+  introducedBy: OnlineStepIntroduction;
+};

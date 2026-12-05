@@ -166,6 +166,8 @@ const protectFailureEvidenceTx = async (
       type: "withdrawn",
       sourceDocumentId: row.sourceDocumentId,
     }),
+    refusedTextRule: null,
+    refusedTextRuleVersion: null,
   });
 };
 
@@ -240,6 +242,8 @@ const writeFailureEvidenceTx = async (
     observationOrder: row.observationOrder,
     observedAt: row.observedAt,
     identityKind: row.identityKind,
+    refusedTextRule: row.refusedTextRule,
+    refusedTextRuleVersion: row.refusedTextRuleVersion,
   });
   const newer = lt(
     caseLawIngestionFailureEvidence.observationOrder,

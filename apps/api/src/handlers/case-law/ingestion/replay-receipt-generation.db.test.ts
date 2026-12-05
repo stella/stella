@@ -185,6 +185,7 @@ test("completion cannot credit a different current input", async () => {
       decisionId: toSafeId<"caseLawDecision">(DECISION_ID),
       parserVersionFrom: 1,
       targetParserVersion: 2,
+      targetSharedTextRuleEpoch: 0,
       sourceRawS3Key: OLD_RAW_KEY,
       claimReadmission: 0,
     } as const satisfies BackgroundReplayBatch;

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 /**
  * The schema index: every table and column as one grep-able line.
@@ -293,20 +294,22 @@ const findViewCall = (root: Node): CallExpression | null =>
       : null,
   );
 
-const findViewSource = (root: Node): string | null =>
+const findViewQuery = (root: Node) =>
   findFirst(root, (node) => {
     if (
-      node.type === "CallExpression" &&
-      node.callee.type === "MemberExpression" &&
-      !node.callee.computed &&
-      calleeName(node.callee) === "from"
+      node.type !== "CallExpression" ||
+      node.callee.type !== "MemberExpression" ||
+      calleeName(node.callee) !== "from"
     ) {
-      const source = node.arguments.at(0);
-      if (source?.type === "Identifier") {
-        return source.name;
-      }
+      return null;
     }
-    return null;
+    const source = node.arguments.at(0);
+    const select = node.callee.object;
+    return source?.type === "Identifier" &&
+      select.type === "CallExpression" &&
+      calleeName(select.callee) === "select"
+      ? { source: source.name, projection: select.arguments.at(0) }
+      : null;
   });
 
 /** `pgTable(...).enableRLS()`: RLS switched on by the declaration's own chain. */
@@ -434,6 +437,91 @@ const tableForeignKeyColumns = (call: CallExpression): Set<string> => {
   return keys;
 };
 
+/** Rest bindings of getTableColumns keep every column except their other keys. */
+const findViewColumnProjections = (parsed: ParsedSource) => {
+  const projections = new Map<
+    string,
+    { source: string; excluded: ReadonlySet<string> }
+  >();
+  for (const statement of parsed.program.body) {
+    if (
+      statement.type !== "VariableDeclaration" ||
+      statement.kind !== "const"
+    ) {
+      continue;
+    }
+    for (const { id, init } of statement.declarations) {
+      if (
+        id.type !== "ObjectPattern" ||
+        init?.type !== "CallExpression" ||
+        calleeName(init.callee) !== "getTableColumns"
+      ) {
+        continue;
+      }
+      const source = init.arguments.at(0);
+      const rest = id.properties.at(-1);
+      if (
+        source?.type !== "Identifier" ||
+        rest?.type !== "RestElement" ||
+        rest.argument.type !== "Identifier"
+      ) {
+        continue;
+      }
+      const excluded = new Set<string>();
+      for (const property of id.properties) {
+        if (property.type === "RestElement") {
+          continue;
+        }
+        const key = property.computed ? null : propertyKey(property.key);
+        if (key === null) {
+          break;
+        }
+        excluded.add(key);
+      }
+      if (excluded.size === id.properties.length - 1) {
+        projections.set(rest.argument.name, { source: source.name, excluded });
+      }
+    }
+  }
+  return projections;
+};
+
+type SchemaColumnProjection = {
+  columns: ObjectExpression;
+  declared: boolean;
+  location: string;
+  query: ReturnType<typeof findViewQuery>;
+  projections: ReturnType<typeof findViewColumnProjections>;
+};
+
+/** Declared view columns are authoritative. Inherited ones follow the query. */
+const selectedColumns = ({
+  columns,
+  declared,
+  location,
+  query,
+  projections,
+}: SchemaColumnProjection): ObjectExpression["properties"] => {
+  const projection = query?.projection;
+  if (declared || projection === undefined) {
+    return columns.properties;
+  }
+  const binding =
+    projection.type === "Identifier"
+      ? projections.get(projection.name)
+      : undefined;
+  if (binding === undefined || binding.source !== query?.source) {
+    return panic(`Cannot index the view column projection for ${location}`);
+  }
+  return columns.properties.filter((property) => {
+    const key =
+      property.type === "SpreadElement" || property.computed
+        ? null
+        : propertyKey(property.key);
+    return key === null || !binding.excluded.has(key);
+  });
+};
+
 type TableDefinition = {
   columns: ObjectExpression;
   foreignKeys: Set<string>;
@@ -544,17 +632,18 @@ export const indexSchemaSource = ({
   });
   const columnObject = columnObjectReader(parsed);
   const tableColumns = tableDefinitions(declarations, columnObject);
+  const viewProjections = findViewColumnProjections(parsed);
   for (const declaration of declarations) {
     const tableCall = findTableCall(declaration.initializer);
     const viewCall = findViewCall(declaration.initializer);
     const call = tableCall ?? viewCall;
     const sqlName = stringText(call?.arguments.at(0));
     const ownColumnsArgument = columnObject(call?.arguments.at(1));
-    const viewSource =
-      viewCall === null ? null : findViewSource(declaration.initializer);
+    const viewQuery =
+      viewCall === null ? null : findViewQuery(declaration.initializer);
     const tableDefinition =
       tableColumns.get(declaration.name) ??
-      (viewSource === null ? undefined : tableColumns.get(viewSource));
+      (viewQuery === null ? undefined : tableColumns.get(viewQuery.source));
     const columnsArgument = ownColumnsArgument ?? tableDefinition?.columns;
     if (
       call === null ||
@@ -564,7 +653,13 @@ export const indexSchemaSource = ({
       continue;
     }
     const columns: IndexedColumn[] = [];
-    for (const property of columnsArgument.properties) {
+    for (const property of selectedColumns({
+      columns: columnsArgument,
+      declared: ownColumnsArgument !== undefined,
+      location: `${sqlName} in ${fileName}`,
+      query: viewQuery,
+      projections: viewProjections,
+    })) {
       // Columns a helper spreads in are listed by the helper's name, so a
       // reader knows to follow it rather than finding the table short.
       if (property.type === "SpreadElement") {

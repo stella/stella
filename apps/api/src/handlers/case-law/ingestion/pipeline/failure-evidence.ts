@@ -5,6 +5,12 @@ import type {
   IngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { isPlainTextQuarantineSourceDocumentId } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  RTF_RESIDUE_RULE_ID,
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  type SharedTextRuleId,
+  sharedTextRuleVersion,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { RejectedCaseLawIngestionRecord } from "@/api/handlers/case-law/ingestion/pipeline/batch-types";
@@ -28,6 +34,8 @@ export type IngestionFailureEvidence = {
   sourceDocumentId: string | null;
   observationOrder: bigint;
   observedAt: Date;
+  refusedTextRule?: SharedTextRuleId;
+  refusedTextRuleVersion?: number;
 };
 
 const FAILURE_EVIDENCE_VERSION = 1;
@@ -98,6 +106,7 @@ export const captureFailureEvidence = ({
                 decision: capturedDecision(record.decision),
               },
               sourceDocumentId: record.decision.sourceDocumentId ?? null,
+              plainTextOutcome: record.decision.plainTextOutcome,
             };
           case "supplement":
             return {
@@ -109,16 +118,34 @@ export const captureFailureEvidence = ({
                 },
               },
               sourceDocumentId: record.supplement.document.sourceDocumentId,
+              plainTextOutcome: record.supplement.document.plainTextOutcome,
             };
           case "rejected":
-            return { record, sourceDocumentId: null };
+            return {
+              record,
+              sourceDocumentId: null,
+              plainTextOutcome: undefined,
+            };
           default:
             record satisfies never;
             return panic("Unhandled failed input record");
         }
       })();
+      const outcome = captured.plainTextOutcome;
+      const refusedRtf =
+        outcome?.type === "item_build_failed" &&
+        outcome.error.reason === "rtf-syntax";
       return {
         ...encodeIngestionFailureEvidence(captured.record),
+        ...(refusedRtf
+          ? {
+              refusedTextRule: RTF_RESIDUE_RULE_ID,
+              refusedTextRuleVersion: sharedTextRuleVersion(
+                RTF_RESIDUE_RULE_ID,
+                SHARED_TEXT_RULE_CURRENT_VERSIONS,
+              ),
+            }
+          : {}),
         sourceDocumentId: validFailureIdentity(
           captured.sourceDocumentId ?? undefined,
         )

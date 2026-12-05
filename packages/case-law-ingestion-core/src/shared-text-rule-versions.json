@@ -1,0 +1,90 @@
+{
+  "rtf-residue": {
+    "baseline": 1,
+    "version": 1,
+    "sources": [
+      {
+        "path": "packages/case-law-ingestion-core/src/plain-text.ts",
+        "regions": [
+          {
+            "after": "const TAG =",
+            "until": "const MARKUP_SECTION ="
+          },
+          {
+            "from": "  if (RTF_SYNTAX.test(text)) {",
+            "until": "  return Result.ok(v.parse(plainTextSchema, text));"
+          }
+        ],
+        "imports": [
+          {
+            "specifier": "@stll/case-law-parsers/rtf-reader",
+            "names": ["containsRtfResidueEvidence"]
+          }
+        ]
+      },
+      {
+        "path": "packages/case-law-parsers/src/courtlistener/markup-residue.ts",
+        "regions": [
+          {
+            "from": "  for (const { index, matched }",
+            "until": "  const entities ="
+          }
+        ],
+        "imports": [
+          {
+            "specifier": "@stll/case-law-parsers/rtf-reader",
+            "names": ["rtfControlResidueMatchesIn", "rtfResidueEvidenceIn"]
+          }
+        ]
+      },
+      {
+        "path": "packages/case-law-parsers/src/index.ts",
+        "imports": [
+          {
+            "specifier": "./rtf-reader",
+            "names": [
+              "containsRtfResidueEvidence",
+              "rtfControlResidueMatchesIn",
+              "rtfResidueEvidenceIn"
+            ]
+          }
+        ]
+      },
+      {
+        "path": "packages/case-law-parsers/src/markup-residue.ts",
+        "regions": [
+          {
+            "from": "  \"rtf-control\": {",
+            "until": "  \"html-tag\": {"
+          }
+        ],
+        "imports": [
+          {
+            "specifier": "./rtf-reader",
+            "names": [
+              "RTF_RESIDUE_SQL_CANDIDATE_PATTERN",
+              "rtfResidueEvidenceIn"
+            ]
+          }
+        ]
+      },
+      {
+        "path": "packages/case-law-parsers/src/rtf-control-vocabulary.ts"
+      },
+      {
+        "path": "packages/case-law-parsers/src/rtf-reader.ts",
+        "regions": [
+          {
+            "from": "const asciiOf =",
+            "until": "const DELIMITER_OMITTED_WORDS =",
+            "independentParserVersion": true
+          },
+          {
+            "from": "const KNOWN_RTF_CONTROLS ="
+          }
+        ]
+      }
+    ],
+    "replay": []
+  }
+}
