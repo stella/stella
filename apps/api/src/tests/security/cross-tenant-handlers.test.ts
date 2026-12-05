@@ -4037,7 +4037,9 @@ const isolationCases: IsolationCase[] = [
         query: {},
       }),
     expectDenied: expectStatus(404),
-    expectPositive: (result) => expect(result).toEqual({ recap: chatRecapB }),
+    expectPositive: (result) =>
+      // Seeded without a record of where it ran: answered as unrecorded.
+      expect(result).toEqual({ recap: chatRecapB, ranOn: { target: "cloud" } }),
   },
   {
     // The turn thread's latest turn has not completed, so the owner is
@@ -4074,7 +4076,10 @@ const isolationCases: IsolationCase[] = [
       }),
     expectDenied: expectStatus(404),
     expectPositive: (result) =>
-      expect(result).toEqual({ title: "Matter summary" }),
+      expect(result).toEqual({
+        title: "Matter summary",
+        ranOn: { target: "cloud" },
+      }),
   },
   {
     name: "chat message export",

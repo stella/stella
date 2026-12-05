@@ -41,6 +41,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "One observation per account, organization and installation, overwritten by heartbeats and cascade-deleted with the account or organization.",
   },
+  ai_execution_records: {
+    ttlColumn: "created_at",
+    sweeper: "pruneAIExecutionRecords",
+  },
   desktop_runners: {
     boundedBy:
       "At most DESKTOP_RUNNER_LIMITS.maxRunnersPerAccount runners per account and organization, one per installation and device key, overwritten by each socket, evicted when idle at the cap, and cascade-deleted with the account, the organization or the membership.",
