@@ -1106,6 +1106,30 @@ describe("MCP template tools", () => {
       ],
       workspaceId: "org_1",
     });
+
+    // The retired template_id read answers under the earlier top-level keys
+    // too, and those carry the same redacted text.
+    const earlier = parseToolPayload(
+      await handleMcpToolCall({
+        args: { template_id: TEMPLATE_ID },
+        context: listedTemplateContext(),
+        mode: "anonymized",
+        toolName: uncheckedMcpToolName(
+          "list_templates",
+          "checks the retired template_id alias on the anonymized surface",
+        ),
+      }),
+    );
+    expect(earlier).toMatchObject({
+      name: "[PERSON_1] POA",
+      fields: [
+        {
+          label: "[PERSON_1] role",
+          options: ["[PERSON_1] director"],
+        },
+      ],
+      warnings: [{ path: "{{[PERSON_1].name}}" }],
+    });
   });
 
   const companyPoa = () =>
