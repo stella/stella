@@ -165,7 +165,17 @@ const docketSpellingsOf = (
 
 // Legacy keys fold runs of whitespace but retain the colon and its spacing.
 const LEGACY_US_DOCKET_LABEL_JOINS = ["", " ", ":", ": ", " :", " : "];
-const BARE_DOCKET_NUMBER = /^\p{Nd}+(?:,\p{Nd}{3})*$/u;
+const LEGACY_US_DOCKET_PREFIXES = [
+  ...new Set(
+    US_DOCKET_LABELS.flatMap((label) => [
+      label,
+      label.replaceAll(". ", "."),
+      label.replaceAll(".", ""),
+    ]),
+  ),
+];
+const BARE_DOCKET_NUMBER =
+  /^(?:\p{L}+[\p{Pd}]\s*)?\p{Nd}+(?:,\p{Nd}{3})*(?:[\p{Pd}/:_][\p{L}\p{Nd}]+)*(?:\s*\([\p{L}\p{Nd}.\p{Pd}]+\))*$/u;
 
 /** Indexes can hold a bare USA docket key or its original spelling. */
 const docketCitationKeys = (
@@ -201,11 +211,9 @@ const legacyDocketLabelKeys = (
   ) {
     return [];
   }
-  return US_DOCKET_LABELS.flatMap((label) =>
-    [label, label.replaceAll(".", "")].flatMap((prefix) =>
-      LEGACY_US_DOCKET_LABEL_JOINS.map((join) =>
-        bareCitationKey(`${prefix}${join}${docket}`),
-      ),
+  return LEGACY_US_DOCKET_PREFIXES.flatMap((prefix) =>
+    LEGACY_US_DOCKET_LABEL_JOINS.map((join) =>
+      bareCitationKey(`${prefix}${join}${docket}`),
     ),
   );
 };

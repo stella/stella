@@ -26,6 +26,7 @@ import {
   citationKeyOf,
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 
 /**
  * The parser-to-index invariant: whatever spelling a reader types, the docket
@@ -140,6 +141,33 @@ test.each(["No.", "Tax Ct. Nos.", "Civil Action No."])(
         ]);
       }
     }
+  },
+);
+
+test.each([
+  ["74-8631", "D.C. No. 74-8631"],
+  ["74-8631(CON)", "No. 74-8631(CON)"],
+])(
+  "reads the previous index spelling of %s without a country filter",
+  (bare, original) => {
+    const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+    const locator = decisionIdentityLocatorOf(
+      storedDecisionReferenceIntent(bare),
+    );
+    const { identifierRows, ownColumn } = decisionIdentityReadKeys({
+      country: undefined,
+      locator,
+    });
+    const primary = decisionDocketColumns({
+      caseNumber: original,
+      caseNumberType: type,
+      country: "USA",
+    });
+    expect(primary.caseNumber).toBe(original);
+    expect(primary.citationKey).toBe(keyOf(bare));
+    const keys = identifierRows.find((row) => row.type === type)?.keys;
+    expect(keys).toContain(keyOf(original));
+    expect(ownColumn?.keys).toContain(keyOf(original));
   },
 );
 

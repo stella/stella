@@ -1719,6 +1719,11 @@ export const decisionIdentifiersFromStoredMetadata = ({
 export const bareCitationKey = (text: string): string =>
   canonicalizeDedupKey(stripCitationPrefix(text));
 
+const caseNumberKeyIn = (jurisdiction: string | undefined, value: string) =>
+  bareCitationKey(
+    readsUsReporterCitations(jurisdiction) ? stripUsDocketPrefix(value) : value,
+  );
+
 /**
  * The value that goes in a `citation_key` column, for every writer of one.
  *
@@ -1741,11 +1746,15 @@ export const citationKeyOf = (text: string): string | null =>
 export const decisionCitationKeyOf = ({
   caseNumber,
   caseNumberType,
+  country,
 }: {
   caseNumber: string;
   caseNumberType: DecisionPrimaryReferenceType;
+  country?: string;
 }): string | null =>
-  primaryReferenceIsDocket(caseNumberType) ? citationKeyOf(caseNumber) : null;
+  primaryReferenceIsDocket(caseNumberType)
+    ? boundedCitationKey(caseNumberKeyIn(country, caseNumber))
+    : null;
 
 export const normalizeDecisionIdentifier = (
   identifier: DecisionIdentifier,
@@ -1809,11 +1818,8 @@ export const normalizeDecisionIdentifierIn = (
   jurisdiction: string | undefined,
   identifier: DecisionIdentifier,
 ): string => {
-  if (
-    identifier.type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
-    readsUsReporterCitations(jurisdiction)
-  ) {
-    return bareCitationKey(stripUsDocketPrefix(identifier.value));
+  if (identifier.type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
+    return caseNumberKeyIn(jurisdiction, identifier.value);
   }
   if (identifier.type !== DECISION_IDENTIFIER_TYPES.REPORTER_CITATION) {
     return normalizeDecisionIdentifier(identifier);
