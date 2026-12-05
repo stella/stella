@@ -73,7 +73,18 @@ impl DesktopHttpClient {
     Self::build(options, false)
   }
 
+  /// Like `new`, without proxies from the environment: for tests whose
+  /// server is a local listener.
+  #[cfg(test)]
+  pub fn new_direct(options: HttpClientOptions) -> reqwest::Result<Self> {
+    Self::builder(options, true).no_proxy().build().map(Self)
+  }
+
   fn build(options: HttpClientOptions, referer: bool) -> reqwest::Result<Self> {
+    Self::builder(options, referer).build().map(Self)
+  }
+
+  fn builder(options: HttpClientOptions, referer: bool) -> reqwest::ClientBuilder {
     #[allow(
       clippy::disallowed_methods,
       reason = "construct the identified desktop client"
@@ -92,7 +103,7 @@ impl DesktopHttpClient {
     if let Some(timeout) = options.timeout {
       builder = builder.timeout(timeout);
     }
-    builder.build().map(Self)
+    builder
   }
 
   pub fn get(&self, url: impl reqwest::IntoUrl) -> reqwest::RequestBuilder {
@@ -205,7 +216,8 @@ mod tests {
         reqwest::redirect::Policy::default(),
       ] {
         let client =
-          DesktopHttpClient::new(HttpClientOptions { timeout, redirect }).unwrap();
+          DesktopHttpClient::new_direct(HttpClientOptions { timeout, redirect })
+            .unwrap();
         for request in [client.get(&url), client.post(&url)] {
           let response = request.send().await.unwrap();
           assert_eq!(response.text().await.unwrap(), DESKTOP_HTTP_USER_AGENT);
@@ -236,17 +248,16 @@ mod tests {
         }
       }
     });
-    let client = DesktopHttpClient::new(HttpClientOptions {
+    let client = DesktopHttpClient::new_direct(HttpClientOptions {
       timeout: Some(Duration::from_secs(10)),
       redirect: reqwest::redirect::Policy::none(),
     })
     .unwrap();
     // The server reads the ClientHello and hangs up.
     assert!(client.get(&url).send().await.is_err());
-    // A client sent elsewhere (a proxy from the environment) never reaches
-    // the listener; this empty connection then fails the server instead of
-    // leaving it blocked in accept. Otherwise it waits unaccepted in the
-    // backlog of the still-open listener.
+    // A client that failed before reaching the listener would leave the
+    // server blocked in accept; this empty connection then fails it instead.
+    // Otherwise it waits unaccepted in the backlog of the still-open listener.
     drop(std::net::TcpStream::connect(address).unwrap());
     let groups = server.join().unwrap().unwrap();
     assert_eq!(
