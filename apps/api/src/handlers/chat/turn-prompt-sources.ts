@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import type { ConnectableMcpConnectorCatalog } from "@stll/api-contract/chat-connector";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
+import type { RequestedSkillsPrompt } from "@/api/handlers/chat/requested-skills-prompt";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -17,7 +18,7 @@ type PromptSource<TRequirement, TValue> = {
 };
 
 type TurnPromptSources = {
-  requestedSkills: PromptSource<"required", string>;
+  requestedSkills: PromptSource<"required", RequestedSkillsPrompt>;
   connectorCatalog: PromptSource<
     "optional",
     ConnectableMcpConnectorCatalog | undefined
@@ -49,7 +50,7 @@ export const loadTurnPromptSources = async ({
   }
   const optional = await loadOptionalPromptSource(connectorCatalog);
   return Result.ok({
-    requestedSkillsPrompt: required.value,
+    requestedSkills: required.value,
     connectableConnectors:
       optional.type === "loaded" ? optional.value : undefined,
   });

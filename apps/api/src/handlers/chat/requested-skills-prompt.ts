@@ -9,12 +9,18 @@ import type { ChatMessage } from "@/api/handlers/chat/types";
 import { resolveRequestedSkills } from "@/api/lib/agent-skills/requested-skills";
 import type { ResolveRequestedSkillsOptions } from "@/api/lib/agent-skills/requested-skills";
 import { extractSkillRefSlugs } from "@/api/lib/agent-skills/skill-refs";
+import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
+import type { LoadedChatSkill } from "@/api/lib/agent-skills/skills";
+import type { SafeId } from "@/api/lib/branded-types";
 import { tryLibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
-import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
+import type {
+  LibraryUse,
+  LibraryUseOperationKey,
+} from "@/api/lib/templates/library-usage/record";
 
 type RequestedSkillsPromptOptions = Omit<
   ResolveRequestedSkillsOptions,
-  "activeSkillId" | "messageText" | "use"
+  "activeSkillId" | "messageText"
 > & {
   activeSkillContext: ActiveChatSkillContext | null;
   messages: readonly ChatMessage[];
@@ -22,38 +28,75 @@ type RequestedSkillsPromptOptions = Omit<
   promptTarget: ChatPromptTarget;
 };
 
+/** The requested skills' prompt section, and the uses the turn amounts to
+ *  once it is dispatched. */
+export type RequestedSkillsPrompt = {
+  section: string;
+  uses: readonly LibraryUse[];
+};
+
 /**
  * The prompt section carrying the skills the latest user message references
  * explicitly. They load for the whole turn, continuations included, so the
  * pick never depends on the model.
+ *
+ * The uses are returned, not recorded: a turn stopped before dispatch hands
+ * no skill to a run, so the caller records them once the dispatch gate
+ * passes. Each turn of the message, continuations included, loads the same
+ * skills again; the message names the use, so it counts once.
  */
 export const loadRequestedSkillsPrompt = async ({
   activeSkillContext,
   messages,
   promptTarget,
   ...options
-}: RequestedSkillsPromptOptions): Promise<Result<string, SafeDbError>> => {
+}: RequestedSkillsPromptOptions): Promise<
+  Result<RequestedSkillsPrompt, SafeDbError>
+> => {
   const latest = latestUserMessage(messages);
   const operationKey = chatSkillUseOperationKey(messages);
   const requested = await resolveRequestedSkills({
     ...options,
     activeSkillId: activeSkillContext?.id ?? undefined,
     messageText: messageText(latest),
-    // Each turn of the message, continuations included, loads the same
-    // skills again; the message names the use, so it counts once.
-    use:
-      operationKey === undefined
-        ? { type: "not-counted" }
-        : {
-            type: "counted",
-            organizationId: options.organizationId,
-            userId: options.userId,
-            operationKey,
-          },
   });
-  return requested.map((skills) =>
-    buildRequestedSkillsSection(skills, promptTarget),
-  );
+  return requested.map((skills) => ({
+    section: buildRequestedSkillsSection(skills, promptTarget),
+    uses:
+      operationKey === undefined
+        ? []
+        : messageSkillUses({
+            activeSkillContext,
+            loaded: skills.loaded,
+            operationKey,
+          }),
+  }));
+};
+
+/**
+ * The installed skills a message hands its run: the ones it requested and
+ * the skill the chat is active in, whose instructions every turn carries.
+ * Built-in skills have no row to count.
+ */
+const messageSkillUses = ({
+  activeSkillContext,
+  loaded,
+  operationKey,
+}: {
+  activeSkillContext: ActiveChatSkillContext | null;
+  loaded: readonly LoadedChatSkill[];
+  operationKey: LibraryUseOperationKey;
+}): LibraryUse[] => {
+  const ids = new Set<SafeId<"agentSkill">>();
+  for (const skill of [
+    ...loaded,
+    ...(activeSkillContext === null ? [] : [activeSkillContext]),
+  ]) {
+    if (skill.source === CHAT_SKILL_SOURCE.installed) {
+      ids.add(skill.id);
+    }
+  }
+  return [...ids].map((id) => ({ item: { kind: "skill", id }, operationKey }));
 };
 
 /**
