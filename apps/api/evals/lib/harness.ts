@@ -13,6 +13,9 @@ import * as v from "valibot";
 import { toJsonValue } from "@/api/lib/json-value";
 import type { JsonValue } from "@/api/lib/json-value";
 
+import type { JudgeVerdict } from "./judge";
+import type { JudgeAsk, JudgeCriterionId } from "./judge-criteria";
+
 export const EVAL_OUTCOME = {
   pass: "pass",
   fail: "fail",
@@ -62,6 +65,31 @@ export type RecordedEvalRun = {
 /** The value given for each flag an eval declares; null when it was left out. */
 type EvalFlagValues<TFlag extends string> = ReadonlyMap<TFlag, string | null>;
 
+type BoundEvalJudge = {
+  /** The name the judge model was given by, as the record reports it. */
+  modelId: string;
+  ask: JudgeAsk;
+};
+
+/** How an eval that asks the judge reaches it (`EVAL_JUDGE` in
+ *  `judge-model.ts`). */
+export type EvalJudge = {
+  /** The judge model when `--judge-model` is left out. */
+  defaultModel: string;
+  /** Resolves a model name once, before any run. */
+  bind: (spec: string) => Result<BoundEvalJudge, EvalUsageError>;
+};
+
+type EvalRunArgs<TModel, TScenario, TFlag extends string> = {
+  model: TModel;
+  modelId: string;
+  scenario: TScenario;
+  repeat: number;
+  flags: EvalFlagValues<TFlag>;
+  /** Asks the judge. Only an eval that declares `judge` may call it. */
+  judge: JudgeAsk;
+};
+
 export type EvalDefinition<
   TModel,
   TScenario extends { id: string },
@@ -82,19 +110,30 @@ export type EvalDefinition<
   resolveModels: (
     specs: readonly string[],
   ) => Promise<EvalModelTarget<TModel>[]> | EvalModelTarget<TModel>[];
-  run: (args: {
-    model: TModel;
-    modelId: string;
-    scenario: TScenario;
-    repeat: number;
-    flags: EvalFlagValues<TFlag>;
-  }) => Promise<EvalRunResult<TDetail>>;
+  /** Declared by an eval that asks the judge; it then takes
+   *  `--judge-model`, and every judge call of a run is recorded. */
+  judge?: EvalJudge;
+  run: (
+    args: EvalRunArgs<TModel, TScenario, TFlag>,
+  ) => Promise<EvalRunResult<TDetail>>;
   /** Scores a recorded run again from what it left in its detail, with no
-   *  model call. An eval that defines it takes `--rescore`. */
+   *  model call and no judge. An eval that defines it takes `--rescore`. */
   rescore?: (args: {
     scenario: TScenario;
     recorded: RecordedEvalRun;
   }) => Promise<EvalRunResult<TDetail>>;
+};
+
+type JudgeCallRecord = { criterionId: JudgeCriterionId; latencyMs: number } & (
+  | { type: "answered"; verdict: JudgeVerdict; rationale: string }
+  | { type: "failed"; message: string }
+);
+
+/** What the judge was asked during one run. */
+type RunJudgeRecord = {
+  calls: JudgeCallRecord[];
+  /** The judge's own tokens, apart from the tested model's `usage`. */
+  usage: TokenUsage | null;
 };
 
 export type EvalRunRecord<TDetail extends JsonValue> = {
@@ -111,12 +150,16 @@ export type EvalRunRecord<TDetail extends JsonValue> = {
   /** The detail of a recorded run whose replay failed, kept so that a later
    *  `--rescore` of the saved file replays it again. */
   recordedDetail?: JsonValue;
+  /** Present on every run of an eval that declares `judge`. */
+  judge?: RunJudgeRecord;
 };
 
 type EvalRunOptions<TFlag extends string> = {
   models: readonly string[];
   runs: number;
   scenarioFilter: string | null;
+  /** The `--judge-model` value; null when it was left out. */
+  judgeModel: string | null;
   flags: EvalFlagValues<TFlag>;
 };
 
@@ -231,6 +274,112 @@ const scoredRecord = async <TDetail extends JsonValue>(
       };
 };
 
+const addUsage = (
+  sum: TokenUsage | null,
+  usage: TokenUsage | null,
+): TokenUsage | null =>
+  usage === null
+    ? sum
+    : {
+        promptTokens: (sum?.promptTokens ?? 0) + usage.promptTokens,
+        completionTokens: (sum?.completionTokens ?? 0) + usage.completionTokens,
+        totalTokens: (sum?.totalTokens ?? 0) + usage.totalTokens,
+      };
+
+/** The judge for one run: every call it answers or fails is written to
+ *  `record`, so an eval cannot ask the judge off the record. */
+const recordingJudge = (
+  bound: BoundEvalJudge,
+): { ask: JudgeAsk; record: RunJudgeRecord } => {
+  const record: RunJudgeRecord = { calls: [], usage: null };
+  return {
+    record,
+    ask: async (criterionId, text) => {
+      const startedAt = performance.now();
+      const result = await bound.ask(criterionId, text);
+      if (Result.isError(result)) {
+        record.calls.push({
+          type: "failed",
+          criterionId,
+          latencyMs: Math.round(performance.now() - startedAt),
+          message: result.error.message,
+        });
+        record.usage = addUsage(record.usage, result.error.usage);
+        return result;
+      }
+      const { verdict, rationale, latencyMs, usage } = result.value;
+      record.calls.push({
+        type: "answered",
+        criterionId,
+        latencyMs,
+        verdict,
+        rationale,
+      });
+      record.usage = addUsage(record.usage, usage);
+      return result;
+    },
+  };
+};
+
+type PreparedRuns<
+  TModel,
+  TScenario,
+  TDetail extends JsonValue,
+  TFlag extends string,
+> = {
+  /** Null for an eval that declares no judge. */
+  judgeModelId: string | null;
+  runOne: (
+    identity: EvalRunIdentity,
+    args: Omit<EvalRunArgs<TModel, TScenario, TFlag>, "judge">,
+  ) => Promise<EvalRunRecord<TDetail>>;
+};
+
+/** Binds the judge of an eval that declares one, before any run. */
+const prepareRuns = <
+  TModel,
+  TScenario extends { id: string },
+  TDetail extends JsonValue,
+  TFlag extends string,
+>(
+  { id, judge, run }: EvalDefinition<TModel, TScenario, TDetail, TFlag>,
+  judgeModel: string | null,
+): Result<PreparedRuns<TModel, TScenario, TDetail, TFlag>, EvalUsageError> => {
+  if (judge === undefined) {
+    const undeclared: JudgeAsk = () =>
+      panic(`${id} asks the judge without declaring \`judge\``);
+    return Result.ok({
+      judgeModelId: null,
+      runOne: async (identity, args) =>
+        await scoredRecord(
+          identity,
+          async () => await run({ ...args, judge: undeclared }),
+        ),
+    });
+  }
+  const bound = judge.bind(judgeModel ?? judge.defaultModel);
+  if (Result.isError(bound)) {
+    return Result.err(bound.error);
+  }
+  return Result.ok({
+    judgeModelId: bound.value.modelId,
+    runOne: async (identity, args) => {
+      const { ask, record } = recordingJudge(bound.value);
+      const scored = await scoredRecord(
+        identity,
+        async () => await run({ ...args, judge: ask }),
+      );
+      return { ...scored, judge: record };
+    },
+  });
+};
+
+type EvalRunOutput<TDetail extends JsonValue> = {
+  runs: EvalRunRecord<TDetail>[];
+  /** Null for an eval that declares no judge. */
+  judgeModelId: string | null;
+};
+
 export const runEval = async <
   TModel,
   TScenario extends { id: string },
@@ -241,7 +390,7 @@ export const runEval = async <
   options,
   log,
 }: RunEvalArgs<TModel, TScenario, TDetail, TFlag>): Promise<
-  Result<EvalRunRecord<TDetail>[], EvalUsageError>
+  Result<EvalRunOutput<TDetail>, EvalUsageError>
 > => {
   const selected = selectScenarios(definition, options.scenarioFilter);
   if (Result.isError(selected)) {
@@ -252,6 +401,11 @@ export const runEval = async <
   if (flagCheck !== undefined && Result.isError(flagCheck)) {
     return Result.err(flagCheck.error);
   }
+  const prepared = prepareRuns(definition, options.judgeModel);
+  if (Result.isError(prepared)) {
+    return Result.err(prepared.error);
+  }
+  const { runOne, judgeModelId } = prepared.value;
   const targets = await definition.resolveModels(options.models);
   const records: EvalRunRecord<TDetail>[] = [];
   for (const target of targets) {
@@ -277,17 +431,13 @@ export const runEval = async <
             break;
           case "resolved":
             records.push(
-              await scoredRecord(
-                identity,
-                async () =>
-                  await definition.run({
-                    model: target.model,
-                    modelId: target.id,
-                    scenario,
-                    repeat,
-                    flags: options.flags,
-                  }),
-              ),
+              await runOne(identity, {
+                model: target.model,
+                modelId: target.id,
+                scenario,
+                repeat,
+                flags: options.flags,
+              }),
             );
             break;
           default:
@@ -297,7 +447,7 @@ export const runEval = async <
       }
     }
   }
-  return Result.ok(records);
+  return Result.ok({ runs: records, judgeModelId });
 };
 
 // The per-category token breakdowns a provider may add are not carried back:
@@ -484,6 +634,7 @@ const tableCell = (text: string): string =>
 export const renderEvalReport = <TDetail extends JsonValue>(
   { columns, summarize }: EvalReportShape<TDetail>,
   records: readonly EvalRunRecord<TDetail>[],
+  judgeModelId: string | null = null,
 ): string => {
   const lines: string[] = [];
   for (const summary of summarizeEvalRuns(records)) {
@@ -522,6 +673,11 @@ export const renderEvalReport = <TDetail extends JsonValue>(
         `passed ${String(summary.passed)}/${String(summary.runs)}`,
         `errors ${String(summary.errors)}`,
         ...(extra === "" ? [] : [extra]),
+        ...(judgeModelId === null
+          ? []
+          : [
+              `judge ${judgeModelId} ${String(modelRecords.reduce((sum, record) => sum + (record.judge?.calls.length ?? 0), 0))} calls`,
+            ]),
         `tokens ${String(summary.inputTokens)} in / ${String(summary.outputTokens)} out`,
       ].join(", "),
     );
@@ -540,19 +696,23 @@ export type EvalCliOptions<TFlag extends string> = {
 );
 
 const SHARED_FLAGS = ["models", "runs", "scenario", "json", "rescore"] as const;
+/** Reserved for every eval, accepted only by one that declares `judge`. */
+const JUDGE_MODEL_FLAG = "judge-model";
 
 type EvalCliShape<TFlag extends string> = {
   defaultModels: readonly string[];
   flags?: readonly TFlag[];
+  judge?: EvalJudge | undefined;
 };
 
 export const parseEvalCliArgs = <TFlag extends string = never>(
   argv: readonly string[],
-  { defaultModels, flags = [] }: EvalCliShape<TFlag>,
+  { defaultModels, flags = [], judge }: EvalCliShape<TFlag>,
 ): Result<EvalCliOptions<TFlag>, EvalUsageError> => {
   const taken = flags.filter((flag) =>
-    SHARED_FLAGS.some((shared) => shared === flag),
+    [...SHARED_FLAGS, JUDGE_MODEL_FLAG].some((shared) => shared === flag),
   );
+  const judgeFlags = judge === undefined ? [] : [JUDGE_MODEL_FLAG];
   if (taken.length > 0) {
     panic(`An eval cannot redeclare a shared flag: ${taken.join(", ")}`);
   }
@@ -561,7 +721,7 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
       parseArgs({
         args: [...argv],
         options: Object.fromEntries(
-          [...SHARED_FLAGS, ...flags].map((flag) => [
+          [...SHARED_FLAGS, ...judgeFlags, ...flags].map((flag) => [
             flag,
             { type: "string" as const },
           ]),
@@ -585,7 +745,7 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
   const jsonPath = value("json") ?? null;
   const rescorePath = value("rescore");
   if (rescorePath !== undefined) {
-    const refused = ["models", "runs", ...flags].filter(
+    const refused = ["models", "runs", ...judgeFlags, ...flags].filter(
       (flag) => value(flag) !== undefined,
     );
     return refused.length === 0
@@ -629,6 +789,7 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
     runs: runCount,
     scenarioFilter,
     jsonPath,
+    judgeModel: value(JUDGE_MODEL_FLAG) ?? null,
     flags: new Map(flags.map((flag) => [flag, value(flag) ?? null])),
   });
 };
@@ -751,8 +912,10 @@ export const runEvalCli = async <
     };
     switch (options.type) {
       case "run": {
-        const runs = yield* Result.await(runEval({ definition, options, log }));
-        return Result.ok({ options, runs });
+        const { runs, judgeModelId } = yield* Result.await(
+          runEval({ definition, options, log }),
+        );
+        return Result.ok({ options, runs, judgeModelId });
       }
       case "rescore": {
         const recorded = yield* Result.await(readRecordedEval(options.path));
@@ -764,7 +927,7 @@ export const runEvalCli = async <
             log,
           }),
         );
-        return Result.ok({ options, runs });
+        return Result.ok({ options, runs, judgeModelId: null });
       }
       default:
         options satisfies never;
@@ -776,10 +939,10 @@ export const runEvalCli = async <
     process.exitCode = 2;
     return;
   }
-  const { options, runs } = outcome.value;
+  const { options, runs, judgeModelId } = outcome.value;
   const written = await writeAndFlush(
     process.stdout,
-    `${renderEvalReport(definition, runs)}\n`,
+    `${renderEvalReport(definition, runs, judgeModelId)}\n`,
   );
   if (Result.isError(written)) {
     process.stderr.write(`${written.error.message}\n`);
@@ -791,7 +954,13 @@ export const runEvalCli = async <
     await Bun.write(
       options.jsonPath,
       JSON.stringify(
-        { eval: definition.id, startedAt, summary, runs },
+        {
+          eval: definition.id,
+          startedAt,
+          ...(judgeModelId === null ? {} : { judgeModel: judgeModelId }),
+          summary,
+          runs,
+        },
         null,
         2,
       ),

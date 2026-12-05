@@ -13,7 +13,8 @@ import {
   summarizeEvalRuns,
   writeAndFlush,
 } from "./harness";
-import type { EvalColumn, EvalDefinition } from "./harness";
+import type { EvalColumn, EvalDefinition, EvalJudge } from "./harness";
+import { JUDGE_VERDICT, JudgeError } from "./judge";
 
 type Detail = { words: number };
 
@@ -49,17 +50,20 @@ const definition: EvalDefinition<string, { id: string }, Detail> = {
 const run = async (
   options: { models?: string[]; runs?: number; scenarioFilter?: string } = {},
 ) =>
-  await runEval({
-    definition,
-    options: {
-      models: ["model-a"],
-      runs: 1,
-      scenarioFilter: null,
-      flags: new Map<never, string | null>(),
-      ...options,
-    },
-    log: () => {},
-  });
+  (
+    await runEval({
+      definition,
+      options: {
+        models: ["model-a"],
+        runs: 1,
+        scenarioFilter: null,
+        judgeModel: null,
+        flags: new Map<never, string | null>(),
+        ...options,
+      },
+      log: () => {},
+    })
+  ).map(({ runs }) => runs);
 
 describe("runEval", () => {
   test("records one run per model, scenario and repeat", async () => {
@@ -164,6 +168,7 @@ describe("runEval", () => {
         models: ["model-a"],
         runs: 1,
         scenarioFilter: null,
+        judgeModel: null,
         flags: new Map([["out-dir", "/tmp/out"]]),
       },
       log: () => {},
@@ -188,6 +193,7 @@ describe("runEval", () => {
         models: ["model-a"],
         runs: 2,
         scenarioFilter: null,
+        judgeModel: null,
         flags: new Map<never, string | null>(),
       },
       log: () => {},
@@ -195,6 +201,239 @@ describe("runEval", () => {
 
     expect(result.isErr() && result.error.message).toBe("bad flag value");
     expect(ran).toBe(0);
+  });
+});
+
+const JUDGE_USAGE = { promptTokens: 10, completionTokens: 2, totalTokens: 12 };
+
+const fakeJudge: EvalJudge = {
+  defaultModel: "judge-default",
+  bind: (spec) =>
+    spec === "unknown"
+      ? Result.err(
+          new EvalUsageError({ message: `--judge-model "${spec}" is unknown` }),
+        )
+      : Result.ok({
+          modelId: spec,
+          ask: async (_criterionId, text) =>
+            await Promise.resolve(
+              text === "unreadable"
+                ? Result.err(
+                    new JudgeError({
+                      message: "the judge call failed",
+                      usage: JUDGE_USAGE,
+                    }),
+                  )
+                : Result.ok({
+                    verdict: text.endsWith("?")
+                      ? JUDGE_VERDICT.yes
+                      : JUDGE_VERDICT.no,
+                    rationale: `read "${text}"`,
+                    usage: JUDGE_USAGE,
+                    latencyMs: 5,
+                  }),
+            ),
+        }),
+};
+
+const judgedDefinition: EvalDefinition<
+  string,
+  { id: string; texts: readonly string[] },
+  null
+> = {
+  id: "judged",
+  defaultModels: ["model-a"],
+  scenarios: [
+    { id: "asks", texts: ["Which law?", "English law."] },
+    { id: "unreadable", texts: ["unreadable"] },
+    { id: "throws", texts: ["Which law?", "crash"] },
+  ],
+  resolveModels: (specs) =>
+    specs.map((id) => ({ type: "resolved", id, model: id })),
+  judge: fakeJudge,
+  run: async ({ scenario, judge }) => {
+    const issues: string[] = [];
+    for (const text of scenario.texts) {
+      if (text === "crash") {
+        return panic("crashed after asking");
+      }
+      const answer = await judge("asks-for-governing-law", text);
+      if (answer.isErr()) {
+        issues.push(`judge: ${answer.error.message}`);
+      }
+    }
+    return {
+      outcome: issues.length === 0 ? EVAL_OUTCOME.pass : EVAL_OUTCOME.error,
+      issues,
+      latencyMs: 7,
+      usage: { promptTokens: 100, completionTokens: 10, totalTokens: 110 },
+      detail: null,
+    };
+  },
+  columns: [],
+};
+
+const runJudged = async (judgeModel: string | null = null) =>
+  await runEval({
+    definition: judgedDefinition,
+    options: {
+      models: ["model-a"],
+      runs: 1,
+      scenarioFilter: null,
+      judgeModel,
+      flags: new Map<never, string | null>(),
+    },
+    log: () => {},
+  });
+
+describe("an eval that declares a judge", () => {
+  test("records every judge call of a run and sums the judge's tokens apart from the model's", async () => {
+    const { runs, judgeModelId } = (await runJudged()).unwrap();
+
+    expect(judgeModelId).toBe("judge-default");
+    expect(runs.at(0)).toMatchObject({
+      scenarioId: "asks",
+      usage: { promptTokens: 100, completionTokens: 10, totalTokens: 110 },
+      judge: {
+        calls: [
+          {
+            type: "answered",
+            criterionId: "asks-for-governing-law",
+            verdict: "yes",
+            rationale: 'read "Which law?"',
+            latencyMs: 5,
+          },
+          {
+            type: "answered",
+            criterionId: "asks-for-governing-law",
+            verdict: "no",
+            rationale: 'read "English law."',
+            latencyMs: 5,
+          },
+        ],
+        usage: { promptTokens: 20, completionTokens: 4, totalTokens: 24 },
+      },
+    });
+  });
+
+  test("a judge call that fails is recorded as failed, with its tokens and no verdict", async () => {
+    const { runs } = (await runJudged()).unwrap();
+
+    expect(runs.at(1)).toMatchObject({
+      outcome: "error",
+      issues: ["judge: the judge call failed"],
+      judge: {
+        calls: [
+          {
+            type: "failed",
+            criterionId: "asks-for-governing-law",
+            message: "the judge call failed",
+          },
+        ],
+        usage: JUDGE_USAGE,
+      },
+    });
+    expect(runs.at(1)?.judge?.calls.at(0)).not.toHaveProperty("verdict");
+  });
+
+  test("a run that throws keeps the judge calls it made first", async () => {
+    const { runs } = (await runJudged()).unwrap();
+
+    expect(runs.at(2)).toMatchObject({
+      outcome: "error",
+      issues: ["crashed after asking"],
+    });
+    expect(runs.at(2)?.judge?.calls).toHaveLength(1);
+  });
+
+  test("--judge-model replaces the default judge model", async () => {
+    const { judgeModelId } = (await runJudged("judge-other")).unwrap();
+
+    expect(judgeModelId).toBe("judge-other");
+  });
+
+  test("a judge model that does not resolve is a usage error and nothing runs", async () => {
+    let resolved = 0;
+    const result = await runEval({
+      definition: {
+        ...judgedDefinition,
+        resolveModels: (specs) => {
+          resolved += 1;
+          return specs.map((id) => ({ type: "resolved", id, model: id }));
+        },
+      },
+      options: {
+        models: ["model-a"],
+        runs: 1,
+        scenarioFilter: null,
+        judgeModel: "unknown",
+        flags: new Map<never, string | null>(),
+      },
+      log: () => {},
+    });
+
+    expect(result.isErr() && result.error.message).toBe(
+      '--judge-model "unknown" is unknown',
+    );
+    expect(resolved).toBe(0);
+  });
+
+  test("the summary line names the judge model and counts its calls", async () => {
+    const { runs, judgeModelId } = (await runJudged()).unwrap();
+
+    expect(renderEvalReport(judgedDefinition, runs, judgeModelId)).toEndWith(
+      "passed 1/3, errors 2, judge judge-default 4 calls, tokens 200 in / 20 out",
+    );
+  });
+
+  test("an eval that declares none records no judge", async () => {
+    const result = (
+      await runEval({
+        definition,
+        options: {
+          models: ["model-a"],
+          runs: 1,
+          scenarioFilter: null,
+          judgeModel: null,
+          flags: new Map<never, string | null>(),
+        },
+        log: () => {},
+      })
+    ).unwrap();
+
+    expect(result.judgeModelId).toBeNull();
+    for (const record of result.runs) {
+      expect(record).not.toHaveProperty("judge");
+    }
+    expect(renderEvalReport(definition, result.runs)).not.toContain("judge");
+  });
+
+  test("an eval that asks the judge without declaring it errors the run", async () => {
+    const result = (
+      await runEval({
+        definition: {
+          ...definition,
+          scenarios: [{ id: "passes" }],
+          run: async (args) => {
+            await args.judge("asks-for-governing-law", "Which law?");
+            return await definition.run(args);
+          },
+        },
+        options: {
+          models: ["model-a"],
+          runs: 1,
+          scenarioFilter: null,
+          judgeModel: null,
+          flags: new Map<never, string | null>(),
+        },
+        log: () => {},
+      })
+    ).unwrap();
+
+    expect(result.runs.at(0)).toMatchObject({
+      outcome: "error",
+      issues: ["fixture asks the judge without declaring `judge`"],
+    });
   });
 });
 
@@ -493,6 +732,7 @@ describe("parseEvalCliArgs", () => {
       runs: 1,
       scenarioFilter: null,
       jsonPath: null,
+      judgeModel: null,
       flags: new Map<never, string | null>(),
     });
   });
@@ -518,6 +758,7 @@ describe("parseEvalCliArgs", () => {
       runs: 3,
       scenarioFilter: "fails",
       jsonPath: "/tmp/out.json",
+      judgeModel: null,
       flags: new Map<never, string | null>(),
     });
   });
@@ -566,6 +807,41 @@ describe("parseEvalCliArgs", () => {
 
   test("an eval with no default models needs --models", () => {
     expect(parseEvalCliArgs([], { defaultModels: [] }).isErr()).toBe(true);
+  });
+
+  test("--judge-model is read for an eval that declares a judge", () => {
+    expect(
+      parseEvalCliArgs(["--judge-model", "judge-other"], {
+        defaultModels: ["model-a"],
+        judge: fakeJudge,
+      }).unwrap(),
+    ).toMatchObject({ type: "run", judgeModel: "judge-other" });
+  });
+
+  test("--judge-model is refused for an eval that declares no judge", () => {
+    expect(
+      parseEvalCliArgs(["--judge-model", "judge-other"], {
+        defaultModels: ["model-a"],
+      }).isErr(),
+    ).toBe(true);
+  });
+
+  test("--rescore asks no judge, so it does not take --judge-model", () => {
+    const result = parseEvalCliArgs(
+      ["--rescore", "/tmp/in.json", "--judge-model", "judge-other"],
+      { defaultModels: ["model-a"], judge: fakeJudge },
+    );
+
+    expect(result.isErr() && result.error.message).toContain("--judge-model");
+  });
+
+  test("an eval cannot declare --judge-model as a flag of its own", () => {
+    expect(() =>
+      parseEvalCliArgs([], {
+        defaultModels: ["model-a"],
+        flags: ["judge-model"],
+      }),
+    ).toThrow("judge-model");
   });
 
   test("an eval cannot redeclare a shared flag", () => {
