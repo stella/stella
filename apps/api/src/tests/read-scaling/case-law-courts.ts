@@ -9,10 +9,8 @@ import type {
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { CASE_LAW_COURT_CATALOG_TOOL_SET } from "@/api/mcp/case-law-court-catalog-tool";
-import {
-  mcpToolArgs,
-  mcpToolDefinition,
-} from "@/api/tests/helpers/mcp-tool-args";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
 
@@ -57,19 +55,12 @@ export const measureCourtCatalogTool = async (fixture: ReadFixture) => {
         ),
     );
     const readPage = async () =>
-      await CASE_LAW_COURT_CATALOG_TOOL_SET.handlers.list_case_law_courts({
-        args: mcpToolArgs(
-          mcpToolDefinition(
-            CASE_LAW_COURT_CATALOG_TOOL_SET,
-            "list_case_law_courts",
-          ),
-          { country, limit: COURT_CATALOG_SCALING_PAGE },
-        ),
-        context: asTestRaw<
-          Parameters<
-            typeof CASE_LAW_COURT_CATALOG_TOOL_SET.handlers.list_case_law_courts
-          >[0]["context"]
-        >({
+      await mcpToolHandler(
+        CASE_LAW_COURT_CATALOG_TOOL_SET,
+        "list_case_law_courts",
+      )({
+        args: { country, limit: COURT_CATALOG_SCALING_PAGE },
+        context: asTestRaw<AuthorizedMcpRequestContext>({
           testDependencies: {
             readAdmittedCaseLawCourtPage: async (request: {
               country: string;

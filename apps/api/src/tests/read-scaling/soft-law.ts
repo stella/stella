@@ -12,11 +12,9 @@ import {
 import { SOFT_LAW_READ_SURFACE } from "@/api/lib/legal-search/soft-law-serving";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { SOFT_LAW_TOOL_SET } from "@/api/mcp/soft-law-tools";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
-import {
-  mcpToolArgs,
-  mcpToolDefinition,
-} from "@/api/tests/helpers/mcp-tool-args";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
 
@@ -176,27 +174,22 @@ export const measureSearchGuidanceTool = async ({ db, size }: ReadFixture) => {
   const seeded = await seedServedGuidance(db, size);
   try {
     return await runWithMeasuredQueryCounter(async (counter) => {
-      const response: unknown =
-        await SOFT_LAW_TOOL_SET.handlers.search_guidance({
-          args: mcpToolArgs(
-            mcpToolDefinition(SOFT_LAW_TOOL_SET, "search_guidance"),
-            { query: SCALING_TERM, limit: SCALING_PAGE },
-          ),
-          context: asTestRaw<
-            Parameters<
-              typeof SOFT_LAW_TOOL_SET.handlers.search_guidance
-            >[0]["context"]
-          >({
-            testDependencies: {
-              searchServedSoftLaw: async (
-                options: Parameters<typeof searchSoftLawDocuments>[1],
-              ) =>
-                await db.transaction(
-                  async (tx) => await searchSoftLawDocuments(tx, options),
-                ),
-            },
-          }),
-        });
+      const response: unknown = await mcpToolHandler(
+        SOFT_LAW_TOOL_SET,
+        "search_guidance",
+      )({
+        args: { query: SCALING_TERM, limit: SCALING_PAGE },
+        context: asTestRaw<AuthorizedMcpRequestContext>({
+          testDependencies: {
+            searchServedSoftLaw: async (
+              options: Parameters<typeof searchSoftLawDocuments>[1],
+            ) =>
+              await db.transaction(
+                async (tx) => await searchSoftLawDocuments(tx, options),
+              ),
+          },
+        }),
+      });
       const payload = toolPayload(response, "search_guidance");
       const results = payload["results"];
       if (!isUnknownArray(results)) {
@@ -218,18 +211,14 @@ export const measureReadGuidanceTool = async ({ db, size }: ReadFixture) => {
   const seeded = await seedServedGuidance(db, size);
   try {
     return await runWithMeasuredQueryCounter(async (counter) => {
-      const response: unknown = await SOFT_LAW_TOOL_SET.handlers.read_guidance({
-        args: mcpToolArgs(
-          mcpToolDefinition(SOFT_LAW_TOOL_SET, "read_guidance"),
-          {
-            guidance_id: seeded.documentId,
-          },
-        ),
-        context: asTestRaw<
-          Parameters<
-            typeof SOFT_LAW_TOOL_SET.handlers.read_guidance
-          >[0]["context"]
-        >({
+      const response: unknown = await mcpToolHandler(
+        SOFT_LAW_TOOL_SET,
+        "read_guidance",
+      )({
+        args: {
+          guidance_id: seeded.documentId,
+        },
+        context: asTestRaw<AuthorizedMcpRequestContext>({
           testDependencies: {
             readServedSoftLaw: async (
               options: Parameters<typeof readSoftLawDocument>[1],
