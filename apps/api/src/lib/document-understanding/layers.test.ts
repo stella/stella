@@ -54,7 +54,7 @@ describe("layer state", () => {
 
   test("treats content of a layer without a builder as stale", () => {
     expect(
-      documentUnderstandingLayerState("description", {
+      documentUnderstandingLayerState("facts", {
         hasContent: true,
         version: 1,
       }),
