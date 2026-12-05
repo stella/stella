@@ -853,16 +853,16 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
-    "fingerprint": "2861239d02a0655f616e1462a6aae28acf62a6136e41a587455775459ca7f3f3",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/source-totals.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
     "fingerprint": "64548cfa5311b5d843ad12e01d81127b412e11c6994895ac9f153e84ca40897e",
     "count": 1,
     "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/ingestion/source-totals.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
+    "fingerprint": "bf6bd9be7833baeaa365fd6670f8bb29d60f4497ae7154d01cd7fcbe2d06827e",
+    "count": 1,
+    "reason": "The stored-count selection locks one most overdue due source row, or the given source when it is due, skipping locked rows; it no longer filters on the global spacing and reads whether the spacing is open and the row's slot, so the selection records on that row that the source waits on it and hands the refresh its due read.",
+    "holder": "stella_ingestion"
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",

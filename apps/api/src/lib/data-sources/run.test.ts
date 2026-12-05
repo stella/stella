@@ -15,6 +15,7 @@ import { stableStringify } from "@stll/stable-stringify";
 import { Temporal } from "@stll/time";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { toSafeId } from "@/api/lib/branded-types";
 import type {
   DataSourceAnswer,
   DataSourceTool,
@@ -29,6 +30,8 @@ import {
   runDataSourceTool,
 } from "@/api/lib/data-sources/run";
 import type { FilledToolInput } from "@/api/lib/data-sources/run";
+
+const TEST_ORGANIZATION_ID = toSafeId<"organization">("org_1");
 
 const NOW = Temporal.Instant.from("2026-11-04T12:00:00Z");
 
@@ -87,6 +90,7 @@ const run = async (tool: DataSourceTool, filled: FilledToolInput) =>
     context: {
       permit: grantThirdPartyOutboundPermit(),
       observer: "unobserved",
+      organizationId: TEST_ORGANIZATION_ID,
       signal: new AbortController().signal,
     },
     now: NOW,

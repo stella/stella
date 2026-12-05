@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { createTestState } from "@stll/test-state";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { toSafeId } from "@/api/lib/branded-types";
 import {
   bindRegistryCredential,
   REGISTRY_CREDENTIAL_PROBE_QUERIES,
@@ -36,6 +37,7 @@ const probeWith = async (status: number, body: unknown) => {
     const answer = await executeRegistryLookup({
       loadWebSearch: NO_REGISTRY_WEB_SEARCH,
       observer: "unobserved",
+      organizationId: toSafeId<"organization">("org_1"),
       permit: grantThirdPartyOutboundPermit(),
       handler: bindRegistryCredential(
         BUSINESS_REGISTRY_DISPATCH["companies-house"],

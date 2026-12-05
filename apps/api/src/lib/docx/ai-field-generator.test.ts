@@ -11,6 +11,8 @@ import type { SafeDb } from "@/api/db/safe-db";
 import type { agentSkills } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
+import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
+import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   buildAiConditionDecider,
@@ -20,6 +22,7 @@ import {
 import { admitModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { decideTemplateConditions } from "@/api/lib/templates/template-decide-conditions";
+import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { resolveDecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import { createSystemOneClient } from "@/api/lib/workflow/decisions/system-one";
@@ -27,6 +30,7 @@ import {
   testModelAdmission,
   testOrganizationStateDb,
 } from "@/api/tests/helpers/model-dispatch-admission";
+import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import {
   createScopedDbMock,
   createSelectQueryMock,
@@ -305,6 +309,123 @@ describe("buildAiFieldGenerator admitted action", () => {
 
     expect((await generation).unwrap()).toMatchObject({ type: "failed" });
     expect(providerSignal.aborted).toBe(true);
+  });
+});
+
+describe("buildAiFieldGenerator failure telemetry", () => {
+  const FAILED_SEND_USAGE = {
+    promptTokens: 7,
+    completionTokens: 1,
+    totalTokens: 8,
+  };
+  // The provider reports each failure in-band: first a transient one the
+  // retry policy sends again after the stated 1 ms, then a final one.
+  const IN_BAND_FAILURES = [
+    { code: 503, message: "Service unavailable. Please retry in 1ms." },
+    { code: 400, message: "Bad request." },
+  ];
+  // A request's own events: each retried send, and how the request ended.
+  const REQUEST_EVENTS = new Set<string>([
+    SERVER_ANALYTICS_EVENTS.aiGenerationAttemptFailed,
+    SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+    SERVER_ANALYTICS_EVENTS.aiGenerationCompleted,
+    SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+  ]);
+  const failingInBandModel = () => {
+    const model = modelWith(COMPLETE_RUN);
+    let sent = 0;
+    const adapter: AnyTextAdapter = {
+      ...model.adapter,
+      async *chatStream(options) {
+        captureRequest(options);
+        const error = IN_BAND_FAILURES.at(sent) ?? IN_BAND_FAILURES.at(-1);
+        sent += 1;
+        yield {
+          type: EventType.RUN_STARTED,
+          runId: "run-1",
+          threadId: "thread-1",
+        } satisfies StreamChunk;
+        yield {
+          type: EventType.RUN_ERROR,
+          message: JSON.stringify({ error }),
+          runId: "run-1",
+          threadId: "thread-1",
+          usage: FAILED_SEND_USAGE,
+        } satisfies StreamChunk;
+      },
+    };
+    return { ...model, adapter };
+  };
+
+  // The field reads the run's chunks itself and turns the in-band failure
+  // into an error, which its catch reports: the request already recorded
+  // its end through its last send, so the catch records nothing more.
+  test("a field whose provider fails in-band records each send and its request once", async () => {
+    const analytics = installRecordingAnalytics();
+    try {
+      const model = failingInBandModel();
+      const generate = buildTestAiFieldGenerator({
+        orgAIConfig,
+        managedAIResidency: "eu" as const,
+        organizationId,
+        tenantWorkspaceIds: [],
+        resolveTextModel: async () => model,
+        aiAnalytics: createTanStackAIAnalyticsCallbacks({
+          dataClass: "customer",
+          feature: "test.ai-field",
+          modelTask: "short-text",
+          modelTier: MANAGED_MODEL_TIER.standard,
+          orgAIConfig: null,
+          traceId: "trace-ai-field",
+        }),
+      });
+
+      expect(
+        await generate?.({
+          prompt: PLAIN_PROMPT,
+          fieldPath: "scope",
+          values: {},
+        }),
+      ).toMatchObject({ type: "failed", reason: "generation-failed" });
+
+      expect(capturedRequests).toHaveLength(IN_BAND_FAILURES.length);
+      expect(
+        analytics.events
+          .filter(({ event }) => REQUEST_EVENTS.has(event))
+          .map(({ event, properties }) => ({ event, ...properties })),
+      ).toMatchObject([
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationAttemptFailed,
+          attempt: 1,
+        },
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+          failure_origin: "model_run",
+          attempts: 2,
+        },
+      ]);
+      // One model-call record per send, each from its own hook, with what
+      // the send reported consuming.
+      expect(
+        analytics.events.flatMap((captured) =>
+          captured.event === SERVER_ANALYTICS_EVENTS.aiGeneration
+            ? [
+                {
+                  failed: captured.properties["$ai_is_error"] === true,
+                  inputTokens: captured.properties["$ai_input_tokens"],
+                },
+              ]
+            : [],
+        ),
+      ).toEqual(
+        IN_BAND_FAILURES.map(() => ({
+          failed: true,
+          inputTokens: FAILED_SEND_USAGE.promptTokens,
+        })),
+      );
+    } finally {
+      analytics.restore();
+    }
   });
 });
 

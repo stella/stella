@@ -34,7 +34,7 @@
   "devDependencies": {
     "@stll/typescript-config": "workspace:*",
     "@tailwindcss/cli": "4.3.5",
-    "@types/office-js": "^1.0.617",
+    "@types/office-js": "^1.0.618",
     "@types/react": "catalog:react19",
     "@types/react-dom": "catalog:react19",
     "bun-types": "catalog:",

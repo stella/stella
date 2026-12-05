@@ -2594,6 +2594,7 @@ describe("clause slot requiredness follows rendering", () => {
       thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
       lookupResolver: createDispatchLookupResolver({
         observer: "unobserved",
+        organizationId,
         permit: grantThirdPartyOutboundPermit(),
         dispatch: {
           ...BUSINESS_REGISTRY_DISPATCH,

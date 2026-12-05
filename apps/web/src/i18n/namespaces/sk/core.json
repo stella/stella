@@ -758,6 +758,8 @@
     "registryCredentialUserAgentHint": "Zadajte názov organizácie a kontaktný e-mail. Údaje sa bezpečne uložia pre všetkých kolegov v organizácii.",
     "registryDetails": {
       "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné",
+      "informationalExtract": "Register tento výpis zverejňuje len ako informatívny, nejde o úradný záznam.",
+      "licenceNumber": "Číslo licencie",
       "tradeLicence": "Živnosť",
       "tradeLicencesAbsent": "ARES neuvádza žiadne živnosti.",
       "tradeRegisterUnavailable": "Údaje zo živnostenského registra sú dočasne nedostupné."

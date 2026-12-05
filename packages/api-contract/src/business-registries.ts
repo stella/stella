@@ -4,6 +4,7 @@ export const BUSINESS_REGISTRY_SLUGS = [
   "companies-house",
   "denue",
   "edgar",
+  "eru",
   "gcis",
   "gleif",
   "krs",
@@ -17,10 +18,14 @@ export const BUSINESS_REGISTRY_SLUGS = [
 
 export type BusinessRegistrySlug = (typeof BUSINESS_REGISTRY_SLUGS)[number];
 
-/** ORSR is an explicit Slovak commercial-register source for history and filings. */
+/**
+ * Registers reached only when named, never as a jurisdiction's default: ORSR
+ * for Slovak commercial-register history and filings, ERÚ for Czech energy
+ * licences.
+ */
 export const isBusinessRegistryExplicitOnly = (
   slug: BusinessRegistrySlug,
-): slug is "orsr" => slug === "orsr";
+): slug is "eru" | "orsr" => slug === "eru" || slug === "orsr";
 
 export type BusinessRegistrySearchCapabilities = {
   nameSearch: "native" | "verified-web" | "unsupported";
@@ -37,6 +42,7 @@ export const BUSINESS_REGISTRY_SEARCH_CAPABILITIES = {
   },
   denue: { nameSearch: "native", identifierKinds: ["establishment ID"] },
   edgar: { nameSearch: "unsupported", identifierKinds: ["CIK"] },
+  eru: { nameSearch: "native", identifierKinds: ["licence number", "IČO"] },
   gcis: { nameSearch: "native", identifierKinds: ["tax ID"] },
   gleif: { nameSearch: "native", identifierKinds: ["LEI"] },
   krs: {
@@ -77,6 +83,7 @@ export const BUSINESS_REGISTRY_CONFIGURATION = {
   "companies-house": "api-key",
   denue: "api-key",
   edgar: "user-agent",
+  eru: "none",
   gcis: "none",
   gleif: "none",
   krs: "none",

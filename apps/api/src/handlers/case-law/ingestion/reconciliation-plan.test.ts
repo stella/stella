@@ -501,10 +501,10 @@ describe("selectReconciliationWorkUnit", () => {
     }
   });
 
-  test("every walk reason is reachable, and each input reaches only its own", () => {
-    // Total over the union, so a reason cannot be added without an input that
-    // produces it; the loop asserts the other direction, that each input
-    // reaches exactly the reason it is filed under.
+  test("every selector walk reason is reachable, and each input reaches only its own", () => {
+    // The engine adds crawl recovery after an idle selection and a database
+    // proof check. Its reachability is tested with the real engine.
+    // Every selector reason needs an input that reaches exactly that reason.
     const inputByReason = {
       [SLICE_WALK_REASON.TIP]: baseInput({ tipSlices: ["2026-08-11"] }),
       [SLICE_WALK_REASON.BACKLOG]: baseInput({ wholeSourceBacklog: "all" }),
@@ -519,7 +519,7 @@ describe("selectReconciliationWorkUnit", () => {
         recheckCandidate: recheckCandidate(LONG_SETTLED),
       }),
     } as const satisfies Record<
-      SliceWalkReason,
+      Exclude<SliceWalkReason, typeof SLICE_WALK_REASON.CRAWL_RECOVERY>,
       SelectReconciliationWorkUnitInput
     >;
 

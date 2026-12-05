@@ -1,0 +1,190 @@
+diff --git a/dist/node.d.mts b/dist/node.d.mts
+index c81f77750792beace2e3b8d71b3d51da001c061b..c10c074e2c12b86798cb53b6c4004590850e0485 100644
+--- a/dist/node.d.mts
++++ b/dist/node.d.mts
+@@ -3,10 +3,11 @@ import { ClientMetadataResourceFetch } from "@better-auth/oauth-provider";
+  * Fetch a CIMD-owned HTTPS resource with resolve-once DNS validation and
+  * connection pinning.
+  *
+- * Every DNS answer must be public-routable. The connection is limited to those
+- * validated answers, so Node can fall back between them without a second DNS
+- * query, while the original hostname remains the HTTP Host, TLS SNI, and
+- * certificate-verification identity. An IP-literal host skips DNS and is
++ * Every DNS answer must be public-routable. Each validated answer is tried in
++ * turn, alternating address families, with a bounded connection timeout, and
++ * is pinned for its connection without a second DNS query, while the original
++ * hostname remains the HTTP Host, TLS SNI, and certificate-verification
++ * identity. An IP-literal host skips DNS and is
+  * connected to directly once it is classified public-routable. It sends no
+  * SNI, and its certificate must name the IP address. Redirect responses are
+  * returned to the caller and are never followed.
+diff --git a/dist/node.mjs b/dist/node.mjs
+index d35252c08f69dbe468e341cb9efee8d191a1aa03..0a0d69df109423aafaec871f96349562c4aced76 100644
+--- a/dist/node.mjs
++++ b/dist/node.mjs
+@@ -4,6 +4,7 @@ import { request } from "node:https";
+ import { isIP } from "node:net";
+ import { Readable } from "node:stream";
+ // src/node.ts
++const CONNECT_TIMEOUT_MS = 1000;
+ const BODY_FORBIDDEN_RESPONSE_STATUSES = /* @__PURE__ */ new Set([
+ 	204,
+ 	205,
+@@ -64,10 +65,11 @@ function responseHeaders(headers) {
+ * Fetch a CIMD-owned HTTPS resource with resolve-once DNS validation and
+ * connection pinning.
+ *
+-* Every DNS answer must be public-routable. The connection is limited to those
+-* validated answers, so Node can fall back between them without a second DNS
+-* query, while the original hostname remains the HTTP Host, TLS SNI, and
+-* certificate-verification identity. An IP-literal host skips DNS and is
++* Every DNS answer must be public-routable. Each validated answer is tried in
++* turn, alternating address families, with a bounded connection timeout, and
++* is pinned for its connection without a second DNS query, while the original
++* hostname remains the HTTP Host, TLS SNI, and certificate-verification
++* identity. An IP-literal host skips DNS and is
+ * connected to directly once it is classified public-routable. It sends no
+ * SNI, and its certificate must name the IP address. Redirect responses are
+ * returned to the caller and are never followed.
+@@ -99,63 +101,88 @@ const fetchClientMetadataResource = async (input, init) => {
+ 		if (addresses.length === 0) throw new TypeError("metadata hostname returned no DNS addresses");
+ 		for (const result of addresses) if (!isPublicRoutableHost(result.address)) throw new TypeError("metadata hostname must resolve only to public-routable addresses");
+ 	}
+-	const pinnedAddress = addresses[0];
++	// Alternate families, retaining the resolver's preferred family and order.
++	const preferredFamily = addresses[0].family;
++	const preferred = addresses.filter((address) => address.family === preferredFamily);
++	const alternate = addresses.filter((address) => address.family !== preferredFamily);
++	const candidates = [];
++	for (let i = 0; i < Math.max(preferred.length, alternate.length); i++) {
++		if (preferred[i]) candidates.push(preferred[i]);
++		if (alternate[i]) candidates.push(alternate[i]);
++	}
+ 	const headers = Object.fromEntries(webRequest.headers.entries());
+ 	headers.host = url.host;
++	const requestAborted = (cause) => Object.assign(new Error("metadata request aborted", { cause }), {
++		name: "AbortError",
++		code: "ERR_CIMD_REQUEST_ABORTED"
++	});
+ 	return new Promise((resolve, reject) => {
+-		const request$1 = request(url, {
+-			agent: false,
+-			headers,
+-			method: webRequest.method,
+-			servername: isIP(url.hostname.replace(/^\[|\]$/g, "")) === 0 ? url.hostname : void 0,
+-			signal,
+-			/**
+-			* Node requests all lookup results when automatic address-family
+-			* selection is enabled. The callback must receive an address array for
+-			* `all: true`, and the legacy address and family arguments otherwise.
+-			* Every address in the array was already validated as public-routable,
+-			* so the full list goes back to let Node fall back when the first
+-			* family is unreachable, without a second DNS query. The legacy form
+-			* returns only the first validated address.
+-			*
+-			* @see https://nodejs.org/api/net.html#socketconnectoptions-connectlistener
+-			* @see https://nodejs.org/api/dns.html#dnslookuphostname-options-callback
+-			*/
+-			lookup: (_hostname, options, callback) => {
+-				if (options.all) callback(null, addresses);
+-				else callback(null, pinnedAddress.address, pinnedAddress.family);
+-			}
+-		}, (response) => {
+-			const status = response.statusCode ?? 500;
+-			const body = webRequest.method === "HEAD" || BODY_FORBIDDEN_RESPONSE_STATUSES.has(status) ? null : Readable.toWeb(response);
+-			if (body === null) response.resume();
+-			try {
+-				resolve(new Response(body, {
+-					headers: responseHeaders(response.headers),
+-					status,
+-					statusText: response.statusMessage
+-				}));
+-			} catch (error) {
++		let nextAddress = 0;
++		const attempt = () => {
++			const pinnedAddress = candidates[nextAddress++];
++			let connected = false;
++			let failedOver = false;
++			const request$1 = request(url, {
++				agent: false,
++				headers,
++				method: webRequest.method,
++				servername: isIP(url.hostname.replace(/^\[|\]$/g, "")) === 0 ? url.hostname : void 0,
++				signal,
++				// Both lookup forms expose only this previously vetted candidate.
++				lookup: (_hostname, options, callback) => {
++					if (options.all) callback(null, [pinnedAddress]);
++					else callback(null, pinnedAddress.address, pinnedAddress.family);
++				}
++			}, (response) => {
++				connected = true;
++				clearTimeout(connectTimeout);
++				const status = response.statusCode ?? 500;
++				const body = webRequest.method === "HEAD" || BODY_FORBIDDEN_RESPONSE_STATUSES.has(status) ? null : Readable.toWeb(response);
++				if (body === null) response.resume();
++				try {
++					resolve(new Response(body, {
++						headers: responseHeaders(response.headers),
++						status,
++						statusText: response.statusMessage
++					}));
++				} catch (error) {
++					response.destroy();
++					reject(error);
++				}
++			});
++			// Bound TCP and TLS setup without imposing a new response/body budget.
++			const connectTimeout = setTimeout(() => {
++				request$1.destroy(new TypeError("metadata connection attempt timed out"));
++			}, CONNECT_TIMEOUT_MS);
++			request$1.once("socket", (socket) => {
++				socket.once("secureConnect", () => {
++					connected = true;
++					clearTimeout(connectTimeout);
++				});
++			});
++			request$1.once("error", (error) => {
++				clearTimeout(connectTimeout);
++				if (signal?.aborted) reject(requestAborted(error));
++				else if (connected || nextAddress === candidates.length) reject(error);
++				else {
++					failedOver = true;
++					attempt();
++				}
++			});
++			request$1.once("upgrade", (response, socket) => {
+ 				response.destroy();
+-				reject(error);
+-			}
+-		});
+-		const requestAborted = (cause) => Object.assign(new Error("metadata request aborted", { cause }), {
+-			name: "AbortError",
+-			code: "ERR_CIMD_REQUEST_ABORTED"
+-		});
+-		request$1.once("error", (error) => {
+-			reject(signal?.aborted ? requestAborted(error) : error);
+-		});
+-		request$1.once("upgrade", (response, socket) => {
+-			response.destroy();
+-			socket.destroy();
+-			reject(/* @__PURE__ */ new TypeError("metadata server answered with a protocol upgrade"));
+-		});
+-		request$1.once("close", () => {
+-			reject(signal?.aborted ? requestAborted(signal.reason) : /* @__PURE__ */ new TypeError("metadata request closed before a response"));
+-		});
+-		request$1.end();
++				socket.destroy();
++				reject(/* @__PURE__ */ new TypeError("metadata server answered with a protocol upgrade"));
++			});
++			request$1.once("close", () => {
++				clearTimeout(connectTimeout);
++				// A failed-over attempt closes while the next candidate runs.
++				if (failedOver) return;
++				reject(signal?.aborted ? requestAborted(signal.reason) : /* @__PURE__ */ new TypeError("metadata request closed before a response"));
++			});
++			request$1.end();
++		};
++		attempt();
+ 	});
+ };
+ export { fetchClientMetadataResource };

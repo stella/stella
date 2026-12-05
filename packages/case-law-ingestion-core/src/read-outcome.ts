@@ -1,3 +1,4 @@
+// parser-output-unchanged: A held-document marker keeps the page reader's unusable classification; reads and parsed documents are unchanged.
 // parser-output-unchanged: Live refusal provenance does not change successful reads or the stored marker representation.
 // parser-output-unchanged: moved pure ReadOutcome contract into @stll/case-law-ingestion-core; runtime behavior unchanged.
 /**
@@ -46,6 +47,9 @@ export type ReadUnavailableCause =
   | { readonly kind: "too-large"; readonly maxBytes: number }
   | { readonly kind: "thrown"; readonly error: unknown };
 
+/** The page-reader classifications a held-document marker keeps. */
+export const HELD_ANSWER_CLASSIFICATIONS = ["unusable"] as const;
+
 export const heldDocumentMarker = v.object({
   type: v.literal("document-held"),
   scope: v.literal("document"),
@@ -59,6 +63,19 @@ export const heldDocumentMarker = v.object({
   status: v.optional(v.number()),
   retryAfter: v.optional(v.string()),
   cooldownUntil: v.optional(v.string()),
+  /**
+   * The page reader's classification of the answer that held the document,
+   * kept only when it found the answer unusable. A value it does not know
+   * reads as none, so the hold keeps the ordinary backoff.
+   */
+  answerClassification: v.optional(
+    v.pipe(
+      v.unknown(),
+      v.transform((value) =>
+        HELD_ANSWER_CLASSIFICATIONS.find((known) => known === value),
+      ),
+    ),
+  ),
 });
 
 export type HeldDocumentMarker = v.InferOutput<typeof heldDocumentMarker>;

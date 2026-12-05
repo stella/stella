@@ -581,6 +581,8 @@ export class AIGenerationCancelledError extends TaggedError(
   "AIGenerationCancelledError",
 )<{
   message: string;
+  /** The reason the caller's signal was aborted with. */
+  cause?: unknown;
 }> {
   static {
     declareFailureClass(this, "generation_cancelled");

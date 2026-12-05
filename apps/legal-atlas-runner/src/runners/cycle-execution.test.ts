@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  AdapterFetchError,
+  ingestionStopKindOf,
+} from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
   CYCLE_HALT_REASON,
   CYCLE_OUTCOME,
   INGESTION_PAUSE_REASON,
@@ -8,6 +12,10 @@ import {
   type IngestionPipelineResult,
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
+import {
+  UnusableAnswer,
+  unusableAnswerVerdict,
+} from "@stll/legal-atlas/unusable-answer";
 
 import { executeIngestionCycle } from "./cycle-execution";
 import {
@@ -16,11 +24,14 @@ import {
   CYCLE_CADENCE_DELAY_MS,
   CYCLE_PRODUCTIVITY,
   cycleMadeProgress,
+  type FailureRun,
   INITIAL_CADENCE_STREAKS,
   INITIAL_STALL_ALERT,
+  NO_FAILURE_RUN,
   type StallAlertState,
   stepAdapterCycleHealth,
   stepCadence,
+  stepLoopWait,
 } from "./cycle-progress";
 import { createIngestionAlertHealth } from "./ingestion-alert-health";
 import { ingestionHealthRecord } from "./ingestion-health";
@@ -376,5 +387,226 @@ describe("runner cycle and loop wiring", () => {
       },
     });
     expect(deadline.cycle.stopKind).toBe(INGESTION_STOP_KIND.DEADLINE);
+  });
+});
+
+describe("the adapter loop's wait after failed cycles", () => {
+  const HOUR_MS = 60 * 60 * 1000;
+  // The shared page reader read the served answer and found it unusable.
+  const unusableAnswer = (): IngestionPipelineResult => ({
+    ...emptyPipelineCounts,
+    nextCursor: "cursor-1",
+    outcome: CYCLE_OUTCOME.FAILED,
+    haltReason: "Page fetch failed",
+    stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+    unusableAnswer: unusableAnswerVerdict(),
+  });
+  // An adapter error the page reader did not classify, such as an empty
+  // body or a 404.
+  const unclassified = () => pipelineStop(INGESTION_STOP_KIND.ADAPTER_ERROR);
+  const unavailable = () =>
+    new AdapterFetchError({
+      adapterKey: "test-source",
+      cursor: "cursor-1",
+      httpStatus: 503,
+      message: "unavailable",
+    });
+
+  /**
+   * Loop rounds on a fake clock: each cycle ends on the next pipeline
+   * result, or throws the next error.
+   */
+  const waitsAfterFailures = async (
+    endings: readonly (IngestionPipelineResult | Error)[],
+    start: FailureRun = NO_FAILURE_RUN,
+  ) => {
+    let run = start;
+    const waits: number[] = [];
+    for (const ending of endings) {
+      const execution = await executeIngestionCycle({
+        runPipeline: async () => {
+          if (ending instanceof Error) {
+            throw ending;
+          }
+          return ending;
+        },
+        cursorBefore: "cursor-1",
+        recordPages: () => undefined,
+        // The runner's own classification of a thrown cycle.
+        describeFailure: (cause) => ({
+          stopKind: ingestionStopKindOf(cause),
+          message: String(cause),
+        }),
+      });
+      const wait = stepLoopWait({
+        run,
+        pass: { type: "cycle", cycle: execution.cycle },
+        cadenceDelayMs: CYCLE_CADENCE_DELAY_MS[CYCLE_CADENCE.FAST],
+      });
+      run = wait.run;
+      waits.push(wait.delayMs);
+    }
+    return { waits, run };
+  };
+  const repeated = (
+    ending: () => IngestionPipelineResult | Error,
+    count: number,
+  ) => Array.from({ length: count }, ending);
+  const alternating = (count: number) =>
+    Array.from({ length: count }, (_unused, index) =>
+      index % 2 === 0 ? unavailable() : unusableAnswer(),
+    );
+
+  test("an answer the page reader found unusable backs off until it waits an hour", async () => {
+    const { waits } = await waitsAfterFailures(repeated(unusableAnswer, 14));
+    expect(waits.slice(0, 3)).toEqual([10_000, 20_000, 40_000]);
+    expect(waits.indexOf(HOUR_MS)).toBe(9);
+    expect(waits.slice(9)).toEqual([
+      HOUR_MS,
+      HOUR_MS,
+      HOUR_MS,
+      HOUR_MS,
+      HOUR_MS,
+    ]);
+    // About 85 minutes of doubling before the hourly wait holds.
+    const elapsed = waits.slice(0, 9).reduce((sum, wait) => sum + wait, 0);
+    expect(elapsed).toBe(5110 * 1000);
+  });
+
+  test("an unreachable publisher keeps being asked within a minute", async () => {
+    const { waits } = await waitsAfterFailures(repeated(unavailable, 14));
+    expect(waits.slice(0, 4)).toEqual([10_000, 20_000, 40_000, 60_000]);
+    expect(Math.max(...waits)).toBe(60_000);
+  });
+
+  test("an adapter error the page reader did not classify keeps the minute ceiling", async () => {
+    const { waits } = await waitsAfterFailures(repeated(unclassified, 14));
+    expect(Math.max(...waits)).toBe(60_000);
+    const thrown = await waitsAfterFailures(
+      repeated(
+        () =>
+          new AdapterFetchError({
+            adapterKey: "test-source",
+            cursor: "cursor-1",
+            httpStatus: 404,
+            message: "not found",
+          }),
+        14,
+      ),
+    );
+    expect(thrown.waits.length).toBe(14);
+    expect(Math.max(...thrown.waits)).toBe(60_000);
+  });
+
+  test("a verdict the mint did not make keeps the minute ceiling", async () => {
+    // Built on the verdict's prototype, past its type: it looks like one.
+    const imitation: UnusableAnswer = Object.create(UnusableAnswer.prototype);
+    expect(imitation).toBeInstanceOf(UnusableAnswer);
+    const { waits } = await waitsAfterFailures(
+      repeated(() => ({ ...unusableAnswer(), unusableAnswer: imitation }), 14),
+    );
+    expect(Math.max(...waits)).toBe(60_000);
+  });
+
+  test("a change of class never shortens the wait below the run's transient ladder", async () => {
+    const afterUnavailable = await waitsAfterFailures([
+      ...repeated(unavailable, 10),
+      unusableAnswer(),
+    ]);
+    expect(afterUnavailable.waits.at(-1)).toBe(60_000);
+    expect(afterUnavailable.run).toEqual({
+      failures: 11,
+      failureClass: "unusable",
+      classFailures: 1,
+    });
+    // An unusable answer climbs past a minute only while it repeats.
+    const repeating = await waitsAfterFailures(
+      repeated(unusableAnswer, 4),
+      afterUnavailable.run,
+    );
+    expect(repeating.waits).toEqual([60_000, 60_000, 80_000, 160_000]);
+    const afterUnusable = await waitsAfterFailures([
+      ...repeated(unusableAnswer, 10),
+      unavailable(),
+    ]);
+    expect(afterUnusable.waits.at(-2)).toBe(HOUR_MS);
+    expect(afterUnusable.waits.at(-1)).toBe(60_000);
+  });
+
+  test("classes alternating every cycle still reach the minute and stay there", async () => {
+    const { waits } = await waitsAfterFailures(alternating(14));
+    expect(waits.slice(0, 4)).toEqual([10_000, 20_000, 40_000, 60_000]);
+    expect(waits.slice(3).every((delayMs) => delayMs === 60_000)).toBe(true);
+  });
+
+  test("a load-governor yield keeps the run and waits its cadence", async () => {
+    const { run } = await waitsAfterFailures(repeated(unusableAnswer, 6));
+    const yielded = stepLoopWait({
+      run,
+      pass: {
+        type: "cycle",
+        cycle: {
+          outcome: CYCLE_OUTCOME.PAUSED,
+          pauseReason: INGESTION_PAUSE_REASON.LOAD_GOVERNOR_YIELD,
+          inserted: 0,
+          skipped: 0,
+          pagesProcessed: 0,
+          cursorAdvanced: false,
+        },
+      },
+      cadenceDelayMs: 7000,
+    });
+    expect(yielded).toEqual({ run, delayMs: 7000 });
+    const next = await waitsAfterFailures([unusableAnswer()], yielded.run);
+    // The seventh unusable answer in the run: 10 s doubled six times.
+    expect(next.waits).toEqual([640 * 1000]);
+    // Any other pause ends the run.
+    const allowance = stepLoopWait({
+      run,
+      pass: {
+        type: "cycle",
+        cycle: {
+          outcome: CYCLE_OUTCOME.PAUSED,
+          pauseReason: INGESTION_PAUSE_REASON.DECISION_ALLOWANCE_EXHAUSTED,
+          inserted: 0,
+          skipped: 0,
+          pagesProcessed: 0,
+          cursorAdvanced: false,
+        },
+      },
+      cadenceDelayMs: 7000,
+    });
+    expect(allowance).toEqual({ run: NO_FAILURE_RUN, delayMs: 7000 });
+  });
+
+  test("a cycle that stores a page ends the run and waits its cadence", () => {
+    const recovered = stepLoopWait({
+      run: { failures: 6, failureClass: "unusable", classFailures: 6 },
+      pass: {
+        type: "cycle",
+        cycle: {
+          outcome: CYCLE_OUTCOME.FAILED,
+          stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+          unusableAnswer: unusableAnswerVerdict(),
+          inserted: 3,
+          skipped: 0,
+          pagesProcessed: 1,
+          cursorAdvanced: true,
+        },
+      },
+      cadenceDelayMs: 7000,
+    });
+    expect(recovered).toEqual({ run: NO_FAILURE_RUN, delayMs: 7000 });
+  });
+
+  test("a source another task holds is retried promptly and keeps the run", () => {
+    const run: FailureRun = {
+      failures: 6,
+      failureClass: "unusable",
+      classFailures: 6,
+    };
+    expect(
+      stepLoopWait({ run, pass: { type: "lease-busy" }, cadenceDelayMs: 7000 }),
+    ).toEqual({ run, delayMs: 5000 });
   });
 });
