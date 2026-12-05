@@ -180,6 +180,7 @@ import {
   requiresHandoffStepUpForAuthPath,
 } from "@/api/lib/auth/handoff-step-up-policy";
 import type { HandoffAccessMetadata } from "@/api/lib/auth/handoff-step-up-policy";
+import { AUTH_JWT_KEY_PAIR } from "@/api/lib/auth/jwt-signing-key";
 import {
   type createWebHandoffService,
   webHandoffFailure,
@@ -2867,6 +2868,7 @@ export const createAuth = (
         // the stable public API issuer. Keep existing MCP/CLI tokens valid
         // across the browser transport cutover.
         jwt: { issuer: getAuthIssuerUrl() },
+        jwks: { keyPairConfig: AUTH_JWT_KEY_PAIR },
       }),
       lastLoginMethod(),
       apiKey([...API_KEY_PLUGIN_CONFIGS]),
