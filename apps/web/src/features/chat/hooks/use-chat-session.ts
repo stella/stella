@@ -995,12 +995,7 @@ export const useChatSession = ({
           refusal.message,
           action === undefined
             ? {}
-            : {
-                actionProps: {
-                  children: action.label,
-                  onClick: action.onClick,
-                },
-              },
+            : { action: { label: action.label, onClick: action.onClick } },
         );
       } else if (copy === "chat.sendError") {
         notifyUserError(refused, t(copy));

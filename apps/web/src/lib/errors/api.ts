@@ -697,7 +697,7 @@ const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
       ? namedMatters(details)
       : [];
   if (lockedMatters.length > 0) {
-    return getTranslator()("errors.apiCodes.chatShareScopeLockedMatters", {
+    return getCoreTranslator()("errors.apiCodes.chatShareScopeLockedMatters", {
       matters: lockedMatters.join(", "),
     });
   }
