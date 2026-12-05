@@ -832,6 +832,7 @@ export const withReadableCorpusMember = async <T>({
       new CorpusMemberTombstonedError({
         message: `Corpus member status could not be read; it is not served: ${address}`,
         location: address,
+        refusal: "status-unread",
       }),
     );
   }
@@ -840,6 +841,7 @@ export const withReadableCorpusMember = async <T>({
       new CorpusMemberTombstonedError({
         message: `Corpus member is erased and is no longer served: ${address}`,
         location: address,
+        refusal: "erased",
       }),
     );
   }
@@ -1173,6 +1175,45 @@ export const classifyCorpusReadFailure = (
   return CorpusPayloadUnavailableError.is(raised)
     ? { kind: "unavailable", raised }
     : { kind: "other", raised };
+};
+
+/** A failure the stored copy itself decides, whenever it is read. */
+const failedForGood = (error: unknown): boolean =>
+  (CorpusMemberTombstonedError.is(error) && error.refusal === "erased") ||
+  StoredCorpusValidationError.is(error) ||
+  PayloadBudgetError.is(error) ||
+  CorpusMemberDigestMismatchError.is(error) ||
+  isMissingCorpusObjectError(error);
+
+/**
+ * Whether a corpus read failed for good: an erased member, a stored copy
+ * that failed validation, one past its byte ceiling or whose bytes do not
+ * match the digest its address records, or an object the store no longer
+ * holds. Reading again gives the same answer until the row is stored again.
+ * A member whose status could not be read is not one: the lookup may answer
+ * next time. Only an error that says so counts: a cause chain that is cyclic
+ * or deeper than the walk follows proves nothing, so it is not permanent.
+ * A missing object is final only when the read followed the row's current
+ * pointer (see {@link readCorpusAtAuthoritativePointer}).
+ */
+export const corpusReadFailureIsPermanent = (error: unknown): boolean => {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  for (
+    let depth = 0;
+    depth < MAX_REJECTION_CAUSE_DEPTH &&
+    current !== undefined &&
+    current !== null &&
+    !seen.has(current);
+    depth += 1
+  ) {
+    if (failedForGood(current)) {
+      return true;
+    }
+    seen.add(current);
+    current = causeOf(current);
+  }
+  return false;
 };
 
 /**

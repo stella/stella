@@ -357,6 +357,7 @@ describe("case-law preview without a search projection row", () => {
               new CorpusMemberTombstonedError({
                 message: "Fixture member is not served",
                 location: "pack:fixture:0:1",
+                refusal: "erased",
               }),
             ),
         }),

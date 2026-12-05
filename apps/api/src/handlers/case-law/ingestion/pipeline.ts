@@ -172,6 +172,8 @@ type PipelineInput = {
   /** Revalidate the caller's grant before each bounded decision batch. */
   acquireBatchAdmission?: () => Promise<"granted" | "paused">;
   corpus?: CaseLawCorpusDependencies;
+  /** Reads stored raw payloads kept out of their rows; replaced in tests. */
+  readStoredRaw?: typeof readStoredRawFromS3;
 };
 
 const databaseTimeoutHaltReason = (error: TimeoutError): string =>
@@ -311,6 +313,22 @@ const logCycleTermination = ({
   }
 };
 
+/** Why a held document still holds after its canary was or was not read. */
+const canaryHoldReason = ({
+  canary,
+  skips,
+  fallback,
+}: {
+  canary: DocumentCanaryOutcome | undefined;
+  skips: number;
+  fallback: string;
+}): string => {
+  if (canary?.type === "none" || skips >= MAX_DOCUMENT_CANARY_SKIPS) {
+    return "no servable canary";
+  }
+  return fallback;
+};
+
 const publisherErrorReason = (
   message: string,
   cooldown: string | undefined,
@@ -395,6 +413,7 @@ const runScopedIngestionPipeline = async ({
   dbSlot,
   acquireBatchAdmission,
   corpus = CASE_LAW_CORPUS_DEPENDENCIES,
+  readStoredRaw = readStoredRawFromS3,
 }: PipelineInput): Promise<IngestionPipelineResult> => {
   const resolveSourceContract = createSourceContractResolver(scopedDb);
   const adapter = getAdapter(source.adapterKey);
@@ -719,6 +738,7 @@ const runScopedIngestionPipeline = async ({
     const timeout = AbortSignal.timeout(pageTimeout);
     return await readDocumentCanary({
       scopedDb,
+      corpus,
       sourceId: source.id,
       state: held.state,
       buildDecision: adapter.reconciliation.buildDecision,
@@ -728,6 +748,8 @@ const runScopedIngestionPipeline = async ({
         deadline === undefined
           ? timeout
           : AbortSignal.any([deadline.signal, timeout]),
+      cycleSignal: deadline?.signal,
+      readStoredRaw,
     });
   };
 
@@ -745,17 +767,17 @@ const runScopedIngestionPipeline = async ({
       return await persistDocumentHold(null);
     }
     cursor = page.unreadItemsHoldCursor ?? cursor;
-    const { removedIds = [] } = canary ?? {};
-    const { removedCanaryIds = [] } = held.state;
     const state = {
       ...held.state,
       ...(canary === undefined
         ? {}
-        : { canaryAttempted: canary.type !== "removal-limit" }),
-      ...(removedIds.length === 0
-        ? {}
         : {
-            removedCanaryIds: [...removedCanaryIds, ...removedIds],
+            // A cycle that spent its skips reads a canary again next cycle.
+            // One that ended before the canary was judged asks the held
+            // document again first, so a canary read that never fits in a
+            // cycle cannot keep the held document from being asked.
+            canaryAttempted: canary.type !== "skip-limit",
+            skippedCanaries: [...canary.retained, ...canary.skipped],
           }),
     };
     if (canary?.type === "served") {
@@ -790,8 +812,24 @@ const runScopedIngestionPipeline = async ({
     if (persistFailed !== null) {
       return persistFailed;
     }
+    if (canary?.type === "cycle-ended") {
+      termination = failedCycleTermination(INGESTION_STOP_KIND.DEADLINE);
+      return CYCLE_HALT_REASON.TIMEOUT;
+    }
     const { marker } = state;
-    const failure = canary?.type === "unavailable" ? canary.error : undefined;
+    const failure =
+      canary?.type === "unavailable" && canary.reason === "publisher"
+        ? canary.error
+        : undefined;
+    if (
+      canary?.type === "unavailable" &&
+      canary.reason === "stored-copy-unreadable"
+    ) {
+      // A stored copy failed, not the publisher: no answer was read, so the
+      // stop names neither the held answer's kind nor a publisher cooldown.
+      termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
+      return `Listed document ${state.documentId} held: stored canary ${canary.copy} unreadable`;
+    }
     termination =
       failure === undefined
         ? failedCycleTermination(marker.stopKind, heldAnswerStop(marker))
@@ -804,10 +842,11 @@ const runScopedIngestionPipeline = async ({
     return heldDocumentReason(
       state,
       publisherErrorReason(
-        canary?.type === "none" ||
-          (state.removedCanaryIds?.length ?? 0) >= MAX_DOCUMENT_CANARY_SKIPS
-          ? "no servable canary"
-          : (failure?.message ?? marker.reason),
+        canaryHoldReason({
+          canary,
+          skips: state.skippedCanaries?.length ?? 0,
+          fallback: failure?.message ?? marker.reason,
+        }),
         cooldown,
       ),
     );
@@ -958,7 +997,7 @@ const runScopedIngestionPipeline = async ({
                 observedAt: new Date(),
                 nextObservationOrder,
                 reparseStoredRaw,
-                readStoredRaw: readStoredRawFromS3,
+                readStoredRaw,
                 corpus,
                 polarityRules,
               },

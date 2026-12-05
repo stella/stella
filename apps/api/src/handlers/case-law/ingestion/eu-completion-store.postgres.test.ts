@@ -179,13 +179,16 @@ if (!databaseUrl || !enabled) {
         // Prove the index can supply the filter and order independently of table statistics.
         await tx.execute(sql`SET LOCAL enable_seqscan = off`);
         await tx.execute(sql`SET LOCAL enable_sort = off`);
-        for (const removedCanaryIds of [[], [lastId]]) {
+        for (const skippedCanaries of [
+          [],
+          [{ id: lastId, reason: "removed" as const }],
+        ]) {
           const query = selectDocumentCanary(tx, {
             sourceId,
             state: {
               documentId: "held",
               marker,
-              removedCanaryIds,
+              skippedCanaries,
             },
           });
           const plan = JSON.stringify(
