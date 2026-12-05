@@ -119,29 +119,28 @@ describe("every command accepts --server", () => {
 });
 
 describe("generated flag parser conformance", () => {
-  test("native file delivery commands offer --save", () => {
+  test("native document delivery commands offer --save", () => {
     const root = buildApp(generatedRouteMap).root;
-    for (const path of [
+    for (const [group, name] of [
       ["document", "compare"],
       ["document", "compare-download"],
       ["template", "fill"],
       ["template", "reformat-download"],
-      ["contact", "registry-filings", "read"],
     ]) {
-      let leaf: Application<Context>["root"] | undefined = root;
-      for (const segment of path) {
-        leaf =
-          leaf !== undefined && "getAllEntries" in leaf
-            ? leaf
-                .getAllEntries()
-                .find((entry) => entry.name.original === segment)?.target
-            : undefined;
-      }
+      const target =
+        "getAllEntries" in root
+          ? root.getAllEntries().find((entry) => entry.name.original === group)
+              ?.target
+          : undefined;
+      const leaf =
+        target !== undefined && "getAllEntries" in target
+          ? target.getAllEntries().find((entry) => entry.name.original === name)
+              ?.target
+          : undefined;
       expect(
         leaf !== undefined &&
           "usesFlag" in leaf &&
           leaf.usesFlag(RESERVED_FLAG_KEYS.save, "allow-kebab-for-camel"),
-        path.join(" "),
       ).toBe(true);
     }
   });

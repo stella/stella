@@ -21,6 +21,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import {
   listSbirkaFilingPage,
   SBIRKA_FILINGS_PAGE_SIZE,
+  type SbirkaFilingDependencies,
 } from "@/api/lib/business-registries/sbirka-filings";
 import { LIST_SBIRKA_FILINGS_PROJECTION } from "@/api/lib/business-registries/sbirka-tool-contract";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
@@ -82,43 +83,49 @@ const querySchema = v.object({
   ),
 });
 
-const businessRegistryFilings = createSafeRootHandler(
-  {
-    // Each list call spends the caller's register request budget.
-    effect: "unverified",
-    contract: "patch",
-    description:
-      "List a Czech company's Collection of Deeds (Sbírka listin) by IČO in q, optionally filtered by filing type and year; continue with cursor and the same filters. " +
-      "Fetch a listed filing's original file with contacts.business-registries.filings.deliveries.create.",
-    permissions: { workspace: ["read"] },
-    accountAccess: ACCOUNT_ACCESS.sandbox,
-    mcp: {
-      type: "capability",
-      readClass: "tenant",
-      reason: "contact_directory",
-      consumesServices: true,
+/** The route; a scaling case passes a register list that makes no request. */
+export const createBusinessRegistryFilingsRoute = (
+  dependencies?: Pick<SbirkaFilingDependencies, "listSbirkaFilings">,
+) =>
+  createSafeRootHandler(
+    {
+      // Each list call spends the caller's register request budget.
+      effect: "unverified",
+      contract: "patch",
+      description:
+        "List a Czech company's Collection of Deeds (Sbírka listin) by IČO in q, optionally filtered by filing type and year; continue with cursor and the same filters. " +
+        "Fetch a listed filing's original file with contacts.business-registries.filings.deliveries.create.",
+      permissions: { workspace: ["read"] },
+      accountAccess: ACCOUNT_ACCESS.sandbox,
+      mcp: {
+        type: "capability",
+        readClass: "tenant",
+        reason: "contact_directory",
+        consumesServices: true,
+      },
+      access: "read",
+      query: querySchema,
+      response: safeHandlerResponseSchemas(LIST_SBIRKA_FILINGS_PROJECTION),
     },
-    access: "read",
-    query: querySchema,
-    response: safeHandlerResponseSchemas(LIST_SBIRKA_FILINGS_PROJECTION),
-  },
-  async function* ({ query, session, user }) {
-    const page = await listSbirkaFilingPage({
-      organizationId: session.activeOrganizationId,
-      userId: user.id,
-      permit: grantThirdPartyOutboundPermit(),
-      ico: query.q,
-      ids: query.ids,
-      type: query.type,
-      year: query.year,
-      limit: query.limit,
-      cursor: query.cursor,
-    });
-    if (Result.isError(page)) {
-      return yield* Result.err(page.error);
-    }
-    return Result.ok(page.value);
-  },
-);
+    async function* ({ query, session, user }) {
+      const page = await listSbirkaFilingPage({
+        organizationId: session.activeOrganizationId,
+        userId: user.id,
+        permit: grantThirdPartyOutboundPermit(),
+        ico: query.q,
+        ids: query.ids,
+        type: query.type,
+        year: query.year,
+        limit: query.limit,
+        cursor: query.cursor,
+        dependencies,
+      });
+      if (Result.isError(page)) {
+        return yield* Result.err(page.error);
+      }
+      return Result.ok(page.value);
+    },
+  );
 
+const businessRegistryFilings = createBusinessRegistryFilingsRoute();
 export default businessRegistryFilings;

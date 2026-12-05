@@ -319,12 +319,6 @@
       }
     },
     {
-      "id": "GET /v1/contacts/business-registries/filings",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/contacts/sanctions/events",
       "reason": {
         "type": "awaits-read-scenario"

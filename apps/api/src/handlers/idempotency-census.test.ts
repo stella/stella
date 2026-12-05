@@ -667,6 +667,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "read",
   },
+  "POST /v1/contacts/business-registries/filings/deliveries": {
+    type: "non-replay",
+    reason: "external-effect",
+  },
   "POST /v1/contacts/extract-from-procuracao": {
     type: "non-replay",
     reason: "current-state",

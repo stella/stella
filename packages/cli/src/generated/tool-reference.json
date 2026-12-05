@@ -993,7 +993,7 @@
       "contacts",
       "business-registries-filings-deliveries-create"
     ],
-    "description": "Fetch one Czech Collection of Deeds filing's original attachment as an expiring file delivery. Pass a filing id from contacts.business-registries.filings.list; a filing with several attachments answers attachment_required with the choices in attachments. Read more text with read_file_delivery_text; file it into a matter by passing downloadUrl to save_document.",
+    "description": "Fetch one Czech Collection of Deeds filing's original attachment as an expiring file delivery. Pass a filing id listed by contacts.business-registries.filings.list; a filing with several attachments answers attachment_required with the choices in attachments. Read more text with read_file_delivery_text; file it into a matter by passing downloadUrl to save_document.",
     "name": "capability:contacts.business-registries.filings.deliveries.create",
     "title": "contacts.business-registries.filings.deliveries.create"
   },

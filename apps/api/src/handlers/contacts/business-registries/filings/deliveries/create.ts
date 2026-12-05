@@ -26,7 +26,7 @@ const sbirkaFilingDeliveryBodySchema = v.strictObject({
     v.maxLength(LIMITS.mcpRegistryFilingIdMaxChars),
     v.check(
       isSbirkaFilingId,
-      "Use a filing id from contacts.business-registries.filings.list.",
+      "Use a filing id listed by contacts.business-registries.filings.list.",
     ),
     v.description("A filing id from the company's filing list."),
   ),
@@ -58,7 +58,7 @@ const createBusinessRegistryFilingDelivery = createSafeRootHandler(
     },
     description:
       "Fetch one Czech Collection of Deeds filing's original attachment as an expiring file delivery. " +
-      "Pass a filing id from contacts.business-registries.filings.list; a filing with several attachments answers attachment_required with the choices in attachments. " +
+      "Pass a filing id listed by contacts.business-registries.filings.list; a filing with several attachments answers attachment_required with the choices in attachments. " +
       "Read more text with read_file_delivery_text; file it into a matter by passing downloadUrl to save_document.",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,

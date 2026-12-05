@@ -388,8 +388,11 @@ export const deliverSbirkaFiling = async ({
       }
       return Result.err(
         new HandlerError({
-          status: 500,
-          message: "Could not deliver the filing.",
+          status: 502,
+          code: "upstream_unavailable",
+          message: "The filing could not be prepared for download.",
+          hint: "Fetch the same filing again.",
+          retryable: true,
           cause: stored.error.cause,
         }),
       );
