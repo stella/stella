@@ -213,7 +213,7 @@ transcribe-cpp = "=0.5.2"
 # The speech engine runs on the graphics card through Vulkan where it can
 # (`dictation_gpu`); ARM64 Windows stays on the processor.
 [target.'cfg(all(target_os = "windows", target_arch = "x86_64"))'.dependencies]
-transcribe-cpp = { version = "=0.5.1", features = ["vulkan"] }
+transcribe-cpp = { version = "=0.5.2", features = ["vulkan"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 clipboard-win = "5.4.1"
