@@ -10,6 +10,7 @@ export const FOLIO_COLLAB_REDIS_RETRY_CLOSE_CODE = 4503;
 export const FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE = 4504;
 
 export const FOLIO_COLLAB_RECORD_REFUSAL = {
+  emptyBatch: "emptyBatch",
   invalidRecord: "invalidRecord",
   seqConflict: "seqConflict",
   staleTerm: "staleTerm",

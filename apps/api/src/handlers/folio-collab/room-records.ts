@@ -2,10 +2,12 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { Middleware } from "@/api/http/route";
+import type { VerifyCaller } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   appendFolioCollabRoomRecords,
+  emptyFolioCollabRecordBatchError,
   FOLIO_COLLAB_RECORDS_MAX_BATCH,
   FOLIO_COLLAB_RECORDS_MAX_INTEGER,
   FOLIO_COLLAB_RECORDS_MAX_REQUEST_BYTES,
@@ -17,6 +19,7 @@ import {
   actionSizeErrorResponse,
   boundActionRequest,
 } from "@/api/lib/rate-limit/action-size-limits";
+import { isRecord } from "@/api/lib/type-guards";
 
 import { verifyFolioCollabServiceCaller } from "./service-credentials";
 
@@ -72,6 +75,23 @@ export const takeOverFolioCollabRoomHandler = createSafeTokenHandler(
   },
 );
 
+const verifyRoomAppendCaller: VerifyCaller<void> = async (input) => {
+  const caller = await verifyFolioCollabServiceCaller(input);
+  if (caller.isErr()) {
+    return caller;
+  }
+  const { body } = input;
+  // The token handler checks credentials before its schema emits generic 422s.
+  if (
+    isRecord(body) &&
+    Array.isArray(body["records"]) &&
+    body["records"].length === 0
+  ) {
+    return Result.err(emptyFolioCollabRecordBatchError());
+  }
+  return caller;
+};
+
 export const appendFolioCollabRoomRecordsHandler = createSafeTokenHandler(
   {
     ...roomRecordsConfig,
@@ -96,11 +116,12 @@ export const appendFolioCollabRoomRecordsHandler = createSafeTokenHandler(
       ),
       records: v.pipe(
         v.array(v.unknown()),
+        v.nonEmpty(),
         v.maxLength(FOLIO_COLLAB_RECORDS_MAX_BATCH),
       ),
     }),
   },
-  verifyFolioCollabServiceCaller,
+  verifyRoomAppendCaller,
   async function* ({ body }) {
     const value = yield* Result.await(
       resolveFolioCollabServiceRoom(body.roomId),

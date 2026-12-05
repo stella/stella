@@ -276,7 +276,10 @@ if (databaseUrl && postgresGate === "true") {
         const append = (fromSeq: number, records: readonly unknown[]) =>
           appendFolioCollabRoomRecords({ value, term, fromSeq, records });
         const firstBatch = [leaseRecord(0), leaseRecord(1)];
-        expect((await append(0, [])).unwrap()).toEqual({ nextSeq: 0 });
+        expect(refusalOf(await append(0, []))).toMatchObject({
+          status: 400,
+          code: FOLIO_COLLAB_RECORD_REFUSAL.emptyBatch,
+        });
         const gap = await append(1, firstBatch);
         expect(refusalOf(gap)).toMatchObject({
           status: 409,
@@ -436,9 +439,20 @@ if (databaseUrl && postgresGate === "true") {
           });
 
           const payload = { term: 1, fromSeq: 0, records: [leaseRecord(0)] };
+          const emptyPayload = { ...payload, records: [] };
+          const expectEmptyBatchRefusal = async () => {
+            const response = await request("append", emptyPayload);
+            expect(response.status).toBe(400);
+            expect(await response.json()).toMatchObject({
+              code: FOLIO_COLLAB_RECORD_REFUSAL.emptyBatch,
+              hint: "Skip the append when there are no records, or send a nonempty batch.",
+            });
+          };
+          await expectEmptyBatchRefusal();
           const appended = await request("append", payload);
           expect(appended.status).toBe(200);
           expect(await appended.json()).toEqual({ nextSeq: 1 });
+          await expectEmptyBatchRefusal();
 
           const successor = await request("take-over", {});
           expect(successor.status).toBe(200);

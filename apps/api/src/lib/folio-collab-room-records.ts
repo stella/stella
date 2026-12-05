@@ -249,13 +249,24 @@ const sequenceConflict = () =>
     hint: "Stop serving and reload the room log before appending again.",
   });
 
+export const emptyFolioCollabRecordBatchError = () =>
+  new HandlerError({
+    status: 400,
+    code: FOLIO_COLLAB_RECORD_REFUSAL.emptyBatch,
+    message: "A collaborative room append requires at least one record.",
+    hint: "Skip the append when there are no records, or send a nonempty batch.",
+  });
+
 export const appendFolioCollabRoomRecords = async ({
   value,
   term,
   fromSeq,
   records,
-}: AppendFolioCollabRoomRecordsOptions) =>
-  await value.scopedDb(async (tx) => {
+}: AppendFolioCollabRoomRecordsOptions) => {
+  if (records.length === 0) {
+    return Result.err(emptyFolioCollabRecordBatchError());
+  }
+  return await value.scopedDb(async (tx) => {
     const locked = await lockRoom(tx, value, "update");
     if (locked.isErr()) {
       return Result.err(locked.error);
@@ -331,9 +342,6 @@ export const appendFolioCollabRoomRecords = async ({
     if (endSeq - 1 > FOLIO_COLLAB_RECORDS_MAX_INTEGER) {
       return Result.err(sequenceConflict());
     }
-    if (records.length === 0) {
-      return Result.ok({ nextSeq });
-    }
     // audit: skip - The appended records are themselves the durable room journal.
     await tx.insert(folioCollabRoomRecords).values(
       records.map((record, i) => ({
@@ -346,3 +354,4 @@ export const appendFolioCollabRoomRecords = async ({
     );
     return Result.ok({ nextSeq: endSeq });
   });
+};
