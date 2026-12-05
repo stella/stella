@@ -1925,8 +1925,9 @@ test("a slice the publisher will not list is recorded, and the sweep moves past 
     (error: unknown) => error,
   );
   expect(rejection).toBeInstanceOf(AdapterFetchError);
-  // The legacy walk samples time at unit start and when scheduling its retry.
-  expect(clockReads).toBe(2);
+  // The legacy walk samples time at unit start, at its first listing request
+  // (the listing's observation time) and when scheduling its retry.
+  expect(clockReads).toBe(3);
   expect(await ledgerRow(sourceId, refused)).toEqual({
     reported: null,
     collected: null,
