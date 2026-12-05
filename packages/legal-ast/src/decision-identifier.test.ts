@@ -1,14 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  normalizeUsDocketKeys,
+  readCaseNumberList,
+} from "./decision-docket-list";
+import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   isDecisionIdentifier,
   normalizeStructuredDecisionIdentifier,
-  normalizeUsDocketKeys,
-  readCaseNumberList,
   shownDecisionIdentifiers,
 } from "./decision-identifier";
 import type { DecisionIdentifiers } from "./decision-identifier";

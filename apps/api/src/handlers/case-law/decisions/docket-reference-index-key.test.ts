@@ -19,10 +19,10 @@ import {
   parseDecisionQuery,
   storedDecisionReferenceIntent,
 } from "@stll/api-contract/decision-query-intent";
+import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
-  normalizeUsDocketKeys,
 } from "@stll/legal-ast/decision-identifier";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 

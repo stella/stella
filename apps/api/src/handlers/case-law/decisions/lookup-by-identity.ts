@@ -47,12 +47,12 @@ import {
   US_REPORTER_JURISDICTION,
 } from "@stll/api-contract/us-reporter-citation";
 import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
 import {
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifierType,
   type DecisionPrimaryReferenceType,
   normalizeStructuredDecisionIdentifier,
-  normalizeUsDocketKeys,
 } from "@stll/legal-ast/decision-identifier";
 
 import {

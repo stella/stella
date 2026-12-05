@@ -37,13 +37,15 @@ import {
   stripCitationPrefix,
 } from "@stll/legal-ast/citation-prefix";
 import {
-  DECISION_IDENTIFIER_STORED_MAX_COUNT,
-  DECISION_IDENTIFIER_TYPES,
   docketIdentifierSpellings,
-  isDecisionIdentifier,
-  normalizeStructuredDecisionIdentifier,
   normalizeUsDocketKeys,
   readCaseNumberList,
+} from "@stll/legal-ast/decision-docket-list";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+  isDecisionIdentifier,
+  normalizeStructuredDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 import type {
   DecisionIdentifier,
@@ -1885,7 +1887,7 @@ export const isSelfCitation = (
       normalizeDecisionIdentifier(identifier),
   );
 
-const decisionIdentifierTypeOfCitation = (
+export const decisionIdentifierTypeOfCitation = (
   citationText: string,
 ): DecisionIdentifierType => {
   if (/^(?:ECLI:|EU:[CTF]:)/u.test(citationText)) {

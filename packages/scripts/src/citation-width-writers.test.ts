@@ -193,6 +193,13 @@ const writtenFields = (node: Node): string[] | null => {
   });
 };
 
+const sqlProducerParameters = (node: Node) =>
+  node.type === "ArrowFunctionExpression" ||
+  node.type === "FunctionExpression" ||
+  node.type === "FunctionDeclaration"
+    ? node.params
+    : [];
+
 const rawSqlBindings = ({ module, program }: ParsedSource) => {
   const imports = new Map(
     module.staticImports.flatMap(({ moduleRequest, entries }) =>
@@ -220,6 +227,8 @@ const rawSqlBindings = ({ module, program }: ParsedSource) => {
   const constructors = new Set(["sql", "SQL"]);
   const scopes = new Map<Node, readonly Node[]>();
   const definitions = new Map<string, { value: Node; scope: Node }[]>();
+  const parameterInputs = new Map<Node, Map<string, Node[]>>();
+  const calls: { target: Node; args: readonly Node[] }[] = [];
   const bind = (name: string, value: Node, scope: Node) => {
     const values = definitions.get(name) ?? [];
     values.push({ value, scope });
@@ -227,10 +236,26 @@ const rawSqlBindings = ({ module, program }: ParsedSource) => {
   };
   walk(program, (node, ancestors) => {
     const lexicalScopes = ancestors.filter(
-      ({ type }) => type === "BlockStatement" || type === "Program",
+      (ancestor) =>
+        ancestor.type === "BlockStatement" ||
+        ancestor.type === "Program" ||
+        parameterInputs.has(ancestor),
     );
     scopes.set(node, lexicalScopes);
     const scope = lexicalScopes.at(-1) ?? program;
+    const params = sqlProducerParameters(node);
+    if (params.length > 0) {
+      const inputs = new Map<string, Node[]>();
+      for (const param of params) {
+        if (param.type === "Identifier") {
+          inputs.set(param.name, []);
+        }
+      }
+      parameterInputs.set(node, inputs);
+    }
+    if (node.type === "CallExpression") {
+      calls.push({ target: node.callee, args: node.arguments });
+    }
     if (
       node.type === "ImportDeclaration" &&
       typeof node.source.value === "string" &&
@@ -262,7 +287,50 @@ const rawSqlBindings = ({ module, program }: ParsedSource) => {
       bind(node.left.name, node.right, scope);
     }
   });
-  return { constructors, definitions, scopes, imports, exports, program };
+  const calledFunctions = (target: Node, seen = new Set<Node>()): Node[] => {
+    if (seen.has(target)) {
+      return [];
+    }
+    seen.add(target);
+    if (parameterInputs.has(target)) {
+      return [target];
+    }
+    if (target.type !== "Identifier") {
+      return [];
+    }
+    for (const scope of (scopes.get(target) ?? []).toReversed()) {
+      const bound = (definitions.get(target.name) ?? []).filter(
+        (definition) => definition.scope === scope,
+      );
+      if (bound.length > 0) {
+        return bound.flatMap(({ value }) => calledFunctions(value, seen));
+      }
+      if (parameterInputs.get(scope)?.has(target.name)) {
+        return [];
+      }
+    }
+    return [];
+  };
+  for (const { target, args } of calls) {
+    for (const fn of calledFunctions(target)) {
+      const inputs = parameterInputs.get(fn);
+      for (const [index, param] of sqlProducerParameters(fn).entries()) {
+        const supplied = args.at(index);
+        if (param.type === "Identifier" && supplied) {
+          inputs?.get(param.name)?.push(supplied);
+        }
+      }
+    }
+  }
+  return {
+    constructors,
+    definitions,
+    scopes,
+    parameterInputs,
+    imports,
+    exports,
+    program,
+  };
 };
 
 type SqlSource = { file: string; node: Node };
@@ -481,6 +549,15 @@ const citedKeyUsesSql = (payload: SqlSource, modules: SqlSourceModules) => {
           if (localDefinitions.length > 0) {
             for (const { value } of localDefinitions) {
               scan({ file, node: value });
+            }
+            return undefined;
+          }
+          const argumentsPassed = bindings.parameterInputs
+            .get(scope)
+            ?.get(part.name);
+          if (argumentsPassed) {
+            for (const argument of argumentsPassed) {
+              scan({ file, node: argument });
             }
             return undefined;
           }
@@ -1113,6 +1190,24 @@ test("citation key writes reject tagged SQL, SQL fragments and their aliases", (
           file,
           "const fragment = sql`open`; db.update(caseLawCitations).set({citationKey: citationFixtureKeyOf(otherText), resolutionStatus: fragment});",
         ],
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+test("citation key writers check the arguments passed to their parameters", () => {
+  const file = "src/tests/new-citation-fixture.test.ts";
+  const seed =
+    "const seed = (key) => db.insert(caseLawCitations).values({citationKey: key});";
+  expect(
+    rawCitationKeyProblems(
+      new Map([[file, [seed, 'seed(sql.raw("unsafe"));'].join("\n")]]),
+    ),
+  ).toEqual([expect.stringMatching(/:raw-sql-citation-key$/u)]);
+  expect(
+    rawCitationKeyProblems(
+      new Map([
+        [file, [seed, 'seed(citationFixtureKeyOf("other"));'].join("\n")],
       ]),
     ),
   ).toEqual([]);
