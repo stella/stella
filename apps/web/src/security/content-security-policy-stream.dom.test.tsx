@@ -22,6 +22,7 @@ import { expect, mock, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { sha256Base64 } from "@stll/sha256/bun";
 
+import { withRequestI18n } from "../i18n/request-i18n.server";
 import {
   ANONYMOUS_DOCUMENT_CACHE_CONTROL,
   responseCachePolicy,
@@ -96,14 +97,18 @@ const environment = {
 };
 
 // Serve as `server.ts` does: the server entry owns the request scope that
-// Start's cookie and header helpers read, and the policy wraps the render.
+// Start's cookie and header helpers read, the request locale lives in the
+// request's i18n scope, and the policy wraps the render.
 const serveDocument = async (
   request: Request,
   fetchResponse: () => Promise<Response>,
 ): Promise<Response> =>
   await createServerEntry({
     fetch: async () =>
-      await withContentSecurityPolicy({ environment, fetchResponse }),
+      await withRequestI18n(
+        async () =>
+          await withContentSecurityPolicy({ environment, fetchResponse }),
+      ),
   }).fetch(request);
 
 const assertInlineScriptNonces = async (response: Response, html: string) => {

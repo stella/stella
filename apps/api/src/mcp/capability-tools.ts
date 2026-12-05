@@ -777,6 +777,14 @@ const statusResponseMessage = (response: unknown): string => {
   return "The capability handler rejected the request";
 };
 
+const retryAfterMsOf = (responseBody: unknown): number | undefined =>
+  isRecord(responseBody) &&
+  typeof responseBody["retryAfterMs"] === "number" &&
+  Number.isFinite(responseBody["retryAfterMs"]) &&
+  responseBody["retryAfterMs"] >= 0
+    ? responseBody["retryAfterMs"]
+    : undefined;
+
 /** Map a safe-handler `status(code, body)` response onto the error envelope. */
 const mapStatusResponse = (
   statusCode: number,
@@ -793,12 +801,7 @@ const mapStatusResponse = (
           ? responseBody["hint"]
           : refusal.hint,
       retryable: refusal.retryable,
-      retryAfterMs:
-        typeof responseBody["retryAfterMs"] === "number" &&
-        Number.isFinite(responseBody["retryAfterMs"]) &&
-        responseBody["retryAfterMs"] >= 0
-          ? responseBody["retryAfterMs"]
-          : undefined,
+      retryAfterMs: retryAfterMsOf(responseBody),
       contactUrl:
         typeof responseBody["contactUrl"] === "string"
           ? responseBody["contactUrl"]
@@ -837,6 +840,9 @@ const mapStatusResponse = (
           : undefined,
       message,
       issues: isRecord(responseBody) ? responseBody["issues"] : undefined,
+      attachments: isRecord(responseBody)
+        ? responseBody["attachments"]
+        : undefined,
       hint:
         isRecord(responseBody) && typeof responseBody["hint"] === "string"
           ? responseBody["hint"]
@@ -845,6 +851,7 @@ const mapStatusResponse = (
         isRecord(responseBody) && typeof responseBody["retryable"] === "boolean"
           ? responseBody["retryable"]
           : undefined,
+      retryAfterMs: retryAfterMsOf(responseBody),
     }),
   );
 };

@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "Removing the queued messages of people who lose co-working in a thread is recorded on the share change's own audit entry in the same transaction (endedQueuedMessageIds), so the delete itself writes no second entry."
+}

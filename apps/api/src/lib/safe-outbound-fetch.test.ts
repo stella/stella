@@ -15,6 +15,7 @@ import {
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { fetchStreamFollowingRedirects } from "@/api/lib/redirect-fetch";
 import {
+  isOutboundResponseTooLarge,
   OUTBOUND_IPV6_POLICY,
   OUTBOUND_USER_AGENT,
   parseSafeOutboundUrl,
@@ -107,6 +108,7 @@ describe("bounded metadata transfers", () => {
           expect(result.error.message).toBe(
             "Response body exceeded size limit",
           );
+          expect(isOutboundResponseTooLarge(result.error)).toBe(true);
         }
       },
     );

@@ -10,12 +10,14 @@ import { Result } from "better-result";
  */
 import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 
+import type { ChatThreadContextMode } from "@stll/api-contract/chat-thread-shares";
 import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { aiMemories } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
@@ -45,6 +47,8 @@ type MemoryRow = {
 };
 
 type BuildMemoryPromptPartsProps = {
+  /** A shared thread reads firm and matter memories only, never one person's (`personalContextAllowed`). */
+  contextMode: ChatThreadContextMode;
   featureAccessSnapshot?: FeatureAccessSnapshot | undefined;
   /** Turns a memory's canonical links into this thread's chat refs. */
   hydrateRefs: (text: string) => string;
@@ -57,6 +61,7 @@ type BuildMemoryPromptPartsProps = {
 
 export const buildMemoryPromptParts = async ({
   featureAccessSnapshot,
+  contextMode,
   hydrateRefs,
   organizationId,
   userId,
@@ -123,10 +128,14 @@ export const buildMemoryPromptParts = async ({
               sourceMatterScope,
               or(
                 eq(aiMemories.scope, "organization"),
-                and(
-                  eq(aiMemories.scope, "user"),
-                  eq(aiMemories.userId, userId),
-                ),
+                ...(personalContextAllowed(contextMode, "personalMemory")
+                  ? [
+                      and(
+                        eq(aiMemories.scope, "user"),
+                        eq(aiMemories.userId, userId),
+                      ),
+                    ]
+                  : []),
                 ...(matterScope ? [matterScope] : []),
               ),
             ),

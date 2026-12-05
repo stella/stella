@@ -8,7 +8,7 @@ import {
   type FileTabSourceField,
   toRequestedFileTab,
 } from "@/components/inspector/open-entities.logic";
-import { getTranslator } from "@/i18n/i18n-store";
+import { getCoreTranslator } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -184,7 +184,7 @@ export const openEntityInInspector = async ({
       return { type: "opened" };
     }
     hideInspectorAfterFailedOpen();
-    notifyUserProblem(getTranslator()("errors.actionFailed"));
+    notifyUserProblem(getCoreTranslator()("errors.actionFailed"));
     return { type: "unsupported" };
   }
 
@@ -220,7 +220,7 @@ export const openEntityInInspector = async ({
     }
 
     hideInspectorAfterFailedOpen();
-    const t = getTranslator();
+    const t = getCoreTranslator();
     notifyUserProblem(t("errors.actionFailed"));
     return { type: "unsupported" };
   } catch (error) {
@@ -229,7 +229,7 @@ export const openEntityInInspector = async ({
       scope: { type: "handler", handlerId: "openEntityInInspector:failure" },
     });
     hideInspectorAfterFailedOpen();
-    const t = getTranslator();
+    const t = getCoreTranslator();
     notifyUserError(error, t("errors.actionFailed"));
     return { type: "unsupported" };
   }
@@ -284,7 +284,7 @@ export const openSourceBoundEntityFile = async ({
     if (isCurrent()) {
       hideInspectorAfterFailedOpen();
     }
-    const t = getTranslator();
+    const t = getCoreTranslator();
     notifyUserProblem(t("errors.actionFailed"));
     return false;
   } catch (error) {
@@ -298,7 +298,7 @@ export const openSourceBoundEntityFile = async ({
     if (isCurrent()) {
       hideInspectorAfterFailedOpen();
     }
-    const t = getTranslator();
+    const t = getCoreTranslator();
     notifyUserError(error, t("errors.actionFailed"));
     return false;
   }

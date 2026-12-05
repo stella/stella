@@ -292,6 +292,7 @@ export const TAGGED_FAILURE_REASON = {
   FetchBoundaryError: "tagged_failure",
   FileComparisonSweepError: "tagged_failure",
   FileDeliveryCapacityError: "tagged_failure",
+  FileDeliveryDigestMismatchError: "tagged_failure",
   FileDeliverySourceTooLarge: "tagged_failure",
   FileDeliverySourceUnavailable: "tagged_failure",
   FileDerivativeRepairError: "tagged_failure",
@@ -520,6 +521,7 @@ export const TAGGED_FAILURE_REASON = {
   SanctionsStartupProofError: "tagged_failure",
   SanctionsSubjectError: "tagged_failure",
   SandboxError: "tagged_failure",
+  SbirkaBudgetReplyError: "tagged_failure",
   ScanEngineError: "tagged_failure",
   SchedulerJobPauseError: "tagged_failure",
   SchedulerJobTimeoutError: "tagged_failure",
@@ -656,6 +658,18 @@ export const TAGGED_FAILURE_REASON = {
   ScimManagementError: "tagged_failure",
   sso_provisioning_error: "tagged_failure",
   robots_unavailable: "tagged_failure",
+  // Czech Collection of Deeds outcomes. A page the parser cannot read stays a
+  // defect so a changed register layout is seen.
+  company_not_found: "not_found",
+  filing_not_found: "not_found",
+  invalid_filing_id: "request_invalid",
+  invalid_ico: "request_invalid",
+  no_digital_copy: "not_found",
+  no_filings: "not_found",
+  too_large: "publisher_resource_limit",
+  unreadable_page: "tagged_failure",
+  unsupported_format: "publisher_resource_limit",
+  upstream_unavailable: "upstream_unavailable",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

@@ -20,6 +20,7 @@ import {
 import { accountExportDownloadScalingScenario } from "./account-exports";
 import apiLedger from "./api-scaling-ledger.json";
 import { asicPreviewScalingScenario } from "./asic-preview";
+import { businessRegistryFilingsScalingScenario } from "./business-registry-filings";
 import { cadesPreviewScalingScenario } from "./cades-preview";
 import {
   browseCalendarScalingScenario,
@@ -145,6 +146,7 @@ const measuredApiScenarios = [
   matterVocabularyScalingScenario,
   verifyQuoteApiScalingScenario,
   citationCheckApiScalingScenario,
+  businessRegistryFilingsScalingScenario,
   ...readScalingScenarios,
   ...writeScalingScenarios,
   memberBillingScalingScenario,
