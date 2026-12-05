@@ -1760,7 +1760,8 @@ if (!databaseUrl || !enabled) {
                 {
                   payloadHash:
                     retirement === "restored-payload"
-                      ? replacementHash
+                      ? (replacementHash ??
+                        panic("Missing superseded replacement hash"))
                       : old.payloadHash,
                   retryState: EVIDENCE_RETRY_STATE.HELD,
                   holdReason: EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
