@@ -10,8 +10,8 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readPublishedDecisionTextStates } from "@/api/lib/case-law/decision-text-availability";
 import type { DecisionTextState } from "@/api/lib/case-law/decision-text-availability";
+import { readPublishedDecisionTextStates } from "@/api/lib/case-law/published-decision-text-states";
 import { researchTextFailure } from "@/api/lib/case-law/research-answers";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { LIMITS } from "@/api/lib/limits";

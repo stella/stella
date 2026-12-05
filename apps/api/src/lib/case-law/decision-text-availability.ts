@@ -3,7 +3,6 @@ import type { Column, SQL } from "drizzle-orm";
 
 import { publishedCaseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
-import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
@@ -150,11 +149,3 @@ export const readDecisionTextStates = async (
     ]),
   );
 };
-
-/** `readDecisionTextStates` on the public-law connection, for tenant handlers. */
-export const readPublishedDecisionTextStates = async (
-  ids: readonly SafeId<"caseLawDecision">[],
-) =>
-  await caseLawPublicReadDb(
-    async (tx) => await readDecisionTextStates(tx, ids),
-  );
