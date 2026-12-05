@@ -39,7 +39,7 @@ import { folioCollabRoute } from "@/api/handlers/folio-collab/routes";
 import { createHttpApp } from "@/api/http/app";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
-import type { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createFileKey } from "@/api/lib/file-key";
 import { materializeFolioCollabRoomRecords } from "@/api/lib/files/folio-collab-room-materialization";
 import { resolveFolioCollabServiceRoom } from "@/api/lib/folio-collab-service-room";
@@ -58,7 +58,7 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 import {
   appendFolioCollabRoomRecords,
   FOLIO_COLLAB_RECORDS_MAX_BATCH,
-  takeOverFolioCollabRoom,
+  loadFolioCollabRoomRecords,
 } from "./folio-collab-room-records";
 
 const ORIGINAL_TEXT = "The parties agree.";
@@ -68,9 +68,9 @@ const { DATABASE_URL: databaseUrl, STELLA_RUN_POSTGRES_TESTS: postgresGate } =
 const testState = createTestState({ file: import.meta.path, config: env });
 
 const refusalOf = (
-  result: { status: "ok" } | { status: "error"; error: HandlerError },
+  result: { status: "ok" } | { status: "error"; error: unknown },
 ) =>
-  result.status === "error"
+  result.status === "error" && HandlerError.is(result.error)
     ? result.error
     : panic("Expected the room operation to be refused");
 
@@ -210,7 +210,9 @@ if (databaseUrl && postgresGate === "true") {
 
     test("fences stale holders even when they replay a committed append", async () => {
       await withRoom(async (value) => {
-        const first = (await takeOverFolioCollabRoom(value)).unwrap();
+        const first = (
+          await loadFolioCollabRoomRecords(value, "takeOver")
+        ).unwrap();
         const append = {
           value,
           term: first.term,
@@ -220,7 +222,9 @@ if (databaseUrl && postgresGate === "true") {
         expect((await appendFolioCollabRoomRecords(append)).unwrap()).toEqual({
           nextSeq: 1,
         });
-        const successor = (await takeOverFolioCollabRoom(value)).unwrap();
+        const successor = (
+          await loadFolioCollabRoomRecords(value, "takeOver")
+        ).unwrap();
         expect(successor.term).toBe(first.term + 1);
         expect(successor.records).toEqual(append.records);
         const stale = await appendFolioCollabRoomRecords(append);
@@ -235,8 +239,8 @@ if (databaseUrl && postgresGate === "true") {
     test("only the current term may append after two simultaneous takeovers", async () => {
       await withRoom(async (value) => {
         const holders = await Promise.all([
-          takeOverFolioCollabRoom(value),
-          takeOverFolioCollabRoom(value),
+          loadFolioCollabRoomRecords(value, "takeOver"),
+          loadFolioCollabRoomRecords(value, "takeOver"),
         ]);
         const candidates = holders.map((holder, index) => ({
           term: holder.unwrap().term,
@@ -265,14 +269,17 @@ if (databaseUrl && postgresGate === "true") {
         }
         expect(new Set(candidates.map(({ term }) => term)).size).toBe(2);
         expect(
-          (await takeOverFolioCollabRoom(value)).unwrap().records,
+          (await loadFolioCollabRoomRecords(value, "takeOver")).unwrap()
+            .records,
         ).toHaveLength(1);
       });
     });
 
     test("rejects gaps, changed replays, overlaps and malformed batches without partial writes", async () => {
       await withRoom(async (value) => {
-        const { term } = (await takeOverFolioCollabRoom(value)).unwrap();
+        const { term } = (
+          await loadFolioCollabRoomRecords(value, "takeOver")
+        ).unwrap();
         const append = (fromSeq: number, records: readonly unknown[]) =>
           appendFolioCollabRoomRecords({ value, term, fromSeq, records });
         const firstBatch = [leaseRecord(0), leaseRecord(1)];
@@ -308,23 +315,28 @@ if (databaseUrl && postgresGate === "true") {
           status: 409,
           code: FOLIO_COLLAB_RECORD_REFUSAL.seqConflict,
         });
-        expect((await takeOverFolioCollabRoom(value)).unwrap().records).toEqual(
-          [...firstBatch, leaseRecord(2)],
-        );
+        expect(
+          (await loadFolioCollabRoomRecords(value, "takeOver")).unwrap()
+            .records,
+        ).toEqual([...firstBatch, leaseRecord(2)]);
       });
     });
 
     test("scopes writes to the resolved room, workspace and organization", async () => {
       await withRoom(async (value) => {
         await withRoom(async (other) => {
-          const { term } = (await takeOverFolioCollabRoom(value)).unwrap();
+          const { term } = (
+            await loadFolioCollabRoomRecords(value, "takeOver")
+          ).unwrap();
           for (const mismatched of [
             { ...value, organizationId: other.organizationId },
             { ...value, workspaceId: other.workspaceId },
             { ...value, roomId: other.roomId },
           ]) {
             expect(
-              refusalOf(await takeOverFolioCollabRoom(mismatched)).status,
+              refusalOf(
+                await loadFolioCollabRoomRecords(mismatched, "takeOver"),
+              ).status,
             ).toBe(404);
             expect(
               refusalOf(
@@ -377,9 +389,9 @@ if (databaseUrl && postgresGate === "true") {
                   .from(folioCollabRoomRecords),
             ),
           ).toEqual([]);
-          expect((await takeOverFolioCollabRoom(other)).unwrap()).toMatchObject(
-            { term: 1, records: [] },
-          );
+          expect(
+            (await loadFolioCollabRoomRecords(other, "takeOver")).unwrap(),
+          ).toMatchObject({ term: 1, records: [] });
         }, otherMatter);
       });
     });
@@ -479,7 +491,7 @@ if (databaseUrl && postgresGate === "true") {
         const fakeS3 = startFakeS3();
         try {
           const { term, seedKey } = (
-            await takeOverFolioCollabRoom(value)
+            await loadFolioCollabRoomRecords(value, "takeOver")
           ).unwrap();
           expect(seedKey).toBe(
             createFileKey({
@@ -551,7 +563,9 @@ if (databaseUrl && postgresGate === "true") {
             fromSeq = appended.unwrap().nextSeq;
             offset += addition.length;
           }
-          const takeover = (await takeOverFolioCollabRoom(value)).unwrap();
+          const takeover = (
+            await loadFolioCollabRoomRecords(value, "takeOver")
+          ).unwrap();
           const successor = restoreCanonicalRoomAuthority({
             document,
             records: takeover.records,
@@ -575,7 +589,9 @@ if (databaseUrl && postgresGate === "true") {
     test("append query count stays fixed as room history grows", async () => {
       const measure = async (historySize: number) =>
         await withRoom(async (value) => {
-          const { term } = (await takeOverFolioCollabRoom(value)).unwrap();
+          const { term } = (
+            await loadFolioCollabRoomRecords(value, "takeOver")
+          ).unwrap();
           const history = Array.from({ length: historySize }, (_, index) =>
             leaseRecord(index),
           );
@@ -609,7 +625,9 @@ if (databaseUrl && postgresGate === "true") {
 
     test("takeover returns ordered records across database pages", async () => {
       await withRoom(async (value) => {
-        const { term } = (await takeOverFolioCollabRoom(value)).unwrap();
+        const { term } = (
+          await loadFolioCollabRoomRecords(value, "takeOver")
+        ).unwrap();
         const firstPage = Array.from(
           { length: FOLIO_COLLAB_RECORDS_MAX_BATCH },
           (_, i) => leaseRecord(i),
@@ -628,109 +646,104 @@ if (databaseUrl && postgresGate === "true") {
           records: [last],
         });
         expect(second.unwrap().nextSeq).toBe(firstPage.length + 1);
-        expect((await takeOverFolioCollabRoom(value)).unwrap().records).toEqual(
-          [...firstPage, last],
-        );
+        expect(
+          (await loadFolioCollabRoomRecords(value, "takeOver")).unwrap()
+            .records,
+        ).toEqual([...firstPage, last]);
       });
     });
 
-    const termFenceProperty =
-      "interleaved appends only store contiguous sequence numbers under the current term";
     // timeout: The property can run hundreds of transactions against local Postgres.
-    test(
-      termFenceProperty,
-      async () => {
-        await assertProperty(
-          termFenceProperty,
-          fc.asyncProperty(
-            fc.array(
-              fc.oneof(
-                fc.constant({ type: "takeOver" } as const),
-                fc.record({
-                  type: fc.constant("append" as const),
-                  holderAge: fc.nat(2),
-                  fromSeqOffset: fc.integer({ min: -2, max: 2 }),
-                  count: fc.integer({ min: 1, max: 3 }),
-                }),
-              ),
-              { minLength: 1, maxLength: 24 },
+    test("interleaved appends only store contiguous sequence numbers under the current term", async () => {
+      await assertProperty(
+        "interleaved appends only store contiguous sequence numbers under the current term",
+        fc.asyncProperty(
+          fc.array(
+            fc.oneof(
+              fc.constant({ type: "takeOver" } as const),
+              fc.record({
+                type: fc.constant("append" as const),
+                holderAge: fc.nat(2),
+                fromSeqOffset: fc.integer({ min: -2, max: 2 }),
+                count: fc.integer({ min: 1, max: 3 }),
+              }),
             ),
-            async (steps) => {
-              await withRoom(async (value) => {
-                let currentTerm = (
-                  await takeOverFolioCollabRoom(value)
-                ).unwrap().term;
-                const expectedRows: {
-                  seq: number;
-                  term: number;
-                  record: ReturnType<typeof leaseRecord>;
-                }[] = [];
-
-                for (const [index, step] of steps.entries()) {
-                  if (step.type === "takeOver") {
-                    const loaded = (
-                      await takeOverFolioCollabRoom(value)
-                    ).unwrap();
-                    expect(loaded.term).toBe(++currentTerm);
-                    expect(loaded.records).toEqual(
-                      expectedRows.map(({ record }) => record),
-                    );
-                    continue;
-                  }
-                  const term = Math.max(0, currentTerm - step.holderAge);
-                  const fromSeq = Math.max(
-                    0,
-                    expectedRows.length + step.fromSeqOffset,
-                  );
-                  const records = Array.from({ length: step.count }, (_, i) =>
-                    leaseRecord(index * 3 + i),
-                  );
-                  const result = await appendFolioCollabRoomRecords({
-                    value,
-                    term,
-                    fromSeq,
-                    records,
-                  });
-                  if (term !== currentTerm) {
-                    expect(refusalOf(result).code).toBe(
-                      FOLIO_COLLAB_RECORD_REFUSAL.staleTerm,
-                    );
-                  } else if (fromSeq !== expectedRows.length) {
-                    expect(refusalOf(result).code).toBe(
-                      FOLIO_COLLAB_RECORD_REFUSAL.seqConflict,
-                    );
-                  } else {
-                    expect(result.unwrap().nextSeq).toBe(
-                      fromSeq + records.length,
-                    );
-                    expectedRows.push(
-                      ...records.map((record, i) => ({
-                        seq: fromSeq + i,
-                        term,
-                        record,
-                      })),
-                    );
-                  }
-                }
-
-                const stored = await db
-                  .select({
-                    seq: folioCollabRoomRecords.seq,
-                    term: folioCollabRoomRecords.term,
-                    record: folioCollabRoomRecords.record,
-                  })
-                  .from(folioCollabRoomRecords)
-                  .where(eq(folioCollabRoomRecords.roomId, value.roomId))
-                  .orderBy(folioCollabRoomRecords.seq);
-                expect(stored).toEqual(expectedRows);
-              });
-            },
+            { minLength: 1, maxLength: 24 },
           ),
-          { numRuns: 32 },
-        );
-      },
-      30_000,
-    );
+          async (steps) => {
+            await withRoom(async (value) => {
+              let currentTerm = (
+                await loadFolioCollabRoomRecords(value, "takeOver")
+              ).unwrap().term;
+              const expectedRows: {
+                seq: number;
+                term: number;
+                record: ReturnType<typeof leaseRecord>;
+              }[] = [];
+
+              for (const [index, step] of steps.entries()) {
+                if (step.type === "takeOver") {
+                  const loaded = (
+                    await loadFolioCollabRoomRecords(value, "takeOver")
+                  ).unwrap();
+                  expect(loaded.term).toBe(++currentTerm);
+                  expect(loaded.records).toEqual(
+                    expectedRows.map(({ record }) => record),
+                  );
+                  continue;
+                }
+                const term = Math.max(0, currentTerm - step.holderAge);
+                const fromSeq = Math.max(
+                  0,
+                  expectedRows.length + step.fromSeqOffset,
+                );
+                const records = Array.from({ length: step.count }, (_, i) =>
+                  leaseRecord(index * 3 + i),
+                );
+                const result = await appendFolioCollabRoomRecords({
+                  value,
+                  term,
+                  fromSeq,
+                  records,
+                });
+                if (term !== currentTerm) {
+                  expect(refusalOf(result).code).toBe(
+                    FOLIO_COLLAB_RECORD_REFUSAL.staleTerm,
+                  );
+                } else if (fromSeq !== expectedRows.length) {
+                  expect(refusalOf(result).code).toBe(
+                    FOLIO_COLLAB_RECORD_REFUSAL.seqConflict,
+                  );
+                } else {
+                  expect(result.unwrap().nextSeq).toBe(
+                    fromSeq + records.length,
+                  );
+                  expectedRows.push(
+                    ...records.map((record, i) => ({
+                      seq: fromSeq + i,
+                      term,
+                      record,
+                    })),
+                  );
+                }
+              }
+
+              const stored = await db
+                .select({
+                  seq: folioCollabRoomRecords.seq,
+                  term: folioCollabRoomRecords.term,
+                  record: folioCollabRoomRecords.record,
+                })
+                .from(folioCollabRoomRecords)
+                .where(eq(folioCollabRoomRecords.roomId, value.roomId))
+                .orderBy(folioCollabRoomRecords.seq);
+              expect(stored).toEqual(expectedRows);
+            });
+          },
+        ),
+        { numRuns: 32 },
+      );
+    }, 30_000);
   });
 } else {
   describe.skip("folio collaboration room records (Postgres)", () => {
