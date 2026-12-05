@@ -8,12 +8,13 @@ import {
   parseEvalCliArgs,
   redirectEvalConsole,
   renderEvalReport,
+  renderEvalSpend,
   rescoreEval,
   runEval,
   summarizeEvalRuns,
   writeAndFlush,
 } from "./harness";
-import type { EvalColumn, EvalDefinition } from "./harness";
+import type { EvalColumn, EvalDefinition, EvalRunPricer } from "./harness";
 
 type Detail = { words: number };
 
@@ -46,20 +47,34 @@ const definition: EvalDefinition<string, { id: string }, Detail> = {
   summarize: (details) => `details ${String(details.length)}`,
 };
 
-const run = async (
-  options: { models?: string[]; runs?: number; scenarioFilter?: string } = {},
-) =>
+/** One dollar a run; `unpriced` stands for a model with no known rate. */
+const priceFor: EvalRunPricer = (modelId) =>
+  modelId === "unpriced" ? null : () => 1;
+
+type RunOptions = {
+  models?: string[];
+  runs?: number;
+  scenarioFilter?: string;
+  maxUsd?: number;
+};
+
+const runWithSpend = async (options: RunOptions = {}) =>
   await runEval({
     definition,
     options: {
       models: ["model-a"],
       runs: 1,
       scenarioFilter: null,
+      maxUsd: null,
       flags: new Map<never, string | null>(),
       ...options,
     },
+    priceFor,
     log: () => {},
   });
+
+const run = async (options: RunOptions = {}) =>
+  (await runWithSpend(options)).map(({ records }) => records);
 
 describe("runEval", () => {
   test("records one run per model, scenario and repeat", async () => {
@@ -164,8 +179,10 @@ describe("runEval", () => {
         models: ["model-a"],
         runs: 1,
         scenarioFilter: null,
+        maxUsd: null,
         flags: new Map([["out-dir", "/tmp/out"]]),
       },
+      priceFor,
       log: () => {},
     });
 
@@ -188,13 +205,95 @@ describe("runEval", () => {
         models: ["model-a"],
         runs: 2,
         scenarioFilter: null,
+        maxUsd: null,
         flags: new Map<never, string | null>(),
       },
+      priceFor,
       log: () => {},
     });
 
     expect(result.isErr() && result.error.message).toBe("bad flag value");
     expect(ran).toBe(0);
+  });
+});
+
+describe("runEval with a spending limit", () => {
+  test("reports no spend without a limit", async () => {
+    expect((await runWithSpend()).unwrap().spend).toBeNull();
+  });
+
+  test("stops before the next run once the limit is reached and counts the skipped runs", async () => {
+    const { records, spend } = (
+      await runWithSpend({ runs: 2, maxUsd: 2 })
+    ).unwrap();
+
+    expect(
+      records.map(({ scenarioId, repeat }) => [scenarioId, repeat]),
+    ).toEqual([
+      ["passes", 1],
+      ["passes", 2],
+    ]);
+    expect(spend).toEqual({
+      maxUsd: 2,
+      spentUsd: 2,
+      unpricedRuns: 0,
+      skippedRuns: 4,
+    });
+  });
+
+  test("a run that reported no tokens is counted as unpriced, not as free", async () => {
+    const { records, spend } = (await runWithSpend({ maxUsd: 10 })).unwrap();
+
+    expect(records).toHaveLength(3);
+    expect(spend).toEqual({
+      maxUsd: 10,
+      spentUsd: 2,
+      unpricedRuns: 1,
+      skippedRuns: 0,
+    });
+  });
+
+  test("a model with no known rate is a usage error under a limit only", async () => {
+    const limited = await runWithSpend({ models: ["unpriced"], maxUsd: 1 });
+
+    expect(limited.isErr() && limited.error.message).toContain(
+      "--max-usd cannot price unpriced",
+    );
+    expect((await run({ models: ["unpriced"] })).unwrap()).toHaveLength(3);
+  });
+
+  test("a model that does not resolve costs nothing and is not refused", async () => {
+    const { spend } = (
+      await runWithSpend({ models: ["unknown"], maxUsd: 1 })
+    ).unwrap();
+
+    expect(spend).toMatchObject({ spentUsd: 0, unpricedRuns: 0 });
+  });
+});
+
+describe("renderEvalSpend", () => {
+  test("names the total alone when every run was priced and none skipped", () => {
+    expect(
+      renderEvalSpend({
+        maxUsd: 5,
+        spentUsd: 0.12345,
+        unpricedRuns: 0,
+        skippedRuns: 0,
+      }),
+    ).toBe("spent $0.1235 of --max-usd 5");
+  });
+
+  test("names unpriced and skipped runs", () => {
+    expect(
+      renderEvalSpend({
+        maxUsd: 1,
+        spentUsd: 1.2,
+        unpricedRuns: 2,
+        skippedRuns: 7,
+      }),
+    ).toBe(
+      "spent $1.2000 of --max-usd 1; 2 run(s) reported no tokens and are not in that total; limit reached, 7 run(s) skipped",
+    );
   });
 });
 
@@ -492,6 +591,7 @@ describe("parseEvalCliArgs", () => {
       models: ["model-a"],
       runs: 1,
       scenarioFilter: null,
+      maxUsd: null,
       jsonPath: null,
       flags: new Map<never, string | null>(),
     });
@@ -509,6 +609,8 @@ describe("parseEvalCliArgs", () => {
           "fails",
           "--json",
           "/tmp/out.json",
+          "--max-usd",
+          "1.5",
         ],
         { defaultModels: ["model-a"] },
       ).unwrap(),
@@ -517,6 +619,7 @@ describe("parseEvalCliArgs", () => {
       models: ["a", "openrouter::b/c"],
       runs: 3,
       scenarioFilter: "fails",
+      maxUsd: 1.5,
       jsonPath: "/tmp/out.json",
       flags: new Map<never, string | null>(),
     });
@@ -549,7 +652,7 @@ describe("parseEvalCliArgs", () => {
     });
   });
 
-  test.each(["--models", "--runs", "--out-dir"])(
+  test.each(["--models", "--runs", "--max-usd", "--out-dir"])(
     "--rescore refuses %s, which only a model run reads",
     (flag) => {
       const result = parseEvalCliArgs(
@@ -578,6 +681,9 @@ describe("parseEvalCliArgs", () => {
     [["--runs", "0"]],
     [["--runs", "21"]],
     [["--runs", "two"]],
+    [["--max-usd", "0"]],
+    [["--max-usd", "-1"]],
+    [["--max-usd", "five"]],
     [["--models", " , "]],
     [["--task", "fails"]],
     [["--out-dir", "/tmp/out"]],

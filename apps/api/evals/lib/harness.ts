@@ -13,6 +13,8 @@ import * as v from "valibot";
 import { toJsonValue } from "@/api/lib/json-value";
 import type { JsonValue } from "@/api/lib/json-value";
 
+import { usdPriceFor } from "./run-cost";
+
 export const EVAL_OUTCOME = {
   pass: "pass",
   fail: "fail",
@@ -117,7 +119,24 @@ type EvalRunOptions<TFlag extends string> = {
   models: readonly string[];
   runs: number;
   scenarioFilter: string | null;
+  /** Null when the run has no spending limit. */
+  maxUsd: number | null;
   flags: EvalFlagValues<TFlag>;
+};
+
+/** How to price one run of a model from its reported tokens, in USD; null
+ *  when the model has no known rate. */
+export type EvalRunPricer = (
+  modelId: string,
+) => ((usage: TokenUsage) => number) | null;
+
+export type EvalSpend = {
+  maxUsd: number;
+  spentUsd: number;
+  /** Runs that reported no tokens, so `spentUsd` leaves their cost out. */
+  unpricedRuns: number;
+  /** Runs skipped because the limit was reached. */
+  skippedRuns: number;
 };
 
 export class EvalUsageError extends TaggedError("EvalUsageError")<{
@@ -132,6 +151,7 @@ type RunEvalArgs<
 > = {
   definition: EvalDefinition<TModel, TScenario, TDetail, TFlag>;
   options: EvalRunOptions<TFlag>;
+  priceFor: EvalRunPricer;
   log: (line: string) => void;
 };
 
@@ -231,6 +251,16 @@ const scoredRecord = async <TDetail extends JsonValue>(
       };
 };
 
+type EvalRunOutput<TDetail extends JsonValue> = {
+  records: EvalRunRecord<TDetail>[];
+  /** Null when the run had no spending limit. */
+  spend: EvalSpend | null;
+};
+
+/**
+ * With a spending limit, the cost so far is checked before each run, so the
+ * total can pass the limit by the cost of one run.
+ */
 export const runEval = async <
   TModel,
   TScenario extends { id: string },
@@ -239,9 +269,10 @@ export const runEval = async <
 >({
   definition,
   options,
+  priceFor,
   log,
 }: RunEvalArgs<TModel, TScenario, TDetail, TFlag>): Promise<
-  Result<EvalRunRecord<TDetail>[], EvalUsageError>
+  Result<EvalRunOutput<TDetail>, EvalUsageError>
 > => {
   const selected = selectScenarios(definition, options.scenarioFilter);
   if (Result.isError(selected)) {
@@ -253,51 +284,95 @@ export const runEval = async <
     return Result.err(flagCheck.error);
   }
   const targets = await definition.resolveModels(options.models);
-  const records: EvalRunRecord<TDetail>[] = [];
-  for (const target of targets) {
-    for (const scenario of scenarios) {
-      for (let repeat = 1; repeat <= options.runs; repeat += 1) {
-        log(`${target.id} · ${scenario.id} · run ${String(repeat)}`);
-        const identity = {
-          evalId: definition.id,
-          modelId: target.id,
-          scenarioId: scenario.id,
-          repeat,
-        };
-        switch (target.type) {
-          case "resolution-error":
-            records.push({
-              ...identity,
-              outcome: EVAL_OUTCOME.error,
-              issues: [target.message],
-              latencyMs: 0,
-              usage: null,
-              detail: null,
-            });
-            break;
-          case "resolved":
-            records.push(
-              await scoredRecord(
-                identity,
-                async () =>
-                  await definition.run({
-                    model: target.model,
-                    modelId: target.id,
-                    scenario,
-                    repeat,
-                    flags: options.flags,
-                  }),
-              ),
-            );
-            break;
-          default:
-            target satisfies never;
-            panic(`Unhandled model target: ${String(target)}`);
-        }
+  const { maxUsd } = options;
+  const prices = new Map<string, (usage: TokenUsage) => number>();
+  if (maxUsd !== null) {
+    for (const target of targets) {
+      const price = target.type === "resolved" ? priceFor(target.id) : null;
+      if (target.type === "resolved" && price === null) {
+        return Result.err(
+          new EvalUsageError({
+            message: `--max-usd cannot price ${target.id}: the model catalog has no rate for it`,
+          }),
+        );
+      }
+      if (price !== null) {
+        prices.set(target.id, price);
       }
     }
   }
-  return Result.ok(records);
+  const planned = targets.flatMap((target) =>
+    scenarios.flatMap((scenario) =>
+      Array.from({ length: options.runs }, (_, index) => ({
+        target,
+        scenario,
+        repeat: index + 1,
+      })),
+    ),
+  );
+  const records: EvalRunRecord<TDetail>[] = [];
+  let spentUsd = 0;
+  let unpricedRuns = 0;
+  for (const { target, scenario, repeat } of planned) {
+    if (maxUsd !== null && spentUsd >= maxUsd) {
+      break;
+    }
+    log(`${target.id} · ${scenario.id} · run ${String(repeat)}`);
+    const identity = {
+      evalId: definition.id,
+      modelId: target.id,
+      scenarioId: scenario.id,
+      repeat,
+    };
+    switch (target.type) {
+      case "resolution-error":
+        records.push({
+          ...identity,
+          outcome: EVAL_OUTCOME.error,
+          issues: [target.message],
+          latencyMs: 0,
+          usage: null,
+          detail: null,
+        });
+        break;
+      case "resolved": {
+        const record = await scoredRecord(
+          identity,
+          async () =>
+            await definition.run({
+              model: target.model,
+              modelId: target.id,
+              scenario,
+              repeat,
+              flags: options.flags,
+            }),
+        );
+        records.push(record);
+        const price = prices.get(target.id);
+        if (price !== undefined && record.usage !== null) {
+          spentUsd += price(record.usage);
+        } else if (price !== undefined) {
+          unpricedRuns += 1;
+        }
+        break;
+      }
+      default:
+        target satisfies never;
+        panic(`Unhandled model target: ${String(target)}`);
+    }
+  }
+  return Result.ok({
+    records,
+    spend:
+      maxUsd === null
+        ? null
+        : {
+            maxUsd,
+            spentUsd,
+            unpricedRuns,
+            skippedRuns: planned.length - records.length,
+          },
+  });
 };
 
 // The per-category token breakdowns a provider may add are not carried back:
@@ -529,6 +604,24 @@ export const renderEvalReport = <TDetail extends JsonValue>(
   return lines.join("\n");
 };
 
+export const renderEvalSpend = ({
+  maxUsd,
+  spentUsd,
+  unpricedRuns,
+  skippedRuns,
+}: EvalSpend): string =>
+  [
+    `spent $${spentUsd.toFixed(4)} of --max-usd ${String(maxUsd)}`,
+    ...(unpricedRuns === 0
+      ? []
+      : [
+          `${String(unpricedRuns)} run(s) reported no tokens and are not in that total`,
+        ]),
+    ...(skippedRuns === 0
+      ? []
+      : [`limit reached, ${String(skippedRuns)} run(s) skipped`]),
+  ].join("; ");
+
 // Every run is a paid request; keep a typo from turning into a bill.
 const MAX_RUNS = 20;
 
@@ -539,7 +632,14 @@ export type EvalCliOptions<TFlag extends string> = {
   | { type: "rescore"; path: string; scenarioFilter: string | null }
 );
 
-const SHARED_FLAGS = ["models", "runs", "scenario", "json", "rescore"] as const;
+const SHARED_FLAGS = [
+  "models",
+  "runs",
+  "scenario",
+  "json",
+  "rescore",
+  "max-usd",
+] as const;
 
 type EvalCliShape<TFlag extends string> = {
   defaultModels: readonly string[];
@@ -585,7 +685,7 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
   const jsonPath = value("json") ?? null;
   const rescorePath = value("rescore");
   if (rescorePath !== undefined) {
-    const refused = ["models", "runs", ...flags].filter(
+    const refused = ["models", "runs", "max-usd", ...flags].filter(
       (flag) => value(flag) !== undefined,
     );
     return refused.length === 0
@@ -611,6 +711,15 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
       }),
     );
   }
+  const maxUsdGiven = value("max-usd");
+  const maxUsd = maxUsdGiven === undefined ? null : Number(maxUsdGiven);
+  if (maxUsd !== null && !(Number.isFinite(maxUsd) && maxUsd > 0)) {
+    return Result.err(
+      new EvalUsageError({
+        message: `--max-usd takes a positive number of US dollars, got "${String(maxUsdGiven)}"`,
+      }),
+    );
+  }
   const modelSpecs =
     models === undefined
       ? defaultModels
@@ -628,6 +737,7 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
     models: modelSpecs,
     runs: runCount,
     scenarioFilter,
+    maxUsd,
     jsonPath,
     flags: new Map(flags.map((flag) => [flag, value(flag) ?? null])),
   });
@@ -730,8 +840,8 @@ export const writeAndFlush = async (
  * prints the Markdown report, and writes the full record when `--json` is
  * given; with `--rescore` it scores a recorded file again and calls no
  * model. Only the report goes to stdout; anything a library logs goes to
- * stderr. Exits non-zero when a run could not be scored, so a run that
- * measured nothing does not read as a result.
+ * stderr. Exits non-zero when a run could not be scored or `--max-usd`
+ * skipped one, so a run that measured nothing does not read as a result.
  */
 export const runEvalCli = async <
   TModel,
@@ -751,8 +861,10 @@ export const runEvalCli = async <
     };
     switch (options.type) {
       case "run": {
-        const runs = yield* Result.await(runEval({ definition, options, log }));
-        return Result.ok({ options, runs });
+        const { records, spend } = yield* Result.await(
+          runEval({ definition, options, priceFor: usdPriceFor, log }),
+        );
+        return Result.ok({ options, runs: records, spend });
       }
       case "rescore": {
         const recorded = yield* Result.await(readRecordedEval(options.path));
@@ -764,7 +876,7 @@ export const runEvalCli = async <
             log,
           }),
         );
-        return Result.ok({ options, runs });
+        return Result.ok({ options, runs, spend: null });
       }
       default:
         options satisfies never;
@@ -776,10 +888,10 @@ export const runEvalCli = async <
     process.exitCode = 2;
     return;
   }
-  const { options, runs } = outcome.value;
+  const { options, runs, spend } = outcome.value;
   const written = await writeAndFlush(
     process.stdout,
-    `${renderEvalReport(definition, runs)}\n`,
+    `${renderEvalReport(definition, runs)}\n${spend === null ? "" : `\n${renderEvalSpend(spend)}\n`}`,
   );
   if (Result.isError(written)) {
     process.stderr.write(`${written.error.message}\n`);
@@ -791,13 +903,16 @@ export const runEvalCli = async <
     await Bun.write(
       options.jsonPath,
       JSON.stringify(
-        { eval: definition.id, startedAt, summary, runs },
+        { eval: definition.id, startedAt, summary, spend, runs },
         null,
         2,
       ),
     );
   }
-  if (summary.some((model) => model.errors > 0)) {
+  if (
+    summary.some((model) => model.errors > 0) ||
+    (spend !== null && spend.skippedRuns > 0)
+  ) {
     process.exitCode = 1;
   }
 };
