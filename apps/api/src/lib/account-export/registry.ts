@@ -123,6 +123,12 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.noUserContent,
   },
+  // What a rewrite of a shared thread replaced, kept with that thread: work
+  // shared in the organization, never a thread personal to the member.
+  chat_message_rewrites: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
   // Who else may read a thread: ids and a role, no content of the member's.
   chat_thread_shares: {
     type: "exempt",

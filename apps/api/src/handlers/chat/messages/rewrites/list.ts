@@ -140,8 +140,12 @@ const getMessageRewrites = createSafeRootHandler(
         }),
         author: personOrNull(row.authorUserId),
       };
-      const removed = removedOf.get(row.rewriteId) ?? [];
-      removedOf.set(row.rewriteId, removed);
+      // One list per rewrite, shared by its replaced message's entry.
+      let removed = removedOf.get(row.rewriteId);
+      if (removed === undefined) {
+        removed = [];
+        removedOf.set(row.rewriteId, removed);
+      }
       if (row.fate === CHAT_MESSAGE_REWRITE_FATE.replaced) {
         rewrites.set(row.rewriteId, {
           rewriteId: row.rewriteId,

@@ -105,6 +105,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     resourceType: RESOURCE_TYPE.CHAT_MESSAGE,
   },
   chatMessageRevision: { type: "non_resource", reason: "subresource" },
+  chatMessageRewrite: { type: "non_resource", reason: "subresource" },
   chatTurn: { type: "non_resource", reason: "workflow" },
   chatThreadCompaction: { type: "non_resource", reason: "projection" },
   chatThread: {

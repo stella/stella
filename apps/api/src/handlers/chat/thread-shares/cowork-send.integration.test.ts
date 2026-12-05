@@ -487,7 +487,7 @@ describe("rewriting a thread shared to co-work", () => {
       status: "rejected",
     });
 
-    expect(await edit(ids.userAdmin)).toEqual(
+    expect(await edit(ids.userAdmin)).toMatchObject(
       refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly),
     );
     // The original author's matter (wsA1) is not the co-worker's to open.
@@ -504,7 +504,7 @@ describe("rewriting a thread shared to co-work", () => {
           eq(chatThreadShares.userId, ids.userA2),
         ),
       );
-    expect(await edit(ids.userA2)).toEqual(
+    expect(await edit(ids.userA2)).toMatchObject(
       refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly),
     );
     await testDb

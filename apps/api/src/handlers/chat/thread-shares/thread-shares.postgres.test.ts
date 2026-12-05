@@ -1594,12 +1594,20 @@ const rewriteTests = () => {
         });
       });
       expect(Result.isOk(kept)).toBe(true);
-      const [replaced] = await fixture.db
-        .select({ rewriteId: chatMessageRewrites.rewriteId })
-        .from(chatMessageRewrites)
-        .where(eq(chatMessageRewrites.messageId, question.id));
+      // Read as the co-worker: the table's own role reads none of it.
+      const replaced = await safeDbOf(
+        fixture,
+        "colleague",
+      )(
+        async (tx) =>
+          await tx
+            .select({ rewriteId: chatMessageRewrites.rewriteId })
+            .from(chatMessageRewrites)
+            .where(eq(chatMessageRewrites.messageId, question.id)),
+      );
       const rewriteId =
-        replaced?.rewriteId ?? panic("The rewrite was not kept");
+        (Result.isOk(replaced) ? replaced.value.at(0)?.rewriteId : undefined) ??
+        panic("The rewrite was not kept");
       expect(audits).toEqual([
         expect.objectContaining({
           resourceId: question.id,

@@ -280,6 +280,10 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     kind: "no-web-caller",
     calls: [],
   },
+  "chat/messages/rewrites/list.ts": {
+    kind: "no-web-caller",
+    calls: [],
+  },
   "organization-settings/get.ts": {
     kind: "keyed",
     calls: ['api["organization-settings"].get'],
