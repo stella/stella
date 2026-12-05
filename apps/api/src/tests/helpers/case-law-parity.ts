@@ -48,7 +48,7 @@ const parityOutputOf = ({
 };
 
 const PARITY_FIXTURES = {
-  [ADAPTER_KEYS.EU_ECJ]: euEcjFixture,
+  [ADAPTER_KEYS.EU_ECJ]: (documentUrl: URL) => euEcjFixture({ documentUrl }),
   [ADAPTER_KEYS.HU_BHGY]: huBhgyFixture,
   [ADAPTER_KEYS.UK_FCL]: ukFclFixture,
   [ADAPTER_KEYS.PL_NSA]: plNsaFixture,

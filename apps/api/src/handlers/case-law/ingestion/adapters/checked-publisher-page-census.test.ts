@@ -287,7 +287,7 @@ const formexCase = (type: "xml" | "zip", mime: string): PageCase => ({
   matches: ({ headers }) => headers.get("accept")?.includes("fmx4") === true,
   enrolled: true,
   mime,
-  run: euEcjFixture().buildDecision,
+  run: euEcjFixture({ allowPendingPart: true }).buildDecision,
   expectOutcome: expectFormexOutcome,
 });
 

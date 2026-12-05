@@ -48,6 +48,7 @@ import { createEuCompletionStore } from "@/api/handlers/case-law/ingestion/eu-co
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { writeOrderedDocumentHold } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { zstdCompressAsync } from "@/api/lib/compression";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -1561,10 +1562,72 @@ if (!databaseUrl || !enabled) {
           await db
             .delete(euCompletionReceipts)
             .where(eq(euCompletionReceipts.id, receipt.id));
+          const scopedDb = createIngestionDb(markRlsDatabase(db));
+          const setPartHold = async (
+            state: Parameters<typeof writeOrderedDocumentHold>[0]["state"],
+          ) => {
+            const lease =
+              (await acquireCaseLawSourceIngestionLease({
+                scopedDb,
+                sourceId,
+              })) ??
+              panic("Expected source lease for the completion hold fixture");
+            try {
+              expect(
+                await writeOrderedDocumentHold({
+                  scopedDb,
+                  sourceId,
+                  leaseToken: lease.leaseToken,
+                  state,
+                }),
+              ).toBe(true);
+            } finally {
+              await lease.release();
+            }
+          };
+          await setPartHold({
+            origin: "reconciliation",
+            documentId: "another-publisher-identity",
+            canaryPart: "formex",
+            marker: {
+              type: "document-held",
+              scope: "document",
+              stopKind: "source_unreachable",
+              consecutiveCycles: 1,
+              reason: "Formex unavailable",
+            },
+          });
           const gate = fixtureGate();
           await withPublisher({
             respond: successfulPublisher,
             run: async (sent) => {
+              const deferred = await withPublisherGateFixture(
+                gate.dependencies,
+                async () =>
+                  await runEuCompletionTickFixture(
+                    AbortSignal.timeout(20_000),
+                    healthyCompletionFixture,
+                  ),
+              );
+              expect(deferred).toMatchObject({
+                status: "held",
+                attempted: 1,
+                applied: 0,
+                requests: 0,
+              });
+              expect(sent).toEqual([]);
+              expect(
+                await db
+                  .select({ status: euCompletionReceipts.status })
+                  .from(euCompletionReceipts)
+                  .where(
+                    and(
+                      eq(euCompletionReceipts.decisionId, row.id),
+                      eq(euCompletionReceipts.mode, "apply"),
+                    ),
+                  ),
+              ).toEqual([{ status: "pending" }]);
+              await setPartHold(null);
               const report = await withPublisherGateFixture(
                 gate.dependencies,
                 async () =>

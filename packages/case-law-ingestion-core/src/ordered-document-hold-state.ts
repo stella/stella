@@ -11,17 +11,27 @@ export const MAX_DOCUMENT_CANARY_SKIPS = 32;
 const CANARY_PUBLISHER_PARTS = ["notice", "formex"] as const;
 export type CanaryPublisherPart = (typeof CANARY_PUBLISHER_PARTS)[number];
 
+const HOLD_ORIGINS = ["crawl", "reconciliation"] as const;
+export type DocumentHoldOrigin = (typeof HOLD_ORIGINS)[number];
+
 const holdState = v.object({
   documentId: v.string(),
+  origin: v.optional(v.picklist(HOLD_ORIGINS), "crawl"),
   canaryPart: v.optional(v.picklist(CANARY_PUBLISHER_PARTS)),
   marker: heldDocumentMarker,
   canaryAttempted: v.optional(v.boolean()),
+  nextCanaryAt: v.optional(v.string()),
   removedCanaryIds: v.optional(
     v.pipe(v.array(v.string()), v.maxLength(MAX_DOCUMENT_CANARY_SKIPS)),
   ),
 });
 
-export type OrderedDocumentHoldState = v.InferOutput<typeof holdState>;
+export type OrderedDocumentHoldState = Omit<
+  v.InferOutput<typeof holdState>,
+  "origin"
+> & {
+  origin?: DocumentHoldOrigin;
+};
 
 export const orderedDocumentHoldState = (
   config: Record<string, unknown> | null,

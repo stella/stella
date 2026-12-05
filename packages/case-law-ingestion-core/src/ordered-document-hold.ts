@@ -13,6 +13,7 @@ import {
 import type { IngestionResult, OrderedDocumentHold } from "./ingestion-types";
 import type {
   CanaryPublisherPart,
+  DocumentHoldOrigin,
   OrderedDocumentHoldState,
 } from "./ordered-document-hold-state";
 import {
@@ -65,6 +66,64 @@ export const relayHeldDocument = (
         message: heldDocumentReason(state, error.message),
       });
 
+export const heldDocumentFailureState = ({
+  prior,
+  documentId,
+  origin = "crawl",
+  error,
+  canaryPart,
+}: {
+  prior: OrderedDocumentHoldState | undefined;
+  documentId: string;
+  origin?: DocumentHoldOrigin;
+  error: AdapterFetchError;
+  canaryPart?: CanaryPublisherPart | undefined;
+}): OrderedDocumentHoldState | undefined => {
+  const { stopKind, httpStatus, retryAfter } = error;
+  if (
+    stopKind === INGESTION_STOP_KIND.INTERNAL_ERROR ||
+    stopKind === INGESTION_STOP_KIND.DEADLINE
+  ) {
+    return undefined;
+  }
+  const sameSurface =
+    prior?.documentId === documentId &&
+    (prior.origin ?? "crawl") === origin &&
+    prior.canaryPart === canaryPart;
+  const same = sameSurface && prior.marker.stopKind === stopKind;
+  const consecutiveCycles = Math.min(
+    (same ? prior.marker.consecutiveCycles : 0) + 1,
+    UNAVAILABLE_CYCLES_BEFORE_MARKING,
+  );
+  const cooldownUntil = cooldownOf(error);
+  return {
+    documentId,
+    origin,
+    ...(canaryPart === undefined ? {} : { canaryPart }),
+    ...(sameSurface &&
+    prior.canaryAttempted === true &&
+    canaryPart !== undefined
+      ? { canaryAttempted: true }
+      : {}),
+    ...(sameSurface && prior.removedCanaryIds !== undefined
+      ? { removedCanaryIds: prior.removedCanaryIds }
+      : {}),
+    marker: {
+      type: "document-held",
+      scope: "document",
+      stopKind,
+      consecutiveCycles,
+      reason: error.message,
+      ...(httpStatus === undefined ? {} : { status: httpStatus }),
+      ...(retryAfter === undefined ? {} : { retryAfter }),
+      ...(cooldownUntil === undefined ? {} : { cooldownUntil }),
+      ...(isUnusablePublisherAnswer(error)
+        ? { answerClassification: "unusable" as const }
+        : {}),
+    },
+  };
+};
+
 export const orderedDocumentFailure = ({
   prior,
   listing,
@@ -76,46 +135,16 @@ export const orderedDocumentFailure = ({
   error: AdapterFetchError;
   canaryPart?: CanaryPublisherPart | undefined;
 }): OrderedDocumentHold | undefined => {
-  const { stopKind, httpStatus, retryAfter } = error;
-  const documentId = listing.sourceDocumentId;
-  if (
-    documentId === undefined ||
-    stopKind === INGESTION_STOP_KIND.INTERNAL_ERROR ||
-    stopKind === INGESTION_STOP_KIND.DEADLINE
-  ) {
+  if (listing.sourceDocumentId === undefined) {
     return undefined;
   }
-  const sameSurface =
-    prior?.documentId === documentId && prior.canaryPart === canaryPart;
-  const same = sameSurface && prior.marker.stopKind === stopKind;
-  const consecutiveCycles = Math.min(
-    (same ? prior.marker.consecutiveCycles : 0) + 1,
-    UNAVAILABLE_CYCLES_BEFORE_MARKING,
-  );
-  const cooldownUntil = cooldownOf(error);
-  return {
-    listing,
-    state: {
-      documentId,
-      ...(canaryPart === undefined ? {} : { canaryPart }),
-      ...(sameSurface && prior.removedCanaryIds !== undefined
-        ? { removedCanaryIds: prior.removedCanaryIds }
-        : {}),
-      marker: {
-        type: "document-held",
-        scope: "document",
-        stopKind,
-        consecutiveCycles,
-        reason: error.message,
-        ...(httpStatus === undefined ? {} : { status: httpStatus }),
-        ...(retryAfter === undefined ? {} : { retryAfter }),
-        ...(cooldownUntil === undefined ? {} : { cooldownUntil }),
-        ...(isUnusablePublisherAnswer(error)
-          ? { answerClassification: "unusable" as const }
-          : {}),
-      },
-    },
-  };
+  const state = heldDocumentFailureState({
+    prior,
+    documentId: listing.sourceDocumentId,
+    error,
+    canaryPart,
+  });
+  return state === undefined ? undefined : { listing, state };
 };
 
 const cooldownElapsed = (value: string | undefined, now: number): boolean => {
@@ -139,12 +168,14 @@ export const isHeldRefusalDueForCanary = (
   mayReadDocumentCanary(prior, now);
 
 export const mayReadDocumentCanary = (
-  { marker, canaryAttempted }: OrderedDocumentHoldState,
+  { marker, canaryAttempted, origin, nextCanaryAt }: OrderedDocumentHoldState,
   now: number,
 ): boolean =>
-  marker.consecutiveCycles >= UNAVAILABLE_CYCLES_BEFORE_MARKING &&
-  canaryAttempted !== true &&
-  cooldownElapsed(marker.cooldownUntil, now);
+  cooldownElapsed(marker.cooldownUntil, now) &&
+  (origin === "reconciliation"
+    ? cooldownElapsed(nextCanaryAt, now)
+    : marker.consecutiveCycles >= UNAVAILABLE_CYCLES_BEFORE_MARKING &&
+      canaryAttempted !== true);
 
 /** These document walks require usable decision text beyond the listing and detail. */
 export const hasFullyReadDocument = (decision: IngestionResult): boolean =>

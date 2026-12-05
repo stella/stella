@@ -30,6 +30,7 @@ import {
   withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
+  type CanaryPublisherPart,
   ORDERED_DOCUMENT_HOLD_KEY,
   type OrderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
@@ -67,7 +68,10 @@ export const crawlPartRetryOwner = ({
   revisionOf: SourceReconciliation["revisionOf"];
   revisionCompatibility: SourceReconciliation["revisionCompatibility"];
 }) => ({
-  refresh: async (items: readonly CrawlPartRetryListing[]) => {
+  refresh: async (
+    items: readonly CrawlPartRetryListing[],
+    includeSourceHeldParts: boolean,
+  ) => {
     await sourceLease.beforeDatabaseMark();
     const listedAt = new Date();
     const refreshed = await refreshTrackedReconciliationItems(scopedDb, {
@@ -79,6 +83,7 @@ export const crawlPartRetryOwner = ({
       listingObservedAt: listedAt,
       items,
       onlyDeferredParts: true,
+      includeSourceHeldParts,
     });
     if (refreshed.outcome === "revision-conflict") {
       return await Promise.reject(refreshed.error);
@@ -95,6 +100,7 @@ export const crawlPartRetryOwner = ({
   record: async (
     { countsAttempt, ...item }: CrawlDeferredPart,
     observedAt: Date,
+    isolatedPart?: CanaryPublisherPart,
   ) => {
     await sourceLease.beforeDatabaseMark();
     const parked = await parkReconciliationItem(scopedDb, {
@@ -106,7 +112,11 @@ export const crawlPartRetryOwner = ({
       now: observedAt,
       listingObservedAt: observedAt,
       errorTag: RECONCILIATION_PART_RETRY.PENDING,
-      retryKind: countsAttempt ? "pending-part" : "unsettled-part",
+      retryKind:
+        countsAttempt || isolatedPart !== undefined
+          ? "pending-part"
+          : "unsettled-part",
+      isolatedPart,
       freshListing: true,
     });
     return parked.outcome !== "lease-lost";

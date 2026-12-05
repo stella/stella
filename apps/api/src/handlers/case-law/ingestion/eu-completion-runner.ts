@@ -11,6 +11,7 @@ import {
   type SourceRawParts,
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { orderedDocumentHoldState } from "@stll/case-law-ingestion-core/ordered-document-hold";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256 } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -32,6 +33,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { EU_ECJ_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj.metadata-urls";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import {
+  isHeldPublisherPartDeferral,
+  withHeldPublisherPart,
+} from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { printedDecisionJudgesForStorage } from "@/api/handlers/case-law/judges/decision-judges";
@@ -321,6 +326,12 @@ type FullCandidateOptions = Pick<
   CandidateContext,
   "row" | "signal" | "ensure" | "state"
 >;
+const completionPartHeld = () =>
+  new EuCompletionStop({
+    message: "Completion part is held",
+    reason: "held",
+  });
+
 const fetchFullCompletionCandidate = async (
   { row, signal, ensure, state }: FullCandidateOptions,
   raw: Uint8Array | null,
@@ -356,6 +367,9 @@ const fetchFullCompletionCandidate = async (
         }),
       );
     }
+    const partRead: NonNullable<
+      Parameters<typeof fetchDecisionsByCelex>[0]["partRead"]
+    > = {};
     const fetched = yield* Result.await(
       legacyOperation(
         async () =>
@@ -363,9 +377,13 @@ const fetchFullCompletionCandidate = async (
             celexNumbers: [celex],
             languages: [language],
             signal,
+            partRead,
           }),
       ),
     );
+    if (isHeldPublisherPartDeferral(partRead.pending?.failure)) {
+      return Result.err(completionPartHeld());
+    }
     const matches = fetched.filter(
       (value) =>
         value.sourceDocumentId === row.sourceDocumentId &&
@@ -377,6 +395,8 @@ const fetchFullCompletionCandidate = async (
     if (
       matched !== undefined &&
       hasPendingSecondaryPart(matched) &&
+      decodeSourceRawEnvelope(matched.sourceRaw ?? "")?.["formex-state"] ===
+        "formex:pending" &&
       state.publisherFailure?.kind === "transport"
     ) {
       state.publisherFailure = null;
@@ -504,6 +524,8 @@ const fetchCompletionCandidate = async (
             reason: "publisher-refused",
           }),
         );
+      case "held":
+        return Result.err(completionPartHeld());
       case "retryable-exhausted":
         return Result.err(
           new CompletionStageFailure({
@@ -1537,7 +1559,13 @@ export const createEuCompletionRunner = (options: CompletionRunnerOptions) => {
           return Result.ok();
         });
       const context = { ...options, ...rowOptions, receipt, state, ensure };
-      const attempted = await runControlledCompletionRow(context);
+      const hold = orderedDocumentHoldState(
+        options.sourceLease()?.source.config ?? null,
+      );
+      const attempted = await withHeldPublisherPart(
+        hold,
+        async () => await runControlledCompletionRow(context),
+      );
       if (state.refused) {
         yield* Result.await(
           legacyOperation(

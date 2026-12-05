@@ -45,6 +45,7 @@ import type {
   HeldRowRules,
   IngestionResult,
   ListingIdentity,
+  PendingReconciliationPart,
   ReconciliationListingItem,
   SourceAdapter,
   SourceReconciliation,
@@ -57,6 +58,10 @@ import {
   parseListingIdentityKey,
   SOURCE_TOTAL_BASIS,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  type CanaryPublisherPart,
+  heldDocumentFailureState,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sanitizeQueryErrorText } from "@stll/errors";
 import { DAY_IN_MS } from "@stll/time";
@@ -78,6 +83,7 @@ import {
   touchSliceCoverages,
 } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { heldPublisherPart } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
   createSourceContractResolver,
@@ -86,6 +92,7 @@ import {
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
+import { writeOrderedDocumentHold } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import {
   planPublicationUnit,
   publicationFloorConfig,
@@ -166,6 +173,7 @@ import {
   countTrackedReconciliationItems,
   hasLegacyAnnualItems,
   isActiveReconciliationPartRetry,
+  isolatedReconciliationPart,
   parkReconciliationItem,
   pruneUnlistedReconciliationItems,
   RECONCILIATION_PART_RETRY,
@@ -179,6 +187,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { pgErrorFields } from "@/api/lib/pg-error";
+import { isRecord } from "@/api/lib/type-guards";
 
 /** Parked items rebuilt in one unit; each costs a publisher fetch. */
 const PARKED_RETRY_BATCH = 25;
@@ -1384,6 +1393,8 @@ type IngestItemOptions = {
   failureDisposition?: "park" | "hold";
   listingObservedAt?: Date | undefined;
   signal: AbortSignal;
+  isolatedPart?: CanaryPublisherPart | undefined;
+  onSourceHeld?: (() => void) | undefined;
 };
 
 type WriteListedDecisionOptions = Pick<
@@ -1462,6 +1473,7 @@ const parkListedItem = async (
   }: IngestItemOptions,
   tag: string,
   retryKind?: "pending-part" | "unsettled-part",
+  isolatedPart?: CanaryPublisherPart | null,
 ): Promise<void> => {
   if (failureDisposition === "hold") {
     summary.failed += 1;
@@ -1478,6 +1490,7 @@ const parkListedItem = async (
     payload: item.payload,
     errorTag: tag,
     ...(retryKind === undefined ? {} : { retryKind }),
+    isolatedPart,
     now,
     listingObservedAt,
   });
@@ -1488,6 +1501,54 @@ const parkListedItem = async (
   } else {
     summary.parked += 1;
   }
+};
+
+const persistReconciliationPartHold = async (
+  { item, lease, sourceId, onSourceHeld }: IngestItemOptions,
+  pending: PendingReconciliationPart,
+): Promise<boolean> => {
+  if (item.identity.type !== "document") {
+    return true;
+  }
+  const state = heldDocumentFailureState({
+    prior: undefined,
+    documentId: item.identity.sourceDocumentId,
+    origin: "reconciliation",
+    canaryPart: pending.part,
+    error: pending.failure,
+  });
+  if (state === undefined) {
+    return true;
+  }
+  onSourceHeld?.();
+  await lease.beforeDatabaseMark();
+  return await writeOrderedDocumentHold({
+    scopedDb: lease.fencedDb,
+    sourceId,
+    leaseToken: lease.leaseToken,
+    state,
+  });
+};
+
+const planPendingPart = async (
+  options: IngestItemOptions,
+  pending: PendingReconciliationPart | undefined,
+): Promise<{
+  retryKind: "pending-part" | "unsettled-part";
+  isolatedPart: CanaryPublisherPart | null | undefined;
+} | null> => {
+  const isolatedPart =
+    pending?.part === options.isolatedPart ? options.isolatedPart : undefined;
+  if (
+    pending === undefined ||
+    pending.countsAttempt ||
+    isolatedPart !== undefined
+  ) {
+    return { retryKind: "pending-part", isolatedPart };
+  }
+  return (await persistReconciliationPartHold(options, pending))
+    ? { retryKind: "unsettled-part", isolatedPart: null }
+    : null;
 };
 
 /** Build and store one listed item, parking publisher and pipeline failures. */
@@ -1509,10 +1570,7 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
     listingObservedAt,
     signal,
   } = options;
-  const park = async (
-    tag: string,
-    retryKind?: "pending-part" | "unsettled-part",
-  ) => await parkListedItem(options, tag, retryKind);
+  const park = async (tag: string) => await parkListedItem(options, tag);
 
   const failed = async (error: unknown) => {
     if (signal.aborted) {
@@ -1530,12 +1588,6 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
     }
   };
 
-  const parkPart = async (countsAttempt: boolean) =>
-    await park(
-      RECONCILIATION_PART_RETRY.PENDING,
-      countsAttempt ? "pending-part" : "unsettled-part",
-    );
-
   try {
     await lease.beforePublisherRequest();
     signal.throwIfAborted();
@@ -1543,11 +1595,23 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
       item.payload,
       AbortSignal.any([signal, AbortSignal.timeout(ITEM_FETCH_TIMEOUT_MS)]),
     );
-    if (
-      built.type === "detail-unavailable" &&
-      built.pendingPart !== undefined
-    ) {
-      await parkPart(built.pendingPart.countsAttempt);
+    const pending =
+      built.type === "built" || built.type === "detail-unavailable"
+        ? built.pendingPart
+        : undefined;
+    const pendingPlan = await planPendingPart(options, pending);
+    if (pendingPlan === null) {
+      return;
+    }
+    const parkPart = async () =>
+      await parkListedItem(
+        options,
+        RECONCILIATION_PART_RETRY.PENDING,
+        pendingPlan.retryKind,
+        pendingPlan.isolatedPart,
+      );
+    if (built.type === "detail-unavailable" && pending !== undefined) {
+      await parkPart();
       return;
     }
     switch (built.type) {
@@ -1616,7 +1680,7 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
         }
         summary.written += 1;
         if (built.pendingPart !== undefined) {
-          await parkPart(built.pendingPart.countsAttempt);
+          await parkPart();
           return;
         }
         await lease.beforeDatabaseMark();
@@ -2202,6 +2266,7 @@ const walkSlice = async ({
     reconciliation.wholeSource?.slice === slice
       ? reconciliation.wholeSource
       : undefined;
+  const sourceHealth = { held: false };
   for (const [index, item] of fillable.entries()) {
     signal.throwIfAborted();
     if (index > 0) {
@@ -2252,6 +2317,9 @@ const walkSlice = async ({
               summary,
               signal: ingestSignal,
               listingObservedAt,
+              onSourceHeld: () => {
+                sourceHealth.held = true;
+              },
             });
           },
         }),
@@ -2266,8 +2334,8 @@ const walkSlice = async ({
       }
       return Result.err(fetched.error);
     }
-    if (fetched.value === "spent") {
-      summary.deferred += fillable.length - index;
+    if (fetched.value === "spent" || sourceHealth.held) {
+      summary.deferred += fillable.length - index - (sourceHealth.held ? 1 : 0);
       break;
     }
   }
@@ -2540,6 +2608,12 @@ const retryParkedItems = async ({
       return summary;
     }
   }
+  const isolatedParts = new Map(
+    due.map(({ identityKey, lastError }) => [
+      identityKey,
+      isolatedReconciliationPart(lastError),
+    ]),
+  );
   const outstanding = candidates.filter(
     ({ identityKey }) => !held.has(identityKey),
   );
@@ -2553,6 +2627,7 @@ const retryParkedItems = async ({
   // do; once the day is spent, the slice's remaining items stay due.
   const wholeSource = reconciliation.wholeSource;
   let wholeSourceSpent = false;
+  const sourceHealth = { held: false };
   for (const [index, item] of outstanding.entries()) {
     signal.throwIfAborted();
     if (fetched > 0) {
@@ -2603,10 +2678,18 @@ const retryParkedItems = async ({
           sourceId,
           summary,
           signal,
+          isolatedPart: isolatedParts.get(item.identityKey),
+          onSourceHeld: () => {
+            sourceHealth.held = true;
+          },
         });
       },
     });
     // A build that throws ends the unit, so only a returned fetch paces the next.
+    if (sourceHealth.held) {
+      summary.deferred += outstanding.length - index - 1;
+      break;
+    }
     if (ingested === "spent") {
       wholeSourceSpent = true;
       summary.deferred += 1;
@@ -2834,6 +2917,15 @@ const executeReconciliationUnit = async ({
       lease,
       signal,
     }): Promise<Result<ReconciliationUnitOutcome, unknown>> => {
+      if (reconciliation.deferredParts === true) {
+        const sourceConfig = await selectSourceConfig(lease.fencedDb, sourceId);
+        if (
+          isRecord(sourceConfig) &&
+          heldPublisherPart(sourceConfig) !== undefined
+        ) {
+          return Result.ok({ type: "idle" });
+        }
+      }
       if (publicationTurnStartedAt !== undefined) {
         await closeLegacyAnnualItems(lease.fencedDb, {
           sourceId,

@@ -709,7 +709,7 @@ export type SyncPage = {
    */
   unreadItems?: readonly PageUnreadListedItem[] | undefined;
   /** One failed part whose revision the reconciliation retry owner tracks. */
-  deferredPart?: CrawlDeferredPart;
+  deferredParts?: readonly CrawlDeferredPart[];
   /** Position before the unread row once the prefix has been applied. */
   unreadItemsHoldCursor?: string | undefined;
   /** One held listing position awaiting a complete document or a canary read. */
@@ -1554,6 +1554,8 @@ export type SourceReconciliation = SourceSliceWalk & {
    */
   revisionOf: (payload: unknown) => unknown;
   revisionCompatibility?: ReconciliationRevisionCompatibility | undefined;
+  /** Secondary part failures participate in the ordered source hold. */
+  deferredParts?: true;
   /**
    * Whether a stored row counts as held only when it carries the document,
    * and not when it carries the listing metadata alone.

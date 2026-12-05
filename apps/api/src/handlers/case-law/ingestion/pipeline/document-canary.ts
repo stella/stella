@@ -12,6 +12,7 @@ import {
 
 import {
   decodeSourceRawEnvelope,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   type SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
@@ -41,14 +42,40 @@ const MAX_CANARY_REMOVALS_PER_CYCLE = 3;
 const FULLTEXT_WHITESPACE =
   " \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
 
+// These canonical projections are populated only by parsing the stored
+// part. Offloaded envelopes can therefore prove eligibility without an S3 read.
+const STORED_PART_FIELDS: Record<CanaryPublisherPart, readonly string[]> = {
+  notice: ["noticeCelex"],
+  formex: [
+    "formexCelex",
+    "formexEcli",
+    "formexAuthors",
+    "reportsSequence",
+    "reportsPages",
+  ],
+};
+const hasStoredCanaryPart = (part: CanaryPublisherPart) => {
+  const { sourceRaw, sourceRawContentType, metadata } = caseLawDecisions;
+  return sql`CASE WHEN ${sourceRaw} IS NOT NULL AND ${sourceRawContentType} = ${SOURCE_RAW_ENVELOPE_CONTENT_TYPE}
+    THEN CASE WHEN pg_input_is_valid(${sourceRaw}, 'jsonb')
+      THEN coalesce(${sourceRaw}::text::jsonb -> 'parts' ->> ${part}, '') <> ''
+      ELSE false END
+    ELSE ${metadata} ?| ARRAY[${sql.join(
+      STORED_PART_FIELDS[part].map((key) => sql`${key}::text`),
+      sql`, `,
+    )}]
+  END`;
+};
+
 type CanaryOptions = {
   sourceId: SafeId<"caseLawSource">;
   state: OrderedDocumentHoldState;
+  requiredPart?: CanaryPublisherPart | undefined;
 };
 
 export const selectDocumentCanary = (
   tx: Transaction,
-  { sourceId, state }: CanaryOptions,
+  { sourceId, state, requiredPart }: CanaryOptions,
 ) => {
   const { removedCanaryIds = [] } = state;
   const row = caseLawDecisions;
@@ -68,6 +95,9 @@ export const selectDocumentCanary = (
         isNull(row.redactedAt),
         sql`coalesce(jsonb_extract_path_text(${row.metadata}, ${PARTIAL_OBSERVATION_KEY}, ${PARTIAL_OBSERVATION_FIELD.DETAIL}), ${OBSERVATION_DETAIL.COMPLETE}) = ${OBSERVATION_DETAIL.COMPLETE}`,
         ne(row.sourceDocumentId, state.documentId),
+        requiredPart === undefined
+          ? undefined
+          : hasStoredCanaryPart(requiredPart),
         notExists(reconciliationOwnsPart(tx, sourceId, row.sourceDocumentId)),
         removedCanaryIds.length === 0
           ? undefined
@@ -80,7 +110,7 @@ export const selectDocumentCanary = (
     .orderBy(desc(row.createdAt), desc(row.id))
     .limit(
       Math.min(
-        MAX_CANARY_REMOVALS_PER_CYCLE,
+        state.origin === "reconciliation" ? 1 : MAX_CANARY_REMOVALS_PER_CYCLE,
         MAX_DOCUMENT_CANARY_SKIPS - removedCanaryIds.length,
       ),
     );
@@ -98,7 +128,6 @@ export type DocumentCanaryOutcome = (
 type ReadCanaryOptions = CanaryOptions & {
   scopedDb: IngestionScopedDb;
   buildDecision: SourceReconciliation["buildDecision"];
-  requiredPart?: CanaryPublisherPart | undefined;
   identityOfStoredListing: SourceReconciliation["identityOfStoredListing"];
   signal: AbortSignal;
   withRemoteEffect: <T>(effect: () => Promise<T>) => Promise<T>;
@@ -124,13 +153,13 @@ const classifyCanaryBuild = (
     if (built.permanentlyUnavailable === true) {
       return { type: "removed" };
     }
-    const servedPart =
-      requiredPart === undefined ||
-      Boolean(
-        decodeSourceRawEnvelope(built.decision.sourceRaw ?? "")?.[requiredPart],
-      );
-    return servedPart &&
-      hasFullyReadDocument(built.decision) &&
+    if (
+      requiredPart !== undefined &&
+      !decodeSourceRawEnvelope(built.decision.sourceRaw ?? "")?.[requiredPart]
+    ) {
+      return { type: "removed" };
+    }
+    return hasFullyReadDocument(built.decision) &&
       observationDetailOf(built.decision) === OBSERVATION_DETAIL.COMPLETE
       ? { type: "served" }
       : { type: "unavailable" };
@@ -227,7 +256,12 @@ export const readDocumentCanary = async ({
     return { type: "none", removedIds };
   }
   const candidates = await scopedDb(
-    async (tx) => await selectDocumentCanary(tx, { sourceId, state }),
+    async (tx) =>
+      await selectDocumentCanary(tx, {
+        sourceId,
+        state,
+        requiredPart: readOptions.requiredPart,
+      }),
   );
   for (const candidate of candidates) {
     const read = await readCandidate({

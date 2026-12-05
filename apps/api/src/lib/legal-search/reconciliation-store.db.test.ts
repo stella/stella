@@ -36,7 +36,10 @@ import {
 } from "@/api/lib/legal-search/reconciliation-store";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
-import { fingerprintReconciliationPayload } from "./reconciliation-payload";
+import {
+  fingerprintReconciliationPayload,
+  RECONCILIATION_REVISION_PREFIX,
+} from "./reconciliation-payload";
 
 // Real columns verify durable capped retries, identity convergence, explicit
 // terminal dispositions, lease fencing and listing-revision compare-and-set.
@@ -1108,6 +1111,119 @@ test.each([
     });
   },
 );
+
+test("a current Findok quarantine revision compares a changed observation only once", async () => {
+  const sourceId = await seedSource();
+  const now = new Date("2026-10-02T12:00:00Z");
+  const { revisionOf } = atFindokAdapter.reconciliation;
+  const old = {
+    collection: "bfg",
+    item: {
+      type: "quarantine",
+      dokumentId: "findok-quarantine:fixture",
+      reason: "invalid-listing-member",
+      year: 2026,
+      raw: { title: "Listed item" },
+    },
+  };
+  const counted = { projections: 0 };
+  const revisions = {
+    revisionOf: (payload: unknown) => {
+      counted.projections++;
+      return revisionOf(payload);
+    },
+    revisionCompatibility: {
+      previousRevisionOf: () =>
+        panic("A current revision does not read the legacy payload"),
+    },
+  };
+  const scope = { sourceId, leaseToken: LEASE_TOKEN, now };
+  await retireReconciliationItem(scopedDb, {
+    ...scope,
+    ...revisions,
+    identityKey: DOCUMENT_KEY,
+    slice: SLICE,
+    payload: old,
+    errorTag: "unkeyable",
+  });
+  const retained = await readRow(sourceId, DOCUMENT_KEY);
+  expect(
+    retained?.payloadHash?.startsWith(RECONCILIATION_REVISION_PREFIX),
+  ).toBe(true);
+  counted.projections = 0;
+  const next = {
+    ...old,
+    item: { ...old.item, raw: { title: "Corrected listing" } },
+  };
+  await refreshTrackedReconciliationItems(scopedDb, {
+    ...scope,
+    ...revisions,
+    listingObservedAt: now,
+    items: [{ identityKey: DOCUMENT_KEY, slice: SLICE, payload: next }],
+  });
+  expect(counted.projections).toBe(1);
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
+    status: "parked",
+    revivalCount: 1,
+    payload: next,
+  });
+});
+
+test("a fresh-listing park spends and honours the terminal revival cap", async () => {
+  const sourceId = await seedSource();
+  const now = new Date("2026-10-02T12:00:00Z");
+  const common = {
+    sourceId,
+    leaseToken: LEASE_TOKEN,
+    now,
+    listingObservedAt: now,
+    identityKey: DOCUMENT_KEY,
+    slice: SLICE,
+    revisionOf: contentRevision,
+    errorTag: "unkeyable" as const,
+  };
+  const parkFresh = async (content: string) =>
+    await parkReconciliationItem(scopedDb, {
+      ...common,
+      payload: { content },
+      freshListing: true,
+      retryKind: "pending-part",
+    });
+  await retireReconciliationItem(scopedDb, {
+    ...common,
+    payload: { content: "a" },
+  });
+  expect(await parkFresh("b")).toEqual({
+    outcome: "recorded",
+    status: "parked",
+    attempts: 1,
+  });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
+    revivalCount: 1,
+  });
+  await retireReconciliationItem(scopedDb, {
+    ...common,
+    payload: { content: "b" },
+  });
+  expect(await parkFresh("c")).toEqual({
+    outcome: "recorded",
+    status: "parked",
+    attempts: 1,
+  });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
+    revivalCount: 2,
+  });
+  await retireReconciliationItem(scopedDb, {
+    ...common,
+    payload: { content: "c" },
+  });
+  const capped = await readRow(sourceId, DOCUMENT_KEY);
+  expect(await parkFresh("d")).toMatchObject({
+    outcome: "recorded",
+    status: "terminal",
+  });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toStrictEqual(capped);
+});
 
 test("park and retire reject stale projections using the persisted hash, including legacy null hashes", async () => {
   for (const legacy of [false, true]) {

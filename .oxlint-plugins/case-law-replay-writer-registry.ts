@@ -202,11 +202,6 @@ export const REPLAY_WRITER_REGISTRY = [
     },
   },
   {
-    file: "apps/api/src/handlers/case-law/ingestion/pipeline/unread-items.ts",
-    line: 275,
-    kind: "pending",
-  },
-  {
     file: "apps/api/src/handlers/case-law/polarity/rule-engine.ts",
     line: 422,
     kind: "pending",

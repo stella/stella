@@ -159,6 +159,10 @@ import {
   encodeEcjFormexArchive,
   FORMEX_ARCHIVE_PREFIX,
 } from "@/api/handlers/case-law/ingestion/parsers/eu-ecj-formex-parts";
+import {
+  deferHeldPublisherPart,
+  isHeldPublisherPartDeferral,
+} from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { captureError } from "@/api/lib/analytics/capture";
 import { DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY } from "@/api/lib/case-law/decision-language";
 import {
@@ -2390,6 +2394,7 @@ type EcjFormexRefreshOutcome =
   | { type: "formex-not-located" }
   | { type: "formex-gone" }
   | { type: "formex-unreadable" }
+  | { type: "held" }
   | { type: "formex-refused"; status?: number | undefined }
   | { type: "retryable-exhausted" }
   | ({ type: "rate-limited" } & Pick<
@@ -2449,6 +2454,9 @@ export const refreshEcjStoredFormex = async ({
   ).andThen((result) => result);
   if (Result.isError(fetchedResult)) {
     const { error } = fetchedResult;
+    if (isHeldPublisherPartDeferral(error)) {
+      return { type: "held" };
+    }
     if (
       error instanceof PublisherPageError &&
       error.classification === "refusal" &&
@@ -2602,6 +2610,10 @@ export const fetchNotice = async ({
       "User-Agent": INGESTION_USER_AGENT,
     },
   };
+  const deferred = deferHeldPublisherPart(RAW_PART.NOTICE, ADAPTER_KEYS.EU_ECJ);
+  if (deferred !== undefined) {
+    return Result.err(deferred);
+  }
   const outcome =
     fetchRequest === undefined
       ? await readPublisher(noticeUrl, noticeInit)
@@ -2643,6 +2655,11 @@ export const fetchNotice = async ({
               adapterKey: ADAPTER_KEYS.EU_ECJ,
               cursor: null,
               httpStatus: outcome.cause.status,
+              cause: publisherReadStatusError(
+                outcome.cause,
+                noticeUrl,
+                "Cellar notice unread",
+              ),
             })
           : ecjNotServedPartError(
               outcome,
@@ -2813,6 +2830,10 @@ const fetchFormex = async (
       "User-Agent": INGESTION_USER_AGENT,
     },
   };
+  const deferred = deferHeldPublisherPart(RAW_PART.FORMEX, ADAPTER_KEYS.EU_ECJ);
+  if (deferred !== undefined) {
+    return Result.err(deferred);
+  }
   const outcome =
     fetchRequest === undefined
       ? await readPublisher(contentUrl.value, formexInit)
@@ -2970,6 +2991,16 @@ const isEcjPartRefusal = (error: unknown): boolean =>
   error instanceof AdapterFetchError &&
   error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL;
 
+const isTransientNoticeFailure = (
+  partRead: PendingReconciliationPart,
+): boolean => {
+  if (partRead.part !== "notice") {
+    return false;
+  }
+  const status = unavailablePublisherStatus(partRead.failure)?.status;
+  return status === 408 || (status !== undefined && status >= 500);
+};
+
 const pendingEcjPartOutcome = (error: unknown) =>
   storedReadUnavailable({
     cause:
@@ -3055,11 +3086,12 @@ const buildLiveDecision = async (
         if (!(noticeResult.error instanceof AdapterFetchError)) {
           return Result.err(noticeResult.error);
         }
+        const pending = pendingEcjPart(RAW_PART.NOTICE, noticeResult.error);
         if (partRead !== undefined) {
-          partRead.pending = pendingEcjPart(
-            RAW_PART.NOTICE,
-            noticeResult.error,
-          );
+          partRead.pending = pending;
+        }
+        if (isTransientNoticeFailure(pending)) {
+          return Result.err(pending.failure);
         }
       }
       const noticeRead = noticeResult.isOk() ? noticeResult.value : undefined;
@@ -3435,13 +3467,24 @@ const buildEcjVariant = async (
     return { type: "unkeyable" };
   }
   const partRead: EcjPartRead = {};
-  const decisions = await fetchDecisionsByCelex({
-    celexNumbers: [variant.celex],
-    partRead,
-    languages: [variant.language],
-    signal: signal ?? AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
+  const rebuilt = await Result.tryPromise({
+    try: async () =>
+      await fetchDecisionsByCelex({
+        celexNumbers: [variant.celex],
+        partRead,
+        languages: [variant.language],
+        signal: signal ?? AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
+      }),
+    catch: (error) => error,
   });
-  const decision = decisions.at(0);
+  if (rebuilt.isErr()) {
+    const pendingPart = partRead.pending;
+    if (pendingPart !== undefined && pendingPart.failure === rebuilt.error) {
+      return { type: "detail-unavailable", pendingPart };
+    }
+    throw rebuilt.error;
+  }
+  const decision = rebuilt.value.at(0);
   const pending =
     partRead.pending === undefined ? {} : { pendingPart: partRead.pending };
   return decision === undefined
@@ -4236,7 +4279,7 @@ type EcjCrawledVariants =
       type: "settled";
       decisions: IngestionResult[];
       unreadItems: PageUnreadListedItem[];
-      deferredPart?: CrawlDeferredPart;
+      deferredParts: readonly CrawlDeferredPart[];
       orderedHold?: {
         hold: NonNullable<SyncPage["orderedDocumentHold"]>;
         variantKey: string;
@@ -4284,18 +4327,17 @@ const crawlEcjVariants = async ({
 }: CrawlEcjVariantsOptions): Promise<EcjCrawledVariants> => {
   const decisions: IngestionResult[] = [];
   const collectedUnread: PageUnreadListedItem[] = [];
+  const deferredParts: CrawlDeferredPart[] = [];
   let itemBuildFailures = 0;
   let settledThrough: string | undefined;
-  const partRead: EcjPartRead = {};
   const crawled = (
     complete: boolean,
     extraUnread: PageUnreadListedItem[] = [],
-    deferredPart?: CrawlDeferredPart,
   ): Extract<EcjCrawledVariants, { type: "settled" }> => ({
     type: "settled",
     decisions,
     unreadItems: [...collectedUnread, ...extraUnread],
-    ...(deferredPart === undefined ? {} : { deferredPart }),
+    deferredParts,
     itemBuildFailures,
     settledThrough,
     complete,
@@ -4308,6 +4350,7 @@ const crawlEcjVariants = async ({
       settledThrough = variant.key;
       continue;
     }
+    const partRead: EcjPartRead = {};
     const attempted = await Result.tryPromise({
       try: async () =>
         await buildPlainTextItem({
@@ -4325,7 +4368,10 @@ const crawlEcjVariants = async ({
         }),
       catch: (cause) => cause,
     });
-    if (partRead.pending !== undefined) {
+    if (
+      partRead.pending !== undefined &&
+      !isTransientNoticeFailure(partRead.pending)
+    ) {
       const { countsAttempt, outcome, failure: error, part } = partRead.pending;
       const built = attempted.isOk() ? attempted.value : undefined;
       const listing = variant.bindings
@@ -4333,9 +4379,13 @@ const crawlEcjVariants = async ({
           ecjListingOnlyRow(binding, ecjListedCourt(binding) ?? ""),
         )
         .find((row) => row !== undefined);
-      const deferredPart = { ...variant.retryListing, countsAttempt };
+      deferredParts.push({ ...variant.retryListing, countsAttempt });
       if (built?.type === "built" && built.value !== undefined) {
         decisions.push(built.value);
+      }
+      if (isHeldPublisherPartDeferral(error)) {
+        settledThrough = variant.key;
+        continue;
       }
       if (!countsAttempt) {
         const hold =
@@ -4350,7 +4400,7 @@ const crawlEcjVariants = async ({
         return hold === undefined
           ? { type: "failed", error }
           : {
-              ...crawled(false, [], deferredPart),
+              ...crawled(false),
               orderedHold: {
                 hold,
                 variantKey: variant.key,
@@ -4368,7 +4418,7 @@ const crawlEcjVariants = async ({
         }
       }
       settledThrough = variant.key;
-      return crawled(variant === variants.at(-1), [], deferredPart);
+      return crawled(variant === variants.at(-1));
     }
     if (Result.isError(attempted)) {
       if (budgetSpent(signal)) {
@@ -4479,9 +4529,9 @@ const crawlEcjPage = async ({
   }
   const page = {
     decisions: crawled.decisions,
-    ...(crawled.deferredPart === undefined
+    ...(crawled.deferredParts.length === 0
       ? {}
-      : { deferredPart: crawled.deferredPart }),
+      : { deferredParts: crawled.deferredParts }),
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     itemBuildFailures: {
       type: "item_build_failed",
@@ -4686,6 +4736,7 @@ export const euEcjAdapter = defineSourceAdapter({
     // The stable variant stays keyed by CELEX and language. A publisher
     // listing revision can change its manifestation set, ECLI, or date.
     revisionOf: ecjRevisionOf,
+    deferredParts: true,
     revisionCompatibility: {
       previousRevisionOf: legacyEcjRevisionOf,
       comparableRevisionOf: (payload, stored) =>
@@ -4795,12 +4846,14 @@ export const euEcjAdapter = defineSourceAdapter({
         }),
       );
     }
+    const storedHold = orderedDocumentHoldState(config);
     const fetched = await Result.tryPromise({
       try: async () =>
         await crawlEcjPage({
           position,
           cursor,
-          prior: orderedDocumentHoldState(config),
+          prior:
+            storedHold?.origin === "reconciliation" ? undefined : storedHold,
           refreshPartRetries:
             typeof callbacks === "object"
               ? callbacks.refreshPartRetries

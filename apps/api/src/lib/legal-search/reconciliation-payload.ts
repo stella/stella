@@ -40,6 +40,21 @@ type RevisionPolicy = Pick<
 >;
 type PreviousRevision = { payloadHash: string | null; payload: unknown };
 
+// A prefix distinguishes the new projection even when the stored JSON
+// happens to have the historical shape. Base64url keeps all SHA-256 bits
+// within the existing column width.
+export const RECONCILIATION_REVISION_PREFIX = "v2:";
+
+export const reconciliationRevisionFingerprint = (
+  { revisionOf, revisionCompatibility }: RevisionPolicy,
+  payload: unknown,
+): string => {
+  const fingerprint = fingerprintReconciliationPayload(revisionOf(payload));
+  return revisionCompatibility === undefined
+    ? fingerprint
+    : `${RECONCILIATION_REVISION_PREFIX}${Buffer.from(fingerprint, "hex").toString("base64url")}`;
+};
+
 /** Older fingerprints may describe the same publisher revision in a different shape. */
 export const matchesReconciliationRevision = (
   { revisionOf, revisionCompatibility }: RevisionPolicy,
@@ -54,6 +69,7 @@ export const matchesReconciliationRevision = (
   }
   if (
     revisionCompatibility === undefined ||
+    stored.payloadHash?.startsWith(RECONCILIATION_REVISION_PREFIX) === true ||
     (stored.payloadHash !== null &&
       stored.payloadHash !==
         fingerprintReconciliationPayload(
