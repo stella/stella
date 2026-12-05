@@ -151,7 +151,7 @@ export const generateAdmittedThreadTitle = async ({
   }
 
   // Where the title was produced, kept with it once it is stored.
-  let execution: AIExecutionRecord | null = null;
+  const ran: { execution: AIExecutionRecord | null } = { execution: null };
   const generated = await Result.tryPromise({
     try: async () =>
       await generateArtefact({
@@ -187,7 +187,7 @@ export const generateAdmittedThreadTitle = async ({
               ...completionDeps(safeDb),
             },
           );
-          execution = answered.execution;
+          ran.execution = answered.execution;
           return cleanGeneratedTitle(answered.text);
         },
       }),
@@ -219,7 +219,7 @@ export const generateAdmittedThreadTitle = async ({
     return;
   }
 
-  const ranOn = execution;
+  const ranOn = ran.execution;
   const updateResult = await safeDb(async (tx) => {
     const written = await writeThreadArtefactTitle({
       tx,

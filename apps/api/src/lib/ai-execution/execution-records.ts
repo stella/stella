@@ -1,4 +1,4 @@
-import { panic, TaggedError } from "better-result";
+import { TaggedError } from "better-result";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { AIRanOn } from "@stll/api-contract/ai-execution";
@@ -25,17 +25,12 @@ export type AIExecutionSubject = {
 
 /**
  * The link that keeps a record alive while its subject exists; the subject's
- * deletion clears it. Every subject type names its own link here.
+ * deletion clears it. A subject type added to `AIExecutionSubject` names its
+ * own link here.
  */
-const subjectLink = (subject: AIExecutionSubject) => {
-  switch (subject.type) {
-    case "chat_thread":
-      return { chatThreadId: subject.id };
-    default:
-      subject.type satisfies never;
-      return panic("Unhandled execution record subject");
-  }
-};
+const subjectLink = (subject: AIExecutionSubject) => ({
+  chatThreadId: subject.id,
+});
 
 /** A record whose subject is gone: every subject link is cleared. */
 const UNLINKED = isNull(aiExecutionRecords.chatThreadId);
