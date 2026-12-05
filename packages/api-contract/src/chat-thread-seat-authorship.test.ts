@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ChatThreadAuthorship } from "@stll/api-contract/chat-thread-shares";
-
-import {
-  messageAuthors,
-  withOlderAuthors,
-} from "@/features/chat/thread-shares/thread-authorship.logic";
+import { messageAuthors, withOlderAuthors } from "./chat-thread-seat";
+import type { ChatThreadAuthorship } from "./chat-thread-shares";
 
 const OWNER = {
   type: "member",
