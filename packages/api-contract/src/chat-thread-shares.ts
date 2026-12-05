@@ -167,7 +167,19 @@ export const CHAT_THREAD_SHARE_REFUSAL_CODE = {
    * (theirs to edit, or the owner's to remove) first.
    */
   rewriteWhileQueued: "chat_share_rewrite_while_queued",
+  /**
+   * The edit or regeneration would replace more than
+   * `CHAT_MESSAGE_REWRITE_REMOVED_MAX` later messages of a shared chat, which
+   * it keeps. Edit a later message, or continue in a private copy.
+   */
+  rewriteTooLong: "chat_share_rewrite_too_long",
 } as const;
+
+/**
+ * The most later messages one rewrite of a shared chat may replace: it keeps
+ * every one, and its kept messages are read back whole.
+ */
+export const CHAT_MESSAGE_REWRITE_REMOVED_MAX = 100;
 
 export type ChatThreadShareRefusalCode =
   (typeof CHAT_THREAD_SHARE_REFUSAL_CODE)[keyof typeof CHAT_THREAD_SHARE_REFUSAL_CODE];

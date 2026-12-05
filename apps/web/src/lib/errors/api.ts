@@ -367,6 +367,8 @@ const CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.chatShareNotQueuedMessageSender",
   [CHAT_THREAD_SHARE_REFUSAL_CODE.rewriteWhileQueued]:
     "errors.apiCodes.chatShareRewriteWhileQueued",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.rewriteTooLong]:
+    "errors.apiCodes.chatShareRewriteTooLong",
   [CHAT_QUEUE_ERROR_CODE.senderFull]: "errors.apiCodes.chatQueueSenderFull",
 } as const satisfies Record<
   ChatThreadShareRefusalCode | typeof CHAT_QUEUE_ERROR_CODE.senderFull,

@@ -488,6 +488,7 @@
       "chatShareNotQueuedMessageSender": "Selle sõnumi pani järjekorda keegi teine, seega saab seda muuta ainult tema.",
       "chatShareNotSharedWithMatter": "See vestlus ei ole enam oma toimikuga jagatud.",
       "chatShareOwnerOnly": "Seda saab teha ainult selle vestluse omanik.",
+      "chatShareRewriteTooLong": "See asendaks selle jagatud vestluse rohkem kui 100 hilisemat sõnumit. Muutke hilisemat sõnumit või jätkake oma vestluses.",
       "chatShareRewriteWhileQueued": "Selle vestluse järjekorras ootavad kellegi teise sõnumid. Muutke uuesti, kui need on saadetud või eemaldatud.",
       "chatShareScopeLocked": "See sõnum tooks vestlusse toimikuid, mida keegi vestluses osalejatest avada ei saa. Paluge omanikul ta vestlusest eemaldada või jätkake oma vestluses.",
       "chatShareScopeLockedMatters": "Kõik selles vestluses ei saa avada: {matters}. Paluge omanikul eemaldada vestlusest need, kes neid avada ei saa, või jätkake oma vestluses.",

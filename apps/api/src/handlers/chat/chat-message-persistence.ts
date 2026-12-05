@@ -11,6 +11,7 @@ import {
   CHAT_SEND_QUEUES_INSTEAD_CODE,
 } from "@stll/api-contract/chat-queue";
 import {
+  CHAT_MESSAGE_REWRITE_REMOVED_MAX,
   CHAT_THREAD_CONTEXT_MODE,
   type ChatMessageRewriteKind,
   type ChatThreadContextMode,
@@ -73,6 +74,7 @@ import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-an
 import { lockedChatThreadContextModeOnTx } from "@/api/handlers/chat/thread-shares/access";
 import {
   keepChatMessageRewriteOnTx,
+  rewriteTooLongError,
   rewriteWhileOthersQueuedError,
   sharedRewriteWaitsForOnTx,
 } from "@/api/handlers/chat/thread-shares/rewrites";
@@ -1628,6 +1630,13 @@ export const persistAcceptedMessageWithClaim = async ({
           plannedContextMode === CHAT_THREAD_CONTEXT_MODE.shared
             ? { kind: placement.kind }
             : undefined;
+        if (
+          sharedRewrite !== undefined &&
+          (persistenceProps.deleteMessageIds?.length ?? 0) >
+            CHAT_MESSAGE_REWRITE_REMOVED_MAX
+        ) {
+          return Result.err((await receipted()) ?? rewriteTooLongError());
+        }
         if (sharedRewrite !== undefined) {
           const waitsFor = await sharedRewriteWaitsForOnTx({
             threadId: turnAcceptance.threadId,
