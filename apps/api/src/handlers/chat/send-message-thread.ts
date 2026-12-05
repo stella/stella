@@ -8,6 +8,10 @@ import {
   type ChatLocalRunTarget,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_THREAD_CONTEXT_MODE,
+  type ChatThreadParticipantRole,
+} from "@stll/api-contract/chat-thread-shares";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -25,6 +29,12 @@ import {
   sendThreadFieldsChanged,
   type SendThreadFieldsRequest,
 } from "@/api/handlers/chat/send-thread-fields";
+import {
+  CHAT_THREAD_RUN_TARGETS,
+  type ChatThreadWriteAccess,
+  chatThreadWriterOf,
+  relationalChatThreadWriter,
+} from "@/api/handlers/chat/thread-shares/access";
 import type {
   ChatMessage,
   PersistedChatMessageContent,
@@ -83,6 +93,15 @@ type ThreadValidationState = {
   /** Every name the thread's history holds. */
   threadNames: ChatThreadNamesRead;
   webSearchEnabled: boolean;
+  /** Who sends and what the turn may draw on; a thread the send creates is the sender's own and private. */
+  writeAccess: ChatThreadWriteAccess;
+};
+
+/** A thread the send creates: the sender owns it and shares it with no one. */
+const OWN_PRIVATE_THREAD: ChatThreadWriteAccess = {
+  writer: { type: "owner" },
+  contextMode: CHAT_THREAD_CONTEXT_MODE.private,
+  runTargets: CHAT_THREAD_RUN_TARGETS.any,
 };
 
 export const readThreadValidationState = async ({
@@ -95,18 +114,21 @@ export const readThreadValidationState = async ({
   workspaceId,
   caseLawDb,
 }: ReadThreadValidationStateProps): Promise<
-  Result<ThreadValidationState, HandlerError<400> | SafeDbError>
+  Result<ThreadValidationState, HandlerError<400 | 403> | SafeDbError>
 > =>
   await Result.gen(async function* () {
+    const reader = { organizationId, userId };
+    const writer = relationalChatThreadWriter(reader);
     const read = yield* Result.await(
       safeDb(async (tx) => {
         const thread = await tx.query.chatThreads.findFirst({
           where: {
             id: { eq: threadId },
             organizationId: { eq: organizationId },
-            userId: { eq: userId },
+            RAW: writer.readable,
           },
           columns: {
+            userId: true,
             activeSkill: true,
             chatLocalRunTarget: true,
             chatCloudApprovals: true,
@@ -119,6 +141,7 @@ export const readThreadValidationState = async ({
           extras: {
             hasMessages: (table) =>
               sql<boolean>`exists (select 1 from ${chatMessages} where ${chatMessages.threadId} = ${table.id})`,
+            ...writer.extras,
           },
           with: {
             messages: {
@@ -164,9 +187,14 @@ export const readThreadValidationState = async ({
         runTarget: CHAT_CLOUD_RUN_TARGET,
         threadNames: EMPTY_CHAT_THREAD_NAMES_READ,
         webSearchEnabled: false,
+        writeAccess: OWN_PRIVATE_THREAD,
       });
     }
     const { hasMessages, thread, threadNames } = read;
+    const writeAccess = yield* chatThreadWriterOf(
+      { ...thread, ownerUserId: thread.userId },
+      userId,
+    );
 
     const persistedWorkspaceId = thread.workspaceId ?? null;
     if (persistedWorkspaceId !== workspaceId) {
@@ -181,7 +209,12 @@ export const readThreadValidationState = async ({
     const persistedMessage = thread.messages.at(0);
     const activeSkill = resolveSendThreadSkill({
       activeSkill: initialActiveSkill,
-      stored: { fields: storedSendThreadFieldsOf(thread), hasMessages },
+      // What a thread's first message decides is its owner's: a co-worker's
+      // send runs with the stored skill, as if the thread held a message.
+      stored: {
+        fields: storedSendThreadFieldsOf(thread),
+        hasMessages: hasMessages || writeAccess.writer.type !== "owner",
+      },
     });
     return Result.ok({
       activeSkill: activeSkill ?? undefined,
@@ -195,10 +228,13 @@ export const readThreadValidationState = async ({
       runTarget: chatRunTargetOf(thread),
       threadNames,
       webSearchEnabled: thread.webSearchEnabled,
+      writeAccess,
     });
   });
 
 type ChatThreadRecord = {
+  /** Who sends (the owner or a co-worker) and what the turn may draw on. */
+  writeAccess: ChatThreadWriteAccess;
   id: SafeId<"chatThread">;
   /**
    * This send writes the thread's first message: it created the thread, or
@@ -342,7 +378,7 @@ export const adoptEmptyThread = async ({
   });
 };
 
-type LoadThreadError = HandlerError<400 | 404 | 409> | SafeDbError;
+type LoadThreadError = HandlerError<400 | 403 | 404 | 409> | SafeDbError;
 
 const MAX_THREAD_CLAIM_ATTEMPTS = 3;
 const CHAT_THREADS_PRIMARY_KEY_CONSTRAINT = "chat_threads_pkey";
@@ -391,6 +427,10 @@ const loadThreadAttempt = async ({
       chatLocalRunTarget: ChatLocalRunTarget | null;
       chatCloudApprovals: DesktopRunnerApprovalMode | null;
       rollbackToken: string | null;
+      userId: string;
+      sharedRole: ChatThreadParticipantRole | null;
+      shared: boolean;
+      coworkShared: boolean;
     };
 
     // Workspace-scoped chats embed at minimum their own workspace's content.
@@ -408,16 +448,22 @@ const loadThreadAttempt = async ({
       subjectDecisionId,
     };
 
+    const reader = { organizationId, userId };
+    const writer = relationalChatThreadWriter(reader);
     const lookup = async () =>
       await safeDb((tx) =>
         tx.query.chatThreads.findFirst({
           where: {
             id: { eq: threadId },
             organizationId: { eq: organizationId },
-            userId: { eq: userId },
+            RAW: writer.readable,
+          },
+          extras: {
+            ...writer.extras,
           },
           columns: {
             id: true,
+            userId: true,
             title: true,
             workspaceId: true,
             activeSkill: true,
@@ -442,7 +488,7 @@ const loadThreadAttempt = async ({
     // unfindable.
     const buildExisting = (
       existing: ExistingThreadRow,
-    ): Result<ExistingChatThreadState, HandlerError<400>> => {
+    ): Result<ExistingChatThreadState, HandlerError<400 | 403>> => {
       const persistedWorkspaceId = existing.workspaceId ?? null;
       if (persistedWorkspaceId !== workspaceId) {
         return Result.err(
@@ -452,10 +498,18 @@ const loadThreadAttempt = async ({
           }),
         );
       }
+      const writeAccess = chatThreadWriterOf(
+        { ...existing, ownerUserId: existing.userId },
+        userId,
+      );
+      if (Result.isError(writeAccess)) {
+        return Result.err(writeAccess.error);
+      }
       return Result.ok<ExistingChatThreadState>({
         type: "existing",
         adoption: null,
         data: {
+          writeAccess: writeAccess.value,
           id: existing.id,
           firstSend: false,
           title: existing.title,
@@ -523,8 +577,13 @@ const loadThreadAttempt = async ({
       state: ExistingChatThreadState,
     ): void => {
       // A non-empty thread always includes at least its first-kept message in
-      // the window, so window length === 0 iff the thread is empty.
-      if (state.data.messages.length > 0) {
+      // the window, so window length === 0 iff the thread is empty. What the
+      // first message decides is the owner's: a co-worker's first send runs
+      // with the thread as its owner stored it.
+      if (
+        state.data.messages.length > 0 ||
+        state.data.writeAccess.writer.type !== "owner"
+      ) {
         return;
       }
       const storedFields = storedSendThreadFieldsOf(existing);
@@ -686,6 +745,7 @@ const loadThreadAttempt = async ({
       type: "created",
       rollbackToken,
       data: {
+        writeAccess: OWN_PRIVATE_THREAD,
         id: threadId,
         firstSend: true,
         title,

@@ -203,6 +203,13 @@ const organizationId = toSafeId<"organization">(
   "00000000-0000-0000-0000-000000000001",
 );
 const userId = toSafeId<"user">("00000000-0000-0000-0000-000000000002");
+/** What a thread read selects about its owner and shares, for the caller's own private thread. */
+const OWN_PRIVATE_THREAD = {
+  userId,
+  sharedRole: null,
+  shared: false,
+  coworkShared: false,
+};
 const threadId = toSafeId<"chatThread">("00000000-0000-0000-0000-000000000003");
 const messageId = toSafeId<"chatMessage">(
   "00000000-0000-0000-0000-000000000004",
@@ -967,6 +974,7 @@ describe("send message disconnect handling", () => {
             chatThreadCompactions: { findFirst: async () => null },
             chatThreads: {
               findFirst: async () => ({
+                ...OWN_PRIVATE_THREAD,
                 chatModel: null,
                 chatReasoningEffort: null,
                 contextMatterIds: [],
@@ -1030,6 +1038,7 @@ describe("send message disconnect handling", () => {
             chatThreadCompactions: { findFirst: async () => null },
             chatThreads: {
               findFirst: async () => ({
+                ...OWN_PRIVATE_THREAD,
                 chatModel: null,
                 chatReasoningEffort: null,
                 contextMatterIds: [],
@@ -1135,6 +1144,7 @@ describe("send message disconnect handling", () => {
             },
             chatThreads: {
               findFirst: async () => ({
+                ...OWN_PRIVATE_THREAD,
                 chatModel: null,
                 contextMatterIds: [],
                 dataWorkspaceIds: [],
@@ -1249,6 +1259,7 @@ describe("send message disconnect handling", () => {
             chatThreadCompactions: { findFirst: async () => null },
             chatThreads: {
               findFirst: async () => ({
+                ...OWN_PRIVATE_THREAD,
                 chatModel: null,
                 contextMatterIds: [],
                 dataWorkspaceIds: [],
@@ -1341,6 +1352,7 @@ describe("send message disconnect handling", () => {
             chatThreadCompactions: { findFirst: async () => null },
             chatThreads: {
               findFirst: async () => ({
+                ...OWN_PRIVATE_THREAD,
                 chatModel: null,
                 contextMatterIds: [],
                 dataWorkspaceIds: [],
@@ -1462,6 +1474,7 @@ describe("send message disconnect handling", () => {
             chatThreadCompactions: { findFirst: async () => null },
             chatThreads: {
               findFirst: async () => ({
+                ...OWN_PRIVATE_THREAD,
                 chatModel: null,
                 contextMatterIds: [],
                 dataWorkspaceIds: [],
@@ -1669,6 +1682,7 @@ describe("send message disconnect handling", () => {
                 chatThreadCompactions: { findFirst: async () => null },
                 chatThreads: {
                   findFirst: async () => ({
+                    ...OWN_PRIVATE_THREAD,
                     chatModel: null,
                     contextMatterIds: [],
                     dataWorkspaceIds: [],
@@ -1781,6 +1795,7 @@ describe("send message disconnect handling", () => {
             },
             chatThreads: {
               findFirst: async () => ({
+                ...OWN_PRIVATE_THREAD,
                 chatModel: null,
                 contextMatterIds: [],
                 dataWorkspaceIds: [],
@@ -1868,6 +1883,7 @@ describe("send message turn persistence", () => {
             chatThreadCompactions: { findFirst: async () => null },
             chatThreads: {
               findFirst: async () => ({
+                ...OWN_PRIVATE_THREAD,
                 chatModel: null,
                 chatReasoningEffort: null,
                 contextMatterIds: [],
@@ -1930,6 +1946,7 @@ describe("send message turn persistence", () => {
             chatThreadCompactions: { findFirst: async () => null },
             chatThreads: {
               findFirst: async () => ({
+                ...OWN_PRIVATE_THREAD,
                 chatModel: null,
                 chatReasoningEffort: null,
                 contextMatterIds: [],
@@ -2009,6 +2026,7 @@ describe("send message turn persistence", () => {
             },
             chatThreads: {
               findFirst: async () => ({
+                ...OWN_PRIVATE_THREAD,
                 chatModel: null,
                 contextMatterIds: [],
                 dataWorkspaceIds: [],
@@ -2197,6 +2215,7 @@ describe("assistant turn settlement", () => {
           chatThreadCompactions: { findFirst: async () => null },
           chatThreads: {
             findFirst: async () => ({
+              ...OWN_PRIVATE_THREAD,
               chatModel: null,
               contextMatterIds: [],
               dataWorkspaceIds: [],

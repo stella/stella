@@ -6,7 +6,7 @@ export default {
   owner: [
     "packages/case-law-ingestion-core/src/read-outcome.ts",
     "packages/case-law-adapters/src/publisher-read.ts",
-    "packages/case-law-adapters/src/retry.ts",
+    "packages/case-law-ingestion-core/src/publisher-retry.ts",
   ],
   summary:
     "readPublisher sends the gated publisher request and returns a ReadOutcome: " +

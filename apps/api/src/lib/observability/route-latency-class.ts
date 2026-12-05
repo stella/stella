@@ -195,6 +195,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/chat/threads/:threadId/shares": "crud",
   "POST /v1/chat/threads/:threadId/shares": "crud",
   "DELETE /v1/chat/threads/:threadId/shares/members/:userId": "crud",
+  "PATCH /v1/chat/threads/:threadId/shares/members/:userId": "crud",
   "PUT /v1/chat/threads/:threadId/shares/matter": "crud",
   "DELETE /v1/chat/threads/:threadId/shares/matter": "crud",
   "DELETE /v1/chat/threads/:threadId/shares/me": "crud",

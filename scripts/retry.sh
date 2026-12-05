@@ -16,6 +16,9 @@ failure_level="${RETRY_FAILURE_LEVEL:-error}"
 # Exit codes that are an answer, not a failure (`git ls-remote --exit-code`
 # exits 2 for an absent ref): returned at once, without a retry.
 passthrough_codes="${RETRY_PASSTHROUGH_EXIT_CODES:-}"
+# When set, only these exit codes repeat (a runtime crash, such as 134 for
+# SIGABRT); any other failure is the command's answer and returns at once.
+only_codes="${RETRY_ONLY_EXIT_CODES:-}"
 
 if [[ $# -eq 0 ]]; then
   echo "usage: retry.sh <command> [args...]" >&2
@@ -56,6 +59,20 @@ for code in ${passthrough[@]+"${passthrough[@]}"}; do
   fi
 done
 
+only=()
+read -ra only <<<"$only_codes"
+for code in ${only[@]+"${only[@]}"}; do
+  if [[ ! "$code" =~ ^[1-9][0-9]*$ ]]; then
+    echo "RETRY_ONLY_EXIT_CODES must be a space-separated list of positive integers" >&2
+    exit 2
+  fi
+done
+
+if ((${#passthrough[@]} > 0 && ${#only[@]} > 0)); then
+  echo "set RETRY_PASSTHROUGH_EXIT_CODES or RETRY_ONLY_EXIT_CODES, not both" >&2
+  exit 2
+fi
+
 for delay in "${delays[@]}"; do
   if [[ ! "$delay" =~ ^[0-9]+$ ]]; then
     echo "RETRY_DELAYS_SECONDS must be a space-separated list of non-negative integers" >&2
@@ -81,6 +98,18 @@ for ((attempt = 1; attempt <= attempts; attempt += 1)); do
       exit "$status"
     fi
   done
+
+  if ((${#only[@]} > 0)); then
+    retryable=false
+    for code in "${only[@]}"; do
+      if ((status == code)); then
+        retryable=true
+      fi
+    done
+    if [[ "$retryable" == false ]]; then
+      exit "$status"
+    fi
+  fi
 
   if ((attempt == attempts)); then
     if ((attempts > 1)); then

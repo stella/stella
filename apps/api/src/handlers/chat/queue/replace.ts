@@ -7,18 +7,22 @@ import { queuedChatSendSchema } from "@/api/handlers/chat/chat-schema";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import {
   hasOnlyStoredAttachments,
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
+  queuedMessageSenderOnTx,
   readQueuedChatMessageRevisionOnTx,
   replaceQueuedChatMessageOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   chatQueuedMessageParams,
   chatThreadNotFound,
+  notQueuedMessageSender,
   queuedMessageChanged,
   queuedMessageInlineFile,
   queuedMessageNotFound,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
+import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -74,7 +78,7 @@ const replaceQueuedChatMessage = createSafeRootHandler(
     }
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
-        const thread = await lockOwnQueueThreadOnTx({
+        const thread = await lockQueueThreadOnTx({
           organizationId: session.activeOrganizationId,
           threadId,
           tx,
@@ -82,6 +86,22 @@ const replaceQueuedChatMessage = createSafeRootHandler(
         });
         if (thread === undefined) {
           return undefined;
+        }
+        // Only its sender edits a queued message: it is sent as them.
+        const sender = await queuedMessageSenderOnTx({
+          id: messageId,
+          threadId,
+          tx,
+        });
+        if (
+          sender !== undefined &&
+          !mayActOnChatThread("editQueued", {
+            authorId: sender,
+            callerId: user.id,
+            ownerUserId: thread.ownerUserId,
+          })
+        ) {
+          return { type: "not-sender" } as const;
         }
         // The thread lock holds the queue still: a revision read here is the
         // one the replacement writes over.
@@ -126,8 +146,10 @@ const replaceQueuedChatMessage = createSafeRootHandler(
     }
     switch (outcome.type) {
       case "changed":
-        announceChatQueueChange({
+        await announceChatQueueChange({
           organizationId: session.activeOrganizationId,
+          roles: QUEUE_READING_ROLES,
+          threadIds: [threadId],
           userId: user.id,
         });
         return Result.ok({ item: outcome.item });
@@ -137,6 +159,8 @@ const replaceQueuedChatMessage = createSafeRootHandler(
         return Result.err(queuedMessageSent());
       case "not-found":
         return Result.err(queuedMessageNotFound());
+      case "not-sender":
+        return Result.err(notQueuedMessageSender());
       default:
         outcome satisfies never;
         return panic("Unhandled queued message change");

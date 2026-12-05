@@ -173,6 +173,34 @@ assert_file "does not retry a listed exit code" "$FAKE_COUNT_FILE" "1"
 assert_file "reports nothing for a listed exit code" "$dir/output" ""
 teardown_case
 
+setup_case
+export FAKE_SUCCEED_ON=2
+export FAKE_FAILURE_STATUS=134
+PATH="$dir/bin:$PATH" RETRY_DELAYS_SECONDS=0 RETRY_ONLY_EXIT_CODES="134 139" \
+  bash "$SCRIPT" flaky ci > "$dir/output" 2>&1
+assert_file "retries a listed crash exit code" "$FAKE_COUNT_FILE" "2"
+teardown_case
+
+setup_case
+export FAKE_SUCCEED_ON=99
+export FAKE_FAILURE_STATUS=1
+status=0
+PATH="$dir/bin:$PATH" RETRY_DELAYS_SECONDS=0 RETRY_ONLY_EXIT_CODES="134 139" \
+  bash "$SCRIPT" flaky ci > "$dir/output" 2>&1 || status=$?
+if [[ "$status" == 1 ]]; then
+  PASS=$((PASS + 1))
+  printf '  PASS  returns an unlisted exit code at once\n'
+else
+  FAIL=$((FAIL + 1))
+  FAIL_NAMES+=("returns an unlisted exit code at once")
+  printf '  FAIL  returns an unlisted exit code at once (got %s)\n' "$status"
+fi
+assert_file "does not retry an unlisted exit code" "$FAKE_COUNT_FILE" "1"
+assert_file "reports nothing for an unlisted exit code" "$dir/output" ""
+teardown_case
+
+run_case "rejects invalid only exit codes" 2 env RETRY_ONLY_EXIT_CODES=crash bash "$SCRIPT" flaky ci
+run_case "rejects both exit code lists" 2 env RETRY_ONLY_EXIT_CODES=134 RETRY_PASSTHROUGH_EXIT_CODES=2 bash "$SCRIPT" flaky ci
 run_case "rejects invalid passthrough exit codes" 2 env RETRY_PASSTHROUGH_EXIT_CODES=absent bash "$SCRIPT" flaky ci
 run_case "rejects invalid attempts" 2 env RETRY_ATTEMPTS=0 bash "$SCRIPT" flaky ci
 run_case "rejects invalid delays" 2 env RETRY_DELAYS_SECONDS=soon bash "$SCRIPT" flaky ci

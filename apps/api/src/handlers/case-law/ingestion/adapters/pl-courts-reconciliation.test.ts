@@ -81,6 +81,7 @@ type MockRoute = {
   status?: number | undefined;
   /** What the publisher labels the body; JSON unless a route says otherwise. */
   contentType?: string | undefined;
+  headers?: Headers | undefined;
 };
 
 const originalFetch = globalThis.fetch;
@@ -108,12 +109,12 @@ const mockFetchWithBodies = (routes: MockRoute[]) => {
       if (!match) {
         return new Response("Not found", { status: 404 });
       }
-      return new Response(match.body, {
-        status: match.status ?? 200,
-        headers: {
-          "Content-Type": match.contentType ?? "application/json;charset=UTF-8",
-        },
-      });
+      const headers = new Headers(match.headers);
+      headers.set(
+        "Content-Type",
+        match.contentType ?? "application/json;charset=UTF-8",
+      );
+      return new Response(match.body, { status: match.status ?? 200, headers });
     },
     { preconnect: originalFetch.preconnect.bind(originalFetch) },
   );
@@ -319,7 +320,36 @@ describe("pl-courts listSlicePage", () => {
 
     expect(page.items).toEqual([]);
     expect(page.totalPages).toBe(0);
+    expect(page.publisherCount).toBe(0);
   });
+
+  test.each([
+    {
+      label: "a challenge mislabeled as JSON",
+      body: '<html><script src="/_Incapsula_Resource"></script></html>',
+    },
+    {
+      label: "a refusal header on an empty body",
+      body: "",
+      headers: new Headers({ "CF-Mitigated": "challenge" }),
+    },
+    {
+      label: "Retry-After on a stated zero",
+      body: searchBody([], 0),
+      headers: new Headers({ "Retry-After": "30" }),
+    },
+  ])(
+    "holds the day after one request for $label",
+    async ({ body, headers }) => {
+      mockFetchWithBodies([{ pattern: SEARCH_PATTERN, body, headers }]);
+
+      expect(await sliceRejection(SLICE)).toMatchObject({
+        stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+        cursor: SLICE,
+      });
+      expect(requestedUrls).toHaveLength(1);
+    },
+  );
 
   test("a payload without a result total is refused, not read as empty", async () => {
     mockFetchWithBodies([
@@ -436,6 +466,59 @@ describe("pl-courts listSlicePage", () => {
     const page = await reconciliation.listSlicePage({ slice: SLICE, page: 0 });
 
     expect(page.items).toHaveLength(1);
+  });
+});
+
+describe("pl-courts total probe", () => {
+  test.each([
+    {
+      label: "a challenge mislabeled as JSON",
+      body: '<html><script src="/_Incapsula_Resource"></script></html>',
+      errorTag: "http-status",
+    },
+    {
+      label: "a refusal header on an empty body",
+      body: "",
+      headers: new Headers({ "CF-Mitigated": "challenge" }),
+      errorTag: "http-status",
+    },
+    {
+      label: "a maintenance page",
+      body: "<html><h1>Przerwa techniczna</h1></html>",
+      contentType: "text/html",
+      errorTag: "unreadable-payload",
+    },
+    {
+      label: "a genuine stated zero",
+      body: searchBody([], 0),
+      errorTag: "unreadable-payload",
+    },
+  ])(
+    "fails after one request for $label",
+    async ({ body, headers, contentType, errorTag }) => {
+      mockFetchWithBodies([
+        { pattern: SEARCH_PATTERN, body, headers, contentType },
+      ]);
+
+      expect(
+        await plCourtsAdapter.getTotalCount(new AbortController().signal),
+      ).toEqual({ type: "probe-failed", errorTag });
+      expect(requestedUrls).toHaveLength(1);
+    },
+  );
+
+  test("keeps a positive publisher total", async () => {
+    mockFetchWithBodies([
+      {
+        pattern: SEARCH_PATTERN,
+        body: JSON.stringify({ info: { totalResults: 283 } }),
+      },
+    ]);
+
+    expect(
+      await plCourtsAdapter.getTotalCount(new AbortController().signal),
+    ).toEqual({ type: "count", basis: "publisher-stated", total: 283 });
+    expect(requestedUrls).toHaveLength(1);
   });
 });
 

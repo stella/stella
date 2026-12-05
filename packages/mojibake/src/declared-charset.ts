@@ -74,6 +74,10 @@ const decoderFor = (label: string): TextDecoder | null => {
 const namedDecoder = (label: string): TextDecoder =>
   decoderFor(label) ?? panic(`The platform has no ${label} decoder`);
 
+/** Use when the read contract specifies UTF-8 independently of the payload. */
+export const decodeUtf8 = (bytes: Uint8Array): string =>
+  namedDecoder("utf-8").decode(bytes);
+
 type BytePrefix = { bytes: readonly number[]; charset: string };
 
 /** The charset of the first of `prefixes` the bytes start with, or null. */
@@ -426,3 +430,4 @@ export const decodeDeclared = (
   }
   return { ...decodeUndeclared(bytes), source: "undeclared" };
 };
+// parser-output-unchanged: The fixed UTF-8 entry point uses the existing UTF-8 decoder and replacement behavior.

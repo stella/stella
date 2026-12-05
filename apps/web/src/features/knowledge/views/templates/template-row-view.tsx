@@ -29,7 +29,7 @@ import type {
   TemplateDensity,
   TemplateRowActions,
 } from "@/features/knowledge/views/templates/templates-seam";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { formatRelativeTime } from "@/lib/relative-time";
 
 type TemplateRowViewProps = {
@@ -133,7 +133,7 @@ export const TemplateRowView = ({
   children,
 }: TemplateRowViewProps) => {
   const t = useTranslations();
-  const lang = useI18nStore((s) => s.lang);
+  const lang = useI18nStore(selectLang);
   const nameId = useId();
 
   // Trailing cluster — fixed width so it lines up across rows. `relative z-10`

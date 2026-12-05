@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import type { PropertyContentType } from "@/lib/api-contract";
@@ -85,7 +85,7 @@ export const useCreateProperty = ({ workspaceId }: { workspaceId: string }) => {
         fingerprintKey: "useCreateProperty:failure",
         scope: { type: "handler", handlerId: "useCreateProperty:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -156,7 +156,7 @@ export const useCreatePropertiesBatch = ({
           handlerId: "useCreatePropertiesBatch:failure",
         },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -215,7 +215,7 @@ export const useUpdateProperty = () => {
         fingerprintKey: "useUpdateProperty:failure",
         scope: { type: "handler", handlerId: "useUpdateProperty:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -270,7 +270,7 @@ export const useSuggestPrompt = () => {
         fingerprintKey: "useSuggestPrompt:failure",
         scope: { type: "handler", handlerId: "useSuggestPrompt:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -300,7 +300,7 @@ export const useDeleteProperty = () => {
         fingerprintKey: "useDeleteProperty:failure",
         scope: { type: "handler", handlerId: "useDeleteProperty:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };

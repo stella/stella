@@ -103,7 +103,13 @@ export const startDesktopRunnerGateway = async () => {
             }),
         );
         if (released.length > 0) {
-          announceChatQueueChange(owner);
+          await announceChatQueueChange({
+            ...owner,
+            // A thread that runs on a computer is shared to view only, and
+            // a view reader reads no queue: its owner alone follows it.
+            roles: [],
+            threadIds: released,
+          });
         }
         for (const threadId of released) {
           ringChatQueue(threadId);

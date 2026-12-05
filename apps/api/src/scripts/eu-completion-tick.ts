@@ -34,7 +34,7 @@ import {
 
 const QUERY_TIMEOUT_MS = 5000;
 const CLEANUP_TIMEOUT_MS = 30_000;
-const now = () => Temporal.Now.instant().epochMilliseconds;
+const systemNow = () => Temporal.Now.instant().epochMilliseconds;
 const log = (record: unknown) =>
   process.stdout.write(`${JSON.stringify(record)}\n`);
 
@@ -93,6 +93,13 @@ export const euCompletionMetricRecord = ({
     AdapterKey: ADAPTER_KEYS.EU_ECJ,
     Mode: mode,
     status: report.status,
+    ...(report.publisherCooldownUntil === undefined
+      ? {}
+      : {
+          publisherCooldownUntil: new Date(
+            report.publisherCooldownUntil,
+          ).toISOString(),
+        }),
     ...values,
   };
 };
@@ -215,6 +222,7 @@ const loadRuntime = async () => {
 
 type CompletionRuntime = Awaited<ReturnType<typeof loadRuntime>>;
 type CompletionFixtureOptions = {
+  now?: () => number;
   healthConfig?: Pick<HealthConfig, "busyWindows">;
   readHealthVerdict?: () => Promise<Verdict>;
   afterDocument?: () => Promise<void>;
@@ -346,6 +354,7 @@ const runCompletionSession = async (
 ): Promise<EuCompletionReport> => {
   const { runtime, handles, cleanup, sourceId, signal, fixture } = options;
   const environment = readEuCompletionTickEnvironment();
+  const now = fixture.now ?? systemNow;
   const store = runtime.createEuCompletionStore({
     db: handles.rootDb,
     cleanupDb: cleanup.rootDb,
@@ -611,7 +620,12 @@ export const runEuCompletionTickScript = async ({
         )
       : emptyReport("off");
     write(
-      euCompletionMetricRecord({ report, mode, enabled, timestamp: now() }),
+      euCompletionMetricRecord({
+        report,
+        mode,
+        enabled,
+        timestamp: systemNow(),
+      }),
     );
     return report.status === "failed" ? 1 : 0;
   });
@@ -623,7 +637,7 @@ export const runEuCompletionTickScript = async ({
       report: emptyReport("failed"),
       mode,
       enabled,
-      timestamp: now(),
+      timestamp: systemNow(),
     }),
   );
   write({

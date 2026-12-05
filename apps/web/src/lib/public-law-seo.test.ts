@@ -4,6 +4,7 @@ import { createTranslator } from "use-intl/core";
 import {
   getTranslator,
   loadLocaleMessages,
+  selectLoadedLang,
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
@@ -404,7 +405,7 @@ describe("public law SEO", () => {
 
 describe("public law metadata language", () => {
   test("keeps unsupported content languages independent of every interface locale", async () => {
-    const initialLocale = useI18nStore.getState().loadedLang;
+    const initialLocale = selectLoadedLang(useI18nStore.getState());
     try {
       for (const locale of supportedLanguages) {
         await useI18nStore.getState().loadMessages(locale);
