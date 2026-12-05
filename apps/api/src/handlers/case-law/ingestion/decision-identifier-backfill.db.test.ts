@@ -33,6 +33,7 @@ import {
   normalizeDecisionIdentifierValue,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
+  citationRowsSql,
   DECISION_IDENTIFIER_BACKFILL_VERSION,
   DECISION_IDENTIFIER_RECONCILIATION_COOLDOWN_MS,
   DECISION_IDENTIFIER_RECONCILIATION_VERSION,
@@ -41,14 +42,18 @@ import {
   verifyDecisionIdentifierBackfill,
 } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import type { DecisionIdentifierBackfillProgress } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { ensureCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { storeDecisionIdentifiersInMetadata } from "@/api/lib/legal-search/decision-identifier-metadata";
+import { LIMITS } from "@/api/lib/limits";
+import { isRecord } from "@/api/lib/type-guards";
+import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -122,7 +127,7 @@ beforeAll(async () => {
       id: caseNumberCitationId,
       citingDecisionId: decisionId,
       citationText: "I ACz 2/24",
-      citationKey: "iacz 2/24",
+      citationKey: legacyCitationKeyFixture("iacz 2/24"),
       resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
       resolutionAttemptedAt: new Date("2026-08-24T10:00:00.000Z"),
     },
@@ -130,7 +135,9 @@ beforeAll(async () => {
       id: ecliCitationId,
       citingDecisionId: decisionId,
       citationText: "ECLI:PL:TEST:2026:1",
-      citationKey: "ecli:pl:test:2026:1",
+      citationKey: legacyCitationKeyFixture("ecli:pl:test:2026:1"),
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      normalizedIdentifierValue: "wrong",
       resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
       resolutionAttemptedAt: new Date("2026-08-24T10:00:00.000Z"),
     },
@@ -195,6 +202,9 @@ test("resumes committed pages and converges to an exact replay-safe projection",
     batchSize: 1,
   });
   expect(result.verification.status).toBe("awaiting-resolution-drain");
+  expect(result.verification.checkpoint.repairedCount).toBeGreaterThanOrEqual(
+    2,
+  );
 
   const identifiers = await db
     .select({
@@ -274,9 +284,9 @@ test("a completion receipt does not hide later projection drift", async () => {
   await db
     .update(caseLawCitations)
     .set({
-      citationKey: "drifted",
-      identifierType: null,
-      normalizedIdentifierValue: null,
+      citationKey: legacyCitationKeyFixture("drifted"),
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      normalizedIdentifierValue: "drifted",
       citedDecisionId: decisionId,
       resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
     })
@@ -292,6 +302,7 @@ test("a completion receipt does not hide later projection drift", async () => {
     batchSize: 1,
   });
   expect(repaired.verification.status).toBe("awaiting-resolution-drain");
+  expect(repaired.verification.checkpoint.repairedCount).toBe(1);
   expect(await checkpoint()).toMatchObject({
     phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE,
     cursorId: null,
@@ -561,8 +572,11 @@ test.each(["USA", "CZE"] as const)(
   "%s keeps pinned EU, Commission, and authority identities through the perpetual pass",
   async (country) => {
     const citingDecisionId = createSafeId<"caseLawDecision">();
-    const paragraph =
-      "Cases C‑411/10 and C‑493/10, EU:C:2011:865. Case AT.99991. ÚOHS ÚOHS-R0901/2026/VZ.";
+    const lead = country === "CZE" ? "unlinked narrative. ".repeat(2200) : "";
+    const paragraph = `${lead}Cases C-411/10 and C‑493/10, EU:C:2011:865. Case AT.99991. ÚOHS ÚOHS-R0901/2026/VZ.`;
+    if (country === "CZE") {
+      expect(Buffer.byteLength(paragraph, "utf-8")).toBeGreaterThan(40_000);
+    }
     const sections = [
       { index: 0, type: "argumentation", title: null, text: paragraph },
     ] as const;
@@ -615,7 +629,7 @@ test.each(["USA", "CZE"] as const)(
     }
     const actual = extracted.value.citations.filter(
       ({ citationText }) =>
-        citationText === "C‑411/10" ||
+        citationText === "C-411/10" ||
         citationText === "C‑493/10" ||
         citationText === "AT.99991" ||
         citationText === "ÚOHS-R0901/2026/VZ",
@@ -675,14 +689,14 @@ test.each(["USA", "CZE"] as const)(
     const unsupported = {
       citationText: "C‑883/99",
       citationKey: citationKeyOf("C‑883/99"),
-      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
       normalizedValue: "existing-contextual-identity",
     };
     await db.insert(caseLawCitations).values({
       id: createSafeId<"caseLawCitation">(),
       citingDecisionId,
       citationText: unsupported.citationText,
-      citationKey: unsupported.citationKey,
+      citationKey: legacyCitationKeyFixture(unsupported.citationKey),
       identifierType: unsupported.identifierType,
       normalizedIdentifierValue: unsupported.normalizedValue,
     });
@@ -831,20 +845,24 @@ test("the US pass keeps ingestion citation keys and releases the US reference to
   });
   await db.insert(caseLawCitations).values(
     fixtures.map(
-      ({ id, text, citedCourtCountry, identifierType, identifierValue }) => ({
-        id,
-        citingDecisionId,
-        citedCourtCountry,
-        citationText: text,
-        citationKey: citationKeyOf(text),
-        identifierType,
-        normalizedIdentifierValue: normalizeDecisionIdentifierValue(
-          identifierType,
-          identifierValue,
-        ),
-        resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
-        resolutionAttemptedAt: new Date("2020-06-09"),
-      }),
+      ({ id, text, citedCourtCountry, identifierType, identifierValue }) => {
+        const wasUntyped =
+          id === usCitationId ||
+          identifierType === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION;
+        return {
+          id,
+          citingDecisionId,
+          citedCourtCountry,
+          citationText: text,
+          citationKey: legacyCitationKeyFixture(citationKeyOf(text)),
+          identifierType: wasUntyped ? null : identifierType,
+          normalizedIdentifierValue: wasUntyped
+            ? null
+            : normalizeDecisionIdentifierValue(identifierType, identifierValue),
+          resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+          resolutionAttemptedAt: new Date("2020-06-09"),
+        };
+      },
     ),
   );
   const pending = await verifyDecisionIdentifierBackfill(
@@ -898,5 +916,82 @@ test("the US pass keeps ingestion citation keys and releases the US reference to
     .where(eq(caseLawCitations.id, usCitationId));
   expect(linked).toEqual([
     { target: targetId, status: CITATION_RESOLUTION_STATUS.RESOLVED },
+  ]);
+});
+
+test("citation context pages pack unique bodies and admit an oversized row alone", async () => {
+  const capacity = LIMITS.caseLawDecisionSectionCacheMaxHeapBytes;
+  const sample = [
+    { bytes: capacity / 2 + 1024, count: 2 },
+    { bytes: 1024, count: 1 },
+    { bytes: capacity / 2 + 1024, count: 1 },
+    { bytes: capacity + 1024, count: 1 },
+    { bytes: 1024, count: 1 },
+  ];
+  const fixtureId = (index: number) =>
+    toSafeId<"caseLawCitation">(`eeeeeeee-eeee-4eee-8eee-eeeeeeeeee0${index}`);
+  let sequence = 0;
+  for (const { bytes, count } of sample) {
+    const citingDecisionId = createSafeId<"caseLawDecision">();
+    const label = `packing-${citingDecisionId}`;
+    // A long section title exercises wire bytes without turning this into
+    // a regex stress test. The annotation remains a tiny paragraph.
+    await standUpDecision({
+      id: citingDecisionId,
+      sourceId,
+      caseNumber: "21 Cdo 6123/2024",
+      language: "cs",
+      country: "CZE",
+      court: "Fixture court",
+      slug: label,
+      languageGroupKey: label,
+      sections: [
+        {
+          index: 0,
+          type: "argumentation",
+          title: "x".repeat(bytes),
+          text: "Case AT.99991",
+        },
+      ],
+    });
+    const first = sequence + 1;
+    sequence += count;
+    const citations = Array.from({ length: count }, (_, index) => ({
+      id: fixtureId(first + index),
+      citingDecisionId,
+      citationText: "AT.99991",
+    }));
+    await db.insert(caseLawCitations).values(citations);
+  }
+  const pageAfter = async (after: number) =>
+    executedRows(
+      await db.execute(
+        citationRowsSql({
+          cursorId: fixtureId(after),
+          citationCursorDecisionId: null,
+          batchSize: 10,
+          version: DECISION_IDENTIFIER_RECONCILIATION_VERSION,
+          lock: false,
+        }),
+      ),
+    ).map((row) => {
+      if (!isRecord(row)) {
+        return panic("Missing packed citation row");
+      }
+      return { id: row["id"], includesContext: row["sections"] !== null };
+    });
+  expect(await pageAfter(0)).toEqual([
+    { id: fixtureId(1), includesContext: true },
+    { id: fixtureId(2), includesContext: false },
+    { id: fixtureId(3), includesContext: true },
+  ]);
+  expect(await pageAfter(3)).toEqual([
+    { id: fixtureId(4), includesContext: true },
+  ]);
+  expect(await pageAfter(4)).toEqual([
+    { id: fixtureId(5), includesContext: true },
+  ]);
+  expect(await pageAfter(5)).toEqual([
+    { id: fixtureId(6), includesContext: true },
   ]);
 });

@@ -22,7 +22,10 @@ import {
   czechConstitutionalDesignation,
   decisionReporterGrammarForJurisdiction,
 } from "@stll/api-contract/decision-reporter-grammar";
-import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
+import {
+  canonicalUsReporterCitation,
+  readsUsReporterCitations,
+} from "@stll/api-contract/us-reporter-citation";
 import type { CitationOpinionScope } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   type CitationScopeIndex,
@@ -2442,6 +2445,71 @@ export const extractContextualCitationIdentities = (
     ({ identifierType }) =>
       identifierType !== DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   );
+};
+
+type RetainedCitationIdentityOptions = {
+  contextual: readonly ExtractedCitation[];
+  citationText: string;
+  sectionIndex: number | null;
+  jurisdiction: string;
+  storedType: DecisionIdentifierType | undefined;
+};
+
+/** Recover an extractor identity, preferring the complete citing context. */
+export const retainedCitationIdentity = ({
+  contextual,
+  citationText,
+  sectionIndex,
+  jurisdiction,
+  storedType,
+}: RetainedCitationIdentityOptions):
+  Pick<ExtractedCitation, "identifierType" | "identifierValue"> | undefined => {
+  const matches = contextual.filter(
+    (citation) =>
+      citation.citationText === citationText &&
+      (sectionIndex === null || sectionIndex === citation.sectionIndex),
+  );
+  if (matches.length !== 0) {
+    return matches.length === 1 ? matches.at(0) : undefined;
+  }
+  const readsUs = readsUsReporterCitations(jurisdiction);
+  if (
+    readsUs &&
+    (storedType === undefined ||
+      storedType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER ||
+      storedType === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION)
+  ) {
+    const reporter = canonicalUsReporterCitation(citationText);
+    if (reporter !== null) {
+      return {
+        identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        identifierValue: reporter,
+      };
+    }
+    if (
+      storedType !== DECISION_IDENTIFIER_TYPES.REPORTER_CITATION &&
+      DECISION_DOCKET_GRAMMARS.USA.parse(citationText) !== null
+    ) {
+      return {
+        identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        identifierValue: citationText,
+      };
+    }
+  }
+  const printedType = decisionIdentifierTypeOfCitation(citationText);
+  if (
+    printedType === DECISION_IDENTIFIER_TYPES.ECLI ||
+    (printedType === storedType &&
+      printedType !== DECISION_IDENTIFIER_TYPES.CASE_NUMBER)
+  ) {
+    return { identifierType: printedType, identifierValue: citationText };
+  }
+  // An unmatched docket anchor may be the printed half of a pinned ECLI
+  // or a collection reference whose identifier was recorded separately.
+  if (storedType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER && !readsUs) {
+    return { identifierType: storedType, identifierValue: citationText };
+  }
+  return undefined;
 };
 
 export type ExtractDecisionCitationsOptions = {

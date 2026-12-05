@@ -12,6 +12,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { addUtcDays, toUtcDateString } from "@/api/lib/dates";
 import { CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT } from "@/api/lib/decision-date-bounds-sql";
 import { isRecord } from "@/api/lib/type-guards";
+import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { createDecisionDateCeilingRepair } from "./decision-date-ceiling-repair";
@@ -270,7 +271,7 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
     // Unmatched under the cleared decision's key: the time filter excluded it.
     {
       citingDecisionId: citingId,
-      citationKey: SHARED_KEY,
+      citationKey: legacyCitationKeyFixture(SHARED_KEY),
       citationText: "d unmatched key",
       resolutionStatus: "unmatched",
     },
@@ -278,7 +279,7 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
     {
       citingDecisionId: citingId,
       citedDecisionId: twinId,
-      citationKey: SHARED_KEY,
+      citationKey: legacyCitationKeyFixture(SHARED_KEY),
       citationText: "e contested twin",
       resolutionStatus: "resolved",
     },

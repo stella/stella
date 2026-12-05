@@ -67,6 +67,7 @@ import {
   unsettledCitationSql,
 } from "@/api/handlers/case-law/citation-resolution-status";
 import { CITATION_SHEET_NUMBER_MAX_LENGTH } from "@/api/handlers/case-law/citation-sheet-number";
+import type { CitationKey } from "@/api/handlers/case-law/citations/decision-references";
 import {
   AI_CITATION_REVIEW_ORIGINS,
   CITATION_REVIEW_ORIGIN,
@@ -2988,7 +2989,9 @@ export const caseLawCitations = p.pgTable(
     }),
     citationText: p.varchar("citation_text", { length: 512 }).notNull(),
     /** The jurisdiction-aware key for `citationText`, used to find its holder. */
-    citationKey: p.varchar("citation_key", { length: 128 }),
+    citationKey: p
+      .varchar("citation_key", { length: 128 })
+      .$type<CitationKey>(),
     /** Typed lookup identity; null only on rows written before its rollout. */
     identifierType: p
       .varchar("identifier_type", { length: 32 })

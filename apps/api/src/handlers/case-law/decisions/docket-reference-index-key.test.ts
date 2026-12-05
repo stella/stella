@@ -217,7 +217,7 @@ test.each(["4 Tdo 1323/2020.", "36 Co 52,53/2023"])(
   },
 );
 
-test("unscoped US docket and reference bind the deduplicated owner spellings", () => {
+test("scoped and unscoped US lookups bind the deduplicated owner spellings", () => {
   const value = "No. C05-8426";
   const docket = parseDecisionQuery(value, {
     grammar: DECISION_DOCKET_GRAMMARS.USA,
@@ -236,15 +236,28 @@ test("unscoped US docket and reference bind the deduplicated owner spellings", (
     expect(
       identifierRows.find(({ type }) => type === "case-number")?.keys,
     ).toEqual(expected);
-    const { params } = decisionIdsNamedBy({
-      country: undefined,
-      familyKey: docketFamilyKeyToRead({ country: undefined, locator }),
-      locator,
-      tx: createMockDatabase(),
-    }).toSQL();
-    expect(params.length).toBeLessThanOrEqual(
-      DECISION_IDENTIFIER_STORED_MAX_COUNT,
-    );
+    const tx = createMockDatabase();
+    for (const country of [undefined, "USA"]) {
+      const { params } = decisionIdsNamedBy({
+        country,
+        familyKey: docketFamilyKeyToRead({ country, locator }),
+        locator,
+        tx,
+      }).toSQL();
+      expect(params.length).toBeLessThanOrEqual(
+        DECISION_IDENTIFIER_STORED_MAX_COUNT,
+      );
+      if (country === "USA" && locator.kind === "docket") {
+        const canonical: readonly string[] =
+          decisionIdentityReadKeys({ country, locator }).ownColumn?.keys ?? [];
+        const legacy = docketFamilyCitationKeys(locator, country, "legacy");
+        const legacyOnly = legacy.filter((key) => !canonical.includes(key));
+        expect(legacyOnly.length).toBeGreaterThan(0);
+        for (const key of legacyOnly) {
+          expect(params.filter((param) => param === key)).toHaveLength(1);
+        }
+      }
+    }
   }
 });
 

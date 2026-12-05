@@ -12,6 +12,8 @@
  * polarity the rules and reviews gave it and the resolver's answer.
  */
 
+import * as v from "valibot";
+
 import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
 import {
   DECISION_IDENTIFIER_TYPES,
@@ -70,7 +72,7 @@ export type DecisionReference = {
    * the legacy docket bridge resolves through. Null when the text does not
    * canonicalize, which also leaves the reference out of resolution.
    */
-  citationKey: string | null;
+  citationKey: CitationKey | null;
   /** The identity the reference resolves through. */
   identifiers: readonly [DecisionReferenceIdentifier];
   kind: CitationKind;
@@ -103,6 +105,12 @@ type CitationReferenceIdentityOptions = Pick<
   citingJurisdiction?: string | undefined;
 };
 
+const citationKeyBrand = Symbol("CitationKey");
+const citationKeySchema = v.pipe(v.string(), v.brand(citationKeyBrand));
+
+/** A canonical key for a citation row, separate from a decision's key. */
+export type CitationKey = v.InferOutput<typeof citationKeySchema>;
+
 /** The stored citation identity, shared by ingestion and reconciliation. */
 export const citationReferenceIdentity = ({
   citationText,
@@ -116,8 +124,9 @@ export const citationReferenceIdentity = ({
       ? (citedCourtCountry ?? citingJurisdiction)
       : undefined;
   const usesUsDocketKey = readsUsReporterCitations(docketJurisdiction);
+  const key = citationKeyOf(citationText, docketJurisdiction);
   return {
-    citationKey: citationKeyOf(citationText, docketJurisdiction),
+    citationKey: key === null ? null : v.parse(citationKeySchema, key),
     normalizedValue: usesUsDocketKey
       ? normalizeDecisionIdentifierValueIn(
           docketJurisdiction,

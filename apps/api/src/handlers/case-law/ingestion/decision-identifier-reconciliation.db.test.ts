@@ -22,6 +22,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -160,7 +161,7 @@ beforeEach(async () => {
     id: citationId,
     citingDecisionId: citingId,
     citationText: CITED_ECLI,
-    citationKey: CITED_ECLI.toLowerCase(),
+    citationKey: legacyCitationKeyFixture(CITED_ECLI.toLowerCase()),
     resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
     resolutionAttemptedAt: new Date("2026-08-24T10:00:00.000Z"),
   });

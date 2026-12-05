@@ -37,6 +37,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  citationFixtureKeyOf,
+  legacyCitationKeyFixture,
+} from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -251,31 +255,31 @@ beforeAll(
         id: plainCitation,
         citingDecisionId: citing,
         citationText: "sp. zn. 21 Cdo 5/2019",
-        citationKey: "21cdo/5/2019",
+        citationKey: legacyCitationKeyFixture("21cdo/5/2019"),
       },
       {
         id: crossBorderCitation,
         citingDecisionId: citing,
         citationText: "sp. zn. 7 Cdo 9/2019",
-        citationKey: "7cdo/9/2019",
+        citationKey: legacyCitationKeyFixture("7cdo/9/2019"),
       },
       {
         id: futureCitation,
         citingDecisionId: citing,
         citationText: "sp. zn. 30 Cdo 8/2024",
-        citationKey: "30cdo/8/2024",
+        citationKey: legacyCitationKeyFixture("30cdo/8/2024"),
       },
       {
         id: ambiguousCitation,
         citingDecisionId: citing,
         citationText: "sp. zn. 5 Co 2/2018",
-        citationKey: "5co/2/2018",
+        citationKey: legacyCitationKeyFixture("5co/2/2018"),
       },
       {
         id: selfCitation,
         citingDecisionId: citing,
         citationText: "sp. zn. 99 Cdo 1/2022",
-        citationKey: "99cdo/1/2022",
+        citationKey: legacyCitationKeyFixture("99cdo/1/2022"),
       },
       {
         id: unkeyedCitation,
@@ -287,7 +291,7 @@ beforeAll(
         id: supranationalCitation,
         citingDecisionId: citing,
         citationText: "C-423/12, Flora May Reyes v. Migrationsverket",
-        citationKey: "c-423/12",
+        citationKey: legacyCitationKeyFixture("c-423/12"),
       },
       {
         // The reverse of the supranational rule: EU declares no national
@@ -295,13 +299,13 @@ beforeAll(
         id: euToNationalCitation,
         citingDecisionId: euCiting,
         citationText: "21 Cdo 5/2019",
-        citationKey: "21cdo/5/2019",
+        citationKey: legacyCitationKeyFixture("21cdo/5/2019"),
       },
       {
         id: undeclaredCitation,
         citingDecisionId: undeclaredCiting,
         citationText: "21 Cdo 5/2019",
-        citationKey: "21cdo/5/2019",
+        citationKey: legacyCitationKeyFixture("21cdo/5/2019"),
       },
       {
         // The sentence declines the court name; the stored court is in the
@@ -309,7 +313,7 @@ beforeAll(
         id: courtHintedCitation,
         citingDecisionId: citing,
         citationText: "č. j. 65 A 3/2019-226",
-        citationKey: "65a/3/2019",
+        citationKey: legacyCitationKeyFixture("65a/3/2019"),
         citedCourtHint: "Krajského soudu v Českých Budějovicích",
       },
       {
@@ -318,7 +322,7 @@ beforeAll(
         id: courtMissedCitation,
         citingDecisionId: citing,
         citationText: "č. j. 65 A 3/2019-12",
-        citationKey: "65a/3/2019",
+        citationKey: legacyCitationKeyFixture("65a/3/2019"),
         citedCourtHint: "Městského soudu v Praze",
       },
     ]);
@@ -362,7 +366,7 @@ test("resolves a structured citation through its normalized identifier", async (
     id: citationId,
     citingDecisionId: citingId,
     citationText: "347 US 483",
-    citationKey: "347 us 483",
+    citationKey: legacyCitationKeyFixture("347 us 483"),
     identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
     normalizedIdentifierValue: "347us483",
   });
@@ -436,7 +440,7 @@ test("a Hungarian docket printed the way the courts print it reaches the listed 
     id: citationId,
     citingDecisionId: citingId,
     citationText: extracted.citationText,
-    citationKey: citationKeyOf(extracted.citationText),
+    citationKey: citationFixtureKeyOf(extracted.citationText),
     identifierType: extracted.identifierType,
     normalizedIdentifierValue: normalizeDecisionIdentifierValue(
       extracted.identifierType,
@@ -512,7 +516,7 @@ test.each([
       id: citationId,
       citingDecisionId: citingId,
       citationText: extracted.citationText,
-      citationKey: citationKeyOf(extracted.citationText),
+      citationKey: citationFixtureKeyOf(extracted.citationText),
       identifierType: extracted.identifierType,
       normalizedIdentifierValue: normalizeDecisionIdentifierValue(
         extracted.identifierType,
@@ -588,7 +592,7 @@ test("a Constitutional Court ruling is reached by its gazette number and by its 
       id: createSafeId<"caseLawCitation">(),
       citingDecisionId: citingId,
       citationText: citation.citationText,
-      citationKey: citationKeyOf(citation.citationText),
+      citationKey: citationFixtureKeyOf(citation.citationText),
       identifierType: citation.identifierType,
       normalizedIdentifierValue: normalizeDecisionIdentifierValue(
         citation.identifierType,
@@ -674,7 +678,7 @@ test("a Constitutional Court docket beside its reporter entry still resolves by 
       id: createSafeId<"caseLawCitation">(),
       citingDecisionId: citingId,
       citationText: citation.citationText,
-      citationKey: citationKeyOf(citation.citationText),
+      citationKey: citationFixtureKeyOf(citation.citationText),
       identifierType: citation.identifierType,
       normalizedIdentifierValue: normalizeDecisionIdentifierValue(
         citation.identifierType,
@@ -800,7 +804,7 @@ test("counts a structured identifier blocked only by jurisdiction", async () => 
     id: citationId,
     citingDecisionId: citingId,
     citationText: "Zbierka 123/2019",
-    citationKey: "zbierka 123/2019",
+    citationKey: legacyCitationKeyFixture("zbierka 123/2019"),
     identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
     normalizedIdentifierValue: "zbierka123/2019",
   });
@@ -1023,7 +1027,7 @@ test("ingest-time resolution settles only the decision it is given", async () =>
     id: isolatedCitation,
     citingDecisionId: isolatedCiting,
     citationText: "sp. zn. 21 Cdo 5/2019",
-    citationKey: "21cdo/5/2019",
+    citationKey: legacyCitationKeyFixture("21cdo/5/2019"),
   });
 
   const counts = await runCitationGraphTransaction(
@@ -1062,7 +1066,7 @@ test("a decision arriving under an unmatched key reopens it", async () => {
     id: arrivingCitation,
     citingDecisionId: arrivingCiting,
     citationText: "sp. zn. 18 Tdo 700/2021",
-    citationKey: arrivingKey,
+    citationKey: legacyCitationKeyFixture(arrivingKey),
   });
   await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
     resolveCitationsForDecision(tx, arrivingCiting),
@@ -1139,7 +1143,7 @@ test("a second decision under a resolved key retracts the edge", async () => {
     id: contestedCitation,
     citingDecisionId: contestedCiting,
     citationText: "č. j. 9 As 12/2015",
-    citationKey: contestedKey,
+    citationKey: legacyCitationKeyFixture(contestedKey),
   });
   await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
     resolveCitationsForDecision(tx, contestedCiting),
@@ -1219,7 +1223,7 @@ test("a resolved link with no target is unsettled, not settled", async () => {
     id: orphanCitation,
     citingDecisionId: orphanCiting,
     citationText: "sp. zn. 77 Cdo 7/2017",
-    citationKey: "77cdo/7/2017",
+    citationKey: legacyCitationKeyFixture("77cdo/7/2017"),
   });
   await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
     resolveCitationsForDecision(tx, orphanCiting),
@@ -1280,7 +1284,7 @@ test("a decision whose identity changes re-queues the edges drawn to it and keep
     id: movedCitation,
     citingDecisionId: movedCiting,
     citationText: "sp. zn. 80 Cdo 1/2016",
-    citationKey: "80cdo/1/2016",
+    citationKey: legacyCitationKeyFixture("80cdo/1/2016"),
   });
   await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
     resolveCitationsForDecision(tx, movedCiting),
@@ -1357,7 +1361,7 @@ test("a key gaining a second holder retracts the edge, in bulk too", async () =>
     id: bulkCitation,
     citingDecisionId: bulkCiting,
     citationText: "sp. zn. 33 Cdo 2178/2018",
-    citationKey: bulkKey,
+    citationKey: legacyCitationKeyFixture(bulkKey),
   });
   await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
     resolveCitationsForDecision(tx, bulkCiting),
@@ -1446,7 +1450,7 @@ test("the walk's position is advanced and wrapped under its own lock", async () 
     id: reopenedCitation,
     citingDecisionId: reopenedCiting,
     citationText: "sp. zn. 21 Cdo 5/2019",
-    citationKey: "21cdo/5/2019",
+    citationKey: legacyCitationKeyFixture("21cdo/5/2019"),
   });
 
   const settled = await tryResolveCitationBatch(scopedDb, { limit: 1 });
@@ -1516,7 +1520,7 @@ test("the database refuses an empty citation key on either side", async () => {
           id: createSafeId<"caseLawCitation">(),
           citingDecisionId: citing,
           citationText: "?",
-          citationKey: "",
+          citationKey: legacyCitationKeyFixture(""),
         })
         .execute(),
     ),

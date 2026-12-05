@@ -432,65 +432,6 @@ const producerText = (source: string, name: string): string => {
   return result;
 };
 
-const rawCitationKeys = [
-  "citationKeyOf",
-  "bareCitationKey",
-  "caseNumberKeyIn",
-  "boundedCitationKey",
-];
-
-const rawCitationKeyProblems = (input: ReadonlyMap<string, string>) => {
-  const problems = new Set<string>();
-  for (const [file, text] of input) {
-    if (!rawCitationKeys.some((name) => text.includes(name))) {
-      continue;
-    }
-    const source = parseSource(file, text);
-    const aliases = new Map(rawCitationKeys.map((name) => [name, name]));
-    for (const statement of source.program.body) {
-      if (statement.type !== "ImportDeclaration") {
-        continue;
-      }
-      for (const binding of statement.specifiers) {
-        if (binding.type !== "ImportSpecifier") {
-          continue;
-        }
-        const imported = propertyName(binding.imported);
-        if (imported !== null && rawCitationKeys.includes(imported)) {
-          aliases.set(binding.local.name, imported);
-        }
-      }
-    }
-    const writesKeys = discoverWriters(file, text).length > 0;
-    walk(source.program, (node, ancestors) => {
-      if (ancestors.some(({ type }) => type === "ImportDeclaration")) {
-        return;
-      }
-      let name: string | null = null;
-      if (node.type === "Identifier") {
-        name = node.name;
-      } else if (node.type === "MemberExpression" && node.computed) {
-        name = propertyName(node.property, true);
-      }
-      const rawKey = name === null ? undefined : aliases.get(name);
-      if (rawKey === undefined || (rawKey !== "citationKeyOf" && !writesKeys)) {
-        return;
-      }
-      const owner = ownerOf(ancestors);
-      const isCanonicalOwner =
-        rawKey === "citationKeyOf" &&
-        ((file === "src/handlers/case-law/ingestion/citation-extractor.ts" &&
-          (owner === "citationKeyOf" || owner === "decisionCitationKeyOf")) ||
-          (file === "src/handlers/case-law/citations/decision-references.ts" &&
-            owner === "citationReferenceIdentity"));
-      if (!isCanonicalOwner) {
-        problems.add(`${file}:${owner}:${rawKey}`);
-      }
-    });
-  }
-  return [...problems];
-};
-
 const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   const problems: string[] = [];
   const requireProducer = (
@@ -514,7 +455,10 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   requireProducer(
     "src/handlers/case-law/citations/decision-references.ts",
     "citationReferenceIdentity",
-    [/citationKeyOf\(citationText, docketJurisdiction\)/u],
+    [
+      /const key = citationKeyOf\(citationText, docketJurisdiction\)/u,
+      /citationKey:\s*key === null \? null : v\.parse\(citationKeySchema, key\)/u,
+    ],
   );
   requireProducer(
     "src/handlers/case-law/citations/decision-references.ts",
@@ -596,10 +540,7 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   requireProducer(
     "src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
     "citationProjectionOfPage",
-    [
-      /const identity = citationReferenceIdentity\(/u,
-      /\.\.\.citationReferenceIdentity\(\{ \.\.\.actual, citingJurisdiction \}\)/u,
-    ],
+    [/\.\.\.citationReferenceIdentity\(\{\s*\.\.\.actual,/u],
   );
   requireProducer(
     "src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
@@ -610,14 +551,15 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
       /const checked = assertCitationStorageField\(\s*"normalizedIdentifier",\s*normalizedValue\s*,?\s*\)/u,
       /if \(checked\.isErr\(\)\) \{\s*abortTransaction\(checked\.error\)/u,
       /normalized_value:\s*checked\.value/u,
-      /citation_key:\s*citationKey/u,
+      /citation_key:\s*citationKey\s*\?\?\s*null/u,
+      /write_citation_key:\s*citationKey !== undefined/u,
+      /\}\s+satisfies CitationPageWriteRow/u,
     ],
   );
   return problems;
 };
 
 test("registered writers keep the checked values in their production path", () => {
-  expect(rawCitationKeyProblems(sources)).toEqual([]);
   expect(producerProblems(sources)).toEqual([]);
   expect(boundedPayloadProblems(writers)).toEqual([]);
   for (const writer of writers) {
@@ -640,29 +582,6 @@ test("registered writers keep the checked values in their production path", () =
       );
     }
   }
-});
-
-test("raw citation keys cannot reach another writer through an alias or helper", () => {
-  const extractor = "@/api/handlers/case-law/ingestion/citation-extractor";
-  const writer = "src/scripts/new-citation-writer.ts";
-  const escaped = "src/scripts/new-citation-key-helper.ts";
-  expect(
-    rawCitationKeyProblems(
-      new Map([
-        [
-          writer,
-          `import { bareCitationKey as rawKey } from "${extractor}"; const key = rawKey(text); db.update(caseLawCitations).set({citationKey: key});`,
-        ],
-        [
-          escaped,
-          `import { citationKeyOf as rawKey } from "${extractor}"; export const key = rawKey(text);`,
-        ],
-      ]),
-    ),
-  ).toEqual([
-    `${writer}:module:bareCitationKey`,
-    `${escaped}:module:citationKeyOf`,
-  ]);
 });
 
 test("a producer bypass cannot hide behind a registered writer", () => {

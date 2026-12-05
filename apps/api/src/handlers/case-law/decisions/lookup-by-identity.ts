@@ -26,7 +26,7 @@
 
 import { panic } from "better-result";
 import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
 import {
@@ -483,9 +483,10 @@ const ownColumnCondition = (own: OwnColumnKeys | null) => {
 
 const usLegacyIdentifierSource = (
   tx: Pick<CaseLawPublicReadTransaction, "select">,
+  sourceId: SQLWrapper = publishedCaseLawDecisions.sourceId,
 ) =>
   inArray(
-    publishedCaseLawDecisions.sourceId,
+    sourceId,
     tx
       .select({ id: caseLawSources.id })
       .from(caseLawSources)
@@ -544,6 +545,52 @@ const legacyUsIdentifierDecisionIds = (
         ),
       ),
     );
+
+const legacyUsDocketDecisionIds = (
+  tx: Pick<CaseLawPublicReadTransaction, "select">,
+  keys: readonly [string, ...string[]],
+) => {
+  const primary = tx
+    .select({
+      id: publishedCaseLawDecisions.id,
+      sourceId: publishedCaseLawDecisions.sourceId,
+      storedKey: sql<
+        string | null
+      >`${publishedCaseLawDecisions.citationKey}`.as("stored_docket_key"),
+    })
+    .from(publishedCaseLawDecisions);
+  const parallel = tx
+    .select({
+      id: caseLawDecisionIdentifiers.decisionId,
+      sourceId: publishedCaseLawDecisions.sourceId,
+      storedKey: sql<
+        string | null
+      >`${caseLawDecisionIdentifiers.normalizedValue}`.as("stored_docket_key"),
+    })
+    .from(caseLawDecisionIdentifiers)
+    .innerJoin(
+      publishedCaseLawDecisions,
+      eq(publishedCaseLawDecisions.id, caseLawDecisionIdentifiers.decisionId),
+    )
+    .where(
+      eq(
+        caseLawDecisionIdentifiers.type,
+        DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      ),
+    );
+  // UNION ALL lets the planner push the one bound key predicate into both
+  // indexed reads.
+  const stored = unionAll(primary, parallel).as("legacy_us_docket_keys");
+  return tx
+    .select({ id: stored.id })
+    .from(stored)
+    .where(
+      and(
+        usLegacyIdentifierSource(tx, stored.sourceId),
+        caseNumberKeyAmongSql(stored.storedKey, keys),
+      ),
+    );
+};
 
 /**
  * The case-file key a reference reads its file by, or null when it reads none.
@@ -670,22 +717,7 @@ export const decisionIdsNamedBy = ({
       ? withUsKeys
       : unionAll(
           withUsKeys,
-          tx
-            .select({ id: publishedCaseLawDecisions.id })
-            .from(publishedCaseLawDecisions)
-            .where(
-              and(
-                usLegacyIdentifierSource(tx),
-                caseNumberKeyAmongSql(publishedCaseLawDecisions.citationKey, [
-                  legacyUsKey,
-                  ...otherLegacyUsKeys,
-                ]),
-              ),
-            ),
-          legacyUsIdentifierDecisionIds(tx, [
-            legacyUsKey,
-            ...otherLegacyUsKeys,
-          ]),
+          legacyUsDocketDecisionIds(tx, [legacyUsKey, ...otherLegacyUsKeys]),
         );
   if (familyKey === null) {
     return withLegacyUsKey;
