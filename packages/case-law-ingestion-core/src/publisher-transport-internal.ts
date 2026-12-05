@@ -1,7 +1,13 @@
+// parser-output-unchanged: Record HTTP read evidence alongside the existing transport classification.
 // parser-output-unchanged: Transport authority classifies failures and preserves successful response data.
 import { panic, Result } from "better-result";
 
-import { FetchBoundaryError } from "@stll/errors";
+import {
+  FetchBoundaryError,
+  upstreamReadEvidence,
+  upstreamReadEvidenceOf,
+  withUpstreamReadEvidence,
+} from "@stll/errors";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import {
@@ -172,15 +178,32 @@ export const readOutcomeOfStatus = (
     scope,
     response.headers.get("Retry-After"),
   );
+  if (outcome.type === "present") {
+    return outcome;
+  }
+  const observation = publisherResponseEvidence(response, 0);
   if (outcome.type === "refused") {
     liveReadRefusals.add(outcome);
   } else if (outcome.type === "unavailable") {
     livePublisherStatuses.set(outcome.cause, response.status);
-  } else if (outcome.type === "absent") {
+    withUpstreamReadEvidence(outcome.cause, observation);
+  } else {
     livePublisherStatuses.set(outcome, response.status);
   }
-  return outcome;
+  return withUpstreamReadEvidence(outcome, observation);
 };
+
+export const publisherResponseEvidence = (
+  response: Pick<Response, "headers" | "status">,
+  bytesRead: number,
+  transportError?: unknown,
+) =>
+  upstreamReadEvidence({
+    status: response.status,
+    contentType: response.headers.get("content-type"),
+    bytesRead,
+    transportError,
+  });
 
 /** Classify a retryable status from the response whose retry budget was spent. */
 export const publisherRequestStatusError = (
@@ -192,7 +215,10 @@ export const publisherRequestStatusError = (
     httpStatus: response.status,
   });
   ownedStatusErrors.set(error, response.status);
-  return error;
+  return withUpstreamReadEvidence(
+    error,
+    publisherResponseEvidence(response, 0),
+  );
 };
 
 /** Preserve a transport status for telemetry and retry matching. */
@@ -207,7 +233,10 @@ export const publisherStatusBoundaryError = (
   if (status !== undefined) {
     ownedStatusErrors.set(error, status);
   }
-  return error;
+  const observation = upstreamReadEvidenceOf(evidence);
+  return observation === undefined
+    ? error
+    : withUpstreamReadEvidence(error, observation);
 };
 
 export const ownedPublisherStatusOf = (error: object): number | undefined =>

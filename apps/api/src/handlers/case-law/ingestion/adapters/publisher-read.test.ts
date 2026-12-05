@@ -7,6 +7,7 @@ import {
   PUBLISHER_BODY_MAX_BYTES,
   type PublisherReadInit,
   readBodyText,
+  readGatedResponse,
   readGatedResponseText,
   readPublisher,
   readPublisherBytes,
@@ -14,6 +15,10 @@ import {
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import {
+  type UpstreamReadEvidence,
+  upstreamReadEvidenceOf,
+} from "@stll/errors";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -49,6 +54,45 @@ const nullBodyStatus = (status: number) =>
   status === 204 || status === 205 || status === 304;
 
 describe("readPublisher", () => {
+  test("a failed response keeps its headers without reading its body", async () => {
+    let pulls = 0;
+    const outcome = await readGatedResponse({
+      request: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>(
+            {
+              pull: () => {
+                pulls += 1;
+              },
+            },
+            { highWaterMark: 0 },
+          ),
+          {
+            status: 503,
+            headers: { "content-type": "TEXT/HTML; charset=utf-8" },
+          },
+        ),
+      signal: undefined,
+      refusalScope: "source",
+    });
+    if (outcome.type !== "unavailable") {
+      panic("Expected publisher unavailability");
+    }
+    const error = unreadPublisherError({
+      outcome,
+      message: "Publisher unavailable",
+      adapterKey: ADAPTER_KEYS.CZ_NSS,
+      cursor: null,
+    });
+    expect(upstreamReadEvidenceOf(error)).toEqual({
+      status: { type: "known", value: 503 },
+      contentType: { type: "known", value: "text/html" },
+      bytesRead: { type: "known", value: 0 },
+      transportErrorName: { type: "unknown" },
+    });
+    expect(pulls).toBe(0);
+  });
+
   test("a 2xx answer with content is present", async () => {
     serve(() => new Response("<p>text</p>", { status: 200 }));
     const outcome = await readPublisher(URL_UNDER_TEST, init());
@@ -251,6 +295,66 @@ describe("unreadPublisherError", () => {
 });
 
 describe("readPublisherText", () => {
+  test.each([
+    {
+      label: "Error rejection",
+      transport: new TypeError("Publisher stream closed"),
+      transportErrorName: { type: "known", value: "TypeError" },
+    },
+    {
+      label: "string rejection",
+      transport: "Publisher stream closed",
+      transportErrorName: { type: "unknown" },
+    },
+  ] as const)(
+    "a transport fault after headers keeps only the bytes already read ($label)",
+    async ({ transport, transportErrorName }) => {
+      let pulls = 0;
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull: (controller) => {
+            pulls += 1;
+            if (pulls === 1) {
+              controller.enqueue(new Uint8Array([0x61, 0x62, 0x63]));
+            } else {
+              controller.error(transport);
+            }
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      serve(
+        () =>
+          new Response(body, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      );
+      const outcome = await readPublisherText(URL_UNDER_TEST, init());
+      if (outcome.type !== "unavailable") {
+        panic("Expected publisher unavailability");
+      }
+      const error = unreadPublisherError({
+        outcome,
+        message: "Publisher unavailable",
+        adapterKey: ADAPTER_KEYS.CZ_NSS,
+        cursor: null,
+      });
+      expect(error.cause).toBe(transport);
+      const evidence = {
+        status: { type: "known", value: 200 },
+        contentType: { type: "known", value: "application/json" },
+        bytesRead: { type: "known", value: 3 },
+        transportErrorName,
+      } satisfies UpstreamReadEvidence;
+      expect(upstreamReadEvidenceOf(error)).toEqual(evidence);
+      if (transport instanceof Error) {
+        expect(upstreamReadEvidenceOf(transport)).toEqual(evidence);
+      }
+      expect(pulls).toBe(2);
+    },
+  );
+
   test("an empty 200 body is a failure to read, not an empty document", async () => {
     serve(() => new Response("", { status: 200 }));
     expect(await readPublisherText(URL_UNDER_TEST, init())).toEqual({

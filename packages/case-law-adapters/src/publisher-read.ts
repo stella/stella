@@ -1,3 +1,4 @@
+// parser-output-unchanged: Count bytes consumed by the existing bounded reader without changing its returned bodies.
 // parser-output-unchanged: Live transport evidence changes only failed reads and preserves every accepted body.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: acceptRedirect is opt-in for manual redirect callers; existing readPublisher callers and decision parsing are unchanged.
@@ -43,15 +44,21 @@ import { Result, TaggedError } from "better-result";
 
 import {
   type GatedReadOptions,
+  publisherReadFailure,
+  publisherResponseEvidence,
   readGatedResponse,
-  readStep,
 } from "@stll/case-law-ingestion-core/publisher-response";
 import {
   type ReadOutcome,
   readPresent,
   type ReadRefusalScope,
   readUnavailable,
+  type ReadUnavailableCause,
 } from "@stll/case-law-ingestion-core/read-outcome";
+import {
+  type UpstreamReadEvidence,
+  withUpstreamReadEvidence,
+} from "@stll/errors";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
 import { readCappedBytes } from "@stll/skills/streaming";
 
@@ -129,6 +136,33 @@ const statedBodyLength = (response: Response): number | undefined => {
   return length;
 };
 
+/** Count bytes already seen by the bounded reader, including partial reads. */
+export const readPublisherBodyWithin = async (
+  response: Pick<Response, "headers" | "status">,
+  body: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Promise<
+  Result<
+    Uint8Array | null,
+    { error: unknown; observation: UpstreamReadEvidence }
+  >
+> => {
+  let bytesRead = 0;
+  return await Result.tryPromise({
+    try: async () =>
+      await readCappedBytes(body, maxBytes, (chunk) => {
+        bytesRead = Math.min(maxBytes, bytesRead + chunk.byteLength);
+      }),
+    catch: (error) => {
+      const observation = publisherResponseEvidence(response, bytesRead, error);
+      if (error instanceof Error) {
+        withUpstreamReadEvidence(error, observation);
+      }
+      return { error, observation };
+    },
+  });
+};
+
 /**
  * The body of a present read, whole, up to {@link PUBLISHER_BODY_MAX_BYTES}.
  * A body over the ceiling stops the read at the ceiling and is `too-large`; a
@@ -145,45 +179,56 @@ const readBodyBytes = async (
     return outcome;
   }
   const { body, status } = outcome.value;
+  const unavailable = (cause: ReadUnavailableCause, bytesRead: number) =>
+    withUpstreamReadEvidence(
+      readUnavailable<never>(cause),
+      publisherResponseEvidence(outcome.value, bytesRead),
+    );
   if (body === null) {
-    return readUnavailable({ kind: "empty-body", status });
+    return unavailable({ kind: "empty-body", status }, 0);
   }
-  const bytes = await readStep(
-    async () => await readCappedBytes(body, PUBLISHER_BODY_MAX_BYTES),
-    signal,
+  const bytes = await readPublisherBodyWithin(
+    outcome.value,
+    body,
+    PUBLISHER_BODY_MAX_BYTES,
   );
   if (Result.isError(bytes)) {
+    const { error, observation } = bytes.error;
+    const failed = publisherReadFailure(error, signal, observation);
     if (
-      bytes.error.type === "unavailable" &&
-      bytes.error.cause.kind === "thrown" &&
-      BodyByteLimitError.is(bytes.error.cause.error)
+      failed.type === "unavailable" &&
+      failed.cause.kind === "thrown" &&
+      BodyByteLimitError.is(error)
     ) {
-      return readUnavailable({
-        kind: "too-large",
-        maxBytes: bytes.error.cause.error.limit,
-      });
+      return withUpstreamReadEvidence(
+        readUnavailable<never>({ kind: "too-large", maxBytes: error.limit }),
+        observation,
+      );
     }
-    return bytes.error;
+    return failed;
   }
   if (bytes.value === null) {
-    return readUnavailable({
-      kind: "too-large",
-      maxBytes: PUBLISHER_BODY_MAX_BYTES,
-    });
+    return unavailable(
+      { kind: "too-large", maxBytes: PUBLISHER_BODY_MAX_BYTES },
+      PUBLISHER_BODY_MAX_BYTES,
+    );
   }
   if (bytes.value.length === 0) {
-    return readUnavailable({ kind: "empty-body", status });
+    return unavailable({ kind: "empty-body", status }, 0);
   }
   const stated = statedBodyLength(outcome.value);
   if (stated !== undefined && stated !== bytes.value.length) {
-    return readUnavailable({
-      kind: "thrown",
-      error: new BodyLengthMismatchError({
-        message: `Body of ${bytes.value.length} bytes where the response states ${stated}`,
-        stated,
-        read: bytes.value.length,
-      }),
-    });
+    return unavailable(
+      {
+        kind: "thrown",
+        error: new BodyLengthMismatchError({
+          message: `Body of ${bytes.value.length} bytes where the response states ${stated}`,
+          stated,
+          read: bytes.value.length,
+        }),
+      },
+      bytes.value.length,
+    );
   }
   return readPresent(bytes.value);
 };

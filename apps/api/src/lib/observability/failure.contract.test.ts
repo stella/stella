@@ -20,6 +20,8 @@ import {
   classifyFailure,
   declareFailureClass,
   FetchBoundaryError,
+  upstreamReadEvidence,
+  withUpstreamReadEvidence,
 } from "@stll/errors";
 
 import { HTTP_FAILURE, HttpFailureError } from "@/api/http/errors";
@@ -58,6 +60,7 @@ import type {
 import {
   causeChainAttributes,
   errorFields,
+  failureFields,
   failureSink,
   gradeFailure,
   identityFields,
@@ -68,7 +71,7 @@ import {
   flushFailureObservations,
   resetFailureObservationsForTesting,
 } from "@/api/lib/observability/failure-shadow";
-import { logger } from "@/api/lib/observability/logger";
+import { logger, sanitizeLogAttributes } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   getRequestFailure,
@@ -1318,6 +1321,63 @@ describe("fields stay compatible with the frozen legacy helpers", () => {
 });
 
 describe("canonical fields", () => {
+  test("a wrapper's error name cannot hide the underlying read observation", () => {
+    const transport = new TypeError(SENTINEL);
+    withUpstreamReadEvidence(
+      transport,
+      upstreamReadEvidence({
+        status: 200,
+        contentType: "text/html",
+        bytesRead: 18,
+        transportError: transport,
+      }),
+    );
+    const error = withUpstreamReadEvidence(
+      new HandlerError({
+        status: 502,
+        code: "upstream_unavailable",
+        message: SENTINEL,
+        cause: transport,
+      }),
+      upstreamReadEvidence({ transportError: new Error(SENTINEL) }),
+    );
+    const evidence = readEvidence(error);
+    const sink = failureSink({ event: "upstream.test", expected: [] });
+    const expected = {
+      "failure.upstream.status": "200",
+      "failure.upstream.media_type": "text/html",
+      "failure.upstream.bytes_read": "18",
+      "failure.upstream.transport_error": "TypeError",
+    };
+    expect(
+      failureFields(gradeFailure(evidence, sink), sink, evidence),
+    ).toMatchObject(expected);
+    expect(errorFingerprint(error)).toMatchObject(expected);
+    expect(sanitizeLogAttributes(errorFingerprint(error))).toMatchObject(
+      expected,
+    );
+  });
+
+  test("upstream unavailability without an observation records four explicit unknowns", () => {
+    const error = new HandlerError({
+      status: 502,
+      code: "upstream_unavailable",
+      message: SENTINEL,
+    });
+    const evidence = readEvidence(error);
+    const sink = failureSink({ event: "upstream.test", expected: [] });
+    const fields = {
+      "failure.upstream.status": "unknown",
+      "failure.upstream.media_type": "unknown",
+      "failure.upstream.bytes_read": "unknown",
+      "failure.upstream.transport_error": "unknown",
+    };
+    expect(
+      failureFields(gradeFailure(evidence, sink), sink, evidence),
+    ).toMatchObject(fields);
+    expect(errorFingerprint(error)).toMatchObject(fields);
+  });
+
   test("carry the SQLSTATE and the provider status with provenance", () => {
     const fields = errorFields(
       readEvidence(
@@ -1357,9 +1417,7 @@ describe("canonical fields", () => {
     expect(fields["error.chain.1.code"]).toBe("other");
   });
 
-  test("every key survives the logger's sanitizer", async () => {
-    const { sanitizeLogAttributes } =
-      await import("@/api/lib/observability/logger");
+  test("every key survives the logger's sanitizer", () => {
     for (const row of LEGACY_ROWS) {
       const fields = errorFields(readEvidence(row.error()));
 

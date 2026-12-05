@@ -1,3 +1,4 @@
+// parser-output-unchanged: Exporting upstream read evidence changes telemetry only.
 // parser-output-unchanged: exports exception fingerprint and scope helpers without changing parser inputs or outputs.
 // parser-output-unchanged: This change only redacts query parameters from error output and does not change parser output.
 import { TaggedError } from "better-result";
@@ -27,6 +28,12 @@ export {
   type FailureGrade,
   type FailureReason,
 } from "./failure";
+export {
+  upstreamReadEvidence,
+  upstreamReadEvidenceOf,
+  withUpstreamReadEvidence,
+  type UpstreamReadEvidence,
+} from "./upstream-read-evidence";
 
 /**
  * HTTP/network failure at a raw fetch boundary. Carries protocol details for
