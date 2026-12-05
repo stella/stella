@@ -272,6 +272,9 @@ type TanStackAIAnalyticsProps = {
    */
   promptCacheSurface?: PromptCacheMetricSurface | undefined;
   usageMetering?: TanStackAIUsageMetering;
+  /** The monotonic clock latencies are measured on; `performance.now()` when
+   *  omitted. */
+  clock?: { monotonic: () => number } | undefined;
 };
 
 export type TanStackAIAnalyticsCallbacks = {
@@ -575,6 +578,11 @@ type FamilyRequests = {
    * these, though the deadline rejected before any of them ended.
    */
   readonly abortReasons: WeakSet<object>;
+  /**
+   * When each served request's first send opened. A request's terminal
+   * latency runs from there, however long the callbacks lived before it.
+   */
+  readonly startedAt: WeakMap<ProviderRequestIdentity, number>;
 };
 
 /** What a send's hooks learned about how it ended. */
@@ -601,6 +609,20 @@ type RequestEnding =
   | { type: "failed"; properties: AIGenerationFailureProperties }
   | { type: "cancelled" };
 
+/**
+ * Whether `signal`'s abort caused `error`: the error is, or wraps, the abort
+ * reason, or names itself an abort or a timeout. A failure that only ended
+ * as the signal fired (a parse error thrown during cleanup) is not one.
+ */
+const abortCaused = (error: unknown, signal: AbortSignal): boolean =>
+  error === signal.reason ||
+  failureCauses(error).some(
+    (cause) =>
+      cause === signal.reason ||
+      (cause instanceof Error &&
+        (cause.name === "AbortError" || cause.name === "TimeoutError")),
+  );
+
 const createFamilyMember = (
   family: CallbacksFamily,
   config: Omit<TanStackAIAnalyticsProps, "analytics">,
@@ -625,7 +647,10 @@ const createFamilyMember = (
     resolvedModel === undefined
       ? undefined
       : { ...resolvedModel, availability: "available" };
-  const startedAt = performance.now();
+  const monotonic = config.clock?.monotonic ?? (() => performance.now());
+  // A failure no served request owns (a caller's catch, a refusal) measures
+  // from here, the nearest start it has.
+  const createdAt = monotonic();
   // Per-run state, keyed by `ctx.runId`: one callbacks instance may serve
   // several `chat()` requests (template filling shares one across up to
   // four concurrent field resolutions), so nothing a hook accumulates may
@@ -650,7 +675,7 @@ const createFamilyMember = (
     if (existing) {
       return existing;
     }
-    const now = performance.now();
+    const now = monotonic();
     const created: RunAnalyticsState = {
       iterationStartedAt: now,
       finishReason: null,
@@ -718,12 +743,15 @@ const createFamilyMember = (
     failureKind,
     providerStatus,
     resolvedModelInfo,
+    startedAt,
   }: {
     error: unknown;
     failureReason: AIFailureReason;
     failureKind: AIErrorKind;
     providerStatus: string | undefined;
     resolvedModelInfo: ResolvedTanStackTextModelInfo | null;
+    /** Where the failure's latency runs from, on `monotonic`. */
+    startedAt: number;
   }): AIGenerationFailureProperties => ({
     ...pickSafeMetadata(config.properties),
     error_message_kind: "non_standard",
@@ -734,9 +762,7 @@ const createFamilyMember = (
       ? {}
       : { provider_status: providerStatus }),
     feature: config.feature,
-    latency_bucket: bucketLatency(
-      (performance.now() - startedAt) / ONE_SECOND_MS,
-    ),
+    latency_bucket: bucketLatency((monotonic() - startedAt) / ONE_SECOND_MS),
     ...(resolvedModelInfo
       ? {
           model: resolvedModelInfo.modelId,
@@ -775,6 +801,12 @@ const createFamilyMember = (
         }
       : {};
 
+  // When a served request started; `serveSend` records it as the request's
+  // first send opens, before any verdict reads it.
+  const requestStartedAt = (request: ProviderRequestIdentity): number =>
+    family.requests.startedAt.get(request) ??
+    panic("A served request records when it started");
+
   const captureRequestEnding = ({
     attempt,
     ending,
@@ -801,7 +833,7 @@ const createFamilyMember = (
             attempts: attempt.number,
             feature: config.feature,
             latency_bucket: bucketLatency(
-              (performance.now() - startedAt) / ONE_SECOND_MS,
+              (monotonic() - requestStartedAt(attempt.request)) / ONE_SECOND_MS,
             ),
             ...modelFields(resolveAnalyticsModelInfo()),
           },
@@ -826,7 +858,8 @@ const createFamilyMember = (
             attempts: attempt.number,
             feature: config.feature,
             latency_bucket: bucketLatency(
-              (finished?.durationMs ?? performance.now() - startedAt) /
+              (finished?.durationMs ??
+                monotonic() - requestStartedAt(attempt.request)) /
                 ONE_SECOND_MS,
             ),
             ...modelFields(resolveAnalyticsModelInfo()),
@@ -850,18 +883,24 @@ const createFamilyMember = (
     }
   };
 
-  // The request's signal fired: a deadline fails it, any other abort is its
-  // caller's cancellation.
+  // The request's signal fired and ended it: a deadline fails it, any other
+  // abort is its caller's cancellation. Described only where it decides the
+  // ending, so a request that completed logs no deadline.
   const abortEnding = (
-    signal: AbortSignal | undefined,
-  ): RequestEnding | undefined => {
-    if (signal?.aborted !== true) {
-      return undefined;
-    }
+    request: ProviderRequestIdentity,
+    signal: AbortSignal,
+  ): RequestEnding => {
     const deadline = deadlineCutOf(signal.reason);
     return deadline === null
       ? { type: "cancelled" }
-      : { type: "failed", properties: describeFailure(deadline, undefined) };
+      : {
+          type: "failed",
+          properties: describeFailure({
+            error: deadline,
+            run: undefined,
+            startedAt: requestStartedAt(request),
+          }),
+        };
   };
 
   // How a request ended. Its last send's hooks say what the send was, with
@@ -891,25 +930,36 @@ const createFamilyMember = (
           return panic("Unhandled send outcome");
       }
     }
-    const aborted = abortEnding(attempt.request.abortSignal);
+    const { request } = attempt;
+    const signal =
+      request.abortSignal?.aborted === true ? request.abortSignal : undefined;
     switch (end.type) {
+      // A failure the abort caused ends the request as the abort does; any
+      // other failure (one that merely ended as the signal fired) is its own.
       case "threw":
-        return (
-          aborted ?? {
-            type: "failed",
-            properties: describeFailure(end.error, send.run),
-          }
-        );
+        return signal !== undefined && abortCaused(end.error, signal)
+          ? abortEnding(request, signal)
+          : {
+              type: "failed",
+              properties: describeFailure({
+                error: end.error,
+                run: send.run,
+                startedAt: requestStartedAt(request),
+              }),
+            };
       case "returned":
-        return outcome === undefined
-          ? (aborted ?? { type: "completed" })
+        return outcome === undefined && signal !== undefined
+          ? abortEnding(request, signal)
           : { type: "completed" };
       // The reader let go before the stream ended: unless the send had
       // finished, the request ended without an answer it read.
       case "closed":
-        return outcome === undefined
-          ? (aborted ?? { type: "cancelled" })
-          : { type: "completed" };
+        if (outcome !== undefined) {
+          return { type: "completed" };
+        }
+        return signal === undefined
+          ? { type: "cancelled" }
+          : abortEnding(request, signal);
       default:
         end satisfies never;
         return panic("Unhandled request end");
@@ -1015,8 +1065,11 @@ const createFamilyMember = (
   // send is open names that request for a caller's catch. Nothing outlives
   // the send's verdict.
   const serveSend = (attempt: ProviderAttempt, send: SendRecord) => {
-    const { owned, abortReasons } = family.requests;
+    const { owned, abortReasons, startedAt } = family.requests;
     owned.add(attempt.request);
+    if (!startedAt.has(attempt.request)) {
+      startedAt.set(attempt.request, monotonic());
+    }
     const signal = attempt.request.abortSignal;
     const recordReason = () => {
       const reason: unknown = signal?.reason;
@@ -1043,16 +1096,23 @@ const createFamilyMember = (
         failureKind: "unknown",
         providerStatus: undefined,
         resolvedModelInfo: resolveAnalyticsModelInfo(),
+        startedAt: createdAt,
       }),
       { failure_origin: "outside_run" },
     );
   };
 
   // A failure's properties, logged once as it is described.
-  function describeFailure(
-    error: unknown,
-    run: RunAnalyticsState | undefined,
-  ): AIGenerationFailureProperties {
+  function describeFailure({
+    error,
+    run,
+    startedAt,
+  }: {
+    error: unknown;
+    run: RunAnalyticsState | undefined;
+    /** Where the failure's latency runs from, on `monotonic`. */
+    startedAt: number;
+  }): AIGenerationFailureProperties {
     const resolvedModelInfo = resolveAnalyticsModelInfo();
 
     // Classified kinds (quota, billing, retired model, provider outage) are
@@ -1128,6 +1188,7 @@ const createFamilyMember = (
       failureKind: kind,
       providerStatus,
       resolvedModelInfo,
+      startedAt,
     });
   }
 
@@ -1157,8 +1218,7 @@ const createFamilyMember = (
         // The middleware's measured duration covers only the provider call;
         // the construction-time clock is the catch-path fallback and can
         // include setup work.
-        $ai_latency:
-          (durationMs ?? performance.now() - startedAt) / ONE_SECOND_MS,
+        $ai_latency: (durationMs ?? monotonic() - createdAt) / ONE_SECOND_MS,
         $ai_trace_id: config.traceId,
         feature: config.feature,
         ...(run?.failedCallUsage
@@ -1185,7 +1245,11 @@ const createFamilyMember = (
     if (!claimCaughtFailure(error)) {
       return;
     }
-    const properties = describeFailure(error, undefined);
+    const properties = describeFailure({
+      error,
+      run: undefined,
+      startedAt: createdAt,
+    });
     captureFailedCall({ durationMs: undefined, error, run: undefined });
     captureRequestFailed(properties, { failure_origin: "outside_run" });
   };
@@ -1262,7 +1326,7 @@ const createFamilyMember = (
       run.call = { type: "recorded" };
       captureSuccessfulCall({
         ctx: pending.ctx,
-        durationMs: performance.now() - pending.iterationStartedAt,
+        durationMs: monotonic() - pending.iterationStartedAt,
         usage: pending.usage,
       });
     }
@@ -1438,7 +1502,7 @@ const createFamilyMember = (
     run.call = { type: "recorded" };
     captureSuccessfulCall({
       ctx,
-      durationMs: performance.now() - run.iterationStartedAt,
+      durationMs: monotonic() - run.iterationStartedAt,
       usage,
     });
   };
@@ -1495,6 +1559,47 @@ const createFamilyMember = (
         send.run = run ?? send.run;
         return run;
       };
+      // A send cut by a deadline failed; any other abort is its caller's
+      // cancellation, which ends the request without failing it. A model
+      // call the abort cut records the abort; one that had ended (an abort
+      // while a tool runs) already has its record.
+      const endSendByAbort = ({
+        durationMs,
+        reason,
+        run,
+      }: {
+        durationMs: number;
+        reason: unknown;
+        run: RunAnalyticsState | undefined;
+      }) => {
+        const deadline = deadlineCutOf(reason);
+        if (run !== undefined) {
+          recordAnsweredCall(run);
+        }
+        if (callAwaitsFailureRecord(run)) {
+          captureFailedCall({
+            durationMs,
+            error:
+              deadline ??
+              new AIGenerationCancelledError({
+                message: SEND_CANCELLED_MESSAGE,
+                cause: reason,
+              }),
+            run,
+          });
+        }
+        send.outcome =
+          deadline === null
+            ? { type: "cancelled" }
+            : {
+                type: "failed",
+                properties: describeFailure({
+                  error: deadline,
+                  run,
+                  startedAt: requestStartedAt(attempt.request),
+                }),
+              };
+      };
       return {
         name: "stella-tanstack-analytics",
         // Iterations delimit model turns, while retries can report several
@@ -1502,7 +1607,7 @@ const createFamilyMember = (
         // iteration (the run-level duration spans every iteration and tool).
         onIteration: (ctx) => {
           const run = sendRun(ctx);
-          run.iterationStartedAt = performance.now();
+          run.iterationStartedAt = monotonic();
           run.finishReason = null;
           run.providerStopReason = undefined;
           run.outputTokens = undefined;
@@ -1531,7 +1636,7 @@ const createFamilyMember = (
               run.call = {
                 type: "answered",
                 ctx: { ...ctx },
-                durationMs: performance.now() - run.iterationStartedAt,
+                durationMs: monotonic() - run.iterationStartedAt,
               };
             }
           }
@@ -1559,38 +1664,29 @@ const createFamilyMember = (
         onAfterToolCall: (ctx) => {
           sendRun(ctx).toolCount += 1;
         },
-        // A send cut by a deadline failed; any other abort is its caller's
-        // cancellation, which ends the request without failing it. A model
-        // call the abort cut records the abort; one that had ended (an
-        // abort while a tool runs) already has its record.
         onAbort: (ctx, { duration }) => {
-          const run = takeSendRun(ctx);
-          const deadline = deadlineCutOf(ctx.signal?.reason);
-          if (run !== undefined) {
-            recordAnsweredCall(run);
-          }
-          if (callAwaitsFailureRecord(run)) {
-            captureFailedCall({
-              durationMs: duration,
-              error:
-                deadline ??
-                new AIGenerationCancelledError({
-                  message: SEND_CANCELLED_MESSAGE,
-                  cause: ctx.signal?.reason,
-                }),
-              run,
-            });
-          }
-          send.outcome =
-            deadline === null
-              ? { type: "cancelled" }
-              : { type: "failed", properties: describeFailure(deadline, run) };
+          endSendByAbort({
+            durationMs: duration,
+            reason: ctx.signal?.reason,
+            run: takeSendRun(ctx),
+          });
         },
         onError: (ctx, { duration, error }) => {
           const run = takeSendRun(ctx);
           // The SDK rethrows this error to the caller, whose catch reports
           // it.
           bindFailureToRequest(error, attempt.request);
+          // The SDK routes a rejection the abort caused (an adapter call the
+          // signal cut) here and skips `onAbort`: it ends the send as the
+          // abort does.
+          if (ctx.signal?.aborted === true && abortCaused(error, ctx.signal)) {
+            endSendByAbort({
+              durationMs: duration,
+              reason: ctx.signal.reason,
+              run,
+            });
+            return;
+          }
           const failure = withRunErrorDetail(error, run?.runErrorDetail);
           if (run !== undefined) {
             recordAnsweredCall(run);
@@ -1600,7 +1696,11 @@ const createFamilyMember = (
           }
           send.outcome = {
             type: "failed",
-            properties: describeFailure(failure, run),
+            properties: describeFailure({
+              error: failure,
+              run,
+              startedAt: requestStartedAt(attempt.request),
+            }),
           };
         },
         onFinish: (ctx, { duration, usage }) => {
@@ -1633,7 +1733,11 @@ export const createTanStackAIAnalyticsCallbacks = ({
   createFamilyMember(
     {
       analytics,
-      requests: { owned: new WeakSet(), abortReasons: new WeakSet() },
+      requests: {
+        owned: new WeakSet(),
+        abortReasons: new WeakSet(),
+        startedAt: new WeakMap(),
+      },
     },
     config,
     undefined,
