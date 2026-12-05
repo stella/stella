@@ -23,6 +23,7 @@ import {
   nonCalendarDateCapabilityInputs,
   nonCalendarDateInputs,
   nonIsoDateDescriptions,
+  openCapabilityInputObjects,
   supersededInputs,
   surfaceProperties,
   type SurfaceTool,
@@ -504,6 +505,48 @@ describe("capability inputs", () => {
     expect(
       inspectCapabilityInputs([{ id: "things.count" }, "things.gone"]).blind,
     ).toEqual(["catalog[1] (no entry)", "things.count (no schema)"]);
+  });
+
+  test("each open object counts once at each place it is met", () => {
+    const counted = (body: unknown, defs: Record<string, unknown> = {}) =>
+      openCapabilityInputObjects([
+        { id: "things.create", inputSchema: { body, $defs: defs } },
+      ]);
+    const open = (key: string) => object({ [key]: text });
+    // Two open alternatives at one place are two, though the place is
+    // named once.
+    expect(counted(closed({ value: open("one") }))).toEqual({
+      "things.create": 1,
+    });
+    expect(
+      counted(closed({ value: { anyOf: [open("one"), open("other")] } })),
+    ).toEqual({ "things.create": 2 });
+    // One definition met there again through a reference is one.
+    expect(
+      counted(
+        closed({
+          value: {
+            anyOf: [{ $ref: "#/$defs/open" }, { $ref: "#/$defs/open" }],
+          },
+        }),
+        { open: open("one") },
+      ),
+    ).toEqual({ "things.create": 1 });
+    // A tree written out level by level is one schema at every depth.
+    const level = (depth: number): Record<string, unknown> =>
+      object({
+        kind: text,
+        children: {
+          type: "array",
+          items: depth === 0 ? closed({ leaf: text }) : level(depth - 1),
+        },
+      });
+    expect(
+      counted(closed({ children: { type: "array", items: level(3) } })),
+    ).toEqual({
+      "things.create": 1,
+    });
+    expect(counted(closed({ value: closed({ one: text }) }))).toEqual({});
   });
 });
 

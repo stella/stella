@@ -42,6 +42,9 @@ export type SchemaInspection = {
   blind: string[];
 };
 
+/** How a place that takes undeclared keys ends. */
+export const OPEN_OBJECT = " (open object)";
+
 const listAt = (schema: Record<string, unknown>, keyword: string) => {
   const value: unknown = schema[keyword];
   return isUnknownArray(value) ? value : [];
@@ -87,7 +90,7 @@ const inspect = (
     documents: readonly unknown[];
     /** Referenced schemas being read, so a recursive one is read once. */
     open: ReadonlySet<unknown>;
-    found: SchemaInspection;
+    found: Reading;
   },
 ): void => {
   const { path } = at;
@@ -159,7 +162,8 @@ const inspect = (
     isObject &&
     !refusesOtherKeys(schema, context.documents, REFERENCE_HOPS)
   ) {
-    found.blind.push(`${path} (open object)`);
+    found.blind.push(`${path}${OPEN_OBJECT}`);
+    found.openObjects.push({ place: withoutRepeatedLevels(path), schema });
   }
   // Likewise the items past the ones an array spells out.
   const rest: unknown = schema["items"];
@@ -291,18 +295,36 @@ export const inspectSchema = (
   schema: unknown,
   path: string,
   documents: readonly unknown[] = [],
-): SchemaInspection => {
-  const found: SchemaInspection = { properties: [], blind: [] };
+): SchemaInspection => unique(readSchema(schema, path, documents));
+
+/**
+ * A reading as it was made: each place it could not see into once per
+ * sighting, and each object that takes undeclared keys with where it was
+ * met.
+ */
+type Reading = SchemaInspection & {
+  openObjects: { place: string; schema: object }[];
+};
+
+const readSchema = (
+  schema: unknown,
+  path: string,
+  documents: readonly unknown[],
+): Reading => {
+  const found: Reading = { properties: [], blind: [], openObjects: [] };
   inspect(
     schema,
     { path, depth: 0 },
     { documents: [schema, ...documents], open: new Set(), found },
   );
-  return {
-    properties: found.properties,
-    blind: uniqueSorted(found.blind.map(withoutRepeatedLevels)),
-  };
+  return found;
 };
+
+/** A reading with each place it could not see into named once. */
+const unique = ({ properties, blind }: SchemaInspection): SchemaInspection => ({
+  properties,
+  blind: uniqueSorted(blind.map(withoutRepeatedLevels)),
+});
 
 /**
  * A tree written out level by level (`children.children.children`) is one
@@ -735,46 +757,74 @@ export const misnamedOutputIds = ({
  */
 export const inspectCapabilityInputs = (
   catalog: readonly unknown[],
-): SchemaInspection => {
-  const parts = catalog.flatMap((entry, index) => {
+): SchemaInspection => unique(readCapabilityInputs(catalog));
+
+/** The catalogue's inputs as read, before each place is named once. */
+const readCapabilityInputs = (catalog: readonly unknown[]): Reading => {
+  const parts = catalog.flatMap((entry, index): Reading[] => {
     if (!isRecord(entry) || typeof entry["id"] !== "string") {
       return [
-        { properties: [], blind: [`catalog[${String(index)}] (no entry)`] },
+        {
+          properties: [],
+          blind: [`catalog[${String(index)}] (no entry)`],
+          openObjects: [],
+        },
       ];
     }
     const id = entry["id"];
     const input: unknown = entry["inputSchema"];
     if (!isRecord(input)) {
-      return [{ properties: [], blind: [`${id} (no schema)`] }];
+      return [
+        { properties: [], blind: [`${id} (no schema)`], openObjects: [] },
+      ];
     }
     // A request part is read where it is used; a shared definition is read
     // through each reference to it, from the part's own `$defs` or the
     // entry's.
     return Object.entries(input)
       .filter(([part]) => part !== "$defs")
-      .map(([part, schema]) => inspectSchema(schema, `${id}.${part}`, [input]));
+      .map(([part, schema]) => readSchema(schema, `${id}.${part}`, [input]));
   });
   return {
     properties: parts.flatMap(({ properties }) => properties),
-    blind: uniqueSorted(parts.flatMap(({ blind }) => blind)),
+    blind: parts.flatMap(({ blind }) => blind),
+    openObjects: parts.flatMap(({ openObjects }) => openObjects),
   };
 };
 
-/** How a place that takes undeclared keys ends. */
-export const OPEN_OBJECT = " (open object)";
+/**
+ * One open object as it stands at its place. A tree written out level by
+ * level puts a copy of one schema at every depth, each holding the next
+ * under the key that repeats the place's level; what lies under that key is
+ * the same place again, so it does not tell the copies apart.
+ */
+const openObjectAtPlace = (place: string, schema: object): string => {
+  const level = place.slice(place.lastIndexOf(".") + 1);
+  const properties: unknown = Reflect.get(schema, "properties");
+  return JSON.stringify(
+    isRecord(properties) && Object.hasOwn(properties, level)
+      ? { ...schema, properties: { ...properties, [level]: "the same place" } }
+      : schema,
+  );
+};
 
 /**
  * How many objects in each capability's request take keys they do not
- * declare, by capability id; a capability with none is left out.
+ * declare, by capability id; a capability with none is left out. Each open
+ * object counts once at each place it is met, so a second open alternative
+ * at one place is one more, though the place is named once; one schema met
+ * again there, by reference or as the copy of a deeper level, is not.
  */
 export const openCapabilityInputObjects = (
   catalog: readonly unknown[],
 ): Record<string, number> =>
   Object.fromEntries(
     catalog.flatMap((entry): [string, number][] => {
-      const count = inspectCapabilityInputs([entry]).blind.filter((place) =>
-        place.endsWith(OPEN_OBJECT),
-      ).length;
+      const count = new Set(
+        readCapabilityInputs([entry]).openObjects.map(
+          ({ place, schema }) => `${place} ${openObjectAtPlace(place, schema)}`,
+        ),
+      ).size;
       return isRecord(entry) && typeof entry["id"] === "string" && count > 0
         ? [[entry["id"], count]]
         : [];
