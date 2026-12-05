@@ -703,9 +703,40 @@ const ENTITY_FEATURE_GATE_MIGRATION_PATH = nodePath.join(
   "migration.sql",
 );
 
+/**
+ * The public relations a replayed statement acts on, as `public."name"`,
+ * `"public"."name"` or `'public.name'::regclass`; a routine call is not one.
+ */
+const actedOnPublicRelations = (executable: string): string[] =>
+  [
+    ...executable.matchAll(
+      /"?public"?\."?(?<relation>[a-z_][a-z0-9_]*)(?![a-z0-9_])(?!"?\s*\()/gu,
+    ),
+  ].flatMap((match) => {
+    const relation = match.groups?.["relation"];
+    return relation === undefined ? [] : [relation];
+  });
+
+/**
+ * Whether a replayed gate statement still applies to the pushed schema. The
+ * gate migrations are history: a statement on a relation that a later
+ * migration dropped has no relation to act on. A routine is kept whole, since
+ * its body is only resolved when it runs.
+ */
+const appliesToPushedSchema = (
+  executable: string,
+  relations: ReadonlySet<string>,
+): boolean =>
+  /^CREATE (?:OR REPLACE )?FUNCTION\b/iu.test(executable) ||
+  actedOnPublicRelations(executable).every((relation) =>
+    relations.has(relation),
+  );
+
 /** Replay the committed gate migration's transactional setup against pushed schema. */
 export const installPgliteEntityFeatureGateMaintenance = async (
   db: PgliteSchemaDb,
+  /** The public relations the database holds before the replay. */
+  relations: ReadonlySet<string>,
 ): Promise<void> => {
   const statements = readMigrationStatements(
     ENTITY_FEATURE_GATE_MIGRATION_PATH,
@@ -721,7 +752,8 @@ export const installPgliteEntityFeatureGateMaintenance = async (
     const executable = executableSql(statement);
     if (
       executable.length === 0 ||
-      /^SET\s+(?:lock_timeout|statement_timeout)\b/iu.test(executable)
+      /^SET\s+(?:lock_timeout|statement_timeout)\b/iu.test(executable) ||
+      !appliesToPushedSchema(executable, relations)
     ) {
       continue;
     }
@@ -730,7 +762,7 @@ export const installPgliteEntityFeatureGateMaintenance = async (
     }
     await db.execute(sql.raw(statement));
   }
-  await installPgliteGeneratedEntityFeatureGates(db);
+  await installPgliteGeneratedEntityFeatureGates(db, relations);
 };
 
 /**
@@ -741,6 +773,8 @@ export const installPgliteEntityFeatureGateMaintenance = async (
  */
 const installPgliteGeneratedEntityFeatureGates = async (
   db: PgliteSchemaDb,
+  /** The public relations the database holds before the replay. */
+  relations: ReadonlySet<string>,
 ): Promise<void> => {
   const migrations = readdirSync(DRIZZLE_DIR)
     .filter((name) => name.endsWith("_entity_feature_gate_registry"))
@@ -750,7 +784,10 @@ const installPgliteGeneratedEntityFeatureGates = async (
       nodePath.join(DRIZZLE_DIR, migration, "migration.sql"),
     )) {
       const executable = executableSql(statement);
-      if (/^SET\s+(?:lock_timeout|statement_timeout)\b/iu.test(executable)) {
+      if (
+        /^SET\s+(?:lock_timeout|statement_timeout)\b/iu.test(executable) ||
+        !appliesToPushedSchema(executable, relations)
+      ) {
         continue;
       }
       const policy =

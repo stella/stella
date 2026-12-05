@@ -1012,8 +1012,14 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteWorkspaceAccessObjects(db);
   await installPgliteInvoiceObjects(db);
   await installPgliteMatterTimerPresence(db);
+  const { rows: harnessRelations } = await client.query<{ relation: string }>(
+    HARNESS_RELATIONS_SQL,
+  );
   await db.transaction(async (tx) => {
-    await installPgliteEntityFeatureGateMaintenance(tx);
+    await installPgliteEntityFeatureGateMaintenance(
+      tx,
+      new Set(harnessRelations.map(({ relation }) => relation)),
+    );
   });
   await installPgliteAgentSkillRevisionTrigger(db);
   await installPgliteSyntheticMembershipTrigger(db);
