@@ -29,12 +29,32 @@
 //
 // Gates 3, 4 and 5 allow no offender.
 //
+// The ratchets (1 and 2) compare a cumulative total, so main can drift past a
+// budget through many small changes, none of them past the slack alone. A
+// change is then judged by what it adds itself: when a total is over, the
+// caller measures the change's merge base (MergeBase), and a change that adds
+// no more than BASE_NOISE_BYTES to it passes with a warning instead of failing
+// for main's drift. A change that grows an over-budget total fails, so the
+// committed budget stays the ceiling: past it, only a shrink or a justified
+// rebaseline lets the startup graph grow again.
+//
 // The gates are pure functions over a StartupGraph; bundle-startup-build.ts
 // reads one from a production build.
+
+import { panic } from "better-result";
 
 export const INITIAL_GROWTH_LIMIT_BYTES = 8 * 1024;
 export const PENDING_MODULE_LIMIT_BYTES = 6 * 1024;
 export const PENDING_SLACK_BYTES = 1024;
+/**
+ * How far a change may sit above its merge base and still count as adding
+ * nothing. The commit SHA and the content hashes of lazy chunks are baked
+ * into the initial chunks, so two builds of the same startup code differ by
+ * some gzip bytes: at most 33 B across seven consecutive main builds, measured
+ * 2026-12-04. About twice that keeps an unrelated change from failing on
+ * noise while bounding what each change may add once main is over budget.
+ */
+export const BASE_NOISE_BYTES = 64;
 
 /** A module's minified size in one chunk, keyed by its app-relative id. */
 export type BuiltChunk = {
@@ -121,22 +141,43 @@ const isSplitComponentModule = (id: string, routeFile: string): boolean =>
 
 // --- Ratchets (gates 1 and 2) ------------------------------------------------
 
-type RatchetResult = {
-  /** over: past budget + slack. shrunk: below budget - slack. */
-  status: "ok" | "over" | "shrunk";
+/**
+ * - ok: within the slack of the budget.
+ * - shrunk: below budget - slack.
+ * - over: past budget + slack, and either the change grew it past its merge
+ *   base or no merge base was measured.
+ * - inherited: past budget + slack, but within BASE_NOISE_BYTES of the merge
+ *   base: main drifted over, this change did not grow it.
+ */
+type RatchetResult =
+  | { status: "ok" | "shrunk"; measured: number; budget: number }
+  | {
+      status: "over";
+      measured: number;
+      budget: number;
+      /** The same total at the merge base, when one was measured. */
+      base: number | undefined;
+    }
+  | { status: "inherited"; measured: number; budget: number; base: number };
+
+type RatchetArgs = {
   measured: number;
   budget: number;
+  slack: number;
+  base: number | undefined;
 };
-
-type RatchetArgs = { measured: number; budget: number; slack: number };
 
 export const checkRatchet = ({
   measured,
   budget,
   slack,
+  base,
 }: RatchetArgs): RatchetResult => {
   if (measured > budget + slack) {
-    return { status: "over", measured, budget };
+    if (base !== undefined && measured - base <= BASE_NOISE_BYTES) {
+      return { status: "inherited", measured, budget, base };
+    }
+    return { status: "over", measured, budget, base };
   }
   if (measured < budget - slack) {
     return { status: "shrunk", measured, budget };
@@ -372,7 +413,16 @@ export const startupCatalogs = (graph: StartupGraph): StartupCatalog[] =>
 
 export type GateFailure = { title: string; message: string };
 
+/**
+ * - pass: no gate failed.
+ * - measure-base: only the ratchets failed and no merge base was measured;
+ *   the merge base decides whether the change or main's drift put them over.
+ * - fail: a gate failed on the change's own account.
+ */
+export type StartupVerdict = "pass" | "measure-base" | "fail";
+
 export type StartupEvaluation = {
+  verdict: StartupVerdict;
   initial: RatchetResult;
   pending: PendingLayer;
   pendingBudget: RatchetResult;
@@ -380,6 +430,8 @@ export type StartupEvaluation = {
   hops: readonly ColdLoadHop[];
   catalogs: readonly StartupCatalog[];
   failures: readonly GateFailure[];
+  /** Not failures: main is over a budget this change did not grow. */
+  warnings: readonly string[];
   /** Not failures: a ratchet the budget can take. */
   notices: readonly string[];
 };
@@ -387,37 +439,78 @@ export type StartupEvaluation = {
 const kib = (bytes: number): string =>
   bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`;
 
-/** The committed totals the startup ratchets are measured against. */
-export type StartupBudget = {
+/** The startup ratchets' totals: committed as a budget, or measured. */
+export type StartupTotals = {
   /** Gzip of the initial chunks. */
   initial: number;
   /** Minified sum of the pending views in the initial chunks. */
   pending: number;
 };
 
-/** Runs all five gates; a run passes when `failures` is empty. */
+/**
+ * The startup totals of the change's merge base, built the same way as the
+ * change. Only an over-budget ratchet needs it.
+ */
+export type MergeBase =
+  { type: "unmeasured" } | { type: "measured"; totals: StartupTotals };
+
+export type StartupEvaluationOptions = {
+  /** The committed totals. */
+  budget: StartupTotals;
+  base: MergeBase;
+  /** The command that rewrites the committed totals. */
+  writeHint: string;
+};
+
+/** What a change adds over its merge base, for an over-budget message. */
+const ownGrowth = (base: number | undefined, measured: number): string =>
+  base === undefined
+    ? ""
+    : ` This change adds ${kib(measured - base)} over its merge base (${kib(base)}); up to ${kib(BASE_NOISE_BYTES)} counts as build noise.`;
+
+/** Runs all five gates; a run passes when the verdict is `pass`. */
 export const evaluateStartup = (
   graph: StartupGraph,
-  budget: StartupBudget,
-  writeHint: string,
+  { budget, base, writeHint }: StartupEvaluationOptions,
 ): StartupEvaluation => {
   const failures: GateFailure[] = [];
+  const warnings: string[] = [];
   const notices: string[] = [];
+  const baseTotals = base.type === "measured" ? base.totals : undefined;
 
   const initial = checkRatchet({
     measured: initialGzipBytes(graph),
     budget: budget.initial,
     slack: INITIAL_GROWTH_LIMIT_BYTES,
+    base: baseTotals?.initial,
   });
-  if (initial.status === "over") {
-    failures.push({
-      title: "Initial JS over budget",
-      message: `The initial chunks are ${kib(initial.measured)} gzip, ${kib(initial.measured - initial.budget)} over the ${kib(initial.budget)} budget (limit +${kib(INITIAL_GROWTH_LIMIT_BYTES)}). Move the new code behind a route, or rebaseline with \`${writeHint}\` and state why every cold visit should pay for it.`,
-    });
-  } else if (initial.status === "shrunk") {
-    notices.push(
-      `The initial chunks shrank to ${kib(initial.measured)} gzip from the ${kib(initial.budget)} budget. Run \`${writeHint}\` and commit the lower budget.`,
-    );
+  switch (initial.status) {
+    case "over": {
+      failures.push({
+        title: "Initial JS over budget",
+        message: `The initial chunks are ${kib(initial.measured)} gzip, ${kib(initial.measured - initial.budget)} over the ${kib(initial.budget)} budget (limit +${kib(INITIAL_GROWTH_LIMIT_BYTES)}).${ownGrowth(initial.base, initial.measured)} Move the new code behind a route, or rebaseline with \`${writeHint}\` and state why every cold visit should pay for it.`,
+      });
+      break;
+    }
+    case "inherited": {
+      warnings.push(
+        `The initial chunks are ${kib(initial.measured)} gzip, over the ${kib(initial.budget)} budget (limit +${kib(INITIAL_GROWTH_LIMIT_BYTES)}) already at the merge base (${kib(initial.base)}); this change does not grow them. Any change that does fails until main shrinks back under the limit or rebaselines with \`${writeHint}\`, stating why every cold visit should pay for it.`,
+      );
+      break;
+    }
+    case "shrunk": {
+      notices.push(
+        `The initial chunks shrank to ${kib(initial.measured)} gzip from the ${kib(initial.budget)} budget. Run \`${writeHint}\` and commit the lower budget.`,
+      );
+      break;
+    }
+    case "ok": {
+      break;
+    }
+    default: {
+      initial satisfies never;
+      panic("evaluateStartup: unknown initial ratchet status");
+    }
   }
 
   const pending = pendingLayer(graph);
@@ -431,16 +524,35 @@ export const evaluateStartup = (
     measured: pending.totalBytes,
     budget: budget.pending,
     slack: PENDING_SLACK_BYTES,
+    base: baseTotals?.pending,
   });
-  if (pendingBudget.status === "over") {
-    failures.push({
-      title: "Pending layer over budget",
-      message: `The pending views put ${kib(pendingBudget.measured)} minified into the initial chunks, ${kib(pendingBudget.measured - pendingBudget.budget)} over the committed ${kib(pendingBudget.budget)} (limit +${kib(PENDING_SLACK_BYTES)}). Trim the loading views, or re-anchor \`pending\` with \`${writeHint}\` and state why every cold visit should pay for it, as for \`initial\`.`,
-    });
-  } else if (pendingBudget.status === "shrunk") {
-    notices.push(
-      `The pending views shrank to ${kib(pendingBudget.measured)} minified from the committed ${kib(pendingBudget.budget)}. Run \`${writeHint}\` and commit the lower total.`,
-    );
+  switch (pendingBudget.status) {
+    case "over": {
+      failures.push({
+        title: "Pending layer over budget",
+        message: `The pending views put ${kib(pendingBudget.measured)} minified into the initial chunks, ${kib(pendingBudget.measured - pendingBudget.budget)} over the committed ${kib(pendingBudget.budget)} (limit +${kib(PENDING_SLACK_BYTES)}).${ownGrowth(pendingBudget.base, pendingBudget.measured)} Trim the loading views, or re-anchor \`pending\` with \`${writeHint}\` and state why every cold visit should pay for it, as for \`initial\`.`,
+      });
+      break;
+    }
+    case "inherited": {
+      warnings.push(
+        `The pending views put ${kib(pendingBudget.measured)} minified into the initial chunks, over the committed ${kib(pendingBudget.budget)} (limit +${kib(PENDING_SLACK_BYTES)}) already at the merge base (${kib(pendingBudget.base)}); this change does not grow them. Any change that does fails until main trims them back under the limit or re-anchors \`pending\` with \`${writeHint}\`.`,
+      );
+      break;
+    }
+    case "shrunk": {
+      notices.push(
+        `The pending views shrank to ${kib(pendingBudget.measured)} minified from the committed ${kib(pendingBudget.budget)}. Run \`${writeHint}\` and commit the lower total.`,
+      );
+      break;
+    }
+    case "ok": {
+      break;
+    }
+    default: {
+      pendingBudget satisfies never;
+      panic("evaluateStartup: unknown pending ratchet status");
+    }
   }
 
   const pageCode = startupPageCode(graph);
@@ -467,7 +579,20 @@ export const evaluateStartup = (
     });
   }
 
+  const ratchetFailures = [initial, pendingBudget].filter(
+    (ratchet) => ratchet.status === "over",
+  ).length;
+  const verdict = ((): StartupVerdict => {
+    if (failures.length === 0) {
+      return "pass";
+    }
+    return base.type === "unmeasured" && failures.length === ratchetFailures
+      ? "measure-base"
+      : "fail";
+  })();
+
   return {
+    verdict,
     initial,
     pending,
     pendingBudget,
@@ -475,6 +600,7 @@ export const evaluateStartup = (
     hops,
     catalogs,
     failures,
+    warnings,
     notices,
   };
 };
@@ -484,13 +610,31 @@ export const startupSummary = (evaluation: StartupEvaluation): string => {
   const { initial, pending, pendingBudget, pageCode, hops, catalogs } =
     evaluation;
   const result = (ok: boolean): string => (ok ? "pass" : "**fail**");
+  const ratchetResult = (ratchet: RatchetResult): string => {
+    switch (ratchet.status) {
+      case "over": {
+        return result(false);
+      }
+      case "inherited": {
+        return `pass: over at the merge base (${kib(ratchet.base)}), not grown`;
+      }
+      case "ok":
+      case "shrunk": {
+        return result(true);
+      }
+      default: {
+        ratchet satisfies never;
+        return panic("startupSummary: unknown ratchet status");
+      }
+    }
+  };
   const lines = [
     "### Startup bundle gates",
     "",
     "| Gate | Measured | Limit | Result |",
     "| --- | ---: | ---: | --- |",
-    `| Initial JS (gzip) | ${kib(initial.measured)} | ${kib(initial.budget)} + ${kib(INITIAL_GROWTH_LIMIT_BYTES)} | ${result(initial.status !== "over")} |`,
-    `| Pending layer (minified) | ${kib(pending.totalBytes)} in ${pending.modules.length} module(s) | ${kib(pendingBudget.budget)} + ${kib(PENDING_SLACK_BYTES)}, ${kib(PENDING_MODULE_LIMIT_BYTES)} each | ${result(pending.oversized.length === 0 && pendingBudget.status !== "over")} |`,
+    `| Initial JS (gzip) | ${kib(initial.measured)} | ${kib(initial.budget)} + ${kib(INITIAL_GROWTH_LIMIT_BYTES)} | ${ratchetResult(initial)} |`,
+    `| Pending layer (minified) | ${kib(pending.totalBytes)} in ${pending.modules.length} module(s) | ${kib(pendingBudget.budget)} + ${kib(PENDING_SLACK_BYTES)}, ${kib(PENDING_MODULE_LIMIT_BYTES)} each | ${pending.oversized.length === 0 ? ratchetResult(pendingBudget) : result(false)} |`,
     `| Page code at startup | ${pageCode.length} | 0 | ${result(pageCode.length === 0)} |`,
     `| Cold-load hops | ${hops.length} | 0 | ${result(hops.length === 0)} |`,
     `| Message catalogs at startup | ${catalogs.length} | 0 | ${result(catalogs.length === 0)} |`,
