@@ -1,3 +1,6 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient } from "@tanstack/react-query";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
@@ -7,10 +10,18 @@ import { runInNewContext } from "node:vm";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
+GlobalRegistrator.register({
+  url: "http://localhost:3000/chat",
+  settings: {
+    enableJavaScriptEvaluation: true,
+    // Only the test's own marker scripts execute here.
+    suppressInsecureJavaScriptEnvironmentWarning: true,
+  },
+});
 
 const {
   AUTH_REQUEST_TIMEOUT_MS,
+  BOOT_SESSION_SCRIPT_SOURCE,
   bootSessionScriptProps,
   discardBootPrefetch,
   documentBootSessionScript,
@@ -30,10 +41,6 @@ const { installSessionChangeListener } =
  * auth client and the script the document runs.
  */
 
-const SCRIPT = readFileSync(
-  path.join(import.meta.dir, "..", "public", "session-prefetch-init.js"),
-  "utf-8",
-);
 const HANDOFF_SCRIPT = readFileSync(
   path.join(import.meta.dir, "..", "public", "handoff-init.js"),
   "utf-8",
@@ -90,7 +97,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const dataset = (props: Record<string, string>) =>
+const dataset = (props: Record<string, unknown>) =>
   Object.fromEntries(
     Object.entries(props).flatMap(([name, value]) =>
       name.startsWith("data-")
@@ -134,25 +141,21 @@ const manualClock = () => {
 };
 
 type DocumentScriptOptions = {
-  readyState?: "loading" | "interactive" | "complete";
   data?: Record<string, string | undefined>;
   clock?: ReturnType<typeof manualClock>;
 };
 
 /**
- * Runs the document's async script as the browser would: during parsing at
- * boot, or after the document has loaded when React inserts it on a client
- * navigation.
+ * Runs the document's inline script as the parser does, in a context that
+ * holds only browser globals: a reference to a module binding would fail
+ * here as it would in the document.
  */
 const runDocumentScript = ({
-  readyState = "loading",
   data = {},
   clock = manualClock(),
 }: DocumentScriptOptions = {}) => {
-  runInNewContext(SCRIPT, {
-    window: globalThis,
+  runInNewContext(BOOT_SESSION_SCRIPT_SOURCE, {
     document: {
-      readyState,
       currentScript: {
         dataset: {
           ...dataset(
@@ -165,6 +168,17 @@ const runDocumentScript = ({
         },
       },
     },
+    // The document's globals the script reads and writes.
+    get stellaBootSession() {
+      return globalThis.stellaBootSession;
+    },
+    set stellaBootSession(state) {
+      globalThis.stellaBootSession = state;
+    },
+    get hasStellaHandoff() {
+      return globalThis.hasStellaHandoff;
+    },
+    location: globalThis.location,
     fetch: globalThis.fetch,
     AbortController,
     DOMException,
@@ -235,31 +249,50 @@ describe("boot session read", () => {
     expect(pendingRead()).toBeUndefined();
   });
 
-  test("the script inserted again on a client navigation sends nothing", async () => {
-    runDocumentScript();
-    await fetchSession();
-    expect(sent).toHaveLength(1);
+  test("a script React inserts on the client never runs", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const marker = "data-boot-script-ran";
+    const markRun = `document.documentElement.setAttribute("${marker}", "")`;
+    // The control: a script element the page inserts itself does run here.
+    const inserted = document.createElement("script");
+    inserted.textContent = markRun;
+    document.head.append(inserted);
+    expect(document.documentElement.hasAttribute(marker)).toBe(true);
+    document.documentElement.removeAttribute(marker);
+    inserted.remove();
 
-    runDocumentScript({ readyState: "complete" });
-    runDocumentScript({ readyState: "interactive" });
-    expect(sent).toHaveLength(1);
-  });
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <>
+          <script
+            // safe-html: the test's own constant marker script.
+            dangerouslySetInnerHTML={{ __html: markRun }}
+          />
+          <script
+            {...bootSessionScriptProps({
+              sessionUrl: SESSION_URL,
+              acceptLanguage: "en",
+            })}
+          />
+        </>,
+      );
+      await Promise.resolve();
+    });
 
-  test("the script sends nothing once parsing has ended, even before any read", () => {
-    runDocumentScript({ readyState: "interactive" });
-
-    expect(sent).toHaveLength(0);
+    expect(container.querySelectorAll("script")).toHaveLength(2);
+    expect(document.documentElement.hasAttribute(marker)).toBe(false);
     expect(globalThis.stellaBootSession).toBeUndefined();
+    expect(sent).toHaveLength(0);
+    root.unmount();
+    container.remove();
   });
 
   test.each([
     ["no language", { acceptLanguage: undefined }],
     ["an empty language", { acceptLanguage: "" }],
-    ["no budget", { timeoutMs: undefined }],
-    ["a budget that is not a number", { timeoutMs: "soon" }],
-    ["a zero budget", { timeoutMs: "0" }],
-    ["a negative budget", { timeoutMs: "-1" }],
-    ["an infinite budget", { timeoutMs: "Infinity" }],
+    ["no session URL", { sessionUrl: undefined }],
   ] as const)("the script sends nothing with %s", (_, data) => {
     runDocumentScript({ data });
 

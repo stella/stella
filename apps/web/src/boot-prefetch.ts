@@ -4,30 +4,30 @@
  * A client-rendered document blocks on `GET /get-session` before it shows
  * anything, and the auth client sends it only once the entry, the client
  * runtime and the auth modules have loaded one after another. The root
- * document therefore runs `public/session-prefetch-init.js` (an external
- * async script: the CSP admits no inline one, and it must not hold the
- * parser), which sends the auth client's own session request and leaves it
- * in `globalThis.stellaBootSession`. The auth client's `customFetchImpl` (see
+ * document therefore carries a nonced inline script (`readSessionEarly`) at
+ * the top of its head, which the parser runs on reaching it: it sends the
+ * auth client's own session request and leaves it in
+ * `globalThis.stellaBootSession`. The auth client's `customFetchImpl` (see
  * `lib/auth-client.ts`) hands that response to the first session read.
  *
- * The script acts only once per document, before the application reads the
- * session: while the parser still runs (`document.readyState === "loading"`)
- * and while `stellaBootSession` is unset. The first session read and every
- * auth mutation close it, so the script arriving late, or React inserting it
- * again on a client navigation (React 19 executes an inserted async script),
- * sends nothing. A read that finds no early request sends its own.
+ * The script acts once per document, before the application reads the
+ * session, because it runs during parsing, before any module script, and
+ * only while `stellaBootSession` is unset. React never runs an inline script
+ * it inserts on the client (it creates the element through `innerHTML`), so
+ * a client navigation to a private page sends nothing.
  *
  * Staleness guards:
  * - same request only: the early read is used only by a session read for the
  *   same URL; any other session read (`disableCookieCache`) discards it.
  * - consume-once: the first session read takes the slot, used or not.
- * - mutation fence: `discardBootPrefetch` drops the slot, and voids a read
+ * - session fence: `discardBootPrefetch` drops the slot, and voids a read
  *   still waiting on it; the auth client calls it for every non-GET auth
- *   request (sign-in, sign-out, organization switch).
+ *   request (sign-in, sign-out, organization switch), and the session change
+ *   listener before it reads the session again.
  * - never on public server-rendered documents: their responses are anonymous
  *   and shareable, and a pending sign-in handoff changes the session first,
  *   so the script sends nothing then, whether or not `handoff-init.js` has
- *   run yet (an async script may run first).
+ *   run yet.
  */
 import { panic } from "better-result";
 
@@ -64,9 +64,7 @@ const SESSION_READ_PATH = "/get-session";
 // better-auth's default `basePath`; the client is created with an origin only.
 const AUTH_BASE_PATH = "/api/auth";
 
-const BOOT_SESSION_SCRIPT = "/session-prefetch-init.js";
-
-/** What `public/session-prefetch-init.js` leaves for the auth client. */
+/** What `readSessionEarly` leaves for the auth client. */
 type BootSessionOutcome =
   { type: "response"; response: Response } | { type: "failed"; error: unknown };
 
@@ -95,15 +93,71 @@ type BootSessionScriptOptions = {
   acceptLanguage: string;
 };
 
+/**
+ * The document's inline script, serialized with `toString`: it may use only
+ * its parameters and browser globals, never this module's bindings.
+ */
+const readSessionEarly = (
+  script: HTMLOrSVGScriptElement | null,
+  timeoutMs: number,
+) => {
+  if (globalThis.stellaBootSession) {
+    return;
+  }
+  const data = script?.dataset;
+  const url = data?.["sessionUrl"];
+  const acceptLanguage = data?.["acceptLanguage"];
+  // A pending sign-in handoff changes the session first: handoff-init.js
+  // reports it once it has run, and until then its code is in the fragment.
+  const handoff =
+    globalThis.hasStellaHandoff?.() ||
+    new URLSearchParams(globalThis.location.hash.slice(1)).has("sh");
+  if (!url || !acceptLanguage || handoff) {
+    return;
+  }
+  const controller = new AbortController();
+  // The budget bounds the wait for response headers, as the auth client's;
+  // the reason tells the auth client the read timed out (the name is the
+  // DOM standard's, written out because the script cannot import).
+  const timeout = setTimeout(() => {
+    controller.abort(new DOMException("Fetch timed out", "TimeoutError"));
+  }, timeoutMs);
+  globalThis.stellaBootSession = {
+    status: "pending",
+    url,
+    controller,
+    // SAFETY: the script runs before any module and cannot import
+    // fetchWithTimeout; it arms its own timer on this controller above.
+    // oxlint-disable-next-line require-fetch-timeout/require-fetch-timeout
+    outcome: fetch(url, {
+      method: "GET",
+      credentials: "include",
+      headers: { "Accept-Language": acceptLanguage },
+      signal: controller.signal,
+    })
+      .then(
+        (response) => ({ type: "response", response }) as const,
+        (error: unknown) => ({ type: "failed", error }) as const,
+      )
+      .finally(() => {
+        clearTimeout(timeout);
+      }),
+  };
+};
+
+/** The inline script's text. */
+export const BOOT_SESSION_SCRIPT_SOURCE = `(${readSessionEarly.toString()})(document.currentScript, ${String(AUTH_REQUEST_TIMEOUT_MS)});`;
+
 /** The script element that starts the read, with the request it sends. */
 export const bootSessionScriptProps = ({
   sessionUrl,
   acceptLanguage,
 }: BootSessionScriptOptions) => ({
-  src: BOOT_SESSION_SCRIPT,
+  // Request values travel in data attributes, which React escapes.
+  // safe-html: this module's own function text, serialized above.
+  dangerouslySetInnerHTML: { __html: BOOT_SESSION_SCRIPT_SOURCE },
   "data-session-url": sessionUrl,
   "data-accept-language": acceptLanguage,
-  "data-timeout-ms": String(AUTH_REQUEST_TIMEOUT_MS),
 });
 
 type DocumentBootSessionOptions = {

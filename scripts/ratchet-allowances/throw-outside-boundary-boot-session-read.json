@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 1,
+  "reason": "The auth client's fetch implementation rejects, as fetch does, when the early session read it waited on timed out or its caller aborted, so better-fetch reports the read as its own request would have failed."
+}

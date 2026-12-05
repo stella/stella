@@ -644,6 +644,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["global:WebSocket", "global:fetch"],
   },
   {
+    path: "apps/web/src/boot-prefetch.ts",
+    class: "operator-configured-infrastructure",
+    reason:
+      "Sends the session read from an inline document script to the configured API, bounded by the auth request budget.",
+    transports: ["global:fetch"],
+  },
+  {
     path: "apps/web/src/testing/dom-network-guard.ts",
     class: "package-owned-client",
     reason:

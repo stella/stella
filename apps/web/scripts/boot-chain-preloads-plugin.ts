@@ -1,5 +1,5 @@
 // Hands the server the client chunks of each boot chain module
-// (src/lib/boot-chain-preloads.ts), so the document head can link them and
+// (src/boot/chain-preloads.ts), so the document head can link them and
 // they download beside the entry instead of one after another.
 import { panic } from "better-result";
 import path from "node:path";
@@ -8,11 +8,15 @@ import type { Plugin } from "vite";
 import type {
   BootChainModule,
   BootChainPreloads,
-} from "../src/lib/boot-chain-preloads";
+} from "../src/boot/chain-preloads";
 import {
   BOOT_CHAIN_MODULES,
   mapBootChainModules,
-} from "../src/lib/boot-chain-preloads";
+} from "../src/boot/chain-preloads";
+import {
+  domainMessageLoaders,
+  MESSAGE_DOMAINS,
+} from "../src/i18n/langs/loaders.gen";
 
 const BOOT_CHAIN_PRELOADS_MODULE = "virtual:stella-boot-chain-preloads";
 const RESOLVED_MODULE = `\0${BOOT_CHAIN_PRELOADS_MODULE}`;
@@ -20,8 +24,10 @@ const RESOLVED_MODULE = `\0${BOOT_CHAIN_PRELOADS_MODULE}`;
 type ClientChunk = {
   fileName: string;
   isEntry: boolean;
+  isDynamicEntry: boolean;
+  /** The module whose exports the chunk serves, when it is an entry. */
+  facadeModuleId: string | null;
   imports: readonly string[];
-  moduleIds: readonly string[];
 };
 
 const staticClosure = (
@@ -42,41 +48,64 @@ const staticClosure = (
   return reached;
 };
 
+/**
+ * The chunks an `import()` of a module loads: its dynamic entry chunk, which
+ * may be a facade re-exporting code the bundler placed in another chunk (so
+ * the module's code chunk alone would miss it), with its static imports,
+ * less the chunks the entry already loads (Start links those itself). A
+ * module with no dynamic entry chunk is a build bug.
+ */
+export const lazyImportChunks = (chunks: readonly ClientChunk[]) => {
+  const byFileName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+  const eager = staticClosure(
+    chunks.filter((chunk) => chunk.isEntry).map((chunk) => chunk.fileName),
+    byFileName,
+  );
+  const importedChunk = new Map(
+    chunks.flatMap((chunk) =>
+      chunk.isDynamicEntry && chunk.facadeModuleId !== null
+        ? [[chunk.facadeModuleId, chunk.fileName] as const]
+        : [],
+    ),
+  );
+  return (moduleIds: readonly string[]): string[] =>
+    [
+      ...staticClosure(
+        moduleIds.map(
+          (id) =>
+            importedChunk.get(id) ??
+            panic(`No client chunk is the dynamic import of ${id}`),
+        ),
+        byFileName,
+      ),
+    ]
+      .filter((fileName) => !eager.has(fileName))
+      .toSorted();
+};
+
 type BootChainChunksOptions = {
   chunks: readonly ClientChunk[];
   /** Absolute module id of each boot chain module. */
   moduleIds: Readonly<Record<BootChainModule, string>>;
 };
 
-/**
- * Each boot chain module's chunk with its static imports, less the chunks the
- * entry already loads (Start links those itself). A module in no chunk is a
- * build bug.
- */
+/** The chunks each boot chain module's `import()` loads. */
 export const bootChainChunks = ({
   chunks,
   moduleIds,
 }: BootChainChunksOptions): Record<BootChainModule, string[]> => {
-  const byFileName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
-  const eager = staticClosure(
-    chunks.filter((chunk) => chunk.isEntry).map((chunk) => chunk.fileName),
-    byFileName,
-  );
-  const chunkOfModule = new Map(
-    chunks.flatMap((chunk) =>
-      chunk.moduleIds.map((id) => [id, chunk.fileName] as const),
-    ),
-  );
-  return mapBootChainModules((module) => {
-    const id = moduleIds[module];
-    const root =
-      chunkOfModule.get(id) ??
-      panic(`No client chunk holds the boot chain module ${id}`);
-    return [...staticClosure([root], byFileName)]
-      .filter((fileName) => !eager.has(fileName))
-      .toSorted();
-  });
+  const chunksOf = lazyImportChunks(chunks);
+  return mapBootChainModules((module) => chunksOf([moduleIds[module]]));
 };
+
+// `loadLocaleMessages` (src/i18n/i18n-store.ts) loads a locale's domains
+// through the generated loaders and the folio editor catalog itself.
+const CATALOG_LOADERS_SOURCE = "src/i18n/langs/loaders.gen.ts";
+const CATALOG_STORE_SOURCE = "src/i18n/i18n-store.ts";
+const domainCatalogSpecifier = (locale: string, domain: string) =>
+  `../namespaces/${locale}/${domain}.json`;
+const folioCatalogSpecifier = (locale: string) =>
+  `@stll/folio-react/messages/${locale}`;
 
 export const bootChainPreloadsPlugin = (): Plugin => {
   let preloads: BootChainPreloads | undefined;
@@ -100,7 +129,7 @@ export const bootChainPreloadsPlugin = (): Plugin => {
             panic("The server built before the client recorded its chunks"));
       return `export const bootChainPreloads = ${JSON.stringify(table)};`;
     },
-    generateBundle(_options, bundle) {
+    async generateBundle(_options, bundle) {
       if (
         this.environment.name !== "client" ||
         this.environment.config.command !== "build"
@@ -108,19 +137,72 @@ export const bootChainPreloadsPlugin = (): Plugin => {
         return;
       }
       const { base, root } = this.environment.config;
+      const chunks = Object.values(bundle).flatMap((output) =>
+        output.type === "chunk" ? [output] : [],
+      );
       const files = bootChainChunks({
-        chunks: Object.values(bundle).flatMap((output) =>
-          output.type === "chunk" ? [output] : [],
-        ),
+        chunks,
         moduleIds: mapBootChainModules((module) =>
           path.join(root, BOOT_CHAIN_MODULES[module].source),
         ),
       });
+      // Each catalog is resolved as its loader imports it, and must be one
+      // of that loader's dynamic imports: a renamed path fails the build
+      // instead of linking nothing.
+      const dynamicImportsOf = (source: string) => {
+        const id = path.join(root, source);
+        return {
+          id,
+          imports: new Set(
+            this.getModuleInfo(id)?.dynamicallyImportedIds ??
+              panic(`The client build did not load ${source}`),
+          ),
+        };
+      };
+      const loaders = dynamicImportsOf(CATALOG_LOADERS_SOURCE);
+      const store = dynamicImportsOf(CATALOG_STORE_SOURCE);
+      const resolveCatalog = async (
+        specifier: string,
+        importer: { id: string; imports: ReadonlySet<string> },
+      ) => {
+        const resolved = await this.resolve(specifier, importer.id);
+        const id =
+          resolved?.id ?? panic(`The client build cannot resolve ${specifier}`);
+        return importer.imports.has(id)
+          ? id
+          : panic(`${importer.id} does not import ${specifier} dynamically`);
+      };
+      const locales = Object.keys(domainMessageLoaders);
+      if (loaders.imports.size !== locales.length * MESSAGE_DOMAINS.length) {
+        panic(`${CATALOG_LOADERS_SOURCE} imports catalogs no locale lists`);
+      }
+      const chunksOf = lazyImportChunks(chunks);
+      const catalogs = Object.fromEntries(
+        await Promise.all(
+          locales.map(async (locale) => {
+            const moduleIds = await Promise.all([
+              ...MESSAGE_DOMAINS.map(
+                async (domain) =>
+                  await resolveCatalog(
+                    domainCatalogSpecifier(locale, domain),
+                    loaders,
+                  ),
+              ),
+              resolveCatalog(folioCatalogSpecifier(locale), store),
+            ]);
+            return [
+              locale,
+              chunksOf(moduleIds).map((fileName) => `${base}${fileName}`),
+            ] as const;
+          }),
+        ),
+      );
       preloads = {
         kind: "bundled",
         urls: mapBootChainModules((module) =>
           files[module].map((fileName) => `${base}${fileName}`),
         ),
+        catalogs,
       };
     },
   };

@@ -4,8 +4,11 @@ import * as v from "valibot";
 import { SSO_PROVIDER_START_VALUE } from "@stll/api-contract/sso";
 
 import { SIGN_IN_ENTRY_METHOD } from "@/components/auth/sign-in-panel.logic";
+import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
+import { detached } from "@/lib/detached";
 import { getSignedOauthQuery, hasOauthPrompt } from "@/lib/oauth-provider";
 import { pageTitle } from "@/lib/page-title";
+import { fetchRouteQuery } from "@/lib/react-query";
 import { normalizeRedirectTo } from "@/lib/redirect";
 import { routeSearchSchema } from "@/route-search-params";
 import { routePresentation } from "@/routes/-route-presentation";
@@ -67,6 +70,15 @@ export const Route = createFileRoute("/auth/")({
         replace: true,
       });
     }
+  },
+  loader: ({ context: { queryClient } }) => {
+    // Started, not awaited, beside the page's chunks: the sign-in panel
+    // shows its methods only once it knows them, and would otherwise ask
+    // only after its chunks have loaded and rendered.
+    detached(
+      fetchRouteQuery(queryClient, authCapabilitiesOptions),
+      "auth.capabilities-prefetch",
+    );
   },
   head: () => ({
     meta: [{ title: pageTitle("session.signIn") }],

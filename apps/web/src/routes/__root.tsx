@@ -42,6 +42,7 @@ import {
   useI18nStore,
 } from "@/i18n/i18n-store";
 import "@/fonts.css";
+import { preloadBootChain } from "@/boot/chain-preloads.server";
 import {
   applyDocumentLanguage,
   pageDocumentLanguage,
@@ -56,7 +57,6 @@ import {
 import type { AnalyticsValue } from "@/lib/analytics/provider";
 import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
 import { RouteErrorLifecycleProvider } from "@/lib/analytics/route-error-lifecycle-context";
-import { preloadBootChain } from "@/lib/boot-chain-preloads.server";
 import { detached } from "@/lib/detached";
 import {
   isPublicKnowledgeCrawlAllowed,
@@ -70,7 +70,10 @@ import { isPublicToolsCrawlAllowed } from "@/lib/public-tools-launch";
 import { requireFreshDocument } from "@/lib/session-cache-guard";
 import { documentResponsePolicyHeaders } from "@/route-response-policy";
 import { AppFrameHost } from "@/routes/-app-frame-host";
-import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
+import {
+  APP_FRAME_SCOPE,
+  matchedAppFrameScope,
+} from "@/routes/-app-frame-scope";
 import { requireProfessionalUseForSignedInRoute } from "@/routes/-auth-context";
 import { createRootHead } from "@/routes/-root-head";
 import { RootPendingComponent } from "@/routes/-root-pending";
@@ -85,6 +88,7 @@ import "@/styles/print.css";
 const isDev = import.meta.env.DEV;
 // The browser has no chunk table; it reads the links the server wrote.
 const preloadDocumentBootChain = createIsomorphicFn().server(preloadBootChain);
+const ROUTE_ID_SEPARATOR = "\n";
 const DevRoot = isDev
   ? lazy(async () => await import("@/components/dev-root"))
   : null;
@@ -242,7 +246,8 @@ function RootComponent() {
 }
 
 function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
-  const nonce = useRouter().options.ssr?.nonce;
+  const router = useRouter();
+  const nonce = router.options.ssr?.nonce;
   const routeErrorLifecycle = Route.useRouteContext({
     select: (context) => context.routeErrorLifecycle,
   });
@@ -268,7 +273,22 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  preloadDocumentBootChain({ pathname, nonce });
+  // A string, so the selection compares by value on every router update.
+  const routeIdKey = useRouterState({
+    select: (state) =>
+      state.matches.map((match) => match.routeId).join(ROUTE_ID_SEPARATOR),
+  });
+  const frame = useRouterState({
+    select: (state) => matchedAppFrameScope(state.matches),
+  });
+  preloadDocumentBootChain({
+    pathname,
+    nonce,
+    locale: interfaceLocale,
+    frame,
+    routeIds: routeIdKey.split(ROUTE_ID_SEPARATOR),
+    manifestRoutes: router.ssr?.manifest?.routes,
+  });
   const bootSessionScript = documentBootSessionScript({
     pathname,
     acceptLanguage: interfaceLocale,
@@ -298,13 +318,14 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
         suppressHydrationWarning
       >
         <head>
+          {/* Before the blocking scripts, so the read leaves at once. */}
+          {bootSessionScript === undefined ? null : (
+            <script nonce={nonce} {...bootSessionScript} />
+          )}
           <HeadContent />
 
           <script nonce={nonce} src="/handoff-init.js" />
           <script nonce={nonce} src="/prepaint-init.js" />
-          {bootSessionScript === undefined ? null : (
-            <script async nonce={nonce} {...bootSessionScript} />
-          )}
         </head>
         <body>
           <RouteErrorLifecycleProvider controller={routeErrorLifecycle}>
