@@ -9,6 +9,12 @@
 export const CHAT_QUEUE_LIMIT = 20;
 
 /**
+ * At most this many of one sender's messages wait in a thread, so in a thread
+ * several people work in no one fills the queue for the others.
+ */
+export const CHAT_QUEUE_PER_SENDER_LIMIT = 10;
+
+/**
  * Why a thread's queue waits although its turn has ended. Each is shown with
  * the queue; the member resumes it, or sends a message, which releases it.
  */
@@ -55,6 +61,8 @@ export type QueuedMessageFilesOnRemove =
 export const CHAT_QUEUE_ERROR_CODE = {
   /** The thread already holds `CHAT_QUEUE_LIMIT` queued messages. */
   full: "chat_queue_full",
+  /** The sender already has `CHAT_QUEUE_PER_SENDER_LIMIT` messages waiting in the thread. */
+  senderFull: "chat_queue_sender_full",
   /** The message was sent from the queue; it can no longer change. */
   sent: "queued_message_sent",
   /** The message changed since the revision the request names. */

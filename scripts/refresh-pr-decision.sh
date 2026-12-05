@@ -1,10 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Decides whether a bot's refresh-pr proposal needs a new commit.
+# usage: refresh-pr-decision.sh <branch> <pathspec>...
+#
+# A workflow that refreshes one reserved branch on every main push would
+# otherwise rewrite the proposal each time, and every push disarms its
+# auto-merge, so a proposal on a busy main never merges. Outputs:
+#   outcome=write   no proposal, or its files differ from the working tree
+#   outcome=queued  the proposal is armed: its head is left alone
+#   outcome=current the proposal already carries exactly these files
+# plus pull-request-number and head for an existing proposal.
+
+if (($# < 2)); then
+  echo "usage: refresh-pr-decision.sh <branch> <pathspec>..." >&2
+  exit 2
+fi
+branch="$1"
+shift
+
 gh_retry_script="${GH_RETRY_SCRIPT:-$(dirname "${BASH_SOURCE[0]}")/gh-retry.sh}"
 
 proposal="$(bash "$gh_retry_script" pr list --repo "$GITHUB_REPOSITORY" \
-  --state open --base main --head "$PRUNE_BRANCH" \
+  --state open --base main --head "$branch" \
   --json number,headRefOid,isCrossRepository,autoMergeRequest \
   --jq 'map(select(.isCrossRepository == false))[0] | if . == null then empty else [.number, .headRefOid, (.autoMergeRequest != null)] | @tsv end')"
 
@@ -21,14 +39,16 @@ IFS=$'\t' read -r number head queued <<< "$proposal"
 
 if [[ "$queued" == "true" ]]; then
   echo "outcome=queued" >> "$GITHUB_OUTPUT"
-  echo "Removal PR #$number is already queued; leaving its head unchanged."
+  echo "Proposal #$number is already queued; leaving its head unchanged."
   exit 0
 fi
 
-mapfile -t desired_files < <(git diff --name-only -- bunfig.toml ':(glob)**/bunfig.toml' | sort)
+# The proposal only ever touches the managed paths, so any other file it
+# carries also makes it stale.
+mapfile -t desired_files < <(git diff --name-only -- "$@" | sort)
 mapfile -t existing_files < <(
   bash "$gh_retry_script" api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$number/files" |
-    jq -r '.[][] | .filename | select(. == "bunfig.toml" or endswith("/bunfig.toml"))' |
+    jq -r '.[][] | .filename' |
     sort
 )
 
@@ -42,10 +62,11 @@ else
       current=false
       break
     fi
+    # The raw media type serves files past the JSON contents limit (1 MB).
     if ! cmp --silent "$path" <(
-      bash "$gh_retry_script" api --method GET "repos/$GITHUB_REPOSITORY/contents/$path" -f ref="$head" |
-        jq -r '.content' |
-        base64 --decode
+      bash "$gh_retry_script" api --method GET \
+        -H "Accept: application/vnd.github.raw+json" \
+        "repos/$GITHUB_REPOSITORY/contents/$path" -f ref="$head"
     ); then
       current=false
       break
@@ -55,7 +76,7 @@ fi
 
 if [[ "$current" == "true" ]]; then
   echo "outcome=current" >> "$GITHUB_OUTPUT"
-  echo "Removal PR #$number already contains the current removals."
+  echo "Proposal #$number already contains the current changes."
   exit 0
 fi
 

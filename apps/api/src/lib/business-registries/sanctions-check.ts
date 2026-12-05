@@ -30,6 +30,7 @@ import {
   unavailableSanctionsScreening,
 } from "@/api/lib/lists/sanctions/screening-service";
 import type {
+  SanctionsPossibleMatch,
   SanctionsScreeningSubject,
   SignedInSanctionsScreening,
 } from "@/api/lib/lists/sanctions/screening-service";
@@ -98,7 +99,67 @@ type SanctionsCheckedSubject =
       country: SanctionsCompanyIdCountry;
     };
 
-export type SanctionsCheckResult = SignedInSanctionsScreening & {
+type PublisherLinkedMatch = Omit<SanctionsPossibleMatch, "sourceUrl"> & {
+  source_url: string;
+};
+
+/** A list's matches with each publisher link under `source_url`: a list
+ * with no match keeps its empty tuple, a possible match its first entry. */
+type PublisherLinkedMatches<TMatches> = TMatches extends []
+  ? []
+  : [PublisherLinkedMatch, ...PublisherLinkedMatch[]];
+
+/** One list's answer with each match's publisher link under `source_url`. */
+type PublisherLinkedList<TList> = TList extends {
+  possibleMatches: infer TMatches;
+}
+  ? Omit<TList, "possibleMatches"> & {
+      possibleMatches: PublisherLinkedMatches<TMatches>;
+    }
+  : never;
+
+/** One list's answer as the counterparty check states it. */
+export type SanctionsCheckListOutcome = PublisherLinkedList<
+  SignedInSanctionsScreening["lists"][number]
+>;
+
+type PublisherLinkedScreening = Omit<SignedInSanctionsScreening, "lists"> & {
+  lists: SanctionsCheckListOutcome[];
+};
+
+const withLinkedMatch = ({
+  sourceUrl,
+  ...match
+}: SanctionsPossibleMatch): PublisherLinkedMatch => ({
+  ...match,
+  source_url: sourceUrl,
+});
+
+const withLinkedMatches = (
+  list: SignedInSanctionsScreening["lists"][number],
+): SanctionsCheckListOutcome => {
+  if (list.status !== "possible-match") {
+    return { ...list, possibleMatches: [] };
+  }
+  const [first, ...rest] = list.possibleMatches;
+  return {
+    ...list,
+    possibleMatches: [withLinkedMatch(first), ...rest.map(withLinkedMatch)],
+  };
+};
+
+/**
+ * A screening as the counterparty check states it: a payload names a
+ * publisher link `source_url`, here as beside a register finding.
+ */
+export const withPublisherLinkKeys = (
+  screening: SignedInSanctionsScreening,
+): PublisherLinkedScreening => ({
+  ...screening,
+  lists: screening.lists.map(withLinkedMatches),
+});
+
+export type SanctionsCheckResult = PublisherLinkedScreening & {
   kind: "sanctions";
   subject: SanctionsCheckedSubject;
   coverageNote?: string;
@@ -383,11 +444,13 @@ export const runSanctionsCheck = async ({
         value: subject.value.trim(),
         country: subject.country,
       },
-      ...signedInScreening(
-        unavailableSanctionsScreening({
-          reason: outcome.reason,
-          practiceJurisdictions,
-        }),
+      ...withPublisherLinkKeys(
+        signedInScreening(
+          unavailableSanctionsScreening({
+            reason: outcome.reason,
+            practiceJurisdictions,
+          }),
+        ),
       ),
     });
   }
@@ -403,11 +466,13 @@ export const runSanctionsCheck = async ({
         kind: "sanctions",
         ...coverage,
         subject: outcome.checked,
-        ...signedInScreening(
-          unavailableSanctionsScreening({
-            reason: "load-failed",
-            practiceJurisdictions,
-          }),
+        ...withPublisherLinkKeys(
+          signedInScreening(
+            unavailableSanctionsScreening({
+              reason: "load-failed",
+              practiceJurisdictions,
+            }),
+          ),
         ),
       });
     }
@@ -419,6 +484,6 @@ export const runSanctionsCheck = async ({
     kind: "sanctions",
     ...coverage,
     subject: outcome.checked,
-    ...signedInScreening(screened.value),
+    ...withPublisherLinkKeys(signedInScreening(screened.value)),
   });
 };

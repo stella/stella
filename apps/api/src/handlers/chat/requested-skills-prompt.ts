@@ -42,7 +42,7 @@ export const loadRequestedSkillsPrompt = async ({
     // Each turn of the message, continuations included, loads the same
     // skills again; the message names the use, so it counts once.
     use:
-      operationKey === null
+      operationKey === undefined
         ? { type: "not-counted" }
         : {
             type: "counted",
@@ -59,15 +59,15 @@ export const loadRequestedSkillsPrompt = async ({
 /**
  * The operation a skill handed to the model in this turn is used for: the
  * latest user message, which every turn of it (continuations included)
- * shares, so a skill counts once per message. Null when no message names it.
+ * shares, so a skill counts once per message. Undefined when no message names it.
  */
 export const chatSkillUseOperationKey = (
   messages: readonly Pick<ChatMessage, "id" | "parts" | "role">[],
-): LibraryUseOperationKey | null => {
+): LibraryUseOperationKey | undefined => {
   const latest = latestUserMessage(messages);
   return latest === undefined
-    ? null
-    : tryLibraryUseOperationKey("chat-message", latest.id);
+    ? undefined
+    : (tryLibraryUseOperationKey("chat-message", latest.id) ?? undefined);
 };
 
 /**

@@ -94,6 +94,7 @@ describe("memory injection query budget", () => {
   test("hidden memory performs no retrieval or recency writes", async () => {
     const db = countingSafeDb([memoryRow("Use numbered paragraphs")]);
     const result = await buildMemoryPromptParts({
+      contextMode: "private",
       hydrateRefs: (text) => text,
       organizationId: ORGANIZATION_ID,
       userId: USER_ID,
@@ -111,6 +112,7 @@ describe("memory injection query budget", () => {
     ]);
 
     const result = await buildMemoryPromptParts({
+      contextMode: "private",
       featureAccessSnapshot,
       hydrateRefs: (text) => text,
       organizationId: ORGANIZATION_ID,
@@ -130,6 +132,7 @@ describe("memory injection query budget", () => {
     const db = countingSafeDb([]);
 
     const result = await buildMemoryPromptParts({
+      contextMode: "private",
       featureAccessSnapshot,
       hydrateRefs: (text) => text,
       organizationId: ORGANIZATION_ID,

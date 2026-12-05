@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -35,7 +35,7 @@ export const useAddWorkspaceMember = () => {
         fingerprintKey: "useAddWorkspaceMember:failure",
         scope: { type: "handler", handlerId: "useAddWorkspaceMember:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };

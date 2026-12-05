@@ -29,7 +29,9 @@ if [[ "$1" == "api" && "$*" == *"/contents/"* ]]; then
     [[ "$argument" == *"/contents/"* ]] && path="${argument#*/contents/}"
   done
   echo "content:$path" >> "$CALLS"
-  printf '{"content":"%s","encoding":"base64"}\n' "$(base64 < "$PROPOSAL_ROOT/$path" | tr -d '\n')"
+  # The decision reads raw file bytes, which also serve files past 1 MB.
+  [[ "$*" == *"Accept: application/vnd.github.raw+json"* ]] || exit 98
+  cat "$PROPOSAL_ROOT/$path"
   exit 0
 fi
 exit 99
@@ -39,7 +41,7 @@ export PATH="$fixture_root:$PATH" GITHUB_REPOSITORY=stella/stella PRUNE_BRANCH=c
 export GH_RETRY_SCRIPT="$fixture_root/gh"
 export GITHUB_OUTPUT="$fixture_root/output" CALLS="$fixture_root/calls" PR_FILES="$fixture_root/files.json" PROPOSAL_ROOT="$fixture_root/proposal" PATCH_RESPONSE="$fixture_root/patch" PROPOSAL
 mkdir -p "$fixture_root/repo/apps/web" "$PROPOSAL_ROOT/apps/web"
-cp scripts/quarantine-prune-decision.sh "$fixture_root/repo/decision.sh"
+cp scripts/refresh-pr-decision.sh "$fixture_root/repo/decision.sh"
 printf 'minimumReleaseAge = 3\n' > "$fixture_root/repo/bunfig.toml"
 printf 'minimumReleaseAge = 3\n' > "$fixture_root/repo/apps/web/bunfig.toml"
 git -C "$fixture_root/repo" init -q
@@ -55,7 +57,7 @@ printf 'minimumReleaseAge = 4\n' > "$fixture_root/repo/apps/web/bunfig.toml"
 cp "$fixture_root/repo/bunfig.toml" "$PROPOSAL_ROOT/bunfig.toml"
 cp "$fixture_root/repo/apps/web/bunfig.toml" "$PROPOSAL_ROOT/apps/web/bunfig.toml"
 printf '[[{"filename":"bunfig.toml"},{"filename":"apps/web/bunfig.toml"}]]\n' > "$PR_FILES"
-run_decision() { : > "$GITHUB_OUTPUT"; : > "$CALLS"; (cd "$fixture_root/repo" && bash decision.sh); }
+run_decision() { : > "$GITHUB_OUTPUT"; : > "$CALLS"; (cd "$fixture_root/repo" && bash decision.sh "$PRUNE_BRANCH" bunfig.toml ':(glob)**/bunfig.toml'); }
 assert_output() { grep -Fxq "$1" "$GITHUB_OUTPUT" || { echo "Missing output '$1':" >&2; cat "$GITHUB_OUTPUT" >&2; exit 1; }; }
 # First run: no proposal exists, so the action must write one.
 PROPOSAL=''; run_decision; assert_output 'outcome=write'; [[ "$(cat "$CALLS")" == list ]]
@@ -76,4 +78,10 @@ run_decision; assert_output 'outcome=write'
 printf '[[{"filename":"bunfig.toml"},{"filename":"apps/web/bunfig.toml"},{"filename":"packages/extra/bunfig.toml"}]]\n' > "$PR_FILES"
 run_decision; assert_output 'outcome=write'
 [[ "$(cat "$CALLS")" == $'list\nfiles' ]]
-echo 'quarantine prune decision scenarios passed'
+# A proposal carrying a file outside the managed paths is stale too.
+printf '[[{"filename":"bunfig.toml"},{"filename":"apps/web/bunfig.toml"},{"filename":"README.md"}]]\n' > "$PR_FILES"
+run_decision; assert_output 'outcome=write'
+# A missing branch or pathspec is a usage error, not a write.
+status=0; (cd "$fixture_root/repo" && bash decision.sh "$PRUNE_BRANCH") > /dev/null 2>&1 || status=$?
+[[ "$status" == 2 ]]
+echo 'refresh-pr decision scenarios passed'

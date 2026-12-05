@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
+import {
+  CHAT_QUEUE_ERROR_CODE,
+  CHAT_QUEUE_PER_SENDER_LIMIT,
+} from "@stll/api-contract/chat-queue";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -16,7 +19,7 @@ import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import {
   enqueueChatMessageOnTx,
   hasOnlyStoredAttachments,
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   chatQueueThreadParams,
@@ -24,6 +27,7 @@ import {
   queuedMessageInvalid,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
   deleteUploadedChatFiles,
   type UploadedChatFile,
@@ -37,6 +41,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
+import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
@@ -75,6 +80,13 @@ const chatQueueFull = () =>
     message: "This chat already has as many queued messages as it can hold",
   });
 
+const chatQueueSenderFull = () =>
+  new HandlerError({
+    status: 409,
+    code: CHAT_QUEUE_ERROR_CODE.senderFull,
+    message: `You already have ${CHAT_QUEUE_PER_SENDER_LIMIT} messages waiting in this chat; send or remove one first`,
+  });
+
 /**
  * The send with its inline files stored as the member's chat files, through
  * the send's own upload (`uploadMessageFiles`: the same scan, size, type and
@@ -111,7 +123,7 @@ const storeInlineFiles = async ({
   }
   const thread = await safeDb(
     async (tx) =>
-      await lockOwnQueueThreadOnTx({ organizationId, threadId, tx, userId }),
+      await lockQueueThreadOnTx({ organizationId, threadId, tx, userId }),
   );
   if (Result.isError(thread)) {
     return Result.err(thread.error);
@@ -173,7 +185,20 @@ const enqueueChatMessage = createSafeRootHandler(
       }),
     );
     const written = await safeDb(async (tx) => {
-      const thread = await lockOwnQueueThreadOnTx({
+      // Before the thread lock, as member removal takes it before ending a
+      // departing member's work thread by thread: a message is either queued
+      // before the removal reads their threads, or finds them gone.
+      if (
+        (await lockMemberAccessRow({
+          tx,
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+          mode: "share",
+        })) === undefined
+      ) {
+        return undefined;
+      }
+      const thread = await lockQueueThreadOnTx({
         organizationId: session.activeOrganizationId,
         threadId,
         tx,
@@ -185,6 +210,7 @@ const enqueueChatMessage = createSafeRootHandler(
       const enqueued = await enqueueChatMessageOnTx({
         id: send.message.id,
         send: stored.send,
+        senderUserId: user.id,
         threadId,
         tx,
         uploadedFileIds: stored.uploadedFiles.map(({ id }) => id),
@@ -227,14 +253,18 @@ const enqueueChatMessage = createSafeRootHandler(
       case "already-queued":
         return Result.ok({ item: outcome.item });
       case "queued":
-        announceChatQueueChange({
+        await announceChatQueueChange({
           organizationId: session.activeOrganizationId,
+          roles: QUEUE_READING_ROLES,
+          threadIds: [threadId],
           userId: user.id,
         });
         ringChatQueue(threadId);
         return Result.ok({ item: outcome.item });
       case "full":
         return Result.err(chatQueueFull());
+      case "sender-full":
+        return Result.err(chatQueueSenderFull());
       case "sent":
         return Result.err(queuedMessageSent());
       default:
