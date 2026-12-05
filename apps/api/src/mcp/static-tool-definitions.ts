@@ -578,6 +578,42 @@ const MCP_TOOL_HANDLERS = {
   law: toHandlerMap(LAW_ONLY_MCP_TOOL_SETS),
 } as const;
 
+declare const UNCHECKED_MCP_TOOL_NAME: unique symbol;
+
+/**
+ * A tool name the types do not hold to a registered tool's input: a name that
+ * arrives at run time (the MCP transport), or one a test or eval takes through
+ * `uncheckedMcpToolName` with a reason. The tool's schema checks the call when
+ * it runs. Only `resolveMcpToolName` and that helper make one.
+ */
+export type UncheckedMcpToolName = string & {
+  readonly [UNCHECKED_MCP_TOOL_NAME]: "unchecked";
+};
+
+const isRegisteredMcpToolName = (name: string): name is RegisteredMcpToolName =>
+  MCP_TOOL_HANDLERS.default.has(name);
+
+/** Marks a name as passed on unchecked; the brand is type-only. */
+const markUncheckedMcpToolName: (
+  name: string,
+) => asserts name is UncheckedMcpToolName = () => undefined;
+
+/**
+ * A name read at run time, as a name `handleMcpToolCall` takes. It returns
+ * the same string: a name the default registry serves keeps its registered
+ * type, and any other (a skill, a relayed tool, a law-only or unknown name)
+ * is passed on unchecked, so dispatch answers it exactly as before.
+ */
+export const resolveMcpToolName = (
+  name: string,
+): RegisteredMcpToolName | UncheckedMcpToolName => {
+  if (isRegisteredMcpToolName(name)) {
+    return name;
+  }
+  markUncheckedMcpToolName(name);
+  return name;
+};
+
 export const getStaticMcpToolDefinition = (
   toolName: string,
   mode: McpMode = "default",

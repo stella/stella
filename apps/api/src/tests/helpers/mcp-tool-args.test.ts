@@ -10,11 +10,13 @@ import {
   mcpToolArgs,
   mcpToolDefinition,
   mcpToolHandler,
+  type McpToolSetInput,
   uncheckedMcpToolHandler,
 } from "./mcp-tool-args";
 
 const DOCUMENT_ID = "00000000-0000-4000-8000-000000000001";
 const OPEN_ARGS: Record<string, unknown> = { document_id: DOCUMENT_ID };
+const PLAIN_NAME: string = "read_document";
 
 describe("direct tool arguments", () => {
   test("pass through what the tool's input schema declares", () => {
@@ -47,7 +49,7 @@ describe("direct tool arguments", () => {
 describe("direct tool handlers", () => {
   test("are the handlers the set dispatches to", () => {
     const read = mcpToolHandler(DOCUMENT_TOOL_SET, "read_document");
-    const args: Parameters<typeof read>[0]["args"] = {
+    const args: McpToolSetInput<typeof DOCUMENT_TOOL_SET, "read_document"> = {
       document_id: DOCUMENT_ID,
     };
     expect(args).toEqual({ document_id: DOCUMENT_ID });
@@ -62,8 +64,7 @@ describe("direct tool handlers", () => {
   });
 
   test("a renamed input or an unregistered name fails typecheck", () => {
-    const read = mcpToolHandler(DOCUMENT_TOOL_SET, "read_document");
-    const args: Parameters<typeof read>[0]["args"] = {
+    const args: McpToolSetInput<typeof DOCUMENT_TOOL_SET, "read_document"> = {
       document_id: DOCUMENT_ID,
       // @ts-expect-error entity_id was renamed to document_id
       entity_id: DOCUMENT_ID,
@@ -119,7 +120,34 @@ const typedOnly = {
       }),
     ];
   },
-  dispatch: (context: McpToolCall["context"]) => [
+  dispatch: (
+    context: McpToolCall["context"],
+    listName: "list_matters" | "list_tasks",
+  ) => [
+    handleMcpToolCall({
+      args: {},
+      context,
+      // @ts-expect-error a plain string is neither a registered nor an unchecked name
+      toolName: PLAIN_NAME,
+    }),
+    handleMcpToolCall({
+      // @ts-expect-error a key one named tool lacks is refused for the union
+      args: { assignee: "me" },
+      context,
+      toolName: listName,
+    }),
+    handleMcpToolCall({
+      // @ts-expect-error a value outside the input's enum is refused
+      args: { detail: "everything" },
+      context,
+      toolName: "list_matters",
+    }),
+    handleMcpToolCall({
+      // @ts-expect-error a required input left out is refused
+      args: {},
+      context,
+      toolName: "read_document",
+    }),
     handleMcpToolCall({
       // @ts-expect-error an open record may carry any key, so it is refused
       args: OPEN_ARGS,
@@ -147,16 +175,16 @@ const typedOnly = {
       toolName: "read_document",
     }),
     handleMcpToolCall({
-      // @ts-expect-error a name no set registers takes no input
       args: { document_id: DOCUMENT_ID },
       context,
+      // @ts-expect-error a name no set registers is no call name
       toolName: "read_documents",
     }),
   ],
 };
 
 describe("typed calls", () => {
-  test("refuse open records, extra keys, renamed inputs and unregistered names at typecheck", () => {
+  test("refuse open records, extra keys, wrong values, plain or unregistered names and unions a member refuses at typecheck", () => {
     // The directives above are the assertions; this keeps the calls compiled.
     expect(Object.keys(typedOnly)).toEqual(["open", "dispatch"]);
   });

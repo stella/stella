@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import type * as v from "valibot";
 
 import type { ExactMcpToolArgs } from "@/api/mcp/exact-tool-args";
+import type { UncheckedMcpToolName } from "@/api/mcp/static-tool-definitions";
 import type { McpToolHandler } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 
@@ -16,9 +17,10 @@ type ToolInputSource<TSchema extends v.GenericSchema> = {
  */
 export const mcpToolArgs = <
   TSchema extends v.GenericSchema<Record<string, unknown>>,
+  const TArgs extends Record<string, unknown>,
 >(
   _definition: ToolInputSource<TSchema>,
-  args: v.InferInput<TSchema>,
+  args: TArgs & ExactMcpToolArgs<TArgs, v.InferInput<TSchema>>,
 ): Record<string, unknown> => args;
 
 /** The definition a tool set registers under `name`, with its own types. */
@@ -39,14 +41,25 @@ export const mcpToolDefinition = <
   ) ?? panic(`The tool set registers no ${name}`);
 
 /**
- * A tool name widened to `string`, for a call that sends what the tool's
- * schema refuses (a retired alias, a null the tool tolerates, an unknown code)
- * to test how the tool answers it. A literal name gets the advertised input
- * type at `handleMcpToolCall`; `reason` keeps this exemption visible at the
- * call that takes it.
+ * A tool name taken out of the input types, for a call that sends what the
+ * tool's schema refuses (a retired alias, a null the tool tolerates, an
+ * unknown code) to test how the tool answers it, or a name only known at run
+ * time. A registered name gets the advertised input type at
+ * `handleMcpToolCall`; `reason` keeps this exemption visible at the call that
+ * takes it, and the census holds each file to its count.
  */
-export const uncheckedMcpToolName = (name: string, _reason: string): string =>
-  name;
+export const uncheckedMcpToolName = (
+  name: string,
+  _reason: string,
+): UncheckedMcpToolName => {
+  markUncheckedMcpToolName(name);
+  return name;
+};
+
+/** Marks a name as sent unchecked; the brand is type-only. */
+const markUncheckedMcpToolName: (
+  name: string,
+) => asserts name is UncheckedMcpToolName = () => undefined;
 
 /** A tool set's definitions and the handlers it dispatches them to. */
 type HandledToolSet = {
@@ -86,7 +99,7 @@ const toolSetHandler = <TSet extends HandledToolSet>(
 type DirectMcpToolHandler<
   TSet extends HandledToolSet,
   TName extends ToolSetName<TSet>,
-> = <TArgs extends McpToolSetInput<TSet, TName>>(call: {
+> = <const TArgs extends object>(call: {
   args: TArgs & ExactMcpToolArgs<TArgs, McpToolSetInput<TSet, TName>>;
   context: AuthorizedMcpRequestContext;
 }) => ReturnType<TSet["handlers"][TName]>;

@@ -22,12 +22,15 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { MCP_MODES } from "@/api/mcp/constants";
 import type { McpRequestResources } from "@/api/mcp/context";
 import { listOfferedStaticMcpToolDefinitions } from "@/api/mcp/gateway/static-tool-visibility";
-import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import {
+  listStaticMcpToolDefinitions,
+  resolveMcpToolName,
+} from "@/api/mcp/static-tool-definitions";
 import type { McpToolDefinition } from "@/api/mcp/tool-types";
 import {
   handleMcpToolCall,
+  type McpCallToolName,
   type McpToolCall,
-  type McpToolCallInput,
 } from "@/api/mcp/tools";
 import {
   type AuthorizedMcpRequestContext,
@@ -37,6 +40,7 @@ import {
   type McpToolAuthorityDeclaration,
 } from "@/api/mcp/write-tool-authority";
 import { callMcpToolOverHttp } from "@/api/tests/helpers/mcp-http-tool-call";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -312,8 +316,8 @@ describe("write tool permissions", () => {
   const TRANSPORT_NAMES = ["dispatch", "http"] as const;
 
   const callOver = async <
-    const TName extends string,
-    TArgs extends McpToolCallInput<TName>,
+    const TName extends McpCallToolName,
+    const TArgs extends object,
   >(
     transport: (typeof TRANSPORT_NAMES)[number],
     call: McpToolCall<TName, TArgs>,
@@ -786,4 +790,41 @@ describe("write tool account access", () => {
       testState.setConfig("DEMO_ACCOUNT_EMAIL", previousEmail);
     }
   });
+});
+
+describe("a tool name read at run time", () => {
+  const UNKNOWN_NAMES = ["no_such_tool", "read_documents", "x".repeat(200)];
+
+  test("resolves to the same string, whether a mode serves it or not", () => {
+    for (const mode of MCP_MODES) {
+      for (const { name } of listStaticMcpToolDefinitions(mode)) {
+        expect<string>(resolveMcpToolName(name)).toBe(name);
+      }
+    }
+    for (const name of UNKNOWN_NAMES) {
+      expect<string>(resolveMcpToolName(name)).toBe(name);
+    }
+  });
+
+  test.each(UNKNOWN_NAMES)(
+    "an unknown name gets the answer dispatch gives the raw name (%#)",
+    async (name) => {
+      const raw = await handleMcpToolCall({
+        args: {},
+        context: mcpContextFor("owner"),
+        toolName: uncheckedMcpToolName(
+          name,
+          "the raw name, as dispatch took it before the guard",
+        ),
+      });
+      expect(raw.isError).toBe(true);
+      expect(
+        await handleMcpToolCall({
+          args: {},
+          context: mcpContextFor("owner"),
+          toolName: resolveMcpToolName(name),
+        }),
+      ).toEqual(raw);
+    },
+  );
 });

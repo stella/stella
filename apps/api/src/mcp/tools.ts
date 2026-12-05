@@ -75,6 +75,7 @@ import {
   MCP_PUBLIC_CORPUS_CLASS,
   type RegisteredMcpToolInput,
   type RegisteredMcpToolName,
+  type UncheckedMcpToolName,
 } from "@/api/mcp/static-tool-definitions";
 import { scopeToolResultToSurface } from "@/api/mcp/surface-tool-mentions";
 import { runToolWithRealtime } from "@/api/mcp/tool-realtime";
@@ -885,37 +886,87 @@ const handleAnyMcpToolCall = async ({
 };
 
 /**
- * What a call carries for `TName`. A literal tool name gets the input its
- * schema advertises, so a test or script that still sends a renamed input
- * fails typecheck; a name read at run time (the MCP transport, a loop over
- * names) gets the open record the tool's schema checks when it runs.
+ * The name a call carries: a registered tool's, or an unchecked one from
+ * `resolveMcpToolName` (a name read at run time) or `uncheckedMcpToolName`
+ * (a test or eval exemption). A plain `string` is neither.
  */
-export type McpToolCallInput<TName extends string> = string extends TName
-  ? Record<string, unknown>
-  : TName extends RegisteredMcpToolName
-    ? RegisteredMcpToolInput<TName>
-    : never;
+export type McpCallToolName = RegisteredMcpToolName | UncheckedMcpToolName;
 
 /**
- * A call to `handleMcpToolCall` for `TName` that sends `TArgs`. For a literal
- * name, `TArgs` is held to exactly the advertised input: an open record or a
- * key the input lacks, at any depth, fails typecheck even when the object is
- * not a fresh literal.
+ * What a call carries for `TName`: the advertised input of a registered tool
+ * (any one of them for a union, which `ExactMcpToolCallArgs` then holds to
+ * every member), and the open record the tool's schema checks at run time
+ * once an unchecked name is among them.
+ */
+export type McpToolCallInput<TName extends McpCallToolName> = [TName] extends [
+  RegisteredMcpToolName,
+]
+  ? RegisteredMcpToolInput<TName>
+  : Record<string, unknown>;
+
+/** True when `TName` is one name rather than a union of several. */
+type IsOneName<TName extends string> = [
+  { [TKey in TName]: Exclude<TName, TKey> }[TName],
+] extends [never]
+  ? true
+  : false;
+
+/** The members of `TName` whose input `TArgs` does not exactly fit. */
+type McpToolsRefusing<
+  TArgs,
+  TName extends string,
+> = TName extends RegisteredMcpToolName
+  ? [TArgs] extends [ExactMcpToolArgs<TArgs, RegisteredMcpToolInput<TName>>]
+    ? never
+    : TName
+  : never;
+
+/**
+ * `TArgs` held exactly to the input `TName` advertises. For a union of names
+ * the arguments must fit every member: a key one member lacks, or a required
+ * key one member misses, names the members that refuse them.
+ */
+type ExactMcpToolCallArgs<TArgs, TName extends McpCallToolName> = [
+  TName,
+] extends [RegisteredMcpToolName]
+  ? IsOneName<TName> extends true
+    ? ExactMcpToolArgs<TArgs, RegisteredMcpToolInput<TName>>
+    : [McpToolsRefusing<TArgs, TName>] extends [never]
+      ? TArgs
+      : {
+          readonly "every named tool takes these arguments": McpToolsRefusing<
+            TArgs,
+            TName
+          >;
+        }
+  : TArgs;
+
+/**
+ * A call to `handleMcpToolCall` for `TName` that sends `TArgs`. For a
+ * registered name, `TArgs` is held to exactly the advertised input: an open
+ * record or a key the input lacks, at any depth, fails typecheck even when the
+ * object is not a fresh literal. For a union of names it must fit every one.
+ * `TArgs` is bounded by `object` alone, not by the input: a bound that hangs
+ * on `TName` widens the literals of a fresh argument object while it is read,
+ * and inference then falls back to the bound instead of the arguments sent.
  */
 export type McpToolCall<
-  TName extends string = string,
-  TArgs extends McpToolCallInput<TName> = McpToolCallInput<TName>,
+  TName extends McpCallToolName = McpCallToolName,
+  TArgs extends object = McpToolCallInput<TName> & object,
 > = Omit<McpToolCallArgs, "args" | "toolName"> & {
-  args: TArgs & ExactMcpToolArgs<TArgs, McpToolCallInput<TName>>;
+  args: TArgs & ExactMcpToolCallArgs<TArgs, TName>;
   toolName: TName;
 };
 
-export const handleMcpToolCall: <
-  const TName extends string = string,
-  TArgs extends McpToolCallInput<TName> = McpToolCallInput<TName>,
->(
-  call: McpToolCall<TName, TArgs>,
-) => Promise<CallToolResult> = handleAnyMcpToolCall;
+export async function handleMcpToolCall<
+  const TName extends McpCallToolName = McpCallToolName,
+  const TArgs extends object = McpToolCallInput<TName> & object,
+>(call: McpToolCall<TName, TArgs>): Promise<CallToolResult>;
+export async function handleMcpToolCall(
+  call: McpToolCallArgs,
+): Promise<CallToolResult> {
+  return await handleAnyMcpToolCall(call);
+}
 
 type AuthorizedMcpToolCallOptions = Pick<
   McpToolCallArgs,
