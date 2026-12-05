@@ -128,51 +128,162 @@ const readZipEntries = async (
 const localName = (node: AnyNode): string | undefined =>
   isTag(node) ? (node.name.split(":").at(-1) ?? node.name) : undefined;
 
-const attribute = (node: AnyNode, name: string): string | undefined =>
+const originalAttribute = (node: AnyNode, name: string): string | undefined =>
   isTag(node) ? node.attribs[`w:${name}`] : undefined;
+
+const WORD_NAMESPACE =
+  "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+const resolveNamespace = (node: AnyNode, prefix: string) => {
+  for (
+    let ancestor: AnyNode | null = node;
+    ancestor !== null;
+    ancestor = ancestor.parent
+  ) {
+    const uri = isTag(ancestor)
+      ? ancestor.attribs[`xmlns:${prefix}`]
+      : undefined;
+    if (uri !== undefined) {
+      return uri;
+    }
+  }
+  return undefined;
+};
+
+const wordAttribute = (node: AnyNode, name: string): string | undefined => {
+  if (!isTag(node)) {
+    return undefined;
+  }
+  for (const [qualifiedName, value] of Object.entries(node.attribs)) {
+    const colon = qualifiedName.indexOf(":");
+    if (
+      colon > 0 &&
+      qualifiedName.slice(colon + 1) === name &&
+      resolveNamespace(node, qualifiedName.slice(0, colon)) === WORD_NAMESPACE
+    ) {
+      return value;
+    }
+  }
+  return undefined;
+};
 
 /** Run properties that switch a toggle off say so with one of these. */
 const OFF_VALUES = new Set(["0", "false", "off"]);
 
-/** Whether a run carries the `vanish` property, which hides it on the page. */
-const isHiddenRun = (run: AnyNode): boolean => {
-  if (!isTag(run)) {
-    return false;
-  }
-  const properties = run.children.find((child) => localName(child) === "rPr");
-  if (properties === undefined || !isTag(properties)) {
-    return false;
-  }
-  return properties.children.some(
-    (child) =>
-      localName(child) === "vanish" &&
-      !OFF_VALUES.has(attribute(child, "val") ?? ""),
+const childNamed = (node: AnyNode | undefined, name: string) =>
+  node !== undefined && isTag(node)
+    ? node.children.find((child) => localName(child) === name)
+    : undefined;
+
+const hasDirectHiddenProperty = (run: AnyNode): boolean => {
+  const properties = childNamed(run, "rPr");
+  return (
+    properties !== undefined &&
+    isTag(properties) &&
+    properties.children.some(
+      (child) =>
+        localName(child) === "vanish" &&
+        !OFF_VALUES.has(originalAttribute(child, "val") ?? ""),
+    )
   );
 };
 
-/** Subtrees that hold no visible text: tracked deletions, field codes, a fallback copy. */
-const SKIPPED = new Set([
-  "del",
-  "delText",
-  "instrText",
-  "rPr",
-  "pPr",
-  "Fallback",
+const hiddenCharacterStyles = (styles: readonly AnyNode[]) => {
+  const definitions = new Map(
+    styles.flatMap((style) => {
+      const id = wordAttribute(style, "styleId");
+      return id === undefined ? [] : [[id, style] as const];
+    }),
+  );
+  return (run: AnyNode) => {
+    const props = childNamed(run, "rPr");
+    const direct = childNamed(props, "vanish");
+    if (direct !== undefined) {
+      return !OFF_VALUES.has(wordAttribute(direct, "val") ?? "");
+    }
+    let style = childNamed(props, "rStyle");
+    let hidden = false;
+    const visited = new Set<string>();
+    while (style !== undefined) {
+      const id = wordAttribute(style, "val");
+      if (id === undefined || visited.has(id)) {
+        break;
+      }
+      visited.add(id);
+      const definition = definitions.get(id);
+      const vanish = childNamed(childNamed(definition, "rPr"), "vanish");
+      if (
+        vanish !== undefined &&
+        !OFF_VALUES.has(wordAttribute(vanish, "val") ?? "")
+      ) {
+        hidden = !hidden;
+      }
+      style = childNamed(definition, "basedOn");
+    }
+    return hidden;
+  };
+};
+
+const SUPPORTED_CHOICE_NAMESPACES = new Set([
+  WORD_NAMESPACE,
+  "http://schemas.openxmlformats.org/drawingml/2006/main",
+  "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+  "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+  "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
+  "urn:schemas-microsoft-com:vml",
 ]);
+
+const isSupportedChoice = (node: AnyNode) => {
+  const requires = isTag(node) ? node.attribs["Requires"]?.trim() : undefined;
+  return (
+    Boolean(requires) &&
+    (requires ?? "")
+      .split(/\s+/u)
+      .every((prefix) =>
+        SUPPORTED_CHOICE_NAMESPACES.has(resolveNamespace(node, prefix) ?? ""),
+      )
+  );
+};
+
+const NON_TEXT_SUBTREES = ["del", "delText", "instrText", "rPr", "pPr"];
+const SKIPPED_BY_PROJECTION = {
+  original: new Set([...NON_TEXT_SUBTREES, "Fallback"]),
+  "word-visible": new Set([...NON_TEXT_SUBTREES, "moveFrom"]),
+};
+
+type DocxProjection = keyof typeof SKIPPED_BY_PROJECTION;
 
 /**
  * Every paragraph under `root`, in document order. A paragraph nested in
  * another one (a text box anchored in it) is its own entry, so neither
  * paragraph's text is counted inside the other.
  */
-const paragraphsOf = (roots: readonly AnyNode[]): string[] => {
+const paragraphsOf = (
+  roots: readonly AnyNode[],
+  projection: DocxProjection,
+  isHiddenRun: (run: AnyNode) => boolean,
+): string[] => {
   const paragraphs: string[] = [];
+  const skipped = SKIPPED_BY_PROJECTION[projection];
+  const attribute =
+    projection === "word-visible" ? wordAttribute : originalAttribute;
   const walk = (node: AnyNode, into: string[]): void => {
     const name = localName(node);
     if (name === undefined) {
       return;
     }
-    if (SKIPPED.has(name) || (name === "r" && isHiddenRun(node))) {
+    if (skipped.has(name) || (name === "r" && isHiddenRun(node))) {
+      return;
+    }
+    if (projection === "word-visible" && name === "AlternateContent") {
+      const branches = isTag(node) ? node.children : [];
+      const visible =
+        branches.find(
+          (child) => localName(child) === "Choice" && isSupportedChoice(child),
+        ) ?? branches.find((child) => localName(child) === "Fallback");
+      if (visible !== undefined) {
+        walk(visible, into);
+      }
       return;
     }
     switch (name) {
@@ -227,31 +338,52 @@ const paragraphsOf = (roots: readonly AnyNode[]): string[] => {
 };
 
 const DOCUMENT_PART = "word/document.xml";
+const STYLES_PART = "word/styles.xml";
 const NOTE_PARTS = ["word/footnotes.xml", "word/endnotes.xml"] as const;
+const PARTS_BY_PROJECTION = {
+  original: new Set([DOCUMENT_PART, ...NOTE_PARTS]),
+  "word-visible": new Set([DOCUMENT_PART, STYLES_PART, ...NOTE_PARTS]),
+} satisfies Record<DocxProjection, ReadonlySet<string>>;
 
 /**
  * The paragraphs of a Word package, or `null` for bytes that are not one:
  * no central directory, an entry it cannot inflate, or no document part.
+ * Sources can opt into Word visibility, which also reads character styles.
  */
 export const docxParagraphs = async (
   bytes: Uint8Array,
+  projection: DocxProjection = "original",
 ): Promise<string[] | null> => {
-  const entries = await readZipEntries(
-    bytes,
-    new Set([DOCUMENT_PART, ...NOTE_PARTS]),
-  );
+  const entries = await readZipEntries(bytes, PARTS_BY_PROJECTION[projection]);
   const document = entries?.get(DOCUMENT_PART);
   if (entries === null || document === undefined) {
     return null;
   }
   const decoder = new TextDecoder();
+  const styleBytes = entries.get(STYLES_PART);
+  const styles =
+    styleBytes === undefined
+      ? []
+      : load(decoder.decode(styleBytes), { xml: true })
+          .root()
+          .children()
+          .children()
+          .toArray();
+  const isHiddenRun =
+    projection === "word-visible"
+      ? hiddenCharacterStyles(styles)
+      : hasDirectHiddenProperty;
   return [document, ...NOTE_PARTS.map((part) => entries.get(part))].flatMap(
     (part) => {
       if (part === undefined) {
         return [];
       }
       const $ = load(decoder.decode(part), { xml: true });
-      return paragraphsOf($.root().children().toArray());
+      return paragraphsOf(
+        $.root().children().toArray(),
+        projection,
+        isHiddenRun,
+      );
     },
   );
 };

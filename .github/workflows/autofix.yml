@@ -231,6 +231,8 @@ jobs:
           scripts/bun-lock-text.ts
           scripts/check-tauri-package-alignment.ts
           scripts/fix-tauri-package-alignment.ts
+          scripts/check-patched-dependencies.ts
+          scripts/fix-patched-dependencies.ts
 
       - name: Align Tauri counterparts
         id: tauri
@@ -260,6 +262,17 @@ jobs:
       - name: Resolution range guard
         run: bun --no-install --no-env-file scripts/check-resolution-ranges.ts
 
+      # Bun keys each root patch to an exact name@version, so a bump of a
+      # patched package installs the new version unpatched. The fixer moves
+      # the key and the patch file to the new version when bun can still apply
+      # the patch (bundler chunks renamed only by hash included) and fails with
+      # the commands to port it by hand otherwise. Its scratch installs fetch
+      # from the registry with --ignore-scripts.
+      - name: Carry dependency patches to bumped versions
+        id: patches
+        timeout-minutes: 5
+        run: bun --no-install --no-env-file scripts/fix-patched-dependencies.ts
+
       # A devDependency-only bump gets an empty changeset. A same-major runtime
       # bump moves the floor consumers install, so it gets a patch changeset
       # naming the dependency. Peer changes, major floor moves and anything
@@ -277,6 +290,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TAURI_ALLOWED: ${{ steps.tauri.outputs.allowed }}
+          PATCHES_ALLOWED: ${{ steps.patches.outputs.allowed }}
         run: |
           set -euo pipefail
 
@@ -291,8 +305,16 @@ jobs:
             [[ -n "$path" ]] || continue
             tauri_excludes+=(":(exclude,literal)$path")
           done
-          unexpected_tracked="$(git diff --name-only "$HEAD_SHA" -- . ':(exclude)bun.lock' ':(exclude)package.json' ":(exclude)$DEPENDABOT_CHANGESET_PATH" "${tauri_excludes[@]}")"
-          unexpected_untracked="$(git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH")"
+          # The removed and the written patch file of each moved patch key;
+          # check-resolutions-only-change.ts below ties them to package.json.
+          IFS='|' read -r -a patch_paths <<< "$PATCHES_ALLOWED"
+          patch_excludes=()
+          for path in "${patch_paths[@]}"; do
+            [[ -n "$path" ]] || continue
+            patch_excludes+=(":(exclude,literal)$path")
+          done
+          unexpected_tracked="$(git diff --name-only "$HEAD_SHA" -- . ':(exclude)bun.lock' ':(exclude)package.json' ":(exclude)$DEPENDABOT_CHANGESET_PATH" "${tauri_excludes[@]}" "${patch_excludes[@]}")"
+          unexpected_untracked="$(git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH" "${patch_excludes[@]}")"
           if [[ -n "${unexpected_tracked}${unexpected_untracked}" ]]; then
             echo "::error::Autofix changed files outside dependency repair outputs."
             git status --short

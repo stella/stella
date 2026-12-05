@@ -1,7 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 
 import { normalizeBoolean } from "./boolean";
-import { normalizeCountry } from "./country";
+import {
+  countryCodeIn,
+  type CountrySpelling,
+  type CountryValue,
+  normalizeCountry,
+} from "./country";
 import { normalizeDateFormatSpec } from "./date-format-spec";
 import type { DateFormatSpec } from "./date-format-spec";
 import { normalizeDateValue } from "./date-value";
@@ -319,6 +324,17 @@ describe("closed vocabularies", () => {
 });
 
 describe("countries", () => {
+  test("alpha-3 spellings have a non-null return type", () => {
+    const value = { alpha3: "COE", alpha2: null } satisfies CountryValue;
+    const codeFor = (spelling: CountrySpelling | undefined) =>
+      countryCodeIn(value, spelling);
+    expectTypeOf(countryCodeIn(value)).toEqualTypeOf<string>();
+    expectTypeOf(countryCodeIn(value, "alpha-3")).toEqualTypeOf<string>();
+    expectTypeOf(countryCodeIn(value, "alpha-2")).toEqualTypeOf<
+      string | null
+    >();
+    expectTypeOf(codeFor).returns.toEqualTypeOf<string | null>();
+  });
   test.each([
     ["CZE", "CZE"],
     ["cze", "CZE"],
@@ -377,6 +393,17 @@ describe("countries", () => {
     expect(read.ok && read.value.alpha2).toBe("CZ");
     expect(read.ok && read.note).toBe('Read "Czechia" as "CZ".');
   });
+
+  test.each(["COE", " coe "])(
+    "reads %j as the Council of Europe corpus code without a region",
+    (input) => {
+      expect(normalizeCountry(input)).toMatchObject({
+        ok: true,
+        value: { alpha3: "COE", alpha2: null },
+      });
+      expect(normalizeCountry(input, { spelling: "alpha-2" }).ok).toBe(false);
+    },
+  );
 
   // A spelling carrying two country readings is never guessed: `cs` is the
   // Czech language tag and was Czechoslovakia's code, and the two successor

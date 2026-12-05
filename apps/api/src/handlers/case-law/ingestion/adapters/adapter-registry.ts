@@ -36,6 +36,7 @@ import type {
 import { atFindokAdapter } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
 import { brTjdftAdapter } from "@/api/handlers/case-law/ingestion/adapters/br-tjdft";
 import { brTstAdapter } from "@/api/handlers/case-law/ingestion/adapters/br-tst";
+import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
 import { czIsirAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-isir";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
 import { czNsSbirkaAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
@@ -99,6 +100,7 @@ const ADAPTER_REGISTRY = {
   [ADAPTER_KEYS.AT_BKS]: atBksAdapter,
   [ADAPTER_KEYS.AT_FINDOK]: atFindokAdapter,
   [ADAPTER_KEYS.EU_ECJ]: euEcjAdapter,
+  [ADAPTER_KEYS.COE_ECHR]: coeEchrAdapter,
   [ADAPTER_KEYS.HU_BHGY]: huBhgyAdapter,
   [ADAPTER_KEYS.UK_FCL]: ukFclAdapter,
   [ADAPTER_KEYS.PL_KIS]: plKisAdapter,

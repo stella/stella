@@ -25,6 +25,7 @@ const NO_QUERY_GRAMMAR = {
 export const STATUTE_QUERY_CAPABILITIES = {
   aut: NO_QUERY_GRAMMAR,
   bra: NO_QUERY_GRAMMAR,
+  coe: NO_QUERY_GRAMMAR,
   cze: {
     type: "supported",
     grammar: "gazette_number",

@@ -14,6 +14,10 @@
 import { panic } from "better-result";
 
 import { DECISION_BODY_TEXT_SOURCE } from "@stll/api-contract/case-law-body-source";
+import {
+  DECISION_BODY_UNAVAILABLE_REASON,
+  decisionBodyAvailability,
+} from "@stll/api-contract/case-law-text-field";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import {
   absentDecisionTextFields,
@@ -24,6 +28,10 @@ import type { TextAbsenceReason } from "@stll/case-law-ingestion-core/decision-t
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
 
 import { envBase } from "@/api/env-base";
+import {
+  resolveDecisionBodyPayload,
+  withResolvedDecisionBody,
+} from "@/api/handlers/case-law/decisions/body-payload";
 import {
   devReparseEnabled,
   reparseForDev,
@@ -108,18 +116,81 @@ const reparsedForDev = async (
     id: decision.id,
     metadata: decision.metadata,
   });
-  return reparsed.status !== "reparsed"
-    ? decision
-    : {
-        ...decision,
-        ...(await transientDecisionAstProjection({
-          resolvedAst: reparsed.ast,
-          plainText: "include",
-        })),
+  if (reparsed.status !== "reparsed") {
+    return decision;
+  }
+  return await hydrateDecisionPayload(
+    decision,
+    {
+      documentAst: reparsed.ast,
+      fulltext: decision.fulltext,
+    },
+    "include",
+  );
+};
+
+/** Project the selected fetched document; only its empty body gains plaintext. */
+export const hydrateDecisionPayload = async (
+  decision: ReadableDecision,
+  document: { documentAst: unknown; fulltext: string | null },
+  plainText: "include" | "omit" = "omit",
+): Promise<ReadableDecision> => {
+  const options = {
+    caseNumberType: decision.caseNumberType,
+    textFields: decision.textFields,
+  };
+  const fetched = await resolveDecisionBodyPayload({
+    ...options,
+    ast: isDocumentAst(document.documentAst) ? document.documentAst : null,
+    readFulltext: () => ({
+      payload: document.fulltext,
+      unavailable: false,
+    }),
+  });
+  // Hydration already selected this document before body resolution. Retain
+  // that document's paragraphs and anchors; only its empty body gains text.
+  const selected = fetched;
+  const projection = isDocumentAst(document.documentAst)
+    ? await transientDecisionAstProjection({
+        resolvedAst: document.documentAst,
+        plainText,
+      })
+    : { documentAst: null, projectionDigest: null, documentAstSource: null };
+  if (
+    selected.projection.supplementDiagnostic !== null ||
+    selected.projection.content.type === "ast" ||
+    (projection.documentAst === null && Boolean(document.fulltext))
+  ) {
+    // The original fetched-document response branch adds no body-state field.
+    const { bodyUnavailableReason: _bodyUnavailableReason, ...legacyDecision } =
+      decision;
+    return withResolvedDecisionBody(
+      {
+        ...legacyDecision,
+        ...projection,
         documentPending: false,
         hasDocument: true,
-        fulltext: null,
-      };
+        fulltext: projection.documentAst === null ? document.fulltext : null,
+      },
+      selected,
+    );
+  }
+  return withResolvedDecisionBody(
+    {
+      ...decision,
+      ...projection,
+      // These are the existing successful hydration flags; the other legacy
+      // flags intentionally retain the original response's values.
+      documentPending: false,
+      hasDocument: true,
+      bodyUnavailableReason:
+        selected.projection.content.type === "absent"
+          ? DECISION_BODY_UNAVAILABLE_REASON.emptyPayload
+          : null,
+      fulltext: selected.fulltext,
+    },
+    selected,
+  );
 };
 
 /**
@@ -130,6 +201,20 @@ const reparsedForDev = async (
  */
 export const readsSharedPublicLawCorpus = (): boolean =>
   envBase.PUBLIC_LAW_DATABASE_URL !== undefined;
+
+/** Publisher fetch admission retains the stored read's established state flags. */
+const storedDecisionDocumentFetchable = (
+  read: Pick<
+    ReadableDecision,
+    "source" | "documentUrl" | "documentPending" | "documentReadFailed"
+  >,
+): boolean =>
+  isDeferredDocumentFetchable({
+    adapterKey: read.source.adapterKey,
+    documentUrl: read.documentUrl,
+    documentPending: read.documentPending,
+    documentReadFailed: read.documentReadFailed,
+  });
 
 type HydrateDocumentOptions = {
   decision: ReadableDecision;
@@ -159,14 +244,7 @@ const hydrate = async ({
     return await reparsedForDev(decision);
   }
 
-  if (
-    !isDeferredDocumentFetchable({
-      adapterKey: decision.source.adapterKey,
-      documentUrl: decision.documentUrl,
-      documentPending: decision.documentPending,
-      documentReadFailed: decision.documentReadFailed,
-    })
-  ) {
+  if (!storedDecisionDocumentFetchable(decision)) {
     return decision;
   }
 
@@ -196,20 +274,7 @@ const hydrate = async ({
   }
   const { document } = outcome;
 
-  // Match the stored read: serve the fetched text when structure was rejected.
-  const projection = isDocumentAst(document.documentAst)
-    ? await transientDecisionAstProjection({
-        resolvedAst: document.documentAst,
-        plainText: "omit",
-      })
-    : { documentAst: null, projectionDigest: null, documentAstSource: null };
-  return {
-    ...decision,
-    ...projection,
-    documentPending: false,
-    hasDocument: true,
-    fulltext: projection.documentAst === null ? document.fulltext : null,
-  };
+  return await hydrateDecisionPayload(decision, document);
 };
 
 const DECISION_READ_FIELD_KIND = {
@@ -275,6 +340,7 @@ const DECISION_READ_FIELD_KINDS = {
   documentReadFailed: DECISION_READ_FIELD_KIND.STATE,
   documentUnavailable: DECISION_READ_FIELD_KIND.STATE,
   hasDocument: DECISION_READ_FIELD_KIND.STATE,
+  bodyUnavailableReason: DECISION_READ_FIELD_KIND.STATE,
   source: DECISION_READ_FIELD_KIND.STATE,
 } as const satisfies Record<keyof ReadableDecision, DecisionReadFieldKind>;
 
@@ -386,6 +452,12 @@ const withheldDecisionRead = ({
     documentReadFailed: false,
     documentUnavailable: true,
     hasDocument: false,
+    // Withholding keeps the prepared response's shape: a read that carried
+    // the resolved body state reports the withheld body as unavailable, and
+    // a legacy read without it gains none.
+    ...(read.bodyUnavailableReason === undefined
+      ? {}
+      : decisionBodyAvailability(DECISION_BODY_UNAVAILABLE_REASON.unavailable)),
     source: {
       id: read.source.id,
       name: read.source.name,
@@ -549,6 +621,28 @@ export const decisionDocumentState = (
    */
   readsSharedCorpus: boolean,
 ): DecisionDocumentState => {
+  if (
+    "bodyUnavailableReason" in read &&
+    read.bodyUnavailableReason !== undefined
+  ) {
+    const reason = read.bodyUnavailableReason;
+    switch (reason) {
+      case null:
+        return DECISION_DOCUMENT_STATE.available;
+      case DECISION_BODY_UNAVAILABLE_REASON.pending:
+        return !readsSharedCorpus && storedDecisionDocumentFetchable(read)
+          ? DECISION_DOCUMENT_STATE.pending
+          : DECISION_DOCUMENT_STATE.unavailable;
+      case DECISION_BODY_UNAVAILABLE_REASON.absent:
+      case DECISION_BODY_UNAVAILABLE_REASON.emptyPayload:
+      case DECISION_BODY_UNAVAILABLE_REASON.readFailed:
+      case DECISION_BODY_UNAVAILABLE_REASON.unavailable:
+        return DECISION_DOCUMENT_STATE.unavailable;
+      default:
+        reason satisfies never;
+        return panic(`Unhandled resolved body reason: ${String(reason)}`);
+    }
+  }
   if ("documentUnavailable" in read && read.documentUnavailable) {
     return DECISION_DOCUMENT_STATE.unavailable;
   }
@@ -561,12 +655,7 @@ export const decisionDocumentState = (
   if (readsSharedCorpus) {
     return DECISION_DOCUMENT_STATE.unavailable;
   }
-  return isDeferredDocumentFetchable({
-    adapterKey: read.source.adapterKey,
-    documentUrl: read.documentUrl,
-    documentPending: read.documentPending,
-    documentReadFailed: read.documentReadFailed,
-  })
+  return storedDecisionDocumentFetchable(read)
     ? DECISION_DOCUMENT_STATE.pending
     : DECISION_DOCUMENT_STATE.unavailable;
 };

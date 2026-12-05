@@ -1,0 +1,6 @@
+{
+  "capture": "recorded",
+  "sha256": "8df225625dbba8afea319c229753cad26589d631d4b02df5dc045918e2ce8bd4",
+  "sourceUrl": "https://hudoc.echr.coe.int/app/query/results?query=contentsitename%3AECHR+AND+%28appno%3D%2240160%2F12%22%29&select=itemid%2Cecli%2Cdocname%2Cdoctype%2Cdoctypebranch%2Cappno%2Clanguageisocode%2Ckpdate%2Cjudgementdate%2Cdecisiondate%2Cdocumentcollectionid%2Cdocumentcollectionid2%2Cimportance%2Coriginatingbody%2Crespondent%2Cconclusion%2Cseparateopinion%2Cscl%2Cextractedappno%2Cisplaceholder%2Carticle%2Ctypedescription%2Capplication%2Creferencedate%2Cviolation%2Cnonviolation%2Ckpthesaurus%2Cexternalsources%2Cissue%2Crepresentedby%2Crulesofcourt&sort=itemid+Ascending&start=0&length=10",
+  "capturedAt": "2026-12-02T17:13:38.559Z"
+}

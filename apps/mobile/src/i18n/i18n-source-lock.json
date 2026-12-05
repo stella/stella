@@ -582,6 +582,8 @@
   "law.openSource": "Open original source",
   "law.retry": "Try again",
   "law.share": "Share",
+  "law.textPending": "The decision text is still being retrieved",
+  "law.textReadFailed": "The decision text could not be loaded",
   "law.textUnavailable": "No text is available for this decision",
   "law.title": "Case Law",
   "link.cancel": "Cancel",

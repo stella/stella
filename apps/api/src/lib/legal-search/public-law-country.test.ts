@@ -39,7 +39,8 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 
 const pendingCountry = PUBLIC_COUNTRIES.find(
-  (country) => PUBLIC_COUNTRY_CAPABILITIES[country].legislation !== "admitted",
+  (country) =>
+    PUBLIC_COUNTRY_CAPABILITIES[country].legislation === "pending_public",
 );
 
 // Built through the owner rather than read from the capability map, so the
@@ -123,17 +124,18 @@ describe("typed public country unavailability through the request lifecycle", ()
     expectAnsweredClientOutcome();
   });
 
-  test.if(pendingCountry !== undefined)(
-    "a public statute search for a pending country answers the typed refusal",
-    async () => {
-      const country = pendingCountry ?? panic("No pending public country");
+  test.each([...new Set([pendingCountry ?? "COE", "COE"])] as const)(
+    "public statute search for %s answers the typed refusal",
+    async (country) => {
       await using server = servePublicLaw();
       const response = await server.fetch(
         `http://localhost/v1/law/statutes/search?country=${country}&query=synthetic`,
       );
 
       expect(response.status).toBe(PUBLIC_COUNTRY_UNAVAILABLE_STATUS);
-      expect(await response.json()).toEqual(
+      const refusal = await response.json();
+      expect(refusal).toMatchObject({ country, reason: "pending_public" });
+      expect(refusal).toEqual(
         publicCountryUnavailable(country, {
           domain: "legislation",
           surface: "search",

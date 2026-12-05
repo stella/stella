@@ -31,6 +31,7 @@ export type ReplayEnrolment =
 
 // Enrolment is a reviewed code change, never an environment override.
 export const REPLAY_ENROLMENT = {
+  [ADAPTER_KEYS.COE_ECHR]: { mode: "off" },
   [ADAPTER_KEYS.CZ_REGIONAL]: { mode: "dry-run", dailyBudget: 50_000 },
   [ADAPTER_KEYS.CZ_NS]: { mode: "dry-run", dailyBudget: 30_000 },
   [ADAPTER_KEYS.CZ_NSS]: { mode: "dry-run", dailyBudget: 30_000 },

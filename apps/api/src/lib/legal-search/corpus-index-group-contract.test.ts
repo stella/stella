@@ -81,6 +81,7 @@ test("every group declared before a group contract keeps its manifest's exact co
   expect(baseGroups.toSorted()).toEqual([
     "aut",
     "bra",
+    "coe",
     "cs_sk",
     "eu",
     "gbr",
@@ -373,6 +374,7 @@ test("a global read names created groups exactly and bridges a later group until
       `${id("aut")}_old`,
       `${id("pol")}2`,
       id("usa"),
+      id("coe"),
       `${id("usa")}_shadow`,
     ]) {
       expect([stray, matchesIndexTarget(bridged.route.indexId, stray)]).toEqual(
@@ -397,13 +399,17 @@ test("a global read names created groups exactly and bridges a later group until
 
     // Attested: HUN by its exact id, and USA once it is attested too.
     const attested = globalTarget(manifest, {
-      attested: ["bra", "gbr", "hun", "usa"],
-      enrolled: ["bra", "gbr", "hun", "usa"],
+      attested: ["bra", "coe", "gbr", "hun", "usa"],
+      enrolled: ["bra", "coe", "gbr", "hun", "usa"],
     });
     expect(attested.route.indexId.split(",")).toEqual(
-      ["aut", "bra", "cs_sk", "eu", "gbr", "hun", "pol", "usa"].map(id),
+      ["aut", "bra", "coe", "cs_sk", "eu", "gbr", "hun", "pol", "usa"].map(id),
     );
-    for (const stray of [`${id("hun")}_shadow`, `${id("usa")}_shadow`]) {
+    for (const stray of [
+      `${id("hun")}_shadow`,
+      `${id("usa")}_shadow`,
+      `${id("coe")}_shadow`,
+    ]) {
       expect(matchesIndexTarget(attested.route.indexId, stray)).toBe(false);
     }
 
@@ -490,6 +496,7 @@ test("v8 vouches for the groups it was created with, Hungary among them", () => 
   ).toEqual([
     ["aut", "base"],
     ["bra", "base"],
+    ["coe", "base"],
     ["gbr", "base"],
     ["usa", "court_partition_v1"],
   ]);
@@ -513,6 +520,7 @@ test("the registry records exactly the groups a manifest cannot vouch for", () =
       ),
     ).toEqual([
       ["bra", "base"],
+      ["coe", "base"],
       ["gbr", "base"],
       ["hun", "base"],
       ["usa", "court_partition_v1"],
@@ -561,6 +569,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
     expect(caseLawIndexGroupNamesAt(order)).toEqual([
       "aut",
       "bra",
+      "coe",
       "cs_sk",
       "eu",
       "gbr",
@@ -575,6 +584,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
   expect(caseLawIndexGroupNamesAt(9)).toEqual([
     "aut",
     "bra",
+    "coe",
     "cze",
     "eu",
     "gbr",
@@ -586,6 +596,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
   for (const country of [
     "AUT",
     "BRA",
+    "COE",
     "EU",
     "GBR",
     "HUN",
@@ -608,6 +619,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
   expect(CASE_LAW_INDEX_GROUP_CONTRACT_OF).toEqual({
     aut: "base",
     bra: "base",
+    coe: "base",
     cs_sk: "base",
     cze: "provision_keys_v1",
     eu: "base",

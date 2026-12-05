@@ -57,6 +57,7 @@ export const TYPED_ABSENCE_DEBT = {
   "at-bks": unclassified,
   "at-findok": unclassified,
   "eu-ecj": unclassified,
+  "coe-echr": [],
   "hu-bhgy": unclassified,
   "uk-fcl": [],
   "pl-kis": unclassified,

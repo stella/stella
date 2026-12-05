@@ -16,7 +16,8 @@
  *
  * Bodies are read through {@link readPublisherText} or
  * {@link readPublisherBytes}, which stop at a byte ceiling; a caller that
- * inspects the headers first hands the outcome to {@link readBodyText}.
+ * inspects the headers first hands the outcome to {@link readBodyText} or
+ * {@link readBodyBytes}.
  * `no-unbounded-response-body` reports a whole-body read of the `Response`
  * that {@link readPublisher} returns.
  *
@@ -137,7 +138,8 @@ const statedBodyLength = (response: Response): number | undefined => {
  * All are failures to read, never a document: a body cut short must not reach
  * a parser as if it were whole. Any other outcome passes through unread.
  */
-const readBodyBytes = async (
+// parser-output-unchanged: Export the existing byte decoder for callers that inspect response headers. Existing reads and parser output are unchanged.
+export const readBodyBytes = async (
   outcome: ReadOutcome<Response>,
   signal: AbortSignal | undefined,
 ): Promise<ReadOutcome<Uint8Array>> => {
@@ -188,6 +190,10 @@ const readBodyBytes = async (
   return readPresent(bytes.value);
 };
 
+/** Decode publisher text with the same replacement behavior as Response.text(). */
+export const decodePublisherUtf8 = (bytes: Uint8Array): string =>
+  new TextDecoder().decode(bytes);
+
 /**
  * The body of a present read as UTF-8 text, with the bounds and failures of
  * {@link readBodyBytes}. Decoding matches `Response.text()`.
@@ -198,7 +204,7 @@ export const readBodyText = async (
 ): Promise<ReadOutcome<string>> => {
   const bytes = await readBodyBytes(outcome, signal);
   return bytes.type === "present"
-    ? readPresent(new TextDecoder().decode(bytes.value))
+    ? readPresent(decodePublisherUtf8(bytes.value))
     : bytes;
 };
 

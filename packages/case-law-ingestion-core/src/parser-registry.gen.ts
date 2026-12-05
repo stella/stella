@@ -30,6 +30,8 @@ export const ADAPTER_KEYS = {
 
   BR_TST: "br-tst",
 
+  COE_ECHR: "coe-echr",
+
   CZ_ISIR: "cz-isir",
 
   CZ_NS_SBIRKA: "cz-ns-sbirka",
@@ -104,6 +106,8 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.BR_TST]: 2,
 
+  [ADAPTER_KEYS.COE_ECHR]: 1,
+
   [ADAPTER_KEYS.CZ_ISIR]: 2,
 
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: 3,
@@ -174,6 +178,8 @@ export const SOURCE_FINGERPRINT_VERSIONS = {
   [ADAPTER_KEYS.BR_TJDFT]: 0,
 
   [ADAPTER_KEYS.BR_TST]: 0,
+
+  [ADAPTER_KEYS.COE_ECHR]: 0,
 
   [ADAPTER_KEYS.CZ_ISIR]: 0,
 
@@ -247,6 +253,8 @@ export const PARSER_VERSION_SCOPES = {
   [ADAPTER_KEYS.BR_TJDFT]: { version: PARSER_VERSIONS[ADAPTER_KEYS.BR_TJDFT], scope: {"type":"all","reason":"Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
 
   [ADAPTER_KEYS.BR_TST]: { version: PARSER_VERSIONS[ADAPTER_KEYS.BR_TST], scope: {"type":"all","reason":"Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
+
+  [ADAPTER_KEYS.COE_ECHR]: { version: PARSER_VERSIONS[ADAPTER_KEYS.COE_ECHR], scope: {"type":"all","reason":"Derive the complete decision from HUDOC listing metadata and the publisher's Word document."} },
 
   [ADAPTER_KEYS.CZ_ISIR]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_ISIR], scope: {"type":"all","reason":"the source has never been enabled; there are no stored rows to narrow"} },
 

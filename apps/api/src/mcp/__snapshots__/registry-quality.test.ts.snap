@@ -423,7 +423,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read case-law coverage is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "annotations": {
       "title": "Read case-law coverage",
       "destructiveHint": false,
@@ -447,6 +447,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
               "admitted": [
                 "AUT",
                 "BRA",
+                "COE",
                 "CZE",
                 "EU",
                 "GBR",
@@ -8990,7 +8991,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read case-law coverage is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "annotations": {
       "title": "Read case-law coverage",
       "destructiveHint": false,
@@ -9014,6 +9015,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
               "admitted": [
                 "AUT",
                 "BRA",
+                "COE",
                 "CZE",
                 "EU",
                 "GBR",
@@ -18518,7 +18520,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read case-law coverage is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "annotations": {
       "title": "Read case-law coverage",
       "destructiveHint": false,
@@ -18542,6 +18544,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
               "admitted": [
                 "AUT",
                 "BRA",
+                "COE",
                 "CZE",
                 "EU",
                 "GBR",
@@ -21087,7 +21090,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read case-law coverage is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "annotations": {
       "title": "Read case-law coverage",
       "destructiveHint": false,
@@ -21111,6 +21114,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
               "admitted": [
                 "AUT",
                 "BRA",
+                "COE",
                 "CZE",
                 "EU",
                 "GBR",

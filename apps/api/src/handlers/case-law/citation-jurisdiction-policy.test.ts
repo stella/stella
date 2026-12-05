@@ -94,6 +94,7 @@ test("the declared cross-jurisdiction reach is exact", () => {
   expect(CITATION_RESOLUTION_JURISDICTION_POLICY).toEqual({
     AUT: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
     BRA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+    COE: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
     CZE: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["SVK"] },
     EU: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
     GBR: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
