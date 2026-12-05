@@ -8,6 +8,10 @@ import {
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { recountLibraryUsage } from "@/api/lib/scheduler/tasks/library-usage-recount";
+import {
+  LIBRARY_USAGE_PURGE_BATCH_SIZE,
+  LIBRARY_USAGE_RECOUNT_BATCH_SIZE,
+} from "@/api/lib/templates/library-usage/recount";
 import type {
   GatedTestClientScope,
   GatedTestDb,
@@ -22,12 +26,12 @@ const ORGANIZATION_ID = toSafeId<"organization">(
 const USER_ID = toSafeId<"user">("01990000-00d2-7000-8000-000000000002");
 const NOW = new Date("2026-10-29T06:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Items whose counts are due: the run's fixed recount batch. */
-const DUE_ITEMS = 25;
+/** Items whose counts are due: one full recount batch. */
+const DUE_ITEMS = LIBRARY_USAGE_RECOUNT_BATCH_SIZE;
 /** Uses each due item has inside the window. */
 const USES_PER_DUE_ITEM = 4;
-/** Uses past the window: the run's fixed purge batch. */
-const EXPIRED_USES = 25;
+/** Uses past the window: one full purge batch. */
+const EXPIRED_USES = LIBRARY_USAGE_PURGE_BATCH_SIZE;
 /** Current items whose uses the run must not walk. */
 const HISTORY_ITEMS = 20;
 const INSERT_CHUNK = 1000;
@@ -58,9 +62,9 @@ const eventOf = (index: number, key: string, occurredAt: Date): EventRow => ({
 });
 
 /**
- * The fixed batch (25 due items with 4 uses each, 25 uses past the window)
- * beside `history` current uses of other items, which neither the recount
- * nor the purge may walk.
+ * One full batch of each queue (due items with 4 uses each, uses past the
+ * window) beside `history` current uses of other items, which neither the
+ * recount nor the purge may walk.
  */
 const seedUsage = async (db: GatedTestDb, history: number) => {
   await db
@@ -123,7 +127,7 @@ const seedUsage = async (db: GatedTestDb, history: number) => {
 };
 
 /**
- * The library usage recount's fixed batch, measured with 1,000 and 10,000
+ * The library usage recount's full batches, measured with 1,000 and 10,000
  * current uses of items that are not due.
  */
 export const measureLibraryUsageRecountHistory = async (

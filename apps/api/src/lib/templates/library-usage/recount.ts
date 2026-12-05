@@ -103,7 +103,7 @@ const weeklyCounts = sql.join(
  * when that window moves; uses after the window keep the item due, and only
  * an item with no use left in or after it has nothing due. A change of the
  * organization's zone moves its window, so it marks every item due
- * ({@link markOrganizationLibraryUsageDue}).
+ * ({@link LIBRARY_USAGE_DUE_NOW}).
  * The result depends on the uses alone, so running it again writes the same
  * row. Callers hold the rows' locks: a use recorded meanwhile waits and then
  * marks the row due.
@@ -205,8 +205,13 @@ export type LibraryUsageRun = {
   runId: SafeId<"schedulerJobRun">;
 };
 
-export const LIBRARY_USAGE_RECOUNT_BATCH_SIZE = 200;
-export const LIBRARY_USAGE_PURGE_BATCH_SIZE = 1000;
+/**
+ * One run takes a batch of each queue, sized so that a run on full batches
+ * stays well inside the job's read and write page budgets
+ * (scheduled.library.recountUsage), as the query-perf fixture measures.
+ */
+export const LIBRARY_USAGE_RECOUNT_BATCH_SIZE = 80;
+export const LIBRARY_USAGE_PURGE_BATCH_SIZE = 400;
 
 /**
  * Recounts one batch of items whose counts are due, oldest due first. Rows a
