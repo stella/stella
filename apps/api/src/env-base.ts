@@ -69,8 +69,8 @@ export const corpusStorageMode = () =>
 
 /**
  * How an ingestion batch lays its corpus payloads out. Unset keeps the
- * single-object layout every deployment runs today.
+ * single-object layout every deployment runs today. Read per call, like
+ * {@link corpusStorageMode}.
  */
-export const corpusMemberLayout = resolveCorpusMemberLayout(
-  envBase.CORPUS_MEMBER_LAYOUT,
-);
+export const corpusMemberLayout = () =>
+  resolveCorpusMemberLayout(envBase.CORPUS_MEMBER_LAYOUT);

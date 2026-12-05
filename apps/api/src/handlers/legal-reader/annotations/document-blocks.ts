@@ -226,7 +226,7 @@ const resolveStatute = async (
       await tx
         .select({
           descriptor: legislationSources.descriptor,
-          ...versionAstColumns,
+          ...versionAstColumns(),
         })
         .from(legislationDocuments)
         .innerJoin(

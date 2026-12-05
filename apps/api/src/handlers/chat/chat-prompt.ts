@@ -3172,7 +3172,7 @@ export const buildActiveStatuteSection = async ({
                   versionValidTo: legislationDocuments.versionValidTo,
                   expressionKind: legislationDocuments.expressionKind,
                   windowDisposition: legislationDocuments.windowDisposition,
-                  ...versionAstColumns,
+                  ...versionAstColumns(),
                 })
                 .from(legislationDocuments)
                 .innerJoin(

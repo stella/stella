@@ -74,8 +74,8 @@ export const readPublicLegislationHandler = async (
           // payload copies it brings along are only projected for a row
           // object storage does not serve, since for a large code they are
           // megabytes the reader would discard.
-          ...versionAstColumns,
-          ...versionTextColumns,
+          ...versionAstColumns(),
+          ...versionTextColumns(),
           sourceId: legislationDocuments.sourceId,
           eli: legislationDocuments.eli,
           slug: readerOwnedLegislationSlug(legislationDocuments),

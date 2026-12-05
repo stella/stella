@@ -58,7 +58,9 @@ export const versionAstColumnsFor = (mode: CorpusStorageMode) => ({
       : sql<unknown>`CASE WHEN ${legislationDocuments.astS3Key} IS NULL THEN ${legislationDocuments.documentAst} END`,
 });
 
-export const versionAstColumns = versionAstColumnsFor(corpusStorageMode());
+/** {@link versionAstColumnsFor} the mode configured now. */
+export const versionAstColumns = () =>
+  versionAstColumnsFor(corpusStorageMode());
 
 /**
  * The columns `readVersionText` reads, for a caller's own select. The same
@@ -76,7 +78,9 @@ export const versionTextColumnsFor = (mode: CorpusStorageMode) => ({
         >`CASE WHEN ${legislationDocuments.textS3Key} IS NULL THEN ${legislationDocuments.fulltext} END`,
 });
 
-export const versionTextColumns = versionTextColumnsFor(corpusStorageMode());
+/** {@link versionTextColumnsFor} the mode configured now. */
+export const versionTextColumns = () =>
+  versionTextColumnsFor(corpusStorageMode());
 
 type StoredVersionReadOptions = {
   legislationDb: LegislationReadDb;
