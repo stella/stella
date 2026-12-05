@@ -49,7 +49,7 @@ import {
 } from "@stll/api-contract/us-reporter-citation";
 import {
   stripUsDocketPrefix,
-  US_DOCKET_LABELS,
+  US_DOCKET_LEGACY_LABEL_SPELLINGS,
 } from "@stll/legal-ast/citation-prefix";
 import {
   DECISION_IDENTIFIER_TYPES,
@@ -163,16 +163,16 @@ const docketSpellingsOf = (
       : []),
   ]);
 
-// Legacy keys fold runs of whitespace but retain the colon and its spacing.
-const LEGACY_US_DOCKET_LABEL_JOINS = ["", " ", ":", ": ", " :", " : "];
-const LEGACY_US_DOCKET_PREFIXES = [
-  ...new Set(
-    US_DOCKET_LABELS.flatMap((label) => [
-      label,
-      label.replaceAll(/\. (?=\p{L}\.)/gu, "."),
-      label.replaceAll(".", ""),
-    ]),
-  ),
+// Legacy keys fold runs of whitespace but retain punctuation and its spacing.
+const LEGACY_US_DOCKET_LABEL_JOINS = [
+  "",
+  " ",
+  ...[":", ".", ",", ";"].flatMap((mark) => [
+    mark,
+    `${mark} `,
+    ` ${mark}`,
+    ` ${mark} `,
+  ]),
 ];
 const BARE_DOCKET_NUMBER =
   /^(?:\p{L}+[\p{Pd}]\s*)?\p{Nd}+(?:,\p{Nd}{3})*(?:[\p{Pd}/:_][\p{L}\p{Nd}]+)*(?:\s*\([\p{L}\p{Nd}.\p{Pd}]+\))*$/u;
@@ -211,7 +211,7 @@ const legacyDocketLabelKeys = (
   ) {
     return [];
   }
-  return LEGACY_US_DOCKET_PREFIXES.flatMap((prefix) =>
+  return US_DOCKET_LEGACY_LABEL_SPELLINGS.flatMap((prefix) =>
     LEGACY_US_DOCKET_LABEL_JOINS.map((join) =>
       bareCitationKey(`${prefix}${join}${docket}`),
     ),

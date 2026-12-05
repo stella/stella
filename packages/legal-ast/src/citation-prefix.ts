@@ -102,18 +102,53 @@ export const US_DOCKET_LABELS = [
   "No.",
 ] as const;
 
+const DOCKET_LABEL_SEPARATORS = {
+  ". ": {
+    pattern: String.raw`\.?\s*`,
+    // A dotted abbreviation followed by a space has the same old key as
+    // the undotted, spaced form. A compact dot remains part of that key.
+    legacy: [" ", ".", ""],
+  },
+  ".": { pattern: String.raw`\.?`, legacy: [".", ""] },
+  " ": { pattern: String.raw`\.?\s+`, legacy: [" "] },
+} as const;
+
+const labelSeparator = (token: string) => {
+  switch (token) {
+    case ". ":
+    case ".":
+    case " ":
+      return DOCKET_LABEL_SEPARATORS[token];
+    default:
+      return { pattern: token, legacy: [token] };
+  }
+};
+const DOCKET_LABEL_TOKEN = /\. |\.| |[\p{L}]+/gu;
+const labelTokens = (label: string) =>
+  [...label.matchAll(DOCKET_LABEL_TOKEN)].map(({ 0: token }) =>
+    labelSeparator(token),
+  );
+
 const US_DOCKET_LABEL_SOURCE = US_DOCKET_LABELS.map((label) =>
-  label.replaceAll(/\. |\.| /gu, (token) => {
-    switch (token) {
-      case ". ":
-        return String.raw`\.?\s*`;
-      case ".":
-        return String.raw`\.?`;
-      default:
-        return String.raw`\.?\s+`;
-    }
-  }),
+  labelTokens(label)
+    .map(({ pattern }) => pattern)
+    .join(""),
 ).join("|");
+
+const legacyLabelSpellings = (label: string) => {
+  let spellings = [""];
+  for (const { legacy } of labelTokens(label)) {
+    spellings = spellings.flatMap((prefix) =>
+      legacy.map((separator) => prefix + separator),
+    );
+  }
+  return spellings;
+};
+
+/** Indexed pre-normalization label forms, modulo the old whitespace and dot folding. */
+export const US_DOCKET_LEGACY_LABEL_SPELLINGS = [
+  ...new Set(US_DOCKET_LABELS.flatMap(legacyLabelSpellings)),
+];
 export const US_DOCKET_PREFIX_SOURCE = String.raw`(?:${US_DOCKET_LABEL_SOURCE})(?:\s*[:,;]\s*|\s*\.\s*|\s*)(?=(?:[\p{L}]+[\p{Pd}]\s*)?\p{Nd})`;
 const LEADING_US_DOCKET_LABEL = new RegExp(
   String.raw`^(?:\(\s*)?${US_DOCKET_PREFIX_SOURCE}`,

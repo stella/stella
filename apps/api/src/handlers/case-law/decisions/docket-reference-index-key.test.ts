@@ -146,6 +146,7 @@ test.each(["No.", "Tax Ct. Nos.", "Civil Action No."])(
 
 test.each([
   ["74-8631", "D.C. No. 74-8631"],
+  ["74-8631", "Tax Ct.Nos. 74-8631"],
   ["74-8631(CON)", "No. 74-8631(CON)"],
 ])(
   "reads the previous index spelling of %s without a country filter",
