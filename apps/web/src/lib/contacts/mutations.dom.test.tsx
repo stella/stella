@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
-import { posthog } from "posthog-js";
+import { posthog } from "posthog-js/dist/module.slim";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { rejectionOf } from "@stll/property-testing/rejection";

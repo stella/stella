@@ -1,4 +1,4 @@
-import type { CaptureResult, PostHog } from "posthog-js";
+import type { CaptureResult, PostHog } from "posthog-js/dist/module.slim";
 
 import { isErrorReference } from "@/lib/analytics/error-reference";
 import { pickIngestionRequired } from "@/lib/analytics/posthog-ingestion";

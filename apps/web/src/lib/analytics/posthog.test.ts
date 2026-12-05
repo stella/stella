@@ -1,7 +1,7 @@
 import { TaggedError } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
-import * as posthogSdk from "posthog-js";
+import * as posthogSdk from "posthog-js/dist/module.slim";
 
 import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
@@ -26,6 +26,7 @@ beforeEach(() => {
   captureExceptionMock.mockReset();
   captureMock.mockReset();
   getDistinctIdMock.mockReset();
+  getSessionIdMock.mockReset();
   groupMock.mockReset();
   identifyMock.mockReset();
   initMock.mockReset();
@@ -40,6 +41,7 @@ type CapturedBrowserEvent = {
 };
 
 type PostHogInitOptions = {
+  __extensionClasses: Record<string, unknown>;
   advanced_disable_feature_flags: boolean;
   advanced_disable_flags: boolean;
   autocapture: boolean;
@@ -87,6 +89,7 @@ const initMock = mock((_key: string, options: PostHogInitOptions) => {
 });
 const registerMock = mock((_properties: Record<string, unknown>) => undefined);
 const getDistinctIdMock = mock(() => distinctId);
+const getSessionIdMock = mock(() => "");
 const isIdentifiedMock = mock(() => identified);
 type ResetOptions = {
   bootstrap?: { distinctID?: string; isIdentifiedID?: boolean };
@@ -103,6 +106,7 @@ const posthogMock = Object.assign(new posthogSdk.PostHog(), {
   capture: captureMock,
   captureException: captureExceptionMock,
   get_distinct_id: getDistinctIdMock,
+  get_session_id: getSessionIdMock,
   group: groupMock,
   identify: identifyMock,
   init: initMock,
@@ -120,7 +124,7 @@ Object.defineProperty(globalThis, "__APP_COMMIT_SHA__", {
   value: "abc123",
 });
 
-void mock.module("posthog-js", () => ({
+void mock.module("posthog-js/dist/module.slim", () => ({
   ...posthogSdk,
   posthog: posthogMock,
 }));
@@ -147,6 +151,7 @@ describe("PostHog browser analytics adapter", () => {
     captureMock.mockClear();
     captureExceptionMock.mockClear();
     getDistinctIdMock.mockClear();
+    getSessionIdMock.mockReset();
     isIdentifiedMock.mockClear();
     identifyMock.mockClear();
     initMock.mockClear();
@@ -160,6 +165,7 @@ describe("PostHog browser analytics adapter", () => {
       (_error: unknown, _properties?: Record<string, unknown>) => undefined,
     );
     getDistinctIdMock.mockImplementation(() => distinctId);
+    getSessionIdMock.mockImplementation(() => "");
     isIdentifiedMock.mockImplementation(() => identified);
     identifyMock.mockImplementation((id: string) => {
       if (!identified && id !== distinctId) {
@@ -413,16 +419,87 @@ describe("PostHog browser analytics adapter", () => {
   test("initialises the shared SDK once across analytics values", () => {
     posthogMock.__loaded = true;
     try {
-      const { client } = createPostHogAnalytics({
+      const { analytics } = createPostHogAnalytics({
         host: "https://posthog.test",
         key: "phc_test",
       });
+      analytics.captureFollowupShown({
+        count: 2,
+        source: "generated",
+        surface: "chat-thread",
+      });
 
       expect(initMock).not.toHaveBeenCalled();
-      expect(client).toBe(posthogMock);
+      expect(captureMock).toHaveBeenCalledWith(
+        WEB_ANALYTICS_EVENTS.followupShown,
+        { count: 2, source: "generated", surface: "chat-thread" },
+      );
     } finally {
       posthogMock.__loaded = false;
     }
+  });
+
+  test("loads only the exception capture and web vitals extensions", () => {
+    createPostHogAnalytics({ host: "https://posthog.test", key: "phc_test" });
+
+    expect(
+      Object.keys(initOptions?.__extensionClasses ?? {}).toSorted(),
+    ).toEqual(["exceptionObserver", "exceptions", "webVitalsAutocapture"]);
+  });
+
+  test("sends an uncaught error raw and unowned, as the SDK's autocapture does", () => {
+    const loaded = createPostHogAnalytics({
+      host: "https://posthog.test",
+      key: "phc_test",
+    });
+    const error = new TypeError("Cannot read properties of undefined");
+
+    loaded.captureUncaughtError(error);
+    loaded.captureUncaughtError("Script error.");
+    loaded.captureUncaughtError(undefined);
+    loaded.captureUncaughtError(null);
+
+    // No declared owner: `before_send` keys it from first-party frames and
+    // still sees the message its noise filters match.
+    expect(captureExceptionMock.mock.calls).toEqual([
+      [error],
+      ["Script error."],
+    ]);
+  });
+
+  test("reports queue overflow as an allowlisted event", () => {
+    const loaded = createPostHogAnalytics({
+      host: "https://posthog.test",
+      key: "phc_test",
+    });
+
+    loaded.captureQueueOverflow(3);
+
+    expect(captureMock).toHaveBeenCalledWith(
+      WEB_ANALYTICS_EVENTS.queueOverflow,
+      { dropped: 3 },
+    );
+    expect(
+      initOptions?.before_send({
+        event: WEB_ANALYTICS_EVENTS.queueOverflow,
+        properties: { dropped: 3 },
+      }),
+    ).toEqual({
+      event: WEB_ANALYTICS_EVENTS.queueOverflow,
+      properties: { dropped: 3 },
+    });
+  });
+
+  test("reads the session id only when the SDK has one", () => {
+    const loaded = createPostHogAnalytics({
+      host: "https://posthog.test",
+      key: "phc_test",
+    });
+
+    getSessionIdMock.mockImplementation(() => "");
+    expect(loaded.readSessionId()).toBeUndefined();
+    getSessionIdMock.mockImplementation(() => "0190-session");
+    expect(loaded.readSessionId()).toBe("0190-session");
   });
 
   test("points UI links at the PostHog origin when ingesting via a proxy", () => {
