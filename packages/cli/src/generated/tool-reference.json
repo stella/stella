@@ -2,7 +2,7 @@
   {
     "access": "read",
     "command": ["matter", "list"],
-    "description": "List the matters you can access, or get one matter's overview. Omit matter_id to list accessible matters (filter with status, page with cursor); list first when the user does not name a matter or you need matter IDs for follow-up tools. Pass matter_id to return that matter's overview instead: counts, recent entities, linked contacts, and members.",
+    "description": "List the matters you can access (filter with status, page with cursor); list first when the user does not name a matter or you need matter IDs for follow-up tools. detail \"full\" adds the matter's overview: counts, recent entities, linked contacts, and members.",
     "name": "list_matters",
     "title": "List matters"
   },
@@ -310,7 +310,7 @@
   {
     "access": "read",
     "command": ["template", "list"],
-    "description": "List the organization's document templates (NDAs, powers of attorney, leases), or pass template_id for one template's full field configuration, named conditions and formula fields. Listing returns each template's id, name, field count, tags and usage guidance: use one whose whenToUse matches the request; skip any whose whenNotToUse applies. The configuration is in the shape configure_template_fields accepts (see stella://reference/template-fields), and the response carries that call to make next. `arrays` marks {% for %} fields as arrays of objects, not dotted keys.",
+    "description": "List the organization's document templates (NDAs, powers of attorney, leases). Use one whose whenToUse matches the request; skip any whose whenNotToUse applies. detail \"full\" adds the template's full field configuration, named conditions and formula fields, in the shape configure_template_fields accepts (see stella://reference/template-fields), and the response carries that call to make next. `arrays` marks {% for %} fields as arrays of objects, not dotted keys.",
     "name": "list_templates",
     "title": "List templates"
   },
@@ -373,7 +373,7 @@
   {
     "access": "read",
     "command": ["task", "list"],
-    "description": "List tasks, or read one task in detail. Pass task_id for one task's fields, assignees, and linked entities. Otherwise pass matter_id to list one matter's tasks, or omit it to list tasks across every matter you can read; filter by status, due date (date_from/date_to, ISO YYYY-MM-DD), or assignee. Soonest due first, undated last. Each task names its matter (id, name, reference).",
+    "description": "List tasks. Pass matter_id to list one matter's tasks, or omit it to list tasks across every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \"full\" adds the task's fields, assignees, and linked entities.",
     "name": "list_tasks",
     "title": "List tasks"
   },
@@ -394,7 +394,7 @@
   {
     "access": "read",
     "command": ["clause", "list"],
-    "description": "List the clause library for this organization, or read one clause in detail. Pass clause_id to get a clause's body, description, usage notes, variants, and version history; add version_id to read one version's body. Otherwise list clauses (newest first), optionally filtered by category_id or a text query, and set include_categories to also return the category tree. Returns each clause's id, title, category, language, and current version.",
+    "description": "List the clause library for this organization (newest first), optionally filtered by category_id or a text query; set include_categories to also return the category tree. detail \"full\" adds the clause's body, usage notes, variants, and version history; add version_id to read one version's body instead.",
     "name": "list_clauses",
     "title": "List clauses"
   },
@@ -415,7 +415,7 @@
   {
     "access": "read",
     "command": ["playbook", "list"],
-    "description": "List the review playbooks in this organization, or read one in detail. Pass playbook_id to get a playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language), scope, and description. Otherwise list playbooks (newest first). Returns each playbook's id, name, and description.",
+    "description": "List the review playbooks in this organization (newest first). detail \"full\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
     "name": "list_playbooks",
     "title": "List playbooks"
   },
@@ -471,7 +471,7 @@
   {
     "access": "read",
     "command": ["time-entry", "list"],
-    "description": "List time entries in a matter, or read one entry in detail. Pass time_entry_id to get a single entry. Otherwise pass matter_id to list the matter's entries, optionally filtered by document_id (the item the time was logged against), user_id, a date-worked range (date_from/date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, user, date, minutes, rate (minor currency units), currency, narrative, and status. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
+    "description": "List time entries in a matter: pass matter_id, or one id in ids with detail \"full\" to read that entry wherever it is; filter by document_id, user_id, date worked and status. Rates are in minor currency units. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
     "name": "list_time_entries",
     "title": "List time entries"
   },
@@ -499,7 +499,7 @@
   {
     "access": "read",
     "command": ["invoice", "list"],
-    "description": "List invoices in a matter or read one. Pass invoice_id for one invoice: lines with their recorded source values, totals with the VAT breakdown, taxable supply date, seller profile id, buyer, and attached time entries and expenses; a client invoice needs access to every matter it bills. Otherwise pass matter_id to list. Returns id, number (null before numbering), document type, original invoice id, reference, status, dates, currency and total (integer minor units).",
+    "description": "List invoices in a matter (pass matter_id). number is null before numbering; totals are integer minor units. detail \"full\" adds the invoice's lines with their recorded source values, totals with the VAT breakdown, taxable supply date, seller profile id, buyer, and attached time entries and expenses; a client invoice needs access to every matter it bills.",
     "name": "list_invoices",
     "title": "List invoices"
   },
@@ -988,6 +988,24 @@
   },
   {
     "access": "read",
+    "command": [
+      "capability",
+      "contacts",
+      "business-registries-filings-deliveries-create"
+    ],
+    "description": "Fetch one Czech Collection of Deeds filing's original attachment as an expiring file delivery. Pass a filing id listed by contacts.business-registries.filings.list; a filing with several attachments answers attachment_required with the choices in attachments. Read more text with read_file_delivery_text; file it into a matter by passing downloadUrl to save_document.",
+    "name": "capability:contacts.business-registries.filings.deliveries.create",
+    "title": "contacts.business-registries.filings.deliveries.create"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "contacts", "business-registries-filings-list"],
+    "description": "List a Czech company's Collection of Deeds (Sbírka listin) by IČO in q, optionally filtered by filing type and year; continue with cursor and the same filters. Fetch a listed filing's original file with contacts.business-registries.filings.deliveries.create.",
+    "name": "capability:contacts.business-registries.filings.list",
+    "title": "contacts.business-registries.filings.list"
+  },
+  {
+    "access": "read",
     "command": ["capability", "contacts", "business-registries-lookup"],
     "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where the register supports it.",
     "name": "capability:contacts.business-registries.lookup",
@@ -1304,7 +1322,7 @@
   {
     "access": "write",
     "command": ["capability", "entities", "placements-suggest"],
-    "description": "Propose a folder placement and a tidied file name for up to 100 documents of a matter, given the folders that already exist plus an optional locale and free-text instructions. Returns one suggestion per file (folder path, suggested name, detected date, document type) and the empty folders it suggests removing. Suggestions only: nothing is moved, renamed, or deleted, so apply what you want with entities.move and entities.rename. With suggestMatter it also proposes a matter name and the client's name and type, read from the documents, for turning a personal matter into a client matter. Per-document summaries are generated and cached where missing, and the call consumes AI usage.",
+    "description": "Propose a folder placement and a tidied file name for up to 100 documents of a matter, given the folders that already exist plus an optional locale and free-text instructions. Returns one suggestion per file (folder path, suggested name, detected date, document type) and the empty folders it suggests removing. Suggestions only: nothing is moved, renamed, or deleted, so apply what you want with entities.move and entities.rename. With suggestMatter it also proposes a matter name and the client's name and type, read from the documents, for turning a personal matter into a client matter. It requests a description, as the caller, of each eligible file that lacks one (each description one metered AI action) and waits briefly for them; coverage says which files were judged by name alone.",
     "name": "capability:entities.placements.suggest",
     "title": "entities.placements.suggest"
   },

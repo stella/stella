@@ -165,7 +165,7 @@ Project: root
 - libxml2-wasm 0.7.2 — MIT
 - lightningcss 1.33.0 — MPL-2.0
 - linkify-it 6.1.0 — MIT
-- lucide-react 1.74.0 — ISC
+- lucide-react 1.78.0 — ISC
 - lucide-react-native 1.74.0 — ISC
 - lucide-static 1.70.0 — ISC
 - lzma1 0.8.0 — MIT OR Apache-2.0

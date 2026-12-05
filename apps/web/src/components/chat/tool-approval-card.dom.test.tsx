@@ -13,8 +13,7 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { default: czech } = await import("@/i18n/langs/cs.json");
-const { createTranslator } = await import("use-intl/core");
-const { setTranslator } = await import("@/i18n/translator");
+const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
 
@@ -280,7 +279,7 @@ const renderDocxEditApproval = (
   input: { operations: unknown[] },
 ) => {
   const catalog = locale === "cs" ? czech : messages;
-  setTranslator(createTranslator({ locale, messages: catalog }));
+  installReadyTranslators(locale, catalog);
   const queryClient = new QueryClient();
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -320,7 +319,7 @@ test("a document edit approval is worded in the reader's language", () => {
   expect(text).toContain("Nové znění.");
   expect(text).not.toContain("Rewrite");
   queryClient.clear();
-  setTranslator(createTranslator({ locale: "en", messages }));
+  installReadyTranslators("en", messages);
 });
 
 test("a document edit approval says what changes, never a block id", () => {

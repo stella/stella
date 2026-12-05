@@ -26,7 +26,7 @@ import type {
   TemplateTagFilter,
 } from "@/features/knowledge/views/templates/templates-seam";
 import { useFormatter } from "@/i18n/formatting-context";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import { optionalArray } from "@/lib/arrays";
 
@@ -78,7 +78,7 @@ const TemplateListView = ({
 }: TemplateListViewProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const lang = useI18nStore((s) => s.lang);
+  const lang = useI18nStore(selectLang);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const {

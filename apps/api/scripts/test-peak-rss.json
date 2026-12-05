@@ -9752,14 +9752,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/entities/placements/summary-source-hash.test.ts": {
-      "peakMb": 204,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/entities/publish-folio-collab-version.test.ts": {
       "peakMb": 339,
       "baselineMb": 204,

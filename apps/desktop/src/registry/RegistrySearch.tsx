@@ -5,7 +5,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
+import {
+  isBusinessRegistryExplicitOnly,
+  isBusinessRegistrySlug,
+} from "@stll/api-contract";
 import { DESKTOP_REGISTRY_DEFAULT_FORMAT_SOURCE } from "@stll/api-contract/desktop-registry";
 import type {
   DesktopRegistryConfig,
@@ -171,6 +174,11 @@ type RegistrySearchProps = {
   }) => ReactElement;
 };
 
+// A register read only on explicit request (ORSR, ERÚ) waits for the search button.
+const isExplicitSearchRegistry = (registryId: string): boolean =>
+  isBusinessRegistrySlug(registryId) &&
+  isBusinessRegistryExplicitOnly(registryId);
+
 // This surface receives only the text typed in the search field. Clipboard
 // history remains owned by ClipboardApp and is never a registry request input.
 export const RegistrySearch = ({
@@ -228,7 +236,7 @@ export const RegistrySearch = ({
       ? connection.registries.find(({ id }) => id === registryId)?.formatType
       : undefined;
   const trimmedQuery = query.trim();
-  const requiresExplicitSearch = registryId === "orsr";
+  const requiresExplicitSearch = isExplicitSearchRegistry(registryId);
   const scope = JSON.stringify([
     source,
     registryId,

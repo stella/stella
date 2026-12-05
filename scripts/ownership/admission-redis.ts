@@ -19,6 +19,11 @@ export default {
           "Shared request pacing for Slovak tax exports and RPO screening.",
       },
       {
+        path: "apps/api/src/lib/business-registries/eru-request-budget.ts",
+        reason:
+          "Deployment-wide spacing and daily cap for energy licence register requests on the checked admission store.",
+      },
+      {
         path: "apps/api/src/lib/business-registries/orsr-lookup-budget.ts",
         reason:
           "Deployment-wide rolling ORSR request windows on the checked admission store.",

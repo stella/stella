@@ -4,6 +4,10 @@ import { and, asc, countDistinct, eq, inArray, sql } from "drizzle-orm";
 import fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import {
+  CHAT_QUEUE_LIMIT,
+  CHAT_QUEUE_PER_SENDER_LIMIT,
+} from "@stll/api-contract/chat-queue";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { assertProperty } from "@stll/property-testing";
 import { createTestClock } from "@stll/test-kit";
@@ -30,7 +34,7 @@ import {
 } from "@/api/handlers/chat/chat-turn-persistence";
 import {
   enqueueChatMessageOnTx,
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
   moveQueuedChatMessageOnTx,
   readChatQueueOnTx,
   replaceQueuedChatMessageOnTx,
@@ -407,7 +411,7 @@ const suite = (
     run: (tx: Transaction) => Promise<T>,
   ): Promise<T> =>
     await database.transaction(async (tx) => {
-      const thread = await lockOwnQueueThreadOnTx({
+      const thread = await lockQueueThreadOnTx({
         organizationId: owner.organizationId,
         threadId,
         tx,
@@ -524,13 +528,19 @@ const suite = (
             await enqueueChatMessageOnTx({
               id,
               send: sendOf(id, op.text),
+              senderUserId: owner.userId,
               threadId,
               tx,
               uploadedFileIds: [],
             }),
         );
-        if (model.queue.length >= 20) {
+        if (model.queue.length >= CHAT_QUEUE_LIMIT) {
           expect(enqueued.type).toBe("full");
+          return;
+        }
+        // One member queues every message here, so their own limit comes first.
+        if (model.queue.length >= CHAT_QUEUE_PER_SENDER_LIMIT) {
+          expect(enqueued.type).toBe("sender-full");
           return;
         }
         expect(enqueued.type).toBe("queued");
@@ -834,6 +844,7 @@ const suite = (
         await enqueueChatMessageOnTx({
           id,
           send: sendOf(id, "next"),
+          senderUserId: owner.userId,
           threadId,
           tx,
           uploadedFileIds: [],
@@ -878,6 +889,7 @@ const suite = (
           await enqueueChatMessageOnTx({
             id,
             send: rawSendOf(id, "steer me"),
+            senderUserId: owner.userId,
             threadId,
             tx,
             uploadedFileIds: [],
@@ -1000,6 +1012,7 @@ const suite = (
         await enqueueChatMessageOnTx({
           id: anonymized,
           send: sendOf(anonymized, "keep me anonymized"),
+          senderUserId: owner.userId,
           threadId,
           tx,
           uploadedFileIds: [],
@@ -1007,6 +1020,7 @@ const suite = (
         await enqueueChatMessageOnTx({
           id: switched,
           send: rawSendOf(switched, "switched on another device"),
+          senderUserId: owner.userId,
           threadId,
           tx,
           uploadedFileIds: [],
@@ -1066,6 +1080,7 @@ const suite = (
       await withLock(threadId, owner, async (tx) => {
         await enqueueChatMessageOnTx({
           id,
+          senderUserId: owner.userId,
           send: {
             ...plain,
             message: {
@@ -1127,6 +1142,7 @@ const suite = (
         await enqueueChatMessageOnTx({
           id,
           send: sendOf(id, "next"),
+          senderUserId: owner.userId,
           threadId,
           tx,
           uploadedFileIds: [],
@@ -1180,6 +1196,7 @@ const suite = (
           await enqueueChatMessageOnTx({
             id,
             send: sendOf(id, "waiting"),
+            senderUserId: owner.userId,
             threadId,
             tx,
             uploadedFileIds: [],
@@ -1239,6 +1256,7 @@ const suite = (
         await enqueueChatMessageOnTx({
           id: queuedId,
           send: sendOf(queuedId, "with files"),
+          senderUserId: owner.userId,
           threadId,
           tx,
           uploadedFileIds: [stored],
@@ -1300,6 +1318,7 @@ const suite = (
           await enqueueChatMessageOnTx({
             id,
             send: sendOf(id, "waiting ".repeat(100)),
+            senderUserId: owner.userId,
             threadId,
             tx,
             uploadedFileIds: [],
@@ -1342,6 +1361,7 @@ const suite = (
           await enqueueChatMessageOnTx({
             id,
             send: sendOf(id, "next"),
+            senderUserId: owner.userId,
             threadId,
             tx,
             uploadedFileIds: [],

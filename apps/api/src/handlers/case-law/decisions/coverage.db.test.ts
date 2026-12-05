@@ -15,6 +15,7 @@ import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  caseLawCompletenessCensus,
   caseLawCoverageSlices,
   caseLawDecisions,
   caseLawSearchDocuments,
@@ -25,7 +26,8 @@ import {
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import {
   CASE_LAW_COVERAGE_AVAILABILITY,
-  loadCaseLawCoverage,
+  type CaseLawCoverageReadDb,
+  createCoverageCompletenessReader,
   readCaseLawCoverageSourcesQuery,
 } from "@/api/handlers/case-law/decisions/coverage";
 import { readCaseLawArrivalsQuery } from "@/api/handlers/case-law/decisions/coverage-arrivals";
@@ -40,6 +42,7 @@ import {
 } from "@/api/handlers/case-law/decisions/status-courts";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { readCompletenessCensusQuery } from "@/api/lib/case-law/completeness-census";
 import { readProvisionPendingCounts } from "@/api/lib/case-law/provision-pending";
 import { readPendingTextCountsBySource } from "@/api/lib/case-law/public-subject";
 import {
@@ -49,7 +52,9 @@ import {
 import { refreshCaseLawSourceArrivals } from "@/api/lib/case-law/source-arrivals-refresh";
 import { SOURCE_ARRIVALS_FRESHNESS_MS } from "@/api/lib/case-law/source-arrivals-window";
 import { logger } from "@/api/lib/observability/logger";
+import { loadCoverageWithTestReaders } from "@/api/tests/helpers/case-law-coverage-readers";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -263,6 +268,136 @@ afterAll(async () => {
   await client.close();
 });
 
+test("the completeness snapshot keeps census observations after a ledger SQL failure and rejects an active day refusal", async () => {
+  const db = drizzle({ client });
+  const sourceId = createSafeId<"caseLawSource">();
+  const source = { id: sourceId, adapterKey: ADAPTER_KEYS.CZ_US };
+  const month = "0000pub:2026-08";
+  const day = `${month}-01`;
+  const scope = { first: month, last: month, expectedSlices: 1 };
+  const failureAt = new Date(NOW.getTime() + 1000);
+  let transactions = 0;
+  const snapshotDb: CaseLawCoverageReadDb = async (read, options) => {
+    transactions += 1;
+    expect(options?.isolation).toBe("repeatable-read");
+    return await db.transaction(
+      async (tx) => await read(asTestRaw<CaseLawPublicReadTransaction>(tx)),
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    );
+  };
+  const unread: string[] = [];
+  const readCompleteness = createCoverageCompletenessReader(snapshotDb, {
+    readYearCompleteness: async (tx) => {
+      await tx.execute(sql`SELECT 1 / 0`);
+      return new Map();
+    },
+    readCensus: async (tx) =>
+      await readCompletenessCensusQuery(tx, [{ id: sourceId, scope }]),
+  });
+  await db.insert(caseLawSources).values(
+    caseLawSourceRow({
+      ...source,
+      adapterKey: "snapshot-publication-fixture",
+    }),
+  );
+  try {
+    await db.insert(caseLawCoverageSlices).values([
+      { sourceId, slice: `${month}:split`, walkError: "split", checkedAt: NOW },
+      {
+        sourceId,
+        slice: `${month}-first:split`,
+        walkError: "split",
+        checkedAt: NOW,
+      },
+    ]);
+    await db.insert(caseLawCompletenessCensus).values(
+      [
+        `${month}-last`,
+        ...Array.from(
+          { length: 15 },
+          (_, index) => `${month}-${String(index + 1).padStart(2, "0")}`,
+        ),
+      ].map((slice) => ({
+        sourceId,
+        slice,
+        year: 2026,
+        outcome: "publisher-count" as const,
+        scopeExtent: "full-publisher" as const,
+        publisherCount: 1,
+        publisherStatedCount: 1,
+        enumeratedCount: 1,
+        storedCount: 1,
+        textCount: 1,
+        observedAt: NOW,
+        scopeFirst: month,
+        scopeLast: month,
+        expectedSlices: 1,
+        evidenceRef: "fixture",
+      })),
+    );
+    const read = async () =>
+      await readCompleteness([source], (part) => {
+        unread.push(part);
+      });
+    const first = await read();
+    expect(transactions).toBe(1);
+    expect(unread).toEqual(["slice-completeness"]);
+    expect(first.yearCompleteness.isErr()).toBe(true);
+    expect(first.censusRows.get(sourceId)).toMatchObject({
+      verdict: "complete",
+      measuredSlices: 1,
+      stored: 16,
+    });
+
+    await db.insert(caseLawCoverageSlices).values({
+      sourceId,
+      slice: `${day}:cannot-fit`,
+      walkError: "cannot-fit",
+      checkedAt: failureAt,
+    });
+    const refused = await read();
+    expect(transactions).toBe(2);
+    expect(refused.censusRows.get(sourceId)).toMatchObject({
+      verdict: "unmeasured",
+      measuredSlices: 1,
+      stored: 16,
+    });
+
+    const neverProved = `${month}-02`;
+    await db.insert(caseLawCoverageSlices).values([
+      {
+        sourceId,
+        slice: neverProved,
+        walkError: "deadline",
+        checkedAt: failureAt,
+      },
+      {
+        sourceId,
+        slice: `${neverProved}:recheck`,
+        reported: 2,
+        collected: 2,
+        checkedAt: failureAt,
+      },
+    ]);
+    const ledger = await snapshotDb(
+      async (tx) => await readCaseLawCoverageYearsQuery(tx, [source], NOW),
+      { isolation: "repeatable-read" },
+    );
+    expect(ledger.get(sourceId)).toMatchObject({
+      type: "reconciled",
+      summary: { unlistedSlices: 2, needsWiderBudgetSlices: 1 },
+    });
+    const gaps = ledger.get(sourceId);
+    if (gaps?.type === "reconciled") {
+      expect(
+        gaps.years.find(({ year }) => year === 2026)?.incompleteRechecks,
+      ).toBeUndefined();
+    }
+  } finally {
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
+});
+
 test(
   "court counts exclude withdrawn, listing-only and unserved courts",
   async () => {
@@ -352,9 +487,9 @@ test(
 );
 
 const loadCoverage = async (
-  overrides: Partial<Parameters<typeof loadCaseLawCoverage>[0]> = {},
+  overrides: Partial<Parameters<typeof loadCoverageWithTestReaders>[0]> = {},
 ) =>
-  await loadCaseLawCoverage({
+  await loadCoverageWithTestReaders({
     excludedSourceIds: [],
     onPartialFailure: () => undefined,
     now: NOW,

@@ -3,12 +3,12 @@ import { createTranslator, IntlError, IntlErrorCode } from "use-intl/core";
 
 import {
   intlErrorHandlers,
-  messageDomainOf,
   MissingMessageError,
   reportMissingMessage,
 } from "@/i18n/intl-errors";
 import enBilling from "@/i18n/namespaces/en/billing.json";
 import enCore from "@/i18n/namespaces/en/core.json";
+import { messageDomainOf } from "@/i18n/translator";
 import { getAnalytics } from "@/lib/analytics/provider";
 
 test("a key resolves to the domain namespaces.json files it under", () => {

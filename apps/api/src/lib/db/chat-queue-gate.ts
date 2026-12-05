@@ -6,6 +6,7 @@ import {
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
 
+import { SETTING_USER_ID } from "@/api/db/rls";
 import {
   chatMessages,
   chatQueuedMessages,
@@ -208,8 +209,10 @@ export const holdChatQueueOnTx = async ({
         return panic("Unhandled queue hold");
     }
   })();
-  // Owner columns come from the thread, and the row is written only while
-  // the thread has a queued message.
+  // Tenant columns come from the thread, and the row is written only while
+  // the thread has a queued message. It names who held the queue: the
+  // member whose session writes it (the thread's owner or a co-worker), or
+  // the owner when a connection with no member writes it.
   // The table is named in the text so the conflict target reads as this
   // table's key, not a chat turn's (scripts/check-online-index-dependencies.ts).
   // audit: skip — a hold records why queued messages wait; the turn or refusal that caused it is recorded where it happened
@@ -218,7 +221,11 @@ export const holdChatQueueOnTx = async ({
       thread_id, organization_id, workspace_id, user_id, reason,
       turn_id, queued_message_id, refusal_code
     )
-    SELECT ct.id, ct.organization_id, ct.workspace_id, ct.user_id,
+    SELECT ct.id, ct.organization_id, ct.workspace_id,
+      COALESCE(
+        NULLIF((SELECT pg_catalog.current_setting(${SETTING_USER_ID}, true)), ''),
+        ct.user_id
+      ),
       ${hold.reason}, ${values.turnId}::uuid, ${values.queuedMessageId}::uuid,
       ${values.refusalCode}::text
     FROM ${chatThreads} ct

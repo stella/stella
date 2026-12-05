@@ -8,6 +8,7 @@ import {
   getAuthEndpointUrl,
   getAuthIssuerUrl,
 } from "@/api/lib/auth/auth-paths";
+import { AUTH_JWT_KEY_PAIR } from "@/api/lib/auth/jwt-signing-key";
 import {
   admitMcpSession,
   classifyMcpTokenVerificationError,
@@ -101,7 +102,14 @@ export const verifyOAuthToken = async (
 > => {
   const verify = verifyToken ?? getVerifyBearerToken();
   const verified = await Result.tryPromise({
-    try: async () => await verify(token, verificationOptions),
+    try: async () =>
+      await verify(token, {
+        ...verificationOptions,
+        verifyOptions: {
+          ...verificationOptions.verifyOptions,
+          algorithms: [AUTH_JWT_KEY_PAIR.alg],
+        },
+      }),
     catch: classifyMcpTokenVerificationError,
   });
   if (verified.isErr()) {

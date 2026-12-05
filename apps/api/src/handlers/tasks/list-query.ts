@@ -38,7 +38,7 @@ import {
   taskAssigneeCondition,
 } from "@/api/lib/tasks/assigned";
 import type { TaskAssigneeFilter } from "@/api/lib/tasks/assigned";
-import { workTask } from "@/api/lib/tasks/work-task";
+import { listItem, workTask } from "@/api/lib/tasks/work-task";
 
 /** Keyset position: the last row's due date (null sorts last) and id. */
 type TaskListCursor = {
@@ -153,6 +153,13 @@ true satisfies MissingProjectedTaskListColumn extends never ? true : never;
 true satisfies UnexpectedProjectedTaskListColumn extends never ? true : never;
 
 type ListTasksPageQuery = {
+  /** Keep the page to these tasks. */
+  ids?: readonly SafeId<"entity">[] | undefined;
+  /**
+   * List items of every type, not work tasks alone: a task read by its id
+   * is answered whatever kind of list item it is.
+   */
+  everyItemType?: boolean | undefined;
   status?: string | undefined;
   /** Keep only tasks not yet done or cancelled; a task with no status is open. */
   openOnly?: boolean | undefined;
@@ -220,7 +227,12 @@ export const listTasksPage = async ({
       .where(
         and(
           inArray(entities.workspaceId, [...workspaceIds]),
-          workTask(entities),
+          query.everyItemType === true
+            ? listItem(entities)
+            : workTask(entities),
+          query.ids === undefined
+            ? undefined
+            : inArray(entities.id, [...query.ids]),
           query.status === undefined
             ? undefined
             : eq(entities.status, query.status),

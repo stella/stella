@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import type {
   DirectiveRange,
@@ -67,7 +68,7 @@ import { ARRAY_INDEX_KEY_PREFIX } from "@/components/templates/template-form.log
 import Tooltip from "@/components/tooltip";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { api } from "@/lib/api";
 import { optionalArray, optionalReadonlyArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -154,7 +155,7 @@ function TemplateStudioInspectorView({
 
   const queryClient = useQueryClient();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
-  const lang = useI18nStore((s) => s.lang);
+  const lang = useI18nStore(selectLang);
   // Languages sit in the tab header (next to the name) so the template's identity
   // reads at a glance; useQuery (not suspense) keeps a cache miss from blocking
   // the whole studio chrome.
@@ -794,10 +795,11 @@ const applyCachedLookupRenderings = (
     const raw = preview.get(field.path);
     // The entered value is always a plain string (the registry number);
     // anything else is a previous substitution and needs no lookup.
-    // A prepared ORSR format is resolved when the document is filled.
+    // A format of a register read only on explicit request (ORSR, ERÚ) is
+    // resolved when the document is filled.
     if (
       lookup === undefined ||
-      lookup.registry === "orsr" ||
+      isBusinessRegistryExplicitOnly(lookup.registry) ||
       typeof raw !== "string"
     ) {
       continue;

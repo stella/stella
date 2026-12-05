@@ -16,11 +16,18 @@ import { officeFileEvidence } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
+import {
+  flushFailureObservations,
+  resetFailureObservationsForTesting,
+} from "@/api/lib/observability/failure-shadow";
 import { OBJECT_READ_TIMEOUT_MS } from "@/api/lib/s3";
 import { XLSX_MIME_TYPE } from "@/api/mime-types";
 import { activeFileContextFixture } from "@/api/tests/helpers/active-file-context";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
+import {
+  installRecordingAnalytics,
+  installRecordingLogger,
+} from "@/api/tests/helpers/recording-telemetry";
 import {
   responseByteFile,
   responseByteStream,
@@ -89,6 +96,8 @@ describe.skipIf(!enabled)("Office evidence storage boundaries", () => {
         XLSX_MIME_TYPE,
       );
       const analytics = installRecordingAnalytics();
+      const logs = installRecordingLogger();
+      resetFailureObservationsForTesting();
       const deadline = new AbortController();
       const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
       const timeoutSpy = spyOn(AbortSignal, "timeout").mockImplementation(
@@ -133,9 +142,28 @@ describe.skipIf(!enabled)("Office evidence storage boundaries", () => {
         }
         expect(Result.unwrap(await loading)).toBeNull();
         expect(await evidence()).toEqual([]);
-        expect(
-          analytics.exceptions().map(({ properties }) => properties),
-        ).toMatchObject([{ operation: "office-evidence-file-read" }]);
+        if (kind === "admission-deadline") {
+          // The S3 client carries the admission deadline as the abort's cause,
+          // so the read grades as shed work, not a defect.
+          expect(analytics.exceptions()).toEqual([]);
+          flushFailureObservations();
+          expect(
+            logs.records.filter(
+              ({ message }) => message === "failure.observed",
+            ),
+          ).toContainEqual(
+            expect.objectContaining({
+              attributes: expect.objectContaining({
+                "failure.grade": "transient",
+                "failure.reason": "work_deadline_exceeded",
+              }),
+            }),
+          );
+        } else {
+          expect(
+            analytics.exceptions().map(({ properties }) => properties),
+          ).toMatchObject([{ operation: "office-evidence-file-read" }]);
+        }
         if (kind === "oversized") {
           expect(analytics.exceptions().at(0)?.properties["error.class"]).toBe(
             "S3ObjectBudgetError",
@@ -150,6 +178,8 @@ describe.skipIf(!enabled)("Office evidence storage boundaries", () => {
         } finally {
           timers.mockRestore();
           timeoutSpy.mockRestore();
+          resetFailureObservationsForTesting();
+          logs.restore();
           analytics.restore();
           store.stop();
           await clearEvidence();

@@ -83,6 +83,7 @@ const chatToolsFor = (
     thirdPartyBoundary: { type: "raw" },
     threadId,
     toolDefectMemo: createChatToolDefectMemo(),
+    downloadSource: { kind: "background" as const, reason: "test" },
     toolWorkspaceIds: resolveToolWorkspaceIds({
       accessibleWorkspaceIds: turnWorkspaceIds,
       pinnedIds: [],

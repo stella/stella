@@ -7,7 +7,7 @@ import type {
 import { useState } from "react";
 
 import { panic } from "better-result";
-import { defaultRehypePlugins, Streamdown } from "streamdown";
+import { Streamdown } from "streamdown";
 import type { Pluggable } from "unified";
 import { useTranslations } from "use-intl";
 
@@ -56,7 +56,7 @@ import type {
   RegisteredChatUIToolCallPart,
 } from "@/components/chat/chat-ui-tools-types";
 import { rehypeAnonSpans } from "@/components/chat/rehype-anon-spans";
-import { rehypeScopeAnswerIds } from "@/components/chat/rehype-scope-answer-ids";
+import { answerBaseRehypePlugins } from "@/components/chat/rehype-scope-answer-ids";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
 import {
   useFormattingLocale,
@@ -364,8 +364,7 @@ export const AskUserCard = ({
   // Stable rehype-plugins identity so Streamdown's internal memo
   // can short-circuit when nothing actually changed.
   const analysisRehypePlugins = [
-    ...Object.values(defaultRehypePlugins),
-    rehypeScopeAnswerIds,
+    ...answerBaseRehypePlugins(),
     ...(pairs.length > 0 ? [[rehypeAnonSpans, pairs] satisfies Pluggable] : []),
     rehypeChatLinks,
   ];
@@ -526,9 +525,12 @@ export const AskUserCard = ({
       {/* Analysis */}
       {input.analysis && (
         <div className="border-border/50 text-muted-foreground border-t px-3 py-2 text-xs [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+          {/* The input is read only once it has streamed in, so the analysis
+              is complete and renders without incomplete-Markdown repair. */}
           <Streamdown
             allowedTags={{ "stll-anon": ["ph"] }}
             components={analysisComponents}
+            parseIncompleteMarkdown={false}
             rehypePlugins={analysisRehypePlugins}
           >
             {input.analysis}

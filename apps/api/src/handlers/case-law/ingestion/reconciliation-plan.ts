@@ -86,7 +86,12 @@ export type SliceWalkReason =
  */
 export type ReconciliationWorkUnit =
   | { type: "parked-retries" }
-  | { type: "slice"; slice: string; reason: SliceWalkReason }
+  | {
+      type: "slice";
+      slice: string;
+      reason: SliceWalkReason;
+      publicationWideListing?: boolean;
+    }
   | { type: "textless-detail-rechecks" }
   | { type: "idle" };
 
@@ -376,6 +381,8 @@ export type SelectReconciliationWorkUnitInput = {
   tipSlices: readonly string[];
   /** When each tip slice was last walked; absent means never. */
   tipCheckedAt: ReadonlyMap<string, Date>;
+  /** The oldest eligible publication retry that requires the wider listing budget. */
+  wideRetrySlice?: string | undefined;
   /**
    * Stale short ledger rows that still owe a walk, oldest-checked first.
    * Already partitioned by `partitionShortSliceCandidates`: a settled row is
@@ -470,6 +477,7 @@ export const selectReconciliationWorkUnit = ({
   tipSlices,
   unsettledShortSlices,
   wholeSourceBacklog,
+  wideRetrySlice,
 }: SelectReconciliationWorkUnitInput): ReconciliationWorkUnit => {
   if (hasDueParkedItems) {
     return { type: "parked-retries" };
@@ -502,6 +510,15 @@ export const selectReconciliationWorkUnit = ({
       type: "slice",
       slice: oldestTipSlice.slice,
       reason: SLICE_WALK_REASON.TIP,
+    };
+  }
+
+  if (wideRetrySlice !== undefined) {
+    return {
+      type: "slice",
+      slice: wideRetrySlice,
+      reason: SLICE_WALK_REASON.RETRY,
+      publicationWideListing: true,
     };
   }
 

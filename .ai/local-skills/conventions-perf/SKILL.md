@@ -31,7 +31,10 @@ up as a reviewable diff in the PR. The guards include:
   with `import()` is in that route's manifest preloads, so a cold load never
   waits an extra hop; and no message catalog but the English `core` domain is
   in it (catalogs load by domain through the loader table
-  `packages/scripts/src/i18n-namespaces.ts` generates). No offender is exempt. Per-group gzip sizes (entry,
+  `packages/scripts/src/i18n-namespaces.ts` generates). No offender is exempt.
+  When main has already drifted past a budget, the job builds the merge base
+  and fails a change only on its own growth; one that adds nothing passes with
+  a warning until main shrinks or rebaselines. Per-group gzip sizes (entry,
   `vendor-*`, routes) stay a report in the default mode.
 - **React Compiler bailout guard** (`scripts/rc-bailouts.ts` +
   `scripts/react-compiler-bailouts.json`): tracks every component the compiler

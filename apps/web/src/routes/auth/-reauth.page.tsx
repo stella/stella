@@ -12,7 +12,7 @@ export function ReauthenticatePage() {
   const t = useTranslations();
   const redirectTo = route.useSearch({ select: (search) => search.redirectTo });
   return (
-    <ReauthenticateShell message={t("auth.reauthenticationRequired")}>
+    <ReauthenticateShell message={t("session.reauthenticationRequired")}>
       {/* A member who signs in through their organization's provider
           reauthenticates there too: the provider's sign-in is the fresh
           proof of identity this page asks for. */}

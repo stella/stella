@@ -231,7 +231,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella clause delete`
   - `--clause-id` — Clause id to delete (string)
 - `stella clause list`
-  - optional: --clause-id, --version-id, --category-id, --query, --include-categories
+  - optional: --ids, --detail (summary|full), --version-id, --category-id, --query, --include-categories
 - `stella clause save`
   - optional: --clause-id, --title, --category-id, --language, --description, --usage-notes, --snapshot-version
   - via `--input` only: body, expected_body, metadata
@@ -245,9 +245,8 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella contact list`
   - optional: --query, --type (person|organization)
 - `stella contact lookup-registry`
-  - `--registry` — Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). (enum: ares, brreg, companies-house, denue, edgar, gcis, gleif, krs, orsr, prh, recherche-entreprises, rpo, us-fdic, vies)
-  - `--query` — Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified (string)
-  - optional: --legal-jurisdiction, --location, --detail (standard|full)
+  - `--registry` — Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences by IČO, licence number or holder name prefix. Up to 7 requests per call, at most 5 licence details; an informational extract. (enum: ares, brreg, companies-house, denue, edgar, eru, gcis, gleif, krs, orsr, prh, recherche-entreprises, rpo, us-fdic, vies)
+  - optional: --query, --legal-jurisdiction, --location, --detail (standard|full), --facility.city, --facility.street, --facility.cadastre, --facility.licence-type (power_generation|power_distribution|power_transmission|power_trading|power_storage|gas_production|gas_distribution|gas_transmission|gas_trading|gas_storage|heat_generation|heat_distribution), --facility.status (granted|pending|refused|lapsed|discontinued|revoked), --facility.min-electric-mw, --facility.max-electric-mw, --facility.min-thermal-mw, --facility.max-thermal-mw
 - `stella contact read`
   - `--contact-id` — Contact ID (string)
 - `stella contact save`
@@ -319,7 +318,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--query` — Words to find in the guidance title or text (string)
   - optional: --authority, --jurisdiction, --kind (methodology|recommendation|opinion|faq|guideline|position|statement|inspection_report|annual_report|other), --date-from, --date-to
 - `stella invoice list`
-  - optional: --matter-id, --invoice-id, --document-type (invoice|advance|credit_note)
+  - optional: --matter-id, --ids, --detail (summary|full), --document-type (invoice|advance|credit_note)
 - `stella legislation boe-search`
   - optional: --query, --title, --department-code, --legal-range-code, --matter-code, --date-from, --date-to, --law-id, --block-id, --relation-type (modifies|modifiedBy|derogates|derogatedBy|all), --full-text
 - `stella legislation history`
@@ -349,7 +348,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--matter-id` — Matter ID (string)
   - optional: --contact-id, --role (opposing_party|opposing_counsel|co_counsel|witness|expert_witness|third_party|judge|mediator|other), --matter-contact-id
 - `stella matter list`
-  - optional: --matter-id, --status (active|all)
+  - optional: --ids, --detail (summary|full), --status (active|all)
 - `stella matter lookup-court-proceeding` — no flags; pass `--input` with source
   - source: type="cz-infosoud": court:string, file_number:string; type="cz-isir": file_number:string. Example: `--input '{"source":{"type":"cz-isir","file_number":"x"}}'`
 - `stella matter remove-member`
@@ -365,7 +364,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella organization update-settings`
   - optional: --matter-number-pattern, --matter-number-padding, --matter-numbering-enabled, --prompt-caching-enabled, --document-processing-mode (off|searchable-text), --time-minimum-unit-minutes, --time-edit-window-days, --time-locked-through-month, --time-narrative-required, --time-zone
 - `stella playbook list`
-  - optional: --playbook-id
+  - optional: --ids, --detail (summary|full)
 - `stella playbook run`
   - `--matter-id` — Matter ID to run the playbook over. (string)
   - `--playbook-id` — Playbook id to run (string)
@@ -387,7 +386,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella task delete`
   - `--task-id` — Task entity ID to delete (string)
 - `stella task list`
-  - optional: --matter-id, --task-id, --assignee (me|any|unassigned), --date-from, --date-to, --status
+  - optional: --matter-id, --ids, --detail (summary|full), --assignee (me|any|unassigned), --date-from, --date-to, --status
 - `stella task save`
   - optional: --task-id, --matter-id, --name, --status (open|in_progress|in_review|done|cancelled), --priority (none|urgent|high|medium|low), --item-type (task|fact|issue|requirement|event), --list-id, --list-section-id, --description, --due-date, --workflow-reason, --assignee, --remove-assignee-user-id, --link-entity-id, --unlink-link-id
 - `stella template configure-fields`
@@ -400,7 +399,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --allow-unused-values, --completion-mode (require_complete|allow_partial), --include-text, --output-mode (text|docx)
   - via `--input` only: values
 - `stella template list`
-  - optional: --template-id
+  - optional: --ids, --detail (summary|full)
 - `stella template preview-conditions`
   - `--template-id` — Template whose AI-decided conditions to ask about, as returned by list_templates (string)
   - via `--input` only: values
@@ -428,7 +427,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella time-entry delete`
   - `--time-entry-id` — Time entry ID to delete or write off (string)
 - `stella time-entry list`
-  - optional: --matter-id, --time-entry-id, --document-id, --user-id, --date-from, --date-to, --status (draft|submitted|approved|billed|written_off)
+  - optional: --matter-id, --ids, --detail (summary|full), --document-id, --user-id, --date-from, --date-to, --status (draft|submitted|approved|billed|written_off)
 - `stella time-entry save`
   - optional: --time-entry-id, --matter-id, --document-id, --date-worked, --timezone-id, --duration-minutes, --narrative, --narrative-language, --invoice-narrative, --billable, --no-charge, --task-code, --activity-code
 - `stella usage get` — no arguments

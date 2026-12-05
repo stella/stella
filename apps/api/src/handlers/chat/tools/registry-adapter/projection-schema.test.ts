@@ -40,10 +40,7 @@ import {
   READ_DOCUMENT_VERSION_PROJECTION,
   SEARCH_ACROSS_MATTERS_PROJECTION,
 } from "@/api/lib/chat/projections";
-import type {
-  LIST_MATTERS_LIST_PROJECTION,
-  LIST_PROPERTIES_PROJECTION,
-} from "@/api/lib/chat/projections";
+import type { LIST_PROPERTIES_PROJECTION } from "@/api/lib/chat/projections";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { TOOL_OUTPUT_CONTRACT_DEGRADED_EVENT } from "@/api/lib/chat/tool-output-degrade";
 import { containsRawUuid, MASKED_CONTENT_ID } from "@/api/lib/chat/uuid-mask";
@@ -655,23 +652,38 @@ describe("projectForChat", () => {
       dehydration: {
         ...emptyDehydration(),
         dehydratedEntityRefs: new Map([[ENTITY_UUID, taskRef]]),
-        resolvedEntityParams: { task_id: toSafeId<"workspace">(WS_UUID) },
       },
       payload: {
-        task: {
-          taskId: ENTITY_UUID,
-          name: "Call the counterparty",
-          status: "todo",
-          priority: null,
-          itemType: "task",
-          dueDate: null,
-          startAt: null,
-          endAt: null,
-          location: null,
-          agendaKind: null,
-          assignees: [{ userId: USER_ID, name: "jankubica96", role: "owner" }],
-          links: [],
-        },
+        tasks: [
+          {
+            id: ENTITY_UUID,
+            name: "Call the counterparty",
+            status: "todo",
+            priority: null,
+            itemType: "task",
+            dueDate: null,
+            matterId: WS_UUID,
+            matterName: "Lindqvist retainer",
+            matterReference: "REF-1",
+            detail: {
+              taskId: ENTITY_UUID,
+              name: "Call the counterparty",
+              status: "todo",
+              priority: null,
+              itemType: "task",
+              dueDate: null,
+              startAt: null,
+              endAt: null,
+              location: null,
+              agendaKind: null,
+              assignees: [
+                { userId: USER_ID, name: "jankubica96", role: "owner" },
+              ],
+              links: [],
+            },
+          },
+        ],
+        nextCursor: null,
       },
       refRegistry,
       schema: READ_TOOL_REF_FIELD_MAP.list_tasks.projection,
@@ -680,10 +692,17 @@ describe("projectForChat", () => {
     // The userId is the person's reference: the prompt's PEOPLE MENTIONS rule
     // links the name as `[jankubica96](#stella-user=<userId>)`.
     expect(projected).toMatchObject({
-      task: {
-        taskId: taskRef,
-        assignees: [{ userId: USER_ID, name: "jankubica96", role: "owner" }],
-      },
+      tasks: [
+        {
+          id: taskRef,
+          detail: {
+            taskId: taskRef,
+            assignees: [
+              { userId: USER_ID, name: "jankubica96", role: "owner" },
+            ],
+          },
+        },
+      ],
     });
   });
 
@@ -751,51 +770,64 @@ describe("projectForChat", () => {
   test("list_matters detail masks a UUID inside a recent entity name without a defect", () => {
     const projected = project({
       payload: {
-        contactsOverflow: false,
-        matter: {
-          id: WS_UUID,
-          name: "Lindqvist retainer",
-          reference: "REF-1",
-          status: "active",
-          clientName: null,
-        },
-        overview: {
-          entityCount: 1,
-          documentCount: 1,
-          taskCount: 0,
-          recentEntities: [
-            {
-              entityId: ENTITY_UUID,
-              name: `Scan ${ROGUE_UUID}.pdf`,
-              kind: "document",
-              status: null,
-              priority: null,
-              listItemType: null,
-              dueDate: null,
-              mimeType: "application/pdf",
-              fieldId: null,
-              propertyId: null,
-              pdfFileId: null,
-              encrypted: false,
-              createdAt: "2026-01-01T00:00:00.000Z",
-              updatedAt: null,
-              createdBy: null,
-              createdByDeletedAt: null,
-              assignedTo: null,
-              assignedToDeletedAt: null,
+        matters: [
+          {
+            id: WS_UUID,
+            name: "Lindqvist retainer",
+            reference: "REF-1",
+            status: "active",
+            lastActivityAt: "2026-01-01T00:00:00.000Z",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            detail: {
+              clientName: null,
+              contactsOverflow: false,
+              overview: {
+                entityCount: 1,
+                documentCount: 1,
+                taskCount: 0,
+                recentEntities: [
+                  {
+                    entityId: ENTITY_UUID,
+                    name: `Scan ${ROGUE_UUID}.pdf`,
+                    kind: "document",
+                    status: null,
+                    priority: null,
+                    listItemType: null,
+                    dueDate: null,
+                    mimeType: "application/pdf",
+                    fieldId: null,
+                    propertyId: null,
+                    pdfFileId: null,
+                    encrypted: false,
+                    createdAt: "2026-01-01T00:00:00.000Z",
+                    updatedAt: null,
+                    createdBy: null,
+                    createdByDeletedAt: null,
+                    assignedTo: null,
+                    assignedToDeletedAt: null,
+                  },
+                ],
+              },
+              contacts: [],
+              members: [],
             },
-          ],
-        },
-        contacts: [],
-        members: [],
+          },
+        ],
+        nextCursor: null,
       },
       schema: LIST_MATTERS_PROJECTION,
     }).unwrap();
 
     expect(projected).toMatchObject({
-      overview: {
-        recentEntities: [{ name: `Scan ${MASKED_CONTENT_ID}.pdf` }],
-      },
+      matters: [
+        {
+          detail: {
+            overview: {
+              recentEntities: [{ name: `Scan ${MASKED_CONTENT_ID}.pdf` }],
+            },
+          },
+        },
+      ],
     });
     expect(containsRawUuid(projected)).toBe(false);
     expect(degradeLogs()).toEqual([]);
@@ -1311,14 +1343,16 @@ describe("renderProjectionShape", () => {
     expect(shape).not.toContain("pdfFileId");
   });
 
-  test("list_matters renders both branches joined as a union", () => {
+  test("list_matters renders the record a full read adds with the keys it holds", () => {
     const shape = renderProjectionShape(LIST_MATTERS_PROJECTION);
 
     expect(shape).toContain(
-      "matters: { id, name, reference, status, lastActivityAt, createdAt }[]",
+      "matters: { id, name, reference, status, lastActivityAt, createdAt, detail?: { clientName, contactsOverflow, overview: { entityCount,",
     );
-    expect(shape).toContain(" | ");
-    expect(shape).toContain("contacts");
+    expect(shape).not.toContain(" | ");
+    expect(shape).toContain(
+      "contacts: { workspaceContactId, contactId, displayName, role, type }[]",
+    );
     // Stripped overview plumbing must not be advertised either.
     expect(shape).not.toContain("fieldId");
   });
@@ -1362,14 +1396,14 @@ describe("compile-time payload ties", () => {
     const withExtraField = {
       matters: [],
       nextCursor: null,
-      // @ts-expect-error `totalCount` is not declared by the list branch.
+      // @ts-expect-error `totalCount` is not declared by the projection.
       totalCount: 0,
-    } satisfies v.InferInput<typeof LIST_MATTERS_LIST_PROJECTION>;
+    } satisfies v.InferInput<typeof LIST_MATTERS_PROJECTION>;
 
     const withoutExtraField = {
       matters: [],
       nextCursor: null,
-    } satisfies v.InferInput<typeof LIST_MATTERS_LIST_PROJECTION>;
+    } satisfies v.InferInput<typeof LIST_MATTERS_PROJECTION>;
 
     // Payloads a helper builds get the same guard through AssertNoExtraFields,
     // which names the offending keys instead of relying on literal freshness.

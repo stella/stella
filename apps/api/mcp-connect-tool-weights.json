@@ -49,9 +49,9 @@
       "name": "configure_template_fields",
       "nameChars": 25,
       "descriptionChars": 405,
-      "inputSchemaChars": 5230,
-      "totalChars": 5660,
-      "estimatedTokens": 2323
+      "inputSchemaChars": 5236,
+      "totalChars": 5666,
+      "estimatedTokens": 2326
     },
     {
       "name": "create_organization",
@@ -200,10 +200,10 @@
     {
       "name": "list_clauses",
       "nameChars": 12,
-      "descriptionChars": 441,
-      "inputSchemaChars": 990,
-      "totalChars": 1443,
-      "estimatedTokens": 564
+      "descriptionChars": 303,
+      "inputSchemaChars": 1010,
+      "totalChars": 1325,
+      "estimatedTokens": 526
     },
     {
       "name": "list_contacts",
@@ -224,26 +224,26 @@
     {
       "name": "list_invoices",
       "nameChars": 13,
-      "descriptionChars": 468,
-      "inputSchemaChars": 739,
-      "totalChars": 1220,
-      "estimatedTokens": 469
+      "descriptionChars": 356,
+      "inputSchemaChars": 778,
+      "totalChars": 1147,
+      "estimatedTokens": 448
     },
     {
       "name": "list_matters",
       "nameChars": 12,
-      "descriptionChars": 348,
-      "inputSchemaChars": 640,
-      "totalChars": 1000,
-      "estimatedTokens": 387
+      "descriptionChars": 260,
+      "inputSchemaChars": 671,
+      "totalChars": 943,
+      "estimatedTokens": 371
     },
     {
       "name": "list_playbooks",
       "nameChars": 14,
-      "descriptionChars": 309,
-      "inputSchemaChars": 514,
-      "totalChars": 837,
-      "estimatedTokens": 322
+      "descriptionChars": 192,
+      "inputSchemaChars": 577,
+      "totalChars": 783,
+      "estimatedTokens": 310
     },
     {
       "name": "list_properties",
@@ -264,34 +264,34 @@
     {
       "name": "list_tasks",
       "nameChars": 10,
-      "descriptionChars": 379,
-      "inputSchemaChars": 1389,
-      "totalChars": 1778,
-      "estimatedTokens": 709
+      "descriptionChars": 257,
+      "inputSchemaChars": 1477,
+      "totalChars": 1744,
+      "estimatedTokens": 705
     },
     {
       "name": "list_templates",
       "nameChars": 14,
-      "descriptionChars": 572,
-      "inputSchemaChars": 505,
-      "totalChars": 1091,
-      "estimatedTokens": 406
+      "descriptionChars": 466,
+      "inputSchemaChars": 566,
+      "totalChars": 1046,
+      "estimatedTokens": 396
     },
     {
       "name": "list_time_entries",
       "nameChars": 17,
-      "descriptionChars": 589,
-      "inputSchemaChars": 1557,
-      "totalChars": 2163,
-      "estimatedTokens": 851
+      "descriptionChars": 372,
+      "inputSchemaChars": 1583,
+      "totalChars": 1972,
+      "estimatedTokens": 790
     },
     {
       "name": "lookup_business_registry",
       "nameChars": 24,
       "descriptionChars": 117,
-      "inputSchemaChars": 1158,
-      "totalChars": 1299,
-      "estimatedTokens": 530
+      "inputSchemaChars": 2503,
+      "totalChars": 2644,
+      "estimatedTokens": 1090
     },
     {
       "name": "lookup_court_proceeding",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 156842,
-    "estimatedTokens": 62326
+    "characters": 157621,
+    "estimatedTokens": 62727
   }
 }
