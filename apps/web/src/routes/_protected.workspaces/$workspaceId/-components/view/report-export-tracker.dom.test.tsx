@@ -52,6 +52,7 @@ test("failed exports preserve worker reasons when adding or settling their toast
           resultEntityId: null,
           resultFieldId: null,
           downloadUrl: null,
+          download: null,
         });
         useReportExportTrackingStore.setState({
           exports: {

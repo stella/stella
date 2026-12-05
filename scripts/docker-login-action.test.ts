@@ -56,7 +56,7 @@ echo "$count" > "${counterFile}"
 printf '%s\n' "$@" > "${argsFile}"
 cat > "${stdinFile}"
 if (( count == 1 )); then
-  echo 'Error response from daemon: dial tcp: lookup ghcr.io: i/o timeout' >&2
+  echo 'Error response from daemon: Get "https://ghcr.io/v2/": Get "https://ghcr.io/token?service=ghcr.io": EOF' >&2
   exit 1
 fi
 echo 'Login Succeeded'
@@ -92,6 +92,47 @@ echo 'Login Succeeded'
       );
       expect(readFileSync(stateFile, "utf-8")).toContain("logged_in=true\n");
       expect(readFileSync(stateFile, "utf-8")).toContain("registry=ghcr.io\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("reports exhausted GHCR token endpoint EOFs as registry unavailable", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "docker-login-eof-"));
+    try {
+      makeFakeDocker(
+        dir,
+        `cat >/dev/null
+echo 'Error response from daemon: Get "https://ghcr.io/token?service=ghcr.io": EOF' >&2
+exit 1`,
+      );
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          path.join(import.meta.dir, "docker-login-action.ts"),
+        ],
+        {
+          env: {
+            PATH: `${dir}:${process.env["PATH"] ?? ""}`,
+            INPUT_REGISTRY: "ghcr.io",
+            INPUT_USERNAME: "octocat",
+            INPUT_PASSWORD: "fake-token-for-login-test",
+            "INPUT_DELAYS-SECONDS": "0",
+          },
+          stdout: "ignore",
+          stderr: "pipe",
+        },
+      );
+      const [code, output] = await Promise.all([
+        child.exited,
+        new Response(child.stderr).text(),
+      ]);
+      expect(code).toBe(1);
+      expect(output).toContain("title=registry-unavailable");
+      expect(output).toContain("after 3 attempts");
+      expect(output.match(/retrying/gu)).toHaveLength(2);
+      expect(output).not.toContain("ghcr.io/token?");
+      expect(output).not.toContain("fake-token-for-login-test");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

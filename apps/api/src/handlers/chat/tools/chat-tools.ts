@@ -34,11 +34,15 @@ import { createAutoApplySuggestChangesTools } from "@/api/handlers/chat/tools/au
 import { createBoeTools } from "@/api/handlers/chat/tools/boe-tools";
 import { createBrowserControlTool } from "@/api/handlers/chat/tools/browser-control-tool";
 import { createBrowserSiteNotesTools } from "@/api/handlers/chat/tools/browser-site-notes-tools";
-import { createBusinessRegistryTools } from "@/api/handlers/chat/tools/business-registry-tools";
+import {
+  createBusinessRegistryFilingTools,
+  createBusinessRegistryTools,
+} from "@/api/handlers/chat/tools/business-registry-tools";
 import { createChatHistoryTools } from "@/api/handlers/chat/tools/chat-history-tools";
 import { auditChatToolExecutions } from "@/api/handlers/chat/tools/chat-tool-execution-audit";
 import { createConnectorTools } from "@/api/handlers/chat/tools/connector-tools";
 import { createCounterpartyCheckTools } from "@/api/handlers/chat/tools/counterparty-check-tools";
+import { createCourtProceedingTools } from "@/api/handlers/chat/tools/court-proceeding-tools";
 import {
   CREATE_DOCUMENT_TOOL_NAME,
   createCreateDocumentTool,
@@ -56,7 +60,6 @@ import {
   createSuggestChangesTools,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
-import { createInfosoudTools } from "@/api/handlers/chat/tools/infosoud-tools";
 import { createOrgTools } from "@/api/handlers/chat/tools/org-tools";
 import {
   createPastChatTools,
@@ -155,6 +158,7 @@ import { FIELD_VALUE_WRITE_PERMISSIONS } from "@/api/lib/fields/write-field";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import type { SignedDownloadSource } from "@/api/lib/s3-presign";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -355,11 +359,14 @@ type ChatExecutionTools = ChatCodeModeToolMap;
 type SkillTools = ReturnType<typeof createSkillTools>;
 type SkillPackageTools = ReturnType<typeof createSkillPackageTools>;
 type BusinessRegistryTools = ReturnType<typeof createBusinessRegistryTools>;
+type BusinessRegistryFilingTools = ReturnType<
+  typeof createBusinessRegistryFilingTools
+>;
 type CounterpartyCheckTools = ReturnType<typeof createCounterpartyCheckTools>;
 type BoeTools = ReturnType<typeof createBoeTools>;
 type BrowserControlTools = ReturnType<typeof createBrowserControlTool>;
 type BrowserSiteNotesTools = ReturnType<typeof createBrowserSiteNotesTools>;
-type InfosoudTools = ReturnType<typeof createInfosoudTools>;
+type CourtProceedingTools = ReturnType<typeof createCourtProceedingTools>;
 /**
  * `suggest_changes` is one tool name with two registrations: the manual,
  * client-executed queue variant and the automatic, server-executed apply
@@ -426,11 +433,12 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   SkillPackageTools &
   CurrentSkillEditTools &
   BusinessRegistryTools &
+  BusinessRegistryFilingTools &
   CounterpartyCheckTools &
   BoeTools &
   BrowserControlTools &
   BrowserSiteNotesTools &
-  InfosoudTools &
+  CourtProceedingTools &
   WorkspaceTools &
   SuggestChangesTools &
   FolioAgentDocTools &
@@ -565,6 +573,11 @@ export type GetChatToolsProps = {
    * call refused as defective in one toolset stays refused in the others.
    */
   toolDefectMemo: ChatToolDefectMemo;
+  /**
+   * Who a download link a tool issues is bound to: the member's browser
+   * session (`callerDownloadSource(session)`), or a background caller.
+   */
+  downloadSource: SignedDownloadSource;
   /** Rebuilds live authority for each delayed registry read or write. */
   resolveCurrentExecutionContext?: Parameters<
     typeof buildChatWriteTools
@@ -1051,15 +1064,46 @@ const resolveMemoryEnabled = (props: GetChatToolsProps) => {
   });
 };
 
-// An organization can switch off each native public-source tool by slug.
-const nativeSourceTools = (
-  disabledNativeToolSlugs: readonly string[] | undefined,
-) => ({
+const nativeSourceTools = ({
+  disabledNativeToolSlugs,
+  organizationId,
+  sourceScopes,
+  thirdPartyBoundary,
+}: Pick<GetChatToolsProps, "disabledNativeToolSlugs" | "organizationId"> & {
+  sourceScopes: readonly ChatSourceScope[];
+  thirdPartyBoundary: ChatThirdPartyBoundary;
+}) => ({
   boeTools: disabledNativeToolSlugs?.includes("boe") ? {} : createBoeTools(),
-  infosoudTools: disabledNativeToolSlugs?.includes("infosoud")
-    ? {}
-    : createInfosoudTools(),
+  courtProceedingTools:
+    thirdPartyBoundary.type === "raw" &&
+    !disabledNativeToolSlugs?.includes("infosoud")
+      ? createCourtProceedingTools(
+          actionRequestObserver(
+            organizationId,
+            ACTION_COST_CALL_KIND.registryRequest,
+          ),
+          { sourceScope: sourceScopes.length === 0 ? "unscoped" : "case-law" },
+        )
+      : {},
 });
+
+/**
+ * The Czech Collection of Deeds rides on the Czech company register: an
+ * organization without it pays no tokens. Filings name people and carry whole
+ * documents, so anonymized or source-scoped turns never see them.
+ */
+export const businessRegistryFilingToolsForTurn = ({
+  sourceScopes,
+  thirdPartyBoundary,
+  ...options
+}: Parameters<typeof createBusinessRegistryFilingTools>[0] & {
+  sourceScopes: readonly ChatSourceScope[];
+  thirdPartyBoundary: ChatThirdPartyBoundary;
+}) =>
+  thirdPartyBoundary.type === "raw" && sourceScopes.length === 0
+    ? createBusinessRegistryFilingTools(options)
+    : {};
+
 type CreateConnectorToolsForTurnProps = Pick<
   GetChatToolsProps,
   | "delegationDepth"
@@ -1154,6 +1198,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     activeFile,
     refRegistry,
     toolDefectMemo,
+    downloadSource,
     resolveCurrentExecutionContext,
     thirdPartyBoundary,
     hasActiveDocxEditClient,
@@ -1309,15 +1354,28 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     ),
     scopeCall: businessRegistryCallScope(registryScope),
   });
+  const businessRegistryFilingTools = businessRegistryFilingToolsForTurn({
+    enabledHandlers: businessRegistryHandlers,
+    organizationId,
+    userId,
+    scopedDb,
+    refRegistry,
+    downloadSource,
+    sourceScopes,
+    thirdPartyBoundary,
+  });
   // Findings name natural persons with birth dates and identifiers, which the
   // anonymization boundary cannot redact, so anonymized chat never sees them.
   const counterpartyCheckTools =
     thirdPartyBoundary.type === "raw"
       ? createCounterpartyCheckTools({ scopedDb, organizationId })
       : {};
-  const { boeTools, infosoudTools } = nativeSourceTools(
+  const { boeTools, courtProceedingTools } = nativeSourceTools({
     disabledNativeToolSlugs,
-  );
+    organizationId,
+    sourceScopes,
+    thirdPartyBoundary,
+  });
   const { browserControlTools, browserSiteNotesTools } = browserToolsForTurn({
     browserExtension: personal.browserExtension,
     forValidation,
@@ -1652,11 +1710,12 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ...skillTools,
       ...skillPackageTools,
       ...businessRegistryTools,
+      ...businessRegistryFilingTools,
       ...counterpartyCheckTools,
       ...boeTools,
       ...browserControlTools,
       ...browserSiteNotesTools,
-      ...infosoudTools,
+      ...courtProceedingTools,
       ...workspaceTools,
       ...templateTools,
       ...templateAuthoringTools,
@@ -1763,10 +1822,17 @@ export const getChatTools = (props: GetChatToolsProps): ChatToolMap => {
   });
 };
 
+/** The download source of a tool set built only for its schemas or names. */
+export const NEVER_EXECUTED_DOWNLOAD_SOURCE: SignedDownloadSource = {
+  kind: "background",
+  reason: "tool set built without execution",
+};
+
 type GetChatValidationToolsProps = Omit<
   GetChatToolsProps,
   | "featureAccessSnapshot"
   | "docxSuggestionSurface"
+  | "downloadSource"
   | "hasActiveDocxEditClient"
   | "hasActiveDocxFileClient"
   | "purpose"
@@ -1797,4 +1863,5 @@ export const getChatValidationTools = (
     // Persisted calls may come from either surface; the file overlay's
     // operation set is the superset.
     docxSuggestionSurface: DOCX_SUGGESTION_SURFACE.fileOverlay,
+    downloadSource: NEVER_EXECUTED_DOWNLOAD_SOURCE,
   });

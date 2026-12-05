@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
+import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
 import { stellaToast } from "@stll/ui/toast";
 
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -331,6 +332,28 @@ describe("notifyUserError", () => {
       id: "action_not_enabled",
       type: "info",
     });
+  });
+});
+
+describe("notifyUserError with a progress toast", () => {
+  test("a re-authentication notice closes the caller's toast", () => {
+    const error = { code: MCP_HANDOFF_STEP_UP_REQUIRED };
+    spyOn(getAnalytics(), "captureError").mockImplementation(() => undefined);
+    const add = spyOn(stellaToast, "add").mockReturnValue("sign-in-toast");
+    const update = spyOn(stellaToast, "update").mockImplementation(
+      () => undefined,
+    );
+    const close = spyOn(stellaToast, "close").mockImplementation(
+      () => undefined,
+    );
+
+    expect(
+      notifyUserError(error, FAILURE, { toastId: "signing-progress" }),
+    ).toBe(false);
+
+    expect(add).toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(close.mock.calls.map(([id]) => id)).toContain("signing-progress");
   });
 });
 

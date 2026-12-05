@@ -409,11 +409,11 @@ describe("write ref mediation (via the WRITE_TOOL_REF_FIELD_MAP)", () => {
     );
 
     const dehydrated = dehydrateRefs({
-      args: { entity_id: entityRef, property_id: propertyRef },
+      args: { document_id: entityRef, property_id: propertyRef },
       inputRefs: WRITE_TOOL_REF_FIELD_MAP.set_field_value.inputRefs,
       refRegistry: registry,
     }).unwrap();
-    expect(dehydrated.args["entity_id"]).toBe(
+    expect(dehydrated.args["document_id"]).toBe(
       "c09ec856-d945-5ecc-82e3-bb5382165f34",
     );
     expect(dehydrated.args["property_id"]).toBe(

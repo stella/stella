@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import { isChatClientRequestActive } from "@/components/chat/chat-ui-tools";
+import { isChatTurnGenerating } from "@/components/chat/chat-user-actions";
 import {
   createChatRuntime,
   resetChatRequestStateForTests,
@@ -23,6 +25,9 @@ import { toSafeId } from "@/lib/safe-id";
 
 const THREAD_ID = toChatThreadId("thread-session-ended");
 const TURN_ID = toSafeId<"chatTurn">("018f0000-0000-7000-8000-0000000000e1");
+const NEXT_TURN_ID = toSafeId<"chatTurn">(
+  "018f0000-0000-7000-8000-0000000000e3",
+);
 const RUN_ID = "run-session-ended";
 const ANSWER_ID = "answer-session-ended";
 const USER_TEXT = "Summarise the lease";
@@ -70,7 +75,35 @@ const droppedAnswerStream = (headers: Record<string, string> = {}) => {
 type Server = {
   /** Every request the page sent, as `METHOD action`, in order. */
   log: string[];
+  /** The member signs in again: the next send is answered in full. */
+  signIn: () => void;
 };
+
+const NEXT_RUN_ID = "run-after-sign-in";
+const NEXT_ANSWER = "Twelve months";
+
+/** A whole answer to a send made after signing in again. */
+const finishedAnswerStream = () =>
+  new Response(
+    [
+      { type: "RUN_STARTED", runId: NEXT_RUN_ID, threadId: THREAD_ID },
+      { type: "TEXT_MESSAGE_START", messageId: "next", role: "assistant" },
+      { type: "TEXT_MESSAGE_CONTENT", messageId: "next", delta: NEXT_ANSWER },
+      { type: "TEXT_MESSAGE_END", messageId: "next" },
+      { type: "RUN_FINISHED", runId: NEXT_RUN_ID, threadId: THREAD_ID },
+    ]
+      .map(
+        (event, index) =>
+          `id: ${index + 1}\ndata: ${JSON.stringify(event)}\n\n`,
+      )
+      .join(""),
+    {
+      headers: {
+        "Content-Type": "text/event-stream",
+        [CHAT_TURN_ID_HEADER]: NEXT_TURN_ID,
+      },
+    },
+  );
 
 const requestAction = (input: RequestInfo | URL): string => {
   const url = new URL(input instanceof Request ? input.url : input);
@@ -90,7 +123,13 @@ const installServer = ({
   firstAnswer: "join" | "send";
   refusal: (typeof REFUSALS)[number];
 }): Server => {
-  const server: Server = { log: [] };
+  let signedIn = false;
+  const server: Server = {
+    log: [],
+    signIn: () => {
+      signedIn = true;
+    },
+  };
   let served = false;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -113,6 +152,9 @@ const installServer = ({
           served = true;
           return droppedAnswerStream();
         }
+      }
+      if (signedIn && action === "chat") {
+        return finishedAnswerStream();
       }
       return Response.json(refusal.body, { status: refusal.status });
     },
@@ -148,17 +190,25 @@ const openPage = ({
   return { errors, reloads: () => reloads, runtime };
 };
 
-/** Resolves once the page has stopped working on its request: the change
- *  that ends it reaches the runtime's subscribers at once. */
-const settle = async (runtime: ChatRuntime) => {
-  const stopped = () => {
-    const snapshot = runtime.getSnapshot();
-    return (
-      !snapshot.isLoading &&
-      !snapshot.reconnecting &&
-      snapshot.error !== undefined
-    );
-  };
+type Settled = (snapshot: ReturnType<ChatRuntime["getSnapshot"]>) => boolean;
+
+/** The page has stopped working on its request. A refused reconnect always
+ *  gets it there. */
+const requestStopped: Settled = (snapshot) =>
+  !snapshot.isLoading && !snapshot.reconnecting && snapshot.error !== undefined;
+
+/**
+ * The send has stopped and its session has ended the run it followed. A
+ * failed send queues the end of its run behind the chunks it received, so
+ * the session can end the run just after the request stops.
+ */
+const sendStopped: Settled = (snapshot) =>
+  requestStopped(snapshot) && !snapshot.sessionGenerating;
+
+/** Resolves once `settled` holds: the change that ends it reaches the
+ *  runtime's subscribers at once. */
+const settle = async (runtime: ChatRuntime, settled: Settled) => {
+  const stopped = () => settled(runtime.getSnapshot());
   if (stopped()) {
     return;
   }
@@ -208,17 +258,13 @@ describe("a chat page whose session ends while an answer streams", () => {
               ),
             }),
         );
-        await settle(page.runtime);
+        await settle(page.runtime, sendStopped);
         await sent;
         const snapshot = page.runtime.getSnapshot();
 
         // One send, then exactly one reconnect probe that was refused.
         expect(server.log).toEqual(["POST chat", "GET resume"]);
         expect(page.reloads()).toBe(0);
-        expect(snapshot).toMatchObject({
-          isLoading: false,
-          reconnecting: false,
-        });
         // What the page already showed stays: the question and the part of
         // the answer that arrived before the connection dropped.
         expect(textOf(snapshot.messages, "user")).toBe(USER_TEXT);
@@ -245,8 +291,11 @@ describe("a chat page whose session ends while an answer streams", () => {
       });
       const unsubscribe = page.runtime.subscribe(() => undefined);
       try {
-        await settle(page.runtime);
+        await settle(page.runtime, requestStopped);
         const snapshot = page.runtime.getSnapshot();
+        // The session ends the run it followed as the request stops, so the
+        // page shows no turn running.
+        expect(snapshot.sessionGenerating).toBe(false);
 
         // The loader's probe, the join's own probe and the join, then one
         // refused reconnect probe.
@@ -257,10 +306,6 @@ describe("a chat page whose session ends while an answer streams", () => {
           "GET resume",
         ]);
         expect(page.reloads()).toBe(0);
-        expect(snapshot).toMatchObject({
-          isLoading: false,
-          reconnecting: false,
-        });
         expect(textOf(snapshot.messages, "user")).toBe(USER_TEXT);
         expect(textOf(snapshot.messages, "assistant")).toBe(PARTIAL_ANSWER);
         expect(chatRefusal(snapshot.error)?.status).toBe(refusal.status);
@@ -268,5 +313,89 @@ describe("a chat page whose session ends while an answer streams", () => {
         unsubscribe();
       }
     });
+
+    test(`after a ${refusal.status} reconnect while rejoining, the next answer ends its turn`, async () => {
+      const server = installServer({ firstAnswer: "join", refusal });
+      const page = openPage({
+        activeTurnId: TURN_ID,
+        initialMessages: [
+          {
+            id: "question",
+            role: "user",
+            parts: [{ type: "text", content: USER_TEXT }],
+          },
+        ],
+      });
+      const unsubscribe = page.runtime.subscribe(() => undefined);
+      try {
+        await settle(page.runtime, requestStopped);
+        server.signIn();
+        await sendThreadChatMessage(page.runtime, {
+          content: "How long is the term?",
+          id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e4"),
+        });
+        const snapshot = page.runtime.getSnapshot();
+
+        expect(textOf(snapshot.messages, "assistant")).toEndWith(NEXT_ANSWER);
+        // What the composer and the Stop button read: the turn is over, so a
+        // new message is sent rather than held behind it.
+        expect(
+          isChatTurnGenerating({
+            hasError: snapshot.error !== undefined,
+            messages: snapshot.messages,
+            requestActive:
+              snapshot.reconnecting ||
+              isChatClientRequestActive(snapshot.status),
+            sessionGenerating: snapshot.sessionGenerating,
+            stopStatus: snapshot.stop.status,
+          }),
+        ).toBe(false);
+      } finally {
+        unsubscribe();
+      }
+    });
   }
+
+  test("the text that arrived before a dropped send shows no later than the stop", async () => {
+    installServer({ firstAnswer: "send", refusal: REFUSALS[0] });
+    // Every chunk outlasts the client's processing budget, so it hands the
+    // rest of the stream to the next host turn after each one.
+    const now = Object.getOwnPropertyDescriptor(performance, "now");
+    let clock = 0;
+    Object.defineProperty(performance, "now", {
+      configurable: true,
+      value: () => (clock += 10),
+    });
+    const page = openPage({ activeTurnId: null, initialMessages: [] });
+    // The answer as each subscriber saw it when the page first showed the
+    // send as stopped.
+    const shownAtStop: string[] = [];
+    const unsubscribe = page.runtime.subscribe(() => {
+      const snapshot = page.runtime.getSnapshot();
+      if (
+        shownAtStop.length === 0 &&
+        snapshot.turnsStarted > 0 &&
+        !snapshot.isLoading
+      ) {
+        shownAtStop.push(textOf(snapshot.messages, "assistant"));
+      }
+    });
+    try {
+      await Result.tryPromise(
+        async () =>
+          await sendThreadChatMessage(page.runtime, {
+            content: USER_TEXT,
+            id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e5"),
+          }),
+      );
+      await settle(page.runtime, sendStopped);
+
+      expect(shownAtStop).toEqual([PARTIAL_ANSWER]);
+    } finally {
+      unsubscribe();
+      if (now !== undefined) {
+        Object.defineProperty(performance, "now", now);
+      }
+    }
+  });
 });

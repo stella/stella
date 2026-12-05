@@ -3,9 +3,24 @@ import { appendFileSync } from "node:fs";
 import { setTimeout as sleepMs } from "node:timers/promises";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status.ts";
+import {
+  REGISTRY_ATTEMPT_MS,
+  REGISTRY_BACKOFF_MS,
+  retryRegistryOperation,
+} from "./registry-retry.ts";
 
 const NON_RETRYABLE_AUTH_ERROR =
-  /incorrect username or password|invalid username or password|bad credentials/iu;
+  /incorrect username or password|invalid username or password|bad credentials|unauthorized: authentication required|401 unauthorized|403 forbidden/iu;
+
+type LoginAttempt =
+  | { kind: "authenticated"; index: number }
+  | {
+      kind:
+        | "registry-authentication"
+        | "registry-unavailable"
+        | "docker-login-execution";
+      status: number;
+    };
 
 export const isNonRetryableLoginError = (output: string): boolean =>
   NON_RETRYABLE_AUTH_ERROR.test(output);
@@ -42,9 +57,6 @@ const parseDelays = (raw: string, fallback: readonly number[]): number[] => {
 };
 
 const defaultSleep = async (seconds: number): Promise<void> => {
-  if (seconds <= 0) {
-    return;
-  }
   await sleepMs(seconds * 1000);
 };
 
@@ -81,8 +93,20 @@ export const runDockerLogin = async (
   const username = options.username.trim();
   const password = options.password;
   const logout = (options.logout ?? "true").trim() || "true";
-  const attempts = options.attempts ?? 3;
-  const delays = options.delaysSeconds ?? [5, 15];
+  const maxAttempts = REGISTRY_BACKOFF_MS.length + 1;
+  const attempts = Math.min(
+    maxAttempts,
+    Math.max(1, options.attempts ?? maxAttempts),
+  );
+  const delays = options.delaysSeconds ?? [];
+  const backoffMs = REGISTRY_BACKOFF_MS.slice(0, attempts - 1).map(
+    (fallback, index) => {
+      const delay = delays[Math.min(index, delays.length - 1)];
+      return delay === undefined
+        ? fallback
+        : Math.min(15, Math.max(0, delay)) * 1000;
+    },
+  );
   const dockerBin = options.dockerBin ?? "docker";
   const sleep = options.sleep ?? defaultSleep;
   const target = registry || "Docker Hub";
@@ -103,68 +127,60 @@ export const runDockerLogin = async (
     args.push(registry);
   }
 
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const result = spawnSync(dockerBin, args, {
-      input: `${password}\n`,
-      encoding: "utf-8",
-      maxBuffer: 1024 * 1024,
-      timeout: 30_000,
-      killSignal: "SIGKILL",
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-
-    if (result.stdout) {
-      process.stdout.write(result.stdout);
-    }
-    if (result.stderr) {
-      process.stderr.write(result.stderr);
-    }
-
-    if (result.error) {
-      process.stderr.write(
-        `docker-login: spawn failed: ${result.error.message}\n`,
-      );
-    }
-
-    const status = childExitStatus(result);
-    if (status === 0 && !result.error) {
-      if (attempt > 1) {
-        process.stderr.write(
-          `::warning::docker login ${escapeCommandData(target)} succeeded on attempt ${attempt}/${attempts}\n`,
-        );
-      }
-      saveState(options.statePath, {
-        logged_in: "true",
-        registry,
-        logout,
+  const result = await retryRegistryOperation<LoginAttempt>({
+    attempt: (index) => {
+      const child = spawnSync(dockerBin, args, {
+        input: `${password}\n`,
+        encoding: "utf-8",
+        maxBuffer: 1024 * 1024,
+        timeout: REGISTRY_ATTEMPT_MS,
+        killSignal: "SIGKILL",
+        stdio: ["pipe", "pipe", "pipe"],
       });
-      return 0;
-    }
-
-    const combined = `${result.stdout}\n${result.stderr}`;
-    if (isNonRetryableLoginError(combined)) {
+      const status = childExitStatus(child);
+      if (status === 0 && !child.error) {
+        return { kind: "authenticated", index };
+      }
+      if (
+        child.error &&
+        !("code" in child.error && child.error.code === "ETIMEDOUT")
+      ) {
+        return { kind: "docker-login-execution", status: status || 1 };
+      }
+      // Docker diagnostics can contain the registry's token URL and query.
+      const kind = isNonRetryableLoginError(`${child.stdout}\n${child.stderr}`)
+        ? "registry-authentication"
+        : "registry-unavailable";
+      return { kind, status: status || 1 };
+    },
+    shouldRetry: ({ kind }) => kind === "registry-unavailable",
+    wait: async (delay) => {
       process.stderr.write(
-        `::error::docker login ${escapeCommandData(target)} failed with non-retryable credentials error (exit ${status})\n`,
+        `docker login ${escapeCommandData(target)}: registry unavailable; retrying in ${delay / 1000}s\n`,
       );
-      return status || 1;
-    }
-
-    if (attempt === attempts) {
+      await sleep(delay / 1000);
+    },
+    backoffMs,
+  });
+  if (result.kind === "authenticated") {
+    process.stdout.write(`Login Succeeded (${escapeCommandData(target)})\n`);
+    if (result.index > 0) {
       process.stderr.write(
-        `::error::docker login ${escapeCommandData(target)} failed after ${attempts} attempts (exit ${status})\n`,
+        `::warning::docker login ${escapeCommandData(target)} succeeded on attempt ${result.index + 1}/${attempts}\n`,
       );
-      return status || 1;
     }
-
-    const delayIndex = Math.min(attempt - 1, delays.length - 1);
-    const delay = delays[delayIndex] ?? 5;
-    process.stderr.write(
-      `docker-login: attempt ${attempt}/${attempts} failed for ${target} (exit ${status}); retrying in ${delay}s\n`,
-    );
-    await sleep(delay);
+    saveState(options.statePath, { logged_in: "true", registry, logout });
+    return 0;
   }
-
-  return 1;
+  const detail = {
+    "registry-unavailable": `Registry unavailable after ${attempts} attempts`,
+    "registry-authentication": "Registry rejected the credentials",
+    "docker-login-execution": "Docker login could not run",
+  }[result.kind];
+  process.stderr.write(
+    `::error title=${result.kind}::docker login ${escapeCommandData(target)}: ${detail}\n`,
+  );
+  return result.status;
 };
 
 export type DockerLogoutOptions = {
@@ -213,8 +229,8 @@ export const runDockerLoginFromEnv = async (): Promise<void> => {
       logout: process.env["INPUT_LOGOUT"] ?? "true",
       attempts: parsePositiveInt(process.env["INPUT_ATTEMPTS"] ?? "3", 3),
       delaysSeconds: parseDelays(
-        process.env["INPUT_DELAYS-SECONDS"] ?? "5 15",
-        [5, 15],
+        process.env["INPUT_DELAYS-SECONDS"] ?? "",
+        REGISTRY_BACKOFF_MS.map((delay) => delay / 1000),
       ),
       statePath: process.env["GITHUB_STATE"],
     }),

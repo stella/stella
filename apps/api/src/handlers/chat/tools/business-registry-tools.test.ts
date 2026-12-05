@@ -8,7 +8,7 @@ import { businessRegistryCallScope } from "@/api/handlers/chat/tools/source-scop
 import { toSafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import type { RegistryHandler } from "@/api/lib/business-registries/dispatch";
-import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import { ChatToolError, HandlerError } from "@/api/lib/errors/tagged-errors";
 
 import {
   BUSINESS_REGISTRY_LOOKUP_TOOL_NAME,
@@ -55,6 +55,56 @@ describe("createBusinessRegistryTools", () => {
       ],
     });
     expect(tools[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME]).toBeDefined();
+  });
+
+  test("an omitted GLEIF selection returns the explicit registry to use", async () => {
+    const tool = createBusinessRegistryTools({
+      organizationId: toSafeId<"organization">("fixture-org"),
+      enabledHandlers: [BUSINESS_REGISTRY_DISPATCH.gleif],
+    })[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME];
+    const execute =
+      tool?.execute ?? panic("Expected an executable registry tool");
+    expect(
+      await execute(
+        { jurisdiction: "001", query: "HWUPKR0MPOU8FGXBT394" },
+        { emitCustomEvent: () => undefined },
+      ),
+    ).toEqual({
+      error: "Select a registry for jurisdiction 001.",
+      hint: 'Pass registry: "gleif".',
+    });
+  });
+
+  test("passes registry retry advice through to chat callers", async () => {
+    const tool = createBusinessRegistryTools({
+      organizationId: toSafeId<"organization">("fixture-org"),
+      enabledHandlers: [
+        {
+          ...BUSINESS_REGISTRY_DISPATCH["us-fdic"],
+          lookup: async () =>
+            new HandlerError({
+              status: 502,
+              code: "upstream_unavailable",
+              message: "The public registry has reached its request limit.",
+              retryable: true,
+              retryAfterMs: 30_000,
+            }),
+        },
+      ],
+    })[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME];
+    const execute =
+      tool?.execute ?? panic("Expected an executable registry tool");
+
+    expect(
+      await execute(
+        { jurisdiction: "US", registry: "us-fdic", query: "3511" },
+        { emitCustomEvent: () => undefined },
+      ),
+    ).toEqual({
+      error: "The public registry has reached its request limit.",
+      retryable: true,
+      retryAfterMs: 30_000,
+    });
   });
 
   test("accepts the EU pseudo-jurisdiction (VIES)", () => {
@@ -212,17 +262,22 @@ describe("a jurisdiction with more than one register", () => {
 
     await execute({ jurisdiction: "SK", query: "31333532" }, context);
     await execute(
-      { jurisdiction: "SK", query: "31333532", registry: "rpo" },
+      {
+        jurisdiction: "SK",
+        query: "31333532",
+        registry: "orsr",
+        detail: "full",
+      },
       context,
     );
 
-    expect(calls).toEqual(["orsr", "rpo"]);
+    expect(calls).toEqual(["rpo", "orsr"]);
   });
 
-  test("uses the only enabled register when the default is off", async () => {
+  test("does not use ORSR as a fallback when RPO is off", async () => {
     const calls: string[] = [];
     const { execute } = executorFor([
-      recordingHandler(BUSINESS_REGISTRY_DISPATCH.rpo, calls),
+      recordingHandler(BUSINESS_REGISTRY_DISPATCH.orsr, calls),
     ]);
 
     await execute(
@@ -230,7 +285,28 @@ describe("a jurisdiction with more than one register", () => {
       { emitCustomEvent: () => undefined },
     );
 
-    expect(calls).toEqual(["rpo"]);
+    expect(calls).toEqual([]);
+  });
+
+  test("rejects ordinary ORSR requests without reaching the register", async () => {
+    const calls: string[] = [];
+    const { execute } = executorFor([
+      recordingHandler(BUSINESS_REGISTRY_DISPATCH.orsr, calls),
+      recordingHandler(BUSINESS_REGISTRY_DISPATCH.rpo, calls),
+    ]);
+
+    const error = await rejectionOf(
+      Promise.resolve(
+        execute(
+          { jurisdiction: "SK", registry: "orsr", query: "31333532" },
+          { emitCustomEvent: () => undefined },
+        ),
+      ),
+    );
+    expect(String(error)).toContain(
+      "ORSR requires a Slovak IČO and full detail",
+    );
+    expect(calls).toEqual([]);
   });
 
   test("refuses a register that does not cover the jurisdiction", async () => {
@@ -268,7 +344,6 @@ describe("a jurisdiction with more than one register", () => {
       input: Parameters<typeof execute>[0],
     ): Promise<unknown> => await execute(input, context);
 
-    // The default SK register is orsr; the chip names rpo, so rpo answers.
     await call({ jurisdiction: "SK", query: "31333532" });
     expect(calls).toEqual(["rpo"]);
 
@@ -297,6 +372,8 @@ describe("a jurisdiction with more than one register", () => {
         registry: { enum: ["orsr", "rpo"] },
       },
     });
-    expect(JSON.stringify(schema)).toContain("rpo (SK) covers every Slovak");
+    expect(JSON.stringify(schema)).toContain(
+      "Select orsr only for full commercial-register history or filing metadata",
+    );
   });
 });

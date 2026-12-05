@@ -28,7 +28,7 @@ import {
 } from "@/components/workspaces/view-grouping-controls";
 import { FilterChips } from "@/components/workspaces/view-toolbar-filters";
 import { usePermissions } from "@/hooks/use-permissions";
-import { getLangDir, useI18nStore } from "@/i18n/i18n-store";
+import { getLangDir, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -90,7 +90,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
   const compact = useIsMobile();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const direction = useI18nStore((state) => getLangDir(state.lang));
+  const direction = useI18nStore((state) => getLangDir(selectLang(state)));
   const userId = useAuthenticatedUser().id;
   const saved = useQuery(entityViewsOptions(organizationId, userId));
   const sortProperties = useEntityViewSortProperties();
@@ -518,6 +518,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                 canEditView && (
                   <EntityViewToolbarOverflow
                     key={activeView.id}
+                    layout={layout}
                     filters={filterControls}
                     sorts={sortControls}
                     settings={

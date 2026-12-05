@@ -387,6 +387,7 @@ import {
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import type { ExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { brandPersistedChatMessageId } from "@/api/lib/safe-id-boundaries";
 import {
   extractFileTextResult,
@@ -1864,6 +1865,7 @@ const acceptIncomingTurn = async ({
           isEdit || isExplicitRegeneration
             ? CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite
             : CHAT_MEMBER_MESSAGE_PLACEMENT.append,
+        plannedContextMode: thread.data.writeAccess.contextMode,
         plannedOnHistory,
         ...(isEdit ? { refuseTurn: refuseChatUserMessageEditTurn } : {}),
         turnAcceptance,
@@ -3642,6 +3644,7 @@ export const createSendMessage = (
           grants: chatToolGrants,
           tools: getChatTools({
             ...chatToolContext,
+            downloadSource: callerDownloadSource(session),
             sourceScopes,
             mentionedEntities: chatContext.mentionedEntities,
             externalConnectors,

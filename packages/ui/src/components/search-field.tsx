@@ -7,6 +7,10 @@ import { CONTROL_SIZE } from "../lib/control-size";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./input-group";
+import {
+  SEARCH_FIELD_COMPACT_GROUP_CLASS,
+  SEARCH_FIELD_GROUP_CLASS,
+} from "./search-field-classes";
 
 type SearchFieldProps = Omit<
   React.ComponentProps<typeof InputGroupInput>,
@@ -28,14 +32,9 @@ type SearchFieldProps = Omit<
  * hundred rows.
  *
  * On a phone a field that stands on its own grows to a finger's 44px. A
- * `size="sm"` field sits in a toolbar row beside `xs` buttons, so it keeps its
- * compact height there: at 44px it would fill the row from border to border.
- * Under a coarse pointer it reaches 44px all the same, through an invisible
- * area above and below the drawn field (never to the sides, where the row's
- * buttons sit) that focuses the input.
+ * `size="sm"` field sits in a toolbar row beside `xs` buttons and is drawn at
+ * their height at every width (see `./search-field-classes.ts`).
  */
-const COMPACT_TOUCH_TARGET_CLASS =
-  "isolate pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:top-1/2 pointer-coarse:after:-z-10 pointer-coarse:after:min-h-11 pointer-coarse:after:-translate-y-1/2";
 
 /** A press on the group's own area, outside its input and buttons, types. */
 const focusInputOnGroupPress = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -60,8 +59,8 @@ const SearchField = ({
   <InputGroup
     className={cn(
       size === CONTROL_SIZE.sm
-        ? COMPACT_TOUCH_TARGET_CLASS
-        : "min-h-11 sm:min-h-0",
+        ? SEARCH_FIELD_COMPACT_GROUP_CLASS
+        : SEARCH_FIELD_GROUP_CLASS,
       groupClassName,
     )}
     onMouseDown={focusInputOnGroupPress}
@@ -99,7 +98,9 @@ const SearchField = ({
           onClick={() => {
             onValueChange("");
           }}
-          size="icon-xs"
+          // The compact field's clear action fits inside its line, so
+          // typing never grows the field.
+          size={size === CONTROL_SIZE.sm ? "icon-2xs" : "icon-xs"}
           type="button"
           variant="ghost"
         >

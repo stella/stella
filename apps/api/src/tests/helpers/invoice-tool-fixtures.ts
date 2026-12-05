@@ -7,7 +7,7 @@ import type { databaseRelations } from "@/api/db/database-relations";
 import type { INVOICE_DETAIL_RELATIONS } from "@/api/lib/billing/invoice-detail";
 import type { INVOICE_CREDITED_AMOUNT_EXTRA } from "@/api/lib/billing/invoice-payments";
 import { toSafeId } from "@/api/lib/branded-types";
-import type { LIST_INVOICES_LIST_PROJECTION } from "@/api/lib/chat/projections";
+import type { LIST_INVOICES_PROJECTION } from "@/api/lib/chat/projections";
 
 // Derive the loaded row from the production relation selection, so a new
 // required relation cannot disappear behind a permissive database double.
@@ -80,7 +80,7 @@ export const invoiceDetailRowFixture = (options: InvoiceDetailFixtureOptions) =>
 // outstanding and replaces its private cursor timestamp with the opaque page
 // cursor.
 type InvoiceListRow = Omit<
-  v.InferInput<typeof LIST_INVOICES_LIST_PROJECTION>["invoices"][number],
+  v.InferInput<typeof LIST_INVOICES_PROJECTION>["invoices"][number],
   "outstandingAmount" | "settlement"
 > & { createdAtCursor: Date; creditedAmount: number };
 

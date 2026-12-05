@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import {
   loadLocaleMessages,
   RenderedI18nStoreProvider,
+  selectLoadedLang,
+  selectRenderedMessages,
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
@@ -21,7 +23,8 @@ const LocaleSnapshot = ({ suspended }: { suspended: boolean }) => {
   if (suspended) {
     use(release.promise);
   }
-  const { loadedLang, messages } = useI18nStore((state) => state);
+  const loadedLang = useI18nStore(selectLoadedLang);
+  const messages = useI18nStore(selectRenderedMessages);
   return createElement(
     "span",
     { "data-locale": loadedLang },
@@ -35,11 +38,7 @@ const streams = await Promise.all(
     const stream = await withRequestI18n(async () => {
       initializeRequestI18n({
         ...baseline,
-        lang: locale,
-        loadedLang: locale,
-        messages,
-        isLoaded: true,
-        hasLoadedOnce: true,
+        catalog: { status: "ready", lang: locale, messages },
       });
       return await renderToReadableStream(
         createElement(

@@ -58,6 +58,29 @@ const testFetchState = createTestFetch();
 
 const reconciliation = requireReconciliation(skUsAdapter);
 
+test.each([403, 429])(
+  "HTTP %s search refusal stays typed on crawl and reconciliation",
+  async (status) => {
+    const crawl = mockFetch({ search: [{ type: "status", status }] });
+    const result = await skUsAdapter.fetchPage("2021:0", {});
+    expect(result.isErr() ? result.error : undefined).toMatchObject({
+      httpStatus: status,
+      stopKind: "publisher_refusal",
+    });
+    expect(crawl.calls()).toBe(1);
+
+    const slice = mockFetch({ search: [{ type: "status", status }] });
+    const rejected = await rejectionOf(
+      reconciliation.listSlicePage({ slice: "2021-01", page: 0 }),
+    );
+    expect(rejected).toMatchObject({
+      httpStatus: status,
+      stopKind: "publisher_refusal",
+    });
+    expect(slice.calls()).toBe(1);
+  },
+);
+
 const storedReplayInput = (decision: IngestionResult) => {
   const objects = decision.sourceRawObjects ?? {};
   const refs = Object.fromEntries(
@@ -633,7 +656,9 @@ describe("sk-us listing identity", () => {
     });
     expect(
       skUsListingIdentity({ ...WITHOUT_DOCUMENT_ID, mkRSAPNumberOfFile: "" }),
-    ).toEqual({ type: "unidentifiable" });
+    ).toEqual({
+      type: "unidentifiable",
+    });
     expect(
       listingIdentityKey(
         skUsListingIdentity({
@@ -708,7 +733,9 @@ describe("sk-us row without a usable document id", () => {
     expect(page.decisions.at(0)?.sourceUrl).toBeUndefined();
     expect(
       decodeSourceRawEnvelope(page.decisions.at(0)?.sourceRaw ?? ""),
-    ).toEqual({ listing: JSON.stringify(WITHOUT_DOCUMENT_ID) });
+    ).toEqual({
+      listing: JSON.stringify(WITHOUT_DOCUMENT_ID),
+    });
     expect(stub.downloads()).toBe(0);
     expect(stub.facetCalls()).toBe(0);
   });
@@ -936,7 +963,11 @@ describe("sk-us listSlicePage", () => {
 
     expect(
       await reconciliation.listSlicePage({ slice: "1993-01", page: 0 }),
-    ).toEqual({ items: [], totalPages: 0, publisherCount: 0 });
+    ).toEqual({
+      items: [],
+      totalPages: 0,
+      publisherCount: 0,
+    });
   });
 
   test("a server error throws instead of reading as an empty slice", async () => {
@@ -1169,7 +1200,11 @@ describe("sk-us getTotalCount", () => {
 
     const count = await skUsAdapter.getTotalCount(AbortSignal.timeout(5000));
 
-    expect(count).toEqual({ type: "count", total: 53_605 });
+    expect(count).toEqual({
+      type: "count",
+      total: 53_605,
+      basis: "publisher-stated",
+    });
     expect(bodies).toHaveLength(1);
     const [body] = bodies;
     expect(body?.pageSize).toBe(1);

@@ -29,7 +29,7 @@ const TEMPLATE_CONDITION_DECISION_MODEL_OUTPUT_SCHEMA = v.strictObject({
   label: v.string(),
   state: v.literal("decided"),
   value: v.boolean(),
-  decided_by: v.literal("decision_model"),
+  decidedBy: v.literal("decision_model"),
   /** Probability of the side chosen, not of yes. */
   probability: v.number(),
 });
@@ -39,7 +39,7 @@ const TEMPLATE_CONDITION_NON_MODEL_OUTPUT_SCHEMA = v.strictObject({
   label: v.string(),
   state: v.literal("decided"),
   value: v.boolean(),
-  decided_by: v.picklist(["generative_model", "user"]),
+  decidedBy: v.picklist(["generative_model", "user"]),
 });
 
 /** A condition no tier settled. The fill renders it as if false, so it is
@@ -78,7 +78,7 @@ export const toFillConditionDecision = (
             label: condition.label,
             state: "decided",
             value: condition.value,
-            decided_by: "decision_model",
+            decidedBy: "decision_model",
             probability: condition.probability,
           };
         case "generative_model":
@@ -88,7 +88,7 @@ export const toFillConditionDecision = (
             label: condition.label,
             state: "decided",
             value: condition.value,
-            decided_by: condition.decidedBy,
+            decidedBy: condition.decidedBy,
           };
         default:
           condition satisfies never;
@@ -128,7 +128,7 @@ export const toPreviewConditionDecision = ({
             label,
             state: "decided",
             value: decision.value,
-            decided_by: decision.decidedBy,
+            decidedBy: decision.decidedBy,
           };
         case "decision_model":
           return {
@@ -136,7 +136,7 @@ export const toPreviewConditionDecision = ({
             label,
             state: "decided",
             value: decision.value,
-            decided_by: decision.decidedBy,
+            decidedBy: decision.decidedBy,
             probability: decision.probability,
           };
         default:

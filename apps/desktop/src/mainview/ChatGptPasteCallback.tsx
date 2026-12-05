@@ -21,7 +21,7 @@ export const ChatGptPasteCallback = ({
   const [submitting, setSubmitting] = useState(false);
   return (
     <Form
-      className="gap-2"
+      density="compact"
       onSubmit={(event) => {
         event.preventDefault();
         setSubmitting(true);

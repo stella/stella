@@ -420,8 +420,10 @@ const getMessages = createSafeRootHandler(
         const page = unwrapTxRead(
           await loadChatMessagePage({ tx, threadId, userId: ownerUserId }),
         );
+        // Decided by the page's own snapshot: a thread first shared after
+        // the thread read may hold a new co-worker's message on this page.
         // A private thread names no one, so its page pays for no lookup.
-        const authorship = thread.shared
+        const authorship = page.shared
           ? await readChatThreadAuthorshipOnTx({
               tx,
               organizationId: session.activeOrganizationId,

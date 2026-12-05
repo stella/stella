@@ -28,7 +28,7 @@ import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import {
   readAbsent,
   type ReadOutcome,
-  readOutcomeOfStatus,
+  readOutcomeForHttpStatus,
   readPresent,
   readUnavailable,
 } from "@/api/lib/errors/read-outcome";
@@ -66,7 +66,7 @@ const readOf = async (
       }),
     );
   }
-  const outcome = readOutcomeOfStatus(response.status, "document");
+  const outcome = readOutcomeForHttpStatus(response.status, "document");
   switch (outcome.type) {
     case "present":
       return readPresent(response);

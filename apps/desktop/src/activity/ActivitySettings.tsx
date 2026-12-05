@@ -51,7 +51,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
-  failureReason,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import { calendarDate, shiftDate } from "./activity-logic";
@@ -71,6 +71,7 @@ import type {
 import { TitlesAccessStrip } from "./ActivityCaptureDetails";
 import type { CaptureDetailsCommand } from "./ActivityCaptureDetails";
 import { ActivityRecordingControl } from "./ActivityRecordingControl";
+import { ActivityScopedExclusions } from "./ActivityScopedExclusions";
 import { ActivitySourceIcon } from "./ActivitySourceIcon";
 import { aiDraftsChoice } from "./billing-draft-logic";
 import { useBillingDraftSettings } from "./billing-draft-settings";
@@ -112,7 +113,8 @@ type ActivitySettingsCommand =
   | "activity_set_calendar_source"
   | "activity_set_detect_calls"
   | "activity_set_recording_status"
-  | "activity_set_retention";
+  | "activity_set_retention"
+  | "activity_set_scoped_exclusion";
 
 type RunCommand = (
   command: ActivitySettingsCommand,
@@ -175,7 +177,7 @@ function reportSettingsError(
   reportDesktopError({
     code,
     operation,
-    ...(rejection === undefined ? {} : { reason: failureReason(rejection) }),
+    ...rejectionReason(rejection),
     window: DESKTOP_TELEMETRY_WINDOWS.main,
   });
 }
@@ -234,10 +236,11 @@ function useActivitySettings(
     const stopListening = subscribeDesktopEvent({
       event: ACTIVITY_CHANGED_EVENT,
       handler: read,
-      onError: () => {
+      onError: (rejection) => {
         reportSettingsError(
           DESKTOP_TELEMETRY_OPERATIONS.activitySubscribe,
           DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+          rejection,
         );
       },
       onSubscribed: read,
@@ -462,7 +465,10 @@ const CaptureModeList = ({
   if (!days.includes(settings.date)) {
     days.push(settings.date);
   }
-  const apps = captureModeApps(settings.apps, settings, locale, kept);
+  const apps = captureModeApps(settings.apps, settings, locale, [
+    ...settings.scopedExclusions.map(({ app }) => app),
+    ...kept,
+  ]);
   const keep = (app: ActivityAppExclusion) =>
     setKept((previous) =>
       previous.some(({ identifier }) => identifier === app.identifier)
@@ -502,7 +508,7 @@ const CaptureModeList = ({
     };
     send(first, rest);
   };
-  return (
+  const captureModes = (
     <ListGroup aria-labelledby="activity-capture-modes-label">
       <ListGroupHeader>
         <ListGroupHeading>
@@ -602,6 +608,24 @@ const CaptureModeList = ({
         </Button>
       </div>
     </ListGroup>
+  );
+  return (
+    <>
+      {captureModes}
+      <ActivityScopedExclusions
+        apps={apps}
+        date={settings.date}
+        onSetRule={(rule, enabled, onSuccess, onFailure) =>
+          onCommand(
+            "activity_set_scoped_exclusion",
+            { app: rule.app, keyword: rule.keyword, enabled },
+            onSuccess,
+            onFailure,
+          )
+        }
+        rules={settings.scopedExclusions}
+      />
+    </>
   );
 };
 

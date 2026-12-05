@@ -670,6 +670,7 @@ const compareDocumentDependencies = {
     encrypted: false,
     unscannedContent: [],
     presignedUrl: "https://files.example/comparison.docx",
+    expiresAt: "2099-01-01T00:00:00.000Z",
     stampable: false,
   }),
   resolveDocxEditAuthorName: async () => Result.ok("Cross-tenant test user"),
@@ -678,7 +679,11 @@ const compareDocumentDependencies = {
   deliverTemporaryRedline: async () =>
     Result.ok({
       downloadUrl: "https://files.example/redline.docx",
-      expiresAt: "2026-09-20T00:00:00.000Z",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      fileName: "redline.docx",
+      contentType: DOCX_MIME_TYPE,
+      sizeBytes: 1,
+      sha256: "a".repeat(64),
     }),
   withTimeout: async (operation) =>
     await operation(new AbortController().signal),
@@ -2497,10 +2502,17 @@ const isolationCases: IsolationCase[] = [
       await runHandler(getTemplate, workspaceA, {
         params: { templateId: testIds.templateB },
       }),
-    runBPositive: async ({ ids: testIds, workspaceB }) =>
-      await runHandler(getTemplate, workspaceB, {
-        params: { templateId: testIds.templateB },
-      }),
+    runBPositive: async ({ ids: testIds, workspaceB }) => {
+      const store = startFakeS3();
+      try {
+        store.put(env.S3_BUCKET, `${testIds.orgB}/test/b.docx`, "template");
+        return await runHandler(getTemplate, workspaceB, {
+          params: { templateId: testIds.templateB },
+        });
+      } finally {
+        store.stop();
+      }
+    },
     expectDenied: expectStatus(404),
     expectPositive: (result, { ids: testIds }) =>
       expectRecordFieldEquals(result, "id", testIds.templateB),

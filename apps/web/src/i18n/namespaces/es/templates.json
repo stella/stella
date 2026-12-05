@@ -70,6 +70,7 @@
     "noLinkedClauses": "Sin cláusulas vinculadas",
     "noResults": "Aún no hay cláusulas",
     "noVariants": "Sin variantes",
+    "notFound": "Esta cláusula ya no existe.",
     "outdatedVersion": "Actualización disponible",
     "overrideNotRenderedWarning": "No se usó la sustitución de la cláusula {clauseName}: su espacio no aparece en este documento.",
     "renameSlot": "Cambiar nombre del espacio",

@@ -447,60 +447,62 @@ const CreateCodeForm = ({
   }));
 
   return (
-    <Form
-      dirty={dirty}
-      onDiscard={() => form.reset()}
-      className="flex flex-col gap-3 rounded-md border p-3"
-      errors={formErrors}
-      onSubmit={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        detached(form.handleSubmit(), "billing-codes-dialog.submit");
-      }}
-    >
-      <div className="flex gap-3">
-        <form.Field name="code">
-          {(field) => (
-            <Field className="w-24" name={field.name}>
-              <FieldLabel>{t("billing.codes.codeLabel")}</FieldLabel>
-              <Input
-                autoFocus
-                maxLength={BILLING_CODE_MAX_LENGTH}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.currentTarget.value)}
-                placeholder={t("billing.codes.codePlaceholder")}
-                value={field.state.value}
-              />
-              <FieldError />
-            </Field>
-          )}
-        </form.Field>
-        <div className="flex-1">
-          <form.Field name="label">
+    <div className="rounded-md border p-3">
+      <Form
+        dirty={dirty}
+        onDiscard={() => form.reset()}
+        density="snug"
+        errors={formErrors}
+        onSubmit={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          detached(form.handleSubmit(), "billing-codes-dialog.submit");
+        }}
+      >
+        <div className="flex gap-3">
+          <form.Field name="code">
             {(field) => (
-              <Field name={field.name}>
-                <FieldLabel>{t("billing.codes.codeLabelField")}</FieldLabel>
+              <Field className="w-24" name={field.name}>
+                <FieldLabel>{t("billing.codes.codeLabel")}</FieldLabel>
                 <Input
-                  maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                  autoFocus
+                  maxLength={BILLING_CODE_MAX_LENGTH}
                   onBlur={field.handleBlur}
                   onChange={(e) => field.handleChange(e.currentTarget.value)}
-                  placeholder={t("billing.codes.labelPlaceholder")}
+                  placeholder={t("billing.codes.codePlaceholder")}
                   value={field.state.value}
                 />
                 <FieldError />
               </Field>
             )}
           </form.Field>
+          <div className="flex-1">
+            <form.Field name="label">
+              {(field) => (
+                <Field name={field.name}>
+                  <FieldLabel>{t("billing.codes.codeLabelField")}</FieldLabel>
+                  <Input
+                    maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.currentTarget.value)}
+                    placeholder={t("billing.codes.labelPlaceholder")}
+                    value={field.state.value}
+                  />
+                  <FieldError />
+                </Field>
+              )}
+            </form.Field>
+          </div>
         </div>
-      </div>
-      <div className="flex justify-end gap-2">
-        <Button onClick={onCancel} size="sm" type="button" variant="outline">
-          {t("common.cancel")}
-        </Button>
-        <Button size="sm" type="submit">
-          {t("common.save")}
-        </Button>
-      </div>
-    </Form>
+        <div className="flex justify-end gap-2">
+          <Button onClick={onCancel} size="sm" type="button" variant="outline">
+            {t("common.cancel")}
+          </Button>
+          <Button size="sm" type="submit">
+            {t("common.save")}
+          </Button>
+        </div>
+      </Form>
+    </div>
   );
 };

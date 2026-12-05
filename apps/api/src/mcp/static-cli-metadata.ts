@@ -49,7 +49,6 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       command: ["matter", "list"],
       scope: "read",
       itemsKey: "matters",
-      singleReadWhen: "matter_id",
     },
     link_matter_contact: {
       command: ["matter", "link-contact"],
@@ -69,6 +68,10 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
     read_contact: { command: ["contact", "read"], scope: "read" },
     lookup_business_registry: {
       command: ["contact", "lookup-registry"],
+      scope: "read",
+    },
+    lookup_court_proceeding: {
+      command: ["matter", "lookup-court-proceeding"],
       scope: "read",
     },
     check_counterparty: {
@@ -124,7 +127,7 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
               "evidence.conflicts",
               "entityType",
               "listedOn",
-              "sourceUrl",
+              "source_url",
             ],
           },
         ],
@@ -135,7 +138,6 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       command: ["task", "list"],
       scope: "read",
       itemsKey: "tasks",
-      singleReadWhen: "task_id",
     },
     save_task: { command: ["task", "save"], scope: "matters_write" },
     delete_task: { command: ["task", "delete"], scope: "matters_write" },
@@ -195,9 +197,25 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       excluded: true,
       scope: "documents_write",
     },
+    read_file_delivery_text: {
+      command: ["document", "read-delivery-text"],
+      scope: "read",
+      paginationless: true,
+    },
     compare_documents: {
       command: ["document", "compare"],
+      downloadable: true,
       scope: "documents_write",
+      itemsKey: "results",
+      // One result per target, all in the one response: there is no page to
+      // follow, so the leaf takes no cursor.
+      paginationless: true,
+      requestTimeoutMs: DOCUMENT_COMPARE_REQUEST_TIMEOUT_MS,
+    },
+    compare_documents_download: {
+      command: ["document", "compare-download"],
+      downloadable: true,
+      scope: "read",
       itemsKey: "results",
       // One result per target, all in the one response: there is no page to
       // follow, so the leaf takes no cursor.
@@ -209,7 +227,6 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       command: ["clause", "list"],
       scope: "read",
       itemsKey: "clauses",
-      singleReadWhen: "clause_id",
     },
     save_clause: { command: ["clause", "save"], scope: "knowledge_write" },
     delete_clause: {
@@ -220,7 +237,6 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       command: ["playbook", "list"],
       scope: "read",
       itemsKey: "items",
-      singleReadWhen: "playbook_id",
     },
     save_playbook: { command: ["playbook", "save"], scope: "knowledge_write" },
     run_playbook: { command: ["playbook", "run"], scope: "knowledge_write" },
@@ -315,9 +331,12 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       command: ["template", "list"],
       scope: "templates",
       itemsKey: "templates",
-      singleReadWhen: "template_id",
     },
-    fill_template: { command: ["template", "fill"], scope: "templates" },
+    fill_template: {
+      command: ["template", "fill"],
+      downloadable: true,
+      scope: "templates",
+    },
     preview_template_conditions: {
       command: ["template", "preview-conditions"],
       scope: "templates",
@@ -328,10 +347,18 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
     reformat_into_template: {
       command: ["template", "reformat"],
       additionalScopes: ["templates", "read"],
-      // The tool's own budget, with room for the response.
       requestTimeoutMs: 120_000,
       scope: "documents_write",
     },
+    reformat_into_template_download: {
+      command: ["template", "reformat-download"],
+      downloadable: true,
+      additionalScopes: ["templates"],
+      // The tool's own budget, with room for the response.
+      requestTimeoutMs: 120_000,
+      scope: "read",
+    },
+
     save_filled_template: {
       command: ["template", "save-filled"],
       additionalScopes: ["templates"],
@@ -362,7 +389,7 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
               "template_id",
               "matter_id",
               "idempotency_key",
-              "entity_id",
+              "document_id",
               "name",
               "values",
               "completion_mode",
@@ -370,7 +397,7 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
             required: [
               "template_id",
               "matter_id",
-              "entity_id",
+              "document_id",
               "idempotency_key",
               "values",
             ],
@@ -395,7 +422,6 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       command: ["time-entry", "list"],
       scope: "read",
       itemsKey: "entries",
-      singleReadWhen: "time_entry_id",
     },
     save_time_entry: {
       command: ["time-entry", "save"],
@@ -410,7 +436,6 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       command: ["invoice", "list"],
       scope: "read",
       itemsKey: "invoices",
-      singleReadWhen: "invoice_id",
     },
     get_usage: { command: ["usage", "get"], scope: "read" },
 

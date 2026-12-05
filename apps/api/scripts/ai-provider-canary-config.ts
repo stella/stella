@@ -8,15 +8,16 @@ import {
   MODEL_TASKS,
   resolveDefaultModel,
 } from "@stll/ai-catalog";
-import type { ModelTask } from "@stll/ai-catalog";
+import type { ModelTask, TanStackAIProvider } from "@stll/ai-catalog";
 
-import type { TanStackTextProvider } from "@/api/lib/tanstack-ai-models";
-
+// Every catalog provider. A deployment provider (Azure AI Foundry) has no
+// deployment-wide credential or catalog model for a canary to call: its
+// models are each organization's own deployments.
 const defineCanaryProviders = <
-  const TProviders extends readonly TanStackTextProvider[],
+  const TProviders extends readonly TanStackAIProvider[],
 >(
   providers: TProviders &
-    ([TanStackTextProvider] extends [TProviders[number]] ? unknown : never),
+    ([TanStackAIProvider] extends [TProviders[number]] ? unknown : never),
 ): TProviders => providers;
 
 export const CANARY_PROVIDERS = defineCanaryProviders([

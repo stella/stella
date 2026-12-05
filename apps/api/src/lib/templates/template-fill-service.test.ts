@@ -21,9 +21,11 @@ import { decodeRequestInput } from "@/api/http/input";
 import { routes } from "@/api/http/route";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
+import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import { clauseBodyToRichPatch } from "@/api/lib/clauses/clause-to-patch";
 import type { ClauseBody } from "@/api/lib/clauses/types";
 import { AI_FIELD_ADAPTATION_FAILURE_MESSAGE } from "@/api/lib/docx/adapt-ai-fields";
+import { createDispatchLookupResolver } from "@/api/lib/docx/lookup-fields";
 import { fillTemplate } from "@/api/lib/docx/patch-template";
 import { writeFieldFilters } from "@/api/lib/docx/write-field-filters";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -2576,6 +2578,47 @@ describe("clause slot requiredness follows rendering", () => {
       ]);
     },
   );
+
+  test("a fill keeps the typed refusal of a register nobody configured", async () => {
+    const file = await makeDocx(
+      WRAP(P('{{ buyer | lookup("krs", name="[company name]") }}')),
+    );
+    let lookupCalls = 0;
+    const result = await fillTemplateDocx({
+      source: { name: "Buyer", fileName: "buyer.docx", file },
+      scopedDb: stubScopedDb([]),
+      organizationId,
+      requiredFields: "enforce",
+      useRecording: "caller",
+      values: { buyer: "0000123457" },
+      thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
+      lookupResolver: createDispatchLookupResolver({
+        observer: "unobserved",
+        permit: grantThirdPartyOutboundPermit(),
+        dispatch: {
+          ...BUSINESS_REGISTRY_DISPATCH,
+          krs: {
+            ...BUSINESS_REGISTRY_DISPATCH.krs,
+            isDeployAvailable: () => false,
+            lookup: async () => {
+              lookupCalls += 1;
+              return null;
+            },
+          },
+        },
+      }),
+    });
+    if (!("error" in result)) {
+      panic("expected a configuration refusal");
+    }
+    expect(result.error).toContain('Field "buyer"');
+    expect(result.storedTemplateError).toMatchObject({
+      status: 428,
+      code: "registry_configuration_required",
+      hint: expect.stringContaining("organization settings"),
+    });
+    expect(lookupCalls).toBe(0);
+  });
 
   test("a repeated document slot drafts and decides clause-loop fields once per row", async () => {
     const body = [

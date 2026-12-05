@@ -19,6 +19,16 @@ export default {
     ],
     allowed: [
       {
+        path: "packages/legal-atlas/src/provision-profile-round-trip.test-support.ts",
+        reason:
+          "The round-trip self-check every registered profile must pass reads and prints with the profile under check.",
+      },
+      {
+        path: "packages/legal-atlas/src/provision-profile-position.test.ts",
+        reason:
+          "Exercises terms after their values and wrapped values with a built Hungarian-style profile.",
+      },
+      {
         path: "packages/legal-atlas/src/provision-checked-path.test.ts",
         reason:
           "Checks that a profile-checked path is made only by a check and refused by another profile's renderer.",

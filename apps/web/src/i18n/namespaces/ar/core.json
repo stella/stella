@@ -537,6 +537,7 @@
       "matterStewardHandoverRequired": "عندما يقتصر الاطلاع على الملف القانوني على الأشخاص المُسنَدين إليه، يجب أن يبقى عضو واحد على الأقل من الفريق مُسنَدًا إليه. أسنِد أحدًا أولًا.",
       "matterVisibilityWideningUnconfirmed": "يتيح هذا التغيير الملف القانوني لعدد أكبر من الأشخاص. أكّد التغيير ثم حاول مرة أخرى.",
       "mcpAuthorizationApprovalRequired": "يجب على المسؤول الموافقة على هذا الموصل قبل أن تتمكن من الاتصال.",
+      "mcpOAuthRegistrationRefused": "رفضت الخدمة التي يتصل بها هذا الموصل تسجيل stella. اطلب من المسؤول التحقق من هذا الموصل.",
       "notOrganizationMember": "أنت لست عضوًا في هذه المؤسسة.",
       "organizationDataBoxLimitReached": "وصلت هذه المؤسسة إلى الحد الأقصى لصناديق البيانات. أزل صندوق بيانات قبل إضافة آخر.",
       "organizationDataBoxesChanged": "تغيّرت صناديق بيانات المؤسسة في الأثناء. أعد تحميل الصفحة وحاول مرة أخرى.",
@@ -669,6 +670,7 @@
   "navigation": {
     "chat": "الدردشة",
     "contacts": "جهات الاتصال",
+    "goToMatters": "الانتقال إلى الملفات القانونية",
     "inbox": "صندوق الوارد",
     "knowledge": "الذكاء",
     "openClipboardHistory": "فتح سجل الحافظة",
@@ -755,7 +757,10 @@
     "registryCredentialUserAgent": "بيانات الاتصال لهيئة SEC",
     "registryCredentialUserAgentHint": "أدخل اسم المؤسسة وبريدًا إلكترونيًا للتواصل. ستُحفظ البيانات بأمان لجميع أعضاء مؤسستك.",
     "registryDetails": {
-      "enrichmentUnavailable": "تفاصيل السجل التجاري غير متاحة مؤقتًا"
+      "enrichmentUnavailable": "تفاصيل السجل التجاري غير متاحة مؤقتًا",
+      "tradeLicence": "ترخيص مزاولة النشاط",
+      "tradeLicencesAbsent": "لا يتضمن نظام ARES أي تراخيص لمزاولة النشاط.",
+      "tradeRegisterUnavailable": "بيانات سجل تراخيص مزاولة النشاط غير متاحة مؤقتًا."
     },
     "registryKrsHint": "يبحث KRS برقم التسجيل، وليس باسم الشركة. أدخل رقم KRS المكوّن من 10 أرقام، بما في ذلك الأصفار في البداية (مثل 0000006865).",
     "registryNameSearchNotFound": "لم تتطابق أي شركة موثّقة مع هذا الاسم. رُفض المرشحون الآتون:",
@@ -793,6 +798,18 @@
       "month": "آخر 30 يوماً",
       "week": "آخر 7 أيام",
       "year": "العام الماضي"
+    }
+  },
+  "session": {
+    "expired": "انتهت جلستك",
+    "expiredDescription": "سجّل الدخول من علامة تبويب جديدة. يبقى ما كتبته في هذه الصفحة.",
+    "rateLimitExceeded": "محاولات كثيرة جدًا. يُرجى المحاولة مرة أخرى لاحقًا.",
+    "reauthenticationRequired": "سجّل الدخول مرة أخرى للمتابعة بهذا الإجراء.",
+    "signIn": "تسجيل الدخول",
+    "sso": {
+      "continueWithSso": "المتابعة عبر SSO",
+      "signInRequiredDescription": "تتطلب هذه المؤسسة تسجيل الدخول عبر موفر الهوية الخاص بها. تبقى جلساتك في المؤسسات الأخرى نشطة.",
+      "signInRequiredTitle": "مطلوب تسجيل الدخول عبر SSO"
     }
   },
   "success": {

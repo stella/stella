@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 
-import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
+import { relayPublisherRateLimitRefusal } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import {
   EMPTY_AST,
@@ -34,6 +34,7 @@ import {
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 
 const expectFailure = async (run: () => Promise<unknown>, message: string) => {
   const failed = await Result.tryPromise({ try: run, catch: (cause) => cause });
@@ -725,17 +726,18 @@ if (!databaseUrl || !runPostgresTests) {
   test("the real publisher refusal error stops after one request without a failed result", async () => {
     await withFixture(async (options, { ids, acquireBetween }) => {
       let visits = 0;
+      const refusal = await publisherRefusalFixture({
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        retryAfter: "60",
+      });
       const summary = await runRefresh({
         ...options,
         refreshStoredFormex: async ({ stored }) => {
           visits += 1;
-          throw new PublisherRateLimitRefusalError({
-            adapterKey: ADAPTER_KEYS.EU_ECJ,
-            cursor: stored.sourceDocumentId,
-            publisherKey: "cellar-eu",
-            status: 429,
-            cooldownUntilEpochMs: 1,
-          });
+          throw relayPublisherRateLimitRefusal(
+            refusal,
+            stored.sourceDocumentId,
+          );
         },
       });
       expect(summary).toEqual({
@@ -743,7 +745,7 @@ if (!databaseUrl || !runPostgresTests) {
         results: [],
         blockedId: ids.at(0) ?? panic("fixture has a first row"),
         resumeAfter: null,
-        cooldownUntilEpochMs: 1,
+        cooldownUntilEpochMs: refusal.cooldownUntilEpochMs,
       });
       expect(visits).toBe(1);
       expect(await Bun.file(options.resultsOut).text()).toBe("");

@@ -1,10 +1,6 @@
-import {
-  AttachmentContentDisposition,
-  AttachmentContentTransferEncoding,
-  SendEmailCommand,
-  SESv2Client,
-} from "@aws-sdk/client-sesv2";
-import type { Attachment } from "@aws-sdk/client-sesv2";
+import { SendEmailCommand, SESv2Client } from "@aws-sdk/client-sesv2";
+import type { SendEmailCommandInput } from "@aws-sdk/client-sesv2";
+import { randomBytes } from "node:crypto";
 
 import type { EmailTransport, InlineImage } from "@/api/lib/email/transport";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
@@ -20,6 +16,192 @@ type SESTransportConfig = {
 
 // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- IANA-standard name required by AWS SES API
 const SES_CHARSET = "UTF-8";
+const CRLF = "\r\n";
+const MIME_BASE64_LINE_LENGTH = 76;
+// RFC 2047: each encoded-word is <= 75 chars (`=?UTF-8?B?` + base64 + `?=` = 12 + b64)
+// and each folded Subject header line is <= 76 chars.
+// First line: 9 (`Subject: `) + 12 + 52 (39 UTF-8 bytes) = 73 <= 76.
+// Continuation: 1 (` `) + 12 + 60 (45 UTF-8 bytes) = 73 <= 76.
+const FIRST_SUBJECT_WORD_MAX_BYTES = 39;
+const CONTINUATION_SUBJECT_WORD_MAX_BYTES = 45;
+
+const stripHeaderBreaks = (value: string): string =>
+  value.replaceAll(/[\r\n]+/gu, " ").trim();
+
+const escapeHeaderParam = (value: string): string =>
+  stripHeaderBreaks(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+
+const formatSubjectHeader = (value: string): string => {
+  const clean = stripHeaderBreaks(value);
+  if (/^[\x20-\x7e]*$/u.test(clean)) {
+    return `Subject: ${clean}`;
+  }
+
+  const words: string[] = [];
+  let chunk = "";
+  let chunkBytes = 0;
+  let maxBytes = FIRST_SUBJECT_WORD_MAX_BYTES;
+
+  for (const char of clean) {
+    const charBytes = Buffer.byteLength(char, "utf-8");
+    if (chunkBytes + charBytes > maxBytes && chunk.length > 0) {
+      words.push(
+        `=?UTF-8?B?${Buffer.from(chunk, "utf-8").toString("base64")}?=`,
+      );
+      chunk = char;
+      chunkBytes = charBytes;
+      maxBytes = CONTINUATION_SUBJECT_WORD_MAX_BYTES;
+    } else {
+      chunk += char;
+      chunkBytes += charBytes;
+    }
+  }
+  if (chunk.length > 0) {
+    words.push(`=?UTF-8?B?${Buffer.from(chunk, "utf-8").toString("base64")}?=`);
+  }
+
+  return `Subject: ${words.join(`${CRLF} `)}`;
+};
+
+const wrapBase64 = (bytes: Uint8Array): string => {
+  const encoded = Buffer.from(bytes).toString("base64");
+  const lines: string[] = [];
+  for (let i = 0; i < encoded.length; i += MIME_BASE64_LINE_LENGTH) {
+    lines.push(encoded.slice(i, i + MIME_BASE64_LINE_LENGTH));
+  }
+  return lines.join(CRLF);
+};
+
+type SESMessageInput = Parameters<EmailTransport["send"]>[0];
+
+type BuildRawInlineMessageOptions = Omit<SESMessageInput, "inlineImages"> & {
+  inlineImages: readonly InlineImage[];
+};
+
+const buildRawInlineMessage = ({
+  from,
+  to,
+  subject,
+  html,
+  text,
+  replyTo,
+  inlineImages,
+}: BuildRawInlineMessageOptions): Uint8Array => {
+  const altBoundary = `----stella-alt-${randomBytes(16).toString("hex")}`;
+  const relBoundary = `----stella-rel-${randomBytes(16).toString("hex")}`;
+
+  const headers = [
+    `From: ${stripHeaderBreaks(from)}`,
+    `To: ${stripHeaderBreaks(to)}`,
+    ...(replyTo === undefined
+      ? []
+      : [`Reply-To: ${stripHeaderBreaks(replyTo)}`]),
+    formatSubjectHeader(subject),
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+  ];
+
+  const inlineParts = inlineImages.map((image) => {
+    const filename = escapeHeaderParam(image.filename);
+    const contentId = stripHeaderBreaks(image.contentId).replaceAll(
+      /[<>]/gu,
+      "",
+    );
+    const contentType = stripHeaderBreaks(image.contentType);
+    return [
+      `--${relBoundary}`,
+      `Content-Type: ${contentType}; name="${filename}"`,
+      `Content-ID: <${contentId}>`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: inline; filename="${filename}"`,
+      "",
+      wrapBase64(image.content),
+    ].join(CRLF);
+  });
+
+  const mime = [
+    ...headers,
+    "",
+    `--${altBoundary}`,
+    "Content-Type: text/plain; charset=utf-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    wrapBase64(Buffer.from(text, "utf-8")),
+    `--${altBoundary}`,
+    `Content-Type: multipart/related; type="text/html"; boundary="${relBoundary}"`,
+    "",
+    `--${relBoundary}`,
+    "Content-Type: text/html; charset=utf-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    wrapBase64(Buffer.from(html, "utf-8")),
+    ...inlineParts,
+    `--${relBoundary}--`,
+    `--${altBoundary}--`,
+    "",
+  ].join(CRLF);
+
+  return Buffer.from(mime, "utf-8");
+};
+
+type BuildSesSendEmailInputOptions = {
+  message: SESMessageInput;
+  configurationSetName?: string;
+};
+
+export const buildSesSendEmailInput = ({
+  message,
+  configurationSetName,
+}: BuildSesSendEmailInputOptions): SendEmailCommandInput => {
+  const { from, to, subject, html, text, replyTo, inlineImages } = message;
+  const hasInlineImages = inlineImages !== undefined && inlineImages.length > 0;
+
+  if (hasInlineImages) {
+    // SESv2 Simple.Attachments wraps even INLINE parts in an outer
+    // multipart/mixed sibling of multipart/alternative, causing Apple Mail to
+    // render the image both at its cid: reference and again below the body.
+    // Raw MIME nests inline parts inside multipart/related with text/html.
+    const rawData = buildRawInlineMessage({
+      from,
+      to,
+      subject,
+      html,
+      text,
+      ...(replyTo === undefined ? {} : { replyTo }),
+      inlineImages,
+    });
+    return {
+      FromEmailAddress: from,
+      Destination: { ToAddresses: [to] },
+      ...(configurationSetName && {
+        ConfigurationSetName: configurationSetName,
+      }),
+      Content: {
+        Raw: {
+          Data: rawData,
+        },
+      },
+    };
+  }
+
+  return {
+    FromEmailAddress: from,
+    Destination: { ToAddresses: [to] },
+    ...(replyTo === undefined ? {} : { ReplyToAddresses: [replyTo] }),
+    ...(configurationSetName && {
+      ConfigurationSetName: configurationSetName,
+    }),
+    Content: {
+      Simple: {
+        Subject: { Data: subject, Charset: SES_CHARSET },
+        Body: {
+          Html: { Data: html, Charset: SES_CHARSET },
+          Text: { Data: text, Charset: SES_CHARSET },
+        },
+      },
+    },
+  };
+};
 
 export const createSESTransport = (
   config: SESTransportConfig,
@@ -50,48 +232,17 @@ export const createSESTransport = (
   });
 
   return {
-    async send({ from, to, subject, html, text, replyTo, inlineImages }) {
-      const { MessageId } = await client.send(
-        new SendEmailCommand({
-          FromEmailAddress: from,
-          Destination: { ToAddresses: [to] },
-          ...(replyTo === undefined ? {} : { ReplyToAddresses: [replyTo] }),
-          ...(config.configurationSetName && {
-            ConfigurationSetName: config.configurationSetName,
-          }),
-          Content: {
-            Simple: {
-              Subject: { Data: subject, Charset: SES_CHARSET },
-              Body: {
-                Html: { Data: html, Charset: SES_CHARSET },
-                Text: { Data: text, Charset: SES_CHARSET },
-              },
-              ...(inlineImages === undefined
-                ? {}
-                : {
-                    Attachments: inlineImages.map(toSesInlineAttachment),
-                  }),
-            },
-          },
-        }),
-      );
+    async send(message) {
+      const input = buildSesSendEmailInput({
+        message,
+        ...(config.configurationSetName === undefined
+          ? {}
+          : { configurationSetName: config.configurationSetName }),
+      });
+      const { MessageId } = await client.send(new SendEmailCommand(input));
       return MessageId === undefined
         ? { type: "accepted_untracked" }
         : { type: "accepted", providerMessageId: MessageId };
     },
   };
 };
-
-/**
- * One inline image as an SES attachment. The transfer encoding is always
- * stated: SES writes an attachment without one as `7bit`, and binary bytes in
- * a 7bit part reach the recipient mangled, so the image never displays.
- */
-export const toSesInlineAttachment = (image: InlineImage): Attachment => ({
-  RawContent: image.content,
-  FileName: image.filename,
-  ContentType: image.contentType,
-  ContentId: image.contentId,
-  ContentDisposition: AttachmentContentDisposition.INLINE,
-  ContentTransferEncoding: AttachmentContentTransferEncoding.BASE64,
-});

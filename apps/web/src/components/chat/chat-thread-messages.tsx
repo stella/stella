@@ -864,8 +864,6 @@ type StickyUserTurnProps = {
 
 const STICKY_USER_HEADER_NATURAL_HEIGHT_VAR =
   "--sticky-user-header-natural-height";
-const STICKY_USER_HEADER_PINNED_HEIGHT_VAR =
-  "--sticky-user-header-pinned-height";
 const STICKY_USER_HEADER_STICK_AT_VAR = "--sticky-user-header-stick-at";
 
 /** Publishes a header's measured height and where it pins (see
@@ -874,14 +872,10 @@ const publishStickyUserHeaderLayout = (
   turn: HTMLElement,
   naturalHeight: number,
 ) => {
-  const { pinnedHeight, stickAt } = stickyUserHeaderLayout(naturalHeight);
+  const { stickAt } = stickyUserHeaderLayout(naturalHeight);
   turn.style.setProperty(
     STICKY_USER_HEADER_NATURAL_HEIGHT_VAR,
     `${String(naturalHeight)}px`,
-  );
-  turn.style.setProperty(
-    STICKY_USER_HEADER_PINNED_HEIGHT_VAR,
-    `${String(pinnedHeight)}px`,
   );
   turn.style.setProperty(
     STICKY_USER_HEADER_STICK_AT_VAR,
@@ -916,6 +910,9 @@ const StickyUserTurn = ({
   const stickSentinelRef = useRef<HTMLDivElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
   const [isStuck, setIsStuck] = useState(false);
+  // An open edit stays in flow at full size: pinned, the editor would cover
+  // the answer it is being edited above.
+  const isPinned = isStuck && !messageEdit.editing;
   const restorationPairs = getFollowingAssistantRestorations(
     messages,
     headerIndex,
@@ -944,16 +941,27 @@ const StickyUserTurn = ({
   // immediately expands the header again and creates a render/scroll loop.
   // Capture the natural height before paint, then keep that outer layout box
   // stable while the inner pinned chrome becomes compact. The box pins only
-  // once all of it but the shelf's slice has scrolled away, so the shelf
+  // once all of it but the pinned slice has scrolled away, so the bubble
   // sits flush on the answer instead of over an empty band.
+  // Also re-measured when an edit opens or closes: an edit can end while the
+  // turn is scrolled past its header, which pins in the same commit, and the
+  // pinned box only reports the height it was given. Its in-flow height is
+  // read with the pinned styling lifted for that synchronous read, before
+  // paint, so nothing flickers.
   useLayoutSyncEffect(() => {
     const turn = turnRef.current;
     const header = stickyHeaderRef.current;
     if (!turn || !header) {
       return;
     }
-    publishStickyUserHeaderLayout(turn, header.offsetHeight);
-  }, [headerMessage.id]);
+    const stuck = header.dataset["stuck"];
+    header.dataset["stuck"] = "false";
+    const naturalHeight = header.offsetHeight;
+    if (stuck !== undefined) {
+      header.dataset["stuck"] = stuck;
+    }
+    publishStickyUserHeaderLayout(turn, naturalHeight);
+  }, [headerMessage.id, messageEdit.editing]);
 
   useExternalSyncEffect(() => {
     const turn = turnRef.current;
@@ -1036,37 +1044,45 @@ const StickyUserTurn = ({
           // it (z-auto). The page-level stacking order (see chat-thread-page)
           // keeps the floating composer above the whole transcript, so this
           // must NOT climb high enough to overlay it. `z-10` is the ceiling.
-          "group/sticky sticky z-10",
-          // Scrolls in flow until only the shelf's slice is left in view.
-          "top-[calc(var(--sticky-user-header-stick-at,0px)*-1)]",
+          "group/sticky z-10",
+          // Scrolls in flow until only the pinned slice is left in view. An
+          // open edit scrolls away whole instead of leaving its last slice
+          // stuck over the answer.
+          !messageEdit.editing &&
+            "sticky top-[calc(var(--sticky-user-header-stick-at,0px)*-1)]",
           // Preserve the natural in-flow height while pinned. The compact
           // chrome below owns its own paint, so the transparent remainder
           // neither hides nor intercepts the answer scrolling underneath.
           "data-[stuck=true]:pointer-events-none data-[stuck=true]:h-(--sticky-user-header-natural-height)",
         )}
-        data-stuck={isStuck ? "true" : "false"}
+        data-stuck={isPinned ? "true" : "false"}
         ref={stickyHeaderRef}
       >
         <div
           className={cn(
             "pointer-events-auto relative",
-            // Stuck: the shelf fills exactly the slice left in view, at the
-            // box's bottom edge, right above the answer.
-            "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:bottom-0",
-            "group-data-[stuck=true]/sticky:h-(--sticky-user-header-pinned-height) group-data-[stuck=true]/sticky:overflow-y-clip",
+            // Stuck: the pinned bubble starts at the top of the slice left in
+            // view. Its height is the compact bubble's own, never a clip, so
+            // the bubble keeps its rounded shape whatever the type metrics.
+            "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:top-(--sticky-user-header-stick-at)",
+            "group-data-[stuck=true]/sticky:pt-2",
             // Unstuck: opaque band flush with the page (no chrome/box).
             "group-data-[stuck=false]/sticky:bg-background",
-            // Stuck: near-opaque compact glass shelf. Keeping these styles
-            // on the inner chrome leaves the height-preserving outer box
-            // transparent below the visible pinned message.
-            "group-data-[stuck=true]/sticky:bg-background/95 supports-[backdrop-filter]:group-data-[stuck=true]/sticky:bg-background/80 group-data-[stuck=true]/sticky:backdrop-blur-md",
-            "group-data-[stuck=true]/sticky:border-border/50 group-data-[stuck=true]/sticky:rounded-b-xl group-data-[stuck=true]/sticky:border-b group-data-[stuck=true]/sticky:pt-1",
           )}
         >
+          {/* Stuck: the answer fades out under the pinned bubble instead of
+              running beside it, and the band ends in a gradient rather than
+              an edge, so the bubble is the only shape in the slice. */}
+          {isPinned && (
+            <div
+              aria-hidden="true"
+              className="from-background via-background/90 pointer-events-none absolute inset-x-0 top-0 -bottom-4 bg-linear-to-b from-60% to-transparent"
+            />
+          )}
           {/* Behind the bubble: while stuck the bubble goes
               pointer-events-none so plain text falls through to this jump
               target, and only its interactive children re-enable clicks. */}
-          {isStuck && (
+          {isPinned && (
             // An invisible hit area: a plain button paints nothing, so no
             // fill shows over the pinned header.
             <Button
@@ -1090,7 +1106,14 @@ const StickyUserTurn = ({
             from="user"
             data-chat-message-id={headerMessage.id}
           >
-            <MessageContent className={cn(messageEdit.editing && "hidden")}>
+            <MessageContent
+              className={cn(
+                messageEdit.editing && "hidden",
+                // Pinned, the bubble floats over the transcript: a soft shadow
+                // lifts it off the answer scrolling beneath.
+                "group-data-[stuck=true]/sticky:shadow-floating",
+              )}
+            >
               {/* Only a turn with files draws the row: an empty one would
                   still take the bubble's gap above the text. */}
               {fileParts.length > 0 && (
@@ -1643,13 +1666,16 @@ export const ChatErrorMessage = ({
     failureKind !== undefined && isFixedInDesktopSettings(failureKind);
   // The resend an "Open stella desktop" click holds until a computer
   // connects belongs to this refusal: Resend, another refusal in its place,
-  // or the card leaving the page (a new send, another thread) drops it.
+  // or the card leaving the page (a new send, another thread) drops it. A
+  // read of the thread derives the same refusal again as a new error object,
+  // so the hold is keyed on what the refusal says, not on that object.
   const desktopResend = useRef<AbortController | null>(null);
+  const refusalIdentity = `${error.name}:${error.message}`;
   useExternalSyncEffect(
     () => () => {
       desktopResend.current?.abort();
     },
-    [error],
+    [refusalIdentity],
   );
   const holdDesktopResend = () => {
     desktopResend.current?.abort();

@@ -82,13 +82,13 @@ const cliAnnotationSchema = v.object({
   excluded: v.optional(v.literal(true)),
   scope: v.optional(v.picklist(MCP_CLI_TOOL_SCOPES)),
   itemsKey: v.optional(v.string()),
-  singleReadWhen: v.optional(v.string()),
   columns: v.optional(stringArraySchema),
   windowedText: v.optional(
     v.object({ textPath: v.pipe(v.string(), v.minLength(1)) }),
   ),
   paginationless: v.optional(v.literal(true)),
   perEntryCursor: v.optional(v.literal(true)),
+  downloadable: v.optional(v.literal(true)),
   inputOnly: v.optional(stringArraySchema),
   discriminator: v.optional(
     v.object({
@@ -156,9 +156,6 @@ const projectToolAnnotation = (cli: ParsedCliAnnotation): ToolAnnotation => {
   if (cli.itemsKey !== undefined) {
     annotation.itemsKey = cli.itemsKey;
   }
-  if (cli.singleReadWhen !== undefined) {
-    annotation.singleReadWhen = cli.singleReadWhen;
-  }
   if (cli.columns !== undefined) {
     annotation.columns = cli.columns;
   }
@@ -170,6 +167,9 @@ const projectToolAnnotation = (cli: ParsedCliAnnotation): ToolAnnotation => {
   }
   if (cli.perEntryCursor !== undefined) {
     annotation.perEntryCursor = cli.perEntryCursor;
+  }
+  if (cli.downloadable !== undefined) {
+    annotation.downloadable = cli.downloadable;
   }
   if (cli.inputOnly !== undefined) {
     annotation.inputOnly = cli.inputOnly;

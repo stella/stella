@@ -11,7 +11,7 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
 import { MAX_PARALLEL_FILE_UPLOADS } from "@/consts";
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -491,17 +491,36 @@ const runUploadBatch = async ({
     const initialTotal = files.length;
     const showProgress = initialTotal > 1;
 
+    // The queue reports how a cancel or retry ends in this same toast.
+    const cancelAction = {
+      label: labels.cancel,
+      onClick: () => queue.cancel(),
+      resultReportedInToast: true,
+    } as const;
+
     const toastId = stellaToast.add({
       type: "loading",
       title: labels.uploading,
       description: showProgress
         ? labels.progress(0, initialTotal)
         : labels.uploadingDescription,
-      actionProps: {
-        children: labels.cancel,
-        onClick: () => queue.cancel(),
-      },
+      action: cancelAction,
     });
+
+    // A retry turns the failure toast back into the running upload.
+    const retryFailed = () => {
+      queue.retryFailed();
+      const { completed, total } = queue.getProgress();
+      stellaToast.update(toastId, {
+        type: "loading",
+        title: labels.uploading,
+        description:
+          total > 1
+            ? labels.progress(completed, total)
+            : labels.uploadingDescription,
+        action: cancelAction,
+      });
+    };
 
     queue.on("progress", () => {
       const { completed, total } = queue.getProgress();
@@ -561,14 +580,14 @@ const runUploadBatch = async ({
           title: labels.partial(failedCount, total),
           description:
             successCount > 0 ? labels.progress(successCount, total) : undefined,
-          actionProps: undefined,
+          action: undefined,
         });
       } else if (failedCount === 0) {
         stellaToast.update(toastId, {
           type: "success",
           title: labels.uploadedSuccessfully,
           description: undefined,
-          actionProps: undefined,
+          action: undefined,
         });
       } else if (successCount > 0) {
         showUploadFailureToast({
@@ -581,7 +600,7 @@ const runUploadBatch = async ({
             additionalFailures: labels.additionalFailures,
             retryFailed: labels.retryFailed,
           },
-          onRetry: () => queue.retryFailed(),
+          onRetry: retryFailed,
         });
       } else {
         showUploadFailureToast({
@@ -594,7 +613,7 @@ const runUploadBatch = async ({
             additionalFailures: labels.additionalFailures,
             retryFailed: labels.retryFailed,
           },
-          onRetry: () => queue.retryFailed(),
+          onRetry: retryFailed,
         });
       }
 
@@ -849,7 +868,7 @@ export const useCreateFileEntities = (workspaceId: string) => {
         fingerprintKey: "useCreateFileEntities:failure",
         scope: { type: "handler", handlerId: "useCreateFileEntities:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
     onSettled: () => {
       detached(

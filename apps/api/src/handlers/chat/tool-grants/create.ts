@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import { isGrantableChatTool } from "@stll/api-contract/chat-tool-grants";
 
 import { chatThreads, chatToolGrants } from "@/api/db/schema";
@@ -70,25 +71,37 @@ const createChatToolGrant = createSafeRootHandler(
         // A grant is the caller's own, in a thread they own or co-work in:
         // it covers only the turns they send.
         const reader = { organizationId, userId: user.id };
-        const thread = (
-          await tx
-            .select(chatThreadWriterColumns(reader))
-            .from(chatThreads)
-            .where(
-              and(
-                eq(chatThreads.id, threadId),
-                readableChatThreadPredicate(reader),
-              ),
-            )
-            .limit(1)
-        ).at(0);
-        if (
-          thread === undefined ||
-          Result.isError(chatThreadWriterOf(thread, user.id))
-        ) {
-          return Result.err(
-            new HandlerError({ status: 404, message: "Chat thread not found" }),
+        const readWriter = async () => {
+          const thread = (
+            await tx
+              .select(chatThreadWriterColumns(reader))
+              .from(chatThreads)
+              .where(
+                and(
+                  eq(chatThreads.id, threadId),
+                  readableChatThreadPredicate(reader),
+                ),
+              )
+              .limit(1)
+          ).at(0);
+          return thread === undefined ||
+            Result.isError(chatThreadWriterOf(thread, user.id))
+            ? undefined
+            : thread;
+        };
+        const threadNotFound = () =>
+          Result.err(
+            new HandlerError({
+              status: 404,
+              code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+              message: "Chat thread not found",
+            }),
           );
+        // The first read names the owner the lock is keyed by; a share
+        // change holds that lock, so the grant stands only on the read after.
+        const unlocked = await readWriter();
+        if (unlocked === undefined) {
+          return threadNotFound();
         }
         await withAggregateLock({
           tx,
@@ -96,10 +109,13 @@ const createChatToolGrant = createSafeRootHandler(
           id: {
             id: threadId,
             organizationId,
-            userId: brandPersistedUserId(thread.ownerUserId),
+            userId: brandPersistedUserId(unlocked.ownerUserId),
           },
           mode: "update",
         });
+        if ((await readWriter()) === undefined) {
+          return threadNotFound();
+        }
 
         await withAggregateLock({
           tx,

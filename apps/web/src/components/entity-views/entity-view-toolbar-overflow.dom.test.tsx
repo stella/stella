@@ -1,9 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import type { ConditionNode } from "@stll/conditions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
+
+import { defaultEntityViews } from "./defaults.logic";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { cleanup, fireEvent, render, screen, waitFor, within } =
@@ -23,6 +26,72 @@ const CONTROLS = {
   settings: "Group by",
 } as const;
 
+const defaultView = defaultEntityViews().at(0);
+if (defaultView === undefined) {
+  throw new Error("Missing the default inbox view");
+}
+const defaultLayout = defaultView.layout;
+const filter = {
+  type: "predicate",
+  operand: { type: "kind" },
+  op: "in",
+  value: ["document"],
+} satisfies ConditionNode;
+const descendingDueDate = { propertyId: "_due-date", desc: true };
+
+test.each([
+  {
+    state: "the default view",
+    layout: defaultLayout,
+    name: "View settings",
+    dot: false,
+  },
+  {
+    state: "no sort",
+    layout: { ...defaultLayout, sorts: [] },
+    name: "View settings",
+    dot: false,
+  },
+  {
+    state: "an active filter",
+    layout: { ...defaultLayout, filters: [...defaultLayout.filters, filter] },
+    name: "View settings, filters active",
+    dot: true,
+  },
+  {
+    state: "a descending due-date sort",
+    layout: { ...defaultLayout, sorts: [descendingDueDate] },
+    name: "View settings, sorting active",
+    dot: true,
+  },
+  {
+    state: "both a filter and a non-default sort",
+    layout: { ...defaultLayout, filters: [filter], sorts: [descendingDueDate] },
+    name: "View settings, filters and sorting active",
+    dot: true,
+  },
+])("the overflow reflects $state", ({ layout, name, dot }) => {
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <EntityViewToolbarOverflow
+        layout={layout}
+        filters={null}
+        sorts={null}
+        settings={null}
+      />
+    </IntlProvider>,
+  );
+
+  const trigger = screen.getByRole("button", { name });
+  const indicator = trigger.querySelector(
+    '[data-slot="view-settings-active-indicator"]',
+  );
+  expect(indicator !== null).toBe(dot);
+  if (indicator !== null) {
+    expect(indicator.getAttribute("aria-hidden")).toBe("true");
+  }
+});
+
 test.each([
   { name: "Filters", control: CONTROLS.filters },
   { name: "Sort", control: CONTROLS.sorts },
@@ -33,6 +102,7 @@ test.each([
     render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <EntityViewToolbarOverflow
+          layout={defaultLayout}
           filters={<button type="button">{CONTROLS.filters}</button>}
           sorts={<button type="button">{CONTROLS.sorts}</button>}
           settings={<button type="button">{CONTROLS.settings}</button>}

@@ -255,6 +255,7 @@ import type {
 } from "@/lib/knowledge/playbook-types";
 import { positionReferencePassages } from "@/lib/knowledge/playbook-types";
 import {
+  knowledgeKeys,
   PLAYBOOK_PICKER_LIMIT,
   playbookDetailOptions,
   playbooksOptions,
@@ -1324,6 +1325,13 @@ const ReviewRunPanel = ({
   const saveAsPlaybook = useIdempotentMutation({
     mutationFn: saveRunAsPlaybook,
     onSuccess: () => {
+      // The new draft belongs in every playbook list, the library's too.
+      detached(
+        queryClient.invalidateQueries({
+          queryKey: knowledgeKeys.playbooks.all(organizationId),
+        }),
+        "playbook-facet.invalidate-playbooks",
+      );
       stellaToast.add({
         type: "success",
         title: t("inspector.review.savedAsPlaybook"),

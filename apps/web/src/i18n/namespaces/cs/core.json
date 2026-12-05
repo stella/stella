@@ -537,6 +537,7 @@
       "matterStewardHandoverRequired": "Když spis vidí jen přiřazení lidé, musí k němu zůstat přiřazen alespoň jeden člen týmu. Nejprve někoho přiřaďte.",
       "matterVisibilityWideningUnconfirmed": "Tato změna zpřístupní spis více lidem. Potvrďte ji a zkuste to znovu.",
       "mcpAuthorizationApprovalRequired": "Než se budete moci připojit, správce musí tento konektor schválit.",
+      "mcpOAuthRegistrationRefused": "Služba za tímto konektorem odmítla zaregistrovat aplikaci stella. Požádejte správce, aby tento konektor zkontroloval.",
       "notOrganizationMember": "Nejste členem této organizace.",
       "organizationDataBoxLimitReached": "Tato organizace dosáhla limitu datových schránek. Než přidáte další, jednu odeberte.",
       "organizationDataBoxesChanged": "Datové schránky organizace se mezitím změnily. Načtěte stránku znovu a akci zopakujte.",
@@ -669,6 +670,7 @@
   "navigation": {
     "chat": "Chat",
     "contacts": "Kontakty",
+    "goToMatters": "Přejít na spisy",
     "inbox": "Doručené",
     "knowledge": "Analytika",
     "openClipboardHistory": "Otevřít historii schránky",
@@ -755,7 +757,10 @@
     "registryCredentialUserAgent": "Kontaktní údaje pro SEC",
     "registryCredentialUserAgentHint": "Zadejte název organizace a kontaktní e-mail. Údaje se bezpečně uloží pro všechny kolegy v organizaci.",
     "registryDetails": {
-      "enrichmentUnavailable": "Podrobnosti z obchodního rejstříku jsou dočasně nedostupné"
+      "enrichmentUnavailable": "Podrobnosti z obchodního rejstříku jsou dočasně nedostupné",
+      "tradeLicence": "Živnost",
+      "tradeLicencesAbsent": "ARES neuvádí žádné živnosti.",
+      "tradeRegisterUnavailable": "Údaje ze živnostenského rejstříku jsou dočasně nedostupné."
     },
     "registryKrsHint": "KRS vyhledává podle registračního čísla, ne podle názvu společnosti. Zadejte desetimístné číslo KRS včetně úvodních nul (např. 0000006865).",
     "registryNameSearchNotFound": "Tomuto názvu neodpovídá žádná ověřená společnost. Následující kandidáti byli odmítnuti:",
@@ -793,6 +798,18 @@
       "month": "Posledních 30 dní",
       "week": "Posledních 7 dní",
       "year": "Poslední rok"
+    }
+  },
+  "session": {
+    "expired": "Vaše přihlášení vypršelo",
+    "expiredDescription": "Přihlaste se na nové kartě. To, co jste napsali, na této stránce zůstane.",
+    "rateLimitExceeded": "Příliš mnoho pokusů. Zkuste to prosím později.",
+    "reauthenticationRequired": "Pro pokračování v této akci se znovu přihlaste.",
+    "signIn": "Přihlásit se",
+    "sso": {
+      "continueWithSso": "Pokračovat přes SSO",
+      "signInRequiredDescription": "Tato organizace vyžaduje přihlášení přes svého poskytovatele identity. Vaše relace v ostatních organizacích zůstávají aktivní.",
+      "signInRequiredTitle": "Vyžadováno přihlášení přes SSO"
     }
   },
   "success": {

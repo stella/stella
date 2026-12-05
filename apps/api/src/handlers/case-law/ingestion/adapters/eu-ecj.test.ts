@@ -233,6 +233,31 @@ describe("euEcjAdapter.fetchPage", () => {
     Bun.sleep = originalSleep;
   });
 
+  test("a manifestation transport refusal records the document and advances the crawl", async () => {
+    let documentRequests = 0;
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.includes("sparql")) {
+          return Response.json({ results: { bindings: [enBinding] } });
+        }
+        documentRequests += 1;
+        return new Response(null, { status: 403 });
+      }),
+    );
+
+    const page = (await ecjAdapter.fetchPage("2024-01-18", {})).unwrap();
+    expect(documentRequests).toBe(1);
+    expect(page.decisions).toEqual([]);
+    expect(page.unreadItems).toMatchObject([
+      {
+        listing: { sourceDocumentId: "62021CJ0128:en", isListingOnly: true },
+        outcome: { type: "refused", status: 403, scope: "document" },
+      },
+    ]);
+    expect(page.nextCursor).toBe("2024-01-19");
+  });
+
   test.each([400, 401, 403, 408, 429, 500])(
     "a branch notice HTTP %s holds the page only when retryable",
     async (status) => {
@@ -1117,6 +1142,7 @@ describe("euEcjAdapter.getTotalCount", () => {
     ).toEqual({
       type: "count",
       total: 15,
+      basis: "publisher-stated",
     });
     expect(queries).toEqual([ECJ_TOTAL_COUNT_QUERY]);
   });
@@ -1378,7 +1404,13 @@ describe("euEcjAdapter.reconciliation.listSlicePage", () => {
     );
 
     expect(rejection).toBeInstanceOf(AdapterFetchError);
-    expect(rejection).toMatchObject({ cause: expect.any(DOMException) });
+    expect(rejection).toMatchObject({
+      stopKind: "source_unreachable",
+      cause: {
+        stopKind: "source_unreachable",
+        cause: expect.any(DOMException),
+      },
+    });
   });
 
   test("keys the documents that settle one docket as separate rows", async () => {
@@ -1880,6 +1912,20 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
     // Rejecting it would park and eventually retire a document Cellar serves,
     // which is the failure this whole change removes.
     installTypedDocumentMock(shortDocumentHtml, "Application/XHTML+XML");
+
+    const outcome = await reconciliation.buildDecision({
+      celex: "62021CJ0128",
+      language: "EN",
+    });
+
+    expect(outcome.type).toBe("built");
+  });
+
+  test("accepts simplified paragraphs without converter classes", async () => {
+    installTypedDocumentMock(
+      shortDocumentHtml.replace(' class="coj-normal"', ""),
+      "text/html;type=simplified",
+    );
 
     const outcome = await reconciliation.buildDecision({
       celex: "62021CJ0128",

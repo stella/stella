@@ -1,8 +1,10 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
+import path from "node:path";
 
 import {
   assessMeasurements,
+  measureUncheckedPublisherReaders,
   RATCHET_METRICS,
   type RatchetMetric,
 } from "./ratchet";
@@ -19,6 +21,44 @@ const metric = {
 const snapshot = (files: Record<string, number>) => ({
   count: Object.values(files).reduce((total, count) => total + count, 0),
   files,
+});
+
+test("counts uncovered reader identities and their response allowances", () => {
+  const file =
+    "apps/api/src/handlers/case-law/ingestion/adapters/checked-publisher-page-census.test.ts";
+  const source = `
+const APPROVED_RIS_KEYS = ["at-courts", "at-vfgh"] as const satisfies readonly string[];
+const UNCHECKED_PUBLISHER_PAGES = [
+  ...allowedRead(APPROVED_RIS_KEYS, "RIS", [sharedReader("at-courts", "listing", "read")], "crawl", "count"),
+  ...allowedRead("pl-kis", "Listing", [sharedReader("at-courts", "listing", "read"), apiReader("pl-kis", "search", "read", 2)], "crawl"),
+] satisfies readonly unknown[];
+const UNCHECKED_PAGE_FAULTS = [{ path: "at-findok/crawl", fault: "challenge-header" }];
+`;
+  const base = measureUncheckedPublisherReaders(source, file);
+  expect(base.count).toBe(4);
+  const swapped = measureUncheckedPublisherReaders(
+    source.replace('"search", "read"', '"search", "fetch"'),
+    file,
+  );
+  expect(swapped.count).toBe(base.count);
+  expect(
+    Object.keys(swapped.files).filter((key) => !(key in base.files)),
+  ).toEqual([
+    "apps/api/src/handlers/case-law/ingestion/adapters/pl-kis.ts#search/fetch",
+  ]);
+  expect(measureUncheckedPublisherReaders("", file).count).toBe(0);
+  expect(() =>
+    measureUncheckedPublisherReaders(
+      source.replace("UNCHECKED_PUBLISHER_PAGES", "OTHER_NAME"),
+      file,
+    ),
+  ).toThrow("Keep both publisher allowance arrays visible to the ratchet");
+  expect(() =>
+    measureUncheckedPublisherReaders(
+      source.replace("...allowedRead", "...other"),
+      file,
+    ),
+  ).toThrow("Publisher read allowances must use allowedRead");
 });
 
 test("per-file ceilings reject relocated violations even when totals decrease", () => {
@@ -141,4 +181,29 @@ test("raw numeric coercions count non-literal conversions and ignore syntax nois
       metrics: [guard],
     }).allowed,
   ).toBe(false);
+});
+
+test("providers without a runtime count the entries of their one list", async () => {
+  const guard =
+    RATCHET_METRICS.find(({ id }) => id === "ai-providers-without-runtime") ??
+    panic("Missing providers-without-runtime metric");
+  if (guard.scope !== "file") {
+    panic("Expected a file metric for providers without a runtime");
+  }
+  const file = "packages/ai-catalog/src/index.ts";
+  expect(guard.include).toEqual([file]);
+  const listed = (entries: string) =>
+    guard.count(
+      `export const AI_PROVIDERS_WITHOUT_RUNTIME = [${entries}] as const;\nexport const OTHER = ["a", "b", "c"] as const;`,
+      { file, role: "head" },
+    );
+  expect(listed('"openai_compatible", "huggingface"')).toBe(2);
+  expect(listed('"huggingface"')).toBe(1);
+  expect(listed("")).toBe(0);
+  expect(
+    guard.count(
+      await Bun.file(path.resolve(import.meta.dir, "..", file)).text(),
+      { file, role: "head" },
+    ),
+  ).toBe(2);
 });

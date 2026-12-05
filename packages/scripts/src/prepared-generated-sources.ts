@@ -242,8 +242,25 @@ export const preparedGeneratedFile = (
     : undefined;
 };
 
+/** Names the manifest a consumer restored, which generators then verify. */
+export const PREPARED_MANIFEST_ENV = "CI_GENERATED_SOURCES_MANIFEST";
+
+/**
+ * The environment a producer runs its generators in. The producer writes the
+ * manifest a consumer restores, so it never has one to read: a job that
+ * produces and then consumes names the manifest for its whole run, and each
+ * generator would verify a file that does not exist yet instead of writing
+ * its output.
+ */
+export const producerEnvironment = (
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, string | undefined> => {
+  const { [PREPARED_MANIFEST_ENV]: _consumerManifest, ...producer } = env;
+  return producer;
+};
+
 export const hasPreparedGeneratedSources = (root: string) => {
-  const configured = process.env["CI_GENERATED_SOURCES_MANIFEST"];
+  const configured = process.env[PREPARED_MANIFEST_ENV];
   if (configured === undefined || configured === "") {
     return false;
   }

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { TOUCH_TARGET_REACH_PX } from "../lib/touch-target";
 import { OUTLINE_CONTROL_MIN_SIZE } from "./outline-rail";
 
 const fixturePath = "/src/components/fixtures/outline-rail.fixture.html";
@@ -301,7 +302,7 @@ test("popover opens when the pointer hovers the tick strip", async ({
 test.describe("coarse-pointer controls", () => {
   test.use({ hasTouch: true });
 
-  test("tick-strip taps open the panel and tree controls keep 44px touch targets", async ({
+  test("tick-strip taps open the panel and tree controls take the shared touch reach", async ({
     page,
   }) => {
     await openFixture(page, "popover");
@@ -312,14 +313,17 @@ test.describe("coarse-pointer controls", () => {
     const firstTick = ticks.locator("button").first();
     const assertTouchTarget = async (control: Locator) => {
       const target = await control.evaluate((element) => {
+        const box = element.getBoundingClientRect();
         const style = getComputedStyle(element, "::after");
         return {
-          width: Number.parseFloat(style.width),
-          height: Number.parseFloat(style.height),
+          width: Math.round(Number.parseFloat(style.width) - box.width),
+          height: Math.round(Number.parseFloat(style.height) - box.height),
         };
       });
-      expect(target.width).toBeGreaterThanOrEqual(44);
-      expect(target.height).toBeGreaterThanOrEqual(44);
+      expect(target).toEqual({
+        width: 2 * TOUCH_TARGET_REACH_PX,
+        height: 2 * TOUCH_TARGET_REACH_PX,
+      });
     };
     await ticks.tap({ position: { x: 1, y: 1 } });
     await expect(firstTick).toHaveAttribute("aria-expanded", "true");

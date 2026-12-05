@@ -101,6 +101,23 @@
       "apiKeyPlaceholder": "API-Schlüssel eingeben",
       "apiKeySaved": "Gespeicherter Schlüssel {key}",
       "apiKeyUpdatePlaceholder": "Neuen Schlüssel zum Aktualisieren eingeben",
+      "azure": {
+        "addDeployment": "Bereitstellung hinzufügen",
+        "chooseDeployments": "Wählen Sie unter „Erweitert“ für jeden erforderlichen Modus eine Azure-Bereitstellung.",
+        "chooseFamily": "Wählen Sie zuerst die Modellfamilie der Bereitstellung.",
+        "deploymentDuplicate": "{deployment} ist bereits eingetragen.",
+        "deploymentInvalid": "Ein Bereitstellungsname beginnt mit einem Buchstaben oder einer Ziffer und enthält nur Buchstaben, Ziffern, Punkte, Bindestriche und Unterstriche, höchstens 64 Zeichen.",
+        "deploymentLimit": "Die Liste ist voll. Entfernen Sie eine Bereitstellung, um eine weitere hinzuzufügen.",
+        "deployments": "Bereitstellungen",
+        "deploymentsHint": "Geben Sie jeden Bereitstellungsnamen genau so ein, wie er in Azure erscheint.",
+        "endpointHint": "Der Endpunkt der Ressource oder eines Foundry-Projekts, wie im Azure-Portal angezeigt. Bereitstellungen werden immer über die Ressource selbst aufgerufen, Claude-Bereitstellungen über ihren Foundry-Host.",
+        "family": "Modellfamilie",
+        "familyFor": "Modellfamilie von {deployment}",
+        "needsValidation": "Geben Sie den Endpunkt und die Bereitstellungen dieser Ressource erneut ein und speichern Sie, um sie zu prüfen. Bis dahin schlagen KI-Anfragen über Azure fehl.",
+        "noDeployments": "Noch keine Bereitstellungen eingetragen.",
+        "removeDeployment": "{deployment} entfernen",
+        "scope": "Wählen Sie für jede Bereitstellung, ob sie ein OpenAI-Modell oder ein Claude-Modell ausführt. Claude-Bereitstellungen bedienen auch den PDF-Modus. Andere Foundry-Modelle wie Mistral, Llama oder DeepSeek werden nicht unterstützt."
+      },
       "azureModelNotEnabled": "Prüfen Sie, ob die Modellbereitstellung in der ausgewählten Azure-Ressource und Region existiert und ob dieser Schlüssel darauf zugreifen kann.",
       "baseUrl": "Basis-URL",
       "bedrockModelNotEnabled": "Prüfen Sie die Modellverfügbarkeit in der ausgewählten AWS-Region, den Modellzugriff und Ihre IAM-Berechtigungen. Aktivieren Sie ein Modell oder wählen Sie ein zugängliches Modell aus und versuchen Sie es erneut.",
@@ -401,6 +418,25 @@
         "deviceActions": "Weitere Aktionen: {device}",
         "devicesDescription": "Standorte sind ungefähr und beruhen auf der IP-Adresse. Zeigen Sie auf einen Ort oder wählen Sie ihn aus, um ihn auf einer Karte zu sehen.",
         "devicesTitle": "Angemeldete Geräte",
+        "emails": {
+          "description": "Kürzlich von stella für Ihr Konto versendete Sicherheits-E-Mails. Öffnen Sie diese Liste direkt in stella, um zu prüfen, ob eine Sicherheits-E-Mail wirklich von uns stammt.",
+          "empty": "In den letzten {days} Tagen wurden keine Sicherheits-E-Mails protokolliert.",
+          "kind": {
+            "newDeviceSignIn": "Hinweis auf Anmeldung von neuem Gerät",
+            "organizationRoleElevated": "Organisationsrolle aktualisiert",
+            "signInMethodUnlinked": "Anmeldemethode entfernt",
+            "twoFactorBackupCodesRegenerated": "Backup-Codes neu erstellt",
+            "twoFactorDisabled": "Zwei-Faktor-Authentifizierung deaktiviert",
+            "twoFactorEnabled": "Zwei-Faktor-Authentifizierung aktiviert"
+          },
+          "outcome": {
+            "accepted": "Übergeben",
+            "acceptedUntracked": "Gesendet (nicht verfolgt)",
+            "failed": "Senden fehlgeschlagen",
+            "skipped": "Nicht gesendet"
+          },
+          "title": "Sicherheits-E-Mails"
+        },
         "mapLabel": "Karte: {place}",
         "navReviewCount": "{count, plural, one {# Anmeldung zu prüfen} other {# Anmeldungen zu prüfen}}",
         "newBadge": "Neu · zu prüfen",

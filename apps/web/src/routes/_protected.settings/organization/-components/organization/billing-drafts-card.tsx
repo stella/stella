@@ -264,7 +264,7 @@ export const BillingDraftsCard = () => {
         ) : (
           <QueryViewFeedback view={queryView(editor)} />
         ))}
-      <Field className="flex-row items-center gap-2">
+      <Field layout="inline">
         <Switch
           checked={config.data.mode === "enabled"}
           disabled={!canEdit || mutation.isPending}
@@ -301,7 +301,7 @@ export const BillingDraftsCard = () => {
         )}
       </div>
       {client && (
-        <Field className="flex-row items-center gap-2">
+        <Field layout="inline">
           <Switch
             checked={config.data.timeBillingFormat === "ledes"}
             onCheckedChange={(enabled) =>

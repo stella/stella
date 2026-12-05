@@ -78,7 +78,7 @@ const requestCode = async (email: string) => {
       </IntlProvider>
     </QueryClientProvider>,
   );
-  await ui.findByRole("heading", { name: messages.auth.signIn });
+  await ui.findByRole("heading", { name: messages.session.signIn });
   const attempts: (string | null)[] = [];
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {

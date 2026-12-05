@@ -35,6 +35,7 @@ import {
   DESKTOP_TELEMETRY_OPERATIONS,
   desktopTelemetryWindowFromLabel,
   installDesktopErrorTelemetry,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import App from "./App";
@@ -127,10 +128,11 @@ const Root = () => {
           setLanguage(payload.language);
         }
       },
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+          ...rejectionReason(rejection),
           window: telemetryWindow,
         });
       },

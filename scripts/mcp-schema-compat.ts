@@ -266,6 +266,78 @@ const overlaps = (left: Schema, right: Schema): boolean => {
   return true;
 };
 
+const AGENT_INPUT_KEYWORD = "x-stella-agent-input";
+const AGENT_INPUT_KEYS = new Set([
+  "kind",
+  "country",
+  "bound",
+  "range",
+  "locale",
+  "invalidValueDisposition",
+]);
+const COUNTRY_INPUT_KEYS = new Set(["spelling", "tool", "admitted"]);
+
+const readCountryAdmission = (value: unknown) => {
+  if (
+    !isRecord(value) ||
+    value["kind"] !== "country" ||
+    Object.keys(value).some((key) => !AGENT_INPUT_KEYS.has(key))
+  ) {
+    return null;
+  }
+  const { country, ...normalization } = value;
+  if (
+    !isRecord(country) ||
+    Object.keys(country).some((key) => !COUNTRY_INPUT_KEYS.has(key))
+  ) {
+    return null;
+  }
+
+  const { admitted, ...countryNormalization } = country;
+  const spelling = countryNormalization["spelling"];
+  const tool = countryNormalization["tool"];
+  if (
+    (spelling !== "alpha-2" && spelling !== "alpha-3") ||
+    (tool !== undefined && typeof tool !== "string") ||
+    (admitted !== undefined &&
+      (!Array.isArray(admitted) ||
+        !admitted.every((code): code is string => typeof code === "string")))
+  ) {
+    return null;
+  }
+  return {
+    admitted: admitted ?? [],
+    normalization: { ...normalization, country: countryNormalization },
+  };
+};
+
+const agentInputBreaks = (
+  previous: unknown,
+  current: unknown,
+  path: string,
+  output: boolean,
+): SchemaBreak[] => {
+  const old = readCountryAdmission(previous);
+  const next = readCountryAdmission(current);
+  // The reader uses this extension. Only a change to the country hint set
+  // has an ordering we can compare. A new option may change normalization.
+  if (!old || !next || !sameValue(old.normalization, next.normalization)) {
+    return [{ path, rule: "unsupported-schema-keyword-changed" }];
+  }
+  const accepted = new Set(output ? old.admitted : next.admitted);
+  const produced = output ? next.admitted : old.admitted;
+  return produced.some((code) => !accepted.has(code))
+    ? [
+        {
+          path: pointer(pointer(path, "country"), "admitted"),
+          rule: output
+            ? "output-constraint-relaxed"
+            : "input-constraint-tightened",
+        },
+      ]
+    : [];
+};
+
 // Other keywords may alter validation in ways the structural comparison does
 // not model. Annotations and reference containers do not constrain instances.
 const ANNOTATION_KEYWORDS = new Set([
@@ -283,6 +355,7 @@ const ANNOTATION_KEYWORDS = new Set([
 
 const HANDLED_KEYWORDS = new Set([
   ...ANNOTATION_KEYWORDS,
+  AGENT_INPUT_KEYWORD,
   "$ref",
   "type",
   "enum",
@@ -431,6 +504,23 @@ class SchemaComparison {
         path: pointer(path, key),
         rule: "unsupported-schema-keyword-changed",
       }));
+    const previousAgentInput = old[AGENT_INPUT_KEYWORD];
+    const currentAgentInput = next[AGENT_INPUT_KEYWORD];
+    if (this.containsReference(previousAgentInput)) {
+      breaks.push({
+        path: pointer(path, AGENT_INPUT_KEYWORD),
+        rule: "unsupported-schema-keyword-changed",
+      });
+    } else if (!sameValue(previousAgentInput, currentAgentInput)) {
+      breaks.push(
+        ...agentInputBreaks(
+          previousAgentInput,
+          currentAgentInput,
+          pointer(path, AGENT_INPUT_KEYWORD),
+          this.output,
+        ),
+      );
+    }
     for (const schema of [old, next]) {
       if (Array.isArray(schema["anyOf"]) && Array.isArray(schema["oneOf"])) {
         return [

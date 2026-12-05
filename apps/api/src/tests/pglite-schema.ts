@@ -2399,7 +2399,7 @@ const installPgliteChatThreadCowork = async (
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261202030900_chat_thread_cowork",
+      "20261204100100_chat_thread_cowork",
       "migration.sql",
     ),
   ).filter((statement) => {

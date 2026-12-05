@@ -123,7 +123,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
 
   return (
     <Form
-      className="gap-3"
+      density="snug"
       onSubmit={(event) => {
         event.preventDefault();
         if (mutation.isPending || (timer !== null && !policy.data)) {

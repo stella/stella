@@ -131,6 +131,8 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | --- | --- | --- | --- | --- |
 | `contacts.bulk.delete` | write, destructive | stella:contacts_write | — | generic invoke → `stella capability contacts bulk-delete` |
 | `contacts.business-registries.check` | read | stella:read | — | curated tool `check_counterparty` |
+| `contacts.business-registries.filings.deliveries.create` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-deliveries-create` |
+| `contacts.business-registries.filings.list` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-list` |
 | `contacts.business-registries.lookup` | read | stella:read | — | curated tool `lookup_business_registry` |
 | `contacts.create` | write | stella:contacts_write | — | curated tool `save_contact` |
 | `contacts.delete` | write, destructive | stella:contacts_write | — | curated tool `delete_contact` |
@@ -726,7 +728,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `templates.fields.suggest` | write | stella:templates | — | generic invoke → `stella capability templates fields-suggest` |
 | `templates.fill` | write | stella:templates | — | curated tool `fill_template` |
 | `templates.fills.create` | write | stella:documents_write, stella:templates | — | covered by `save_filled_template` |
-| `templates.fills.download` | write | stella:templates | — | covered by `fill_template` |
+| `templates.fills.download` | read | stella:templates | — | covered by `fill_template` |
 | `templates.fills.preview` | read | stella:templates | — | covered by `fill_template` |
 | `templates.from-style-set.create` | write | stella:templates | — | generic invoke → `stella capability templates from-style-set-create` |
 | `templates.from-styles.create` | write | stella:templates | — | not runnable over the generic transport: requires a file in `styleSource`, which JSON cannot carry. style-sets.from-editor.create then templates.from-style-set.create covers part of this: the styles must be declared as settings rather than extracted from a DOCX |
@@ -852,7 +854,7 @@ mechanics, and similar), not gaps in coverage.
 
 | Reason | Count |
 | --- | --- |
-| account_lifecycle | 6 |
+| account_lifecycle | 7 |
 | agent_autonomy_ceiling | 2 |
 | assistant_chat | 28 |
 | auth_plumbing | 54 |
@@ -874,5 +876,5 @@ mechanics, and similar), not gaps in coverage.
 | search_ui | 23 |
 | session_token_exchange | 23 |
 | ui_navigation_state | 14 |
-| upload_mechanics | 38 |
+| upload_mechanics | 39 |
 | url_preview | 2 |

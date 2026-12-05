@@ -304,6 +304,12 @@ export const LIMITS = {
   softLawJurisdictionMaxLength: 3,
   isoDateLength: 10,
   /** Characters of a language code an MCP filter takes (`cs`, `pt-BR`). */
+  mcpRegistryFilingTypeMaxChars: 120,
+  mcpRegistryFilingIdMaxChars: 160,
+  mcpRegistryAttachmentIdMaxChars: 100,
+  /** Czech Collection of Deeds filing years are four-digit calendar years. */
+  mcpRegistryFilingYearMin: 1900,
+  mcpRegistryFilingYearMax: 9999,
   mcpLanguageCodeMaxChars: 8,
   /** Characters of an ISO calendar date an MCP filter takes (YYYY-MM-DD). */
   mcpIsoDateMaxChars: 10,
@@ -542,6 +548,22 @@ export const LIMITS = {
   chatHistorySearchPageSizeDefault: 6,
   /** Max result count for the internal chat-history search tool. */
   chatHistorySearchPageSizeMax: 10,
+  /**
+   * Subject decisions a chat-history search checks before ranking, most
+   * recently active chats first; chats past it are still checked per hit.
+   */
+  chatHistorySearchSubjectDecisionsMax: 1000,
+  /**
+   * First messages read from each of a search page's chats with a generated
+   * title and no subject, where a title's decision is named; a chat with
+   * more reads its title as the marker.
+   */
+  chatHistorySearchTitleMessagesMax: 50,
+  /**
+   * Identifiers read from those messages of one chat; a chat with more
+   * reads its title as the marker.
+   */
+  chatHistorySearchTitleReferencesMax: 2000,
   /** Max messages returned before or after a history expansion target. */
   chatHistoryExpansionSideMax: 5,
   extractedContentMaxChars: 500_000,

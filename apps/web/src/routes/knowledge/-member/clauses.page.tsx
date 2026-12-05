@@ -1,22 +1,26 @@
-import { useCallback, useRef, useState } from "react";
+import { useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
-import { api } from "@/lib/api";
+import {
+  QueryViewFeedback,
+  SettledQueryViewFeedback,
+} from "@/components/query-view-feedback";
+import type { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { userErrorMessage } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   clauseCategoriesOptions,
-  clausesOptions,
+  clauseListOptions,
   knowledgeKeys,
 } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
-import type { SafeId } from "@/lib/safe-id";
-import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { ClauseDetailView } from "@/routes/knowledge/-components/clause-detail";
 import { ClauseFormDialog } from "@/routes/knowledge/-components/clause-form-dialog";
@@ -37,37 +41,29 @@ type CatListData = Exclude<
 
 type CategoryItem = CatListData["categories"][number];
 
-type ClauseListResponse = Awaited<ReturnType<typeof api.clauses.get>>;
-
-type ClauseListData = Exclude<
-  NonNullable<Extract<ClauseListResponse, { data: unknown }>["data"]>,
-  Response
->;
-
-type ClauseItem = ClauseListData["items"][number];
-
 // ── View discriminated union ─────────────────────────
 
 type View = { kind: "list" } | { kind: "detail"; clauseId: string };
+
+const clausesRouteApi = getRouteApi("/knowledge/clauses");
 
 function RouteComponent() {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
-  const [view, setView] = useState<View>({ kind: "list" });
+  // A link may name the clause to open, or ask for a new one.
+  const linkedClause = clausesRouteApi.useSearch({ select: (s) => s.clause });
+  const navigate = clausesRouteApi.useNavigate();
+  // The open clause and the create dialog are the address's: opening,
+  // closing and following a link on this page all change it, and the view
+  // follows.
+  const view: View =
+    linkedClause === undefined || linkedClause === "new"
+      ? { kind: "list" }
+      : { kind: "detail", clauseId: linkedClause };
+  const createOpen = linkedClause === "new";
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [createOpen, setCreateOpen] = useState(false);
-
-  // Extra clauses from cursor-based pagination.
-  // nextCursor uses three-state: undefined = "not yet loaded
-  // extras" (fall back to initialNextCursor), string = "has more
-  // pages", null = "reached the last page".
-  const [extraClauses, setExtraClauses] = useState<ClauseItem[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null | undefined>();
-  const [loadingMore, setLoadingMore] = useState(false);
-  // Abort in-flight load-more requests when filters change.
-  const loadMoreAbort = useRef<AbortController | null>(null);
 
   const categoriesDataQuery = useQuery(
     clauseCategoriesOptions(activeOrganizationId),
@@ -76,131 +72,29 @@ function RouteComponent() {
   useQueryViewError(categoriesDataView, "RouteComponent:query");
   const categoriesData =
     categoriesDataView.type === "items" ? categoriesDataView.items : undefined;
-  const {
-    data: clausesData,
-    isLoading,
-    isError,
-  } = useQuery({
-    ...clausesOptions(activeOrganizationId, {
+  // Every page read so far, under one query: a refresh after any clause
+  // write reads them again in order, and a new filter is a new list.
+  const clausesQuery = useInfiniteQuery(
+    clauseListOptions(activeOrganizationId, {
       categoryId: selectedCategory,
       search: searchQuery,
     }),
-    // Disable background refetch: the initial page can desync
-    // with manually-loaded extraClauses from cursor pagination.
-    // Manual refresh via handleRefresh is the intended path.
-    refetchOnWindowFocus: false,
-  });
+  );
+  const clausesView = queryView(clausesQuery);
 
   const categories: CategoryItem[] =
     categoriesData && "categories" in categoriesData
       ? categoriesData.categories
       : [];
 
-  const initialClauses: ClauseItem[] =
-    clausesData && "items" in clausesData ? clausesData.items : [];
-
-  const initialNextCursor =
-    clausesData && "nextCursor" in clausesData ? clausesData.nextCursor : null;
-
-  // Combine initial query results with cursor-loaded extras
   const clauses =
-    extraClauses.length > 0
-      ? [...initialClauses, ...extraClauses]
-      : initialClauses;
-
-  const currentNextCursor =
-    nextCursor === undefined ? initialNextCursor : nextCursor;
-
-  // ── Category change ────────────────────────────────
-
-  const handleCategorySelect = useCallback((categoryId: string | null) => {
-    loadMoreAbort.current?.abort();
-    setLoadingMore(false);
-    setSelectedCategory(categoryId);
-    setExtraClauses([]);
-    setNextCursor(undefined);
-  }, []);
-
-  // ── Search ─────────────────────────────────────────
-
-  const handleSearch = useCallback((q: string) => {
-    loadMoreAbort.current?.abort();
-    setLoadingMore(false);
-    setSearchQuery(q);
-    setExtraClauses([]);
-    setNextCursor(undefined);
-  }, []);
-
-  // ── Load more (cursor pagination) ─────────────────
-
-  const handleLoadMore = useCallback(async () => {
-    const cursor = currentNextCursor;
-    if (!cursor) {
-      return;
-    }
-
-    loadMoreAbort.current?.abort();
-    const controller = new AbortController();
-    loadMoreAbort.current = controller;
-
-    setLoadingMore(true);
-
-    try {
-      const query: {
-        categoryId?: SafeId<"clauseCategory">;
-        uncategorized?: boolean;
-        q?: string;
-        cursor: string;
-        limit: number;
-      } = { cursor, limit: 50 };
-
-      if (selectedCategory === "uncategorized") {
-        query.uncategorized = true;
-      } else if (selectedCategory) {
-        query.categoryId = toSafeId<"clauseCategory">(selectedCategory);
-      }
-
-      if (searchQuery) {
-        query.q = searchQuery;
-      }
-
-      const response = await api.clauses.get({
-        query,
-        fetch: { signal: controller.signal },
-      });
-      const { data, error } = response;
-
-      // Discard if aborted (filter changed mid-flight).
-      if (controller.signal.aborted) {
-        return;
-      }
-
-      if (error) {
-        notifyUserError(error, t("clauses.loadFailed"), {
-          description: userErrorMessage(error, t("common.unexpectedError")),
-        });
-        return;
-      }
-
-      if (data instanceof Response) {
-        return;
-      }
-
-      setExtraClauses((prev) => [...prev, ...data.items]);
-      setNextCursor(data.nextCursor);
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoadingMore(false);
-      }
-    }
-    // oxlint-disable-next-line react/memo-dependencies -- clauses.tsx bails out of the React Compiler (memoization baseline), so this manual closure must capture the current selectedCategory/searchQuery/t at call time; removing them would paginate the wrong category on a stale closure
-  }, [currentNextCursor, selectedCategory, searchQuery, t]);
+    clausesView.type === "items"
+      ? clausesView.items.pages.flatMap((page) => page.items)
+      : [];
 
   // ── Refresh ────────────────────────────────────────
 
-  const handleRefresh = useCallback(() => {
-    setExtraClauses([]);
-    setNextCursor(undefined);
+  const handleRefresh = () => {
     detached(
       queryClient.invalidateQueries({
         queryKey: knowledgeKeys.clauses.all(activeOrganizationId),
@@ -213,23 +107,28 @@ function RouteComponent() {
       }),
       "knowledge-clauses.invalidate-categories",
     );
-  }, [queryClient, activeOrganizationId]);
+  };
 
   // ── Back to list ───────────────────────────────────
 
-  const handleBackToList = useCallback(() => {
-    setView({ kind: "list" });
+  const handleBackToList = () => {
+    detached(
+      navigate({ replace: true, search: {} }),
+      "knowledge-clauses.clear-link",
+    );
     if (searchQuery) {
       setSearchQuery("");
     }
     handleRefresh();
-  }, [searchQuery, handleRefresh]);
+  };
 
   // ── Render ─────────────────────────────────────────
 
   if (view.kind === "detail") {
     return (
       <ClauseDetailView
+        // Another clause is another detail view, never this one's state.
+        key={view.clauseId}
         categories={categories}
         clauseId={view.clauseId}
         organizationId={activeOrganizationId}
@@ -239,16 +138,17 @@ function RouteComponent() {
     );
   }
 
-  if (isLoading) {
+  if (clausesView.type === "pending") {
     return <ClausesPending />;
   }
 
-  if (isError) {
+  if (clausesView.type === "error") {
     return (
       <div className="flex flex-1 items-center justify-center p-8">
-        <p className="text-muted-foreground text-sm">
-          {t("clauses.loadFailed")}
-        </p>
+        <QueryViewFeedback
+          message={t("clauses.loadFailed")}
+          view={clausesView}
+        />
       </div>
     );
   }
@@ -256,11 +156,22 @@ function RouteComponent() {
   return (
     <>
       <SettledQueryViewFeedback view={categoriesDataView} />
+      {/* A refresh or a next page that failed: the pages already read stay,
+          and the retry repeats the step that failed. */}
+      <SettledQueryViewFeedback
+        message={t("clauses.loadFailed")}
+        onRetry={
+          clausesQuery.isFetchNextPageError
+            ? clausesQuery.fetchNextPage
+            : undefined
+        }
+        view={clausesView}
+      />
       <ClauseList
         categories={categories}
         clauses={clauses}
-        loading={loadingMore}
-        nextCursor={currentNextCursor}
+        hasMore={clausesQuery.hasNextPage}
+        loading={clausesQuery.isFetchingNextPage}
         onCategoriesChanged={() => {
           detached(
             queryClient.invalidateQueries({
@@ -270,25 +181,37 @@ function RouteComponent() {
             "knowledge-clauses.categories-changed",
           );
         }}
-        onCategorySelect={handleCategorySelect}
-        onClauseSelect={(clause) =>
-          setView({
-            kind: "detail",
-            clauseId: clause.id,
-          })
-        }
-        onLoadMore={() => {
-          detached(handleLoadMore(), "knowledge-clauses.load-more");
+        onCategorySelect={setSelectedCategory}
+        onClauseSelect={(clause) => {
+          detached(
+            navigate({ search: { clause: clause.id } }),
+            "knowledge-clauses.open-clause",
+          );
         }}
-        onNewClause={() => setCreateOpen(true)}
+        onLoadMore={() => {
+          detached(clausesQuery.fetchNextPage(), "knowledge-clauses.load-more");
+        }}
+        onNewClause={() => {
+          detached(
+            navigate({ search: { clause: "new" } }),
+            "knowledge-clauses.new-clause",
+          );
+        }}
         onRefresh={handleRefresh}
-        onSearch={handleSearch}
+        onSearch={setSearchQuery}
         selectedCategoryId={selectedCategory}
       />
 
       <ClauseFormDialog
         categories={categories}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(open) => {
+          if (!open && linkedClause === "new") {
+            detached(
+              navigate({ replace: true, search: {} }),
+              "knowledge-clauses.clear-new",
+            );
+          }
+        }}
         onSaved={handleRefresh}
         open={createOpen}
       />

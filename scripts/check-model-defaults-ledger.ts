@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   AI_PROVIDERS,
   type AIProvider,
+  isTanStackDeploymentAIProvider,
 } from "../packages/ai-catalog/src/index";
 import {
   MODEL_DEFAULTS_LEDGER,
@@ -96,6 +97,11 @@ export const checkModelDefaultsLedger = ({
   for (const task of MODEL_TASKS) {
     for (const provider of AI_PROVIDERS) {
       const entry = ledger[task][provider];
+      const deploymentProvider = isTanStackDeploymentAIProvider(provider);
+      // A deployment provider's models are the organization's own
+      // deployments: it has no catalog default to measure, and which of them
+      // reads documents is its family's declaration, so it defers every task
+      // to the admin. No other provider may defer its default.
       if (entry.kind === "unsupported") {
         if (task !== "pdf" || provider !== "mistral") {
           errors.push(
@@ -103,6 +109,20 @@ export const checkModelDefaultsLedger = ({
           );
         }
         requiredExceptions.add(`unsupported:${task}:${provider}`);
+        continue;
+      }
+      if (entry.kind === "organization-deployment") {
+        if (!deploymentProvider) {
+          errors.push(
+            `${task}/${provider}: only deployment providers defer their default to the organization`,
+          );
+        }
+        continue;
+      }
+      if (deploymentProvider) {
+        errors.push(
+          `${task}/${provider}: a deployment provider has no catalog default; its models are the organization's deployments`,
+        );
         continue;
       }
       const { quality, candidate } = entry;

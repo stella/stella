@@ -1,10 +1,11 @@
 /**
  * Feature catalogs: a feature's own strings, per locale, loaded with the
- * feature's chunk instead of with the app's English bundle.
+ * feature's chunk instead of with the app's catalog.
  *
- * The app's catalog (`langs/*.json`) is imported statically for English, so
- * every string in it is paid for on every cold visit. A feature that loads
- * lazily keeps its strings beside its code instead, under
+ * The root loads every domain of the app's catalog
+ * (`namespaces/<locale>/<domain>.json`) before it renders, so every string in
+ * it is paid for on every cold visit. A feature that loads lazily keeps its
+ * strings beside its code instead, under
  * `<feature>/i18n/langs/<locale>.json`, with one top-level namespace that no
  * app catalog uses. `scripts/i18n-feature-catalogs.ts` runs the same checks
  * over every such root as over the app's catalog (source lock, unused keys,
@@ -18,8 +19,9 @@ import { panic } from "better-result";
 import { IntlProvider, useMessages, useTimeZone } from "use-intl";
 import { createTranslator } from "use-intl/core";
 
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import type { SupportedLanguage } from "@/i18n/i18n-store";
+import { intlErrorHandlers } from "@/i18n/intl-errors";
 import { useRenderedMessageLocale } from "@/i18n/rendered-message-locale";
 import { detached } from "@/lib/detached";
 
@@ -90,7 +92,7 @@ export const defineFeatureCatalog = <TMessages extends CatalogMessages>(
   };
 
   const Loaded = ({ children }: { children: ReactNode }) => {
-    const lang = useI18nStore((state) => state.loadedLang);
+    const lang = useI18nStore(selectLoadedLang);
     preload(lang);
     const messages = use(
       loading.get(lang) ??
@@ -105,6 +107,7 @@ export const defineFeatureCatalog = <TMessages extends CatalogMessages>(
           locale={locale}
           messages={mergeFeatureMessages(appMessages, messages)}
           {...(timeZone === undefined ? {} : { timeZone })}
+          {...intlErrorHandlers(locale)}
         >
           {children}
         </IntlProvider>
@@ -133,6 +136,7 @@ export const defineFeatureCatalog = <TMessages extends CatalogMessages>(
       locale,
       messages,
       ...(timeZone === undefined ? {} : { timeZone }),
+      ...intlErrorHandlers(locale),
     });
   };
 

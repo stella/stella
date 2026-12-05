@@ -6,6 +6,7 @@ import { CHAT_THREAD_SHARE_TARGET } from "@stll/api-contract/chat-thread-shares"
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { chatThreadShares } from "@/api/db/schema";
 import {
+  announceEndedInFlight,
   CHAT_THREAD_SHARE_EVENT,
   endInFlightCoworkOnTx,
   lockOwnedThreadOnTx,
@@ -49,7 +50,7 @@ const removeChatThreadParticipant = createSafeRootHandler(
   }) {
     const organizationId = session.activeOrganizationId;
     const participantId = brandPersistedUserId(requestedUserId);
-    yield* Result.await(
+    const endedWork = yield* Result.await(
       withChatRunPings(
         async (pings) =>
           await abortableTx(safeDb, async (tx) => {
@@ -96,6 +97,7 @@ const removeChatThreadParticipant = createSafeRootHandler(
                 ended,
               }),
             );
+            return ended;
           }),
       ),
     );
@@ -104,6 +106,12 @@ const removeChatThreadParticipant = createSafeRootHandler(
       organizationId,
       chatThreadsChangedRealtimeEvent(),
     );
+    await announceEndedInFlight({
+      ended: endedWork,
+      organizationId,
+      threadId,
+      userId: user.id,
+    });
     return Result.ok({ removed: true });
   },
 );

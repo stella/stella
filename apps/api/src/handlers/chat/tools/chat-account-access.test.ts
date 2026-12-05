@@ -54,6 +54,7 @@ const registeredToolNames = (userEmail: string) =>
       thirdPartyBoundary: { type: "raw" },
       threadId: toSafeId<"chatThread">("55555555-5555-4555-8555-555555555555"),
       toolDefectMemo: createChatToolDefectMemo(),
+      downloadSource: { kind: "background" as const, reason: "test" },
       toolWorkspaceIds: resolveToolWorkspaceIds({
         pinnedIds: [],
         accessibleWorkspaceIds: [workspaceId],

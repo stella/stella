@@ -237,6 +237,8 @@ Project: desktop-tauri
 - iana-time-zone-haiku 0.1.2 — Apache-2.0 OR MIT
 - icns 0.5.0 — MIT
 - ico 0.6.0 — MIT
+- icu_casemap 2.4.0 — Unicode-3.0
+- icu_casemap_data 2.4.0 — Unicode-3.0
 - icu_collections 2.4.0 — Unicode-3.0
 - icu_locale_core 2.4.0 — Unicode-3.0
 - icu_normalizer 2.4.0 — Unicode-3.0

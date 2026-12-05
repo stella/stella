@@ -419,6 +419,11 @@ const NOT_MATCHED = [
   /^subdivisionOrder\.\d+$/u,
   /^sectionNumberShapes\.\d+$/u,
   /^levelValues\.[^.]+\.shape$/u,
+  // A term's position is a value, never matched against text.
+  /^(?:section|subdivision)Terms\.\d+\.position$/u,
+  // An opening mark may be empty: a closer the value must carry. Its blank
+  // form is legal; spaces alone are a load problem of their own.
+  /^levelValues\.[^.]+\.wrappers\.\d+\.0$/u,
 ];
 
 /**
@@ -428,6 +433,8 @@ const NOT_MATCHED = [
  */
 const FIELD_NAMES = new Set([
   "shape",
+  "position",
+  "wrappers",
   "sectionNumberShapes",
   "paragraph",
   "levelValues",
@@ -488,13 +495,25 @@ const FIELD_NAMES = new Set([
 const EVERY_FIELD: JurisdictionProfile = {
   ...POLISH_STYLE,
   citationTerms: { ...POLISH_STYLE.citationTerms, paragraph: "§" },
+  sectionTerms: [
+    ...POLISH_STYLE.sectionTerms,
+    { text: "§-a", unit: "section", position: "after-value" },
+  ],
   subdivisionTerms: [
     { text: "§", level: "paragraph", after: ["article"] },
+    { text: "bekezdés", level: "subsection", position: "after-value" },
     ...POLISH_STYLE.subdivisionTerms,
   ],
   levelValues: {
     subsection: { shape: "digits-suffix" },
     letter: { shape: "letters", closers: [")"] },
+    point: {
+      shape: "digits",
+      wrappers: [
+        ["(", ")"],
+        ["", "."],
+      ],
+    },
   },
   sectionNumberShapes: ["superscript"],
 };

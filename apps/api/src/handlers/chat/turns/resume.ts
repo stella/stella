@@ -152,6 +152,7 @@ const createResumeHandler = (
         const [storedTurn] = await tx
           .select({
             senderUserId: chatTurns.userId,
+            ownerUserId: chatThreads.userId,
             workspaceId: chatThreads.workspaceId,
             runId: chatTurns.runId,
             status: chatTurns.status,
@@ -294,11 +295,13 @@ const createResumeHandler = (
           abortController: new AbortController(),
         }),
         memberSessionStreamBinding({ session, user }),
-        readerView
-          ? {
+        // Anyone who follows it through a share, a co-worker on their own
+        // turn too, keeps the stream only while they still read the thread.
+        record.ownerUserId === user.id
+          ? null
+          : {
               holds: readerStillReads(liveReaderDb(reader), reader, threadId),
-            }
-          : null,
+            },
       ),
     );
   };

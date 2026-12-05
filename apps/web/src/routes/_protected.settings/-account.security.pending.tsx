@@ -37,6 +37,8 @@ type SecurityPageShellProps = {
   devices: ReactNode;
   signInMethods: ReactNode;
   twoFactor: ReactNode;
+  /** Recent security emails log, live phase only. */
+  securityEmails?: ReactNode;
   dataExport: ReactNode;
 };
 
@@ -47,6 +49,7 @@ export const SecurityPageShell = ({
   devices,
   signInMethods,
   twoFactor,
+  securityEmails,
   dataExport,
 }: SecurityPageShellProps) => (
   <>
@@ -59,6 +62,7 @@ export const SecurityPageShell = ({
     {devices}
     {signInMethods}
     {twoFactor}
+    {securityEmails}
     {dataExport}
   </>
 );

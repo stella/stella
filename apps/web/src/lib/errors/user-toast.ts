@@ -5,7 +5,7 @@ import { createDetached, type DetachedOperand } from "@stll/errors";
 import { stellaToast } from "@stll/ui/toast";
 
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { notifyStepUp } from "@/lib/account/mcp-step-up";
 import { telemetryErrorType } from "@/lib/analytics/error-diagnostics";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -177,16 +177,13 @@ export const notifyUserError = <Cause>(
   if (isCancellation(error)) {
     return false;
   }
-  if (notifyStepUp(error)) {
-    return false;
-  }
-  if (notifySsoSignInRequired(error)) {
-    if (toastId !== undefined) {
-      stellaToast.close(toastId);
-    }
-    return false;
-  }
-  if (notifySessionExpired(error)) {
+  // A sign-in notice replaces the caller's progress toast, so none is left
+  // waiting on work that stopped.
+  if (
+    notifyStepUp(error) ||
+    notifySsoSignInRequired(error) ||
+    notifySessionExpired(error)
+  ) {
     if (toastId !== undefined) {
       stellaToast.close(toastId);
     }
@@ -201,7 +198,7 @@ export const notifyUserError = <Cause>(
     occurrence,
   });
   if (refusal) {
-    const t = getTranslator();
+    const t = getCoreTranslator();
     stellaToast.add({
       id: refusal.code,
       title: t(refusal.messageKey),

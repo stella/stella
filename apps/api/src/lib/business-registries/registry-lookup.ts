@@ -7,11 +7,15 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { getOrganizationRegistryHandler } from "@/api/lib/business-registries/credentials";
-import { executeRegistryLookup } from "@/api/lib/business-registries/dispatch";
+import {
+  executeRegistryLookup,
+  registryConfigurationRequired,
+} from "@/api/lib/business-registries/dispatch";
 import type {
   BusinessRegistrySlug,
   LoadRegistryWebSearch,
   RegistryLookupResponse,
+  RegistryNameSearchFilters,
 } from "@/api/lib/business-registries/dispatch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -23,6 +27,7 @@ type LookupBusinessRegistryProps = {
   registry: BusinessRegistrySlug;
   q: string;
   detail?: BusinessRegistryLookupDetail | undefined;
+  searchFilters?: RegistryNameSearchFilters | undefined;
   executeLookup?: typeof executeRegistryLookup | undefined;
   loadWebSearch: LoadRegistryWebSearch;
 };
@@ -36,6 +41,7 @@ export const lookupBusinessRegistryShared = async ({
   registry,
   q,
   detail,
+  searchFilters,
   executeLookup = executeRegistryLookup,
   loadWebSearch,
 }: LookupBusinessRegistryProps): Promise<
@@ -60,19 +66,14 @@ export const lookupBusinessRegistryShared = async ({
   }
   const handler = configured.value;
   if (!handler.isDeployAvailable()) {
-    return Result.err(
-      new HandlerError({
-        status: 428,
-        code: "registry_configuration_required",
-        message: `Configure credentials for the '${registry}' registry before searching`,
-      }),
-    );
+    return Result.err(registryConfigurationRequired(registry));
   }
 
   const result = await executeLookup({
     handler,
     query: q,
     detail,
+    ...(searchFilters === undefined ? {} : { searchFilters }),
     observer,
     permit,
     loadWebSearch,

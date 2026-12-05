@@ -88,9 +88,6 @@ export const SettingsSwitchRowPending = ({
   </SettingsRow>
 );
 
-/** A `Form`'s column (`@stll/ui/form`, `stack`), for a form's stand-in. */
-export const FORM_STACK_CLASS = "flex w-full flex-col gap-4";
-
 type FormFieldProps = {
   /** The caption (a `Label` bound to the control); none when the section's
    *  title already names the field. */

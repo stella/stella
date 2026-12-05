@@ -4,7 +4,7 @@
  * Extracted from the chat actor so both the actor and the
  * REST chat endpoint can share the same prompt logic.
  */
-import { panic, Result, UnhandledException } from "better-result";
+import { panic, Result } from "better-result";
 import { and, asc, count, eq, isNull, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -154,10 +154,7 @@ import {
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
-import {
-  CorpusPayloadUnavailableError,
-  HandlerError,
-} from "@/api/lib/errors/tagged-errors";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
 import {
   loadOfficeEvidence,
@@ -170,7 +167,10 @@ import {
   readCorpusTombstones,
 } from "@/api/lib/legal-search/corpus-reads";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
-import { readCorpusPayloadOrFallback } from "@/api/lib/legal-search/corpus-storage";
+import {
+  classifyCorpusReadFailure,
+  readCorpusPayloadOrFallback,
+} from "@/api/lib/legal-search/corpus-storage";
 import { canonicalLegislationTextSource } from "@/api/lib/legal-search/legislation-canonical-source";
 import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
 import {
@@ -2005,7 +2005,7 @@ const buildActiveFilePrompt = ({
 
   return [
     `ACTIVE FILE: The user is viewing "${safeName}" (entity ref ${entityRef}) in the inspector sidebar.`,
-    `DEFAULT SCOPE: While an active file is set, treat it as the sole subject of any open-ended question ("what's going on", "summarize this", "what does it say", "explain", and similar). For an envelope, its attachment list is part of this scope. When the answer depends on an attachment, read its returned entity reference and cite that document for its contents. Read the active file by calling \`execute_typescript\` with \`external_read_content_across_matters({ entity_id: "${entityRef}" })\`, and answer ONLY from that file.`,
+    `DEFAULT SCOPE: While an active file is set, treat it as the sole subject of any open-ended question ("what's going on", "summarize this", "what does it say", "explain", and similar). For an envelope, its attachment list is part of this scope. When the answer depends on an attachment, read its returned entity reference and cite that document for its contents. Read the active file by calling \`execute_typescript\` with \`external_read_content_across_matters({ document_id: "${entityRef}" })\`, and answer ONLY from that file.`,
     `LONG-DOCUMENT LOOKUPS: \`external_read_content_across_matters\` returns the document as Markdown (headings, tables, and lists preserved) for DOCX files, or plain text otherwise, one truncated window at a time starting from the beginning. If the answer is not in the first window, call it again with \`cursor\` set to the previous response's \`nextCursor\` to keep reading further into the document — page through until you find it or \`nextCursor\` comes back null.`,
     "DIRECT FILE FALLBACK: If the latest user message includes the active file as a direct attachment, that attachment is the exact version displayed to the user and is authoritative for this turn. Inspect it directly instead of calling entity-level retrieval. Do not claim the file has no extracted text when a direct attachment is available.",
     emailCitationSection,
@@ -2621,18 +2621,20 @@ const readActiveDecisionAst = async (row: ActiveDecisionAstPointers) => {
     return read.value;
   }
 
-  // `Result.tryPromise` reports a rejection as an `UnhandledException`
-  // carrying the original as its cause.
-  const raised =
-    read.error instanceof UnhandledException ? read.error.cause : read.error;
-  if (!CorpusPayloadUnavailableError.is(raised)) {
+  const failure = classifyCorpusReadFailure(read.error);
+  if (failure.kind === "other") {
     return panic(
       "Reading the open decision's AST failed for a reason this read cannot contain",
-      raised,
+      failure.raised,
     );
   }
+  // A member the store does not serve and an invalid stored payload were
+  // both reported, if at all, where the read met them.
+  if (failure.kind !== "unavailable") {
+    return null;
+  }
   captureError(
-    raised,
+    failure.raised,
     handlerErrorContext("chat.readActiveDecisionAst.raised", {
       decisionId: row.id,
       step: ACTIVE_DECISION_AST_READ_STEP,

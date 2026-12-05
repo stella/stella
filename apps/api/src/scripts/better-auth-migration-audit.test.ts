@@ -1,13 +1,16 @@
+import { Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { resolveDatabaseUrl } from "@/api/db-url";
 import {
   parseBetterAuthAuditArgs,
   persistBetterAuthAuditBaseline,
   readBetterAuthAuditBaseline,
   readBetterAuthTrustedIdentityMap,
+  resolveRestoredCopyDatabaseUrl,
 } from "@/api/scripts/better-auth-migration-audit-command";
 import {
   AUTH_BASELINE_MODEL_NAMES,
@@ -129,6 +132,90 @@ describe("Better Auth migration audit command", () => {
       ],
     ]) {
       expect(parseBetterAuthAuditArgs(args).status).toBe("error");
+    }
+  });
+
+  test("audits a restored copy from the mode alone, with no baseline or identity map", () => {
+    const parsed = parseBetterAuthAuditArgs([
+      BETTER_AUTH_AUDIT_MODES.RESTORED_COPY,
+    ]);
+    expect(Result.isOk(parsed) ? parsed.value : null).toEqual({
+      mode: BETTER_AUTH_AUDIT_MODES.RESTORED_COPY,
+    });
+    for (const args of [
+      [BETTER_AUTH_AUDIT_MODES.RESTORED_COPY, "--baseline", "/private/x.json"],
+      [
+        BETTER_AUTH_AUDIT_MODES.RESTORED_COPY,
+        "--identity-map",
+        "/private/identity-map.json",
+      ],
+      [
+        BETTER_AUTH_AUDIT_MODES.RESTORED_COPY,
+        "--oauth-base-url",
+        "https://api.stll.app",
+      ],
+      [BETTER_AUTH_AUDIT_MODES.RESTORED_COPY, ""],
+      ["--baseline", "/private/x.json", BETTER_AUTH_AUDIT_MODES.RESTORED_COPY],
+      // The migration phases still require their private files.
+      [BETTER_AUTH_AUDIT_MODES.POST_MIGRATION],
+      [
+        BETTER_AUTH_AUDIT_MODES.POST_MIGRATION,
+        "--oauth-base-url",
+        "https://api.stll.app",
+      ],
+    ]) {
+      expect(parseBetterAuthAuditArgs(args)).toMatchObject({
+        error: { code: "invalid-arguments" },
+        status: "error",
+      });
+    }
+  });
+
+  test("connects a restored-copy audit only through DATABASE_URL", () => {
+    const restoredCopyUrl =
+      "postgres://auditor:secret@restored.example.invalid:5432/stella?sslmode=verify-full";
+    expect(
+      resolveRestoredCopyDatabaseUrl({ DATABASE_URL: restoredCopyUrl }),
+    ).toMatchObject({ status: "ok", value: restoredCopyUrl });
+
+    // The parts the API assembles a URL from name the live database; the
+    // migration phases accept them, the restored-copy audit does not.
+    const liveDatabaseParts = {
+      DB_HOST: "live.example.invalid",
+      DB_NAME: "stella",
+      DB_PASSWORD: "secret",
+      DB_PORT: "5432",
+      DB_SSLMODE: "verify-full",
+      DB_USER: "owner",
+    };
+    expect(resolveDatabaseUrl(liveDatabaseParts)).toContain(
+      "live.example.invalid",
+    );
+    for (const env of [
+      {},
+      { DATABASE_URL: "" },
+      liveDatabaseParts,
+      { ...liveDatabaseParts, DATABASE_URL: "" },
+    ]) {
+      const resolved = resolveRestoredCopyDatabaseUrl(env);
+      expect(resolved).toMatchObject({
+        error: { code: "invalid-arguments" },
+        status: "error",
+      });
+      expect(Result.isError(resolved) ? resolved.error.message : "").toContain(
+        "DATABASE_URL",
+      );
+    }
+    for (const unusable of [
+      "postgres://auditor:secret@restored.example.invalid:5432/stella",
+      "not a database url",
+    ]) {
+      expect(
+        resolveRestoredCopyDatabaseUrl({ DATABASE_URL: unusable }),
+      ).toMatchObject({
+        error: { code: "invalid-arguments" },
+        status: "error",
+      });
     }
   });
 

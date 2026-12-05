@@ -4,6 +4,7 @@ import {
   ButtonFace,
   FaceLabelPending,
   FieldTriggerFace,
+  FormFace,
 } from "@stll/ui/control-face";
 import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
 
@@ -12,7 +13,6 @@ import type { PendingTextKey } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import {
-  FORM_STACK_CLASS,
   FormFieldSkeleton,
   SettingsSectionPending,
   SettingsSwitchRowPending,
@@ -182,10 +182,10 @@ const ProfilePendingView = () => (
         </ButtonFace>
       }
       displayName={
-        <div className={FORM_STACK_CLASS}>
+        <FormFace>
           <FormFieldSkeleton className={PROFILE_NAME_FIELD_CLASS} />
           <SaveButtonPending />
-        </div>
+        </FormFace>
       }
       localePreferences={LOCALE_PREFERENCE_ROWS.map((label) => (
         <PreferenceRow
@@ -207,7 +207,7 @@ const ProfilePendingView = () => (
         </FieldTriggerFace>
       }
       wordEditIdentity={
-        <div className={FORM_STACK_CLASS}>
+        <FormFace>
           <FormFieldSkeleton
             className={PROFILE_NAME_FIELD_CLASS}
             description="settings.account.preferredNameDescription"
@@ -219,7 +219,7 @@ const ProfilePendingView = () => (
             label="settings.account.wordEditShortcut"
           />
           <SaveButtonPending />
-        </div>
+        </FormFace>
       }
     />
   </SettingsPagePending>

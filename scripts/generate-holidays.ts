@@ -22,9 +22,9 @@
  *   --check    the same, explicitly
  *   --write    overwrite the committed file
  *
- * Pure and offline. The snapshot itself is refreshed manually with
+ * Pure and offline. The snapshot itself is refreshed with
  * `uv run --python 3.12 --script packages/deadlines/scripts/export-holidays.py`,
- * never in CI.
+ * by hand or by the weekly upstream pin refresh, never by the required checks.
  */
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";

@@ -382,9 +382,9 @@ describe("consumeDocumentDeletionToolCalls", () => {
         id: "message-1",
         parts: [
           {
-            arguments: JSON.stringify({ entity_id: "entity_ref_1" }),
+            arguments: JSON.stringify({ document_id: "entity_ref_1" }),
             id: "tool-call-1",
-            input: { entity_id: "entity_ref_1" },
+            input: { document_id: "entity_ref_1" },
             name: "delete_document",
             output: { deleted: true },
             state: "complete",
@@ -423,12 +423,12 @@ describe("consumeDocumentDeletionToolCalls", () => {
         parts: [
           {
             arguments: JSON.stringify({
-              entity_id: "entity_ref_1",
+              document_id: "entity_ref_1",
               version_id: "version-1",
             }),
             id: "tool-call-1",
             input: {
-              entity_id: "entity_ref_1",
+              document_id: "entity_ref_1",
               version_id: "version-1",
             },
             name: "delete_document",
@@ -458,9 +458,9 @@ describe("consumeDocumentDeletionToolCalls", () => {
         id: "message-1",
         parts: [
           {
-            arguments: JSON.stringify({ entity_id: "entity_ref_1" }),
+            arguments: JSON.stringify({ document_id: "entity_ref_1" }),
             id: "tool-call-1",
-            input: { entity_id: "entity_ref_1" },
+            input: { document_id: "entity_ref_1" },
             name: "delete_document",
             output: { deleted: false },
             state: "complete",
@@ -491,7 +491,7 @@ describe("isApprovalPart", () => {
     // Official public registries receive model-chosen arguments too.
     expect(isExternalInputChatToolName("boe_get_law")).toBe(true);
     expect(isExternalInputChatToolName("business_registry_lookup")).toBe(true);
-    expect(isExternalInputChatToolName("infosoud_lookup_case")).toBe(true);
+    expect(isExternalInputChatToolName("lookup_court_proceeding")).toBe(true);
     expect(isExternalInputChatToolName("save_clause")).toBe(false);
   });
 

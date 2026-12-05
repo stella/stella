@@ -250,9 +250,7 @@ const TemplateDetail = ({
   } = memberKnowledgeSource.useTemplateDetail(activeOrganizationId, templateId);
 
   const detail =
-    detailData &&
-    !(detailData instanceof Response) &&
-    "presignedUrl" in detailData
+    detailData && !(detailData instanceof Response) && "download" in detailData
       ? detailData
       : null;
 
@@ -314,7 +312,7 @@ const TemplateDetail = ({
           manifest={detail.manifest}
           metaLabel={`${t("templates.fieldCount", { count: fieldCount })} \u00b7 ${format.dateTime(new Date(detail.createdAt), { dateStyle: "medium" })}`}
           name={detail.name}
-          presignedUrl={detail.presignedUrl}
+          presignedUrl={detail.download.downloadUrl}
           templateId={templateId}
         />
       )}

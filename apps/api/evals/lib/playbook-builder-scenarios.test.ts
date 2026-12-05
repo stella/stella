@@ -172,7 +172,7 @@ const askSeveral = (
 const WHICH_MATTERS = "Which matters should I search?";
 const WHICH_DOCUMENTS = "Which of these should I read?";
 const read = (turn: number, entityId: string) =>
-  event(turn, "read_content_across_matters", { entity_id: entityId });
+  event(turn, "read_content_across_matters", { document_id: entityId });
 
 const OPENING_QUESTIONS = [
   "Do you have past executed agreements to ground the playbook in?",

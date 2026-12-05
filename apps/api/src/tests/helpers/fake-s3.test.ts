@@ -110,6 +110,27 @@ describe("fake S3 carries the real s3 helpers", () => {
     },
   );
 
+  test("a stated digest that does not match the body rejects the write", async () => {
+    const key = "sha256/stated";
+    const bytes = new TextEncoder().encode("stated bytes");
+    const put = async (digest: string) =>
+      await fetch(`${fake.endpoint}/${bucket}/${key}`, {
+        signal,
+        method: "PUT",
+        headers: {
+          "x-amz-checksum-algorithm": "SHA256",
+          "x-amz-checksum-sha256": digest,
+        },
+        body: bytes,
+      });
+    const refused = await put(hashSha256Base64(new Uint8Array([1])));
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("BadDigest");
+    expect(fake.objects.has(`${bucket}/${key}`)).toBe(false);
+    expect((await put(hashSha256Base64(bytes))).ok).toBe(true);
+    expect(fake.objects.get(`${bucket}/${key}`)?.bytes).toEqual(bytes);
+  });
+
   test("copies preserve bytes while validators change and checksums are requested or inherited", async () => {
     const requestSignal = AbortSignal.timeout(5000);
     const bytes = new TextEncoder().encode("same content");

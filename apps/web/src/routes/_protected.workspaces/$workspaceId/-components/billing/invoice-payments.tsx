@@ -360,7 +360,6 @@ const RecordPaymentForm = ({
   return (
     <div className="p-4">
       <Form
-        className="flex flex-col gap-4"
         dirty={dirty}
         errors={formErrors}
         onDiscard={() => form.reset()}

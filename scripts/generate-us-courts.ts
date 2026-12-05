@@ -27,6 +27,9 @@
  *                      re-derive both projections from the pinned upstream
  *                      files (the local export and courts-db over the
  *                      network), verify their digests, and write them
+ *   --refresh-courts-db
+ *                      re-derive only the courts-db projection and its
+ *                      notice at the pinned commit, after a pin move
  *
  * A manual tool outside the build; `us-courts-generator.test.ts` holds the
  * committed directory to what the committed inputs generate.
@@ -1198,6 +1201,64 @@ const parseExportCsv = (text: string): string[][] => {
   return rows;
 };
 
+type RefreshedFile = { readonly file: string; readonly contents: string };
+
+const byIdOrder = (left: { id?: string }, right: { id?: string }): number =>
+  compareText(left.id ?? "", right.id ?? "");
+
+/**
+ * The courts-db projection and its notice at the pinned commit. Nothing is
+ * written until the fetched file matches its pinned digest.
+ */
+const refreshedCourtsDbFiles = async (): Promise<RefreshedFile[]> => {
+  const [courtsJson, license] = await Promise.all([
+    fetchBytes(`${COURTS_DB_RAW}/${COURTS_DB.file}`),
+    fetchBytes(`${COURTS_DB_RAW}/LICENSE`),
+  ]);
+  if (sha256(courtsJson) !== COURTS_DB.sha256) {
+    return panic(
+      `${COURTS_DB.file} at ${COURTS_DB.commit} does not match its pinned digest`,
+    );
+  }
+  const courtsDb = v.parse(
+    v.array(
+      v.looseObject({ id: v.string(), location: v.optional(v.string()) }),
+    ),
+    JSON.parse(new TextDecoder().decode(courtsJson)),
+  );
+  const locations = courtsDb
+    .filter(({ location }) => location !== undefined && location !== "")
+    .map(({ id, location }) => ({ id, location: location ?? "" }));
+  return [
+    {
+      file: COURTS_DB_FILE,
+      contents: renderTsv(locations.toSorted(byIdOrder), ["id", "location"]),
+    },
+    {
+      file: COURTS_DB_NOTICE_FILE,
+      contents: [
+        "courts-db-locations.tsv, and the court directory generated from it in",
+        "packages/api-contract/src/us-courts.generated.ts, are derived in part from",
+        `courts-db (${COURTS_DB.repository}), commit`,
+        `${COURTS_DB.commit}, which is distributed under the following license:`,
+        "",
+        new TextDecoder().decode(license).trimEnd(),
+        "",
+      ].join("\n"),
+    },
+  ];
+};
+
+const writeRefreshedFiles = async (
+  files: readonly RefreshedFile[],
+): Promise<void> => {
+  await Promise.all(
+    files.map(async ({ file, contents }) => {
+      await writeFile(path.join(DATA_DIR, file), contents, "utf-8");
+    }),
+  );
+};
+
 const refreshInputs = async (exportPath: string): Promise<void> => {
   const compressed = new Uint8Array(await readFile(exportPath));
   if (sha256(compressed) !== COURTLISTENER_EXPORT.sha256) {
@@ -1230,55 +1291,23 @@ const refreshInputs = async (exportPath: string): Promise<void> => {
     );
   });
 
-  const [courtsJson, license] = await Promise.all([
-    fetchBytes(`${COURTS_DB_RAW}/${COURTS_DB.file}`),
-    fetchBytes(`${COURTS_DB_RAW}/LICENSE`),
-  ]);
-  if (sha256(courtsJson) !== COURTS_DB.sha256) {
-    return panic(
-      `${COURTS_DB.file} at ${COURTS_DB.commit} does not match its pinned digest`,
-    );
-  }
-  const courtsDb = v.parse(
-    v.array(
-      v.looseObject({ id: v.string(), location: v.optional(v.string()) }),
-    ),
-    JSON.parse(new TextDecoder().decode(courtsJson)),
-  );
-  const locations = courtsDb
-    .filter(({ location }) => location !== undefined && location !== "")
-    .map(({ id, location }) => ({ id, location: location ?? "" }));
-
-  const byIdOrder = (left: { id?: string }, right: { id?: string }): number =>
-    compareText(left.id ?? "", right.id ?? "");
-  await Promise.all([
-    writeFile(
-      path.join(DATA_DIR, COURTLISTENER_FILE),
-      renderTsv(courts.toSorted(byIdOrder), COURTLISTENER_COLUMNS),
-      "utf-8",
-    ),
-    writeFile(
-      path.join(DATA_DIR, COURTS_DB_FILE),
-      renderTsv(locations.toSorted(byIdOrder), ["id", "location"]),
-      "utf-8",
-    ),
-    writeFile(
-      path.join(DATA_DIR, COURTS_DB_NOTICE_FILE),
-      [
-        "courts-db-locations.tsv, and the court directory generated from it in",
-        "packages/api-contract/src/us-courts.generated.ts, are derived in part from",
-        `courts-db (${COURTS_DB.repository}), commit`,
-        `${COURTS_DB.commit}, which is distributed under the following license:`,
-        "",
-        new TextDecoder().decode(license).trimEnd(),
-        "",
-      ].join("\n"),
-      "utf-8",
-    ),
+  await writeRefreshedFiles([
+    {
+      file: COURTLISTENER_FILE,
+      contents: renderTsv(courts.toSorted(byIdOrder), COURTLISTENER_COLUMNS),
+    },
+    ...(await refreshedCourtsDbFiles()),
   ]);
 };
 
 const main = async (): Promise<number> => {
+  if (process.argv.includes("--refresh-courts-db")) {
+    await writeRefreshedFiles(await refreshedCourtsDbFiles());
+    console.log(
+      "refreshed the courts-db projection; run with --write to regenerate",
+    );
+    return 0;
+  }
   const refreshAt = process.argv.indexOf("--refresh-inputs");
   if (refreshAt !== -1) {
     const exportPath =

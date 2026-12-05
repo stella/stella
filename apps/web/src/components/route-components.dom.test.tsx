@@ -4,8 +4,12 @@ import { afterAll, expect, test } from "bun:test";
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import ar from "@/i18n/langs/ar.json";
-import en from "@/i18n/langs/en.json";
+import { intlErrorHandlers } from "@/i18n/intl-errors";
+// The fallback views render before the root has loaded a locale, so they
+// render here against the shell (`core`) alone: a key from any other domain
+// panics through the shared missing-message handler.
+import ar from "@/i18n/namespaces/ar/core.json";
+import en from "@/i18n/namespaces/en/core.json";
 import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cases" });
@@ -40,7 +44,12 @@ test("not found renders a message and a route back without redirecting", () => {
     ]),
   });
   const markup = renderToStaticMarkup(
-    <IntlProvider locale="en" messages={en} timeZone="UTC">
+    <IntlProvider
+      locale="en"
+      messages={en}
+      timeZone="UTC"
+      {...intlErrorHandlers("en")}
+    >
       <RouterContextProvider router={router}>
         <DefaultNotFoundComponent />
       </RouterContextProvider>
@@ -56,7 +65,7 @@ test("not found renders a message and a route back without redirecting", () => {
   );
   expect(
     ui
-      .getByRole("link", { name: en.auth.invitation.goToWorkspaces })
+      .getByRole("link", { name: en.navigation.goToMatters })
       .getAttribute("href"),
   ).toBe("/workspaces");
 });
@@ -117,10 +126,8 @@ for (const { locale, messages } of [
           <IntlProvider
             locale={locale}
             messages={messages}
-            onError={(translationError) => {
-              throw translationError;
-            }}
             timeZone="UTC"
+            {...intlErrorHandlers(locale)}
           >
             <RouteErrorLifecycleProvider controller={controller}>
               <RouterContextProvider router={router}>

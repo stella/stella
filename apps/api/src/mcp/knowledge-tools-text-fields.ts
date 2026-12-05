@@ -7,6 +7,7 @@ import type {
 import {
   defineTextFieldSpec,
   deriveTextFieldPaths,
+  nestTextFieldSpecs,
 } from "@/api/mcp/text-field-spec";
 import type { McpTextFieldSpec } from "@/api/mcp/tool-types";
 
@@ -86,10 +87,11 @@ export const clauseBodyTextFieldSpec = <TPayload>({
     },
   });
 
-export const CLAUSE_BODY_TEXT_FIELD_PATH = "clause.body[].text";
+export const CLAUSE_BODY_TEXT_FIELD_PATH = "clauses[].detail.body[].text";
 export const CLAUSE_VARIANT_BODY_TEXT_FIELD_PATH =
-  "clause.variants[].body[].text";
-export const CLAUSE_VERSION_BODY_TEXT_FIELD_PATH = "version.body[].text";
+  "clauses[].detail.variants[].body[].text";
+export const CLAUSE_VERSION_BODY_TEXT_FIELD_PATH =
+  "clauses[].version.body[].text";
 
 // --- list_clauses ----------------------------------------------------------
 
@@ -158,7 +160,7 @@ export const clauseCoreTextFieldSpecs = (
   organizationId: string,
 ): readonly McpTextFieldSpec<{ clause: ClauseCoreItem }>[] => [
   defineTextFieldSpec({
-    path: "clause.title",
+    path: "clauses[].detail.title",
     items: (payload) => [payload.clause],
     scope: () => organizationId,
     read: (item) => item.title,
@@ -167,7 +169,7 @@ export const clauseCoreTextFieldSpecs = (
     },
   }),
   defineTextFieldSpec({
-    path: "clause.description",
+    path: "clauses[].detail.description",
     items: (payload) => [payload.clause],
     scope: () => organizationId,
     read: (item) => item.description,
@@ -176,7 +178,7 @@ export const clauseCoreTextFieldSpecs = (
     },
   }),
   defineTextFieldSpec({
-    path: "clause.usageNotes",
+    path: "clauses[].detail.usageNotes",
     items: (payload) => [payload.clause],
     scope: () => organizationId,
     read: (item) => item.usageNotes,
@@ -192,7 +194,7 @@ export const variantLabelTextFieldSpecs = (
   organizationId: string,
 ): readonly McpTextFieldSpec<{ variant: ClauseVariantLabelItem }>[] => [
   defineTextFieldSpec({
-    path: "clause.variants[].label",
+    path: "clauses[].detail.variants[].label",
     items: (payload) => [payload.variant],
     scope: () => organizationId,
     read: (item) => item.label,
@@ -353,7 +355,7 @@ type PlaybookDetailPayload = {
  * Deriving the declared `textFields` path list from these specs keeps the
  * documented paths and the runtime redaction in lockstep.
  */
-export const playbookDetailTextFieldSpecs = (
+const playbookDetailTextFieldSpecs = (
   organizationId: string,
 ): readonly McpTextFieldSpec<PlaybookDetailPayload>[] => [
   defineTextFieldSpec({
@@ -507,3 +509,19 @@ export const playbookDetailTextFieldSpecs = (
     },
   }),
 ];
+
+/** The detail specs above, over a page: each playbook that carries `detail`. */
+export const playbookPageDetailTextFieldSpecs = (
+  organizationId: string,
+): McpTextFieldSpec<{
+  items: readonly {
+    detail?: PlaybookDetailPayload["playbook"] | undefined;
+  }[];
+}>[] =>
+  nestTextFieldSpecs(playbookDetailTextFieldSpecs(organizationId), {
+    path: (inner) => inner.replace(/^playbook\./u, "items[].detail."),
+    views: (payload) =>
+      payload.items.flatMap((item) =>
+        item.detail === undefined ? [] : [{ playbook: item.detail }],
+      ),
+  });

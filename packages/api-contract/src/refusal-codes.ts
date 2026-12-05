@@ -8,6 +8,7 @@ import type {
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
+  SkillProposalReviewRefusal,
 } from "./agent-skills";
 import type { AIFailureCode } from "./ai-errors";
 import type { InvoiceIssueBlockerCode } from "./billing";
@@ -171,6 +172,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof OUTBOUND_ACTION_REFUSAL_CODE>
   | ValueOf<typeof SKILL_FROM_CHAT_REFUSAL_CODE>
   | ValueOf<typeof SKILL_PACKAGE_REFUSAL_CODE>
+  | SkillProposalReviewRefusal
   | ValueOf<typeof SKILL_RESOURCE_REFUSAL_CODE>
   | typeof AI_MONEY_COLUMN_UNAVAILABLE_CODE
   | typeof API_FILE_SECURITY_REJECTED_ERROR_CODE
@@ -260,6 +262,7 @@ export type StructuralApiRefusalCode =
   | "ai_config_stored_unreadable"
   | "ai_member_assignment_required"
   | "already_reviewed"
+  | "attachment_required"
   | "audio_too_large"
   | "audio_too_long"
   | "audio_unreadable"
@@ -279,6 +282,7 @@ export type StructuralApiRefusalCode =
   | "client_not_found"
   | "claim_review_actions_exhausted"
   | "claim_set_aside"
+  | "company_not_found"
   | "conflict"
   | "corpus_maintenance"
   | "credit_note_released_work"
@@ -328,6 +332,7 @@ export type StructuralApiRefusalCode =
   | "file_rejected"
   | "file_scan_failed"
   | "file_unreadable"
+  | "filing_too_large"
   | "flat_fee_expenses"
   | "flat_fee_invoice_locked"
   | "folder_not_found"
@@ -397,10 +402,13 @@ export type StructuralApiRefusalCode =
   | "mcp_oauth_discovery_failed"
   | "mcp_oauth_discovery_timeout"
   | "mcp_oauth_invalid_grant"
+  | "mcp_oauth_registration_refused"
   | "missing_file_field"
   | "missing_scope"
   | "model_output_invalid"
   | "name_search_unsupported"
+  | "no_digital_copy"
+  | "no_filings"
   | "not_found"
   | "organization_access_state_required"
   | "organization_audit_export_forbidden"
@@ -533,6 +541,7 @@ export type StructuralApiRefusalCode =
   | "transcription_model_unavailable"
   | "transcription_vocabulary_unsupported"
   | "tree_parent_cycle"
+  | "unsupported_format"
   | "upload_matter_entity_limit_reached"
   | "upload_not_found"
   | "upload_target_invalid"

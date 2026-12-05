@@ -349,10 +349,7 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
           contentLength: size,
         };
       },
-      publish: async (_key, bytes) => {
-        if (!(bytes instanceof Blob)) {
-          panic("Expected the archive spool");
-        }
+      publish: async ({ bytes }) => {
         published.push(new Uint8Array(await bytes.arrayBuffer()));
       },
     } satisfies AccountExportArchiveDeps;

@@ -28,6 +28,8 @@ export const RESULT_CONVENTION_SOURCE_GLOBS = [
 // oxlint.config.ts spreads this list rather than restating it, so the lint
 // scope and the enrolment guard cannot drift apart.
 export const RESULT_CONVENTION_ENABLED_GLOBS = [
+  "apps/api/src/lib/file-delivery/**/*.ts",
+  "packages/registry-protocols/src/**/*.ts",
   "packages/deadlines/src/**/*.ts",
   "packages/html/src/**/*.{ts,tsx}",
   "apps/api/src/lib/data-sources/**/*.ts",
@@ -315,6 +317,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   // route, a hidden feature) into sanitized answers at its error boundary.
   "apps/api/src/http/**/*.ts",
   "apps/api/src/lib/observability/request-lifecycle.ts",
+  // Publisher slots preserve their Promise rejection contract for the configured
+  // gate, including typed store failures and the caller's abort reason.
+  "apps/api/src/lib/rate-limit/publisher-request-gate.ts",
   // A rate-limit stage refunds its charges when a later stage throws.
   "apps/api/src/lib/rate-limit/rate-limit.ts",
   "apps/api/src/lib/auth/feature-access/route.ts",
@@ -452,7 +457,7 @@ export const RESULT_BOUNDARY_GLOBS = [
   "packages/fetch/src/index.ts",
   // The publisher HTTP boundary keeps the fetch-compatible rejection contract;
   // adapters convert its typed failures to Result at their ingestion boundary.
-  "packages/case-law-adapters/src/retry.ts",
+  "packages/case-law-ingestion-core/src/publisher-retry.ts",
   // Moved from apps/api/src/handlers/case-law/ingestion/adapters/; internal
   // pagination/fetch helpers throw AdapterFetchError before converting to
   // Result at the adapter boundary.

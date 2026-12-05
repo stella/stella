@@ -114,8 +114,8 @@ const searchGuidanceArgsSchema = nullAsAbsent(
 
 const readGuidanceArgsSchema = nullAsAbsent(
   v.strictObject({
-    document_id: uuidInputSchema(
-      `Guidance document id, as ${SEARCH_GUIDANCE_TOOL} returns it in documentId`,
+    guidance_id: uuidInputSchema(
+      `Guidance id, as ${SEARCH_GUIDANCE_TOOL} returns it in guidanceId`,
     ),
     cursor: cursorInput({
       description: `Opaque cursor from a previous ${READ_GUIDANCE_TOOL} call, to continue long text`,
@@ -167,7 +167,7 @@ const SOFT_LAW_TOOL_DEFINITIONS = [
     },
     description:
       "Read one regulator guidance document (data-protection, labour, tax or " +
-      "administrative) by document_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as " +
+      "administrative) by guidance_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as " +
       "the publisher states it, source_url, the attribution and any conditions to " +
       "show with it, and its text. When you summarize this text, show " +
       "attribution.text and any attribution.summaryDisclaimer with the summary. " +
@@ -188,10 +188,17 @@ const SOFT_LAW_TOOL_DEFINITIONS = [
 const surfaceOf = (context: McpRequestContext): SoftLawReadSurface =>
   context.softLawReadSurface ?? SOFT_LAW_READ_SURFACE.mcp;
 
-const withPublisherLink = <T extends { publisherUrl: string | null }>({
+/**
+ * The wire names of a served guidance document: its id is `guidanceId` (the
+ * value `guidance_id` takes), and its publisher link is `source_url`.
+ */
+const toGuidanceWire = <
+  T extends { documentId: string; publisherUrl: string | null },
+>({
+  documentId,
   publisherUrl,
   ...rest
-}: T) => ({ ...rest, source_url: publisherUrl });
+}: T) => ({ ...rest, guidanceId: documentId, source_url: publisherUrl });
 
 const handleSearchGuidanceTool: TypedMcpToolHandler<
   v.InferInput<typeof SEARCH_GUIDANCE_PROJECTION>
@@ -228,7 +235,7 @@ const handleSearchGuidanceTool: TypedMcpToolHandler<
     projectionPayload(SEARCH_GUIDANCE_PROJECTION, {
       nextCursor:
         page.nextOffset === null ? null : encodeSoftLawCursor(page.nextOffset),
-      results: page.items.map(withPublisherLink),
+      results: page.items.map(toGuidanceWire),
     }),
   );
 };
@@ -240,7 +247,7 @@ const handleReadGuidanceTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
-  const { cursor, document_id: documentId } = parsed.output;
+  const { cursor, guidance_id: documentId } = parsed.output;
   const document = await (
     context.testDependencies?.readServedSoftLaw ?? readServedSoftLaw
   )({
@@ -250,7 +257,7 @@ const handleReadGuidanceTool: TypedMcpToolHandler<
   if (document === null) {
     return notFoundResult(
       "Guidance document not found",
-      `Find a served document with ${SEARCH_GUIDANCE_TOOL} and pass its documentId.`,
+      `Find a served document with ${SEARCH_GUIDANCE_TOOL} and pass its guidanceId.`,
     );
   }
   if (document.text === null && cursor !== undefined) {
@@ -271,7 +278,7 @@ const handleReadGuidanceTool: TypedMcpToolHandler<
     projectionPayload(READ_GUIDANCE_PROJECTION, {
       nextCursor: window?.nextCursor ?? null,
       guidance: {
-        ...withPublisherLink(document),
+        ...toGuidanceWire(document),
         text: window?.text ?? null,
         truncated: window?.truncated ?? false,
       },
