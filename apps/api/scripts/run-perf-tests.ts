@@ -2,7 +2,6 @@ import path from "node:path";
 
 import { isolateSharedTableDdlTests } from "./postgres-test-plan";
 import { runGatedTests, runTestBatches } from "./run-gated-tests";
-import { API_TEST_PRELOADS } from "./test-preloads";
 
 /**
  * Measures the public read surfaces on the search production serves, the
@@ -54,7 +53,7 @@ if (
           batches: files
             .filter((file) => CORPUS_INDEX_FILES.has(file))
             .map((file) => [file]),
-          preload: API_TEST_PRELOADS.requestWorkEnvironment,
+          preload: "requestWorkEnvironment" as const,
         },
       ]) {
         if (batches.every((batch) => batch.length === 0)) {

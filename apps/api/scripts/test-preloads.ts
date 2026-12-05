@@ -18,7 +18,12 @@ export const API_TEST_PRELOADS = {
   /** Selects the corpus index again for the request-work measurements. */
   requestWorkEnvironment: "./src/tests/query-perf/request-work-env.ts",
   corpusEngineEnvironment: "./scripts/corpus-engine-test-env.ts",
+  /** Initializes auth for the Postgres-gated suites after the environment. */
+  postgres: "./src/tests/setup-postgres.ts",
 } as const;
+
+/** A registered preload, by name: runners pass it on as `API_TEST_PRELOADS[name]`. */
+export type ApiTestPreload = keyof typeof API_TEST_PRELOADS;
 
 const API_ROOT = "apps/api";
 

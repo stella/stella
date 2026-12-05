@@ -18,7 +18,7 @@ import {
   partitionRunnerArguments,
   selectTestPaths,
 } from "./test-path-filters";
-import { API_TEST_PRELOADS } from "./test-preloads";
+import { API_TEST_PRELOADS, type ApiTestPreload } from "./test-preloads";
 
 export { discoverGatedTestFiles } from "./gated-test-files";
 
@@ -29,7 +29,7 @@ type RunGatedTestsOptions = {
   // them instead of skipping every suite.
   requiredEnv: readonly string[];
   script: GatedTestScript;
-  preload?: string | undefined;
+  preload?: ApiTestPreload | undefined;
   selection?: string | undefined;
   exclusiveTestPaths?: ReadonlySet<string> | undefined;
   spawnTestProcess?: RunTestBatchesOptions["spawn"];
@@ -40,7 +40,7 @@ type RunGatedTestsOptions = {
         files: readonly string[];
         gate: string;
         gateValue: string;
-        preload?: string | undefined;
+        preload?: ApiTestPreload | undefined;
       }) => Promise<number>)
     | undefined;
   shardTestFiles?:
@@ -65,7 +65,7 @@ type RunTestBatchesOptions = {
   cwd: string;
   gate: string;
   gateValue: string;
-  preload?: string | undefined;
+  preload?: ApiTestPreload | undefined;
   spawn?: (options: {
     cmd: string[];
     cwd: string;
@@ -117,7 +117,7 @@ export const runTestBatches = async ({
             "--max-concurrency=1",
             "--preload",
             API_TEST_PRELOADS.environment,
-            ...(preload ? ["--preload", preload] : []),
+            ...(preload ? ["--preload", API_TEST_PRELOADS[preload]] : []),
             ...(reporterPlan.argumentsByBatch.at(index) ?? []),
           ],
           testFiles: testBatch,

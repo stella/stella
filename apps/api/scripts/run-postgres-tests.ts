@@ -132,7 +132,7 @@ const preparePgliteSnapshot = async (
 process.exitCode = await runGatedTests({
   requiredEnv: ["DATABASE_URL"],
   script: "test:postgres",
-  preload: "./src/tests/setup-postgres.ts",
+  preload: "postgres",
   selection: postgresTestSelectionFromEnv(
     process.env["CI_POSTGRES_TEST_SELECTION_ENCODED"],
   ),
@@ -204,7 +204,7 @@ process.exitCode = await runGatedTests({
                 "--max-concurrency=1",
                 "--preload",
                 API_TEST_PRELOADS.environment,
-                ...(preload ? ["--preload", preload] : []),
+                ...(preload ? ["--preload", API_TEST_PRELOADS[preload]] : []),
                 ...reporterArguments,
               ],
               testFiles: workerFiles,

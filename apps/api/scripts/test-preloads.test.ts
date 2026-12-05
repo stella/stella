@@ -1,89 +1,519 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { apiTestPreloadFiles } from "./test-preloads";
+import { repoRelativePath } from "@stll/portable-path";
+
+import { API_TEST_PRELOADS, apiTestPreloadFiles } from "./test-preloads";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const API_TEST_TREE = "apps/api/src/tests/";
 const MODULE = /\.[cm]?[jt]sx?$/u;
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/u;
+const WORD_CHARACTER = /^\w$/u;
 /** Files that run commands; prose (Markdown) only describes them. */
 const COMMAND_FILE = /\.(?:[cm]?[jt]sx?|json|ya?ml|sh|toml)$/u;
 const FLAG = "--preload";
-const BEFORE_VALUE = new Set(['"', "'", "`", ",", " ", "\t", "\n", "=", "\\"]);
-const AFTER_VALUE = new Set([
-  '"',
-  "'",
-  "`",
-  ",",
-  " ",
-  "\t",
-  "\n",
-  ")",
-  "\\",
-  ";",
-]);
+const REGISTRY = "API_TEST_PRELOADS";
+const QUOTES = new Set(['"', "'", "`"]);
+const SPACE = new Set([" ", "\t", "\n", "\r"]);
+/** Characters that end an unquoted shell word, or the string around it. */
+const WORD_END = new Set([...SPACE, ";", ")", '"', "'", "`", "\\"]);
+/** What follows a quoted flag that is compared, keyed or matched, not passed. */
+const NOT_PASSED = new Set([")", ":", "|", "&", ";", "=", "}", "?"]);
+const PATH_CALLS = ["path.join(", "path.resolve(", "join(", "resolve("];
+const TEMPORARY_CALLS = ["mkdtemp(", "mkdtempSync(", "tmpdir()"];
+const WRITE_CALLS = ["Bun.write(", "writeFile(", "writeFileSync("];
+const DIRECTORY_ANCHORS = new Set(["import.meta.dir", "import.meta.dirname"]);
+const FILE_ANCHORS = new Set(["import.meta.path", "import.meta.filename"]);
+/** A shell script's own directory: `$(cd "$(dirname "${BASH_SOURCE[0]}")/<path>" && pwd)`. */
+const SHELL_DIRECTORY_PREFIX = `$(cd "$(dirname "\${BASH_SOURCE[0]}")/`;
+const SHELL_DIRECTORY_SUFFIX = '" && pwd)';
+const MAX_DEPTH = 8;
 
 /**
- * The module path written literally after each `--preload` in `text`, in a
- * shell command or an argument array; a computed path (a registry entry, a
- * `path.join`, a `${...}`) or a package specifier is skipped.
+ * Commands a test assembles as text for a parser and never runs, by file and
+ * the value written after the flag. Each entry must still match a site.
  */
-const literalPreloads = (text: string): string[] => {
-  const preloads: string[] = [];
+const FIXTURE_COMMANDS = [
+  {
+    file: "scripts/docker-source-closure.test.ts",
+    value: `\${producer}`,
+  },
+];
+
+/**
+ * What a preload value loads: a path its command resolves from its working
+ * directory, a path anchored in the repository, any registry entry, a file
+ * under a temporary directory, or a file the same file writes first.
+ */
+type Target =
+  | { type: "relative"; path: string }
+  | { type: "anchored"; path: string }
+  | { type: "registered" }
+  | { type: "temporary" }
+  | { type: "written" };
+
+type Evaluation = Target | { type: "unresolved" };
+
+const UNRESOLVED = { type: "unresolved" } as const;
+
+type PreloadSite =
+  | { type: "target"; line: number; target: Target }
+  | { type: "unresolved"; line: number; value: string };
+
+type Scope = {
+  /** Repository-relative file the value is written in. */
+  file: string;
+  text: string;
+  /** Offset of the site: a name resolves to its nearest definition above it. */
+  offset: number;
+};
+
+/** Index past spaces, line continuations and comments. */
+const skipGap = (text: string, from: number): number => {
+  let index = from;
+  for (;;) {
+    while (SPACE.has(text.charAt(index))) {
+      index += 1;
+    }
+    if (text.startsWith("\\\n", index)) {
+      index += 2;
+    } else if (text.startsWith("//", index) || text.startsWith("#", index)) {
+      const end = text.indexOf("\n", index);
+      index = end === -1 ? text.length : end;
+    } else if (text.startsWith("/*", index)) {
+      const end = text.indexOf("*/", index);
+      index = end === -1 ? text.length : end + 2;
+    } else {
+      return index;
+    }
+  }
+};
+
+/** Where the expression starting at `from` ends: a top-level `,` `;` or line end. */
+const expressionEnd = (text: string, from: number): number => {
+  let depth = 0;
+  let index = from;
+  while (index < text.length) {
+    const char = text.charAt(index);
+    if (QUOTES.has(char)) {
+      const close = text.indexOf(char, index + 1);
+      index = close === -1 ? text.length : close + 1;
+      continue;
+    }
+    if (char === "(" || char === "[" || char === "{") {
+      depth += 1;
+    } else if (char === ")" || char === "]" || char === "}") {
+      if (depth === 0) {
+        return index;
+      }
+      depth -= 1;
+    } else if (depth === 0 && (char === "," || char === ";" || char === "\n")) {
+      return index;
+    }
+    index += 1;
+  }
+  return index;
+};
+
+const callArguments = (inner: string): string[] => {
+  const args: string[] = [];
+  let index = skipGap(inner, 0);
+  while (index < inner.length) {
+    const end = expressionEnd(inner, index);
+    args.push(inner.slice(index, end).trim());
+    index = skipGap(inner, end + 1);
+  }
+  return args;
+};
+
+/** The expression `name` is last defined as above the site, or null. */
+const definitionOf = ({ file, text, offset }: Scope, name: string) => {
+  const declarations = [`const ${name} =`, `let ${name} =`];
+  const assignments = MODULE.test(file)
+    ? []
+    : [`${name}=`, `local ${name}=`, `readonly ${name}=`];
+  let found: string | null = null;
+  let lineStart = 0;
+  for (const line of text.slice(0, offset).split("\n")) {
+    const indent = line.length - line.trimStart().length;
+    const trimmed = line.slice(indent).replace(/^export /u, "");
+    const declaration = declarations.find((prefix) =>
+      trimmed.startsWith(prefix),
+    );
+    const assignment = assignments.find((prefix) => trimmed.startsWith(prefix));
+    if (declaration !== undefined) {
+      const start = skipGap(
+        text,
+        lineStart + line.indexOf(declaration) + declaration.length,
+      );
+      found = text.slice(start, expressionEnd(text, start)).trim();
+    } else if (assignment !== undefined) {
+      found = trimmed.slice(assignment.length).trim();
+    }
+    lineStart += line.length + 1;
+  }
+  return found;
+};
+
+/** Whether the file writes `name` itself, as the first argument of a write. */
+const writesFile = ({ text }: Scope, name: string) =>
+  WRITE_CALLS.some((call) => {
+    let index = text.indexOf(call);
+    while (index !== -1) {
+      const start = skipGap(text, index + call.length);
+      const end = skipGap(text, start + name.length);
+      if (text.startsWith(name, start) && text.charAt(end) === ",") {
+        return true;
+      }
+      index = text.indexOf(call, index + call.length);
+    }
+    return false;
+  });
+
+/** Joins path parts: the first may be anchored, the rest must be literal. */
+const joinParts = (
+  parts: readonly Target[],
+  separator: "/" | "",
+): Evaluation => {
+  const [first, ...rest] = parts;
+  if (first === undefined || first.type === "registered") {
+    return UNRESOLVED;
+  }
+  if (first.type === "temporary" || first.type === "written") {
+    return first;
+  }
+  const segments: string[] = [];
+  for (const part of rest) {
+    if (part.type !== "relative") {
+      return UNRESOLVED;
+    }
+    segments.push(part.path);
+  }
+  const joined =
+    separator === "/"
+      ? path.posix.join(first.path, ...segments)
+      : first.path + segments.join("");
+  // A relative path keeps its `./`: without it Bun reads a package specifier.
+  return first.type === "anchored"
+    ? { type: "anchored", path: path.posix.normalize(joined) }
+    : { type: "relative", path: joined };
+};
+
+/** String content with `${name}` or `$name` references, as a shell expands it. */
+const evaluateWord = (
+  scope: Scope,
+  word: string,
+  depth: number,
+): Evaluation => {
+  if (
+    word.startsWith(SHELL_DIRECTORY_PREFIX) &&
+    word.endsWith(SHELL_DIRECTORY_SUFFIX)
+  ) {
+    const relative = word.slice(
+      SHELL_DIRECTORY_PREFIX.length,
+      -SHELL_DIRECTORY_SUFFIX.length,
+    );
+    return {
+      type: "anchored",
+      path: path.posix.normalize(
+        path.posix.join(path.posix.dirname(scope.file), relative),
+      ),
+    };
+  }
+  const parts: Target[] = [];
+  let literal = "";
+  let index = 0;
+  while (index < word.length) {
+    if (word.charAt(index) !== "$") {
+      literal += word.charAt(index);
+      index += 1;
+      continue;
+    }
+    if (literal !== "") {
+      parts.push({ type: "relative", path: literal });
+      literal = "";
+    }
+    const braced = word.charAt(index + 1) === "{";
+    const start = index + (braced ? 2 : 1);
+    let end = start;
+    if (braced) {
+      end = word.indexOf("}", start);
+      if (end === -1) {
+        return UNRESOLVED;
+      }
+    } else {
+      while (WORD_CHARACTER.test(word.charAt(end))) {
+        end += 1;
+      }
+    }
+    const reference = evaluateExpression(
+      scope,
+      word.slice(start, end),
+      depth + 1,
+    );
+    if (reference.type === "unresolved") {
+      return UNRESOLVED;
+    }
+    parts.push(reference);
+    index = braced ? end + 1 : end;
+  }
+  if (literal !== "") {
+    parts.push({ type: "relative", path: literal });
+  }
+  // Concatenation, not path joining: `${dir}/x.ts` keeps its own slash.
+  return joinParts(parts, "");
+};
+
+const evaluateExpression = (
+  scope: Scope,
+  source: string,
+  depth: number,
+): Evaluation => {
+  const trimmed = source.trim();
+  const expression = (
+    trimmed.endsWith(" as const")
+      ? trimmed.slice(0, -" as const".length)
+      : trimmed
+  ).replace(/^await /u, "");
+  if (depth > MAX_DEPTH || expression === "") {
+    return UNRESOLVED;
+  }
+  const quote = expression.charAt(0);
+  if (
+    QUOTES.has(quote) &&
+    expression.length > 1 &&
+    expression.endsWith(quote)
+  ) {
+    const content = expression.slice(1, -1);
+    // A plain JavaScript string is literal; templates and shell strings expand.
+    return quote !== "`" && MODULE.test(scope.file)
+      ? { type: "relative", path: content }
+      : evaluateWord(scope, content, depth);
+  }
+  if (DIRECTORY_ANCHORS.has(expression)) {
+    return { type: "anchored", path: path.posix.dirname(scope.file) };
+  }
+  if (FILE_ANCHORS.has(expression)) {
+    return { type: "anchored", path: scope.file };
+  }
+  if (TEMPORARY_CALLS.some((call) => expression.includes(call))) {
+    return { type: "temporary" };
+  }
+  if (expression.startsWith(`${REGISTRY}[`)) {
+    return { type: "registered" };
+  }
+  if (expression.startsWith(`${REGISTRY}.`)) {
+    const key = expression.slice(REGISTRY.length + 1);
+    const entry = Object.entries(API_TEST_PRELOADS).find(
+      ([name]) => name === key,
+    );
+    return entry === undefined
+      ? UNRESOLVED
+      : { type: "relative", path: entry[1] };
+  }
+  const call = PATH_CALLS.find((prefix) => expression.startsWith(prefix));
+  if (call !== undefined && expression.endsWith(")")) {
+    const parts: Target[] = [];
+    for (const argument of callArguments(expression.slice(call.length, -1))) {
+      const part = evaluateExpression(scope, argument, depth + 1);
+      if (part.type === "unresolved") {
+        return UNRESOLVED;
+      }
+      parts.push(part);
+    }
+    return joinParts(parts, "/");
+  }
+  if (IDENTIFIER.test(expression)) {
+    if (MODULE.test(scope.file) && writesFile(scope, expression)) {
+      return { type: "written" };
+    }
+    const definition = definitionOf(scope, expression);
+    return definition === null
+      ? UNRESOLVED
+      : evaluateExpression(scope, definition, depth + 1);
+  }
+  return UNRESOLVED;
+};
+
+/** The quoted or unquoted command word at `from`, or null when none. */
+const commandWord = (text: string, from: number): string | null => {
+  if (text.startsWith('\\"', from)) {
+    const close = text.indexOf('\\"', from + 2);
+    return close === -1 ? null : `"${text.slice(from + 2, close)}"`;
+  }
+  const quote = text.charAt(from);
+  if (quote === '"' || quote === "'") {
+    const close = text.indexOf(quote, from + 1);
+    return close === -1 ? null : text.slice(from, close + 1);
+  }
+  let end = from;
+  while (end < text.length && !WORD_END.has(text.charAt(end))) {
+    end += 1;
+  }
+  return end === from ? null : text.slice(from, end);
+};
+
+type SiteForm = "element" | "word";
+
+type ReadSiteOptions = {
+  scope: Scope;
+  line: number;
+  /** The value as written: an array element, or a command word. */
+  value: string | null;
+  form: SiteForm;
+};
+
+const readSite = ({
+  scope,
+  line,
+  value,
+  form,
+}: ReadSiteOptions): PreloadSite | null => {
+  const quoted =
+    value !== null &&
+    value.length > 1 &&
+    (value.startsWith('"') || value.startsWith("'"));
+  const unquoted = value !== null && quoted ? value.slice(1, -1) : value;
+  // No value loads nothing; a flag after the flag lists flag names.
+  if (value === null || unquoted === null || unquoted.startsWith("-")) {
+    return null;
+  }
+  const target =
+    form === "element"
+      ? evaluateExpression(scope, value, 0)
+      : evaluateWord(scope, unquoted, 0);
+  return target.type === "unresolved"
+    ? { type: "unresolved", line, value }
+    : { type: "target", line, target };
+};
+
+const isCommentLine = (prefix: string) =>
+  ["//", "/*", "*", "#"].some((marker) => prefix.startsWith(marker));
+
+/**
+ * Every preload a file passes in a command or an argument array, with what it
+ * loads. A value this reader cannot resolve to a literal path is returned as
+ * unresolved, never skipped.
+ */
+const preloadSites = (file: string, text: string): PreloadSite[] => {
+  const sites: PreloadSite[] = [];
   let flag = text.indexOf(FLAG);
   while (flag !== -1) {
-    let start = flag + FLAG.length;
-    while (start < text.length && BEFORE_VALUE.has(text.charAt(start))) {
-      start += 1;
+    const after = flag + FLAG.length;
+    const line = text.slice(0, flag).split("\n").length;
+    const next = text.charAt(after);
+    const previous = text.charAt(flag - 1);
+    const scope = { file, text, offset: flag };
+    const site = (value: string | null, form: SiteForm) =>
+      readSite({ scope, line, value, form });
+    let found: PreloadSite | null = null;
+    const lineStart = text.lastIndexOf("\n", flag) + 1;
+    if (isCommentLine(text.slice(lineStart, flag).trimStart())) {
+      found = null;
+    } else if (QUOTES.has(previous) && next === previous) {
+      // A quoted flag argument: its value is the next array element.
+      const gap = skipGap(text, after + 1);
+      const separator = text.charAt(gap);
+      if (separator === ",") {
+        const start = skipGap(text, gap + 1);
+        found =
+          text.charAt(start) === "]"
+            ? null
+            : site(text.slice(start, expressionEnd(text, start)), "element");
+      } else if (separator === "]" || NOT_PASSED.has(separator)) {
+        found = null;
+      } else {
+        found = {
+          type: "unresolved",
+          line,
+          value: text.slice(after + 1, gap + 1),
+        };
+      }
+    } else if (next === "=") {
+      // A quoted flag with `=` and no value is a prefix a parser compares with.
+      found =
+        QUOTES.has(previous) && text.charAt(after + 1) === previous
+          ? null
+          : site(commandWord(text, after + 1), "word");
+    } else if (SPACE.has(next) || text.startsWith("\\\n", after)) {
+      found = site(commandWord(text, skipGap(text, after)), "word");
     }
-    let end = start;
-    while (end < text.length && !AFTER_VALUE.has(text.charAt(end))) {
-      end += 1;
+    if (found !== null) {
+      sites.push(found);
     }
-    const value = text.slice(start, end);
-    if (MODULE.test(value) && !value.includes("$")) {
-      preloads.push(value);
-    }
-    flag = text.indexOf(FLAG, end);
+    flag = text.indexOf(FLAG, after);
   }
-  return preloads;
+  return sites;
 };
 
-type PreloadCheckOptions = {
-  /** Repository-relative file the command is written in. */
+type PreloadFindingOptions = {
   file: string;
-  preload: string;
+  site: PreloadSite;
   exists: (repoRelativePath: string) => boolean;
   registered: ReadonlySet<string>;
+  /** Repository-relative file a package specifier resolves to, or null. */
+  resolvePackage: (specifier: string, fromFile: string) => string | null;
 };
 
 /**
- * Why a literal preload disagrees with the registry, or null. A command runs
- * from its file's directory, the repository root or `apps/api`; a preload
+ * Why a preload site disagrees with the registry, or null. A relative path
+ * runs from its file's directory, the repository root or `apps/api`; a path
  * none of them resolves is stale, unless a test writes it as fixture text.
  */
-const preloadDisagreement = ({
+const preloadFinding = ({
   file,
-  preload,
+  site,
   exists,
   registered,
-}: PreloadCheckOptions): string | null => {
-  const resolved = [path.dirname(file), ".", "apps/api"]
-    .map((base) => path.posix.normalize(path.posix.join(base, preload)))
-    .filter((candidate) => exists(candidate));
-  if (resolved.length === 0) {
-    return TEST_FILE.test(file) ? null : `${file}: ${preload} names no file`;
+  resolvePackage,
+}: PreloadFindingOptions): string | null => {
+  const at = `${file}:${String(site.line)}`;
+  if (site.type === "unresolved") {
+    return `${at}: ${FLAG} ${site.value} does not resolve to a literal path; write the path literally (or as a name defined by a literal in the same file), or pass a registered preload from ${REGISTRY} (apps/api/scripts/test-preloads.ts)`;
   }
-  const unregistered = resolved.filter(
-    (candidate) =>
-      candidate.startsWith(API_TEST_TREE) && !registered.has(candidate),
-  );
-  return unregistered.length === 0
-    ? null
-    : `${file}: ${preload} is an API test module but not a registered preload (apps/api/scripts/test-preloads.ts)`;
+  const { target } = site;
+  switch (target.type) {
+    case "registered":
+    case "temporary":
+    case "written": {
+      return null;
+    }
+    case "anchored":
+    case "relative": {
+      const specifier =
+        target.type === "relative" &&
+        !target.path.startsWith(".") &&
+        !target.path.startsWith("/") &&
+        !MODULE.test(target.path);
+      const candidates = specifier
+        ? [resolvePackage(target.path, file)].filter((found) => found !== null)
+        : (target.type === "anchored"
+            ? [target.path]
+            : [path.posix.dirname(file), ".", "apps/api"].map((base) =>
+                path.posix.normalize(path.posix.join(base, target.path)),
+              )
+          ).filter((candidate) => exists(candidate));
+      if (candidates.length === 0) {
+        return TEST_FILE.test(file)
+          ? null
+          : `${at}: ${target.path} names no file`;
+      }
+      return candidates.some(
+        (candidate) =>
+          candidate.startsWith(API_TEST_TREE) && !registered.has(candidate),
+      )
+        ? `${at}: ${target.path} is an API test module but not a registered preload (apps/api/scripts/test-preloads.ts)`
+        : null;
+    }
+    default: {
+      target satisfies never;
+      return panic("Unhandled preload target");
+    }
+  }
 };
 
 describe("API test preload registry", () => {
@@ -94,59 +524,168 @@ describe("API test preload registry", () => {
   const existing = new Set([
     ...registered,
     "apps/api/src/tests/helpers/fixture-env.ts",
+    "apps/api/src/tests/setup fixtures.ts",
     "scripts/offline-network-preload.ts",
   ]);
-  const check = (file: string, preload: string) =>
-    preloadDisagreement({
-      file,
-      preload,
-      exists: (candidate) => existing.has(candidate),
-      registered,
-    });
+  const findings = (file: string, text: string) =>
+    preloadSites(file, text).map((site) =>
+      preloadFinding({
+        file,
+        site,
+        exists: (candidate) => existing.has(candidate),
+        registered,
+        resolvePackage: () => null,
+      }),
+    );
+  const targets = (file: string, text: string) =>
+    preloadSites(file, text).map((site) =>
+      site.type === "target" ? site.target : site,
+    );
 
-  test("reads the literal preloads of shell commands and argument arrays", () => {
+  test("reads the preloads of shell commands and argument arrays", () => {
     expect(
-      literalPreloads(
-        "bun --preload ./src/tests/setup-env.ts --preload=./scripts/corpus-engine-test-env.ts gate.ts",
+      targets(
+        "apps/api/package.json",
+        `bun ${FLAG} ./src/tests/setup-env.ts ${FLAG}=./scripts/corpus-engine-test-env.ts gate.ts`,
       ),
     ).toEqual([
-      "./src/tests/setup-env.ts",
-      "./scripts/corpus-engine-test-env.ts",
+      { type: "relative", path: "./src/tests/setup-env.ts" },
+      { type: "relative", path: "./scripts/corpus-engine-test-env.ts" },
     ]);
     expect(
-      literalPreloads(`[\n  "--preload",\n  "./src/tests/setup-env.ts",\n]`),
-    ).toEqual(["./src/tests/setup-env.ts"]);
+      targets(
+        "apps/api/scripts/runner.ts",
+        `[\n  "${FLAG}",\n  ${REGISTRY}.environment,\n  "${FLAG}", ${REGISTRY}[preload],\n]`,
+      ),
+    ).toEqual([
+      { type: "relative", path: "./src/tests/setup-env.ts" },
+      { type: "registered" },
+    ]);
+  });
+
+  test("skips comments, comparisons and flag-name lists", () => {
     expect(
-      literalPreloads(
-        '["--preload", API_TEST_PRELOADS.environment, "x.test.ts"], "--preload @stll/property-testing/preload", "--preload $PRELOAD.ts"',
+      targets(
+        "scripts/parse.ts",
+        [
+          `// ${FLAG} registers the preload`,
+          `if (arg === "${FLAG}" || arg.startsWith("${FLAG}=")) {}`,
+          `const options = { "${FLAG}": "preload" };`,
+          `const flags = ["${FLAG}", "-r"];`,
+        ].join("\n"),
       ),
     ).toEqual([]);
   });
 
-  test("refuses a stale path and an unregistered API test module", () => {
-    expect(check("apps/api/package.json", "./src/tests/renamed-env.ts")).toBe(
-      "apps/api/package.json: ./src/tests/renamed-env.ts names no file",
-    );
+  test("reads past a comment between array items", () => {
     expect(
-      check(".github/workflows/gate.yml", "./src/tests/helpers/fixture-env.ts"),
-    ).toContain("not a registered preload");
-    expect(check("apps/api/package.json", "./src/tests/setup-env.ts")).toBe(
-      null,
-    );
-    expect(
-      check(".github/workflows/gate.yml", "./apps/api/src/tests/setup-env.ts"),
-    ).toBe(null);
-    expect(
-      check(
-        "packages/heic/package.json",
-        "../../scripts/offline-network-preload.ts",
+      targets(
+        "apps/api/scripts/runner.ts",
+        `["${FLAG}", // the environment first\n  /* then */ "./src/tests/setup-env.ts"]`,
       ),
-    ).toBe(null);
-    // Fixture text in a test names no real file.
-    expect(check("scripts/flake-gate.test.ts", "./preload.ts")).toBe(null);
+    ).toEqual([{ type: "relative", path: "./src/tests/setup-env.ts" }]);
   });
 
-  test("every literal preload in the repository agrees with the registry", () => {
+  test("reads a quoted name with spaces whole", () => {
+    expect(
+      targets(
+        "apps/api/package.json",
+        `"test": "bun test ${FLAG} \\"./src/tests/setup fixtures.ts\\" x.test.ts"`,
+      ),
+    ).toEqual([{ type: "relative", path: "./src/tests/setup fixtures.ts" }]);
+    expect(
+      findings(
+        "apps/api/run.sh",
+        `bun test ${FLAG} './src/tests/setup fixtures.ts'`,
+      ),
+    ).toEqual([
+      `apps/api/run.sh:1: ./src/tests/setup fixtures.ts is an API test module but not a registered preload (apps/api/scripts/test-preloads.ts)`,
+    ]);
+  });
+
+  test("resolves a variable only through a literal definition in the same file", () => {
+    expect(
+      targets(
+        "apps/api/run.sh",
+        `PRELOAD="./src/tests/setup-env.ts"\nbun test ${FLAG}="$PRELOAD" x.test.ts`,
+      ),
+    ).toEqual([{ type: "relative", path: "./src/tests/setup-env.ts" }]);
+    expect(
+      targets(
+        "scripts/rehearse.sh",
+        `repo_root="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"\nbun ${FLAG} "$repo_root/scripts/offline-network-preload.ts" x.ts`,
+      ),
+    ).toEqual([
+      { type: "anchored", path: "scripts/offline-network-preload.ts" },
+    ]);
+    expect(
+      targets(
+        "apps/api/scripts/runner.ts",
+        `const apiRoot = path.resolve(import.meta.dirname, "..");\nconst preload = path.join(apiRoot, ${REGISTRY}.environment);\nspawn(["${FLAG}", preload]);`,
+      ),
+    ).toEqual([{ type: "anchored", path: "apps/api/src/tests/setup-env.ts" }]);
+    expect(
+      findings("apps/api/run.sh", `bun test ${FLAG}="$PRELOAD" x.test.ts`),
+    ).toEqual([
+      `apps/api/run.sh:1: ${FLAG} "$PRELOAD" does not resolve to a literal path; write the path literally (or as a name defined by a literal in the same file), or pass a registered preload from ${REGISTRY} (apps/api/scripts/test-preloads.ts)`,
+    ]);
+    expect(
+      findings(
+        "apps/api/run.sh",
+        `PRELOAD="$(pick-preload)"\nbun test ${FLAG}="$PRELOAD" x.test.ts`,
+      ).map((finding) => finding?.startsWith(`apps/api/run.sh:2: ${FLAG} `)),
+    ).toEqual([true]);
+    expect(
+      findings(
+        "apps/api/scripts/runner.ts",
+        `const run = (preload: string) => spawn(["${FLAG}", preload]);`,
+      ).map((finding) => finding?.includes("does not resolve")),
+    ).toEqual([true]);
+  });
+
+  test("accepts preloads a test writes or keeps under a temporary directory", () => {
+    expect(
+      targets(
+        "apps/api/scripts/x.test.ts",
+        `const run = async (directory: string) => {\n  const monitor = path.join(directory, "monitor.ts");\n  await Bun.write(monitor, "");\n  spawn(["${FLAG}", monitor]);\n};\nconst root = mkdtempSync(path.join(tmpdir(), "x-"));\nconst tooling = path.join(root, "tooling");\nexpect(env).toContain(\`${FLAG}=\${tooling}/preload.ts\`);`,
+      ),
+    ).toEqual([{ type: "written" }, { type: "temporary" }]);
+  });
+
+  test("refuses a stale path and an unregistered API test module", () => {
+    expect(
+      findings(
+        "apps/api/package.json",
+        `bun ${FLAG} ./src/tests/renamed-env.ts`,
+      ),
+    ).toEqual([
+      "apps/api/package.json:1: ./src/tests/renamed-env.ts names no file",
+    ]);
+    expect(
+      findings(
+        ".github/workflows/gate.yml",
+        `run: bun ${FLAG} ./apps/api/src/tests/helpers/fixture-env.ts`,
+      ).at(0),
+    ).toContain("not a registered preload");
+    expect(
+      findings(
+        ".github/workflows/gate.yml",
+        `run: bun ${FLAG} ./apps/api/src/tests/setup-env.ts`,
+      ),
+    ).toEqual([null]);
+    expect(
+      findings(
+        "packages/heic/package.json",
+        `bun ${FLAG} ../../scripts/offline-network-preload.ts`,
+      ),
+    ).toEqual([null]);
+    // Fixture text in a test names no real file.
+    expect(
+      findings("scripts/flake-gate.test.ts", `bun ${FLAG} ./preload.ts`),
+    ).toEqual([null]);
+  });
+
+  test("every preload in the repository resolves and agrees with the registry", () => {
     const listed = Bun.spawnSync({
       cmd: ["git", "grep", "-l", "-z", "-e", FLAG],
       cwd: repoRoot,
@@ -161,21 +700,42 @@ describe("API test preload registry", () => {
       .split("\0")
       .filter((file) => COMMAND_FILE.test(file));
     const preloads = apiTestPreloadFiles();
+    const fixtures = FIXTURE_COMMANDS.map(
+      ({ file, value }) => `${file} ${value}`,
+    );
+    const matchedFixtures = new Set<string>();
+    const resolvePackage = (specifier: string, fromFile: string) =>
+      Result.try(() =>
+        Bun.resolveSync(specifier, path.join(repoRoot, path.dirname(fromFile))),
+      ).match({
+        ok: (resolved) => repoRelativePath(repoRoot, resolved),
+        err: () => null,
+      });
 
     expect(files.length).toBeGreaterThan(0);
-    expect(
-      files.flatMap((file) =>
-        literalPreloads(readFileSync(path.join(repoRoot, file), "utf-8"))
-          .map((preload) =>
-            preloadDisagreement({
-              file,
-              preload,
-              exists: (candidate) => existsSync(path.join(repoRoot, candidate)),
-              registered: preloads,
-            }),
-          )
-          .filter((finding) => finding !== null),
-      ),
-    ).toEqual([]);
+    const disagreements = files.flatMap((file) =>
+      preloadSites(file, readFileSync(path.join(repoRoot, file), "utf-8"))
+        .filter((site) => {
+          const fixture =
+            site.type === "unresolved" ? `${file} ${site.value}` : "";
+          if (fixtures.includes(fixture)) {
+            matchedFixtures.add(fixture);
+            return false;
+          }
+          return true;
+        })
+        .map((site) =>
+          preloadFinding({
+            file,
+            site,
+            exists: (candidate) => existsSync(path.join(repoRoot, candidate)),
+            registered: preloads,
+            resolvePackage,
+          }),
+        )
+        .filter((finding) => finding !== null),
+    );
+    expect(disagreements).toEqual([]);
+    expect([...matchedFixtures].toSorted()).toEqual(fixtures.toSorted());
   });
 });
