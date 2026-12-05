@@ -98,6 +98,7 @@ import {
   mergeGenerationOptions,
   outputTokensWithinModelLimit,
   providerRequestScope,
+  resolveRunModel,
   streamTanStackChatRun,
   streamTanStackObjectForTask,
   streamTanStackTextForTask,
@@ -6022,5 +6023,77 @@ describe("a model request's failure is recorded once, after its last send", () =
         attempts: 1,
       },
     ]);
+  });
+
+  // A caller that builds its run from the model resolves it in a request
+  // scope of its own: a resolution that fails, or that a deadline cuts, ends
+  // the request once, and one that succeeds leaves the end to the run.
+  test("a run's model that fails to resolve ends its request once", async () => {
+    const family = requestAnalytics();
+    const unavailable = new Error("No model is available");
+
+    const outcome = await settle(
+      async () =>
+        await resolveRunModel({
+          abortSignal: undefined,
+          analytics: family,
+          generation: undefined,
+          resolve: async () => await Promise.reject(unavailable),
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(failureOf(outcome)).toBe(unavailable);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+  });
+
+  test("a run's model that resolves records nothing", async () => {
+    const family = requestAnalytics();
+
+    const model = await resolveRunModel({
+      abortSignal: undefined,
+      analytics: family,
+      generation: undefined,
+      resolve: async () => await Promise.resolve(testModel),
+    });
+
+    expect(model).toBe(testModel);
+    expect(analytics.events).toEqual([]);
+  });
+
+  test("a deadline that cuts a run's model resolution ends its request once", async () => {
+    const family = requestAnalytics();
+    const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+    const ended = Promise.withResolvers<undefined>();
+
+    const outcome = await settle(
+      async () =>
+        await withGenerationDeadline(
+          { deadlineMs: 40 },
+          async (abortSignal, _deadlineAt, generation) =>
+            await resolveRunModel({
+              abortSignal,
+              analytics: {
+                captureUnsentEnd: (end) => {
+                  family.captureUnsentEnd(end);
+                  ended.resolve(undefined);
+                },
+              },
+              generation,
+              resolve: async () => await model.promise,
+            }),
+        ),
+    );
+    family.captureError(failureOf(outcome));
+    model.resolve(testModel);
+    await ended.promise;
+
+    expect(providerRequests).toHaveLength(0);
+    expect(failureKinds()).toEqual(["deadline_exceeded"]);
   });
 });

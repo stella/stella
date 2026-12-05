@@ -22,6 +22,7 @@ import {
 } from "@/api/lib/structured-output-budget";
 import {
   generateTanStackObjectForTask,
+  resolveRunModel,
   resolveTanStackTextModel,
   structuredOutputWireJsonSchema,
   withGenerationDeadline,
@@ -547,12 +548,21 @@ const generateDecisions = async ({
   if (generation === undefined) {
     return panic("Decision generation requires an admitted runtime");
   }
+  // Resolved in a request scope of its own, so a model that fails to
+  // resolve, or that the deadline cut, ends the decision's request.
   const model = await withGenerationDeadline(
     { ...generation, abortSignal },
-    async () =>
-      await (generation.resolveTextModel ?? resolveTanStackTextModel)({
-        ...generation,
-        orgAIConfig,
+    async (resolutionSignal, _deadlineAt, generationHandle) =>
+      await resolveRunModel({
+        abortSignal: resolutionSignal,
+        analytics: generation.analytics,
+        generation: generationHandle,
+        resolve: async () =>
+          await (generation.resolveTextModel ?? resolveTanStackTextModel)({
+            ...generation,
+            abortSignal: resolutionSignal,
+            orgAIConfig,
+          }),
       }),
   );
   abortSignal.throwIfAborted();

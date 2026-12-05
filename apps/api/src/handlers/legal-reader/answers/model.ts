@@ -32,6 +32,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AdmittedModelAction } from "@/api/lib/rate-limit/model-action-admission";
 import {
+  resolveRunModel,
   resolveTanStackTextModel,
   streamTanStackChatRun,
   textAdapterWithNormalizedStops,
@@ -110,17 +111,25 @@ export const runReaderAnswerModel = async (
     sessionId: input.answerId,
     usageMetering: input.metering,
   });
+  // The answer's request opens before its model resolves, so a model that
+  // fails to resolve still ends it.
   const resolved = await Result.tryPromise({
     try: async () =>
-      await resolveModel({
-        userId: input.admission.userId,
-        admission: input.admission,
-        dataClass: "customer",
-        managedAIResidency: input.managedAIResidency,
-        task: "chat",
-        orgAIConfig: input.orgAIConfig,
-        organizationId: input.metering.organizationId,
-        modelId: input.modelId,
+      await resolveRunModel({
+        abortSignal: undefined,
+        analytics,
+        generation: undefined,
+        resolve: async () =>
+          await resolveModel({
+            userId: input.admission.userId,
+            admission: input.admission,
+            dataClass: "customer",
+            managedAIResidency: input.managedAIResidency,
+            task: "chat",
+            orgAIConfig: input.orgAIConfig,
+            organizationId: input.metering.organizationId,
+            modelId: input.modelId,
+          }),
       }),
     catch: (error) => error,
   });

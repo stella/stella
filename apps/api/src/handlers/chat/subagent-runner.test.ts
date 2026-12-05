@@ -20,6 +20,7 @@ import {
   CHAT_TOOL_POLICY_KIND,
 } from "@/api/handlers/chat/tools/tool-policy";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   admitModelDispatch,
@@ -40,6 +41,7 @@ import {
   testModelAdmission,
   testOrganizationStateDb,
 } from "@/api/tests/helpers/model-dispatch-admission";
+import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -50,7 +52,10 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { runSubagent, subagentRunErrorMessage } from "./subagent-runner";
-import type { RunSubagentOptions } from "./subagent-runner";
+import type {
+  RunSubagentDependencies,
+  RunSubagentOptions,
+} from "./subagent-runner";
 
 // Drives `runSubagent` through the real `chat()` loop with a scripted provider,
 // so every step boundary (one RUN_FINISHED per provider iteration) and every
@@ -108,6 +113,8 @@ type RunScriptedSubagentOverrides = Partial<
   /** Wraps the scripted transport, e.g. to record what the provider receives. */
   wrapAdapter?: ((adapter: AnyTextAdapter) => AnyTextAdapter) | undefined;
   admission?: ModelDispatchAdmission | undefined;
+  /** Resolves the run's model in place of the real resolver. */
+  resolveModel?: RunSubagentDependencies["resolveModel"] | undefined;
 };
 
 const runScriptedSubagent = async (
@@ -165,11 +172,13 @@ const runScriptedSubagent = async (
     },
     {
       // The resolved model stays real; only its transport is scripted.
-      resolveModel: async (options) =>
-        asTestRaw<ResolvedTanStackTextModel>({
-          ...(await resolveTanStackTextModel(options)),
-          adapter,
-        }),
+      resolveModel:
+        overrides.resolveModel ??
+        (async (options) =>
+          asTestRaw<ResolvedTanStackTextModel>({
+            ...(await resolveTanStackTextModel(options)),
+            adapter,
+          })),
     },
   );
   return { lookups, result };
@@ -380,6 +389,31 @@ describe("a subagent run across several model steps", () => {
         totalTokens: 275,
       },
     });
+  });
+});
+
+describe("a subagent run whose model fails to resolve", () => {
+  // The run's request opens before its model resolves: the failure ends it
+  // once, outside any run, before any provider request.
+  test("ends the run's request failed once", async () => {
+    const recording = installRecordingAnalytics();
+    try {
+      const unavailable = new Error("No subagent model is available");
+      const run = runScriptedSubagent([], {
+        resolveModel: async () => await Promise.reject(unavailable),
+      });
+
+      expect(await rejectionOf(run)).toBe(unavailable);
+      expect(
+        recording.events.flatMap((event) =>
+          event.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+            ? [event.properties.failure_origin]
+            : [],
+        ),
+      ).toEqual(["outside_run"]);
+    } finally {
+      recording.restore();
+    }
   });
 });
 

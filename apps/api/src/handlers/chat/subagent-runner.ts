@@ -36,6 +36,7 @@ import type { TanStackTextFinishReason } from "@/api/lib/chat/tanstack-chat-runt
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import {
   abortControllerFromSignal,
+  resolveRunModel,
   resolveTanStackTextModel,
   streamTanStackChatRun,
 } from "@/api/lib/tanstack-ai-generate";
@@ -203,22 +204,7 @@ export const runSubagent = async (
   options: RunSubagentOptions,
   dependencies: RunSubagentDependencies = defaultRunSubagentDependencies,
 ): Promise<RunSubagentResult> => {
-  const model = await dependencies.resolveModel({
-    userId: options.admission.userId,
-    dataClass: "customer",
-    managedAIResidency: options.managedAIResidency,
-    modelId: options.modelId,
-    organizationId: options.organizationId,
-    admission: options.admission,
-    orgAIConfig: options.orgAIConfig,
-    task: options.task,
-  });
-
-  const abortController = abortControllerFromSignal(
-    AbortSignal.any([options.abortSignal, options.admission.signal]),
-  );
-
-  const analytics = createTanStackAIAnalyticsCallbacks({
+  const runAnalytics = createTanStackAIAnalyticsCallbacks({
     dataClass: "customer",
     usageMetering: {
       actionType: "subagent",
@@ -240,10 +226,34 @@ export const runSubagent = async (
     },
     sessionId: options.metering.sessionId,
     traceId: options.metering.traceId,
-    // Bound to the resolved model: a parent may run a subagent on another
-    // model than the task's default, and metering must rate the model that
-    // served the run.
-  }).forModel(model);
+  });
+  // The run's request opens before its model resolves, so a model that fails
+  // to resolve still ends it.
+  const model = await resolveRunModel({
+    abortSignal: undefined,
+    analytics: runAnalytics,
+    generation: undefined,
+    resolve: async () =>
+      await dependencies.resolveModel({
+        userId: options.admission.userId,
+        dataClass: "customer",
+        managedAIResidency: options.managedAIResidency,
+        modelId: options.modelId,
+        organizationId: options.organizationId,
+        admission: options.admission,
+        orgAIConfig: options.orgAIConfig,
+        task: options.task,
+      }),
+  });
+
+  const abortController = abortControllerFromSignal(
+    AbortSignal.any([options.abortSignal, options.admission.signal]),
+  );
+
+  // Bound to the resolved model: a parent may run a subagent on another
+  // model than the task's default, and metering must rate the model that
+  // served the run.
+  const analytics = runAnalytics.forModel(model);
 
   const boundaryTools = prepareToolsForThirdParty({
     boundary: options.thirdPartyBoundary,

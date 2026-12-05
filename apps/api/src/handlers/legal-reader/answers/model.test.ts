@@ -223,6 +223,13 @@ const modelFixture = ({
   return { model, turns, threadIds, toolResults, events, analytics };
 };
 
+const failureOrigins = (events: readonly ServerAnalyticsCaptureParams[]) =>
+  events.flatMap((event) =>
+    event.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+      ? [event.properties.failure_origin]
+      : [],
+  );
+
 describe("reader answer real SDK model boundary", () => {
   test("a multi-turn tool cycle keeps streamed content, evidence and total usage", async () => {
     const input = inputFixture();
@@ -417,6 +424,22 @@ describe("reader answer real SDK model boundary", () => {
       expect(fixture.events).toEqual([]);
     });
   }
+
+  test("a model that fails to resolve ends the answer's request failed once", async () => {
+    const fixture = modelFixture({ mode: "success" });
+    const unavailable = new HandlerError({
+      status: 400,
+      message: "No model is available for reader answers",
+    });
+    const result = await runReaderAnswerModel(inputFixture(), {
+      resolveModel: async () => await Promise.reject(unavailable),
+      analytics: fixture.analytics,
+    });
+
+    expect(result.isErr()).toBe(true);
+    expect(fixture.turns).toEqual([]);
+    expect(failureOrigins(fixture.events)).toEqual(["outside_run"]);
+  });
 
   for (const mode of [
     "error",

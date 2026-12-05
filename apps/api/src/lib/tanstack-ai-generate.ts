@@ -341,10 +341,16 @@ const resolveDispatchModel = async (
   options: ResolveTextModelOptions &
     Pick<GenerateTanStackBaseOptions, "resolveTextModel">,
   abortSignal: AbortSignal | undefined,
-): Promise<ResolvedTanStackTextModel> => {
-  const model = await (options.resolveTextModel ?? resolveTanStackTextModel)(
-    options,
+): Promise<ResolvedTanStackTextModel> =>
+  modelBeforeCut(
+    await (options.resolveTextModel ?? resolveTanStackTextModel)(options),
+    abortSignal,
   );
+
+const modelBeforeCut = (
+  model: ResolvedTanStackTextModel,
+  abortSignal: AbortSignal | undefined,
+): ResolvedTanStackTextModel => {
   if (abortSignal?.aborted === true) {
     throw (
       deadlineCutOf(abortSignal.reason) ?? cancelledGenerationError(abortSignal)
@@ -375,6 +381,31 @@ export const providerRequestScope = ({
         },
   generation,
 });
+
+/**
+ * Resolves a run's model in a request scope of its own, for a caller that
+ * builds its run, or decides on one, from the model and so opens the run's
+ * scope after it. A resolution that fails, or that `abortSignal` cut, ends
+ * the request before any send, once, its error bound to that request; one
+ * that succeeds made no model request and records nothing, and the run's own
+ * scope records the request's end.
+ */
+export const resolveRunModel = async ({
+  abortSignal,
+  analytics,
+  generation,
+  resolve,
+}: {
+  abortSignal: AbortSignal | undefined;
+  /** The request's analytics before its model is known. */
+  analytics: Pick<TanStackAIAnalyticsCallbacks, "captureUnsentEnd"> | undefined;
+  generation: GenerationHandle | undefined;
+  resolve: () => Promise<ResolvedTanStackTextModel>;
+}): Promise<ResolvedTanStackTextModel> =>
+  await withProviderRequest(
+    providerRequestScope({ abortSignal, analytics, generation }),
+    async () => modelBeforeCut(await resolve(), abortSignal),
+  );
 
 /**
  * Bounds a whole generation, model resolution included, by its caller's

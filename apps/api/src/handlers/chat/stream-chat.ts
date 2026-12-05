@@ -339,6 +339,7 @@ import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import type { SseStreamBinding } from "@/api/lib/sse";
 import {
   providerRequestScope,
+  resolveRunModel,
   resolveTanStackTextModel,
   sendThrough,
   withProviderChatRunRetry,
@@ -838,16 +839,41 @@ export const streamChat = async ({
     canServe: (modelId) =>
       Result.isOk(validateTanStackDevModelOverride(modelId, orgAIConfig)),
   });
-  const primaryModel = await resolveTanStackTextModel({
-    userId: modelAdmission.userId,
-    dataClass: "customer",
-    modelId: turnModelSelection.modelId,
-    organizationId,
-    admission: modelAdmission,
-    orgAIConfig,
-    managedAIResidency,
-    reasoningEffort: turnModelSelection.reasoningEffort,
-    task: "chat",
+  // The turn's request opens before its model resolves, so a model that
+  // fails to resolve still ends it. A local turn dispatches no model of its
+  // own, so it records none.
+  const primaryModel = await resolveRunModel({
+    abortSignal: undefined,
+    generation: undefined,
+    analytics:
+      localRun === undefined
+        ? createChatAttemptAnalytics({
+            feature: "chat.stream",
+            modelTask: "chat",
+            modelTier: modelAdmission.modelTier,
+            organizationId,
+            orgAIConfig,
+            safeDb,
+            // The model this request resolves; it reports no usage.
+            selectedModelId: turnModelSelection.modelId,
+            usageLane,
+            threadId,
+            userId,
+            workspaceId,
+          })
+        : undefined,
+    resolve: async () =>
+      await resolveTanStackTextModel({
+        userId: modelAdmission.userId,
+        dataClass: "customer",
+        modelId: turnModelSelection.modelId,
+        organizationId,
+        admission: modelAdmission,
+        orgAIConfig,
+        managedAIResidency,
+        reasoningEffort: turnModelSelection.reasoningEffort,
+        task: "chat",
+      }),
   });
   // A local turn dispatches no model; the computer's harness answers it.
   if (localRun === undefined) {

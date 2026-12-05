@@ -275,6 +275,8 @@ const GENERATION_SEAM_EXPORTS = {
   withProviderStreamRetryWait: "none",
   withProviderChatRunRetry: "none",
   providerRequestScope: "none",
+  // It resolves a model; the run built from it answers.
+  resolveRunModel: "none",
   // A caller's run sends through it; the run's own census covers its answer.
   sendThrough: "none",
   withRecoveredProviderStatus: "none",
