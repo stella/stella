@@ -5,8 +5,9 @@ use std::{
   time::Duration,
 };
 
-use objc2_app_kit::NSWorkspace;
-use objc2_core_foundation::CGPoint;
+use objc2::rc::Retained;
+use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+use objc2_core_foundation::{CFRunLoop, CGPoint, kCFRunLoopDefaultMode};
 use objc2_core_graphics::{
   CGEvent, CGEventSource, CGEventSourceStateID, CGEventTapLocation, CGEventType,
   CGMouseButton, CGPreflightPostEventAccess,
@@ -93,9 +94,19 @@ pub fn ready(directory: &Path) -> Option<Target> {
   Some(Target { pid })
 }
 
+/// NSWorkspace updates `frontmostApplication` from notifications delivered
+/// on the main run loop, which this command-line harness does not otherwise
+/// run: without draining it, the value stays at its first read.
+fn frontmost_application() -> Option<Retained<NSRunningApplication>> {
+  // SAFETY: the run loop mode constant is an immutable CoreFoundation static,
+  // valid for the life of the process.
+  let default = unsafe { kCFRunLoopDefaultMode };
+  CFRunLoop::run_in_mode(default, 0.0, false);
+  NSWorkspace::sharedWorkspace().frontmostApplication()
+}
+
 pub fn is_foreground(target: Target) -> bool {
-  NSWorkspace::sharedWorkspace()
-    .frontmostApplication()
+  frontmost_application()
     .is_some_and(|app| u32::try_from(app.processIdentifier()) == Ok(target.pid))
 }
 
@@ -122,7 +133,7 @@ fn command_output(program: &str, args: &[&str]) -> Option<String> {
 }
 
 fn frontmost() -> String {
-  let front = NSWorkspace::sharedWorkspace().frontmostApplication();
+  let front = frontmost_application();
   let bundle = front
     .as_ref()
     .and_then(|app| app.bundleIdentifier())
