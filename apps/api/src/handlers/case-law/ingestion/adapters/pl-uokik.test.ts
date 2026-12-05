@@ -63,6 +63,7 @@ import {
   RAW_SOURCE_FAMILY,
   sourceBinaryRef,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { shadowGradeFields } from "@/api/lib/observability/failure";
 import { isRecord } from "@/api/lib/type-guards";
 import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -767,14 +768,15 @@ describe("what the register does not serve", () => {
     );
     model.entries.splice(firstDated, 0, added);
     const parked = parkedYesterday(cursor);
+    const standIn =
+      "<html><head><title>Service\n  unavailable</title></head><body><p>Spróbuj ponownie.</p></body></html>";
     testFetchState.set(
       asFetchMock(
         async () =>
           await Promise.resolve(
-            new Response(
-              "<html><head><title>Service\n  unavailable</title></head><body><p>Try again later.</p></body></html>",
-              { headers: { "Content-Type": "text/html; charset=utf-8" } },
-            ),
+            new Response(standIn, {
+              headers: { "Content-Type": "text/html; charset=utf-8" },
+            }),
           ),
       ),
     );
@@ -785,6 +787,13 @@ describe("what the register does not serve", () => {
     expect(error?.message).toBe(
       'decyzje.uokik.gov.pl: view answered text/html; charset=utf-8 that is not JSON (title: "Service unavailable")',
     );
+    expect(shadowGradeFields(error)).toMatchObject({
+      "failure.shadow_reason": "upstream_unavailable",
+      "failure.upstream.status": "200",
+      "failure.upstream.media_type": "text/html",
+      "failure.upstream.bytes_read": String(Buffer.byteLength(standIn)),
+      "failure.upstream.transport_error": "unknown",
+    });
 
     serveRegister(model);
     const lap = await walkCrawl(parked);

@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-uokik] Retain the view response's byte count and transport metadata for failure telemetry.
 // parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
 import { panic, Result } from "better-result";
 
@@ -10,6 +11,7 @@ import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisher,
+  readPublisherBodyWithin,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { rethrowCycleStop } from "@stll/case-law-adapters/retry";
@@ -136,6 +138,7 @@ import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
 // parser-output-unchanged: imports ingestion bindings directly from their existing owner.
 // parser-output-unchanged: shared warning projection changes error telemetry only; parsed decisions are unchanged.
 // parser-output-unchanged: typed publisher reads classify HTTP and body failures without changing parsed decision output.
+import { withUpstreamReadEvidence } from "@stll/errors";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
 import { load } from "@stll/html";
 import {
@@ -162,7 +165,6 @@ import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagno
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256, sha256Hex as hashContent } from "@stll/sha256/bun";
-import { readCappedBytes } from "@stll/skills/streaming";
 import { parsePlainDate, Temporal } from "@stll/time";
 
 import { fitsCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
@@ -421,21 +423,22 @@ const request = async ({
       }),
     );
   }
-  const read = await Result.tryPromise({
-    try: async () => await readCappedBytes(body, maxBytes),
-    catch: (error: unknown) => error,
-  });
+  const read = await readPublisherBodyWithin(outcome.value, body, maxBytes);
   if (Result.isError(read)) {
-    rethrowCycleStop(read.error, signal);
-    if (BodyByteLimitError.is(read.error)) {
+    const { error, observation } = read.error;
+    rethrowCycleStop(error, signal);
+    if (BodyByteLimitError.is(error)) {
       return Result.ok({ type: "too-large" });
     }
     return Result.err(
       unreadPublisherError({
-        outcome: {
-          type: "unavailable",
-          cause: { kind: "thrown", error: read.error },
-        },
+        outcome: withUpstreamReadEvidence(
+          {
+            type: "unavailable",
+            cause: { kind: "thrown", error },
+          } as const,
+          observation,
+        ),
         message: "decyzje.uokik.gov.pl: request failed",
         adapterKey: ADAPTER_KEYS.PL_UOKIK,
         cursor,
@@ -729,6 +732,7 @@ const readView = async ({
     body: new TextDecoder().decode(answer.bytes),
     headers: answer.headers,
     httpStatus: answer.status,
+    bytesRead: answer.bytes.byteLength,
     adapterKey: ADAPTER_KEYS.PL_UOKIK,
     cursor,
     inspect: (text) => {

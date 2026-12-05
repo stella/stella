@@ -25,8 +25,12 @@ import {
   ACTION_ADMISSION_REFUSALS,
   isActionAdmissionCode,
 } from "@stll/api-contract/action-admission";
-import type { FailureBrand } from "@stll/errors";
-import { readFailureBrand, readFingerprintFields } from "@stll/errors";
+import type { FailureBrand, UpstreamReadEvidence } from "@stll/errors";
+import {
+  readFailureBrand,
+  readFingerprintFields,
+  upstreamReadEvidenceOf,
+} from "@stll/errors";
 import { MAX_EXCEPTION_CAUSE_DEPTH } from "@stll/errors/exception-cause-chain";
 
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
@@ -139,6 +143,7 @@ export type EvidenceNode = {
   /** `statusCode`, else `status`, when numeric: the legacy request-field status. */
   readonly ownStatus: number | undefined;
   readonly providerStatus: ProviderStatus | undefined;
+  readonly upstreamRead: UpstreamReadEvidence | undefined;
   readonly handler:
     { readonly status: number; readonly code: string | undefined } | undefined;
   readonly brand: FailureBrand | undefined;
@@ -567,6 +572,7 @@ const PRIMITIVE_NODE: EvidenceNode = {
   pgIdentifiers: {},
   ownStatus: undefined,
   providerStatus: undefined,
+  upstreamRead: undefined,
   handler: undefined,
   brand: undefined,
   prototypes: [],
@@ -732,6 +738,7 @@ const readNode = (state: ReadState, value: object): ReadNodeResult => {
       bodyStatus: nestedKey(state, body, "status"),
       bodyCode: nestedKey(state, body, "code"),
     }),
+    upstreamRead: upstreamReadEvidenceOf(value),
     handler,
     brand,
     discriminators,

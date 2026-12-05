@@ -1,12 +1,20 @@
+// parser-output-unchanged: Carry structured evidence across the same read outcomes and adapter errors.
 // parser-output-unchanged: Classify responses at the transport without changing accepted bytes.
 import { panic, Result } from "better-result";
 
-import type { FetchBoundaryError } from "@stll/errors";
+import {
+  type FetchBoundaryError,
+  type UpstreamReadEvidence,
+  upstreamReadEvidence,
+  upstreamReadEvidenceOf,
+  withUpstreamReadEvidence,
+} from "@stll/errors";
 
 import { AdapterFetchError } from "./adapter-fetch-error";
 import { rethrowCycleStop } from "./publisher-retry";
 import {
   ownedPublisherStatusOf,
+  publisherResponseEvidence,
   publisherStatusBoundaryError,
   readOutcomeOfStatus,
 } from "./publisher-transport-internal";
@@ -17,9 +25,10 @@ import {
   type ReadOutcome,
   readPresent,
   type ReadRefusalScope,
-  readUnavailable,
   type ReadUnavailableCause,
 } from "./read-outcome";
+
+export { publisherResponseEvidence };
 
 /**
  * Run one step of a read: its value, or the failure as `unavailable`. Errors
@@ -36,16 +45,29 @@ export const readStep = async <T>(
   if (Result.isOk(result)) {
     return Result.ok(result.value);
   }
-  const { error } = result;
+  return Result.err(publisherReadFailure(result.error, signal));
+};
+
+/** Classify the original rejection, with facts available to the reader. */
+export const publisherReadFailure = (
+  error: unknown,
+  signal: AbortSignal | undefined,
+  observation?: UpstreamReadEvidence,
+): UnreadPublisherOutcome => {
   rethrowCycleStop(error, signal);
   if (
     error instanceof AdapterFetchError &&
     isLiveReadRefusal(error.cause) &&
     error.cause.scope !== "source"
   ) {
-    return Result.err(error.cause);
+    return error.cause;
   }
-  return Result.err(readUnavailable({ kind: "thrown", error }));
+  return withUpstreamReadEvidence(
+    { type: "unavailable", cause: { kind: "thrown", error } } as const,
+    observation ??
+      (error instanceof Error ? upstreamReadEvidenceOf(error) : undefined) ??
+      upstreamReadEvidence({ transportError: error }),
+  );
 };
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -84,7 +106,10 @@ export const readGatedResponse = async ({
       return readPresent(response);
     case "absent":
       await response.body?.cancel();
-      return readAbsent(outcome.evidence);
+      return withUpstreamReadEvidence(
+        readAbsent(outcome.evidence),
+        publisherResponseEvidence(response, 0),
+      );
     case "refused":
       await response.body?.cancel();
       return outcome;
@@ -119,7 +144,18 @@ export const unavailablePublisherStatus = (
     (error.cause instanceof Error
       ? ownedPublisherStatusOf(error.cause)
       : undefined);
-  return status === undefined ? undefined : { kind: "status", status };
+  if (status === undefined) {
+    return undefined;
+  }
+  const cause = { kind: "status", status } as const;
+  const observation =
+    upstreamReadEvidenceOf(error) ??
+    (error.cause instanceof Error
+      ? upstreamReadEvidenceOf(error.cause)
+      : undefined);
+  return observation === undefined
+    ? cause
+    : withUpstreamReadEvidence(cause, observation);
 };
 
 /** Keep a failed transport read's status at the boundary that observed it. */
@@ -202,7 +238,7 @@ const unavailableReadError = ({
  * refusal carries its typed `ReadRefusal` as the cause, and stops the
  * source only when its scope is the source.
  */
-export const unreadPublisherError = ({
+const createUnreadPublisherError = ({
   outcome,
   ...context
 }: UnreadPublisherErrorOptions): AdapterFetchError => {
@@ -231,4 +267,19 @@ export const unreadPublisherError = ({
       outcome satisfies never;
       return panic(`Unhandled unread outcome: ${String(outcome)}`);
   }
+};
+
+export const unreadPublisherError = (
+  options: UnreadPublisherErrorOptions,
+): AdapterFetchError => {
+  const error = createUnreadPublisherError(options);
+  const { outcome } = options;
+  const observation =
+    upstreamReadEvidenceOf(outcome) ??
+    (outcome.type === "unavailable"
+      ? upstreamReadEvidenceOf(outcome.cause)
+      : undefined);
+  return observation === undefined
+    ? error
+    : withUpstreamReadEvidence(error, observation);
 };

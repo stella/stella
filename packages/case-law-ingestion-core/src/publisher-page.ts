@@ -1,3 +1,4 @@
+// parser-output-unchanged: Record the evidence already seen for rejected pages; accepted values and rejection classification are unchanged.
 // parser-output-unchanged: The unusable-answer check reads the page reader's own classification and changes no read.
 // parser-output-unchanged: The shared classifier preserves accepted payloads and distinguishes failed reads by evidence.
 // parser-output-unchanged: expected payloads survive publisher interstitial markers.
@@ -17,7 +18,12 @@ import {
   isExcludedHtmlTag,
   visibleHtmlText,
 } from "@stll/case-law-parsers/shared-inlines";
-import { declareFingerprintFields } from "@stll/errors";
+import {
+  declareFingerprintFields,
+  upstreamReadEvidence,
+  upstreamReadEvidenceOf,
+  withUpstreamReadEvidence,
+} from "@stll/errors";
 import { load } from "@stll/html";
 import { isTag } from "@stll/html/nodes";
 import {
@@ -99,6 +105,8 @@ type PublisherPageContext = {
   refusalScope?: ReadRefusalScope | undefined;
   httpStatus?: number | undefined;
   emptyBody?: "inspect" | undefined;
+  /** Actual bytes counted at the read boundary, when the caller decoded text. */
+  bytesRead?: number | undefined;
 };
 
 type PageEvidenceDetails = {
@@ -457,12 +465,16 @@ export const publisherSessionLandingFailure = (
   if (httpStatus === undefined) {
     return undefined;
   }
-  return pageFailure({
+  const error = pageFailure({
     ...context,
     reason: "unexpected-format",
     message: `Publisher session request failed: the portal opened no session (${httpStatus})`,
     httpStatus,
   });
+  const observation = upstreamReadEvidenceOf(outcome);
+  return observation === undefined
+    ? error
+    : withUpstreamReadEvidence(error, observation);
 };
 
 /**
@@ -604,17 +616,27 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
   }: PublisherPageReaderOptions<TBody, TValue, PageInspectionFailure>,
   challengeText: string,
 ): Result<TValue, PublisherPageError> => {
-  const refusal = (challenge: BotChallengeVendor | null) =>
+  const reject = (options: PublisherPageFailureOptions) =>
     Result.err(
-      pageFailure({
-        ...context,
-        reason: "interstitial",
-        message:
-          challenge === null
-            ? undefined
-            : `${context.adapterKey}: publisher answered a bot challenge (${challenge})`,
-      }),
+      withUpstreamReadEvidence(
+        pageFailure(options),
+        upstreamReadEvidence({
+          status: context.httpStatus,
+          contentType: context.headers?.get("content-type"),
+          bytesRead:
+            typeof body === "string" ? context.bytesRead : body.byteLength,
+        }),
+      ),
     );
+  const refusal = (challenge: BotChallengeVendor | null) =>
+    reject({
+      ...context,
+      reason: "interstitial",
+      message:
+        challenge === null
+          ? undefined
+          : `${context.adapterKey}: publisher answered a bot challenge (${challenge})`,
+    });
   const headerChallenge = readBotChallengeHeader(context.headers);
   if (headerChallenge !== null) {
     return refusal(headerChallenge);
@@ -645,21 +667,19 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
     }
   }
   const { message, httpStatus } = inspected.error;
-  return Result.err(
-    pageFailure({
-      ...context,
-      reason: inspectedFailureReason(inspected.error, body),
-      message,
-      diagnostic:
-        inspected.error.type === "expected-content-invalid"
-          ? inspected.error.diagnostic
-          : undefined,
-      httpStatus:
-        inspected.error.type === "relay-envelope"
-          ? httpStatus
-          : (httpStatus ?? context.httpStatus),
-    }),
-  );
+  return reject({
+    ...context,
+    reason: inspectedFailureReason(inspected.error, body),
+    message,
+    diagnostic:
+      inspected.error.type === "expected-content-invalid"
+        ? inspected.error.diagnostic
+        : undefined,
+    httpStatus:
+      inspected.error.type === "relay-envelope"
+        ? httpStatus
+        : (httpStatus ?? context.httpStatus),
+  });
 };
 
 export const readPublisherTextPage = <TValue>(
