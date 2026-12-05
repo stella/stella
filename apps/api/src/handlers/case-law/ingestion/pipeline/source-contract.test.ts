@@ -31,6 +31,9 @@ describe("source contract", () => {
   for (const registration of listSourceRegistrations()) {
     test(`${registration.key} carries its declared ECLI identity and metadata schema`, () => {
       const contract = sourceContractForAdapter(registration.key);
+      expect(Object.hasOwn(contract, "datePolicy")).toBe(
+        registration.key === "hu-bhgy",
+      );
       expect(contract.statedEcliIdentity).toBe(
         declaredEcliIdentity(registration),
       );

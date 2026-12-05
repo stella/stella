@@ -379,6 +379,33 @@ describe("account deletion FK coverage", () => {
     ).toBe(true);
   });
 
+  test("library uses are erased by a step and their counts name no person", () => {
+    // The uses keep a person only to count distinct people and to erase
+    // them with the account; the user row is retained, so the cascade on
+    // the FK never fires and the erasure step must list the table. The
+    // counts are what the library reads: no column there may lead back to
+    // a person.
+    const manualTableNames = new Set(
+      ACCOUNT_DELETION_MANUAL_TABLES.map((table) => getTableConfig(table).name),
+    );
+    const usageForeignKeys = findUserForeignKeys().filter((fk) =>
+      fk.tableName.startsWith("library_usage_"),
+    );
+    expect(usageForeignKeys).toEqual([
+      {
+        tableName: "library_usage_events",
+        columnName: "user_id",
+        onDelete: "cascade",
+      },
+    ]);
+    expect(manualTableNames.has("library_usage_events")).toBe(true);
+    expect(
+      getTableConfig(schema.libraryUsageItems).columns.map(
+        (column) => column.name,
+      ),
+    ).not.toContain("user_id");
+  });
+
   test("retained historical attribution columns remain in the schema outside account cleanup", () => {
     const tables = Object.values(allSchemaExports).filter(isPgTable);
     const manualTables = new Set<PgTable>(ACCOUNT_DELETION_MANUAL_TABLES);

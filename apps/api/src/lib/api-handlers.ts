@@ -81,6 +81,7 @@ import {
   HandlerError,
 } from "@/api/lib/errors/tagged-errors";
 import type {
+  HandlerErrorAttachment,
   HandlerErrorClaim,
   HandlerErrorCode,
   HandlerErrorConfirmationDetail,
@@ -399,6 +400,9 @@ type SafeErrorBody = {
   /** The matters a refusal is about, by id and name (see HandlerErrorMatter).
    *  Optional everywhere. */
   matters?: HandlerErrorMatter[];
+  /** The files a request must choose between (see HandlerErrorAttachment).
+   *  Optional everywhere. */
+  attachments?: HandlerErrorAttachment[];
 };
 
 const safeHandlerErrorResponseSchema = v.looseObject({
@@ -2071,6 +2075,7 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   ...error.stepUp,
   ...(error.requiredFields ? { requiredFields: error.requiredFields } : {}),
   ...(error.matters ? { matters: error.matters } : {}),
+  ...(error.attachments ? { attachments: error.attachments } : {}),
 });
 
 /**

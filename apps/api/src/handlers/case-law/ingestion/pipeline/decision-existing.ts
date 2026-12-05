@@ -10,6 +10,7 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -96,8 +97,9 @@ export const classifyObservation = ({
     OBSERVATION_DETAIL_RANK[storedPartialObservation.detail];
   const preservesExistingDetail =
     existing !== undefined &&
-    ((result.caseNumberIsPlaceholder === true &&
-      !storedPartialObservation.caseNumberIsPlaceholder) ||
+    (result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING ||
+      (result.caseNumberIsPlaceholder === true &&
+        !storedPartialObservation.caseNumberIsPlaceholder) ||
       incomingDetailRank < storedDetailRank);
   return {
     storedPartialObservation,
@@ -191,7 +193,10 @@ const unchangedReadOutcomeMetadata = (
  * the watermark advance stores it, and replay compares it.
  */
 export const partialObservationMetadata = (result: IngestionResult) => {
-  const unreadOutcome = unreadOutcomeOf(result);
+  const unreadOutcome =
+    result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING
+      ? undefined
+      : unreadOutcomeOf(result);
   return unreadOutcome === undefined
     ? undefined
     : recordReadOutcome(unreadOutcome);
@@ -266,7 +271,11 @@ const advanceUnchangedObservationWatermark = async ({
   observedAt,
   observationOrder,
   sourceFingerprintVersion,
-}: WatermarkOptions & { sourceFingerprintVersion: number }) =>
+  datePolicyBasis,
+}: WatermarkOptions &
+  Pick<DecisionRowWrite, "datePolicyBasis"> & {
+    sourceFingerprintVersion: number;
+  }) =>
   await scopedDb(async (tx) => {
     const projectionActive = await lockActiveCorpusProjectionSourceTx(tx, {
       family: "case_law",
@@ -306,6 +315,13 @@ const advanceUnchangedObservationWatermark = async ({
             // already-serialized string, so the comparison sees a jsonb
             // *string* rather than the object and never matches.
             sql`${caseLawDecisions.metadata} IS NOT DISTINCT FROM ${JSON.stringify(existing.metadata)}::text::jsonb`,
+            // Only a declared policy planned against this canonical date.
+            // Without a policy, retain the previous predicate and bind order.
+            ...(datePolicyBasis === undefined
+              ? []
+              : [
+                  sql`${caseLawDecisions.decisionDate} IS NOT DISTINCT FROM ${datePolicyBasis.storedDate}::date`,
+                ]),
           ),
         )
         .returning({ id: caseLawDecisions.id })
@@ -386,7 +402,10 @@ const watermarkMissOutcome = async ({
   return RECONCILE_CONTENTION;
 };
 
-type ResolveExistingDecisionPolicyOptions = {
+type ResolveExistingDecisionPolicyOptions = Pick<
+  DecisionRowWrite,
+  "datePolicyBasis"
+> & {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   existing: ExistingDecision | undefined;
@@ -421,6 +440,7 @@ export const resolveExistingDecisionPolicy = async ({
   refresh,
   sourceFingerprintVersion,
   sourceFingerprintFromStoredRaw,
+  datePolicyBasis,
 }: ResolveExistingDecisionPolicyOptions): Promise<AttemptStep | null> => {
   if (
     preservesExistingDetail &&
@@ -529,6 +549,7 @@ export const resolveExistingDecisionPolicy = async ({
       observedAt,
       observationOrder,
       sourceFingerprintVersion,
+      ...(datePolicyBasis === undefined ? {} : { datePolicyBasis }),
     });
     if (!watermarkAdvanced) {
       return await watermarkMissOutcome({

@@ -1,4 +1,4 @@
-// parser-output-unchanged: Pure observation detail types, ranks, and marker field constants extracted without behavior change.
+// parser-output-unchanged: The pending observation marker applies only when a response withholds a Formex part.
 /**
  * Pure quality-marker constants, types, and helpers for partial source
  * observations. Kept free of database imports so ingestion core modules can
@@ -11,6 +11,7 @@ export const PARTIAL_OBSERVATION_KEY = "_stellaPartialObservation";
 export const OBSERVATION_DETAIL = {
   COMPLETE: "complete",
   LISTING_ONLY: "listing-only",
+  SECONDARY_PENDING: "secondary-pending",
   SECONDARY_REFUSED: "secondary-refused",
 } as const;
 
@@ -20,6 +21,7 @@ export type ObservationDetail =
 /** More recovered detail must survive a later, poorer observation. */
 export const OBSERVATION_DETAIL_RANK = {
   [OBSERVATION_DETAIL.COMPLETE]: 2,
+  [OBSERVATION_DETAIL.SECONDARY_PENDING]: 1,
   [OBSERVATION_DETAIL.SECONDARY_REFUSED]: 1,
   [OBSERVATION_DETAIL.LISTING_ONLY]: 0,
 } as const satisfies Record<ObservationDetail, number>;

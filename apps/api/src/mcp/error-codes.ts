@@ -121,6 +121,30 @@ export const statusCodeToErrorCode = (status: number): McpErrorCode => {
 };
 
 /**
+ * Handler domain codes whose status alone would misclassify them. A register
+ * nobody configured answers 428, which elsewhere means a precondition the
+ * caller can meet by retrying; here the caller's organization or deployment
+ * lacks a credential, so the tool is unavailable until someone adds it.
+ */
+const DOMAIN_CODE_CLASSIFICATION: ReadonlyMap<string, McpErrorCode> = new Map([
+  ["registry_configuration_required", "feature_disabled"],
+]);
+
+/** The envelope code for a handler refusal: its own code first, then status. */
+export const classifyHandlerRefusal = (
+  status: number,
+  code: string | undefined,
+): McpErrorCode => {
+  if (code === undefined) {
+    return statusCodeToErrorCode(status);
+  }
+  if (isMcpErrorCode(code)) {
+    return code;
+  }
+  return DOMAIN_CODE_CLASSIFICATION.get(code) ?? statusCodeToErrorCode(status);
+};
+
+/**
  * One structured validation issue in the error envelope. `path` is the dot-path
  * to the offending field (empty string for a whole-object / root issue);
  * `message` explains the refusal; `code` identifies a handler domain failure
@@ -132,11 +156,18 @@ export type McpValidationIssue = {
   code?: string | undefined;
 };
 
+/** A file the caller must choose between, by the id to pass back and its name. */
+export type McpErrorAttachment = {
+  attachmentId: string;
+  fileName: string;
+};
+
 type McpRefusalOptions = {
   status: number;
   code?: string | undefined;
   message: string;
   issues?: unknown;
+  attachments?: unknown;
   hint?: string | undefined;
   retryable?: boolean | undefined;
   retryAfterMs?: number | undefined;
@@ -147,9 +178,31 @@ export type McpRefusal = {
   code: McpErrorCode;
   message: string;
   issues: McpValidationIssue[];
+  attachments?: McpErrorAttachment[];
   hint?: string;
   retryable?: boolean;
   retryAfterMs?: number;
+};
+
+const errorAttachmentsOf = (
+  attachments: unknown,
+): McpErrorAttachment[] | undefined => {
+  if (!isUnknownArray(attachments)) {
+    return undefined;
+  }
+  const typed = attachments.flatMap((attachment) =>
+    isRecord(attachment) &&
+    typeof attachment["attachmentId"] === "string" &&
+    typeof attachment["fileName"] === "string"
+      ? [
+          {
+            attachmentId: attachment["attachmentId"],
+            fileName: attachment["fileName"],
+          },
+        ]
+      : [],
+  );
+  return typed.length === 0 ? undefined : typed;
 };
 
 /** Transport classifications stay closed; handler domain codes identify issues. */
@@ -158,6 +211,7 @@ export const projectMcpRefusal = ({
   code,
   message,
   issues,
+  attachments,
   hint,
   retryable,
   retryAfterMs,
@@ -185,13 +239,15 @@ export const projectMcpRefusal = ({
         ];
       })
     : [];
+  const choices = errorAttachmentsOf(attachments);
   return {
-    code: isMcpErrorCode(code) ? code : statusCodeToErrorCode(status),
+    code: classifyHandlerRefusal(status, code),
     message,
     issues:
       code !== undefined && !isMcpErrorCode(code)
         ? [{ path: "", code, message }, ...detailedIssues]
         : detailedIssues,
+    ...(choices === undefined ? {} : { attachments: choices }),
     ...(resolvedHint === undefined ? {} : { hint: resolvedHint }),
     ...(resolvedRetryable === undefined
       ? {}

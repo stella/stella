@@ -1,0 +1,155 @@
+/**
+ * The description worker's handling of one `description` processing run:
+ * claim it (only that kind), describe the file, and settle the run. It runs
+ * in the API's background workers, beside the member's AI actions; the
+ * document processing worker never claims a description run.
+ */
+import { panic, Result } from "better-result";
+
+import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
+
+import type { RootDatabase } from "@/api/db/types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { DOCUMENT_DESCRIPTION_WORKER_KINDS } from "@/api/lib/document-processing-contract";
+import {
+  completeDocumentProcessingRun,
+  markRunCancelled,
+  readCurrentDocumentSource,
+} from "@/api/lib/document-processing-queue";
+import {
+  claimDocumentProcessingAttempt,
+  deferDocumentProcessingAttempt,
+  failDocumentProcessingAttempt,
+} from "@/api/lib/document-processing-retry";
+import { descriptionRunBell } from "@/api/lib/document-understanding/description-bell";
+import { executeDescriptionRun } from "@/api/lib/document-understanding/description-run";
+
+const DESCRIPTION_FAILURE_CODE = "description_failed";
+
+/**
+ * While the action is switched off, a refused run waits this long before it
+ * is tried again, without using an attempt: a switch has no reset time.
+ */
+const SWITCHED_OFF_RETRY_MS = 60 * 60 * 1000;
+
+/** Describe a claimed run's file and settle the run by its outcome. */
+const settleClaimedRun = async ({
+  claimToken,
+  database,
+  executeDescription,
+  run,
+}: {
+  claimToken: string;
+  database: RootDatabase;
+  executeDescription: typeof executeDescriptionRun;
+  run: Parameters<typeof completeDocumentProcessingRun>[0]["run"];
+}): Promise<Result<void, unknown>> => {
+  const source = await readCurrentDocumentSource({
+    database,
+    entityId: run.entityId,
+    fieldId: run.fieldId,
+    organizationId: run.organizationId,
+    workspaceId: run.workspaceId,
+  });
+  const described = await executeDescription({ database, run, source });
+  if (Result.isError(described)) {
+    return Result.err(described.error);
+  }
+  const outcome = described.value;
+  switch (outcome.type) {
+    case "current":
+    case "described":
+      await completeDocumentProcessingRun({ claimToken, database, run });
+      return Result.ok(undefined);
+    case "source_superseded":
+    case "no_actor":
+    case "ai_unavailable":
+      await markRunCancelled(database, run.id, claimToken, outcome.type);
+      return Result.ok(undefined);
+    case "period_exhausted":
+      await deferDocumentProcessingAttempt({
+        database,
+        runId: run.id,
+        claimToken,
+        errorCode: ACTION_ADMISSION_CODES.periodExhausted,
+        now: new Date(),
+        until: outcome.until,
+      });
+      return Result.ok(undefined);
+    case "switched_off": {
+      const now = new Date();
+      await deferDocumentProcessingAttempt({
+        database,
+        runId: run.id,
+        claimToken,
+        errorCode: "feature_disabled",
+        now,
+        until: new Date(now.getTime() + SWITCHED_OFF_RETRY_MS),
+      });
+      return Result.ok(undefined);
+    }
+    default:
+      outcome satisfies never;
+      return panic("Unhandled description run outcome");
+  }
+};
+
+/**
+ * Describe the file of one queued description run and settle it. Every
+ * claimed run rings the description bell once settled, so a request waiting
+ * for it reads the record at once.
+ */
+export const processDocumentDescriptionRun = async ({
+  database,
+  runId,
+  executeDescription = executeDescriptionRun,
+}: {
+  database: RootDatabase;
+  runId: SafeId<"documentProcessingRun">;
+  executeDescription?: typeof executeDescriptionRun;
+}): Promise<void> => {
+  const claimToken = Bun.randomUUIDv7();
+  const run = await withAggregateTransaction(
+    database,
+    async (tx) =>
+      await claimDocumentProcessingAttempt({
+        database: tx,
+        runId,
+        claimToken,
+        now: new Date(),
+        kinds: DOCUMENT_DESCRIPTION_WORKER_KINDS,
+      }),
+  );
+  if (!run) {
+    return;
+  }
+  try {
+    // Any failure after the claim settles it through the durable retry
+    // path, so the run never waits for lease recovery.
+    const settled = await Result.tryPromise(
+      async () =>
+        await settleClaimedRun({
+          claimToken,
+          database,
+          executeDescription,
+          run,
+        }),
+    ).then((attempt) => attempt.andThen((outcome) => outcome));
+    if (Result.isError(settled)) {
+      await failDocumentProcessingAttempt({
+        database,
+        runId,
+        claimToken,
+        errorCode: DESCRIPTION_FAILURE_CODE,
+        errorMessage:
+          settled.error instanceof Error
+            ? settled.error.message
+            : DESCRIPTION_FAILURE_CODE,
+        now: new Date(),
+      });
+    }
+  } finally {
+    descriptionRunBell().ring(runId);
+  }
+};

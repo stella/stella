@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import type { ReactNode } from "react";
 
 import {
   useQuery,
@@ -94,17 +93,20 @@ import {
 } from "@/features/chat/thread-active-skill-store";
 import { useMarkChatThreadReadWhileOpen } from "@/features/chat/thread-reader-state";
 import {
+  ChatSharedContextNotice,
   ChatThreadReaderFooter,
   ChatThreadReaderHeader,
   ChatThreadShareEnded,
 } from "@/features/chat/thread-shares/chat-thread-reader";
 import { ChatThreadShareButton } from "@/features/chat/thread-shares/chat-thread-share-button";
 import { withOlderAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
+import { scopeLockedWayOut } from "@/features/chat/thread-shares/thread-cowork.logic";
 import {
-  type ChatThreadReaderAccess,
-  readerAccessOf,
+  type ChatThreadSeat,
   sharedChatEnded,
 } from "@/features/chat/thread-shares/thread-share-reader.logic";
+import { useChatThreadSeat } from "@/features/chat/thread-shares/use-chat-thread-seat";
+import { useContinueInOwnChat } from "@/features/chat/thread-shares/use-continue-in-own-chat";
 import {
   useMakeSkillFromChat,
   useSaveDraftedSkill,
@@ -264,17 +266,21 @@ export const ChatThreadPage = ({
     context: { allowMissingThread: true },
   });
   const { data } = useSuspenseQuery(threadQueryOptions);
-  // Set when someone else shared this chat with the reader, who can only
-  // read it: the page then draws no control that would change it.
-  const reader = readerAccessOf(data.access);
-  // The page's one split by access: each slot takes the owner's control, or
-  // for a reader what stands in for it, so no control that would change the
-  // chat reaches a reader disabled.
-  const ownerOnly = <T,>(value: T): T | undefined =>
-    reader === null ? value : undefined;
-  const readerOnly = (
-    view: (access: ChatThreadReaderAccess) => ReactNode,
-  ): ReactNode => (reader === null ? null : view(reader));
+  // Set when someone else shared this chat with the member: they follow it,
+  // or co-work in it. The seat decides every control below (`useChatThreadSeat`).
+  const {
+    ownerOnly,
+    writerOnly,
+    viewOnly,
+    participantOnly,
+    readOnly,
+    viewer,
+    shared,
+    seat,
+    sendsAs,
+    composerPlaceholder,
+  } = useChatThreadSeat({ access: data.access, authorship: data.authorship });
+  const continueInOwnChat = useContinueInOwnChat(threadRef);
   const selectedContextMatterIds = resolveChatContextMatterIds(
     threadRef,
     contextMatterIds ?? data.contextMatterIds,
@@ -285,12 +291,16 @@ export const ChatThreadPage = ({
   // The skill is known only after the read above, and the cache key never
   // depends on it, so this context addresses the same entry the page reads.
   // Read at send time, so a turn carries the target the menu shows then.
-  const composerModels = useChatComposerModels({
-    activeOrganizationId,
-    threadRef,
-    stored: data,
-    queryKey: threadQueryOptions.queryKey,
-  });
+  // The model menu is the owner's setting: a co-worker's composer has none.
+  const composerModels = composerModelsFor(
+    seat,
+    useChatComposerModels({
+      activeOrganizationId,
+      threadRef,
+      stored: data,
+      queryKey: threadQueryOptions.queryKey,
+    }),
+  );
   const { getRunTarget } = composerModels;
   const chatThreadContext = {
     allowMissingThread: true,
@@ -385,6 +395,11 @@ export const ChatThreadPage = ({
     turnAwaitsMember,
   } = useChatSession({
     exceptionScope: { type: "handler", handlerId: "chat-session.thread-page" },
+    sendRefusalAction: scopeLockedWayOut({
+      seat,
+      label: t("chat.share.continueInOwnChat"),
+      continueInOwnChat: continueInOwnChat.mutate,
+    }),
     chat,
     timingSurface: "chat-thread",
     conversationId: threadRef.threadId,
@@ -475,6 +490,7 @@ export const ChatThreadPage = ({
     }
   };
   const controller = useChatEditor({
+    placeholder: composerPlaceholder,
     sentMessageHistory,
     threadRef,
   });
@@ -804,7 +820,7 @@ export const ChatThreadPage = ({
                       />
                     </>,
                   )}
-                  {readerOnly((access) => (
+                  {participantOnly((access) => (
                     <ChatThreadReaderHeader
                       access={access}
                       threadRef={threadRef}
@@ -867,7 +883,7 @@ export const ChatThreadPage = ({
                               data.authorship,
                               olderAuthors,
                             )}
-                            onAnswerEdited={ownerOnly(refreshAnswers)}
+                            onAnswerEdited={writerOnly(refreshAnswers)}
                             answerRewriteAvailability={
                               data.usedAnonymization
                                 ? "anonymized"
@@ -878,7 +894,7 @@ export const ChatThreadPage = ({
                               threadRef,
                             })}
                             error={error}
-                            followUps={ownerOnly({
+                            followUps={writerOnly({
                               analyticsSurface: "chat-thread",
                               messageId: lastMessageId,
                               onSelect: (prompt) => {
@@ -918,7 +934,7 @@ export const ChatThreadPage = ({
                             loadOlderError={loadOlderError}
                             messages={messages}
                             onLoadOlder={loadOlder}
-                            onAskUserEditAndRerun={ownerOnly(
+                            onAskUserEditAndRerun={writerOnly(
                               handleAskUserEditAndRerun,
                             )}
                             onAskUserEditingChange={handleAskUserEditingChange}
@@ -931,21 +947,22 @@ export const ChatThreadPage = ({
                             }
                             onOpenCreatedDocument={handleOpenCreatedDocument}
                             onOpenPlaybook={handleOpenPlaybook}
-                            onContinuePausedTurn={ownerOnly(
+                            onContinuePausedTurn={writerOnly(
                               handleContinuePausedTurn,
                             )}
-                            onResend={ownerOnly(resendLatestMessage)}
-                            onSendWithoutAnonymization={ownerOnly(
+                            onResend={writerOnly(resendLatestMessage)}
+                            onSendWithoutAnonymization={writerOnly(
                               sendWithoutAnonymization,
                             )}
-                            queue={ownerOnly(queue)}
-                            readOnly={reader !== null}
+                            queue={writerOnly(queue)}
+                            readOnly={readOnly}
+                            viewer={viewer}
                             stickyUserMessages
                             streamdownComponents={streamdownComponents}
                             computerWait={computerWait}
                             threadRef={threadRef}
                             turnSentAt={turnSentAt}
-                            userMessageEdit={ownerOnly(userMessageEdit)}
+                            userMessageEdit={writerOnly(userMessageEdit)}
                             workspaceId={workspaceId}
                           />
                         </ChatLocalRunQuestionContext>
@@ -1010,27 +1027,27 @@ export const ChatThreadPage = ({
               // height, so transcript clearance and the scroll button's
               // offset track the change automatically.
               composerBlockRef={observeComposerBlock}
-              fileDrop={ownerOnly({
+              fileDrop={writerOnly({
                 onDragOver: controller.handleDragOver,
                 onDrop: controller.handleDrop,
               })}
-              aboveComposer={ownerOnly(
+              aboveComposer={writerOnly(
                 <>
                   {env.VITE_FEATURE_USAGE && <UsageFallbackNotice />}
                   <McpReconnectNotice editor={controller.editor} />
                 </>,
               )}
               composer={
-                // A reader of a shared chat gets no composer at all: nothing
+                // A viewer of a shared chat gets no composer at all: nothing
                 // to send, stop, queue or attach, only what they can do here.
                 <>
-                  {readerOnly((access) => (
+                  {viewOnly((access) => (
                     <ChatThreadReaderFooter
                       owner={access.owner}
                       threadRef={threadRef}
                     />
                   ))}
-                  {ownerOnly(
+                  {writerOnly(
                     <ChatInputSurface
                       sendDisabled={availability !== "available"}
                       anonymized={anonymized}
@@ -1039,7 +1056,10 @@ export const ChatThreadPage = ({
                       controller={controller}
                       guideAnchorsEnabled
                       isGenerating={isGenerating}
-                      mcpOrganizationId={activeOrganizationId}
+                      // Connectors act with their member's own connections and
+                      // skills with the thread's stored one, so both menus,
+                      // and the "/" menu with them, are the owner's.
+                      mcpOrganizationId={ownerOnly(activeOrganizationId)}
                       models={composerModels.models}
                       reservedCommands={{
                         hasPersistedThread: messages.length > 0,
@@ -1054,11 +1074,11 @@ export const ChatThreadPage = ({
                           enabled: data.webSearchEnabled,
                         },
                       }}
-                      skillsOrganizationId={activeOrganizationId}
+                      skillsOrganizationId={ownerOnly(activeOrganizationId)}
                       onNewThread={messages.length > 0 ? startNewThread : null}
                       dock={
                         <ChatComposerDock
-                          data={data}
+                          data={composerDockDataFor(seat, data)}
                           guideAnchorsEnabled
                           models={composerModels.models}
                           leadingContext={
@@ -1101,6 +1121,12 @@ export const ChatThreadPage = ({
                       })}
                     />,
                   )}
+                  {writerOnly(
+                    <ChatSharedContextNotice
+                      sendsAs={sendsAs}
+                      shared={shared}
+                    />,
+                  )}
                 </>
               }
             />
@@ -1114,6 +1140,26 @@ export const ChatThreadPage = ({
     </RenderStormRegion>
   );
 };
+
+/**
+ * The composer's model menu: the thread's model and where it runs are its
+ * owner's settings, so a co-worker's composer has none. Sending still reads
+ * the thread's run target through the rest of the composer's models.
+ */
+const composerModelsFor = <T extends { models: unknown }>(
+  seat: ChatThreadSeat,
+  composer: T,
+): T | (Omit<T, "models"> & { models: null }) =>
+  seat.type === "owner" ? composer : { ...composer, models: null };
+
+/**
+ * What the composer's status row reads of the thread. Web research is a
+ * setting of the thread, so a co-worker's row leaves its switch out.
+ */
+const composerDockDataFor = <T extends { webSearchAvailable: boolean }>(
+  seat: ChatThreadSeat,
+  data: T,
+): T => (seat.type === "owner" ? data : { ...data, webSearchAvailable: false });
 
 /**
  * What the composer knows of the thread when it names its send: a

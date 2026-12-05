@@ -69,6 +69,8 @@ import {
   folioCollabRoomTokens,
   legalReaderAnnotations,
   legalReaderAnswers,
+  libraryUsageEvents,
+  libraryUsageItems,
   mcpOAuthState,
   mcpUserConnections,
   mcpWebHandoff,
@@ -84,6 +86,7 @@ import {
   searchHistoryEntries,
   searchHistoryOwners,
   searchHistoryTombstones,
+  securityEmailLog,
   sharepointConnections,
   sharepointOAuthState,
   taskAssignees,
@@ -112,6 +115,7 @@ import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   createBackgroundAuditRecorder,
+  libraryUsageAuditEvent,
   recordAuditGroups,
   searchHistoryAuditEvent,
 } from "@/api/lib/audit-log";
@@ -272,6 +276,7 @@ const REVOKE_AUTH_CREDENTIALS_TABLES = [
   scimProjectionGrant,
   scimSubject,
   scimUser,
+  securityEmailLog,
   ssoProvider,
 ] as const satisfies readonly PgTable[];
 
@@ -300,6 +305,9 @@ export const revokeAuthCredentialsAndInvitations = async ({
   await tx.delete(account).where(eq(account.userId, currentUserId));
   await revokeAllUserSessions(tx, currentUserId);
   await tx.delete(twoFactor).where(eq(twoFactor.userId, currentUserId));
+  await tx
+    .delete(securityEmailLog)
+    .where(eq(securityEmailLog.userId, currentUserId));
   await tx.delete(apikey).where(eq(apikey.referenceId, currentUserId));
   // Delete invitations sent by the user, and also invitations sent to the user's email
   await tx.delete(invitation).where(eq(invitation.inviterId, currentUserId));
@@ -1839,6 +1847,66 @@ export const deletePersonalRecords = async (
     .where(eq(feedbackReports.userId, currentUserId));
 };
 
+const DELETE_LIBRARY_USAGE_TABLES = [
+  libraryUsageEvents,
+] as const satisfies readonly PgTable[];
+
+/**
+ * 18. The person's library uses, in every organization. The items they used
+ * are marked for a recount, which takes the uses out of the totals and the
+ * person out of the people counts. The user row is soft-deleted, so the
+ * `user_id` cascade never fires.
+ */
+export const deleteLibraryUsage = async (
+  tx: Transaction,
+  currentUserId: SafeId<"user">,
+): Promise<void> => {
+  await tx.execute(sql`
+    UPDATE ${libraryUsageItems} AS item
+    SET refresh_due_at = LEAST(COALESCE(item.refresh_due_at, now()), now())
+    WHERE EXISTS (
+      SELECT 1 FROM ${libraryUsageEvents} AS used
+      WHERE used.user_id = ${currentUserId}
+        AND used.organization_id = item.organization_id
+        AND used.item_kind = item.item_kind
+        AND used.item_id = item.item_id)`);
+  const erased = tx
+    .$with("erased")
+    .as(
+      tx
+        .delete(libraryUsageEvents)
+        .where(eq(libraryUsageEvents.userId, currentUserId))
+        .returning({ organizationId: libraryUsageEvents.organizationId }),
+    );
+  const groups = (
+    await tx
+      .with(erased)
+      .select({
+        organizationId: erased.organizationId,
+        useCount: count(),
+      })
+      .from(erased)
+      .groupBy(erased.organizationId)
+  ).map((group) => ({
+    bindings: {
+      organizationId: group.organizationId,
+      workspaceId: null,
+      userId: currentUserId,
+      execution: {
+        performer: { type: "user" as const, id: currentUserId },
+        trigger: { type: "system" as const, source: "account_deletion" },
+      },
+    },
+    events: [
+      libraryUsageAuditEvent({
+        resourceId: currentUserId,
+        useCount: group.useCount,
+      }),
+    ],
+  }));
+  await recordAuditGroups({ tx, groups });
+};
+
 export type RecordAccountDeletionRequestParams = {
   tx: Transaction;
   deletionRequestId: SafeId<"accountDeletionRequest">;
@@ -1944,6 +2012,7 @@ export const ACCOUNT_DELETION_MANUAL_TABLES = [
   ...DELETE_PUSH_DEVICES_TABLES,
   ...DELETE_DESKTOP_RUNNERS_TABLES,
   ...DELETE_PERSONAL_RECORDS_TABLES,
+  ...DELETE_LIBRARY_USAGE_TABLES,
 ] as const satisfies readonly PgTable[];
 
 type AccountDeletionNonFkOwnership = {

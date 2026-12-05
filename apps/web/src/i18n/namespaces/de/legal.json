@@ -118,6 +118,7 @@
       "censusSliceMemberships": "Summen über Teilbereiche; eine Entscheidung kann mehrfach gezählt werden.",
       "completeness": "Vollständigkeit",
       "completenessHelp": "Gespeicherte Entscheidungen im Verhältnis zur Gesamtzahl des Herausgebers, dessen Verzeichnis oder einer erfassten Gesamtzahl. Vom Herausgeber gelistete Entscheidungen, die beim Abgleich als fehlend festgestellt wurden, werden nicht mitgezählt.",
+      "councilOfEurope": "Europarat",
       "countryNavigation": "Land auswählen",
       "courtsHeading": "Nach Gericht",
       "decisionYears": "Entscheidungsjahre",
@@ -461,6 +462,7 @@
       "createDocx": "Erstellt Word-Dokumente direkt aus dem Chat mit Formatierung, Tabellen, Kopfzeilen und eingebetteten Formatvorlagen. Das Ergebnis lässt sich herunterladen und in Word, LibreOffice und Pages bearbeiten.",
       "denue": "Suche nach mexikanischen Betriebsstätten und Wirtschaftseinheiten per DENUE-Betriebsstätten-ID, Name oder Firmenname über die offizielle DENUE-API von INEGI. DENUE ist ein Betriebsstättenverzeichnis, nicht das gesellschaftsrechtliche Register Registro Público de Comercio. Erfordert ein kostenloses INEGI-API-Token.",
       "edgar": "Suche nach börsennotierten US-Unternehmen per Central Index Key (CIK) über die EDGAR-Submissions-API der SEC.",
+      "eru": "Suche nach tschechischen Energielizenzen per Lizenznummer, IČO oder Name des Inhabers oder Standort der lizenzierten Anlage im öffentlichen Lizenzregister der tschechischen Energieregulierungsbehörde (ein informativer Auszug).",
       "gcis": "Suche nach taiwanischen Unternehmen per 統一編號 (tongbian, Steuer-ID) oder Firmenname über die Open-Data-API des Commerce Industrial Services Portal des Wirtschaftsministeriums (MoEA).",
       "infosoud": "Suche nach tschechischen Gerichtsverfahren und Verhandlungskalender von infosoud.gov.cz. Suchen Sie nach Aktenzeichen, Gericht oder Partei, um Verhandlungstermine und den Verfahrensstand abzurufen.",
       "krs": "Suche nach polnischen Unternehmen per KRS-Nummer über die offene API des Krajowy Rejestr Sądowy (KRS) des Justizministeriums. Umfasst das Rejestr Przedsiębiorców (Handelsgesellschaften) und das Rejestr Stowarzyszeń (Vereine und Stiftungen).",
@@ -474,6 +476,7 @@
     "toolNames": {
       "anonymize": "Anonymisieren",
       "createDocx": "DOCX erstellen",
+      "eru": "ERÚ-Lizenzregister",
       "gcis": "GCIS-Unternehmensregister",
       "vies": "EU-USt-IdNr.-Prüfung (VIES)",
       "webSearch": "Websuche"

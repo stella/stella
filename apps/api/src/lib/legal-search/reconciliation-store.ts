@@ -10,9 +10,21 @@ import { panic } from "better-result";
  * only an explicit unkeyable outcome may retire it and close the difference.
  *
  * Every read is bounded and scoped to one source. Nothing here contacts a
- * publisher; the payload is stored verbatim so a retry needs no listing walk.
+ * publisher. The verbatim payload is available to retries that can use it
+ * directly and is retained when a retry needs a fresh listing.
  */
-import { and, count, eq, gt, inArray, lte, ne, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  gt,
+  inArray,
+  like,
+  lt,
+  lte,
+  ne,
+  sql,
+} from "drizzle-orm";
 
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { ReconciliationBuildOutcome } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -30,8 +42,18 @@ import type { ReconciliationItemStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { PUBLICATION_RANGE_PREFIX } from "@/api/lib/case-law/publication-ranges";
+import { pgTimestampCursorBoundary } from "@/api/lib/db-pagination";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { readCursorPage } from "@/api/lib/db/read-bounded";
+import {
+  defineScopedTransitions,
+  transitionScopedCount,
+} from "@/api/lib/db/transitions";
+import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
+import { escapeLike } from "@/api/lib/escape-like";
 import { logger } from "@/api/lib/observability/logger";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import { fingerprintReconciliationPayload } from "./reconciliation-payload";
 
@@ -63,6 +85,81 @@ const hasReconciliationLease = async (
 };
 
 const HOUR_IN_MS = 60 * 60 * 1000;
+const ANNUAL_SLICE_RETIRED = "annual-slice-retired" as const;
+const RETIRED_ANNUAL_SLICE_PREFIX = "retired-annual:";
+const LEGACY_ANNUAL_SLICE_PATTERN = "^[0-9]{4}$";
+const ANNUAL_RETIREMENT_TRANSITIONS = defineScopedTransitions({
+  table: caseLawReconciliationItems,
+  key: "id",
+  scope: [],
+  stateColumn: "status",
+  edges: { parked: ["terminal"], terminal: ["terminal"] },
+  initial: ["parked"],
+});
+
+const legacyAnnualItems = (sourceId: SafeId<"caseLawSource">) =>
+  and(
+    eq(caseLawReconciliationItems.sourceId, sourceId),
+    sql`${caseLawReconciliationItems.slice} ~ ${LEGACY_ANNUAL_SLICE_PATTERN}`,
+    sql`${caseLawReconciliationItems.lastError} IS DISTINCT FROM ${ANNUAL_SLICE_RETIRED}`,
+  );
+
+export const hasLegacyAnnualItems = async (
+  scopedDb: ScopedDb,
+  sourceId: SafeId<"caseLawSource">,
+) =>
+  (
+    await scopedDb(
+      async (tx) =>
+        await tx
+          .select({ id: caseLawReconciliationItems.id })
+          .from(caseLawReconciliationItems)
+          .where(legacyAnnualItems(sourceId))
+          .limit(1),
+    )
+  ).length > 0;
+
+/** Close legacy retries in bounded batches. Exact publication observations can reopen them. */
+export const closeLegacyAnnualItems = async (
+  scopedDb: ScopedDb,
+  { sourceId, leaseToken }: ReconciliationLease,
+): Promise<void> => {
+  await scopedDb(async (tx) => {
+    if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
+      return;
+    }
+    const { items } = await readCursorPage(
+      tx
+        .select({ id: caseLawReconciliationItems.id })
+        .from(caseLawReconciliationItems)
+        .where(legacyAnnualItems(sourceId))
+        .orderBy(caseLawReconciliationItems.id),
+      { limit: 250, cursorForItem: ({ id }) => id },
+    );
+    if (items.length === 0) {
+      return;
+    }
+    await transitionScopedCount({
+      tx,
+      spec: ANNUAL_RETIREMENT_TRANSITIONS,
+      where: sql`${legacyAnnualItems(sourceId)} AND ${inArray(
+        caseLawReconciliationItems.id,
+        items.map(({ id }) => id),
+      )}`,
+      options: {
+        from: ["parked", "terminal"],
+        to: "terminal",
+        set: {
+          slice: sql`${RETIRED_ANNUAL_SLICE_PREFIX} || ${caseLawReconciliationItems.slice}`,
+          lastError: ANNUAL_SLICE_RETIRED,
+          nextAttemptAt: null,
+        },
+      },
+      // Retiring superseded items under the source lease has no tenant or user actor.
+      recordTransitionAuditEvent: () => undefined,
+    });
+  });
+};
 
 /**
  * Delay before attempt N+1, indexed by the attempt that just failed.
@@ -117,6 +214,7 @@ export type ParkReconciliationItemInput = ReconciliationLease &
     /** An `errorTag`, never a raw message. */
     errorTag: string;
     now: Date;
+    listingObservedAt?: Date | undefined;
   };
 
 export type ParkReconciliationItemResult =
@@ -148,6 +246,7 @@ export const parkReconciliationItem = async (
     revisionOf,
     errorTag,
     now,
+    listingObservedAt,
   }: ParkReconciliationItemInput,
 ): Promise<ParkReconciliationItemResult> => {
   const payloadHash = fingerprintReconciliationPayload(revisionOf(payload));
@@ -210,6 +309,7 @@ export const parkReconciliationItem = async (
         nextAttemptAt,
         lastError: errorTag,
         lastAttemptAt: now,
+        listingObservedAt,
       })
       .onConflictDoUpdate({
         target: [
@@ -228,6 +328,10 @@ export const parkReconciliationItem = async (
           nextAttemptAt,
           lastError: errorTag,
           lastAttemptAt: now,
+          listingObservedAt:
+            listingObservedAt === undefined
+              ? undefined
+              : sql`greatest(${caseLawReconciliationItems.listingObservedAt}, ${listingObservedAt}::timestamptz)`,
         },
       })
       .returning({ id: caseLawReconciliationItems.id });
@@ -263,6 +367,7 @@ export type RetireReconciliationItemInput = ReconciliationLease &
       { type: "unkeyable" }
     >["type"];
     now: Date;
+    listingObservedAt?: Date | undefined;
   };
 
 /**
@@ -283,6 +388,7 @@ export const retireReconciliationItem = async (
     revisionOf,
     errorTag,
     now,
+    listingObservedAt,
   }: RetireReconciliationItemInput,
 ): Promise<ReconciliationMutationOutcome> => {
   const payloadHash = fingerprintReconciliationPayload(revisionOf(payload));
@@ -335,6 +441,7 @@ export const retireReconciliationItem = async (
         nextAttemptAt: null,
         lastError: errorTag,
         lastAttemptAt: now,
+        listingObservedAt,
       })
       .onConflictDoUpdate({
         target: [
@@ -351,6 +458,10 @@ export const retireReconciliationItem = async (
           nextAttemptAt: null,
           lastError: errorTag,
           lastAttemptAt: now,
+          listingObservedAt:
+            listingObservedAt === undefined
+              ? undefined
+              : sql`greatest(${caseLawReconciliationItems.listingObservedAt}, ${listingObservedAt}::timestamptz)`,
         },
       })
       .returning({
@@ -467,18 +578,75 @@ export const resolveReconciliationItems = async (
   return { outcome: "recorded" };
 };
 
+type DeferParkedSliceRetriesInput = ReconciliationLease & {
+  slice: string;
+  retryAt: Date;
+};
+
+/** One failed listing affects every queued retry for that slice, across batches. */
+export const deferParkedSliceRetries = async (
+  scopedDb: ScopedDb,
+  { sourceId, leaseToken, slice, retryAt }: DeferParkedSliceRetriesInput,
+): Promise<void> => {
+  await scopedDb(async (tx) => {
+    if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
+      return;
+    }
+    const deferred = tx.$with("deferred").as(
+      tx
+        .update(caseLawReconciliationItems)
+        .set({ nextAttemptAt: retryAt })
+        .where(
+          and(
+            eq(caseLawReconciliationItems.sourceId, sourceId),
+            eq(caseLawReconciliationItems.slice, slice),
+            eq(
+              caseLawReconciliationItems.status,
+              RECONCILIATION_ITEM_STATUS.PARKED,
+            ),
+            // The new deadline comes from the retry clock, so milliseconds are exact.
+            lt(
+              caseLawReconciliationItems.nextAttemptAt,
+              pgTimestampCursorBoundary({
+                type: "pgTimestampCursor",
+                value: retryAt.toISOString(),
+                precision: "milliseconds",
+              }),
+            ),
+          ),
+        )
+        .returning({ id: caseLawReconciliationItems.id }),
+    );
+    const rows = await tx
+      .with(deferred)
+      .select({ deferredItems: count() })
+      .from(deferred);
+    await recordSystemAudit(tx, "system:case-law-parked-retry-deferral", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: rows.at(0) ?? panic("Parked retry audit count is missing"),
+    });
+  });
+};
+
 export type SelectDueReconciliationItemsInput = {
   sourceId: SafeId<"caseLawSource">;
   now: Date;
   limit: number;
   /** A slice whose items may not be fetched now; they stay due. */
   exceptSlice?: string | undefined;
+  publicationOnly?: boolean | undefined;
 };
 
 /** Parked items whose next attempt has come due, oldest due first. */
 export const selectDueReconciliationItems = async (
   scopedDb: ScopedDb,
-  { sourceId, now, limit, exceptSlice }: SelectDueReconciliationItemsInput,
+  {
+    sourceId,
+    now,
+    limit,
+    exceptSlice,
+    publicationOnly,
+  }: SelectDueReconciliationItemsInput,
 ): Promise<ParkedReconciliationItem[]> =>
   await scopedDb(
     async (tx) =>
@@ -495,6 +663,12 @@ export const selectDueReconciliationItems = async (
         .where(
           and(
             eq(caseLawReconciliationItems.sourceId, sourceId),
+            publicationOnly
+              ? like(
+                  caseLawReconciliationItems.slice,
+                  `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+                )
+              : undefined,
             eq(
               caseLawReconciliationItems.status,
               RECONCILIATION_ITEM_STATUS.PARKED,
@@ -554,18 +728,59 @@ export const countReconciliationItems = async (
 };
 
 const LISTING_REVISION_BATCH_SIZE = 250;
+
+const sliceBasisRank = (slice: string): number => {
+  if (slice.startsWith(PUBLICATION_RANGE_PREFIX)) {
+    return 2;
+  }
+  return slice.startsWith(RETIRED_ANNUAL_SLICE_PREFIX) ? 0 : 1;
+};
+
+const publicationMonthLength =
+  PUBLICATION_RANGE_PREFIX.length + "YYYY-MM".length;
+const publicationSliceDepth = (slice: string): number => {
+  const suffix = slice.slice(publicationMonthLength);
+  if (suffix === "-first" || suffix === "-last") {
+    return 1;
+  }
+  return suffix === "" ? 0 : 2;
+};
+
+/** Prefer publication evidence and, within a month, the most specific proved range. */
+const takesOverSlice = (candidate: string, owner: string): boolean => {
+  const basis = sliceBasisRank(candidate) - sliceBasisRank(owner);
+  if (basis !== 0) {
+    return basis > 0;
+  }
+  if (
+    candidate.startsWith(PUBLICATION_RANGE_PREFIX) &&
+    candidate.slice(0, publicationMonthLength) ===
+      owner.slice(0, publicationMonthLength)
+  ) {
+    const depth =
+      publicationSliceDepth(candidate) - publicationSliceDepth(owner);
+    if (depth !== 0) {
+      return depth > 0;
+    }
+  }
+  return candidate > owner;
+};
+
 type RefreshTrackedReconciliationItemsOptions = ReconciliationLease &
   ReconciliationRevision & {
     items: readonly { identityKey: string; slice: string; payload: unknown }[];
     now: Date;
+    listingObservedAt: Date;
   };
 
 type RefreshTrackedReconciliationItemsResult =
   | { outcome: "superseded" }
+  | { outcome: "revision-conflict"; error: ConcurrentModificationError }
   | {
       outcome: "refreshed";
       trackedIdentityKeys: Set<string>;
       refreshedIdentityKeys: Set<string>;
+      accountedByOwnerIdentityKeys: Set<string>;
     };
 
 /** Reopen corrected input before item budgets; unchanged revisions keep their schedule. */
@@ -577,10 +792,12 @@ export const refreshTrackedReconciliationItems = async (
     items,
     revisionOf,
     now,
+    listingObservedAt,
   }: RefreshTrackedReconciliationItemsOptions,
 ): Promise<RefreshTrackedReconciliationItemsResult> => {
   const trackedIdentityKeys = new Set<string>();
   const refreshedIdentityKeys = new Set<string>();
+  const accountedByOwnerIdentityKeys = new Set<string>();
   for (const page of chunkItems(items, LISTING_REVISION_BATCH_SIZE)) {
     const result = await scopedDb(async (tx) => {
       if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
@@ -616,71 +833,97 @@ export const refreshTrackedReconciliationItems = async (
         .limit(page.length);
       const updates = [];
       const refreshed: string[] = [];
+      const accountedByOwner: string[] = [];
       for (const row of rows) {
         const item = incoming.get(row.identityKey);
         if (item === undefined) {
           return panic("Tracked revision was not in its listing batch");
         }
+        const rehomed = row.slice !== item.slice;
+        if (rehomed && !takesOverSlice(item.slice, row.slice)) {
+          accountedByOwner.push(row.identityKey);
+          continue;
+        }
         const payloadHash = fingerprintReconciliationPayload(
           revisionOf(item.payload),
         );
-        const changed =
-          (row.payloadHash ??
-            fingerprintReconciliationPayload(revisionOf(row.payload))) !==
-          payloadHash;
-        const revived =
-          changed &&
-          (row.status !== RECONCILIATION_ITEM_STATUS.TERMINAL ||
-            row.revivalCount < RECONCILIATION_MAX_REVIVALS);
-        if (revived) {
-          refreshed.push(row.identityKey);
-        }
+        // Every selected identity stays tracked. This branch owns only writes.
         if (
-          changed ||
-          row.rawPayloadChanged ||
-          row.payloadHash === null ||
-          row.slice !== item.slice
+          rehomed ||
+          row.payloadHash !== payloadHash ||
+          row.rawPayloadChanged
         ) {
+          const changed =
+            (row.payloadHash ??
+              fingerprintReconciliationPayload(revisionOf(row.payload))) !==
+            payloadHash;
+          const revived =
+            changed &&
+            (row.status !== RECONCILIATION_ITEM_STATUS.TERMINAL ||
+              row.revivalCount < RECONCILIATION_MAX_REVIVALS);
+          if (revived || rehomed) {
+            refreshed.push(row.identityKey);
+          }
+          const revisionDisposition = revived ? "revived" : "retained";
           updates.push({
             id: row.id,
             slice: item.slice,
-            payload: item.payload,
+            payload: row.rawPayloadChanged ? item.payload : null,
+            replace_payload: row.rawPayloadChanged,
             payload_hash: payloadHash,
             expected_hash: row.payloadHash,
-            disposition: revived ? "revived" : "retained",
+            disposition: rehomed ? "rehomed" : revisionDisposition,
           });
         }
       }
       if (updates.length > 0) {
+        // Check the entire locked batch before updating. A mismatch must
+        // refuse the batch rather than apply some revisions and skip others.
         const updated = executedRows(
           await tx.execute(sql`
+        WITH incoming AS (
+          SELECT * FROM jsonb_to_recordset(${JSON.stringify(updates)}::text::jsonb)
+            AS incoming(id uuid, slice text, payload jsonb, replace_payload boolean, payload_hash text, expected_hash text, disposition text)
+        )
         UPDATE ${caseLawReconciliationItems} AS tracked
-        SET slice = incoming.slice, payload = incoming.payload, payload_hash = incoming.payload_hash,
-          status = CASE WHEN incoming.disposition = 'revived' THEN 'parked' ELSE tracked.status END,
+        SET slice = incoming.slice, payload_hash = incoming.payload_hash,
+          payload = CASE WHEN incoming.replace_payload THEN incoming.payload ELSE tracked.payload END,
+          listing_observed_at = greatest(tracked.listing_observed_at, ${listingObservedAt}::timestamptz),
+          status = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN 'parked' ELSE tracked.status END,
           revival_count = CASE WHEN incoming.disposition = 'revived' AND tracked.status = 'terminal' THEN tracked.revival_count + 1 ELSE tracked.revival_count END,
-          next_attempt_at = CASE WHEN incoming.disposition = 'revived' THEN ${now}::timestamptz ELSE tracked.next_attempt_at END,
-          last_error = CASE WHEN incoming.disposition = 'revived' THEN NULL ELSE tracked.last_error END,
-          last_attempt_at = CASE WHEN incoming.disposition = 'revived' THEN NULL ELSE tracked.last_attempt_at END
-        FROM jsonb_to_recordset(${JSON.stringify(updates)}::text::jsonb)
-          AS incoming(id uuid, slice text, payload jsonb, payload_hash text, expected_hash text, disposition text)
+          next_attempt_at = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN ${now}::timestamptz ELSE tracked.next_attempt_at END,
+          last_error = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_error END,
+          last_attempt_at = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_attempt_at END
+        FROM incoming
         WHERE tracked.id = incoming.id AND tracked.source_id = ${sourceId}
           AND tracked.payload_hash IS NOT DISTINCT FROM incoming.expected_hash
+          AND NOT EXISTS (
+            SELECT 1 FROM incoming AS expected
+            LEFT JOIN ${caseLawReconciliationItems} AS locked
+              ON locked.id = expected.id AND locked.source_id = ${sourceId}
+            WHERE locked.id IS NULL OR locked.payload_hash IS DISTINCT FROM expected.expected_hash
+          )
         RETURNING tracked.id
       `),
         );
         if (updated.length !== updates.length) {
-          return panic(
-            "Locked reconciliation listing revision changed during refresh",
-          );
+          return {
+            outcome: "revision-conflict" as const,
+            error: new ConcurrentModificationError({
+              message:
+                "Locked reconciliation listing revision changed during refresh",
+            }),
+          };
         }
       }
       return {
         outcome: "refreshed" as const,
         tracked: rows.map(({ identityKey }) => identityKey),
         refreshed,
+        accountedByOwner,
       };
     });
-    if (result.outcome === "superseded") {
+    if (result.outcome !== "refreshed") {
       return result;
     }
     for (const key of result.tracked) {
@@ -689,8 +932,16 @@ export const refreshTrackedReconciliationItems = async (
     for (const key of result.refreshed) {
       refreshedIdentityKeys.add(key);
     }
+    for (const key of result.accountedByOwner) {
+      accountedByOwnerIdentityKeys.add(key);
+    }
   }
-  return { outcome: "refreshed", trackedIdentityKeys, refreshedIdentityKeys };
+  return {
+    outcome: "refreshed",
+    trackedIdentityKeys,
+    refreshedIdentityKeys,
+    accountedByOwnerIdentityKeys,
+  };
 };
 
 export type PruneUnlistedReconciliationItemsInput = ReconciliationLease & {
@@ -699,6 +950,8 @@ export type PruneUnlistedReconciliationItemsInput = ReconciliationLease & {
   listedIdentityKeys: readonly string[];
   /** Rows removed per prune; bounds the mutation on a pathological slice. */
   limit: number;
+  /** A verified walk cannot remove rows written at or after its first page. */
+  proofObservedAt: Date;
 };
 
 /**
@@ -720,6 +973,7 @@ export const pruneUnlistedReconciliationItems = async (
     slice,
     listedIdentityKeys,
     limit,
+    proofObservedAt,
   }: PruneUnlistedReconciliationItemsInput,
 ): Promise<PruneUnlistedReconciliationItemsResult> =>
   await scopedDb(async (tx) => {
@@ -729,6 +983,8 @@ export const pruneUnlistedReconciliationItems = async (
     const unlistedInSlice = and(
       eq(caseLawReconciliationItems.sourceId, sourceId),
       eq(caseLawReconciliationItems.slice, slice),
+      sql`coalesce(${caseLawReconciliationItems.listingObservedAt}, ${caseLawReconciliationItems.firstSeenAt})
+        < ${proofObservedAt.toISOString()}::timestamptz`,
       sql`${caseLawReconciliationItems.identityKey} NOT IN (
         SELECT jsonb_array_elements_text(${JSON.stringify(listedIdentityKeys)}::text::jsonb)
       )`,

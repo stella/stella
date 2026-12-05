@@ -1,7 +1,6 @@
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 
 import { isRecord } from "@/api/lib/type-guards";
-import type { CompareToolInput } from "@/api/mcp/document-compare-tool";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import type { McpEffectiveAuthority } from "@/api/mcp/effective-authority";
 import type { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
@@ -64,15 +63,13 @@ export const WRITE_TOOL_SCOPES = {
   upload_document_version: matter,
   open_document_version_upload: matter,
   delete_document: matter,
-  // Staged uploads are files stella does not hold; stored versions live in a
-  // matter.
   compare_documents: {
     path: ["source", "type"],
     byValue: {
       versions: matter,
       previous: matter,
       uploads: organization,
-    } satisfies Record<CompareToolInput["source"]["type"], WriteToolScopeValue>,
+    },
   },
   // Staged files and links outside any matter.
   prepare_file_comparison: organization,
@@ -95,9 +92,8 @@ export const WRITE_TOOL_SCOPES = {
   set_practice_jurisdictions: organization,
   fill_template: organization,
   save_filled_template: matter,
-  // The new document is saved beside its source, inside the source's matter.
-  reformat_into_template: matter,
   create_template: organization,
+  reformat_into_template: matter,
   configure_template_fields: organization,
   // Each catalog capability enforces its own workspace access.
   [MCP_CAPABILITY_EXECUTORS.write]: organization,

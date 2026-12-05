@@ -252,8 +252,19 @@ type CreateDocumentMatterSuccess = Extract<
   { entityId: string }
 >;
 
+/** The way out a refused send offers on its notice, if the refusal has one. */
+export type ChatSendRefusalAction = (
+  refusal: APIError,
+) => { label: string; onClick: () => void } | undefined;
+
 type UseChatSessionOptions = {
   exceptionScope: HandlerExceptionScope;
+  /**
+   * A refused send's way out, beside its notice: a shared chat's co-worker
+   * offered "Continue in my own chat" when the send would bring in a matter
+   * someone in the chat cannot open.
+   */
+  sendRefusalAction?: ChatSendRefusalAction | undefined;
   chat: ChatRuntime;
   conversationId: string;
   getDocxEditRepresentation?:
@@ -392,6 +403,7 @@ export const useChatSession = ({
   threadRef,
   timingSurface,
   workspaceId,
+  sendRefusalAction,
 }: UseChatSessionOptions) => {
   const t = useTranslations();
   const { activeOrganizationId: organizationId, id: userId } =
@@ -977,14 +989,21 @@ export const useChatSession = ({
       const refusal = chatRefusal(refused);
       const copy = chatErrorTranslationKey(refused);
       if (refusal !== null) {
-        notifyUserError(refusal, refusal.message);
+        const action = sendRefusalAction?.(refusal);
+        notifyUserError(
+          refusal,
+          refusal.message,
+          action === undefined
+            ? {}
+            : { action: { label: action.label, onClick: action.onClick } },
+        );
       } else if (copy === "chat.sendError") {
         notifyUserError(refused, t(copy));
       } else {
         notifyUserProblem(t(copy));
       }
     },
-    [t],
+    [sendRefusalAction, t],
   );
 
   // A new chat's first message was sent before the page existed (the landing

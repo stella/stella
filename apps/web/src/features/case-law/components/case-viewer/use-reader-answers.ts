@@ -12,7 +12,7 @@ import type {
 import { Temporal } from "@stll/time";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { APIError } from "@/lib/errors/api";
@@ -601,7 +601,7 @@ const saveReaderAnswerLanguage = async ({
 }: SaveReaderAnswerLanguageOptions) => {
   const result = await language.saveLanguage(nextLanguage);
   if (result.isErr()) {
-    notifyUserError(result.error, getTranslator()("errors.actionFailed"));
+    notifyUserError(result.error, getCoreTranslator()("errors.actionFailed"));
     return;
   }
   const saved = result.value;
@@ -631,7 +631,7 @@ const saveReaderAnswerLanguage = async ({
             kind: "request",
             message: `Reader answer regeneration refused: ${regeneration.reason}`,
           }),
-          getTranslator()("errors.actionFailed"),
+          getCoreTranslator()("errors.actionFailed"),
         );
       }
       return;

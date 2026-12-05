@@ -174,6 +174,9 @@ export const ENUM_COLUMN_ROLES = {
   case_law_research_answers: {
     failure_reason: ATTRIBUTE,
   },
+  case_law_ingestion_events: {
+    pause_reason: ATTRIBUTE,
+  },
   case_law_ingestion_failure_evidence: {
     identity_kind: ATTRIBUTE,
   },
@@ -213,6 +216,7 @@ export const ENUM_COLUMN_ROLES = {
     chat_reasoning_effort: ATTRIBUTE,
   },
   chat_thread_shares: {
+    role: ATTRIBUTE,
     target_kind: ATTRIBUTE,
   },
   chat_tool_grants: {
@@ -597,6 +601,12 @@ export const ENUM_COLUMN_ROLES = {
   legislation_work_names: {
     derivation: ATTRIBUTE,
   },
+  library_usage_events: {
+    item_kind: ATTRIBUTE,
+  },
+  library_usage_items: {
+    item_kind: ATTRIBUTE,
+  },
   mcp_connectors: {
     auth_type: ATTRIBUTE,
   },
@@ -707,6 +717,10 @@ export const ENUM_COLUMN_ROLES = {
   },
   search_projection_repair_queue: {
     kind: ATTRIBUTE,
+  },
+  security_email_log: {
+    kind: ATTRIBUTE,
+    outcome: ATTRIBUTE,
   },
   session: {
     refresh_mode: ATTRIBUTE,

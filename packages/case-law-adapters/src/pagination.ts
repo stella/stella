@@ -1,3 +1,5 @@
+// parser-output-unchanged: Relaying a typed fetch failure preserves the accepted listing and its item decoder.
+// parser-output-unchanged: The checked page reader preserves accepted listing items and their ordering.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
@@ -13,7 +15,10 @@ import { panic, Result } from "better-result";
  */
 import * as v from "valibot";
 
-import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
+  AdapterFetchError,
+  relayAdapterFetchError,
+} from "@stll/case-law-ingestion-core/adapter-fetch-error";
 // parser-output-unchanged: listing reads use readPublisher with identical status, retry, and error classification; parsed decisions are unchanged.
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -30,10 +35,12 @@ import type {
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
-import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
+import { readBodyTextWithIdleDeadline } from "@stll/fetch/body-reader";
 
 import { isAdapterRecord as isRecord } from "./internal-helpers";
+import { validatePublisherPage } from "./publisher-page";
 import {
+  PUBLISHER_BODY_MAX_BYTES,
   readPublisher,
   unreadPublisherError,
   type UnreadPublisherOutcome,
@@ -177,24 +184,12 @@ type PagePaginationOptions<TResponse> = PageWalkDeclaration & {
    * adapter falls back to when no walks are declared or configured.
    */
   buildRequest: PageRequestBuilder;
-  /**
-   * Read the publisher's body into a typed page.
-   *
-   * An answer this adapter will not read is `Result.err`, not an exception:
-   * the page then fails and its cursor is held, so the same page is asked
-   * for again next cycle rather than being passed on as something it is not.
-   * Reading a malformed body as an empty page is the failure this shape
-   * exists to prevent — for a walk that hands over on a short page, an empty
-   * page means the collection ended.
-   *
-   * A body that is not the declared format at all still rejects, because
-   * `response.json()` does; that one keeps its single retry below, since a
-   * publisher under load answers a 200 with an HTML notice and then answers
-   * properly.
-   */
-  parseResponse: (
-    response: Response,
-  ) => Promise<Result<TResponse, AdapterFetchError>>;
+  /** The publisher's JSON page envelope, including its genuine empty page. */
+  isResponse: (value: unknown) => value is TResponse;
+  /** A non-refusal format or syntax failure can earn one more attempt. */
+  unparseablePage?: "retry-once" | undefined;
+  /** Prepare the accepted page before individual items are processed. */
+  preparePage?: (page: TResponse) => Promise<Result<void, AdapterFetchError>>;
   /**
    * Extract items from the parsed response.
    * Return the items and optional total count.
@@ -249,7 +244,7 @@ type PagePaginationOptions<TResponse> = PageWalkDeclaration & {
  *     buildRequest: (page) => ({
  *       url: `https://api.example.com/search?page=${page}`,
  *     }),
- *     parseResponse: async (resp) => Result.ok(await resp.json()),
+ *     isResponse: isMyListingPage,
  *     extractItems: (data) => ({
  *       items: data.results,
  *       total: data.totalCount,
@@ -287,6 +282,25 @@ type PagePaginationOptions<TResponse> = PageWalkDeclaration & {
  * a page that answers this way forever holds its cursor forever.
  */
 const BAD_GATEWAY_STATUS = 502;
+
+const skippableServerStatus = (outcome: UnreadPublisherOutcome) => {
+  if (outcome.type !== "unavailable") {
+    return undefined;
+  }
+  const { cause } = outcome;
+  let status: number | undefined;
+  if (cause.kind === "status") {
+    status = cause.status;
+  } else if (
+    cause.kind === "thrown" &&
+    cause.error instanceof AdapterFetchError
+  ) {
+    status = cause.error.httpStatus;
+  }
+  return status !== undefined && status >= 500 && status !== BAD_GATEWAY_STATUS
+    ? status
+    : undefined;
+};
 const SERVER_ERROR_RETRIES = 2;
 const SERVER_ERROR_BASE_DELAY_MS = 1000;
 
@@ -832,21 +846,7 @@ export const createPagePaginatedFetch = <TResponse>(
             const thrown = unread.cause.error;
             if (thrown instanceof AdapterFetchError) {
               return thrown.cursor === null && cursor !== null
-                ? new AdapterFetchError({
-                    message: thrown.message,
-                    adapterKey: thrown.adapterKey,
-                    cursor,
-                    stopKind: thrown.stopKind,
-                    ...(thrown.httpStatus === undefined
-                      ? {}
-                      : { httpStatus: thrown.httpStatus }),
-                    ...(thrown.retryAfter === undefined
-                      ? {}
-                      : { retryAfter: thrown.retryAfter }),
-                    ...(thrown.cause === undefined
-                      ? {}
-                      : { cause: thrown.cause }),
-                  })
+                ? relayAdapterFetchError(thrown, { cursor })
                 : thrown;
             }
             return adapterCatch(opts.adapterKey, cursor)(thrown);
@@ -894,19 +894,7 @@ export const createPagePaginatedFetch = <TResponse>(
         }
 
         if (outcome.type !== "present") {
-          let failedStatus: number | undefined;
-          if (
-            outcome.type === "unavailable" &&
-            outcome.cause.kind === "status"
-          ) {
-            failedStatus = outcome.cause.status;
-          } else if (
-            outcome.type === "unavailable" &&
-            outcome.cause.kind === "thrown" &&
-            outcome.cause.error instanceof AdapterFetchError
-          ) {
-            failedStatus = outcome.cause.error.httpStatus;
-          }
+          const failedStatus = skippableServerStatus(outcome);
           // A 5xx the origin itself produced, after all retries: skip this
           // page and advance.
           // 429 is NOT skipped — it is the publisher's rate-limit refusal,
@@ -914,11 +902,7 @@ export const createPagePaginatedFetch = <TResponse>(
           // put so the page is read next cycle. 502 joins it for the reason
           // (see BAD_GATEWAY_STATUS): nothing was read, so there is nothing
           // to advance past.
-          if (
-            failedStatus !== undefined &&
-            failedStatus >= 500 &&
-            failedStatus !== BAD_GATEWAY_STATUS
-          ) {
+          if (failedStatus !== undefined) {
             // Same rule as the timeout skip above: a publisher-side 5xx
             // is operational, logged per page, and aggregated by the
             // coverage ledger rather than captured per attempt.
@@ -939,89 +923,72 @@ export const createPagePaginatedFetch = <TResponse>(
 
           return Result.err(listingReadError(outcome, opts.adapterKey));
         }
-        const response = outcome.value;
-
-        const retryFailed = (detail: string): AdapterFetchError =>
-          new AdapterFetchError({
-            message: `${opts.adapterKey}: page ${page} retry ${detail}`,
+        const checkPage = async (response: Response) =>
+          validatePublisherPage({
+            body: await readBodyTextWithIdleDeadline(response, {
+              idleMs: listTimeout,
+              maxBytes: PUBLISHER_BODY_MAX_BYTES,
+              signal,
+            }),
+            headers: response.headers,
+            httpStatus: response.status,
             adapterKey: opts.adapterKey,
             cursor,
+            isEmpty: (value) => {
+              if (!opts.isResponse(value)) {
+                return panic(
+                  "Validated publisher page has an invalid envelope",
+                );
+              }
+              const { items, total } = opts.extractItems(value);
+              return items.length === 0 || total === 0;
+            },
+            expectation: {
+              kind: "json",
+              shape: opts.isResponse,
+              contentType:
+                opts.unparseablePage === "retry-once" ? "advisory" : undefined,
+            },
           });
-
-        // A refusal comes back as Err and ends the page here: the adapter
-        // read the body and will not have it, which one more request cannot
-        // change. Only a body that would not parse at all is retried.
-        const readPage = async (): Promise<
-          Result<TResponse, AdapterFetchError>
-        > => {
-          try {
-            return await opts.parseResponse(response);
-          } catch (parseError) {
-            // Some court APIs return HTML error pages with 200 status
-            // (rate limits, maintenance). Retry once after a delay.
-            if (!(parseError instanceof SyntaxError)) {
-              throw parseError;
-            }
-            const contentType =
-              response.headers.get("content-type") ?? "unknown";
-            getIngestionDiagnosticsSink().warn(
-              "case_law.ingestion.page_unparseable_retry",
-              {
-                adapterKey: opts.adapterKey,
-                page,
-                mediaType: contentType,
-              },
-            );
-            // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- retries the page URL from the adapter's own buildRequest over its fixed publisher base
-            const retryOutcome = await readPublisher(url, {
-              ...init,
-              fetchStage: "listing",
-              refusalScope: "source",
-              retryPolicy: "publisher-backoff",
-              timeoutMs: listTimeout,
-              signal,
-              adapterKey: opts.adapterKey,
-            });
-            if (retryOutcome.type !== "present") {
-              return Result.err(
-                listingReadError(retryOutcome, `${opts.adapterKey}: retry`),
-              );
-            }
-            const retryResponse = retryOutcome.value;
-            try {
-              const retried = await opts.parseResponse(retryResponse);
-              return Result.isError(retried)
-                ? Result.err(
-                    retryFailed(`validation failed: ${retried.error.message}`),
-                  )
-                : retried;
-            } catch (retryParseError) {
-              const retryContentType =
-                retryResponse.headers.get("content-type") ?? "unknown";
-              // Two answers in a row that are not data at all are the
-              // publisher's error or maintenance page, not a page this
-              // adapter misread.
-              return Result.err(
-                retryParseError instanceof SyntaxError
-                  ? new AdapterFetchError({
-                      message: `${opts.adapterKey}: page ${page} retry unparseable (content-type: ${retryContentType})`,
-                      adapterKey: opts.adapterKey,
-                      cursor,
-                      stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-                    })
-                  : retryFailed(
-                      `validation failed: ${retryParseError instanceof Error ? retryParseError.message : String(retryParseError)}`,
-                    ),
-              );
-            }
+        const readPage = async (response: Response) => {
+          const checked = await checkPage(response);
+          if (
+            opts.unparseablePage !== "retry-once" ||
+            checked.isOk() ||
+            (checked.error.reason !== "invalid-syntax" &&
+              checked.error.reason !== "content-type" &&
+              checked.error.reason !== "unexpected-format") ||
+            signal?.aborted
+          ) {
+            return checked;
           }
+          getIngestionDiagnosticsSink().warn(
+            "case_law.ingestion.page_unparseable_retry",
+            {
+              adapterKey: opts.adapterKey,
+              page,
+              mediaType: response.headers.get("content-type") ?? "unknown",
+            },
+          );
+          const retried = await readListingAttempt();
+          return retried.type === "present"
+            ? await checkPage(retried.value)
+            : Result.err(
+                listingReadError(retried, `${opts.adapterKey}: retry`),
+              );
         };
-
-        const parsed = await readPage();
+        const parsed = await readPage(outcome.value);
         if (Result.isError(parsed)) {
           return parsed;
         }
         const data = parsed.value;
+        if (!opts.isResponse(data)) {
+          return panic("Validated publisher page has an invalid envelope");
+        }
+        const prepared = await opts.preparePage?.(data);
+        if (prepared?.isErr()) {
+          return prepared;
+        }
         const fetchMs = Math.round(performance.now() - fetchT0);
         const { items: fetchedItems, total } = opts.extractItems(data);
         const items = fetchedItems.slice(itemsAlreadyFetched);

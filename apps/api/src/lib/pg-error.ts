@@ -96,6 +96,45 @@ export const PG_ERROR = {
   PROGRAM_LIMIT_EXCEEDED: "54000",
 } as const;
 
+export type PgCancellation = "statement_timeout" | "user_request" | "unknown";
+
+const PG_CANCELLATION_DIAGNOSTIC = new Map<string, PgCancellation>([
+  ["canceling statement due to statement timeout", "statement_timeout"],
+  ["canceling statement due to user request", "user_request"],
+]);
+
+/** How many causes the diagnostic walk follows before it gives up. */
+const PG_CANCELLATION_CAUSE_DEPTH = 8;
+
+/**
+ * Why PostgreSQL cancelled a statement (57014), or nothing when it did not.
+ * A statement timeout and a cancel by request share the SQLSTATE; only the
+ * server's own diagnostic tells them apart. It is read from the error that
+ * carries the SQLSTATE, never from a wrapper's text, and an unrecognised
+ * (including localised) one is `unknown`. The one owner of that question.
+ */
+export const pgCancellation = (error: unknown): PgCancellation | undefined => {
+  if (!isPgError(error, PG_ERROR.QUERY_CANCELED)) {
+    return undefined;
+  }
+  let node: unknown = error;
+  for (
+    let depth = 0;
+    depth < PG_CANCELLATION_CAUSE_DEPTH && node instanceof Error;
+    depth++
+  ) {
+    if (readEvidence(node).nodes[0]?.sqlState === PG_ERROR.QUERY_CANCELED) {
+      return PG_CANCELLATION_DIAGNOSTIC.get(node.message) ?? "unknown";
+    }
+    node = node.cause;
+  }
+  return "unknown";
+};
+
+/** The statement's own `statement_timeout` fired: not a cancel by request. */
+export const isPgStatementTimeout = (error: unknown): boolean =>
+  pgCancellation(error) === "statement_timeout";
+
 /**
  * True when a statement lost a lock wait: it gave up on its `lock_timeout`
  * (55P03), or PostgreSQL chose it as a deadlock's victim (40P01). Either way

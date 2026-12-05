@@ -418,6 +418,25 @@
         "deviceActions": "Więcej działań: {device}",
         "devicesDescription": "Lokalizacje są przybliżone, na podstawie adresu IP. Najedź na miejsce lub je wybierz, aby zobaczyć je na mapie.",
         "devicesTitle": "Zalogowane urządzenia",
+        "emails": {
+          "description": "Ostatnie wiadomości e-mail dotyczące bezpieczeństwa wysłane przez stella dla Twojego konta. Otwórz tę listę bezpośrednio w aplikacji stella, aby sprawdzić, czy wiadomość naprawdę pochodzi od nas.",
+          "empty": "Brak zarejestrowanych wiadomości bezpieczeństwa z ostatnich {days} dni.",
+          "kind": {
+            "newDeviceSignIn": "Powiadomienie o logowaniu z nowego urządzenia",
+            "organizationRoleElevated": "Zaktualizowano rolę w organizacji",
+            "signInMethodUnlinked": "Usunięto metodę logowania",
+            "twoFactorBackupCodesRegenerated": "Wygenerowano nowe kody zapasowe",
+            "twoFactorDisabled": "Wyłączono uwierzytelnianie dwuskładnikowe",
+            "twoFactorEnabled": "Włączono uwierzytelnianie dwuskładnikowe"
+          },
+          "outcome": {
+            "accepted": "Przekazano",
+            "acceptedUntracked": "Wysłano (bez śledzenia)",
+            "failed": "Nie udało się wysłać",
+            "skipped": "Nie wysłano"
+          },
+          "title": "Wiadomości bezpieczeństwa"
+        },
         "mapLabel": "Mapa: {place}",
         "navReviewCount": "{count, plural, one {# logowanie do sprawdzenia} few {# logowania do sprawdzenia} many {# logowań do sprawdzenia} other {# logowania do sprawdzenia}}",
         "newBadge": "Nowe · do sprawdzenia",
@@ -677,6 +696,7 @@
         "legal_list_verification": "weryfikacja listy prawnej",
         "legal_resolve": "wyszukanie odniesienia prawnego",
         "legislation_matter_link": "powiązanie przepisu ze sprawą",
+        "library_usage": "użycie biblioteki",
         "machine_api_key": "maszynowy klucz API",
         "mcp_connection": "połączenie MCP",
         "mcp_gateway_tool": "narzędzie bramy MCP",

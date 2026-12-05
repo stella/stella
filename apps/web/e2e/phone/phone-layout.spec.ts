@@ -15,7 +15,13 @@ import { createUploadedDocumentRoute } from "../helpers/document";
 import { watchApiActivity } from "../helpers/network";
 import { findPhoneLayoutProblems } from "../helpers/phone-layout";
 import {
-  SMOKE_ROUTE_DEFS,
+  measureSidewaysOverflowAt,
+  PHONE_OVERFLOW_WIDTH_PX,
+  phoneOverflowFailure,
+  readPhoneOverflowBaseline,
+} from "../helpers/phone-overflow";
+import {
+  PHONE_ROUTE_DEFS,
   type SmokeRouteDef,
   type SmokeWorld,
 } from "../helpers/smoke-route-defs";
@@ -26,7 +32,8 @@ import { createTestWorkspace } from "../helpers/workspace";
 
 // Walks the route smoke table on the narrowest current iPhone (see
 // playwright.phone.config.ts) and holds every page to the phone layout rules.
-// Redirect aliases are skipped: each target is its own entry in the table.
+// Each page is then narrowed to a 360 px Android phone, where it must not
+// scroll sideways either, unless phone-overflow-baseline.json still lists it.
 
 const NETWORK_QUIET_MS = 500;
 const DEFAULT_SETTLE_MS = 1000;
@@ -34,9 +41,7 @@ const DEFAULT_SETTLE_MS = 1000;
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 const STORAGE_STATE = path.resolve(REPO_ROOT, ".playwright/storage-state.json");
 
-const PHONE_ROUTE_DEFS = SMOKE_ROUTE_DEFS.filter(
-  (def) => def.expectation?.kind !== "redirectsTo",
-);
+const OVERFLOW_BASELINE = new Set(readPhoneOverflowBaseline());
 
 test.describe("pages fit a phone", () => {
   let apiRequest: APIRequestContext;
@@ -137,10 +142,24 @@ test.describe("pages fit a phone", () => {
           page.getByRole("heading", { name: ROUTE_ERROR_HEADING }),
           `${def.template} rendered the route error page\n\n${browserErrors.entries().join("\n\n")}`,
         ).toHaveCount(0);
-        expect(
-          await findPhoneLayoutProblems(page),
-          `${def.template} breaks the phone layout rules`,
-        ).toEqual([]);
+        expect
+          .soft(
+            await findPhoneLayoutProblems(page),
+            `${def.template} breaks the phone layout rules`,
+          )
+          .toEqual([]);
+        // Measured even when a rule above failed, so a baselined route that
+        // fits now is reported in the same run.
+        const overflow = await measureSidewaysOverflowAt(
+          page,
+          PHONE_OVERFLOW_WIDTH_PX,
+        );
+        const overflowFailure = phoneOverflowFailure({
+          route: def.template,
+          overflow,
+          baselined: OVERFLOW_BASELINE.has(def.template),
+        });
+        expect(overflowFailure, overflowFailure ?? def.template).toBeNull();
       } finally {
         detachErrors();
         network.detach();
@@ -150,4 +169,42 @@ test.describe("pages fit a phone", () => {
   for (const def of PHONE_ROUTE_DEFS) {
     declareRouteTest(def);
   }
+
+  // A sheet is no route of its own, so the walk above never opens one. The
+  // matter info sheet is the densest: a label column beside every control.
+  test("the matter info sheet", async ({ page }) => {
+    if (world === null) {
+      throw new Error("phone-layout world was not initialized in beforeAll");
+    }
+    const network = watchApiActivity(page);
+    try {
+      await page.goto(`/workspaces/${world.workspace.id}`, {
+        waitUntil: "domcontentloaded",
+      });
+      const openSheet = page.getByRole("button", { name: "Matter info" });
+      await expect(openSheet).toBeVisible({
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      });
+      await openSheet.click();
+      // The rows load from their own queries: wait for the reference row's
+      // numbering hint and the visibility row before measuring.
+      await expect(
+        page.getByText("Documents in this matter are numbered"),
+      ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+      await expect(
+        page.getByText("Who can see it", { exact: true }),
+      ).toBeVisible();
+      await network.waitForQuiet({
+        idleMs: NETWORK_QUIET_MS,
+        minimumObservationMs: DEFAULT_SETTLE_MS,
+        timeoutMs: 10_000,
+      });
+      expect(
+        await findPhoneLayoutProblems(page),
+        "the matter info sheet breaks the phone layout rules",
+      ).toEqual([]);
+    } finally {
+      network.detach();
+    }
+  });
 });

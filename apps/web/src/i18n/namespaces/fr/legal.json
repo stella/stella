@@ -118,6 +118,7 @@
       "censusSliceMemberships": "Comptages par tranche ; une décision peut être comptée plusieurs fois.",
       "completeness": "Exhaustivité",
       "completenessHelp": "Décisions conservées par rapport au décompte de l’éditeur, à son répertoire ou à un total relevé. Les décisions répertoriées par l’éditeur que le rapprochement a relevées comme manquantes ne sont pas comptées.",
+      "councilOfEurope": "Conseil de l’Europe",
       "countryNavigation": "Accéder à un pays",
       "courtsHeading": "Par juridiction",
       "decisionYears": "Années des décisions",
@@ -461,6 +462,7 @@
       "createDocx": "Générez des documents Word depuis la conversation avec mise en forme, tableaux, en-têtes et styles intégrés. Le résultat se télécharge et se modifie dans Word, LibreOffice et Pages.",
       "denue": "Recherche d’établissements et d’unités économiques mexicains par identifiant d’établissement DENUE, nom ou raison sociale via l’API officielle DENUE de l’INEGI. DENUE est un répertoire d’établissements, et non le registre de droit des sociétés Registro Público de Comercio. Nécessite un jeton API INEGI gratuit.",
       "edgar": "Recherche de sociétés cotées américaines par Central Index Key (CIK) via l’API de dépôts EDGAR de la SEC.",
+      "eru": "Recherche de licences énergétiques tchèques par numéro de licence, IČO ou nom du titulaire, ou lieu de l’installation autorisée, dans le registre public des licences de l’Office tchèque de régulation de l’énergie (un extrait informatif).",
       "gcis": "Recherche d’entreprises taïwanaises par 統一編號 (tongbian, identifiant fiscal) ou dénomination via l’API de données ouvertes du portail Commerce Industrial Services du ministère de l’Économie (MoEA).",
       "infosoud": "Recherche d’affaires judiciaires tchèques et calendrier des audiences depuis infosoud.gov.cz. Cherchez par numéro d’affaire, juridiction ou partie pour obtenir les dates d’audience et l’état de la procédure.",
       "krs": "Recherche d’entreprises polonaises par numéro KRS via l’API ouverte du Krajowy Rejestr Sądowy (KRS) du ministère de la Justice. Couvre le Rejestr Przedsiębiorców (sociétés commerciales) et le Rejestr Stowarzyszeń (associations et fondations).",
@@ -474,6 +476,7 @@
     "toolNames": {
       "anonymize": "Anonymiser",
       "createDocx": "Créer un DOCX",
+      "eru": "Registre des licences ERÚ",
       "gcis": "Registre des sociétés GCIS",
       "vies": "Validation de TVA UE (VIES)",
       "webSearch": "Recherche web"

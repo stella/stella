@@ -61,30 +61,23 @@ type StoredAstDegradationCounts = Readonly<
   Record<StoredAstDegradationKind, number>
 >;
 
-/** A list of kinds that type-checks only while it names every kind. */
-const everyKind = <const TKinds extends readonly StoredAstDegradationKind[]>(
-  kinds: TKinds &
-    ([Exclude<StoredAstDegradationKind, TKinds[number]>] extends [never]
-      ? unknown
-      : never),
-): TKinds => kinds;
-
 /** The kinds in a stable order, for counters that iterate them. */
-const STORED_AST_DEGRADATION_KINDS = everyKind([
+const STORED_AST_DEGRADATION_KINDS = [
   "block-type",
   "block-role",
   "inline-type",
   "block-identity",
   "head-matter-order",
-]);
+] as const satisfies readonly StoredAstDegradationKind[];
 
-const zeroCounts = (): Record<StoredAstDegradationKind, number> => ({
-  "block-type": 0,
-  "block-role": 0,
-  "inline-type": 0,
-  "block-identity": 0,
-  "head-matter-order": 0,
-});
+const zeroCounts = (): Record<StoredAstDegradationKind, number> =>
+  ({
+    "block-type": 0,
+    "block-role": 0,
+    "inline-type": 0,
+    "block-identity": 0,
+    "head-matter-order": 0,
+  }) satisfies Record<(typeof STORED_AST_DEGRADATION_KINDS)[number], number>;
 
 /**
  * A stored vocabulary name as a record may carry it. Parser vocabulary is

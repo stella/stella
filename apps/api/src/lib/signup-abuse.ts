@@ -1,4 +1,4 @@
-import { disposableEmailBlocklistSet } from "disposable-email-domains-js";
+import { isDisposableEmailDomain } from "disposable-email-domains-js";
 
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import { normalizeRateLimitClientAddress } from "@/api/lib/client-ip";
@@ -9,7 +9,6 @@ import { OTP_DELIVERY_RATE_LIMITS } from "@/api/lib/rate-limit/budget-config";
 import type { RateLimitContext } from "@/api/lib/rate-limit/contracts";
 import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
 
-const DISPOSABLE_EMAIL_DOMAINS = disposableEmailBlocklistSet();
 const NEW_ACCOUNT_OTP_RATE_LIMIT_SCOPE = "auth:new-account-otp";
 
 let sharedRateLimitContext: RedisRateLimitContext | null = null;
@@ -35,17 +34,10 @@ const domainFromEmail = (email: string): string | null => {
   return domain.length > 0 ? domain : null;
 };
 
+// The library also matches every parent domain of the address's domain.
 export const isDisposableEmailAddress = (email: string): boolean => {
-  let domain = domainFromEmail(email);
-  while (domain) {
-    if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) {
-      return true;
-    }
-
-    const separatorIndex = domain.indexOf(".");
-    domain = separatorIndex === -1 ? null : domain.slice(separatorIndex + 1);
-  }
-  return false;
+  const domain = domainFromEmail(email);
+  return domain !== null && isDisposableEmailDomain(domain);
 };
 
 const identityHash = (identity: string): string =>

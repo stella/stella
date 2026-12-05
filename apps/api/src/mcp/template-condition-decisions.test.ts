@@ -21,13 +21,13 @@ describe("TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA", () => {
     expect(
       v.safeParse(TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA, {
         ...base,
-        decided_by: "decision_model",
+        decidedBy: "decision_model",
       }).success,
     ).toBe(false);
     expect(
       v.safeParse(TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA, {
         ...base,
-        decided_by: "decision_model",
+        decidedBy: "decision_model",
         probability: 0.94,
       }).success,
     ).toBe(true);
@@ -38,13 +38,13 @@ describe("TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA", () => {
       expect(
         v.safeParse(TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA, {
           ...base,
-          decided_by: decidedBy,
+          decidedBy,
         }).success,
       ).toBe(true);
       expect(
         v.safeParse(TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA, {
           ...base,
-          decided_by: decidedBy,
+          decidedBy,
           probability: 0.94,
         }).success,
       ).toBe(false);
@@ -75,7 +75,7 @@ test("generative preview projection returns only declared condition fields", () 
     label: base.label,
     state: "decided",
     value: true,
-    decided_by: "generative_model",
+    decidedBy: "generative_model",
   });
 });
 

@@ -37,6 +37,7 @@ export const OFF_REPLAY_ENROLMENT_FIXTURE = {
   [ADAPTER_KEYS.AT_BKS]: { mode: "off" },
   [ADAPTER_KEYS.AT_FINDOK]: { mode: "off" },
   [ADAPTER_KEYS.EU_ECJ]: { mode: "off" },
+  [ADAPTER_KEYS.COE_ECHR]: { mode: "off" },
   [ADAPTER_KEYS.HU_BHGY]: { mode: "off" },
   [ADAPTER_KEYS.UK_FCL]: { mode: "off" },
   [ADAPTER_KEYS.PL_KIS]: { mode: "off" },

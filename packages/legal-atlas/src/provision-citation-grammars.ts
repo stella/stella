@@ -1779,6 +1779,7 @@ const profileSentence = (
 export const PROVISION_CITATION_GRAMMARS = {
   AUT: unsupported("AUT"),
   BRA: unsupported("BRA"),
+  COE: unsupported("COE"),
   CZE: createProvisionCitationGrammar({
     abbreviations: [
       {

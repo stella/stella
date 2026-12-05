@@ -418,6 +418,25 @@
         "deviceActions": "Daugiau veiksmų: {device}",
         "devicesDescription": "Vietos yra apytikslės, pagal IP adresą. Užveskite žymeklį ant vietos arba ją pasirinkite, kad pamatytumėte žemėlapyje.",
         "devicesTitle": "Prisijungę įrenginiai",
+        "emails": {
+          "description": "Pastarieji saugos el. laiškai, kuriuos stella išsiuntė jūsų paskyrai. Atidarykite šį sąrašą tiesiogiai stella, kad patikrintumėte, ar saugos el. laiškas tikrai buvo išsiųstas mūsų.",
+          "empty": "Per pastarąsias {days} d. saugos el. laiškų neužfiksuota.",
+          "kind": {
+            "newDeviceSignIn": "Pranešimas apie prisijungimą iš naujo įrenginio",
+            "organizationRoleElevated": "Organizacijos vaidmuo atnaujintas",
+            "signInMethodUnlinked": "Prisijungimo būdas pašalintas",
+            "twoFactorBackupCodesRegenerated": "Atsarginiai kodai sugeneruoti iš naujo",
+            "twoFactorDisabled": "Dviejų veiksnių autentifikavimas išjungtas",
+            "twoFactorEnabled": "Dviejų veiksnių autentifikavimas įjungtas"
+          },
+          "outcome": {
+            "accepted": "Perduota",
+            "acceptedUntracked": "Išsiųsta (nesekama)",
+            "failed": "Nepavyko išsiųsti",
+            "skipped": "Neišsiųsta"
+          },
+          "title": "Saugos el. laiškai"
+        },
         "mapLabel": "Žemėlapis: {place}",
         "navReviewCount": "{count, plural, one {# prisijungimas patikrinti} few {# prisijungimai patikrinti} many {# prisijungimo patikrinti} other {# prisijungimų patikrinti}}",
         "newBadge": "Naujas · patikrinti",
@@ -677,6 +696,7 @@
         "legal_list_verification": "teisinio sąrašo tikrinimas",
         "legal_resolve": "teisinės nuorodos paieška",
         "legislation_matter_link": "teisės akto sąsaja su byla",
+        "library_usage": "bibliotekos naudojimas",
         "machine_api_key": "mašinos API raktas",
         "mcp_connection": "MCP ryšys",
         "mcp_gateway_tool": "MCP tinklų sietuvo įrankis",

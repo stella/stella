@@ -475,16 +475,24 @@
       "aiUnknown": "La requête d’IA a échoué. Réessayez.",
       "alreadyOrganizationMember": "Cette personne est déjà membre de cette organisation.",
       "browserSiteGrantLimitReached": "Vous pouvez autoriser au plus 100 sites. Retirez-en d'abord un dans Paramètres, Connexions.",
+      "chatQueueSenderFull": "Vous avez déjà autant de messages en attente dans cette conversation qu'une personne peut en avoir. Attendez que certains soient envoyés.",
       "chatShareAlreadyParticipant": "Cette conversation est déjà partagée avec cette personne.",
+      "chatShareCoworkUnavailableForLocalRun": "Cette conversation s'exécute sur un ordinateur : elle ne peut être partagée qu'en lecture. Exécutez-la dans le cloud pour y travailler ensemble.",
       "chatShareInviteeIsOwner": "Cette conversation vous appartient déjà. Choisissez une personne avec qui la partager.",
       "chatShareInviteeLacksMatterAccess": "Cette personne ne peut pas ouvrir un dossier sur lequel s’appuie cette conversation. Donnez-lui d’abord accès à ce dossier, puis partagez la conversation.",
       "chatShareInviteeNotMember": "Cette personne n’est pas membre de votre organisation, la conversation ne peut donc pas être partagée avec elle.",
       "chatShareLimitReached": "Cette conversation est déjà partagée avec le nombre maximal de personnes. Retirez quelqu’un avant d’en ajouter une autre.",
+      "chatShareLocalRunUnavailableWhileCoworking": "Des personnes collaborent dans cette conversation, elle ne peut donc pas s'exécuter sur un ordinateur. Passez d'abord leur accès en lecture, ou poursuivez dans votre propre conversation.",
       "chatShareMatterShareCannotBeLeft": "Vous voyez cette conversation parce qu’elle est partagée avec toutes les personnes de son dossier. Seule la personne à qui elle appartient peut arrêter ce partage.",
       "chatShareNotParticipant": "Cette personne n’a plus accès à cette conversation.",
+      "chatShareNotQueuedMessageSender": "Une autre personne a mis ce message en file d'attente : elle seule peut le modifier.",
       "chatShareNotSharedWithMatter": "Cette conversation n’est plus partagée avec son dossier.",
       "chatShareOwnerOnly": "Seule la personne à qui appartient cette conversation peut faire cela.",
+      "chatShareScopeLocked": "Ce message ferait entrer des dossiers qu'une personne de cette conversation ne peut pas ouvrir. Demandez à la personne à qui elle appartient de la retirer de la conversation, ou poursuivez dans votre propre conversation.",
+      "chatShareScopeLockedMatters": "Tout le monde dans cette conversation ne peut pas ouvrir {matters}. Demandez à la personne à qui elle appartient de retirer ceux qui ne le peuvent pas, ou poursuivez dans votre propre conversation.",
       "chatShareThreadHasNoMatter": "Cette conversation n’appartient à aucun dossier et ne peut donc pas être partagée avec un dossier. Partagez-la plutôt avec des personnes précises.",
+      "chatShareTurnRunning": "Une réponse est encore en cours dans cette conversation. Partagez-la une fois la réponse terminée.",
+      "chatShareViewOnly": "Vous pouvez lire cette conversation, mais pas y envoyer de messages. Poursuivez dans votre propre conversation, ou demandez à la personne à qui elle appartient de vous laisser collaborer.",
       "clauseDirectivesInvalid": "Une clause liée contient des directives non valides. Corrigez la clause avant de remplir le modèle.",
       "clauseDirectivesInvalidDetails": "La clause {clauseName} dans le champ {slotName} contient des directives non valides. Ouvrez l’éditeur de clauses, corrigez les paragraphes indiqués et remplissez à nouveau le modèle.",
       "clauseDirectivesOverrideInvalidDetails": "Le texte de remplacement de la clause {clauseName} dans le champ {slotName} contient des directives non valides. Corrigez ce texte pour ce remplissage avant de réessayer.",
@@ -662,6 +670,7 @@
   "navigation": {
     "chat": "Conversation",
     "contacts": "Contacts",
+    "goToMatters": "Accéder aux dossiers",
     "inbox": "Boîte de réception",
     "knowledge": "Intelligence",
     "openClipboardHistory": "Ouvrir l’historique du presse-papiers",
@@ -748,7 +757,12 @@
     "registryCredentialUserAgent": "Coordonnées pour la SEC",
     "registryCredentialUserAgentHint": "Saisissez le nom de votre organisation et une adresse e-mail de contact. Ces informations seront enregistrées de manière sécurisée pour toute votre organisation.",
     "registryDetails": {
-      "enrichmentUnavailable": "Les informations du registre du commerce sont temporairement indisponibles"
+      "enrichmentUnavailable": "Les informations du registre du commerce sont temporairement indisponibles",
+      "informationalExtract": "Le registre publie cet extrait à titre informatif, et non comme document officiel.",
+      "licenceNumber": "Numéro de licence",
+      "tradeLicence": "Autorisation d’exercer",
+      "tradeLicencesAbsent": "ARES ne répertorie aucune autorisation d’exercer.",
+      "tradeRegisterUnavailable": "Les données du registre des autorisations d’exercer sont temporairement indisponibles."
     },
     "registryKrsHint": "KRS recherche par numéro d’immatriculation, et non par nom de société. Saisissez un numéro KRS à 10 chiffres, avec les zéros initiaux (par ex. 0000006865).",
     "registryNameSearchNotFound": "Aucune entreprise vérifiée ne correspond à ce nom. Les candidats suivants ont été écartés :",
@@ -786,6 +800,18 @@
       "month": "30 derniers jours",
       "week": "7 derniers jours",
       "year": "Dernière année"
+    }
+  },
+  "session": {
+    "expired": "Votre session a expiré",
+    "expiredDescription": "Reconnectez-vous dans un nouvel onglet. Votre saisie reste sur cette page.",
+    "rateLimitExceeded": "Trop de tentatives. Veuillez réessayer plus tard.",
+    "reauthenticationRequired": "Reconnectez-vous pour poursuivre cette action.",
+    "signIn": "Se connecter",
+    "sso": {
+      "continueWithSso": "Continuer avec SSO",
+      "signInRequiredDescription": "Cette organisation exige une connexion via son fournisseur d'identité. Vos sessions dans d'autres organisations restent actives.",
+      "signInRequiredTitle": "Connexion SSO requise"
     }
   },
   "success": {

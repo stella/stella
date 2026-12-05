@@ -196,6 +196,23 @@ export const searchHistoryAuditEvent = ({
     },
   }) as const satisfies AuditEvent;
 
+type LibraryUsageAuditOptions = {
+  resourceId: string;
+  useCount: number;
+};
+
+/** Account erasure of one organization's library uses: a count, never which items or what was used. */
+export const libraryUsageAuditEvent = ({
+  resourceId,
+  useCount,
+}: LibraryUsageAuditOptions) =>
+  ({
+    action: AUDIT_ACTION.DELETE,
+    resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_USAGE,
+    resourceId,
+    metadata: { operation: "account-deletion", useCount },
+  }) as const satisfies AuditEvent;
+
 const executionColumns = (
   execution: AuditExecutionContext | undefined,
   accountableUserId: string,
@@ -389,6 +406,7 @@ const AUDIT_ACTIVITY_CATEGORY_BY_RESOURCE_TYPE = {
   rate_table: "other",
   saved_search: "other",
   search_history: "other",
+  library_usage: "other",
   seller_profile: "other",
   saved_time_narrative: "other",
   number_series: "other",

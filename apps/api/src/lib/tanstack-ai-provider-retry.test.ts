@@ -15,6 +15,11 @@ import {
   markProviderAdapterError,
   providerAdapterEvidence,
 } from "@/api/lib/errors/provider-call-failure";
+import {
+  type ProviderRequest,
+  streamProviderRequest,
+  withProviderRequest,
+} from "@/api/lib/errors/provider-request";
 import { PROVIDER_RETRY_WAIT_CAP_MS } from "@/api/lib/errors/provider-retry-delay";
 import {
   isTransientProviderFailure,
@@ -27,12 +32,14 @@ import {
   HandlerError,
 } from "@/api/lib/errors/tagged-errors";
 import {
+  type ProviderRetryOptions,
   withGenerationDeadline,
   withProviderChatRunRetry,
   withProviderRetryWait,
   withProviderStreamRetryWait,
 } from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
+import { unrecordedRequestScope } from "@/api/tests/helpers/provider-send";
 
 type FailureOptions = {
   provider?: "anthropic" | "google" | "openai";
@@ -252,10 +259,21 @@ describe("which failures are sent again", () => {
   });
 });
 
+// A retried call in the request scope the generation layer opens for it.
+const retried = async <T>(
+  abortSignal: AbortSignal | undefined,
+  run: (request: ProviderRequest) => Promise<T>,
+  options?: ProviderRetryOptions,
+): Promise<T> =>
+  await withProviderRequest(
+    unrecordedRequestScope(abortSignal),
+    async (request) => await withProviderRetryWait(request, run, options),
+  );
+
 describe("withProviderRetryWait", () => {
   test("waits out a short stated delay and tries again", async () => {
     const call = scripted([rateLimited(40)]);
-    expect(await withProviderRetryWait(undefined, call.run)).toBe("answer");
+    expect(await retried(undefined, call.run)).toBe("answer");
     expect(call.calls).toHaveLength(2);
     const [gap = 0] = gapsOf(call.calls);
     expect(gap).toBeGreaterThanOrEqual(35);
@@ -265,9 +283,9 @@ describe("withProviderRetryWait", () => {
     const outage = () =>
       providerFailure({ status: 503, kind: "provider_unavailable" });
     const call = scripted([outage(), outage()]);
-    expect(
-      await withProviderRetryWait(undefined, call.run, { random: () => 0 }),
-    ).toBe("answer");
+    expect(await retried(undefined, call.run, { random: () => 0 })).toBe(
+      "answer",
+    );
     expect(call.calls).toHaveLength(PROVIDER_REQUEST_ATTEMPTS);
     const [first = 0, second = 0] = gapsOf(call.calls);
     expect(first).toBeGreaterThanOrEqual(490);
@@ -280,7 +298,7 @@ describe("withProviderRetryWait", () => {
     const last = rateLimited(5);
     const call = scripted([rateLimited(5), rateLimited(5), last]);
     const outcome = await settle(
-      async () => await withProviderRetryWait(undefined, call.run),
+      async () => await retried(undefined, call.run),
     );
     expect(call.calls).toHaveLength(PROVIDER_REQUEST_ATTEMPTS);
     expect(Result.isError(outcome) && outcome.error).toBe(last);
@@ -293,7 +311,7 @@ describe("withProviderRetryWait", () => {
     test(`${name}: no wait, no second call`, async () => {
       const call = scripted([failure]);
       const outcome = await settle(
-        async () => await withProviderRetryWait(undefined, call.run),
+        async () => await retried(undefined, call.run),
       );
       expect(call.calls).toHaveLength(1);
       expect(Result.isError(outcome) && outcome.error).toBe(failure);
@@ -305,7 +323,7 @@ describe("withProviderRetryWait", () => {
     const reason = new Error("caller left");
     const call = scripted([rateLimited(PROVIDER_RETRY_WAIT_CAP_MS)]);
     const pending = settle(
-      async () => await withProviderRetryWait(controller.signal, call.run),
+      async () => await retried(controller.signal, call.run),
     );
     for (let turn = 0; turn < 20; turn += 1) {
       await Promise.resolve();
@@ -328,7 +346,7 @@ describe("withProviderRetryWait", () => {
         await withGenerationDeadline(
           { deadlineMs: 2000 },
           async (signal, deadlineAt) =>
-            await withProviderRetryWait(signal, call.run, { deadlineAt }),
+            await retried(signal, call.run, { deadlineAt }),
         ),
     );
     expect(call.calls).toHaveLength(1);
@@ -341,7 +359,7 @@ describe("withProviderRetryWait", () => {
       await withGenerationDeadline(
         { deadlineMs: 5000 },
         async (signal, deadlineAt) =>
-          await withProviderRetryWait(signal, call.run, { deadlineAt }),
+          await retried(signal, call.run, { deadlineAt }),
       ),
     ).toBe("answer");
     expect(call.calls).toHaveLength(2);
@@ -353,7 +371,7 @@ describe("withProviderRetryWait", () => {
       async () =>
         await withGenerationDeadline(
           { deadlineMs: 20 },
-          async (signal) => await withProviderRetryWait(signal, call.run),
+          async (signal) => await retried(signal, call.run),
         ),
     );
     expect(call.calls).toHaveLength(1);
@@ -368,7 +386,7 @@ describe("withProviderRetryWait", () => {
       headers: new Headers({ "retry-after-ms": "10" }),
     });
     const call = scripted([sdk]);
-    expect(await withProviderRetryWait(undefined, call.run)).toBe("answer");
+    expect(await retried(undefined, call.run)).toBe("answer");
     expect(call.calls).toHaveLength(2);
   });
 });
@@ -409,6 +427,15 @@ const collect = async (stream: AsyncIterable<Item>) => {
 const start: Item = { type: "start" };
 const text = (value: string): Item => ({ type: "text", text: value });
 
+// A retried stream in the request scope the generation layer opens for it.
+const retriedStream = (
+  abortSignal: AbortSignal | undefined,
+  options: Parameters<typeof withProviderStreamRetryWait<Item>>[1],
+) =>
+  streamProviderRequest(unrecordedRequestScope(abortSignal), (request) =>
+    withProviderStreamRetryWait(request, options),
+  );
+
 describe("withProviderStreamRetryWait", () => {
   test("a stream that fails before its output is opened again, and the caller sees one run", async () => {
     const streams = scriptedStreams([
@@ -417,8 +444,7 @@ describe("withProviderStreamRetryWait", () => {
       [start, text("answer")],
     ]);
     const items = await collect(
-      withProviderStreamRetryWait({
-        abortSignal: undefined,
+      retriedStream(undefined, {
         open: streams.open,
         isPreamble: isStart,
         failureOf,
@@ -433,8 +459,7 @@ describe("withProviderStreamRetryWait", () => {
     const streams = scriptedStreams([[start, text("partial"), failure]]);
     const items: Item[] = [];
     const outcome = await settle(async () => {
-      for await (const item of withProviderStreamRetryWait({
-        abortSignal: undefined,
+      for await (const item of retriedStream(undefined, {
         open: streams.open,
         isPreamble: isStart,
         failureOf,
@@ -454,8 +479,7 @@ describe("withProviderStreamRetryWait", () => {
     };
     const streams = scriptedStreams([[start, refusal, text("after")]]);
     const items = await collect(
-      withProviderStreamRetryWait({
-        abortSignal: undefined,
+      retriedStream(undefined, {
         open: streams.open,
         isPreamble: isStart,
         failureOf,
@@ -474,8 +498,7 @@ describe("withProviderStreamRetryWait", () => {
       [start, text("never sent")],
     ]);
     const items = await collect(
-      withProviderStreamRetryWait({
-        abortSignal: undefined,
+      retriedStream(undefined, {
         open: streams.open,
         isPreamble: isStart,
         failureOf,
@@ -494,8 +517,7 @@ describe("withProviderStreamRetryWait", () => {
     ]);
     const items: Item[] = [];
     const outcome = await settle(async () => {
-      for await (const item of withProviderStreamRetryWait({
-        abortSignal: undefined,
+      for await (const item of retriedStream(undefined, {
         open: streams.open,
         isPreamble: isStart,
         failureOf,
@@ -521,8 +543,7 @@ describe("withProviderStreamRetryWait", () => {
     const outcome = await settle(
       async () =>
         await collect(
-          withProviderStreamRetryWait({
-            abortSignal: controller.signal,
+          retriedStream(controller.signal, {
             open,
             isPreamble: isStart,
             failureOf,
@@ -644,7 +665,7 @@ describe("a chat turn's provider stream (withProviderChatRunRetry)", () => {
     const { model, requests } = scriptedAdapter(["rate-limited", "answer"]);
     const types = await chatRunTypes(
       withProviderChatRunRetry({
-        abortSignal: undefined,
+        scope: unrecordedRequestScope(),
         model,
         open: (retryGuard) =>
           streamChatChunks({
@@ -676,7 +697,7 @@ describe("a chat turn's provider stream (withProviderChatRunRetry)", () => {
     });
     const types = await chatRunTypes(
       withProviderChatRunRetry({
-        abortSignal: undefined,
+        scope: unrecordedRequestScope(),
         model,
         open: (retryGuard) =>
           streamChatChunks({
@@ -711,7 +732,7 @@ describe("a chat turn's provider stream (withProviderChatRunRetry)", () => {
       try: async () =>
         await chatRunTypes(
           withProviderChatRunRetry({
-            abortSignal: undefined,
+            scope: unrecordedRequestScope(),
             model,
             open: (retryGuard) => {
               opened += 1;
@@ -758,7 +779,7 @@ describe("a chat turn's provider stream (withProviderChatRunRetry)", () => {
       try: async () =>
         await chatRunTypes(
           withProviderChatRunRetry({
-            abortSignal: undefined,
+            scope: unrecordedRequestScope(),
             model,
             open: (retryGuard) => {
               opened += 1;

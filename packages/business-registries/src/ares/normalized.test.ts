@@ -20,9 +20,11 @@ const company: AresCompany = {
     textAddress: "Example Street 1/2A, Prague",
   },
   dateEstablished: "2003-08-26",
+  dateDissolved: null,
   dateRegistered: "2003-08-26",
   czNace: [],
   registryUrl: "https://ares.gov.cz/ekonomicke-subjekty?ico=27082440",
+  source: "res",
   status: "AKTIVNI",
   courtFile: { court: "Městský soud v Praze", section: "B", insert: "8573" },
   shareCapital: "10 000 000 Kc",
@@ -40,6 +42,7 @@ const company: AresCompany = {
     },
   ],
   actingClause: "Two members act jointly.",
+  rzp: { status: "not_requested" },
   vrEnrichmentStatus: "complete",
 };
 

@@ -38,7 +38,7 @@ export function OTPPage() {
   };
 
   return (
-    <OTPRouteShell heading={<SignInHeading title={t("auth.signIn")} />}>
+    <OTPRouteShell heading={<SignInHeading title={t("session.signIn")} />}>
       <OTPPanelBody
         signInAttempt={signInAttempt}
         email={email}

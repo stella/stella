@@ -182,6 +182,13 @@ export const CENSUS_CAPABILITIES = {
     evidenceRef:
       "apps/api/src/handlers/case-law/ingestion/adapters/at-findok.research.md#completeness-census",
   },
+  "coe-echr": {
+    type: "listing-enumerated",
+    scopeStatus: "partial-publisher",
+    unit: "HUDOC item IDs by month and language",
+    evidenceRef:
+      "apps/api/src/handlers/case-law/ingestion/adapters/coe-echr.research.md#completeness-census",
+  },
   "eu-ecj": {
     type: "listing-enumerated",
     scopeStatus: "full-publisher",

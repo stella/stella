@@ -62,6 +62,14 @@ const IDENTITY_REVISION_PAYLOADS = {
     { celex: "62026CJ0002", language: "cs" },
     { celex: "62026CJ0001", language: "pl" },
   ],
+  [ADAPTER_KEYS.COE_ECHR]: ["001-181821", "001-182297"].map((itemid) => ({
+    columns: {
+      itemid,
+      kpdate: "2018-04-05",
+      languageisocode: "ENG",
+      doctype: "HEJUD",
+    },
+  })),
   [ADAPTER_KEYS.HU_BHGY]: [{ IndexId: "1" }, { IndexId: "2" }],
   [ADAPTER_KEYS.UK_FCL]: ["a", "b"].map((hash) => ({
     sourceDocumentId: "synthetic-one",

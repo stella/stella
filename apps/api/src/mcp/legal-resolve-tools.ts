@@ -79,13 +79,13 @@ const LEGAL_RESOLVE_TOOL_DEFINITIONS = [
     ...common,
     name: "resolve_case_law_decision",
     annotations: {
-      title: "Resolve a case-law citation",
+      title: "Resolve a decision by docket or ECLI",
       destructiveHint: false,
       readOnlyHint: true,
       openWorldHint: false,
     },
     description:
-      "Resolve docket/ECLI; descriptions: search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+      "Resolve a docket number or ECLI to one decision; to find decisions by description use search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
     inputSchema: resolveDecisionArgsSchema,
     _meta: {
       ui: {

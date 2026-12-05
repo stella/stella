@@ -174,22 +174,22 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-context.ts",
-    line: 197,
+    line: 199,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
-    line: 622,
+    line: 629,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 399,
+    line: 403,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 465,
+    line: 469,
     kind: "pending",
   },
   {
@@ -203,7 +203,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/unread-items.ts",
-    line: 235,
+    line: 214,
     kind: "pending",
   },
   {
@@ -226,18 +226,27 @@ export const REPLAY_WRITER_REGISTRY = [
     kind: "pending",
   },
   {
+    file: "apps/api/src/lib/case-law/whole-source-request-ledger.ts",
+    line: 39,
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.db.test.ts",
+      test: "a build aborted after its requests ran past UTC midnight still counts on the new day",
+    },
+  },
+  {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 112,
+    line: 113,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 154,
+    line: 158,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 187,
+    line: 191,
     kind: "pending",
   },
   {
@@ -317,17 +326,12 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 59,
+    line: 71,
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
       test: "lease acquisition and release change selected ownership",
     },
-  },
-  {
-    file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 96,
-    kind: "pending",
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
@@ -337,6 +341,11 @@ export const REPLAY_WRITER_REGISTRY = [
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
       test: "lease acquisition and release change selected ownership",
     },
+  },
+  {
+    file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
+    line: 198,
+    kind: "pending",
   },
   {
     file: "apps/api/src/lib/legal-search/corpus-index-generation-store.ts",

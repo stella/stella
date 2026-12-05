@@ -7,6 +7,7 @@ import { chunk } from "@stll/concurrency/chunk";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCompletenessCensus as census } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { censusListingEvidenceKey } from "@/api/lib/case-law/census-listing-identity";
 import type { censusScope } from "@/api/lib/case-law/completeness-census";
@@ -15,6 +16,7 @@ import {
   measureCensusCounts,
   type SourceCensus,
 } from "@/api/lib/case-law/completeness-census-contract";
+import { publicationRangeLabel } from "@/api/lib/case-law/publication-ranges";
 import {
   CENSUS_IDENTITY_BATCH_SIZE,
   readStoredListingIdentities,
@@ -84,19 +86,25 @@ type RecordCensusOptions = {
   observedAt: Date;
 };
 
-/** The source lock fences stale workers; counts and observation commit together. */
+/** Read identities without blocking renewal, then fence the observation write. */
 export const recordCompletenessCensus = async (
   scopedDb: ScopedDb,
   options: RecordCensusOptions,
+  writeDb: ScopedDb = scopedDb,
+  settle?: (tx: Transaction) => Promise<void>,
 ) => {
   const capability = censusCapabilityFor(options.adapterKey);
   if (capability === undefined) {
     createUnrecognizedSourceReporter(SOURCE_REPORT_FEATURE.completenessCensus)(
       options.adapterKey,
     );
+    if (settle !== undefined) {
+      await writeDb(settle);
+    }
     return;
   }
-  const yearToken = /^\d{4}/u.exec(options.slice)?.at(0);
+  const sliceDate = publicationRangeLabel(options.slice);
+  const yearToken = /^\d{4}/u.exec(sliceDate)?.at(0);
   if (capability.type !== "none-exposed" && yearToken === undefined) {
     panic(`Census slice lacks a year: ${options.adapterKey}/${options.slice}`);
   }
@@ -104,16 +112,7 @@ export const recordCompletenessCensus = async (
   if (Result.isError(year)) {
     panic(`Census slice has an invalid year: ${options.slice}`);
   }
-  await scopedDb(async (tx) => {
-    if (
-      !(await lockCaseLawSourceIngestionLease({
-        tx,
-        sourceId: options.sourceId,
-        leaseToken: options.leaseToken,
-      }))
-    ) {
-      return;
-    }
+  const observation = await scopedDb(async (tx) => {
     const identitiesByKey = new Map<string, CensusListingIdentity>();
     let unidentifiable = 0;
     for (const identity of options.identities) {
@@ -157,7 +156,7 @@ export const recordCompletenessCensus = async (
     const publisherCount =
       outcome === "none-exposed" ? null : measured.publisherCount;
     const { storedCount, textCount } = countCensusMatches(matches);
-    const observation = {
+    return {
       sourceId: options.sourceId,
       slice: options.slice,
       year: year.value === 0 ? null : year.value,
@@ -177,6 +176,17 @@ export const recordCompletenessCensus = async (
       expectedSlices: options.scope.expectedSlices,
       evidenceRef: capability.evidenceRef,
     } as const satisfies typeof census.$inferInsert;
+  });
+  await writeDb(async (tx) => {
+    if (
+      !(await lockCaseLawSourceIngestionLease({
+        tx,
+        sourceId: options.sourceId,
+        leaseToken: options.leaseToken,
+      }))
+    ) {
+      return;
+    }
     // audit: skip - Public corpus observation under the ingestion lease; no tenant actor.
     await tx
       .insert(census)
@@ -188,5 +198,6 @@ export const recordCompletenessCensus = async (
         // the stored column type, so no JavaScript Date precision is involved.
         setWhere: sql`${census.observedAt} <= excluded.observed_at`,
       });
+    await settle?.(tx);
   });
 };

@@ -38,7 +38,7 @@ jobs:
       # Pull requests and merge groups audit their changed resolutions in
       # ci.yml; this workflow audits the whole lockfile on main.
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -161,7 +161,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           bun-version-file: "package.json"
           save: ${{ github.ref == 'refs/heads/main' }}
@@ -191,10 +191,22 @@ jobs:
           FIX_BRANCH: automation/dependency-audit-fix
         run: bash scripts/remediate-dependency-audit.sh
 
+      # Runs on every main push: rewriting an unchanged or queued proposal
+      # would disarm its auto-merge each time, so it could never merge.
+      - name: Decide remediation proposal update
+        id: decision
+        if: steps.remediation.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: >-
+          bash scripts/refresh-pr-decision.sh automation/dependency-audit-fix
+          bun.lock ':(glob)**/bunfig.toml'
+          scripts/dependency-audit-baseline.json ':(glob)**/package.json'
+
       - name: Open one remediation
         id: signed-commit
-        if: steps.remediation.outputs.changed == 'true'
-        uses: stella/.github/.github/actions/signed-commit@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        if: steps.decision.outputs.outcome == 'write'
+        uses: stella/.github/.github/actions/signed-commit@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           token: ${{ steps.app-token.outputs.token }}
           mode: refresh-pr
@@ -213,5 +225,5 @@ jobs:
         if: steps.remediation.outputs.changed == 'true' && steps.remediation.outputs.quarantined == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          PR_NUMBER: ${{ steps.signed-commit.outputs.pull-request-number }}
+          PR_NUMBER: ${{ steps.signed-commit.outputs.pull-request-number || steps.decision.outputs.pull-request-number }}
         run: gh pr edit "$PR_NUMBER" --add-label hold

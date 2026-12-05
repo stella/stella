@@ -1,6 +1,8 @@
+// parser-output-unchanged: The separate ECHR court table leaves the existing court code tables unchanged.
 // parser-output-unchanged: Registry-derived CZ, SK and EU court-name maps preserve all existing codes and names.
 import {
   CZ_ECLI_COURT_REGISTRY,
+  ECLI_COURT_REGISTRY,
   EU_ECLI_COURT_REGISTRY,
   SK_ECLI_COURT_REGISTRY,
 } from "@stll/api-contract/case-law-courts";
@@ -110,3 +112,7 @@ export const EU_ECLI_COURTS = {
   C: EU_ECLI_COURT_REGISTRY.C.name,
   T: EU_ECLI_COURT_REGISTRY.T.name,
 } as const satisfies Record<keyof typeof EU_ECLI_COURT_REGISTRY, string>;
+
+export const ECHR_ECLI_COURTS = {
+  ECHR: ECLI_COURT_REGISTRY.CE.ECHR.name,
+} as const satisfies Record<keyof typeof ECLI_COURT_REGISTRY.CE, string>;

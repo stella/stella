@@ -130,6 +130,14 @@ export const TABLE_RETENTION = {
   billing_arrangements: {
     boundedBy: "Organization-owned billing configuration and deletion.",
   },
+  library_usage_items: {
+    boundedBy:
+      "One row of counts per organization and library item used, cascade-deleted with the item or the organization.",
+  },
+  library_usage_events: {
+    ttlColumn: "occurred_at",
+    sweeper: "library.recountUsage",
+  },
   dictation_learned_fixes: {
     boundedBy:
       "One row of at most 30 fixes per organization and user, deleted on organization offboarding, account deletion or with its organization or user.",
@@ -295,6 +303,10 @@ export const TABLE_RETENTION = {
   user: { boundedBy: "Account lifecycle and authenticated account deletion." },
   session: {
     boundedBy: "Account lifecycle, session expiry, and session revocation.",
+  },
+  security_email_log: {
+    ttlColumn: "created_at",
+    sweeper: "auth.sweepRegistrations",
   },
   session_sign_ins: {
     boundedBy:

@@ -380,3 +380,68 @@ test.each(["<", "<=", ">", ">=", "===", "!=="])(
     ).toEqual([2, 3]);
   },
 );
+
+test("rejects a value checked against a wall-clock read taken in place", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "declare const cooldownUntil: number;",
+        "expect(cooldownUntil).toBeGreaterThan(",
+        "  Temporal.Now.instant().epochMilliseconds,",
+        ");",
+        "expect(cooldownUntil).toBeGreaterThanOrEqual(Date.now());",
+        "expect(cooldownUntil).toBeGreaterThan(new Date().getTime() + 1);",
+        "expect(cooldownUntil).toBeGreaterThan(performance.now());",
+        "expect(cooldownUntil).not.toBeGreaterThan(Date.now());",
+        "expect(cooldownUntil).toBeLessThan(Date.now());",
+      ].join("\n"),
+    ),
+  ).toEqual([3, 6, 7, 8]);
+});
+
+test("accepts an instant captured before the work, or a pinned clock", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "declare const cooldownUntil: number;",
+        "const before = Temporal.Now.instant().epochMilliseconds;",
+        "let clock = Temporal.Now.instant().epochMilliseconds;",
+        "expect(cooldownUntil).toBeGreaterThan(before);",
+        "expect(cooldownUntil).toBeGreaterThan(clock);",
+        "expect(cooldownUntil).toBeGreaterThan(new Date(0).getTime());",
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});
+
+test("reads a Temporal epoch property as an instant", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "const start = Temporal.Now.instant().epochMilliseconds;",
+        "expect(Temporal.Now.instant().epochMilliseconds - start).toBeLessThan(100);",
+      ].join("\n"),
+    ),
+  ).toEqual([3]);
+});
+
+test.each(["@stll/time", "temporal-polyfill/full"])(
+  "reads Temporal imported from %s as the wall clock",
+  async (source) => {
+    expect(
+      await lint(
+        [
+          'import { expect } from "bun:test";',
+          `import { Temporal } from "${source}";`,
+          "declare const cooldownUntil: number;",
+          "const clock = Temporal.Now.instant().epochMilliseconds;",
+          "expect(cooldownUntil).toBeGreaterThan(Temporal.Now.instant().epochMilliseconds);",
+          "expect(cooldownUntil).toBeGreaterThan(clock);",
+        ].join("\n"),
+      ),
+    ).toEqual([5]);
+  },
+);

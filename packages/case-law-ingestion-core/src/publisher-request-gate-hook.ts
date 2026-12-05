@@ -1,4 +1,4 @@
-// parser-output-unchanged: publisher request gate hook controls request pacing only; parsed output is unchanged.
+// parser-output-unchanged: The gate represents an absent cooldown with null and leaves response payloads unchanged.
 import { TaggedError } from "better-result";
 
 import type { PublisherGateId } from "./publisher-gates";
@@ -32,7 +32,7 @@ export type PublisherRequestSlot = ((signal?: AbortSignal) => Promise<void>) & {
   tryReserve: (signal?: AbortSignal) => Promise<boolean>;
   reserveImmediately: (signal?: AbortSignal) => Promise<void>;
   readCooldown: () => Promise<number | null>;
-  defer: (durationMs: number, signal?: AbortSignal) => Promise<number>;
+  defer: (durationMs: number, signal?: AbortSignal) => Promise<number | null>;
 };
 
 export type PublisherRequestGateImplementation = {
@@ -59,7 +59,7 @@ const createPassthroughSlot = (): PublisherRequestSlot =>
       defer: async (
         _durationMs: number,
         _signal?: AbortSignal,
-      ): Promise<number> => await Promise.resolve(0),
+      ): Promise<null> => await Promise.resolve(null),
     },
   );
 

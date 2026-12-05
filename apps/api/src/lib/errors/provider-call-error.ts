@@ -1,4 +1,5 @@
 import type { AIErrorKind, AIFailureCode } from "@stll/api-contract";
+import { TimeoutError } from "@stll/concurrency/with-timeout";
 import { declareFailureClass } from "@stll/errors";
 import type { FailureReason } from "@stll/errors";
 
@@ -300,19 +301,55 @@ const MODEL_DEADLINE_EXCEEDED_MESSAGE =
  * ends this way as well, and the error names no provider.
  */
 export class ModelDeadlineExceededError extends HandlerError {
-  readonly deadlineMs: number;
+  /**
+   * The deadline's length; undefined when a platform timer
+   * (`AbortSignal.timeout`) set it, whose signal does not state it.
+   */
+  readonly deadlineMs: number | undefined;
 
   static {
     declareFailureClass(this, "model_deadline_exceeded");
   }
 
-  constructor({ deadlineMs }: { deadlineMs: number }) {
+  constructor({
+    cause,
+    deadlineMs,
+  }: {
+    /** The timer's abort reason, which the runs it cut were aborted with. */
+    cause?: unknown;
+    deadlineMs: number | undefined;
+  }) {
     super({
       message: MODEL_DEADLINE_EXCEEDED_MESSAGE,
       status: 502,
       code: "ai_deadline_exceeded",
+      ...(cause === undefined ? {} : { cause }),
     });
     this.name = "ModelDeadlineExceededError";
     this.deadlineMs = deadlineMs;
   }
 }
+
+/**
+ * The deadline a run's abort reason names, or null for any other abort (its
+ * caller's cancellation). Both timers a run's signal can carry count: the
+ * shared `withTimeout` (`TimeoutError`) and the platform's
+ * `AbortSignal.timeout` (a `DOMException` named `TimeoutError`).
+ */
+export const deadlineCutOf = (
+  reason: unknown,
+): ModelDeadlineExceededError | null => {
+  if (TimeoutError.is(reason)) {
+    return new ModelDeadlineExceededError({
+      cause: reason,
+      deadlineMs: reason.timeoutMs,
+    });
+  }
+  if (reason instanceof DOMException && reason.name === "TimeoutError") {
+    return new ModelDeadlineExceededError({
+      cause: reason,
+      deadlineMs: undefined,
+    });
+  }
+  return null;
+};

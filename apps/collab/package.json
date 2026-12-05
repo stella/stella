@@ -14,8 +14,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@hocuspocus/extension-redis": "4.8.0",
-    "@hocuspocus/server": "^4.8.0",
+    "@hocuspocus/extension-redis": "4.9.0",
+    "@hocuspocus/server": "^4.9.0",
     "@stll/api-contract": "workspace:*",
     "@stll/errors": "workspace:*",
     "@stll/folio-core": "catalog:",
@@ -25,7 +25,7 @@
     "@t3-oss/env-core": "catalog:",
     "better-result": "catalog:",
     "crossws": "^0.4.16",
-    "ioredis": "~6.0.0",
+    "ioredis": "~6.1.0",
     "prosemirror-commands": "catalog:",
     "prosemirror-dropcursor": "catalog:",
     "prosemirror-gapcursor": "catalog:",
@@ -41,9 +41,9 @@
     "yjs": "catalog:"
   },
   "devDependencies": {
-    "@hocuspocus/provider": "^4.8.0",
+    "@hocuspocus/provider": "^4.9.0",
     "@stll/property-testing": "workspace:*",
-    "@stll/test-kit": "0.4.3",
+    "@stll/test-kit": "0.4.4",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:"
   },

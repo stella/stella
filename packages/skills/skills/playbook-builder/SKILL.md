@@ -19,8 +19,9 @@ draft that a person approves in the editor; you never approve it.
 
 - `save_playbook` creates and updates the playbook. Its schema is the
   authoring grammar; follow it.
-- `list_playbooks` with `playbook_id` reads the stored playbook: each
-  position's `sourceId` and the playbook's `updatedAt`.
+- `list_playbooks` with the playbook's id in `ids` and `detail: "full"` reads
+  the stored playbook as the one record's `detail`: each position's
+  `sourceId` and the playbook's `updatedAt`.
 - To find and read the user's contracts: `list_matters`, `list_documents`,
   `search_across_matters`, `read_content_across_matters`.
   `search_across_matters` has no matter filter; it spans every matter the

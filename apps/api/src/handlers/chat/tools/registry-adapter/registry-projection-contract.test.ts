@@ -62,6 +62,9 @@ import * as projectionModule from "@/api/lib/chat/projection-schema";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
+import { scanFile } from "@/api/lib/file-scan/scan";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import {
   SOFT_LAW_DOCUMENT_CLASS,
@@ -70,12 +73,14 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { SearchResult } from "@/api/lib/search/types";
+import { folioTemplatePlanEngine } from "@/api/lib/templates/house-style/folio-engine";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { isRecord } from "@/api/lib/type-guards";
 import { LEGISLATION_TOOL_HANDLERS } from "@/api/mcp/legislation-tools";
 import type { READ_CONTACT_COLUMNS } from "@/api/mcp/read-contact-columns";
 import { STELLA_TOOL_HANDLERS } from "@/api/mcp/stella-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { CASE_LAW_COVERAGE_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
@@ -85,6 +90,11 @@ import {
 } from "@/api/tests/helpers/invoice-tool-fixtures";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
+import {
+  reformatSourceFixture,
+  reformatTemplateFixture,
+} from "@/api/tests/helpers/reformat-docx-fixtures";
+import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
@@ -173,6 +183,7 @@ const WS = uid(1);
 
 /** The organization every fixture context is scoped to. */
 const ORGANIZATION_ID = toSafeId<"organization">("org_1");
+const FILE_DELIVERY_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
 
 /**
  * Extracted content is stored as a real per-org AES-GCM envelope, so the
@@ -475,6 +486,7 @@ type ContractCall = {
   tx?: () => unknown;
   /** Arms the module-level mocks this call depends on. */
   setup?: () => void;
+  testDependencies?: AuthorizedMcpRequestContext["testDependencies"];
   /** Declared outputRef paths this call exercises: each must resolve to ≥1 ref. */
   expectRefPaths: readonly string[];
   /**
@@ -627,6 +639,103 @@ const storedDecisionFixture = () =>
   }) satisfies Awaited<ReturnType<typeof readGatedDecisionWithDocument>>;
 
 const CONTRACT_CORPUS = {
+  read_file_delivery_text: [
+    {
+      mode: "oversized owned delivery",
+      buildArgs: () => ({
+        text_cursor: 0,
+        download_url: describeFileDelivery({
+          fileName: "agreement.docx",
+          contentType: DOCX_MIME_TYPE,
+          sizeBytes: FILE_DELIVERY_TEXT_MAX_BYTES + 1,
+          sha256: "a".repeat(64),
+          downloadUrl: "https://objects.example.test/agreement",
+          expiresAt: FILE_DELIVERY_FIXTURE_EXPIRY,
+          owner: {
+            organizationId: ORGANIZATION_ID,
+            userId: toSafeId<"user">("user_1"),
+            source: {
+              type: "temporary",
+              uploadId: toSafeId<"fileComparisonUpload">(uid(3001)),
+            },
+          },
+        }).downloadUrl,
+      }),
+      expectRefPaths: [],
+      expectPayloadContains: ['"status":"too_large"'],
+    },
+  ],
+  reformat_into_template_download: [
+    {
+      mode: "download",
+      buildArgs: (registry) => ({
+        document_id: entityRef(registry, uid(3002)),
+        template_id: uid(3003),
+      }),
+      tx: () => ({
+        query: {
+          entities: {
+            findFirst: async () => ({
+              workspaceId: toSafeId<"workspace">(WS),
+              kind: "document",
+              name: "Agreement",
+            }),
+          },
+        },
+        // The download records the template's use.
+        update: () => ({
+          set: () => ({ where: async () => await Promise.resolve() }),
+        }),
+      }),
+      testDependencies: {
+        reformatIntoTemplateDownload: {
+          engine: folioTemplatePlanEngine,
+          loadSourceDocument: async () => ({
+            status: "ok",
+            source: {
+              entityId: toSafeId<"entity">(uid(3002)),
+              workspaceId: toSafeId<"workspace">(WS),
+              parentId: null,
+              versionId: toSafeId<"entityVersion">(uid(3004)),
+              fileName: "Agreement.docx",
+              bytes: await reformatSourceFixture(),
+            },
+          }),
+          loadStoredTemplateSource: async () =>
+            Result.ok({
+              name: "House style",
+              fileName: "style.docx",
+              templateId: toSafeId<"template">(uid(3003)),
+              file: testDocxFile(await reformatTemplateFixture()),
+            }),
+          listHouseStyleTemplates: () =>
+            panic("The fixture selects a template"),
+          createEntityFromBuffer: () =>
+            panic("A download must not save a document"),
+          scanFile,
+          storeFileDelivery: async ({ bytes, contentType, fileName }) =>
+            await Promise.resolve(
+              Result.ok({
+                delivery: {
+                  fileName,
+                  contentType,
+                  sizeBytes: bytes.byteLength,
+                  sha256: "a".repeat(64),
+                  downloadUrl: "https://files.example.test/reformatted",
+                  expiresAt: FILE_DELIVERY_FIXTURE_EXPIRY,
+                },
+                uploadId: toSafeId<"fileComparisonUpload">(uid(3005)),
+              }),
+            ),
+        },
+      },
+      expectRefPaths: [],
+      expectPayloadContains: [
+        "https://files.example.test/reformatted",
+        "House style",
+      ],
+    },
+  ],
   list_matters: [
     {
       mode: "list",
@@ -649,7 +758,24 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: (refRegistry) => ({ matter_id: matterRef(refRegistry) }),
+      buildArgs: (refRegistry) => ({
+        ids: [matterRef(refRegistry)],
+        detail: "full",
+      }),
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              id: WS,
+              name: "Halvorsen retainer",
+              reference: "REF-1",
+              status: "active",
+              lastActivityAt: new Date("2026-01-01T00:00:00.000Z"),
+              createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            },
+          ],
+        ]),
+      }),
       setup: () => {
         readWorkspaceHandlerMock.mockResolvedValue({
           id: toSafeId<"workspace">(WS),
@@ -658,7 +784,7 @@ const CONTRACT_CORPUS = {
           externalId: null,
           externalChangeKey: null,
           importedAt: null,
-          name: "Acme retainer",
+          name: "Halvorsen retainer",
           reference: "REF-1",
           clientId: toSafeId<"contact">(uid(61)),
           leadUserId: null,
@@ -767,9 +893,9 @@ const CONTRACT_CORPUS = {
         ] satisfies Awaited<ReturnType<typeof readWorkspaceMembersHandler>>);
       },
       expectRefPaths: [
-        "matter.id",
-        "contacts[].contactId",
-        "overview.recentEntities[].entityId",
+        "matters[].id",
+        "matters[].detail.contacts[].contactId",
+        "matters[].detail.overview.recentEntities[].entityId",
       ],
     },
   ],
@@ -833,7 +959,7 @@ const CONTRACT_CORPUS = {
     {
       mode: "read",
       buildArgs: (refRegistry) => ({
-        entity_id: entityRef(refRegistry, uid(12)),
+        document_id: entityRef(refRegistry, uid(12)),
       }),
       tx: () => ({
         selectDistinct: () => chainable([{ id: WS }]),
@@ -929,7 +1055,7 @@ const CONTRACT_CORPUS = {
     {
       mode: "data-box",
       buildArgs: (refRegistry) => ({
-        entity_id: entityRef(refRegistry, uid(14)),
+        document_id: entityRef(refRegistry, uid(14)),
       }),
       // The legal reader opens the stored export itself; its own suites cover
       // the parse, and this call pins how its filed attachments project.
@@ -1052,7 +1178,7 @@ const CONTRACT_CORPUS = {
     {
       mode: "default with versions",
       buildArgs: (refRegistry) => ({
-        entity_id: entityRef(refRegistry, uid(16)),
+        document_id: entityRef(refRegistry, uid(16)),
         include_versions: true,
       }),
       tx: () => ({
@@ -1140,7 +1266,7 @@ const CONTRACT_CORPUS = {
     {
       mode: "specific version",
       buildArgs: (refRegistry) => ({
-        entity_id: entityRef(refRegistry, uid(16)),
+        document_id: entityRef(refRegistry, uid(16)),
         version_id: uid(21),
       }),
       tx: () => ({
@@ -1236,9 +1362,25 @@ const CONTRACT_CORPUS = {
     {
       mode: "detail",
       buildArgs: (refRegistry) => ({
-        task_id: entityRef(refRegistry, uid(26)),
+        ids: [entityRef(refRegistry, uid(26))],
+        detail: "full",
       }),
       tx: () => ({
+        select: selectQueue([
+          [
+            {
+              id: uid(26),
+              name: "File the brief",
+              status: "open",
+              priority: "high",
+              itemType: null,
+              dueDate: null,
+              matterId: WS,
+              matterName: "Halvorsen v. Brennick",
+              matterReference: "2026-001",
+            },
+          ],
+        ]),
         query: {
           entities: {
             findFirst: async () => ({
@@ -1287,7 +1429,12 @@ const CONTRACT_CORPUS = {
           },
         },
       }),
-      expectRefPaths: ["task.taskId", "task.links[].entity.id"],
+      expectRefPaths: [
+        "tasks[].id",
+        "tasks[].matterId",
+        "tasks[].detail.taskId",
+        "tasks[].detail.links[].entity.id",
+      ],
     },
   ],
   list_clauses: [
@@ -1329,8 +1476,22 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: () => ({ clause_id: uid(30) }),
+      buildArgs: () => ({ ids: [uid(30)], detail: "full" }),
       tx: () => ({
+        select: selectQueue([
+          [
+            {
+              id: uid(30),
+              title: "Confidentiality",
+              categoryId: uid(31),
+              language: "en",
+              description: "Standard NDA clause",
+              currentVersion: 1,
+              createdAt: new Date("2026-01-01"),
+              updatedAt: new Date("2026-01-01"),
+            },
+          ],
+        ]),
         $count: async () => 0,
         query: {
           clauses: {
@@ -1388,7 +1549,7 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: () => ({ playbook_id: uid(35) }),
+      buildArgs: () => ({ ids: [uid(35)], detail: "full" }),
       tx: () => ({
         query: {
           playbookDefinitions: {
@@ -1476,7 +1637,8 @@ const CONTRACT_CORPUS = {
             }),
           },
         },
-        // The scoped source lookup (`readablePositionSources`).
+        // The scoped source lookup (`readablePositionSources`), then the
+        // listed playbook the detail is attached to.
         select: selectQueue([
           [
             {
@@ -1486,11 +1648,21 @@ const CONTRACT_CORPUS = {
               workspaceName: "Supply matter",
             },
           ],
+          [
+            {
+              id: uid(35),
+              name: "NDA review",
+              description: "Mutual NDA playbook",
+              status: "draft",
+              createdAt: new Date("2026-01-01"),
+              updatedAt: new Date("2026-01-01"),
+            },
+          ],
         ]),
       }),
       expectRefPaths: [
-        "playbook.positions.items[].sources[].workspaceId",
-        "playbook.positions.items[].sources[].entityId",
+        "items[].detail.positions.items[].sources[].workspaceId",
+        "items[].detail.positions.items[].sources[].entityId",
       ],
     },
   ],
@@ -1557,7 +1729,7 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: () => ({ time_entry_id: uid(40) }),
+      buildArgs: () => ({ ids: [uid(40)], detail: "full" }),
       tx: () => ({
         query: {
           timeEntries: { findFirst: async () => ({ workspaceId: WS }) },
@@ -1587,9 +1759,9 @@ const CONTRACT_CORPUS = {
         ]),
       }),
       expectRefPaths: [
-        "entry.entityId",
-        "entry.entityReference.id",
-        "entry.workspaceId",
+        "entries[].entityId",
+        "entries[].entityReference.id",
+        "entries[].workspaceId",
       ],
     },
   ],
@@ -1624,8 +1796,28 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: () => ({ invoice_id: uid(46) }),
+      buildArgs: () => ({ ids: [uid(46)], detail: "full" }),
       tx: () => ({
+        select: selectQueue([
+          [
+            invoiceListRowFixture({
+              id: uid(46),
+              clientId: null,
+              matterShare: 2000,
+              invoiceNumber: "INV-2",
+              documentType: "invoice",
+              originalInvoiceId: null,
+              reference: "Halvorsen February",
+              status: "draft",
+              invoiceDate: "2026-02-01",
+              dueDate: "2026-03-01",
+              currency: "EUR",
+              totalAmount: 2000,
+              paidAmount: 500,
+              createdAtCursor: new Date("2026-02-01"),
+            }),
+          ],
+        ]),
         query: {
           invoices: {
             findFirst: async () =>
@@ -1636,7 +1828,7 @@ const CONTRACT_CORPUS = {
                 invoiceNumber: "INV-2",
                 documentType: "invoice",
                 originalInvoiceId: null,
-                reference: "Acme February",
+                reference: "Halvorsen February",
                 status: "draft",
                 invoiceDate: "2026-02-01",
                 taxableSupplyDate: "2026-02-01",
@@ -1758,21 +1950,21 @@ const CONTRACT_CORPUS = {
       }),
       expectPayloadContains: ['"paidAmount":500', '"outstandingAmount":1500'],
       expectRefPaths: [
-        "invoice.workspaceId",
-        "invoice.timeEntries[].workspaceId",
-        "invoice.timeEntries[].entityId",
-        "invoice.timeEntries[].entityReference.id",
-        "invoice.timeEntries[].entityReference.workspaceId",
-        "invoice.timeEntries[].entity.id",
-        "invoice.timeEntries[].entity.workspaceId",
-        "invoice.expenses[].workspaceId",
-        "invoice.expenses[].entityId",
-        "invoice.expenses[].entityReference.id",
-        "invoice.expenses[].entityReference.workspaceId",
-        "invoice.expenses[].entity.id",
-        "invoice.expenses[].entity.workspaceId",
-        "invoice.lines[].workspaceId",
-        "invoice.lines[].workspace.id",
+        "invoices[].detail.workspaceId",
+        "invoices[].detail.timeEntries[].workspaceId",
+        "invoices[].detail.timeEntries[].entityId",
+        "invoices[].detail.timeEntries[].entityReference.id",
+        "invoices[].detail.timeEntries[].entityReference.workspaceId",
+        "invoices[].detail.timeEntries[].entity.id",
+        "invoices[].detail.timeEntries[].entity.workspaceId",
+        "invoices[].detail.expenses[].workspaceId",
+        "invoices[].detail.expenses[].entityId",
+        "invoices[].detail.expenses[].entityReference.id",
+        "invoices[].detail.expenses[].entityReference.workspaceId",
+        "invoices[].detail.expenses[].entity.id",
+        "invoices[].detail.expenses[].entity.workspaceId",
+        "invoices[].detail.lines[].workspaceId",
+        "invoices[].detail.lines[].workspace.id",
       ],
     },
   ],
@@ -2286,7 +2478,7 @@ const CONTRACT_CORPUS = {
   read_guidance: [
     {
       mode: "read",
-      buildArgs: () => ({ document_id: uid(96) }),
+      buildArgs: () => ({ guidance_id: uid(96) }),
       setup: () => {
         readServedSoftLawMock.mockResolvedValue({
           ...guidanceFixture(uid(96)),
@@ -2553,7 +2745,21 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: () => ({ template_id: uid(60) }),
+      buildArgs: () => ({ ids: [uid(60)], detail: "full" }),
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              id: uid(60),
+              name: "Engagement letter",
+              fieldCount: 2,
+              tags: [],
+              whenToUse: "New client intake",
+              whenNotToUse: "Existing engagements",
+            },
+          ],
+        ]),
+      }),
       setup: () => {
         describeStoredTemplateMock.mockResolvedValue({
           name: "Engagement letter",
@@ -2840,7 +3046,14 @@ describe("registry projection contract", () => {
       test(`${toolName} (${call.mode}) projects with no undeclared UUID`, async () => {
         call.setup?.();
         const refRegistry = createChatRefRegistry();
-        const context = contextFor(toolName, call.tx?.() ?? {});
+        const baseContext = contextFor(toolName, call.tx?.() ?? {});
+        const context = {
+          ...baseContext,
+          testDependencies: {
+            ...baseContext.testDependencies,
+            ...call.testDependencies,
+          },
+        };
 
         const projectionSpy = spyOn(projectionModule, "projectForChat");
         const { result, fetched } = await recordOutboundFetches(

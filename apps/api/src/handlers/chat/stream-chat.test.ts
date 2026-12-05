@@ -5944,7 +5944,7 @@ describe("chat stream refs", () => {
         },
         {
           type: EventType.TOOL_CALL_ARGS,
-          delta: JSON.stringify({ matter_id: matterRef }),
+          delta: JSON.stringify({ ids: [matterRef] }),
           toolCallId: "tool-1",
         },
         // Shaped by the SDK's own normalizer, as `chat()` emits it: `input`
@@ -5954,7 +5954,7 @@ describe("chat stream refs", () => {
         // delivers the canonical arguments there.
         ...normalizeStreamChunk({
           type: EventType.TOOL_CALL_END,
-          input: { matter_id: matterRef },
+          input: { ids: [matterRef] },
           toolCallId: "tool-1",
           metadata: { tanstack: { toolName: "list_matters" } },
         }),
@@ -5998,11 +5998,11 @@ describe("chat stream refs", () => {
       }),
     );
 
-    expect(persistedInput).toEqual({ matter_id: matterRef });
+    expect(persistedInput).toEqual({ ids: [matterRef] });
     const toolCallEnd = clientChunks.find(
       (chunk) => chunk.type === EventType.TOOL_CALL_END,
     );
-    expect(toolCallEnd).toMatchObject({ input: { matter_id: workspaceId } });
+    expect(toolCallEnd).toMatchObject({ input: { ids: [workspaceId] } });
   });
 
   test("resolves the refs of a denied call's message in the snapshot the client reads", async () => {
@@ -6423,7 +6423,7 @@ describe("chat stream refs", () => {
                       id: "tool-1",
                       type: "function",
                       function: {
-                        arguments: JSON.stringify({ matter_id: matterRef }),
+                        arguments: JSON.stringify({ ids: [matterRef] }),
                         name: "list_matters",
                       },
                     },
@@ -6478,7 +6478,7 @@ describe("chat stream refs", () => {
                   id: "tool-1",
                   type: "function",
                   function: {
-                    arguments: JSON.stringify({ matter_id: workspaceId }),
+                    arguments: JSON.stringify({ ids: [workspaceId] }),
                     name: "list_matters",
                   },
                 },

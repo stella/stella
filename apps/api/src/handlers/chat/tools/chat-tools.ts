@@ -6,6 +6,10 @@ import {
 } from "@stll/api-contract";
 import { DOCX_SUGGESTION_SURFACE } from "@stll/api-contract/chat-docx-suggestions";
 import type { DocxSuggestionSurface } from "@stll/api-contract/chat-docx-suggestions";
+import {
+  CHAT_THREAD_CONTEXT_MODE,
+  type ChatThreadContextMode,
+} from "@stll/api-contract/chat-thread-shares";
 import { readSkillRequiredTools } from "@stll/skills";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -30,7 +34,10 @@ import { createAutoApplySuggestChangesTools } from "@/api/handlers/chat/tools/au
 import { createBoeTools } from "@/api/handlers/chat/tools/boe-tools";
 import { createBrowserControlTool } from "@/api/handlers/chat/tools/browser-control-tool";
 import { createBrowserSiteNotesTools } from "@/api/handlers/chat/tools/browser-site-notes-tools";
-import { createBusinessRegistryTools } from "@/api/handlers/chat/tools/business-registry-tools";
+import {
+  createBusinessRegistryFilingTools,
+  createBusinessRegistryTools,
+} from "@/api/handlers/chat/tools/business-registry-tools";
 import { createChatHistoryTools } from "@/api/handlers/chat/tools/chat-history-tools";
 import { auditChatToolExecutions } from "@/api/handlers/chat/tools/chat-tool-execution-audit";
 import { createConnectorTools } from "@/api/handlers/chat/tools/connector-tools";
@@ -130,6 +137,10 @@ import type {
   ChatUIToolsFor,
 } from "@/api/lib/chat/chat-tool-types";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import {
+  personalContextAllowed,
+  type PersonalContextInput,
+} from "@/api/lib/chat/thread-context-mode";
 import type { ChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { authorizeDocumentWriteAccess } from "@/api/lib/entities/authorize-document-write";
 import type {
@@ -147,6 +158,8 @@ import { FIELD_VALUE_WRITE_PERMISSIONS } from "@/api/lib/fields/write-field";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import type { SignedDownloadSource } from "@/api/lib/s3-presign";
+import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -347,6 +360,9 @@ type ChatExecutionTools = ChatCodeModeToolMap;
 type SkillTools = ReturnType<typeof createSkillTools>;
 type SkillPackageTools = ReturnType<typeof createSkillPackageTools>;
 type BusinessRegistryTools = ReturnType<typeof createBusinessRegistryTools>;
+type BusinessRegistryFilingTools = ReturnType<
+  typeof createBusinessRegistryFilingTools
+>;
 type CounterpartyCheckTools = ReturnType<typeof createCounterpartyCheckTools>;
 type BoeTools = ReturnType<typeof createBoeTools>;
 type BrowserControlTools = ReturnType<typeof createBrowserControlTool>;
@@ -418,6 +434,7 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   SkillPackageTools &
   CurrentSkillEditTools &
   BusinessRegistryTools &
+  BusinessRegistryFilingTools &
   CounterpartyCheckTools &
   BoeTools &
   BrowserControlTools &
@@ -486,6 +503,12 @@ export type GetChatToolsProps = {
     Pick<Parameters<typeof createShowAppTool>[0], "origin"> | undefined;
   featureAccessSnapshot?: FeatureAccessSnapshot | undefined;
   testDependencies?: ChatRegistryContextDeps["testDependencies"] | undefined;
+  /**
+   * What the turn may draw on that is one person's own
+   * (`personalContextAllowed`); the sender's thread decides it. Omitted
+   * for tool sets built outside a thread's turn, which are private.
+   */
+  contextMode?: ChatThreadContextMode | undefined;
   /** Deployment gate; injectable so both disabled and enabled toolsets test. */
   memoryEnabled?: boolean | undefined;
   calendarTools?: ReturnType<typeof createCalendarTools> | undefined;
@@ -551,6 +574,11 @@ export type GetChatToolsProps = {
    * call refused as defective in one toolset stays refused in the others.
    */
   toolDefectMemo: ChatToolDefectMemo;
+  /**
+   * Who a download link a tool issues is bound to: the member's browser
+   * session (`callerDownloadSource(session)`), or a background caller.
+   */
+  downloadSource: SignedDownloadSource;
   /** Rebuilds live authority for each delayed registry read or write. */
   resolveCurrentExecutionContext?: Parameters<
     typeof buildChatWriteTools
@@ -662,6 +690,9 @@ export type GetChatToolsProps = {
   recordAuditEvent?: AuditRecorder | undefined;
   /** Records reads that run without an approval, such as `load-skill`. */
   recordReadAuditEvent?: AuditRecorder | undefined;
+  /** The operation a skill loaded in this turn counts as a use for; absent
+   *  where loads are not counted. */
+  skillUseOperationKey?: LibraryUseOperationKey | undefined;
   /**
    * Execution-time matter provenance for durable memories created during this
    * turn. The resolver must include the initial prompt/thread scope and refs
@@ -969,6 +1000,58 @@ const createSecretToolsForTurn = ({
   });
 };
 
+/**
+ * What a turn offers of the tools that act with one person's own context
+ * (`personalContextAllowed`): all of them in a private thread, none of them
+ * in a shared one. Validation registers every tool a stored call may name.
+ */
+const personalToolsForTurn = (
+  props: GetChatToolsProps,
+  forValidation: boolean,
+) => {
+  const allowed = (input: PersonalContextInput): boolean =>
+    forValidation ||
+    personalContextAllowed(
+      props.contextMode ?? CHAT_THREAD_CONTEXT_MODE.private,
+      input,
+    );
+  const { purpose = CHAT_TOOL_SET_PURPOSE.run } = props;
+  return {
+    browserExtension: allowed("browser") ? props.browserExtension : undefined,
+    calendarTools: allowed("calendar") ? props.calendarTools : undefined,
+    connectorTools: allowed("externalConnectors")
+      ? createConnectorToolsForTurn({
+          safeDb: props.safeDb,
+          organizationId: props.organizationId,
+          userId: props.userId,
+          delegationDepth: props.delegationDepth,
+          memberRole: props.memberRole,
+          purpose,
+        })
+      : {},
+    memoryEnabled: allowed("memoryWrites") && resolveMemoryEnabled(props),
+    pastChats: allowed("pastChats"),
+    // The chat's own history stays readable; other chats only where past
+    // chats are.
+    historyScope: allowed("pastChats")
+      ? props.pastChatScope
+      : { type: PAST_CHAT_SCOPE_TYPE.none },
+    secretTools: allowed("secrets")
+      ? createSecretToolsForTurn({
+          delegationDepth: props.delegationDepth,
+          memberRole: props.memberRole,
+          organizationId: props.organizationId,
+          purpose,
+          recordAuditEvent: props.recordAuditEvent,
+          safeDb: props.safeDb,
+          threadId: props.threadId,
+          thirdPartyBoundary: props.thirdPartyBoundary,
+          userId: props.userId,
+        })
+      : {},
+  };
+};
+
 const resolveMemoryEnabled = (props: GetChatToolsProps) => {
   if (props.memoryEnabled !== undefined) {
     return props.memoryEnabled;
@@ -1007,6 +1090,23 @@ const nativeSourceTools = ({
         )
       : {},
 });
+
+/**
+ * The Czech Collection of Deeds rides on the Czech company register: an
+ * organization without it pays no tokens. Filings name people and carry whole
+ * documents, so anonymized or source-scoped turns never see them.
+ */
+export const businessRegistryFilingToolsForTurn = ({
+  sourceScopes,
+  thirdPartyBoundary,
+  ...options
+}: Parameters<typeof createBusinessRegistryFilingTools>[0] & {
+  sourceScopes: readonly ChatSourceScope[];
+  thirdPartyBoundary: ChatThirdPartyBoundary;
+}) =>
+  thirdPartyBoundary.type === "raw" && sourceScopes.length === 0
+    ? createBusinessRegistryFilingTools(options)
+    : {};
 
 type CreateConnectorToolsForTurnProps = Pick<
   GetChatToolsProps,
@@ -1102,12 +1202,12 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     activeFile,
     refRegistry,
     toolDefectMemo,
+    downloadSource,
     resolveCurrentExecutionContext,
     thirdPartyBoundary,
     hasActiveDocxEditClient,
     hasActiveDocxFileClient,
     docxSuggestionSurface,
-    browserExtension,
     webSearchEnabled,
     webSearchProviders,
     externalTools = {},
@@ -1121,6 +1221,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     activeSkillContext,
     recordAuditEvent,
     recordReadAuditEvent,
+    skillUseOperationKey,
     resolveMemorySourceWorkspaceIds,
     workspaceStatusById,
     editApplyMode = DEFAULT_CHAT_EDIT_APPLY_MODE,
@@ -1131,8 +1232,9 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     promptCachingEnabled = false,
     usageLane,
   } = props;
-  const memoryEnabled = resolveMemoryEnabled(props);
   const forValidation = purpose === CHAT_TOOL_SET_PURPOSE.validation;
+  const personal = personalToolsForTurn(props, forValidation);
+  const { memoryEnabled } = personal;
   const skillDeclarations = honouredSkillDeclarations({
     activeSkillContext,
     forValidation,
@@ -1142,25 +1244,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     organizationId,
     scopedDb,
   });
-  const secretTools = createSecretToolsForTurn({
-    delegationDepth: props.delegationDepth,
-    memberRole,
-    organizationId,
-    purpose,
-    recordAuditEvent,
-    safeDb,
-    threadId,
-    thirdPartyBoundary,
-    userId,
-  });
-  const connectorTools = createConnectorToolsForTurn({
-    safeDb,
-    organizationId,
-    userId,
-    delegationDepth: props.delegationDepth,
-    memberRole,
-    purpose,
-  });
+  const { connectorTools, secretTools } = personal;
   // The nested review request sends the selected documents to the configured
   // model. Until that request accepts the chat anonymization boundary, do not
   // advertise a tool whose raw file reads would contradict anonymized mode.
@@ -1232,6 +1316,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     recordReadAuditEvent,
     safeDb,
     skills: skillMetadata,
+    skillUseOperationKey,
     userId,
   });
   const skillPackageTools = createSkillPackageTools({
@@ -1275,6 +1360,16 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     ),
     scopeCall: businessRegistryCallScope(registryScope),
   });
+  const businessRegistryFilingTools = businessRegistryFilingToolsForTurn({
+    enabledHandlers: businessRegistryHandlers,
+    organizationId,
+    userId,
+    scopedDb,
+    refRegistry,
+    downloadSource,
+    sourceScopes,
+    thirdPartyBoundary,
+  });
   // Findings name natural persons with birth dates and identifiers, which the
   // anonymization boundary cannot redact, so anonymized chat never sees them.
   const counterpartyCheckTools =
@@ -1288,7 +1383,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     thirdPartyBoundary,
   });
   const { browserControlTools, browserSiteNotesTools } = browserToolsForTurn({
-    browserExtension,
+    browserExtension: personal.browserExtension,
     forValidation,
     organizationId,
     recordAuditEvent,
@@ -1405,7 +1500,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const historyTools = createChatHistoryTools({
     excludedMessageIds: excludedChatHistoryMessageIds,
     organizationId,
-    pastChatScope,
+    pastChatScope: personal.historyScope,
     refRegistry,
     safeDb,
     threadId,
@@ -1425,12 +1520,14 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   // The approval-gated widening only exists when the default search is
   // narrower than all chats. Validation registers it regardless, since a
   // persisted call may come from a turn with a different scope.
-  const pastChatTools = {
-    [SEARCH_PAST_CHATS_TOOL_NAME]: searchPastChatsTool,
-    ...(pastChatScope.type === PAST_CHAT_SCOPE_TYPE.matters || forValidation
-      ? { [SEARCH_ALL_PAST_CHATS_TOOL_NAME]: searchAllPastChatsTool }
-      : {}),
-  };
+  const pastChatTools = personal.pastChats
+    ? {
+        [SEARCH_PAST_CHATS_TOOL_NAME]: searchPastChatsTool,
+        ...(pastChatScope.type === PAST_CHAT_SCOPE_TYPE.matters || forValidation
+          ? { [SEARCH_ALL_PAST_CHATS_TOOL_NAME]: searchAllPastChatsTool }
+          : {}),
+      }
+    : {};
   // Memory writes audit like the REST memories handlers, so the tool
   // needs a recorder and explicit provenance; callers without either
   // (schema-only construction) get no remember tool rather than an
@@ -1612,13 +1709,14 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
         : createShowVisualTools(props.visualTools)),
       ...turnApps.tools,
       ...orgTools,
-      ...props.calendarTools,
+      ...personal.calendarTools,
       ...secretTools,
       ...connectorTools,
       ...executionTools,
       ...skillTools,
       ...skillPackageTools,
       ...businessRegistryTools,
+      ...businessRegistryFilingTools,
       ...counterpartyCheckTools,
       ...boeTools,
       ...browserControlTools,
@@ -1730,10 +1828,17 @@ export const getChatTools = (props: GetChatToolsProps): ChatToolMap => {
   });
 };
 
+/** The download source of a tool set built only for its schemas or names. */
+export const NEVER_EXECUTED_DOWNLOAD_SOURCE: SignedDownloadSource = {
+  kind: "background",
+  reason: "tool set built without execution",
+};
+
 type GetChatValidationToolsProps = Omit<
   GetChatToolsProps,
   | "featureAccessSnapshot"
   | "docxSuggestionSurface"
+  | "downloadSource"
   | "hasActiveDocxEditClient"
   | "hasActiveDocxFileClient"
   | "purpose"
@@ -1764,4 +1869,5 @@ export const getChatValidationTools = (
     // Persisted calls may come from either surface; the file overlay's
     // operation set is the superset.
     docxSuggestionSurface: DOCX_SUGGESTION_SURFACE.fileOverlay,
+    downloadSource: NEVER_EXECUTED_DOWNLOAD_SOURCE,
   });

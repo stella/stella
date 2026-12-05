@@ -127,11 +127,12 @@ const NSS_SESSION_PAGE = `<html><body><form>
   <input type="hidden" name="__RequestVerificationToken" value="conformance" />
 </form></body></html>`;
 
-/** A search that matched nothing renders no rows and no `currParams`. */
-const NSS_NO_RESULTS_PAGE = "<html><body><table></table></body></html>";
+/** A counted empty search renders no rows and no `currParams`. */
+const NSS_NO_RESULTS_PAGE =
+  "<html><body><p>Počet nalezených záznamů: 0</p><table></table></body></html>";
 
 /** The Tribunal portal's print view, holding one ruling on its only page. */
-const TK_ONE_ROW_LISTING = `<html><body>
+const TK_ONE_ROW_LISTING = `<html><body><form id="wyszukiwanie">
   <span>Strona wyników: 1 z 1</span>
   <table><tbody id="wyszukiwanie:dataTable_data"><tr data-ri="0"><td>
     <div id="wyszukiwanie:dataTable:0:dokument_:dokument">
@@ -140,7 +141,7 @@ const TK_ONE_ROW_LISTING = `<html><body>
       <br />
     </div>
   </td></tr></tbody></table>
-</body></html>`;
+</form></body></html>`;
 
 /** A case page whose record states nothing and which holds no ruling tab. */
 const TK_EMPTY_CASE_PAGE =
@@ -415,6 +416,12 @@ const ADAPTER_CONFORMANCE = {
     exhaustedSource: () =>
       jsonResponse({ head: { vars: [] }, results: { bindings: [] } }),
     maxSteadyStateCursors: 4,
+    maxSteadyStatePositions: 1,
+  },
+  [ADAPTER_KEYS.COE_ECHR]: {
+    disposition: "exercised",
+    exhaustedSource: () => jsonResponse({ resultcount: 0, results: [] }),
+    maxSteadyStateCursors: 10,
     maxSteadyStatePositions: 1,
   },
   [ADAPTER_KEYS.UK_FCL]: {

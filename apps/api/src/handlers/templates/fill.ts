@@ -7,19 +7,27 @@ import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { fileDeliveryTextQuery } from "@/api/lib/file-delivery/delivery";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observedResponse } from "@/api/lib/observability/server-error-answer";
-import { DOCX_EXT_RE, sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { secureDocumentResponse } from "@/api/lib/secure-document-response";
-import { fillDiagnosticHeaders } from "@/api/lib/templates/fill-diagnostic-headers";
+import { callerDownloadSource } from "@/api/lib/s3-presign";
+import {
+  DOCX_EXT_RE,
+  sanitizeFilenamePreservingExtension,
+} from "@/api/lib/sanitize-filename";
+import {
+  deliverTemplateFill,
+  type RenderedTemplateFill,
+} from "@/api/lib/templates/fill-delivery";
 import { recordTemplateFill } from "@/api/lib/templates/record-use";
 import {
   scanTemplateUpload,
@@ -31,7 +39,7 @@ import { fillTemplateDocx } from "@/api/lib/templates/template-fill-service";
 import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 import { scanTemplateOutput } from "@/api/lib/templates/validate-template-output";
 import { isRecord } from "@/api/lib/type-guards";
-import { DOCX_MIME_TYPE, OCTET_STREAM_MIME_TYPE } from "@/api/mime-types";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 const fillBodySchema = v.object({
   file: fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument }),
@@ -44,6 +52,7 @@ const fillBodySchema = v.object({
 
 const fillQuerySchema = v.object({
   format: v.exactOptional(v.picklist(["docx", "pdf"])),
+  ...fileDeliveryTextQuery,
 });
 
 type FillProps = {
@@ -90,7 +99,7 @@ export const fillHandler = async ({
   userId,
   body: { file, values: valuesJson },
   query: { format = "docx" },
-}: FillProps) => {
+}: FillProps): Promise<Response | RenderedTemplateFill> => {
   if (file.type !== DOCX_MIME_TYPE) {
     return new Response(
       JSON.stringify({
@@ -145,7 +154,7 @@ export const fillHandler = async ({
   if (Result.isError(scanned)) {
     return templateUploadRejectionResponse(scanned.error);
   }
-  const sourceName = sanitizeFilename(file.name);
+  const sourceName = sanitizeFilenamePreservingExtension(file.name);
 
   const result = await fillTemplateDocx({
     source: { name: sourceName, fileName: sourceName, file: scanned.value },
@@ -217,8 +226,6 @@ export const fillHandler = async ({
     "template-fill.record-analytics",
   );
 
-  const additionalHeaders = fillDiagnosticHeaders({ diagnostics, format });
-
   // PDF conversion via Gotenberg
   if (format === "pdf") {
     const scannedOutput = await scanTemplateOutput({
@@ -254,25 +261,20 @@ export const fillHandler = async ({
     const pdfName = DOCX_EXT_RE.test(sourceName)
       ? sourceName.replace(DOCX_EXT_RE, ".pdf")
       : `${sourceName}.pdf`;
-    return secureDocumentResponse({
-      additionalHeaders,
+    return {
       body: new Uint8Array(pdfResult.value.buffer),
-      // Octet-stream, not application/pdf: see OCTET_STREAM_MIME_TYPE.
-      contentType: OCTET_STREAM_MIME_TYPE,
-      disposition: "attachment",
-      fileName: sanitizeFilename(pdfName),
-    });
+      contentType: PDF_MIME_TYPE,
+      diagnostics,
+      fileName: sanitizeFilenamePreservingExtension(`filled-${pdfName}`),
+    };
   }
 
-  return secureDocumentResponse({
-    additionalHeaders,
+  return {
     body: new Uint8Array(result.file.bytes),
-    // Octet-stream, not the DOCX mime type: the API client decodes
-    // octet-stream as an `ArrayBuffer`; the DOCX type travels in the filename.
-    contentType: OCTET_STREAM_MIME_TYPE,
-    disposition: "attachment",
-    fileName: sanitizeFilename("filled.docx"),
-  });
+    contentType: DOCX_MIME_TYPE,
+    diagnostics,
+    fileName: sanitizeFilenamePreservingExtension(`filled-${sourceName}`),
+  };
 };
 
 const config = {
@@ -280,29 +282,26 @@ const config = {
   contract: "patch",
   contentDelivery: {
     type: "none",
-    reason: "Renders the template uploaded in this request.",
+    reason: "Delivers the rendered template uploaded in this request.",
   },
   description:
     "Fill a template with values. 'values' maps each field path to its " +
     'value, e.g. {"tenant.name": "ACME Sp. z o.o.", "signing_date": ' +
     '"2026-06-08"}. Registry lookups, composite fields, formula fields, ' +
     "and AI-fillable fields are resolved automatically; AI-fillable fields " +
-    "are drafted when you omit them.",
+    "are drafted when you omit them. Returns an expiring download for DOCX or PDF, plus fill diagnostics.",
   permissions: { template: ["use"] },
   accountAccess: ACCOUNT_ACCESS.standard,
   access: "write",
   mcp: { type: "tool", name: "fill_template" },
   transport: {
-    type: "file-both",
+    type: "file-input",
     input: { field: "file", required: true, mediaTypes: [DOCX_MIME_TYPE] },
-    // Octet-stream on the wire regardless of the rendered format; see
-    // OCTET_STREAM_MIME_TYPE.
-    response: { mediaTypes: [OCTET_STREAM_MIME_TYPE] },
     alternative: {
       type: "partial",
       via: ["templates.fills.create"],
       limitation:
-        "the template must already be stored, and the filled document lands in a matter instead of coming back as bytes",
+        "the template must already be stored, and the filled document is saved into a matter",
     },
   },
   body: fillBodySchema,
@@ -311,7 +310,7 @@ const config = {
 
 const fillTemplateHandler = createSafeRootHandler(
   config,
-  async function* ({ safeDb, scopedDb, session, user, body, query }) {
+  async function* ({ safeDb, scopedDb, session, user, body, query, request }) {
     const result = yield* Result.await(
       Result.tryPromise({
         try: async () =>
@@ -331,7 +330,23 @@ const fillTemplateHandler = createSafeRootHandler(
           }),
       }),
     );
-    return Result.ok(result);
+    return Result.ok(
+      result instanceof Response
+        ? result
+        : yield* Result.await(
+            deliverTemplateFill({
+              filled: result,
+              organizationId: session.activeOrganizationId,
+              readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+              scopedDb,
+              signal: request.signal,
+              source: callerDownloadSource(session),
+              userId: user.id,
+              includeText: query.include_text,
+              textCursor: query.text_cursor,
+            }),
+          ),
+    );
   },
 );
 

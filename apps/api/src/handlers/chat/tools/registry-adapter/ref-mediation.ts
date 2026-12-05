@@ -11,7 +11,7 @@ import type {
   RefMediationEntry,
   RegistryReadToolName,
 } from "./ref-field-map";
-import { READ_TOOL_REF_FIELD_MAP } from "./ref-field-map";
+import { callInputRefs, READ_TOOL_REF_FIELD_MAP } from "./ref-field-map";
 
 /**
  * Input-side ref mediation: replace the chat refs a model passes as tool args
@@ -150,7 +150,10 @@ export const dehydrateInputRefs = ({
   refRegistry: ChatRefRegistry;
 }): Result<DehydratedInput, ChatToolError> =>
   dehydrateRefs({
-    inputRefs: requireProjectableReadEntry(toolName).inputRefs,
+    inputRefs: callInputRefs(
+      toolName,
+      requireProjectableReadEntry(toolName).inputRefs,
+    ),
     args,
     refRegistry,
   });

@@ -5,11 +5,13 @@ import {
   BUSINESS_REGISTRY_SEARCH_CAPABILITIES,
   type BusinessRegistrySlug,
 } from "@stll/api-contract";
-import type {
-  DesktopRegistryConfig,
-  DesktopRegistryDefaultFormat,
-  DesktopRegistrySearchResponse,
-  DesktopRegistrySearchResult,
+import {
+  DESKTOP_TRADE_LICENCE_PREVIEW_LIMIT,
+  DESKTOP_TRADE_LICENCE_SUBJECT_MAX_LENGTH,
+  type DesktopRegistryConfig,
+  type DesktopRegistryDefaultFormat,
+  type DesktopRegistrySearchResponse,
+  type DesktopRegistrySearchResult,
 } from "@stll/api-contract/desktop-registry";
 import { BUSINESS_REGISTRY_FORMAT_CAPABILITIES } from "@stll/business-registries/default-formats";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -19,6 +21,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { templateLookupFormats } from "@/api/db/schema";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
+import { activeAresLicenceSubjects } from "@/api/lib/business-registries/ares-licences";
 import {
   getOrganizationRegistryDispatch,
   getOrganizationRegistryHandler,
@@ -29,6 +32,7 @@ import {
   executeRegistryLookup,
   type LoadRegistryWebSearch,
   NO_REGISTRY_WEB_SEARCH,
+  registryConfigurationRequired,
 } from "@/api/lib/business-registries/dispatch";
 import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 import {
@@ -189,13 +193,7 @@ export const searchDesktopRegistry = async (
     return Result.err(configured.error);
   }
   if (!configured.value.isDeployAvailable()) {
-    return Result.err(
-      new HandlerError({
-        status: 428,
-        code: "registry_configuration_required",
-        message: "Business registry configuration is required",
-      }),
-    );
+    return Result.err(registryConfigurationRequired(registry));
   }
   const loadWebSearch: LoadRegistryWebSearch =
     context.testDependencies?.loadWebSearch ??
@@ -228,10 +226,12 @@ export const searchDesktopRegistry = async (
   const lookup = await executeRegistryLookup({
     loadWebSearch,
     observer,
+    organizationId: context.organizationId,
     permit: grantThirdPartyOutboundPermit(),
     handler: configured.value,
     query,
     limit: SEARCH_LIMIT,
+    detail: registry === "ares" ? "full" : undefined,
   });
   if (lookup instanceof HandlerError) {
     return Result.err(lookup);
@@ -256,6 +256,23 @@ export const searchDesktopRegistry = async (
       0,
       DESKTOP_REGISTRY_RENDERED_TEXT_MAX_LENGTH,
     );
+    const rzp =
+      hit.details?.registry === "ares" ? hit.details.company.rzp : undefined;
+    let tradeRegister: DesktopRegistrySearchResult["tradeRegister"];
+    if (rzp?.status === "complete") {
+      tradeRegister = {
+        status: rzp.status,
+        activeLicences: activeAresLicenceSubjects(rzp.licences)
+          .slice(0, DESKTOP_TRADE_LICENCE_PREVIEW_LIMIT)
+          .map(
+            (subject) =>
+              subject?.slice(0, DESKTOP_TRADE_LICENCE_SUBJECT_MAX_LENGTH) ??
+              null,
+          ),
+      };
+    } else if (rzp?.status === "not_found" || rzp?.status === "unavailable") {
+      tradeRegister = { status: rzp.status };
+    }
     return {
       id: hit.id,
       name: hit.name,
@@ -264,6 +281,7 @@ export const searchDesktopRegistry = async (
         DESKTOP_REGISTRY_RENDERED_TEXT_MAX_LENGTH,
       ),
       rendered,
+      ...(tradeRegister && { tradeRegister }),
     };
   };
   if (lookup.type === "lookup") {
@@ -285,9 +303,11 @@ export const searchDesktopRegistry = async (
         const detail = await executeRegistryLookup({
           loadWebSearch,
           observer,
+          organizationId: context.organizationId,
           permit: grantThirdPartyOutboundPermit(),
           handler: configured.value,
           query: hit.id,
+          detail: registry === "ares" ? "full" : undefined,
         });
         if (detail instanceof HandlerError) {
           return Result.err(detail);
@@ -439,20 +459,16 @@ export const formatDesktopRegistry = async (
     return Result.err(configured.error);
   }
   if (!configured.value.isDeployAvailable()) {
-    return Result.err(
-      new HandlerError({
-        status: 428,
-        code: "registry_configuration_required",
-        message: "Business registry configuration is required",
-      }),
-    );
+    return Result.err(registryConfigurationRequired(registry));
   }
   const lookup = await executeRegistryLookup({
     loadWebSearch: NO_REGISTRY_WEB_SEARCH,
     observer,
+    organizationId: context.organizationId,
     permit: grantThirdPartyOutboundPermit(),
     handler: configured.value,
     query: id,
+    detail: registry === "ares" ? "full" : undefined,
   });
   if (lookup instanceof HandlerError) {
     return Result.err(lookup);

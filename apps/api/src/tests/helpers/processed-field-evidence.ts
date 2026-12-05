@@ -20,6 +20,7 @@ import { assemblePlNsaDecision } from "@stll/case-law-adapters/pl-nsa";
 import { PL_NSA_SNAPSHOT } from "@stll/case-law-adapters/pl-nsa-dataset";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
 import { parseFindokDecisionXml as uncheckedParseFindokDecisionXml } from "@stll/case-law-parsers/at-findok";
+import { parseEchrDecisionDocx } from "@stll/case-law-parsers/coe-echr";
 import { parseCzIsirDecision as parseCzIsirDecisionUnguarded } from "@stll/case-law-parsers/cz-isir";
 import { parseNsDecisionHtml as uncheckedParseNsDecisionHtml } from "@stll/case-law-parsers/cz-ns";
 import { parseNssDecisionHtml as uncheckedParseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
@@ -492,6 +493,17 @@ const readCzIsir: EvidenceReader = async (fixture) => {
 
 /** Every source's reader, or `null` where its declaration names no recording. */
 export const PROCESSED_FIELD_EVIDENCE_READERS = {
+  "coe-echr": async (fixture) => {
+    const itemId = "001-181821";
+    const parsed = await guardParser(parseEchrDecisionDocx)({
+      docx: await Bun.file(fixture).bytes(),
+      itemId,
+      sourceUrl: `https://hudoc.echr.coe.int/eng?i=${itemId}`,
+      caseNumber: "40160/12",
+      court: "European Court of Human Rights",
+    });
+    return [{ id: fixture, ast: parsed.unwrap().documentAst }];
+  },
   "cz-regional": readCzRegional,
   "cz-ns": readCzNs,
   "cz-nss": readCzNss,

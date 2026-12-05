@@ -483,7 +483,7 @@ describe("contact discovery", () => {
   test("lists internal contact ids through the curated MCP tool", async () => {
     const server = startMockServer((request) => {
       expect(request.params.name).toBe("list_contacts");
-      expect(request.params.arguments).toEqual({ limit: 1, q: "Acme" });
+      expect(request.params.arguments).toEqual({ limit: 1, query: "Acme" });
       return {
         toolPayload: {
           items: [
@@ -703,29 +703,38 @@ describe("list rendering and pagination (S4)", () => {
     expect(server.requests).toHaveLength(50);
   });
 
-  test("single-read flip renders a single object, not a table", async () => {
+  test("a full read sends ids and detail and returns the page's one record", async () => {
+    const matterId = "11111111-1111-4111-8111-111111111111";
     const server = startMockServer(() => ({
       toolPayload: {
-        matter: { id: "m1", name: "Acme" },
-        overview: {},
-        contacts: [],
-        members: [],
+        matters: [
+          {
+            id: matterId,
+            name: "Acme",
+            detail: { overview: {}, contacts: [], members: [] },
+          },
+        ],
+        nextCursor: null,
       },
     }));
     const result = await runCli({
-      args: ["matter", "list", "--matter-id", "m1", "--json"],
+      args: ["matter", "list", "--ids", matterId, "--detail", "full", "--json"],
       url: server.url,
       token: READ,
     });
     await server.stop();
     expect(result.exitCode).toBe(0);
-    const output: { matter: unknown } = JSON.parse(result.stdout);
-    expect(output.matter).toEqual({
-      id: "m1",
-      name: "Acme",
-    });
+    const output: { matters: unknown } = JSON.parse(result.stdout);
+    expect(output.matters).toEqual([
+      {
+        id: matterId,
+        name: "Acme",
+        detail: { overview: {}, contacts: [], members: [] },
+      },
+    ]);
     expect(server.requests.at(0)?.params.arguments).toEqual({
-      matter_id: "m1",
+      ids: [matterId],
+      detail: "full",
     });
   });
 });
@@ -736,7 +745,7 @@ describe("windowed text (S4)", () => {
       toolPayload: { name: "Doc", text: "THE FULL BODY", nextCursor: null },
     }));
     const result = await runCli({
-      args: ["document", "content", "--entity-id", "e1"],
+      args: ["document", "content", "--document-id", "e1"],
       url: server.url,
       token: READ,
     });
@@ -892,7 +901,7 @@ describe("windowed text (S4)", () => {
     ];
     const server = startMockServer(() => ({ toolPayload: { items } }));
     const result = await runCli({
-      args: ["document", "content", "--entity-id", "e1", "--json"],
+      args: ["document", "content", "--document-id", "e1", "--json"],
       url: server.url,
       token: READ,
     });
@@ -1379,7 +1388,7 @@ describe("error tiers -> exit codes (S4)", () => {
           code: "validation_error",
           message: "Invalid input",
           issues: [
-            { path: "matter_id", message: "Required" },
+            { path: "status", message: "Required" },
             { path: "", message: "at least one filter is required" },
           ],
         },
@@ -1396,7 +1405,7 @@ describe("error tiers -> exit codes (S4)", () => {
     expect(result.stderr).toContain("error: Invalid input");
     // A field issue renders as `  <flag>: <message>`; a root issue (empty path)
     // renders its message without a bare `: ` prefix.
-    expect(result.stderr).toContain("  --matter-id: Required");
+    expect(result.stderr).toContain("  --status: Required");
     expect(result.stderr).toContain("  at least one filter is required");
   });
 });
@@ -1595,7 +1604,7 @@ describe("template persistence discriminator split", () => {
         "11111111-1111-4111-8111-111111111111",
         "--matter-id",
         "22222222-2222-4222-8222-222222222222",
-        "--entity-id",
+        "--document-id",
         "33333333-3333-4333-8333-333333333333",
         "--idempotency-key",
         "retry_1",
@@ -1632,7 +1641,7 @@ describe("template persistence discriminator split", () => {
         "11111111-1111-4111-8111-111111111111",
         "--matter-id",
         "22222222-2222-4222-8222-222222222222",
-        "--entity-id",
+        "--document-id",
         "33333333-3333-4333-8333-333333333333",
         "--idempotency-key",
         "retry_1",
@@ -1651,7 +1660,7 @@ describe("template persistence discriminator split", () => {
       action: "create_version",
       template_id: "11111111-1111-4111-8111-111111111111",
       matter_id: "22222222-2222-4222-8222-222222222222",
-      entity_id: "33333333-3333-4333-8333-333333333333",
+      document_id: "33333333-3333-4333-8333-333333333333",
       idempotency_key: "retry_1",
       values: { "tenant.name": "ACME" },
     });
@@ -2078,8 +2087,8 @@ describe("feedback (S4)", () => {
         report,
         approval_token: APPROVAL_TOKEN,
         redactions: 0,
-        redacted_fields: [],
-        next_step: "Show the report to the human, then call submit_feedback.",
+        redactedFields: [],
+        nextStep: "Show the report to the human, then call submit_feedback.",
       },
     }));
     const result = await runCli({

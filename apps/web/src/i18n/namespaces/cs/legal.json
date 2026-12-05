@@ -118,6 +118,7 @@
       "censusSliceMemberships": "Součty za jednotlivé části; jedno rozhodnutí může být započteno vícekrát.",
       "completeness": "Úplnost",
       "completenessHelp": "Počet uložených rozhodnutí vůči počtu uvedenému vydavatelem, jeho seznamu nebo ručně zaznamenanému údaji. Rozhodnutí ze seznamu vydavatele, jejichž chybění zjistilo porovnání, se nezapočítávají.",
+      "councilOfEurope": "Rada Evropy",
       "countryNavigation": "Přejít na zemi",
       "courtsHeading": "Podle soudu",
       "decisionYears": "Roky rozhodnutí",
@@ -461,6 +462,7 @@
       "createDocx": "Vytváření dokumentů Word přímo z chatu včetně formátování, tabulek, záhlaví a vložených stylů. Výsledek lze stáhnout a dále upravovat ve Wordu, LibreOffice a Pages.",
       "denue": "Vyhledávání mexických provozoven a ekonomických jednotek podle identifikátoru provozovny DENUE, názvu nebo obchodní firmy v oficiálním rozhraní DENUE institutu INEGI. DENUE je adresář provozoven, nikoli obchodní rejstřík Registro Público de Comercio. Vyžaduje bezplatný token INEGI API.",
       "edgar": "Vyhledávání amerických veřejně obchodovaných společností podle Central Index Key (CIK) v rozhraní EDGAR americké komise SEC.",
+      "eru": "Vyhledávání licencí v energetice podle čísla licence, IČO nebo názvu držitele či místa licencované provozovny ve veřejném přehledu licencí Energetického regulačního úřadu (informativní výpis).",
       "gcis": "Vyhledávání tchajwanských společností podle 統一編號 (tongbian, daňové identifikační číslo) nebo názvu v otevřeném datovém rozhraní portálu Commerce Industrial Services ministerstva hospodářství (MoEA).",
       "infosoud": "Vyhledávání českých soudních řízení a kalendář jednání z infosoud.gov.cz. Podle spisové značky, soudu nebo účastníka zjistíte termíny jednání a stav řízení.",
       "krs": "Vyhledávání polských subjektů podle čísla KRS v otevřeném rozhraní Krajowy Rejestr Sądowy (KRS) ministerstva spravedlnosti. Zahrnuje Rejestr Przedsiębiorców (podnikatelé) i Rejestr Stowarzyszeń (spolky a nadace).",
@@ -474,6 +476,7 @@
     "toolNames": {
       "anonymize": "Anonymizovat",
       "createDocx": "Vytvořit DOCX",
+      "eru": "Licence ERÚ",
       "gcis": "Rejstřík společností GCIS",
       "vies": "Ověření DIČ v EU (VIES)",
       "webSearch": "Webové vyhledávání"

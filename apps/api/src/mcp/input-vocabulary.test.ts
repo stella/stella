@@ -41,7 +41,6 @@ const MATTER_SCOPED_TOOLS = [
   "list_audit_log",
   "list_documents",
   "list_invoices",
-  "list_matters",
   "list_properties",
   "list_tasks",
   "list_time_entries",

@@ -13,8 +13,10 @@
  * for use in tests or monitoring endpoints.
  */
 
+import { Result } from "better-result";
 import { inspect } from "node:util";
 
+import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type {
   IngestionResult,
   SourceAdapter,
@@ -22,10 +24,13 @@ import type {
 import { sanitizeErrorForOutput } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
+import { readIngestionAdapterActivation } from "@/api/env-ingestion";
 import {
   ADAPTER_MODULES,
   loadAdapterByKey,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
+import { runStandalonePublisherProbe } from "@/api/handlers/case-law/ingestion/standalone-publisher-probe";
+import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 
 const writeStdoutLine = (message = ""): void => {
   process.stdout.write(`${message}\n`);
@@ -35,25 +40,35 @@ type LoadResult =
   | { adapter: SourceAdapter; key: string }
   | { key: string; importError: unknown };
 
-const loadAllAdapters = async (): Promise<LoadResult[]> =>
+type FleetHealthOptions = {
+  activation?: ReturnType<typeof readIngestionAdapterActivation>;
+  loadAdapter?: typeof loadAdapterByKey;
+};
+
+const loadAllAdapters = async ({
+  activation,
+  loadAdapter,
+}: Required<FleetHealthOptions>): Promise<LoadResult[]> =>
   await Promise.all(
-    Object.keys(ADAPTER_MODULES).map(async (key): Promise<LoadResult> => {
-      try {
-        const adapter = await loadAdapterByKey(key);
-        if (adapter) {
-          return { adapter, key };
+    Object.keys(ADAPTER_MODULES)
+      .filter((key) => !isOptInAdapterInactive(key, activation))
+      .map(async (key): Promise<LoadResult> => {
+        try {
+          const adapter = await loadAdapter(key);
+          if (adapter) {
+            return { adapter, key };
+          }
+          return {
+            key,
+            importError: "Module loaded but no SourceAdapter export found",
+          };
+        } catch (error) {
+          return {
+            key,
+            importError: error,
+          };
         }
-        return {
-          key,
-          importError: "Module loaded but no SourceAdapter export found",
-        };
-      } catch (error) {
-        return {
-          key,
-          importError: error,
-        };
-      }
-    }),
+      }),
   );
 
 export type FieldCheck = {
@@ -139,15 +154,41 @@ const checkField = (
 export const checkAdapterHealth = async (
   adapter: SourceAdapter,
   timeoutMs = 60_000,
+  activation = readIngestionAdapterActivation(),
 ): Promise<HealthResult> => {
   const start = performance.now();
+  if (isOptInAdapterInactive(adapter.key, activation)) {
+    return {
+      key: adapter.key,
+      name: adapter.name,
+      status: "down",
+      decisionCount: 0,
+      hasNextCursor: false,
+      fields: [],
+      durationMs: Math.round(performance.now() - start),
+      error: new ConfigurationError({
+        message: `Adapter is inactive: ${adapter.key}`,
+      }),
+    };
+  }
 
   try {
-    const result = await adapter.fetchPage(
-      null,
-      {},
-      AbortSignal.timeout(timeoutMs),
-    );
+    const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
+    const result =
+      minimumHoldMs === undefined
+        ? await adapter.fetchPage(null, {}, AbortSignal.timeout(timeoutMs))
+        : Result.flatten(
+            await runStandalonePublisherProbe({
+              adapterKey: adapter.key,
+              minimumHoldMs,
+              probe: async () =>
+                await adapter.fetchPage(
+                  null,
+                  {},
+                  AbortSignal.timeout(timeoutMs),
+                ),
+            }),
+          );
 
     const durationMs = Math.round(performance.now() - start);
 
@@ -205,11 +246,15 @@ export const checkAdapterHealth = async (
   }
 };
 
-/** Run health checks on all registered adapters. */
+/** Run health checks on registered adapters, subject to opt-in for publishers that require it. */
 export const checkAllAdapters = async (
   timeoutMs = 60_000,
+  {
+    activation = readIngestionAdapterActivation(),
+    loadAdapter = loadAdapterByKey,
+  }: FleetHealthOptions = {},
 ): Promise<HealthResult[]> => {
-  const loaded = await loadAllAdapters();
+  const loaded = await loadAllAdapters({ activation, loadAdapter });
   const results: HealthResult[] = [];
 
   for (const entry of loaded) {
@@ -227,7 +272,12 @@ export const checkAllAdapters = async (
       continue;
     }
 
-    const result = await checkAdapterHealth(entry.adapter, timeoutMs);
+    // db-await-in-loop: probe one publisher at a time and release its source lease before probing the next
+    const result = await checkAdapterHealth(
+      entry.adapter,
+      timeoutMs,
+      activation,
+    );
     results.push(result);
   }
 

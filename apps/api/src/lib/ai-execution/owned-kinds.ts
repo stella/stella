@@ -8,6 +8,7 @@ import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
  * do, and leaves `NOT_YET_OWNED_KINDS` in the same change.
  */
 export const OWNED_COMPLETION_KINDS = [
+  "documents.describe",
   "time-entries.polish-narrative",
   "email.ask",
   "email.draft-reply",

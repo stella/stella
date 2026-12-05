@@ -26,6 +26,7 @@ const defaultCaseLawSourceRow = () =>
     enabled: true,
     syncCursor: "cursor-1",
     lastSyncAt: null,
+    lastCompleteListingAt: null,
     importSnapshotDate: null,
     observationOrder: 0n,
     checkpointObservationOrder: 0n,
@@ -47,6 +48,8 @@ const defaultCaseLawSourceRow = () =>
     storedTotalNextRefreshAt: null,
     storedTotalHeldSince: null,
     storedTotalWarnedSlot: null,
+    storedTotalLastOutcome: null,
+    storedTotalLastOutcomeSince: null,
     createdAt: FIXED_TIMESTAMP,
     updatedAt: FIXED_TIMESTAMP,
   }) satisfies CaseLawSourceRow;

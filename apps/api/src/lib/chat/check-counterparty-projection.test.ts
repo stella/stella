@@ -4,9 +4,12 @@ import * as v from "valibot";
 import { CZ_INSOLVENCY_SOURCE } from "@stll/business-registries/entity-checks";
 
 import type { CounterpartyCheckResult } from "@/api/lib/business-registries/entity-checks";
+import {
+  type SanctionsCheckListOutcome,
+  withPublisherLinkKeys,
+} from "@/api/lib/business-registries/sanctions-check";
 import { CHECK_COUNTERPARTY_PROJECTION } from "@/api/lib/chat/projections";
 import {
-  type SanctionsListOutcome,
   signedInScreening,
   unavailableSanctionsScreening,
 } from "@/api/lib/lists/sanctions/screening-service";
@@ -45,7 +48,7 @@ const unPossibleMatchList = {
       sourceEntryId: "6908555",
       editionId: "0b8f7c1e-3a52-4c1b-9d0e-4f6a2b7c8d90",
       score: 0.93,
-      sourceUrl: "https://lists.example/un/6908555",
+      source_url: "https://lists.example/un/6908555",
       name: "ACME TRADING COMPANY",
       referenceNumber: "QDe.001",
       entityType: "organisation",
@@ -62,7 +65,7 @@ const unPossibleMatchList = {
       },
     },
   ],
-} satisfies SanctionsListOutcome;
+} satisfies SanctionsCheckListOutcome;
 
 const sanctionsPossibleMatch = {
   kind: "sanctions",
@@ -102,7 +105,7 @@ describe("check_counterparty projection", () => {
       totalMatches: 0,
       truncated: true,
       possibleMatches: [],
-    } satisfies SanctionsListOutcome;
+    } satisfies SanctionsCheckListOutcome;
     const result = {
       ...sanctionsPossibleMatch,
       status: "incomplete",
@@ -118,12 +121,14 @@ describe("check_counterparty projection", () => {
       const screening = {
         kind: "sanctions",
         subject: { type: "company-id", value: "26863154", country: "CZ" },
-        ...signedInScreening(
-          unavailableSanctionsScreening({
-            reason,
-            practiceJurisdictions: ["CZ"],
-            now: NOW,
-          }),
+        ...withPublisherLinkKeys(
+          signedInScreening(
+            unavailableSanctionsScreening({
+              reason,
+              practiceJurisdictions: ["CZ"],
+              now: NOW,
+            }),
+          ),
         ),
       } satisfies CounterpartyCheckResult;
       expect(screening.status).toBe("unavailable");

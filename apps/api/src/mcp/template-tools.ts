@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
@@ -30,12 +30,12 @@ import { captureError } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { authorizeHandlerUsage } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
+import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   CONFIGURE_TEMPLATE_FIELDS_PROJECTION,
   CREATE_TEMPLATE_PROJECTION,
-  LIST_TEMPLATES_LIST_PROJECTION,
   LIST_TEMPLATES_PROJECTION,
   TEMPLATE_DESCRIBE_PROJECTION,
 } from "@/api/lib/chat/projections";
@@ -50,6 +50,18 @@ import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
 import type { DocxValidationFailure } from "@/api/lib/entity-versions/validate-docx-buffer";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  fileDeliverySchema,
+  fileDeliveryTextInput,
+} from "@/api/lib/file-delivery/delivery";
+import {
+  FILE_DELIVERY_LEGACY_PATHS,
+  fileDeliveryOutputAliases,
+} from "@/api/lib/file-delivery/output-aliases";
+import {
+  FileDeliveryCapacityError,
+  storeFileDelivery,
+} from "@/api/lib/file-delivery/store";
 import {
   FileScanRejectedError,
   scanUpload,
@@ -80,6 +92,13 @@ import {
 } from "@/api/lib/templates/configure-field-input";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
 import {
+  freshLibraryUseOperationKey,
+  libraryUseOperationKey,
+  recordLibraryUses,
+  recordLibraryUsesAfterCommit,
+  templateUse,
+} from "@/api/lib/templates/library-usage/record";
+import {
   recordTemplateExecution,
   recordTemplateFill,
   recordTemplateUse,
@@ -107,6 +126,7 @@ import {
 import type {
   AiFillAdmission,
   AiFillCollaborators,
+  FilledTemplateWithText,
   MissingRequiredField,
 } from "@/api/lib/templates/template-fill-service";
 import {
@@ -118,7 +138,7 @@ import {
 import { runAdmittedAiFill } from "@/api/lib/templates/template-fill-usage";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { MCP_MAX_REQUEST_BODY_BYTES } from "@/api/mcp/constants";
+import { withEarlierInputNames } from "@/api/mcp/deprecated-aliases";
 import { OPENAI_FILE_REFERENCE_SCHEMA } from "@/api/mcp/document-file-upload";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import { projectMcpRefusal } from "@/api/mcp/error-codes";
@@ -129,7 +149,16 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
+  fullReadPage,
+  listDetailInput,
+  listIdsInput,
+  resolveListSelection,
+} from "@/api/mcp/list-selection";
+import {
+  handleReformatIntoTemplateDownloadTool,
   handleReformatIntoTemplateTool,
+  REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_CONTRACT,
+  REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION,
   REFORMAT_INTO_TEMPLATE_OUTPUT_CONTRACT,
   REFORMAT_INTO_TEMPLATE_TOOL_DEFINITION,
 } from "@/api/mcp/reformat-into-template-tool";
@@ -165,6 +194,7 @@ import {
 } from "@/api/mcp/text-field-spec";
 import type {
   InternalToolErrorResult,
+  InternalToolSuccess,
   McpToolDefinition,
   McpToolHandler,
   TypedMcpToolHandler,
@@ -197,9 +227,9 @@ import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 import {
   buildPreviewConditionsTextFieldSpecs,
-  buildTemplateDetailTextFieldSpecs,
   buildTemplateListTextFieldSpecs,
   type TemplateDetailPayload,
+  templatePageDetailTextFieldSpecs,
   toTemplateDetailPayload,
 } from "./template-tools-text-fields";
 /** Max assembled-text length returned inline; full bytes ride along as base64. */
@@ -328,12 +358,11 @@ export const CREATE_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
     "Create a template from a DOCX, or publish a new version of one. To " +
     "create, pass a name and the document. To publish over an existing " +
     "template, pass its template_id with the document; template_id with only " +
-    "a name renames it. Same-name templates are never merged: only " +
-    "template_id matches an existing one. For the document, pass " +
+    "a name renames it. A name never matches an existing template. " +
+    "For the document, pass " +
     "file (preferred, " +
     `up to ${MAX_DOCX_MEGABYTES} MB) or the original bytes as docx_base64 ` +
-    `(max ${MAX_INLINE_DOCX_BYTES} bytes decoded within the ` +
-    `${MCP_MAX_REQUEST_BODY_BYTES}-byte MCP request frame); never retype the ` +
+    `(max ${MAX_INLINE_DOCX_BYTES} decoded bytes); never retype the ` +
     `file or strip parts out to fit. Read ${TEMPLATE_MARKER_REFERENCE_URI} ` +
     "before authoring: markers are the docxtpl dialect of Jinja, and a value " +
     "marker's filters ARE its field's configuration. Returns the template " +
@@ -386,7 +415,7 @@ const PREVIEW_TEMPLATE_CONDITIONS_TOOL_DEFINITION = defineValibotMcpTool({
   description:
     "Ask what current values decide without filling. Returns every AI " +
     'condition with `path`, `label`, and either `state: "decided"`, its ' +
-    "`value`, `decided_by` (`user`, `decision_model`, or `generative_model`), and `probability` " +
+    "`value`, `decidedBy` (`user`, `decision_model`, or `generative_model`), and `probability` " +
     'for model answers; or `state: "undecided"` and `reason` ' +
     "(`failed` or `refusal`). The decision model uses the generative model " +
     "when it cannot settle a question. Consumes AI usage. A boolean in " +
@@ -452,16 +481,15 @@ export const CONFIGURE_TEMPLATE_FIELDS_TOOL_DEFINITION = defineValibotMcpTool({
  * rather than the raw ones. */
 const listTemplatesArgsSchema = nullAsAbsent(
   v.strictObject({
-    template_id: v.optional(
-      uuidInputSchema("Template id for field details; omit to list"),
-    ),
+    ids: listIdsInput(),
+    detail: listDetailInput(),
     limit: v.optional(
       v.pipe(
         v.number(),
         v.integer(),
         v.minValue(LIMITS.mcpListPageSizeMin),
         v.maxValue(MAX_LIST_LIMIT),
-        v.description("Page size (list mode)"),
+        v.description("Page size"),
       ),
     ),
     cursor: cursorInput({
@@ -480,11 +508,10 @@ const LIST_TEMPLATES_TOOL_DEFINITION = defineValibotMcpTool({
   },
   description:
     "List the organization's document templates (NDAs, powers of attorney, " +
-    "leases), or pass template_id for one template's full field " +
-    "configuration, named conditions and formula fields. Listing returns " +
-    "each template's id, name, field count, tags and usage guidance: use one " +
-    "whose whenToUse matches the request; skip any whose whenNotToUse " +
-    "applies. The configuration is in the shape configure_template_fields " +
+    "leases). Use one whose whenToUse matches the request; skip any whose " +
+    'whenNotToUse applies. detail "full" adds the ' +
+    "template's full field configuration, named conditions and formula " +
+    "fields, in the shape configure_template_fields " +
     `accepts (see ${TEMPLATE_FIELD_REFERENCE_URI}), and the response carries ` +
     "that call to make next. " +
     "`arrays` marks {% for %} fields as arrays of objects, not dotted keys.",
@@ -498,7 +525,7 @@ const LIST_TEMPLATES_TOOL_DEFINITION = defineValibotMcpTool({
     // builders' doc comment above.
     textFields: [
       ...deriveTextFieldPaths(buildTemplateListTextFieldSpecs("")),
-      ...deriveTextFieldPaths(buildTemplateDetailTextFieldSpecs("")),
+      ...deriveTextFieldPaths(templatePageDetailTextFieldSpecs("")),
     ],
   },
   name: "list_templates",
@@ -521,11 +548,12 @@ const fillTemplateArgsSchema = nullAsAbsent(
       ),
     ),
     completion_mode: templateFillCompletionModeSchema,
+    include_text: fileDeliveryTextInput.include_text,
     output_mode: v.optional(
       v.pipe(
         v.picklist(TEMPLATE_FILL_OUTPUT_MODES),
         v.description(
-          "text returns the rendered paragraphs and cells; docx adds the base64 archive, which is large.",
+          "text returns the rendered paragraphs and cells. docx returns an expiring download.",
         ),
       ),
       DEFAULT_TEMPLATE_FILL_OUTPUT_MODE,
@@ -537,12 +565,12 @@ const FILL_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
   consumesServices: true,
   description:
     "Fill a template and return the rendered text; pass output_mode='docx' " +
-    "for base64 bytes. Call list_templates first, then pass its field paths " +
+    "for an expiring download. Call list_templates first, then pass its field paths " +
     "in values. Registry, composite, formula, and AI fields resolve " +
     "automatically. Unknown keys fail unless allow_unused_values is true. " +
     "Missing required values always fail. Unfilled placeholders or failed AI " +
     "drafts fail unless completion_mode is allow_partial. Errors name exact " +
-    "paths; never guess required values. Output includes completionStatus.",
+    "paths; never guess required values. Use read_file_delivery_text for more text pages. To file the DOCX, pass download.downloadUrl as download_url to save_document.",
   inputSchema: fillTemplateArgsSchema,
   // openWorldHint: true because a manifest with a registry-lookup field
   // (see lookup-fields.ts) sends the fill through the shared business-
@@ -581,10 +609,8 @@ const saveFilledTemplateArgsSchema = nullAsAbsent(
     ),
     template_id: uuidInputSchema("Template id, as returned by list_templates"),
     matter_id: uuidInputSchema("Matter receiving the filled DOCX."),
-    entity_id: v.optional(
-      uuidInputSchema(
-        "Existing document entity id; required only for create_version",
-      ),
+    document_id: v.optional(
+      uuidInputSchema("Existing document id; required only for create_version"),
     ),
     parent_id: v.optional(
       uuidInputSchema(
@@ -620,12 +646,15 @@ const saveFilledTemplateArgsSchema = nullAsAbsent(
 const SAVE_FILLED_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
   consumesServices: true,
   description:
-    "Fill a registered template and persist its DOCX in a matter. Use " +
+    "Fill a template from values and save the DOCX to a matter in one call; " +
+    "it takes values, not a fill_template result. Use " +
     "create_document (optionally with parent_id) or create_version with " +
-    "entity_id. Call list_templates for field paths; never guess required " +
+    "document_id. Call list_templates for field paths; never guess required " +
     "values. Missing required values always fail. Unfilled placeholders or " +
     "failed AI drafts stop writes unless completion_mode is allow_partial. " +
-    "Returns document/version ids and fill diagnostics.",
+    "Returns document/version ids and fill diagnostics. Deprecated. Use " +
+    "fill_template with output_mode docx, then " +
+    `${FILE_DELIVERY_LEGACY_PATHS.saveFilledTemplate.replacement} with download_url from download.downloadUrl.`,
   inputSchema: saveFilledTemplateArgsSchema,
   annotations: {
     title: "Save filled template",
@@ -658,6 +687,7 @@ const TEMPLATE_TOOL_DEFINITIONS = [
   CREATE_TEMPLATE_TOOL_DEFINITION,
   CONFIGURE_TEMPLATE_FIELDS_TOOL_DEFINITION,
   PREVIEW_TEMPLATE_CONDITIONS_TOOL_DEFINITION,
+  REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION,
   REFORMAT_INTO_TEMPLATE_TOOL_DEFINITION,
 ] as const satisfies readonly McpToolDefinition[];
 
@@ -675,28 +705,23 @@ const handleListTemplatesTool: TypedMcpToolHandler<
   if (!routed.success) {
     return validationErrorResult(routed.issues);
   }
-  const { cursor: requestedCursor, template_id: templateId } = routed.output;
+  const { cursor: requestedCursor } = routed.output;
+  const selection = resolveListSelection(routed.output);
+  if (!selection.ok) {
+    return selection.refusal;
+  }
 
-  // Detail mode: template_id returns one template's field configuration. The
-  // Paging applies only to list mode; reject mixed requests before reading detail.
-  if (templateId !== undefined) {
-    const pagingFields = [
-      ...(requestedCursor === undefined ? [] : ["cursor"]),
-      ...(routed.output.limit === undefined ? [] : ["limit"]),
-    ];
-    if (pagingFields.length > 0) {
-      return structuredErrorResult({
-        code: "validation_error",
-        message:
-          "Paging applies when listing templates; omit template_id to list",
-        issues: pagingFields.map((path) => ({
-          path,
-          message: `${path} applies when listing templates; omit template_id to list`,
-        })),
-        hint: "Omit 'template_id' to list templates with paging, or omit 'cursor' and 'limit' when requesting a single template_id.",
-      });
+  // A full read adds one template's field configuration to its row.
+  let detail: TemplateDetailPayload | undefined;
+  if (selection.full !== undefined) {
+    const described = await describeTemplateForAgent({
+      context,
+      templateId: brandPersistedTemplateId(selection.full),
+    });
+    if (isToolErrorResult(described)) {
+      return described;
     }
-    return await describeTemplateDetail({ templateId, context });
+    detail = described;
   }
 
   let boundary:
@@ -728,6 +753,12 @@ const handleListTemplatesTool: TypedMcpToolHandler<
       .where(
         and(
           eq(templates.organizationId, context.organizationId),
+          selection.ids === undefined
+            ? undefined
+            : inArray(
+                templates.id,
+                selection.ids.map((id) => brandPersistedTemplateId(id)),
+              ),
           boundary === undefined
             ? undefined
             : templateListCursorCondition(boundary),
@@ -746,48 +777,43 @@ const handleListTemplatesTool: TypedMcpToolHandler<
   // Templates are organization-scoped, so the org id is the anonymization
   // scope. Only the org-authored free text (name, usage guidance, tags) is
   // redacted; ids and field counts pass through.
-  const payload = projectionPayload(LIST_TEMPLATES_LIST_PROJECTION, {
-    templates: page.items.map(({ cursorCreatedAt, ...item }) => item),
+  let listed: ListedTemplate[] = page.items.map(
+    ({ cursorCreatedAt: _cursorCreatedAt, ...item }) => item,
+  );
+  if (selection.full !== undefined) {
+    // A full read answers the one template it names, or says it is not there.
+    const found = fullReadPage(listed, selection.full);
+    if (found === undefined || detail === undefined) {
+      return notFoundResult("Template not found");
+    }
+    found[0].detail = detail;
+    listed = found;
+  }
+  const payload = projectionPayload(LIST_TEMPLATES_PROJECTION, {
+    templates: listed,
     nextCursor: page.nextCursor,
   });
-  const textFields = runTextFieldSpecs(
-    buildTemplateListTextFieldSpecs(context.organizationId),
-    payload,
-  );
+  // In `detail`: the org-authored template name and each field's
+  // label/hint/aiPrompt are redacted; field paths, input types, options, and
+  // condition/formula expressions are structural and pass through.
+  const textFields = [
+    ...runTextFieldSpecs(
+      buildTemplateListTextFieldSpecs(context.organizationId),
+      payload,
+    ),
+    // Collected from the very object the page's one record carries.
+    ...runTextFieldSpecs(
+      templatePageDetailTextFieldSpecs(context.organizationId),
+      { templates: detail === undefined ? [] : [{ detail }] },
+    ),
+  ];
 
   return structuredEgressPlan({ payload, textFields });
 };
 
-// Detail branch of list_templates: one template's field configuration. Reused
-// verbatim from the former describe_template tool, which list_templates
-// absorbed. The caller (list_templates) already checked the read permission.
-const describeTemplateDetail = async ({
-  templateId,
-  context,
-}: {
-  templateId: string;
-  context: AuthorizedMcpRequestContext;
-}): Promise<
-  TypedMcpToolResponse<v.InferInput<typeof LIST_TEMPLATES_PROJECTION>>
-> => {
-  const payload = await describeTemplateForAgent({
-    context,
-    templateId: brandPersistedTemplateId(templateId),
-  });
-  if (isToolErrorResult(payload)) {
-    return payload;
-  }
-
-  // Redact the org-authored template name and each field's label/hint/aiPrompt;
-  // field paths, input types, options, and condition/formula expressions are
-  // structural and pass through. Template = org scope.
-  const textFields = runTextFieldSpecs(
-    buildTemplateDetailTextFieldSpecs(context.organizationId),
-    payload,
-  );
-
-  return structuredEgressPlan({ payload, textFields });
-};
+type ListedTemplate = v.InferInput<
+  typeof LIST_TEMPLATES_PROJECTION
+>["templates"][number];
 
 /** One line describing a missing required field for the issues list: its
  *  label (falling back to the path) plus enough shape (input type, options)
@@ -860,10 +886,8 @@ const FILL_TEMPLATE_OUTPUT_SCHEMA = v.union([
   v.strictObject({
     completionStatus: v.picklist(["complete", "partial"]),
     templateName: v.string(),
-    fileName: v.string(),
-    text: v.string(),
-    truncated: v.boolean(),
-    docxBase64: v.string(),
+    download: fileDeliverySchema,
+    ...fileDeliveryOutputAliases.filledDocx.entries,
     unmatchedPlaceholders: v.array(v.string()),
     unusedValues: v.array(v.string()),
     clauseWarnings: v.array(clauseDirectiveWarningSchema),
@@ -965,7 +989,7 @@ const gateTemplateFillCompletion = ({
       code: "validation_error",
       message: `Template fill incomplete; ${describeFillShortfall(completion.blocking)}`,
       issues: fillShortfallIssues(completion.blocking),
-      hint: "Call list_templates with template_id (CLI: template list --template-id ID) and provide the missing values yourself (an undecided AI condition takes true or false under its path), or set completion_mode to allow_partial when an incomplete document is intentional.",
+      hint: "Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and provide the missing values yourself (an undecided AI condition takes true or false under its path), or set completion_mode to allow_partial when an incomplete document is intentional.",
     }),
   };
 };
@@ -1121,6 +1145,86 @@ const admitTemplateFillAi = ({
     });
 };
 
+const deliverFilledTemplateDocx = async ({
+  context,
+  templateId,
+  filled,
+  completionStatus,
+  includeText,
+}: {
+  context: AuthorizedMcpRequestContext;
+  templateId: SafeId<"template">;
+  filled: FilledTemplateWithText;
+  completionStatus: "complete" | "partial";
+  includeText: boolean | undefined;
+}): Promise<
+  | InternalToolErrorResult
+  | InternalToolSuccess<
+      v.InferInput<(typeof FILL_TEMPLATE_OUTPUT_SCHEMA.options)[0]>
+    >
+> => {
+  const stored = await (
+    context.testDependencies?.storeFileDelivery ?? storeFileDelivery
+  )({
+    bytes: new Uint8Array(filled.file.bytes),
+    contentType: DOCX_MIME_TYPE,
+    fileName: filled.fileName,
+    kind: "delivery",
+    organizationId: context.organizationId,
+    readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+    scopedDb: context.scopedDb,
+    signal: context.request?.signal ?? AbortSignal.any([]),
+    source: { kind: "background", reason: "MCP template fill" },
+    userId: context.userId,
+    includeText,
+  });
+  if (Result.isError(stored)) {
+    if (stored.error.cause instanceof FileDeliveryCapacityError) {
+      return structuredErrorResult({
+        code: "rate_limited",
+        message: stored.error.cause.message,
+        hint: "Wait for an earlier download to expire, then try again.",
+        retryable: true,
+      });
+    }
+    return internalFailureResult(
+      stored.error.cause,
+      "mcp.handleFillTemplateTool.storeFileDelivery",
+    );
+  }
+  // A DOCX delivered to the agent is the template's use; a text preview is a
+  // draft and is not counted.
+  await recordLibraryUsesAfterCommit({
+    safeDb: context.safeDb,
+    organizationId: context.organizationId,
+    userId: context.userId,
+    uses: [templateUse(templateId, freshLibraryUseOperationKey("download"))],
+  });
+  return toolDataResult(
+    projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA.options[0], {
+      completionStatus,
+      templateName: filled.templateName,
+      download: stored.value.delivery,
+      ...fileDeliveryOutputAliases.filledDocx.project({
+        file: stored.value.delivery,
+        bytes: filled.file.bytes,
+        text: filled.text,
+        maxChars: TEMPLATE_FILL_TEXT_MAX_CHARS,
+      }),
+      unmatchedPlaceholders: filled.unmatchedPlaceholders,
+      unusedValues: filled.unusedValues,
+      clauseWarnings: filled.clauseWarnings,
+      structureErrors: filled.structureErrors,
+      aiFieldErrors: filled.aiFieldErrors.map((error) => ({
+        field: error.valuePath,
+        reason: error.reason,
+        message: error.message,
+      })),
+      decisions: filled.conditionDecisions.map(toFillConditionDecision),
+    }),
+  );
+};
+
 const handleFillTemplateTool: McpToolHandler<
   v.InferInput<typeof FILL_TEMPLATE_OUTPUT_SCHEMA>
 > = async (options) => {
@@ -1234,7 +1338,7 @@ const handleFillTemplateTool: McpToolHandler<
         path: `values.${key}`,
         message: "Value key does not match a template field",
       })),
-      hint: "Call list_templates with template_id (CLI: template list --template-id ID) and correct the value keys, or set allow_unused_values to true when the extra keys are intentional.",
+      hint: "Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and correct the value keys, or set allow_unused_values to true when the extra keys are intentional.",
     });
   }
 
@@ -1271,29 +1375,13 @@ const handleFillTemplateTool: McpToolHandler<
   }
 
   if (parsed.output.output_mode === "docx") {
-    const truncated = filled.text.length > TEMPLATE_FILL_TEXT_MAX_CHARS;
-    return toolDataResult(
-      projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA, {
-        completionStatus: completion.completionStatus,
-        templateName: filled.templateName,
-        fileName: filled.fileName,
-        text: truncated
-          ? filled.text.slice(0, TEMPLATE_FILL_TEXT_MAX_CHARS)
-          : filled.text,
-        truncated,
-        docxBase64: Buffer.from(filled.file.bytes).toBase64(),
-        unmatchedPlaceholders: filled.unmatchedPlaceholders,
-        unusedValues: filled.unusedValues,
-        clauseWarnings: filled.clauseWarnings,
-        structureErrors: filled.structureErrors,
-        aiFieldErrors: filled.aiFieldErrors.map((error) => ({
-          field: error.valuePath,
-          reason: error.reason,
-          message: error.message,
-        })),
-        decisions: filled.conditionDecisions.map(toFillConditionDecision),
-      }),
-    );
+    return await deliverFilledTemplateDocx({
+      context,
+      templateId: brandPersistedTemplateId(parsed.output.template_id),
+      filled,
+      completionStatus: completion.completionStatus,
+      includeText: parsed.output.include_text,
+    });
   }
 
   // The shared preview reader the template preview routes use: it flattens
@@ -1320,7 +1408,7 @@ const handleFillTemplateTool: McpToolHandler<
   }
 
   return toolDataResult(
-    projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA, {
+    projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA.options[1], {
       completionStatus: completion.completionStatus,
       templateName: filled.templateName,
       fileName: filled.fileName,
@@ -1409,7 +1497,7 @@ const validateFilledTemplateDestination = async ({
       where: {
         id: {
           eq: brandPersistedEntityId(
-            entityId ?? panic("create_version preflight requires entity_id"),
+            entityId ?? panic("create_version preflight requires document_id"),
           ),
         },
         workspaceId: { eq: workspaceId },
@@ -1454,20 +1542,20 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   const input = parsed.output;
 
   if (
-    (input.action === "create_version" && input.entity_id === undefined) ||
-    (input.action === "create_document" && input.entity_id !== undefined) ||
+    (input.action === "create_version" && input.document_id === undefined) ||
+    (input.action === "create_document" && input.document_id !== undefined) ||
     (input.action === "create_version" && input.parent_id !== undefined)
   ) {
-    let invalidPath = "entity_id";
-    if (input.action === "create_version" && input.entity_id !== undefined) {
+    let invalidPath = "document_id";
+    if (input.action === "create_version" && input.document_id !== undefined) {
       invalidPath = "parent_id";
     }
     return structuredErrorResult({
       code: "validation_error",
       message:
         input.action === "create_version"
-          ? "create_version requires entity_id and does not accept parent_id"
-          : "create_document does not accept entity_id",
+          ? "create_version requires document_id and does not accept parent_id"
+          : "create_document does not accept document_id",
       issues: [
         {
           path: invalidPath,
@@ -1510,13 +1598,23 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   // arguments (a different completion_mode included) reports a conflict
   // instead of replaying a receipt that answered a different question.
   const { idempotency_key: _idempotencyKey, ...fingerprintedInput } = input;
-  const requestFingerprint = (
+  const fingerprint =
     context.testDependencies?.fingerprintTemplatePersistenceRequest ??
-    fingerprintTemplatePersistenceRequest
-  )({
+    fingerprintTemplatePersistenceRequest;
+  const requestFingerprint = fingerprint({
     ...fingerprintedInput,
     workspaceId,
   });
+  // A receipt stored before an input was renamed was fingerprinted under the
+  // earlier name, so a retry of that request is recognised under both.
+  const earlierInput = withEarlierInputNames(
+    SAVE_FILLED_TEMPLATE_TOOL_DEFINITION.name,
+    fingerprintedInput,
+  );
+  const earlierRequestFingerprints =
+    earlierInput === null
+      ? []
+      : [fingerprint({ ...earlierInput, workspaceId })];
   const claim = await (
     context.testDependencies?.claimTemplatePersistenceRequest ??
     claimTemplatePersistenceRequest
@@ -1527,6 +1625,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     userId: context.userId,
     idempotencyKey: input.idempotency_key,
     requestFingerprint,
+    earlierRequestFingerprints,
   });
   if (Result.isError(claim)) {
     return internalFailureResult(
@@ -1604,7 +1703,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   const destinationError = await validateFilledTemplateDestination({
     action: input.action,
     context,
-    entityId: input.entity_id,
+    entityId: input.document_id,
     parentId: input.parent_id,
     workspaceId,
   });
@@ -1784,6 +1883,19 @@ const handleSaveFilledTemplateTool: McpToolHandler<
       claimToken,
       result,
     });
+    // The written version names the operation, so a replay under the same
+    // idempotency key, which returns the stored receipt, counts nothing new.
+    await recordLibraryUses({
+      tx,
+      organizationId: context.organizationId,
+      userId: context.userId,
+      uses: [
+        templateUse(
+          templateId,
+          libraryUseOperationKey("entity-version", result.entityVersionId),
+        ),
+      ],
+    });
   };
   const persistence = await Result.tryPromise({
     try: async (): Promise<
@@ -1831,7 +1943,8 @@ const handleSaveFilledTemplateTool: McpToolHandler<
             };
       }
       const entityId = brandPersistedEntityId(
-        input.entity_id ?? panic("create_version reached without an entity_id"),
+        input.document_id ??
+          panic("create_version reached without an document_id"),
       );
       let result: TemplatePersistenceResult | undefined;
       const created = await (
@@ -2335,7 +2448,7 @@ const handleCreateTemplateTool: TypedMcpToolHandler<
     return structuredErrorResult({
       code: "internal_error",
       message: `Template ${created.value.id} was created, but reading its fields back failed`,
-      hint: `Do not create it again. Read it with list_templates and template_id '${created.value.id}', then configure its fields.`,
+      hint: `Do not create it again. Read it with list_templates, ids ['${created.value.id}'] and detail "full", then configure its fields.`,
       retryable: true,
     });
   }
@@ -2737,9 +2850,12 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
 
 /** Curated template failures and expected usage or admission refusals. */
 const templateFailureResult = (
-  error: HandlerError<402 | 403 | 404 | 422 | 429 | 500 | 503>,
+  error: HandlerError<402 | 403 | 404 | 422 | 428 | 429 | 500 | 503>,
 ): InternalToolErrorResult => {
   switch (error.status) {
+    case 428:
+      // A register nobody configured: its own code and setup hint.
+      return structuredErrorResult(projectMcpRefusal(error));
     case 404:
       return notFoundResult(
         error.message,
@@ -2931,6 +3047,7 @@ export const TEMPLATE_TOOL_HANDLERS = {
   list_templates: handleListTemplatesTool,
   preview_template_conditions: handlePreviewTemplateConditionsTool,
   reformat_into_template: handleReformatIntoTemplateTool,
+  reformat_into_template_download: handleReformatIntoTemplateDownloadTool,
   save_filled_template: handleSaveFilledTemplateTool,
 } satisfies Record<
   (typeof TEMPLATE_TOOL_DEFINITIONS)[number]["name"],
@@ -2955,6 +3072,8 @@ export const TEMPLATE_TOOL_SET = defineMcpToolSet(
       PREVIEW_TEMPLATE_CONDITIONS_OUTPUT_SCHEMA,
     ),
     reformat_into_template: REFORMAT_INTO_TEMPLATE_OUTPUT_CONTRACT,
+    reformat_into_template_download:
+      REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_CONTRACT,
     save_filled_template: defineMcpToolOutput(
       SAVE_FILLED_TEMPLATE_OUTPUT_SCHEMA,
     ),

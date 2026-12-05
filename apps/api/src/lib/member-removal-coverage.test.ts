@@ -284,6 +284,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Terminal billing replay receipt; current membership gates access and the row cascades with account or organization deletion.",
   "account_audit_logs.user_id":
     "User-owned account audit history; matter and organization removal do not erase the user account or grant membership.",
+  "security_email_log.user_id":
+    "Account-scoped security email dispatch metadata; matter and organization removal do not erase the user account or grant membership.",
   "sso_provider.user_id":
     "Who registered the organization's SSO provider; the provider belongs to the organization, the attribution grants no membership or authority, and account deletion clears it.",
   "organization_sso_domain.created_by":
@@ -563,6 +565,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained billing records; current membership gates time APIs and timers are closed by offboarding.",
   "time_timers.user_id":
     "Retained billing records; current membership gates time APIs and timers are closed by offboarding.",
+  "library_usage_events.user_id":
+    "Insert-only use history of an organization's library item, counted for the organization and never readable through the API; it grants no membership and is purged after the 90-day window, and account deletion erases it.",
   "usage_allocations.allocated_by_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "usage_events.user_id":

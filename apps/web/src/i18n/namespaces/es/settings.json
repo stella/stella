@@ -418,6 +418,25 @@
         "deviceActions": "Más acciones: {device}",
         "devicesDescription": "Las ubicaciones son aproximadas, según la dirección IP. Pase el cursor por un lugar o selecciónelo para verlo en un mapa.",
         "devicesTitle": "Dispositivos con sesión iniciada",
+        "emails": {
+          "description": "Correos de seguridad recientes enviados por stella para tu cuenta. Abre esta lista directamente en stella para comprobar si un correo de seguridad procede realmente de nosotros.",
+          "empty": "No se han registrado correos de seguridad en los últimos {days} días.",
+          "kind": {
+            "newDeviceSignIn": "Aviso de inicio de sesión en nuevo dispositivo",
+            "organizationRoleElevated": "Rol de organización actualizado",
+            "signInMethodUnlinked": "Método de inicio de sesión eliminado",
+            "twoFactorBackupCodesRegenerated": "Códigos de respaldo regenerados",
+            "twoFactorDisabled": "Autenticación en dos pasos desactivada",
+            "twoFactorEnabled": "Autenticación en dos pasos activada"
+          },
+          "outcome": {
+            "accepted": "Despachado",
+            "acceptedUntracked": "Enviado (sin seguimiento)",
+            "failed": "Error al enviar",
+            "skipped": "No enviado"
+          },
+          "title": "Correos de seguridad"
+        },
         "mapLabel": "Mapa: {place}",
         "navReviewCount": "{count, plural, one {# inicio de sesión por revisar} many {# inicios de sesión por revisar} other {# inicios de sesión por revisar}}",
         "newBadge": "Nuevo · por revisar",
@@ -677,6 +696,7 @@
         "legal_list_verification": "verificación de lista jurídica",
         "legal_resolve": "consulta de referencia jurídica",
         "legislation_matter_link": "vínculo entre legislación y asunto",
+        "library_usage": "uso de la biblioteca",
         "machine_api_key": "clave API para máquina",
         "mcp_connection": "conexión MCP",
         "mcp_gateway_tool": "herramienta de pasarela MCP",

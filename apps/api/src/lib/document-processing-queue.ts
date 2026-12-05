@@ -76,12 +76,14 @@ import {
 import type { DocumentOcrPayload } from "@/api/lib/document-processing-contract";
 import {
   DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+  DOCUMENT_PROCESSING_WORKER_KINDS,
   serializeDocumentOcrPayload,
 } from "@/api/lib/document-processing-contract";
 import {
   DOCUMENT_PROCESSING_QUEUE_NAME,
   type DocumentProcessingJobData,
   enqueueDocumentDeadlineScout,
+  enqueueDocumentDescriptionRun,
   enqueueDocumentProcessingRun,
 } from "@/api/lib/document-processing-enqueue";
 import { documentProcessingFailureFields } from "@/api/lib/document-processing-failure-fields";
@@ -489,12 +491,16 @@ const writeOcrSearchablePdfDerivative = async ({
   return published;
 };
 
-const markRunCancelled = async (
+export const markRunCancelled = async (
   database: typeof rootDb,
   runId: SafeId<"documentProcessingRun">,
   claimToken: string,
   cancellationCode:
-    "policy_disabled" | "source_superseded" | "workspace_unavailable",
+    | "ai_unavailable"
+    | "no_actor"
+    | "policy_disabled"
+    | "source_superseded"
+    | "workspace_unavailable",
 ): Promise<boolean> => {
   const cancelled = await database
     .update(documentProcessingRuns)
@@ -623,7 +629,7 @@ const startDocumentProcessingLeaseHeartbeat = ({
   };
 };
 
-const readCurrentDocumentSource = async ({
+export const readCurrentDocumentSource = async ({
   database,
   entityId,
   fieldId,
@@ -1004,7 +1010,7 @@ const refuseCompletionWithoutStructure = async ({
   }
 };
 
-const completeDocumentProcessingRun = async ({
+export const completeDocumentProcessingRun = async ({
   claimToken,
   database,
   run,
@@ -1013,9 +1019,11 @@ const completeDocumentProcessingRun = async ({
   database: typeof rootDb;
   run: typeof documentProcessingRuns.$inferSelect;
 }): Promise<boolean> => {
-  // A structure run only records what the file already holds: it changes no
-  // text, so it starts no scan, no naming and no visible update.
-  const recordsStructureOnly = run.kind === "structure";
+  // A structure or description run only records what the file already
+  // holds: it changes no text, so it starts no scan, no naming and no
+  // visible update.
+  const recordsStructureOnly =
+    run.kind === "structure" || run.kind === "description";
   const shouldDispatchDeadlineScout =
     !recordsStructureOnly &&
     documentScoutsEnabled(
@@ -1402,6 +1410,7 @@ export const processDocumentProcessingRun = async (
       runId,
       claimToken,
       now: new Date(),
+      kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
     });
   });
   if (!run) {
@@ -1431,6 +1440,10 @@ export const processDocumentProcessingRun = async (
         organizationId: run.organizationId,
         workspaceId: run.workspaceId,
       });
+      if (run.kind === "description") {
+        // The claim takes only DOCUMENT_PROCESSING_WORKER_KINDS.
+        panic("The processing worker never claims a description run");
+      }
       switch (run.kind) {
         case "native-extraction":
           await runNativeExtractionAttempt({
@@ -1683,6 +1696,7 @@ export const markRunFailed = async ({
     retryable: (owned) =>
       owned.kind === "native-extraction" ||
       owned.kind === "structure" ||
+      owned.kind === "description" ||
       isRetryableAutomaticOcrFailure({
         attemptCount: owned.attemptCount,
         errorCode: failureCode,
@@ -2547,18 +2561,21 @@ const updateQueuedRunSchedule = async ({
 };
 
 type DocumentProcessingDispatchSelection = {
-  kind: "native-extraction" | "ocr" | "structure" | "any";
+  kind: "native-extraction" | "ocr" | "structure" | "description" | "any";
   scheduledRetriesOnly: boolean;
 };
 
 export const dispatchQueuedDocumentProcessingRuns = async ({
   database,
   enqueue = enqueueDocumentProcessingRun,
+  enqueueDescription = enqueueDocumentDescriptionRun,
   limit = RECONCILE_BATCH_SIZE,
   selection,
 }: {
   database: typeof rootDb;
   enqueue?: typeof enqueueDocumentProcessingRun;
+  /** Description runs go to the description worker's own queue. */
+  enqueueDescription?: typeof enqueueDocumentDescriptionRun;
   limit?: number;
   selection: DocumentProcessingDispatchSelection;
 }): Promise<{
@@ -2605,7 +2622,10 @@ export const dispatchQueuedDocumentProcessingRuns = async ({
 
   const attempts = await Promise.all(
     runs.map(async ({ id, kind }) => ({
-      ...(await tryEnqueueDocumentProcessingRun({ enqueue, runId: id })),
+      ...(await tryEnqueueDocumentProcessingRun({
+        enqueue: kind === "description" ? enqueueDescription : enqueue,
+        runId: id,
+      })),
       kind,
     })),
   );
@@ -2617,7 +2637,8 @@ export const dispatchQueuedDocumentProcessingRuns = async ({
       case "enqueued":
         if (
           attempt.kind === "native-extraction" ||
-          attempt.kind === "structure"
+          attempt.kind === "structure" ||
+          attempt.kind === "description"
         ) {
           enqueuedNativeExtractionIds.push(attempt.runId);
         } else {

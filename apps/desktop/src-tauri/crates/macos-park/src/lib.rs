@@ -8,16 +8,24 @@
 //! Activity metadata is returned only as owned values; native pointers never
 //! cross this crate's safe API. Clipboard presentation is macOS-only.
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod activity_window;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub use activity_window::{FocusedWindowDetails, capture_activity_window};
+
 #[cfg(any(test, target_os = "macos", target_os = "windows"))]
 mod browser_page;
 
 #[cfg(target_os = "macos")]
 mod focused_window;
 #[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub use focused_window::ax_focused_window_title;
+#[cfg(target_os = "macos")]
 pub use focused_window::{
-  FocusedWindowDetails, WatchedField, accessibility_trusted, focused_field_is_secure,
-  focused_window_details, request_accessibility_permission, selected_text,
-  text_before_cursor, watch_focused_field,
+  WatchedField, accessibility_trusted, focused_field_is_secure, focused_window_details,
+  request_accessibility_permission, selected_text, text_before_cursor,
+  watch_focused_field,
 };
 
 /// What one read of a watched field found.
@@ -235,13 +243,16 @@ pub use shell_windows::is_transient_shell_window_class;
 #[cfg(target_os = "macos")]
 mod activation;
 #[cfg(target_os = "macos")]
-pub use activation::{ActivationReturn, return_activation};
+pub use activation::{
+  ActivationRequest, ActivationReturn, EditingWindow, EditingWindowActivation,
+  InputActivationMonitor, install_input_activation, return_activation,
+};
 
 #[cfg(target_os = "macos")]
 mod park;
 #[cfg(target_os = "macos")]
 pub use park::{
-  disable_occlusion_detection, is_panel_presented, observe_panel_deactivation,
-  park_window, prepare_transient_overlay, present_activating_window, present_key_panel,
-  present_passive_overlay,
+  disable_occlusion_detection, editing_window_activation, is_panel_presented,
+  observe_panel_deactivation, park_window, prepare_transient_overlay,
+  present_activating_window, present_key_panel, present_passive_overlay,
 };

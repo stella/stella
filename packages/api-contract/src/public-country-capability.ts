@@ -68,6 +68,7 @@ export type PublicLawDomain =
 export const PUBLIC_COUNTRY_CAPABILITIES = {
   AUT: { caseLaw: "pending_public", legislation: "pending_public" },
   BRA: { caseLaw: "pending_public", legislation: "pending_public" },
+  COE: { caseLaw: "pending_public", legislation: "pending_public" },
   CZE: { caseLaw: "admitted", legislation: "admitted" },
   // parser-output-unchanged: launching EU, Hungary and Slovakia gates public search reads only; no parser reads admission.
   EU: { caseLaw: "admitted", legislation: "pending_public" },

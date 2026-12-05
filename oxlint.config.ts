@@ -399,6 +399,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-test-support-import.fixture.ts", [
     "no-test-support-import/no-test-support-import",
   ]),
+  fixtureRuleOverride("no-eager-message-catalog.fixture.ts", [
+    "no-eager-message-catalog/no-eager-message-catalog",
+  ]),
   fixtureRuleOverride("retention-source-independence.fixture.ts", [
     "retention-source-independence/retention-source-independence",
   ]),
@@ -692,6 +695,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-raw-file-input.fixture.tsx", [
     "no-raw-file-input/no-raw-file-input",
+  ]),
+  fixtureRuleOverride("no-ad-hoc-file-delivery.fixture.ts", [
+    "no-ad-hoc-file-delivery/no-ad-hoc-file-delivery",
   ]),
   fixtureRuleOverride("no-native-ui.fixture.tsx", NO_NATIVE_UI_RULE_IDS),
   fixtureRuleOverride("plain-button-placement-only.fixture.tsx", [
@@ -2290,6 +2296,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-direct-lucide-import.ts",
     "./.oxlint-plugins/no-raw-property-assert.ts",
     "./.oxlint-plugins/no-test-support-import.ts",
+    "./.oxlint-plugins/no-eager-message-catalog.ts",
     "./.oxlint-plugins/retention-source-independence.ts",
     "./.oxlint-plugins/retention-oracle-owner.ts",
     "./.oxlint-plugins/settings-layout-primitives.ts",
@@ -2298,6 +2305,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-hand-built-step-marker.ts",
     "./.oxlint-plugins/no-custom-account-modal.ts",
     "./.oxlint-plugins/no-raw-file-input.ts",
+    "./.oxlint-plugins/no-ad-hoc-file-delivery.ts",
     "./.oxlint-plugins/no-person-select.ts",
     "./.oxlint-plugins/searchable-long-select.ts",
     "./.oxlint-plugins/no-ad-hoc-text-mark.ts",
@@ -2768,6 +2776,21 @@ const config = defineConfig({
         "apps/api/src/tests/**",
       ],
       rules: { "no-test-support-import/no-test-support-import": "error" },
+    },
+    // Web message catalogs load by domain; see the rule's row in
+    // .oxlint-plugins/restricted-import.ts. Tests and their support modules
+    // may read any catalog directly.
+    {
+      files: ["apps/web/src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.test.{ts,tsx}",
+        "**/*-dom-page.tsx",
+        "apps/web/src/test-setup.ts",
+        "apps/web/src/testing/**",
+      ],
+      rules: {
+        "no-eager-message-catalog/no-eager-message-catalog": "error",
+      },
     },
     // Settings and admin pages compose from @stll/ui/settings; see the rule's
     // row in .oxlint-plugins/restricted-import.ts.

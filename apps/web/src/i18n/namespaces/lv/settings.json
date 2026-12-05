@@ -418,6 +418,25 @@
         "deviceActions": "Citas darbības: {device}",
         "devicesDescription": "Atrašanās vietas ir aptuvenas, pēc IP adreses. Novietojiet kursoru uz vietas vai izvēlieties to, lai redzētu kartē.",
         "devicesTitle": "Pieslēgtās ierīces",
+        "emails": {
+          "description": "Pēdējie drošības e-pasti, ko stella nosūtīja jūsu kontam. Atveriet šo sarakstu tieši lietotnē stella, lai pārbaudītu, vai drošības e-pastu tiešām nosūtījām mēs.",
+          "empty": "Pēdējo {days} dienu laikā nav reģistrēts neviens drošības e-pasts.",
+          "kind": {
+            "newDeviceSignIn": "Paziņojums par pierakstīšanos no jaunas ierīces",
+            "organizationRoleElevated": "Organizācijas loma atjaunināta",
+            "signInMethodUnlinked": "Pierakstīšanās metode noņemta",
+            "twoFactorBackupCodesRegenerated": "Rezerves kodi izveidoti no jauna",
+            "twoFactorDisabled": "Divu faktoru autentifikācija izslēgta",
+            "twoFactorEnabled": "Divu faktoru autentifikācija ieslēgta"
+          },
+          "outcome": {
+            "accepted": "Nodots nosūtīšanai",
+            "acceptedUntracked": "Nosūtīts (bez izsekošanas)",
+            "failed": "Nosūtīšana neizdevās",
+            "skipped": "Nav nosūtīts"
+          },
+          "title": "Drošības e-pasti"
+        },
         "mapLabel": "Karte: {place}",
         "navReviewCount": "{count, plural, zero {# pieslēgšanās jāpārbauda} one {# pieslēgšanās jāpārbauda} other {# pieslēgšanās jāpārbauda}}",
         "newBadge": "Jauna · jāpārbauda",
@@ -677,6 +696,7 @@
         "legal_list_verification": "juridiskā saraksta pārbaude",
         "legal_resolve": "juridiskas atsauces meklēšana",
         "legislation_matter_link": "tiesību akta saite ar lietu",
+        "library_usage": "bibliotēkas izmantošana",
         "machine_api_key": "iekārtas API atslēga",
         "mcp_connection": "MCP savienojums",
         "mcp_gateway_tool": "MCP vārtejas rīks",

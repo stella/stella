@@ -14,6 +14,7 @@ import {
   parseOfficersResponse,
   parseSearchResponse,
 } from "./parse.js";
+import { buildAuthHeader, COMPANIES_HOUSE_BASE } from "./request.js";
 import type {
   CompaniesHouseCompany,
   CompaniesHouseOfficer,
@@ -24,7 +25,6 @@ import type {
 } from "./types.js";
 import { normalizeCompanyNumber, validateCompanyNumber } from "./validation.js";
 
-const COMPANIES_HOUSE_BASE = "https://api.company-information.service.gov.uk";
 const DEFAULT_SEARCH_LIMIT = 20;
 // Companies House caps each /search/companies page at 100; requesting
 // more returns 400. Clamp to keep the adapter useful even when callers
@@ -33,10 +33,10 @@ const MAX_SEARCH_LIMIT = 100;
 
 // The API key is mandatory. Companies House authenticates every
 // request via HTTP Basic with the key as the username and an empty
-// password; missing or wrong credentials return 401. We surface a
-// distinct `CompaniesHouseAuthError` so dispatch can translate it
-// into a clear "API key not configured" 502 instead of a 401 that the
-// end user cannot fix.
+// password; a missing or refused key returns 401. We surface a
+// distinct `CompaniesHouseAuthError` for an empty key (refused here,
+// before any request) and for a key Companies House rejects, so callers
+// can tell a credential problem from an upstream failure.
 export type CompaniesHouseClientConfig = RegistryClientOptions & {
   /**
    * Companies House API key. Free, instant via
@@ -53,15 +53,6 @@ const assertApiKey = (apiKey: string): void => {
       "Companies House requires an API key. Get one at https://developer.company-information.service.gov.uk and set COMPANIES_HOUSE_API_KEY.",
     );
   }
-};
-
-const buildAuthHeader = (apiKey: string): string => {
-  // HTTP Basic: base64("<key>:"). Use the Web standard `btoa` so the
-  // package stays edge-runtime portable (Cloudflare Workers, Deno)
-  // — Companies House keys are ASCII, so the legacy-encoding caveat
-  // does not apply.
-  const token = btoa(`${apiKey}:`);
-  return `Basic ${token}`;
 };
 
 const isOptionalStringArray = (value: unknown): boolean =>
@@ -280,9 +271,12 @@ export const lookupByCompanyNumber = async (
     );
   }
   const url = `${COMPANIES_HOUSE_BASE}/company/${encodeRegistryComponent(normalized)}`;
-  const raw = await companiesHouseGet<CompaniesHouseRawCompanyProfile>(url, {
+  const raw = await companiesHouseGet(url, {
     ...config,
-    isExpectedShape: isCompaniesHouseRawCompanyProfile,
+    // A profile for another company is an unexpected answer, never a match.
+    isExpectedShape: (value): value is CompaniesHouseRawCompanyProfile =>
+      isCompaniesHouseRawCompanyProfile(value) &&
+      value.company_number === normalized,
   });
   if (!raw) {
     return null;

@@ -12,7 +12,7 @@ use core_foundation::{
 };
 use std::{ffi::c_void, ptr};
 
-use crate::{FieldRead, browser_page::page_host};
+use crate::{FieldRead, FocusedWindowDetails, browser_page::page_host};
 
 const AX_SUCCESS: i32 = 0;
 /// The element has no such attribute, or no value for it: not a failed read.
@@ -44,15 +44,6 @@ unsafe extern "C" {
 /// `kAXValueTypeCFRange` in `AXValue.h`.
 const AX_VALUE_TYPE_CF_RANGE: u32 = 4;
 const SECURE_TEXT_FIELD: &str = "AXSecureTextField";
-
-pub struct FocusedWindowDetails {
-  pub window_title: Option<String>,
-  pub document: Option<String>,
-  pub browser_host: Option<String>,
-  /// The window's `AXIdentifier`, only when the caller asked for it. Arc
-  /// names its private windows there and not in the title.
-  pub window_identifier: Option<String>,
-}
 
 pub fn accessibility_trusted() -> bool {
   // SAFETY: This process-wide query takes no pointers and cannot prompt.
@@ -114,16 +105,36 @@ fn focused_window(application: &CFType) -> Result<Option<CFType>, ()> {
       None => return Ok(None),
     },
   };
+  bounded_window(window).map(Some)
+}
+
+fn bounded_window(window: CFType) -> Result<CFType, ()> {
   // SAFETY: The framework's type-ID query has no arguments or ownership effects.
   if window.type_of() != unsafe { AXUIElementGetTypeID() } {
     return Err(());
   }
   // AX timeouts apply to each object, not to objects reached through it.
   if set_timeout(&window) {
-    Ok(Some(window))
+    Ok(window)
   } else {
     Err(())
   }
+}
+
+/// The keyboard-focused window caption, without the Activity main-window fallback.
+#[doc(hidden)]
+pub fn ax_focused_window_title(pid: i32) -> Option<String> {
+  if pid <= 0 || !accessibility_trusted() {
+    return None;
+  }
+  // SAFETY: AX accepts a positive PID and the returned reference is owned.
+  let application = owned_type(unsafe { AXUIElementCreateApplication(pid) })?;
+  if !set_timeout(&application) {
+    return None;
+  }
+  let window =
+    bounded_window(attribute_read(&application, "AXFocusedWindow").ok()??).ok()?;
+  string_attribute(&window, "AXTitle").ok()?
 }
 
 fn set_timeout(element: &CFType) -> bool {
@@ -204,25 +215,18 @@ fn local_document_path(value: &str) -> Option<String> {
   Some(path.to_string())
 }
 
-type BrowserPagePermission = fn(Option<&str>, Option<&str>) -> bool;
-
 /// Reads one focused window without prompting or logging captured values.
 /// `None` when the app did not answer in time, a read failed or focus moved
 /// during the bounded reads. An app that answered without a window, this
 /// process and a process this one may not read give empty details.
-/// For a browser, the caller checks the raw title and window identifier
-/// before requesting the document. A failed identifier read aborts capture.
+/// The caller checks the raw title and, for browsers, the window identifier
+/// before reading document metadata. A failed browser identifier read aborts capture.
 pub fn focused_window_details(
   pid: i32,
-  read_document_metadata: bool,
-  browser_allows_page: Option<BrowserPagePermission>,
+  is_browser: bool,
+  allows_metadata: impl FnOnce(Option<&str>, Option<&str>) -> bool,
 ) -> Option<FocusedWindowDetails> {
-  let nothing = FocusedWindowDetails {
-    window_title: None,
-    document: None,
-    browser_host: None,
-    window_identifier: None,
-  };
+  let nothing = FocusedWindowDetails::default();
   if pid <= 0
     || !accessibility_trusted()
     || u32::try_from(pid).is_ok_and(|pid| pid == std::process::id())
@@ -239,15 +243,17 @@ pub fn focused_window_details(
     return Some(nothing);
   };
   let window_title = string_attribute(&window, "AXTitle").ok()?;
-  let window_identifier = if browser_allows_page.is_some() {
+  // Arc names private windows in AXIdentifier. Only browsers need this read.
+  let window_identifier = if is_browser {
     string_attribute(&window, "AXIdentifier").ok()?
   } else {
     None
   };
-  let (document, browser_host) = match (read_document_metadata, browser_allows_page) {
-    (true, Some(allows))
-      if allows(window_title.as_deref(), window_identifier.as_deref()) =>
-    {
+  let (document, browser_host) = match (
+    allows_metadata(window_title.as_deref(), window_identifier.as_deref()),
+    is_browser,
+  ) {
+    (true, true) => {
       let host = string_attribute(&window, "AXDocument")
         .ok()
         .flatten()
@@ -255,7 +261,7 @@ pub fn focused_window_details(
         .and_then(page_host);
       (None, host)
     }
-    (true, None) => {
+    (true, false) => {
       let path = string_attribute(&window, "AXDocument")
         .ok()?
         .as_deref()
@@ -271,7 +277,6 @@ pub fn focused_window_details(
     window_title,
     document,
     browser_host,
-    window_identifier,
   })
 }
 

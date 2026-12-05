@@ -475,16 +475,24 @@
       "aiUnknown": "Požiadavka AI zlyhala. Skúste to znova.",
       "alreadyOrganizationMember": "Táto osoba už je členom tejto organizácie.",
       "browserSiteGrantLimitReached": "Povoliť možno najviac 100 webov. Najprv niektorý odoberte v Nastaveniach, v časti Pripojenia.",
+      "chatQueueSenderFull": "V tomto chate už čaká toľko vašich správ, koľko môže mať jeden človek. Počkajte, kým sa niektoré odošlú.",
       "chatShareAlreadyParticipant": "Tento chat je už s touto osobou zdieľaný.",
+      "chatShareCoworkUnavailableForLocalRun": "Tento chat beží na počítači, takže ho možno zdieľať len na čítanie. Aby sa v ňom dalo spolupracovať, spustite ho v cloude.",
       "chatShareInviteeIsOwner": "Tento chat už vlastníte. Vyberte kolegu, s ktorým ho chcete zdieľať.",
       "chatShareInviteeLacksMatterAccess": "Táto osoba nemôže otvoriť spis, z ktorého tento chat čerpá. Najprv jej dajte prístup k spisu a potom chat zdieľajte.",
       "chatShareInviteeNotMember": "Táto osoba nie je členom vašej organizácie, preto s ňou chat nemožno zdieľať.",
       "chatShareLimitReached": "Tento chat je zdieľaný s najvyšším možným počtom ľudí. Skôr než pridáte ďalšieho, niekoho odoberte.",
+      "chatShareLocalRunUnavailableWhileCoworking": "V tomto chate sa spolupracuje, takže nemôže bežať na počítači. Najprv zmeňte prístup ostatných na čítanie, alebo pokračujte vo vlastnom chate.",
       "chatShareMatterShareCannotBeLeft": "Tento chat vidíte, pretože je zdieľaný so všetkými v jeho spise. Zdieľanie môže ukončiť len jeho vlastník.",
       "chatShareNotParticipant": "Táto osoba už k tomuto chatu nemá prístup.",
+      "chatShareNotQueuedMessageSender": "Túto správu zaradil do frontu niekto iný, takže ju môže zmeniť len on.",
       "chatShareNotSharedWithMatter": "Tento chat už nie je zdieľaný so svojím spisom.",
       "chatShareOwnerOnly": "Toto môže urobiť len vlastník tohto chatu.",
+      "chatShareScopeLocked": "Táto správa by do chatu priniesla spisy, ktoré niekto z účastníkov nemôže otvoriť. Požiadajte vlastníka, aby ho z chatu odobral, alebo pokračujte vo vlastnom chate.",
+      "chatShareScopeLockedMatters": "Nie všetci v tomto chate môžu otvoriť: {matters}. Požiadajte vlastníka, aby z chatu odobral tých, ktorí ich otvoriť nemôžu, alebo pokračujte vo vlastnom chate.",
       "chatShareThreadHasNoMatter": "Tento chat nepatrí k žiadnemu spisu, preto ho nemožno zdieľať so spisom. Zdieľajte ho s konkrétnymi kolegami.",
+      "chatShareTurnRunning": "V tomto chate ešte beží odpoveď. Zdieľajte ho, keď skončí.",
+      "chatShareViewOnly": "Tento chat si môžete prečítať, ale nemôžete doň písať. Pokračujte vo vlastnom chate, alebo požiadajte vlastníka o spoluprácu.",
       "clauseDirectivesInvalid": "Prepojené ustanovenie obsahuje neplatné direktívy. Pred vyplnením vzoru ustanovenie opravte.",
       "clauseDirectivesInvalidDetails": "Ustanovenie {clauseName} na pozícii {slotName} obsahuje neplatné direktívy. Otvorte editor ustanovenia, opravte uvedené odseky a znova vyplňte vzor.",
       "clauseDirectivesOverrideInvalidDetails": "Prepísané ustanovenie {clauseName} na pozícii {slotName} obsahuje neplatné direktívy. Pred ďalším vyplnením opravte prepísané znenie v tomto vyplnení.",
@@ -662,6 +670,7 @@
   "navigation": {
     "chat": "Chat",
     "contacts": "Kontakty",
+    "goToMatters": "Prejsť na spisy",
     "inbox": "Doručené",
     "knowledge": "Analytika",
     "openClipboardHistory": "Otvoriť históriu schránky",
@@ -748,7 +757,12 @@
     "registryCredentialUserAgent": "Kontaktné údaje pre SEC",
     "registryCredentialUserAgentHint": "Zadajte názov organizácie a kontaktný e-mail. Údaje sa bezpečne uložia pre všetkých kolegov v organizácii.",
     "registryDetails": {
-      "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné"
+      "enrichmentUnavailable": "Údaje z obchodného registra sú dočasne nedostupné",
+      "informationalExtract": "Register tento výpis zverejňuje len ako informatívny, nejde o úradný záznam.",
+      "licenceNumber": "Číslo licencie",
+      "tradeLicence": "Živnosť",
+      "tradeLicencesAbsent": "ARES neuvádza žiadne živnosti.",
+      "tradeRegisterUnavailable": "Údaje zo živnostenského registra sú dočasne nedostupné."
     },
     "registryKrsHint": "KRS vyhľadáva podľa registračného čísla, nie podľa názvu spoločnosti. Zadajte desaťmiestne číslo KRS vrátane úvodných núl (napr. 0000006865).",
     "registryNameSearchNotFound": "Tomuto názvu nezodpovedá žiadna overená spoločnosť. Nasledujúci kandidáti boli zamietnutí:",
@@ -786,6 +800,18 @@
       "month": "Posledných 30 dní",
       "week": "Posledných 7 dní",
       "year": "Posledný rok"
+    }
+  },
+  "session": {
+    "expired": "Vaše prihlásenie vypršalo",
+    "expiredDescription": "Prihláste sa na novej karte. To, čo ste napísali, na tejto stránke zostane.",
+    "rateLimitExceeded": "Príliš veľa pokusov. Skúste to znova neskôr.",
+    "reauthenticationRequired": "Ak chcete pokračovať v tejto akcii, prihláste sa znova.",
+    "signIn": "Prihlásiť sa",
+    "sso": {
+      "continueWithSso": "Pokračovať cez SSO",
+      "signInRequiredDescription": "Táto organizácia vyžaduje prihlásenie cez svojho poskytovateľa identity. Vaše relácie v iných organizáciách zostávajú aktívne.",
+      "signInRequiredTitle": "Vyžaduje sa prihlásenie cez SSO"
     }
   },
   "success": {

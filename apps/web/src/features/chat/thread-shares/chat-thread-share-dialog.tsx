@@ -5,6 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  CHAT_THREAD_PARTICIPANT_ROLE,
+  CHAT_THREAD_PARTICIPANT_ROLES,
+  type ChatThreadParticipantRole,
+} from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -18,6 +23,13 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { TrashIcon, UsersIcon } from "@stll/ui/icons";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@stll/ui/select";
 import { Skeleton } from "@stll/ui/skeleton";
 import { stellaToast } from "@stll/ui/toast";
 import { cn } from "@stll/ui/utils";
@@ -42,6 +54,7 @@ import {
 } from "@/features/chat/thread-shares/thread-shares-queries";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -80,7 +93,13 @@ export const ChatThreadShareDialog = ({
 
 /** A first share waiting for the owner to confirm it. */
 type PendingFirstShare =
-  { type: "member"; userId: string; name: string } | { type: "matter" };
+  | {
+      type: "member";
+      userId: string;
+      name: string;
+      role: ChatThreadParticipantRole;
+    }
+  | { type: "matter"; role: ChatThreadParticipantRole };
 
 const ChatThreadShareDialogBody = ({
   threadRef,
@@ -115,6 +134,10 @@ const ChatThreadShareDialogBody = ({
   const [pendingFirstShare, setPendingFirstShare] =
     useState<PendingFirstShare | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // What the next share lets its colleague do; each share keeps its own.
+  const [newShareRole, setNewShareRole] = useState<ChatThreadParticipantRole>(
+    CHAT_THREAD_PARTICIPANT_ROLE.view,
+  );
 
   const shares = sharesView.type === "items" ? sharesView.items : null;
   const organizationMembers =
@@ -124,8 +147,8 @@ const ChatThreadShareDialogBody = ({
   const share = (change: PendingFirstShare) => {
     const request: ChatThreadShareChange =
       change.type === "member"
-        ? { type: "addMember", userId: change.userId }
-        : { type: "shareWithMatter" };
+        ? { type: "addMember", userId: change.userId, role: change.role }
+        : { type: "shareWithMatter", role: change.role };
     detached(
       submitOnce.runSettled((settled) => {
         changeShares.mutate(request, {
@@ -183,7 +206,28 @@ const ChatThreadShareDialogBody = ({
     if (member === undefined) {
       return;
     }
-    requestShare({ type: "member", userId: member.userId, name: member.name });
+    requestShare({
+      type: "member",
+      userId: member.userId,
+      name: member.name,
+      role: newShareRole,
+    });
+  };
+
+  // A role change is refused in place, like a share: a chat that runs on a
+  // computer is shared to view only.
+  const changeRole = (row: ShareAccessRow, role: ChatThreadParticipantRole) => {
+    setRefusal(null);
+    changeShares.mutate(
+      row.type === "member"
+        ? { type: "changeMemberRole", userId: row.userId, role }
+        : { type: "shareWithMatter", role },
+      {
+        onError: (error) => {
+          setRefusal(userErrorFromThrown(error, t("errors.actionFailed")));
+        },
+      },
+    );
   };
 
   const removeAccess = (row: ShareAccessRow) => {
@@ -291,6 +335,12 @@ const ChatThreadShareDialogBody = ({
         <div className="flex flex-col gap-2">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">{picker}</div>
+            <ShareRoleSelect
+              disabled={changeShares.isPending}
+              label={t("chat.share.newShareRole")}
+              onChange={setNewShareRole}
+              role={newShareRole}
+            />
             {candidates.type === "items" ? (
               <Button
                 disabled={selectedUserId === null || changeShares.isPending}
@@ -316,7 +366,7 @@ const ChatThreadShareDialogBody = ({
             className="self-start"
             disabled={changeShares.isPending}
             disabledReason={t("chat.share.sharing")}
-            onClick={() => requestShare({ type: "matter" })}
+            onClick={() => requestShare({ type: "matter", role: newShareRole })}
             variant="outline"
           >
             <UsersIcon />
@@ -330,6 +380,7 @@ const ChatThreadShareDialogBody = ({
           <ShareAccessList
             organizationMembers={organizationMembers}
             onRemove={removeAccess}
+            onRoleChange={changeRole}
             owner={{ image: user.image ?? null, name: user.name ?? user.email }}
             removing={changeShares.isPending}
             sharesView={sharesView}
@@ -351,6 +402,7 @@ type ShareAccessListProps = {
   owner: { name: string; image: string | null };
   removing: boolean;
   onRemove: (row: ShareAccessRow) => void;
+  onRoleChange: (row: ShareAccessRow, role: ChatThreadParticipantRole) => void;
 };
 
 const ROW_CLASS = cn("flex items-center gap-2", TOOLBAR_ROW_HEIGHT);
@@ -362,6 +414,7 @@ const ShareAccessList = ({
   owner,
   removing,
   onRemove,
+  onRoleChange,
 }: ShareAccessListProps) => {
   const t = useTranslations();
   const ownerRow = (
@@ -434,13 +487,26 @@ const ShareAccessList = ({
                     {t("chat.share.everyoneInMatter")}
                   </span>
                 )}
+                <ShareRoleSelect
+                  disabled={removing}
+                  label={
+                    row.type === "member"
+                      ? t("chat.share.roleFor", { name: row.name })
+                      : t("chat.share.roleForMatter")
+                  }
+                  onChange={(role) => {
+                    if (role !== row.role) {
+                      onRoleChange(row, role);
+                    }
+                  }}
+                  role={row.role}
+                />
                 <Button
                   aria-label={
                     row.type === "member"
                       ? t("chat.share.removeAccessFor", { name: row.name })
                       : t("chat.share.stopSharingWithMatter")
                   }
-                  className="ms-auto"
                   disabled={removing}
                   disabledReason={t("common.removing")}
                   onClick={() => onRemove(row)}
@@ -464,4 +530,70 @@ const ShareAccessList = ({
       sharesView satisfies never;
       return panic("Unhandled thread shares state");
   }
+};
+
+const ROLE_LABEL_KEYS = {
+  [CHAT_THREAD_PARTICIPANT_ROLE.view]: {
+    label: "chat.share.roleView",
+    description: "chat.share.roleViewDescription",
+  },
+  [CHAT_THREAD_PARTICIPANT_ROLE.cowork]: {
+    label: "chat.share.roleCowork",
+    description: "chat.share.roleCoworkDescription",
+  },
+} as const satisfies Record<
+  ChatThreadParticipantRole,
+  { label: TranslationKey; description: TranslationKey }
+>;
+
+const isShareRole = (value: unknown): value is ChatThreadParticipantRole =>
+  CHAT_THREAD_PARTICIPANT_ROLES.some((role) => role === value);
+
+/**
+ * What one share lets its colleague do, as the members page picks a role:
+ * each choice with a line saying what it allows.
+ */
+const ShareRoleSelect = ({
+  role,
+  label,
+  disabled,
+  onChange,
+}: {
+  role: ChatThreadParticipantRole;
+  label: string;
+  disabled: boolean;
+  onChange: (role: ChatThreadParticipantRole) => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <Select
+      disabled={disabled}
+      onValueChange={(value) => {
+        if (isShareRole(value)) {
+          onChange(value);
+        }
+      }}
+      value={role}
+    >
+      <SelectTrigger aria-label={label} className="w-28 shrink-0" size="sm">
+        <SelectValue>{t(ROLE_LABEL_KEYS[role].label)}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup alignItemWithTrigger={false} className="min-w-64">
+        {CHAT_THREAD_PARTICIPANT_ROLES.map((value) => (
+          <SelectItem
+            key={value}
+            label={t(ROLE_LABEL_KEYS[value].label)}
+            value={value}
+          >
+            <div className="flex flex-col gap-0.5 py-0.5">
+              <span>{t(ROLE_LABEL_KEYS[value].label)}</span>
+              <span className="text-muted-foreground text-xs leading-tight">
+                {t(ROLE_LABEL_KEYS[value].description)}
+              </span>
+            </div>
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
 };

@@ -17,6 +17,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
 import { useLayoutMeasurement, useObservedValue } from "@stll/ui/effects-dom";
+import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -592,6 +593,8 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
         )}
         data-slot={WORKSPACE_TABLE_SCROLL_SLOT}
         ref={setTableWrapper}
+        // Rows and columns scroll together (WORKSPACE_TABLE_SCROLL_CLASS).
+        {...SIDEWAYS_SCROLLER_PROPS}
       >
         <div
           aria-busy={showsSkeletonRows || undefined}

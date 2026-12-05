@@ -103,3 +103,22 @@ test("absent or disabled domestic registry does not acquire a default", () => {
     }),
   ).toBeNull();
 });
+
+test("selecting a US registry by default still requires EDGAR", () => {
+  const practiceJurisdictions = [
+    { countryCode: "US", isPrimary: true },
+  ] as const;
+  const registries = [
+    { id: "us-fdic", name: "FDIC BankFind" },
+    { id: "gleif", name: "GLEIF" },
+  ] as const;
+  expect(
+    getDefaultDesktopRegistry({ registries, practiceJurisdictions }),
+  ).toBeNull();
+  expect(
+    getDefaultDesktopRegistry({
+      registries: [...registries, { id: "edgar", name: "SEC EDGAR" }],
+      practiceJurisdictions,
+    }),
+  ).toBe("edgar");
+});

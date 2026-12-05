@@ -118,6 +118,7 @@
       "censusSliceMemberships": "Contagens por segmento; uma decisão pode ser contada mais de uma vez.",
       "completeness": "Completude",
       "completenessHelp": "Decisões armazenadas em relação ao total informado pelo publicador, à sua listagem ou a uma contagem registrada. Decisões listadas pelo publicador que a conciliação apontou como ausentes não são contadas.",
+      "councilOfEurope": "Conselho da Europa",
       "countryNavigation": "Ir para um país",
       "courtsHeading": "Por tribunal",
       "decisionYears": "Anos das decisões",
@@ -461,6 +462,7 @@
       "createDocx": "Gere documentos do Word no chat com formatação, tabelas, cabeçalhos e estilos incorporados. O resultado pode ser baixado e editado no Word, LibreOffice e Pages.",
       "denue": "Consulta de estabelecimentos e unidades econômicas do México por Id de estabelecimento DENUE, nome ou razão social na API oficial DENUE do INEGI. O DENUE é um diretório de estabelecimentos, não o registro societário Registro Público de Comercio. Requer um token gratuito da API do INEGI.",
       "edgar": "Consulta de companhias abertas dos EUA por Central Index Key (CIK) na API de submissões EDGAR da SEC.",
+      "eru": "Consulta de licenças de energia tchecas por número da licença, IČO ou nome do titular, ou local da instalação licenciada, no registro público de licenças do órgão regulador de energia tcheco (um extrato informativo).",
       "gcis": "Consulta de empresas taiwanesas por 統一編號 (tongbian, identificação fiscal) ou razão social na API de dados abertos do portal Commerce Industrial Services do Ministério de Assuntos Econômicos (MoEA).",
       "infosoud": "Consulta de processos judiciais tchecos e calendário de audiências em infosoud.gov.cz. Pesquise por número do processo, tribunal ou parte para obter as datas das audiências e o andamento do processo.",
       "krs": "Consulta de empresas polonesas por número KRS na API aberta do Krajowy Rejestr Sądowy (KRS) do Ministério da Justiça. Abrange o Rejestr Przedsiębiorców (sociedades empresárias) e o Rejestr Stowarzyszeń (associações e fundações).",
@@ -474,6 +476,7 @@
     "toolNames": {
       "anonymize": "Anonimizar",
       "createDocx": "Criar DOCX",
+      "eru": "Registro de licenças ERÚ",
       "gcis": "Registro de empresas GCIS",
       "vies": "Validação de IVA da UE (VIES)",
       "webSearch": "Pesquisa na web"

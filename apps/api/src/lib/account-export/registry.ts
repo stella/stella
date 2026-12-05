@@ -328,6 +328,12 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   },
   legal_reader_annotations: { type: "exported" },
   legal_reader_answers: { type: "exported" },
+  // Counted uses of the organization's library items; the item rows are the
+  // organization's, and nothing shows who used what.
+  library_usage_events: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
   matter_inbound_addresses: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
@@ -480,6 +486,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   scim_projection_grant: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
+  security_email_log: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
   },
   organization_sso_pending_member: {
     type: "exempt",

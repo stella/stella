@@ -62,7 +62,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup regeneration tooling
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: .regeneration-controls/package.json
@@ -203,7 +203,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -231,6 +231,8 @@ jobs:
           scripts/bun-lock-text.ts
           scripts/check-tauri-package-alignment.ts
           scripts/fix-tauri-package-alignment.ts
+          scripts/check-patched-dependencies.ts
+          scripts/fix-patched-dependencies.ts
 
       - name: Align Tauri counterparts
         id: tauri
@@ -260,6 +262,17 @@ jobs:
       - name: Resolution range guard
         run: bun --no-install --no-env-file scripts/check-resolution-ranges.ts
 
+      # Bun keys each root patch to an exact name@version, so a bump of a
+      # patched package installs the new version unpatched. The fixer moves
+      # the key and the patch file to the new version when bun can still apply
+      # the patch (bundler chunks renamed only by hash included) and fails with
+      # the commands to port it by hand otherwise. Its scratch installs fetch
+      # from the registry with --ignore-scripts.
+      - name: Carry dependency patches to bumped versions
+        id: patches
+        timeout-minutes: 5
+        run: bun --no-install --no-env-file scripts/fix-patched-dependencies.ts
+
       # A devDependency-only bump gets an empty changeset. A same-major runtime
       # bump moves the floor consumers install, so it gets a patch changeset
       # naming the dependency. Peer changes, major floor moves and anything
@@ -277,6 +290,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TAURI_ALLOWED: ${{ steps.tauri.outputs.allowed }}
+          PATCHES_ALLOWED: ${{ steps.patches.outputs.allowed }}
         run: |
           set -euo pipefail
 
@@ -291,8 +305,16 @@ jobs:
             [[ -n "$path" ]] || continue
             tauri_excludes+=(":(exclude,literal)$path")
           done
-          unexpected_tracked="$(git diff --name-only "$HEAD_SHA" -- . ':(exclude)bun.lock' ':(exclude)package.json' ":(exclude)$DEPENDABOT_CHANGESET_PATH" "${tauri_excludes[@]}")"
-          unexpected_untracked="$(git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH")"
+          # The removed and the written patch file of each moved patch key;
+          # check-resolutions-only-change.ts below ties them to package.json.
+          IFS='|' read -r -a patch_paths <<< "$PATCHES_ALLOWED"
+          patch_excludes=()
+          for path in "${patch_paths[@]}"; do
+            [[ -n "$path" ]] || continue
+            patch_excludes+=(":(exclude,literal)$path")
+          done
+          unexpected_tracked="$(git diff --name-only "$HEAD_SHA" -- . ':(exclude)bun.lock' ':(exclude)package.json' ":(exclude)$DEPENDABOT_CHANGESET_PATH" "${tauri_excludes[@]}" "${patch_excludes[@]}")"
+          unexpected_untracked="$(git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH" "${patch_excludes[@]}")"
           if [[ -n "${unexpected_tracked}${unexpected_untracked}" ]]; then
             echo "::error::Autofix changed files outside dependency repair outputs."
             git status --short
@@ -373,7 +395,7 @@ jobs:
           bash "$GH_RETRY_SCRIPT" api --paginate "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename' > "$RUNNER_TEMP/changed-paths"
 
       - name: Checkout pull request head
-        uses: stella/.github/actions/partial-clone-checkout@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/partial-clone-checkout@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
@@ -517,7 +539,7 @@ jobs:
           git diff --name-only -z --no-renames --diff-filter=A "$BASE_SHA"..."$HEAD_SHA" -- apps/api/ > "$RUNNER_TEMP/autofix-added-paths"
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"

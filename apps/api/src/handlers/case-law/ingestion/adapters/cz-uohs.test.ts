@@ -7,7 +7,10 @@ import {
   ADAPTER_TIMEOUT,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  decodeSourceRawEnvelope,
+  PUBLISHER_REQUEST,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import {
   extractPdfBodyAndNotes,
@@ -1187,9 +1190,9 @@ describe("ÚOHS JSON-LD", () => {
     });
   });
 
-  test("the export's walks reserve one request per document on the office's origin, under 4,000 a day", () => {
+  test("the export's walks reserve one request per document on the office's origin, under 12,000 a day", () => {
     const wholeSource = czUohsAdapter.reconciliation.wholeSource;
-    expect(wholeSource.dailyDocumentRequests).toBe(4000);
+    expect(wholeSource.dailyDocumentRequests).toBe(12_000);
     const record =
       parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
       panic("a synthetic record");
@@ -1327,6 +1330,34 @@ describe("the export as the office serves it", () => {
       JSON.stringify({ ...parked, parkedOn: "2000-01-01" }),
     );
     expect(detailsOf(nextDay)).toEqual(["24368", "24613"]);
+  });
+
+  test("only a fresh read of the complete listing answers the crawl checkpoint", async () => {
+    const record = await recordOf("18232");
+    serve(() =>
+      Array.from({ length: CZ_UOHS_PAGE_SIZE + 1 }, (_, index) => ({
+        ...record,
+        iri: record.iri.replace(
+          "detail-18232.html",
+          () => `detail-${index + 1}.html`,
+        ),
+        dokument: [],
+      })),
+    );
+    const first = await walk(null);
+    expect(first.publisherRequest).toBe(PUBLISHER_REQUEST.ANSWERED);
+    expect(first.completeListingCount).toBe(CZ_UOHS_PAGE_SIZE + 1);
+    const cached = await walk(first.nextCursor);
+    expect(cached.decisions).toHaveLength(1);
+    expect(cached.publisherRequest).toBe(PUBLISHER_REQUEST.NONE);
+    expect(cached.completeListingCount).toBeUndefined();
+    const parked = await walk(cached.nextCursor);
+    expect(parked.decisions).toHaveLength(0);
+    expect(parked.publisherRequest).toBe(PUBLISHER_REQUEST.NONE);
+    expect(parked.completeListingCount).toBeUndefined();
+    expect(requested).toEqual([
+      "https://uohs.gov.cz/opendata/rozhodnuti.jsonld",
+    ]);
   });
 
   test("a version 1 cursor fetches no document: the listing's highest detail number becomes the frontier", async () => {

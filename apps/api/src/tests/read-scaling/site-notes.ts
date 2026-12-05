@@ -6,6 +6,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { SITE_NOTES_TOOL_SET } from "@/api/mcp/site-notes-tools";
+import {
+  mcpToolArgs,
+  mcpToolDefinition,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
 
@@ -53,7 +57,10 @@ export const measureReadSiteNotesTool = async ({
     return await runWithMeasuredQueryCounter(async (counter) => {
       const response: unknown =
         await SITE_NOTES_TOOL_SET.handlers.read_site_notes({
-          args: { url: `${SITE}/search` },
+          args: mcpToolArgs(
+            mcpToolDefinition(SITE_NOTES_TOOL_SET, "read_site_notes"),
+            { url: `${SITE}/search` },
+          ),
           context: asTestRaw<
             Parameters<
               typeof SITE_NOTES_TOOL_SET.handlers.read_site_notes

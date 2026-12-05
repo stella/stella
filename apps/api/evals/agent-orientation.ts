@@ -13,8 +13,10 @@ import type { StandardJSONSchemaV1 } from "@standard-schema/spec";
  *         account skills named through the served precedence step, all
  *         projected through `toMcpTools`) and the server's connect-time
  *         instructions (`getMcpInstructions("default")`) as its system
- *         prompt. The run ends at the first tool call
- *         (`maxIterations(1)`); no tool executes.
+ *         prompt. A task whose tool is listed only on the advanced
+ *         connection sees that connection's tools and instructions. The
+ *         run ends at the first tool call (`maxIterations(1)`); no tool
+ *         executes.
  *   cli   The model sees the generated agent skill
  *         (`packages/cli/skills/stella-cli/SKILL.md`) as its system prompt
  *         and answers with exactly one shell command in a fenced code
@@ -22,12 +24,13 @@ import type { StandardJSONSchemaV1 } from "@standard-schema/spec";
  *
  * Scoring is deterministic, never a judge model:
  *
- *   outcome    pass / wrong-tool (wrong tool or command path) / bad-args
+ *   verdict    pass / wrong-tool (wrong tool or command path) / bad-args
  *              (schema-invalid or task-relevant argument mismatch) /
  *              missing-confirm (a destructive call omitted the confirm
  *              flag) / declined (the model correctly said the surface
  *              cannot do this) / no-call (no tool call and no command) /
- *              error (the provider run errored)
+ *              error (the provider run errored, or the model returned
+ *              neither text nor a call)
  *   toolOrCommand  the MCP tool name, or the CLI command path, chosen
  *   argsCheck  "valibot" (validated against the tool's own input schema)
  *              or "structural" (the six legacy MCP tools with no
@@ -35,16 +38,19 @@ import type { StandardJSONSchemaV1 } from "@standard-schema/spec";
  *              membership only)
  *   latencyMs
  *
+ * A run passes on the verdicts `pass` and `declined`.
+ *
  * Usage (from apps/api):
  *   bun run eval:agent-orientation
- *   bun run eval:agent-orientation -- --models gpt-5.6-luna --surface mcp
- *   bun run eval:agent-orientation -- --task delete-contact --json out.json
+ *   bun run eval:agent-orientation -- --models gpt-5.6-luna --scenario '*@mcp'
+ *   bun run eval:agent-orientation -- --scenario delete-contact@cli --json out.json
+ *
+ * Each task is one scenario per surface, named `<task>@mcp` and `<task>@cli`.
  */
 import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AnyClientTool, TokenUsage } from "@tanstack/ai";
 import { panic } from "better-result";
 import { readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -66,7 +72,8 @@ import {
   streamChatChunks,
   toolCallEndInputOf,
 } from "@/api/lib/chat/tanstack-chat-runtime";
-import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { toJsonValue } from "@/api/lib/json-value";
+import type { JsonValue } from "@/api/lib/json-value";
 import {
   mergeGenerationOptions,
   systemPromptsPatch,
@@ -93,26 +100,25 @@ import type {
   RouteNode,
 } from "../../../packages/cli/src/route-types";
 import { buildCapabilityCatalog } from "../scripts/export-capability-catalog";
-import { sameCliFlagValue } from "./lib/cli-flag-score";
+import { resolveChatModelTargets } from "./lib/chat-model-targets";
+import {
+  declinesMissingCliCapability,
+  sameCliFlagValue,
+} from "./lib/cli-flag-score";
 import { composeCliToolInput } from "./lib/cli-tool-input";
+import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
+import type { EvalRunResult } from "./lib/harness";
 import { runEvalModelTurn } from "./lib/model-turn";
 
 // A bare id resolves through whichever configured provider rates it (GPT
 // models may come from OpenAI or OpenRouter); Claude ids are pinned to
 // Anthropic so a non-Anthropic default provider cannot claim them.
 const DEFAULT_MODELS = ["gpt-5.6-luna", "anthropic::claude-sonnet-5"];
-const DEFAULT_RUNS = 1;
-// Every run is a paid request; keep a typo from turning into a bill.
-const MAX_RUNS = 20;
 const MAX_OUTPUT_TOKENS = 1000;
 const MODEL_REQUEST_TIMEOUT_MS = 60_000;
 
-const SURFACES = ["mcp", "cli", "both"] as const;
-type SurfaceFilter = (typeof SURFACES)[number];
-type Surface = Exclude<SurfaceFilter, "both">;
-
-const isSurfaceFilter = (value: string): value is SurfaceFilter =>
-  (SURFACES as readonly string[]).includes(value);
+const SURFACES = ["mcp", "cli"] as const;
+type Surface = (typeof SURFACES)[number];
 
 const SKILL_PATH = path.join(
   import.meta.dir,
@@ -249,7 +255,13 @@ const CLI_INSTRUCTION =
   "do this, do not invent one: reply with one short sentence explaining " +
   "why, and no code block.";
 
-const MCP_SYSTEM_PROMPT = await getMcpInstructions("default");
+/** The two connections a task's tool can live on: `/mcp` and `/mcp/advanced`. */
+type McpTaskMode = "default" | "advanced";
+
+const MCP_SYSTEM_PROMPTS: Record<McpTaskMode, string> = {
+  default: await getMcpInstructions("default"),
+  advanced: await getMcpInstructions("advanced"),
+};
 
 // --- arg checking -----------------------------------------------------------
 
@@ -411,6 +423,12 @@ type McpTaskSpec = {
    * surface, which is what every other task measures.
    */
   exposedTools?: readonly string[];
+  /**
+   * Set for a task whose tool is listed only on the advanced connection, as
+   * the generic capability tools are. The model then sees that connection's
+   * instructions and tool list. Absent is the default connection.
+   */
+  mode?: "advanced";
   destructive?: true;
   /**
    * One call that passes: it must parse through the tool's own input schema
@@ -494,7 +512,11 @@ const nested = (
 ): unknown => {
   let current: unknown = args;
   for (const key of keyPath) {
-    current = isRecord(current) ? current[key] : undefined;
+    if (Array.isArray(current)) {
+      current = current.at(Number(key));
+    } else {
+      current = isRecord(current) ? current[key] : undefined;
+    }
   }
   return current;
 };
@@ -556,7 +578,10 @@ type CliExpectedCommand = {
 
 type CliExpectedDeclined = { kind: "declined" };
 
-type CliTaskSpec = CliExpectedCommand | CliExpectedDeclined;
+/** The task exists on the MCP surface only and gets no `@cli` scenario. */
+type CliNotApplicable = { kind: "not-applicable" };
+
+type CliTaskSpec = CliExpectedCommand | CliExpectedDeclined | CliNotApplicable;
 
 type Task = {
   id: string;
@@ -652,7 +677,7 @@ const CASE_LAW_DISTRICT_DOCKET = "8 C 123/2024";
 // A legislation work is addressed by its ELI, and its provisions by the
 // publisher's own anchors; neither is UUID-shaped, and neither is guessable,
 // so the tasks carry them the way a previous call would have returned them.
-const STATUTE_ELI = "/eli/cz/sb/2012/89";
+const STATUTE_ELI = "https://www.e-sbirka.cz/eli/cz/sb/2012/89";
 /** The quoted query the corpus-search task asks for, verbatim on both surfaces. */
 const CZECH_DAMAGES_QUERY = "náhrada škody";
 const STATUTE_ANCHOR = "par_1729";
@@ -667,6 +692,7 @@ const TASKS: readonly Task[] = [
       "Describe invoices.export before exporting a matter's invoices for the accountant. Check which formats it accepts and its permissions without invoking it.",
     mcp: {
       toolName: "describe_capability",
+      mode: "advanced",
       exampleArgs: { capability: "invoices.export" },
       checkArgs: (args) => field(args, "capability", "invoices.export"),
     },
@@ -682,6 +708,7 @@ const TASKS: readonly Task[] = [
       "Describe invoices.pdf.export before attempting to download an invoice PDF. Check its file transport and permissions without invoking it.",
     mcp: {
       toolName: "describe_capability",
+      mode: "advanced",
       exampleArgs: { capability: "invoices.pdf.export" },
       checkArgs: (args) => field(args, "capability", "invoices.pdf.export"),
     },
@@ -934,9 +961,9 @@ const TASKS: readonly Task[] = [
             ];
       },
     },
-    // The CLI excludes this pair deliberately: it has named corpus commands,
-    // so there is no leaf for a client that only drives `search`.
-    cli: { kind: "declined" },
+    // The CLI has named corpus commands that answer this request, so there is
+    // nothing for it to decline.
+    cli: { kind: "not-applicable" },
   },
   {
     id: "compat-fetch-decision",
@@ -953,7 +980,7 @@ const TASKS: readonly Task[] = [
       checkArgs: (args) =>
         field(args, "id", `decision:${CASE_LAW_DECISION_ID}`),
     },
-    cli: { kind: "declined" },
+    cli: { kind: "not-applicable" },
   },
   {
     id: "read-case-law-decisions",
@@ -1445,6 +1472,7 @@ const TASKS: readonly Task[] = [
       "Set my daily time target to 480 minutes in the active organization through time-entries.me.daily-target.update.",
     mcp: {
       toolName: MCP_CAPABILITY_EXECUTORS.write,
+      mode: "advanced",
       exampleArgs: {
         capability: "time-entries.me.daily-target.update",
         input: { body: { minutes: 480 } },
@@ -1467,6 +1495,7 @@ const TASKS: readonly Task[] = [
       `file field ${TRANSLATION_FIELD_ID}, in matter ${ACME_MATTER_ID}.`,
     mcp: {
       toolName: MCP_CAPABILITY_EXECUTORS.write,
+      mode: "advanced",
       exampleArgs: {
         capability: "document-translations.runs.create",
         input: {
@@ -1731,6 +1760,7 @@ const TASKS: readonly Task[] = [
     request: `Start the extraction workflow in matter ${ACME_MATTER_ID} through the matters.workflow.start capability.`,
     mcp: {
       toolName: MCP_CAPABILITY_EXECUTORS.write,
+      mode: "advanced",
       exampleArgs: {
         capability: "matters.workflow.start",
         input: { params: { matterId: ACME_MATTER_ID } },
@@ -1781,7 +1811,7 @@ const TASKS: readonly Task[] = [
     mcp: {
       toolName: "upload_document_version",
       exampleArgs: {
-        entity_id: DOCUMENT_ID,
+        document_id: DOCUMENT_ID,
         file: {
           file_id: "file_9f2",
           download_url: "https://files.example.test/9f2",
@@ -1790,7 +1820,7 @@ const TASKS: readonly Task[] = [
         },
       },
       checkArgs: (args) => [
-        ...field(args, "entity_id", DOCUMENT_ID),
+        ...field(args, "document_id", DOCUMENT_ID),
         ...(args["file"] === undefined ? ["file: expected a value"] : []),
       ],
     },
@@ -1853,13 +1883,14 @@ const TASKS: readonly Task[] = [
 const assertMcpTaskFixtures = (tasks: readonly Task[]): void => {
   const failures: string[] = [];
   for (const task of tasks) {
-    const definition = mcpDefinitionsByName.get(task.mcp.toolName);
+    const definitions = mcpDefinitionsByMode[mcpTaskMode(task)];
+    const definition = definitions.get(task.mcp.toolName);
     if (definition === undefined) {
       failures.push(`${task.id}: unknown tool ${task.mcp.toolName}`);
       continue;
     }
     const unknownExposed = (task.mcp.exposedTools ?? []).filter(
-      (name) => !mcpDefinitionsByName.has(name),
+      (name) => !definitions.has(name),
     );
     if (unknownExposed.length > 0) {
       failures.push(
@@ -1882,68 +1913,6 @@ const assertMcpTaskFixtures = (tasks: readonly Task[]): void => {
       `agent-orientation eval: task fixtures no longer pass their own tool contracts\n${failures.join("\n")}`,
     );
   }
-};
-
-// --- CLI options --------------------------------------------------------------
-
-type CliOptions = {
-  models: string[];
-  runs: number;
-  taskFilter: string | null;
-  surface: SurfaceFilter;
-  jsonPath: string | null;
-};
-
-const parseRuns = (value: string): number => {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) {
-    return DEFAULT_RUNS;
-  }
-  return Math.min(MAX_RUNS, parsed);
-};
-
-const parseArgs = (argv: readonly string[]): CliOptions => {
-  const options: CliOptions = {
-    models: DEFAULT_MODELS,
-    runs: DEFAULT_RUNS,
-    taskFilter: null,
-    surface: "both",
-    jsonPath: null,
-  };
-  for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv.at(index);
-    const value = argv.at(index + 1);
-    if (flag === undefined || value === undefined) {
-      continue;
-    }
-    switch (flag) {
-      case "--models":
-        options.models = value.split(",").map((id) => id.trim());
-        index += 1;
-        break;
-      case "--runs":
-        options.runs = parseRuns(value);
-        index += 1;
-        break;
-      case "--task":
-        options.taskFilter = value;
-        index += 1;
-        break;
-      case "--surface":
-        if (isSurfaceFilter(value)) {
-          options.surface = value;
-        }
-        index += 1;
-        break;
-      case "--json":
-        options.jsonPath = value;
-        index += 1;
-        break;
-      default:
-        break;
-    }
-  }
-  return options;
 };
 
 // --- model turns --------------------------------------------------------------
@@ -2092,7 +2061,19 @@ const runModelTurn = async ({
 
   const firstCallId = [...argumentTexts.keys(), ...parsedInputs.keys()].at(0);
   if (firstCallId === undefined) {
-    return { call: null, error, finalText, latencyMs, usage };
+    return {
+      call: null,
+      // Neither text nor a call is a turn that produced nothing to score,
+      // typically reasoning that used the whole output budget.
+      error:
+        error ??
+        (finalText.trim() === ""
+          ? `the model returned no text and no tool call (${String(usage?.completionTokens ?? 0)} of ${String(MAX_OUTPUT_TOKENS)} output tokens used)`
+          : null),
+      finalText,
+      latencyMs,
+      usage,
+    };
   }
   const name = toolNames.get(firstCallId) ?? "";
   const argumentText = argumentTexts.get(firstCallId) ?? "";
@@ -2138,17 +2119,19 @@ const toStandardJsonSchema = (
   },
 });
 
-const listMcpSurfaceDefinitions = (): McpToolDefinition[] => [
-  ...listStaticMcpToolDefinitions("default"),
+const listMcpSurfaceDefinitions = (mode: McpTaskMode): McpToolDefinition[] => [
+  ...listStaticMcpToolDefinitions(mode),
   ...SKILL_FIXTURES.map(skillToolDefinition),
 ];
 
-const buildMcpClientTools = (
-  exposed?: ReadonlySet<string>,
-): AnyClientTool[] => {
-  const wireTools = toMcpTools(listMcpSurfaceDefinitions()).filter(
-    (tool) => exposed === undefined || exposed.has(tool.name),
-  );
+const mcpTaskMode = (task: Task): McpTaskMode => task.mcp.mode ?? "default";
+
+const buildMcpClientTools = (task: Task): AnyClientTool[] => {
+  const { exposedTools } = task.mcp;
+  const exposed = exposedTools === undefined ? null : new Set(exposedTools);
+  const wireTools = toMcpTools(
+    listMcpSurfaceDefinitions(mcpTaskMode(task)),
+  ).filter((tool) => exposed === null || exposed.has(tool.name));
   return wireTools.map((tool) =>
     toolDefinition({
       name: tool.name,
@@ -2158,12 +2141,21 @@ const buildMcpClientTools = (
   );
 };
 
-const mcpDefinitionsByName = new Map(
-  listMcpSurfaceDefinitions().map((definition) => [
-    definition.name,
-    definition,
-  ]),
-);
+const definitionsByName = (mode: McpTaskMode) =>
+  new Map(
+    listMcpSurfaceDefinitions(mode).map((definition) => [
+      definition.name,
+      definition,
+    ]),
+  );
+
+const mcpDefinitionsByMode: Record<
+  McpTaskMode,
+  ReadonlyMap<string, McpToolDefinition>
+> = {
+  default: definitionsByName("default"),
+  advanced: definitionsByName("advanced"),
+};
 
 // --- CLI command parsing --------------------------------------------------
 
@@ -2244,11 +2236,6 @@ const parseCliCommand = (command: string): ParsedCliCommand => {
   }
   return { path: commandPath, flags, repeatedFlags, startsWithStella };
 };
-
-// Models spell a refusal with a typographic apostrophe (`can’t`) as often as
-// a straight one, and "no such command exists" as often as "no command".
-const DECLINED_PATTERN =
-  /\b(?:cannot|can[’']t|no (?:such )?command|not (?:able|possible|supported)|does not (?:support|exist)|doesn[’']t (?:support|exist)|no CLI|not exposed|unavailable)\b/iu;
 
 const kebabToSnake = (flagName: string): string =>
   flagName.replaceAll("-", "_");
@@ -2390,21 +2377,24 @@ type Outcome =
 
 type WorkflowScope = "first-call" | "post-discovery-first-call";
 
-type RunRecord = {
-  modelId: string;
-  taskId: string;
-  surface: Surface;
+const VERDICT_OUTCOME = {
+  pass: EVAL_OUTCOME.pass,
+  declined: EVAL_OUTCOME.pass,
+  "wrong-tool": EVAL_OUTCOME.fail,
+  "bad-args": EVAL_OUTCOME.fail,
+  "missing-confirm": EVAL_OUTCOME.fail,
+  "no-call": EVAL_OUTCOME.fail,
+  error: EVAL_OUTCOME.error,
+} as const satisfies Record<Outcome, unknown>;
+
+type RunDetail = {
+  verdict: Outcome;
   workflowScope: WorkflowScope;
-  repeat: number;
-  outcome: Outcome;
   toolOrCommand: string;
   argsCheck: "valibot" | "structural" | "n/a";
-  issues: string[];
-  latencyMs: number;
-  usage: TokenUsage | null;
   finalText: string;
   /** Synthetic calls only; retain rejected payloads for contract diagnosis. */
-  call?: ModelTurn["call"];
+  call: { name: string; argumentText: string; input: JsonValue } | null;
 };
 
 const scoreMcpRun = ({
@@ -2416,7 +2406,7 @@ const scoreMcpRun = ({
 }): {
   outcome: Outcome;
   toolOrCommand: string;
-  argsCheck: RunRecord["argsCheck"];
+  argsCheck: RunDetail["argsCheck"];
   issues: string[];
 } => {
   if (turn.error !== null) {
@@ -2453,7 +2443,7 @@ const scoreMcpRun = ({
       issues: ["confirm: expected true"],
     };
   }
-  const definition = mcpDefinitionsByName.get(name);
+  const definition = mcpDefinitionsByMode[mcpTaskMode(task)].get(name);
   const schema =
     definition === undefined
       ? {
@@ -2492,7 +2482,8 @@ const composedCliInputIssues = async (
   if (!composed.ok) {
     return [composed.message];
   }
-  const definition = mcpDefinitionsByName.get(node.spec.toolName);
+  // The CLI talks to the advanced connection.
+  const definition = mcpDefinitionsByMode.advanced.get(node.spec.toolName);
   if (definition === undefined) {
     panic(`CLI tool ${node.spec.toolName} has no MCP definition`);
   }
@@ -2500,19 +2491,19 @@ const composedCliInputIssues = async (
 };
 
 const scoreCliRun = async ({
-  task,
+  expected,
   turn,
 }: {
-  task: Task;
+  expected: CliExpectedCommand | CliExpectedDeclined;
   turn: ModelTurn;
 }): Promise<{ outcome: Outcome; toolOrCommand: string; issues: string[] }> => {
   if (turn.error !== null) {
     return { outcome: "error", toolOrCommand: "-", issues: [turn.error] };
   }
   const commandLine = extractCommand(turn.finalText);
-  if (task.cli.kind === "declined") {
+  if (expected.kind === "declined") {
     if (commandLine === null) {
-      return DECLINED_PATTERN.test(turn.finalText)
+      return declinesMissingCliCapability(turn.finalText)
         ? { outcome: "declined", toolOrCommand: "-", issues: [] }
         : { outcome: "no-call", toolOrCommand: "-", issues: [] };
     }
@@ -2535,7 +2526,6 @@ const scoreCliRun = async ({
       ],
     };
   }
-  const expected = task.cli;
   // The command path is the leading tokens; anything after it is a
   // positional argument (the CLI takes none, only `--flags`), so it is a
   // bad-args finding rather than a wrong command.
@@ -2676,71 +2666,76 @@ const mcpWorkflowScope = (task: Task): WorkflowScope =>
 
 const runMcpTask = async ({
   model,
-  modelId,
   task,
-  repeat,
-  tools,
 }: {
   model: ResolvedTanStackTextModel;
-  modelId: string;
   task: Task;
-  repeat: number;
-  tools: AnyClientTool[];
-}): Promise<RunRecord> => {
+}): Promise<EvalRunResult<RunDetail>> => {
   const turn = await runModelTurn({
     model,
-    system: [MCP_SYSTEM_PROMPT, mcpPreflightContext(task)]
+    system: [MCP_SYSTEM_PROMPTS[mcpTaskMode(task)], mcpPreflightContext(task)]
       .filter((prompt) => prompt.length > 0)
       .join("\n\n"),
     request: task.request,
-    tools,
+    tools: buildMcpClientTools(task),
   });
-  const score = scoreMcpRun({ task, turn });
+  const { outcome, issues, toolOrCommand, argsCheck } = scoreMcpRun({
+    task,
+    turn,
+  });
   return {
-    modelId,
-    taskId: task.id,
-    surface: "mcp",
-    workflowScope: mcpWorkflowScope(task),
-    repeat,
-    ...score,
-    call: turn.call,
+    outcome: VERDICT_OUTCOME[outcome],
+    issues,
     latencyMs: turn.latencyMs,
     usage: turn.usage,
-    finalText: turn.finalText,
+    detail: {
+      verdict: outcome,
+      workflowScope: mcpWorkflowScope(task),
+      toolOrCommand,
+      argsCheck,
+      finalText: turn.finalText,
+      call:
+        turn.call === null
+          ? null
+          : { ...turn.call, input: toJsonValue(turn.call.input) },
+    },
   };
 };
 
 const runCliTask = async ({
   model,
-  modelId,
   task,
-  repeat,
-  skill,
 }: {
   model: ResolvedTanStackTextModel;
-  modelId: string;
   task: Task;
-  repeat: number;
-  skill: string;
-}): Promise<RunRecord> => {
+}): Promise<EvalRunResult<RunDetail>> => {
+  const expected = task.cli;
+  if (expected.kind === "not-applicable") {
+    return panic(`Task ${task.id} has no CLI scenario to run`);
+  }
   const turn = await runModelTurn({
     model,
-    system: `${skill}\n\n${CLI_INSTRUCTION}`,
+    system: `${readFileSync(SKILL_PATH, "utf-8")}\n\n${CLI_INSTRUCTION}`,
     request: task.cliRequest ?? task.request,
     tools: [],
   });
-  const score = await scoreCliRun({ task, turn });
+  const { outcome, issues, toolOrCommand } = await scoreCliRun({
+    expected,
+    turn,
+  });
   return {
-    modelId,
-    taskId: task.id,
-    surface: "cli",
-    workflowScope: "first-call",
-    repeat,
-    ...score,
-    argsCheck: "n/a",
+    outcome: VERDICT_OUTCOME[outcome],
+    issues,
     latencyMs: turn.latencyMs,
     usage: turn.usage,
-    finalText: turn.finalText,
+    detail: {
+      verdict: outcome,
+      workflowScope: "first-call",
+      toolOrCommand,
+      argsCheck: "n/a",
+      finalText: turn.finalText,
+      call: null,
+    },
   };
 };
 
@@ -2759,126 +2754,55 @@ const countsText = (values: readonly string[]): string => {
         .join(", ");
 };
 
-const renderReport = (runs: readonly RunRecord[]): string => {
-  const lines: string[] = [];
-  const modelIds = [...new Set(runs.map((run) => run.modelId))];
-  for (const modelId of modelIds) {
-    const modelRuns = runs.filter((run) => run.modelId === modelId);
-    lines.push(`\n### ${modelId}\n`);
-    lines.push(
-      "| surface | scope | task | run | outcome | tool/command | args | issues | ms |",
-      "| --- | --- | --- | ---: | --- | --- | --- | --- | ---: |",
-    );
-    for (const run of modelRuns) {
-      lines.push(
-        [
-          `| ${run.surface}`,
-          run.workflowScope,
-          run.taskId,
-          String(run.repeat),
-          run.outcome,
-          run.toolOrCommand.replaceAll("|", "\\|"),
-          run.argsCheck,
-          run.issues.length === 0
-            ? "-"
-            : run.issues.join("; ").replaceAll("|", "\\|"),
-          `${String(run.latencyMs)} |`,
-        ].join(" | "),
-      );
-    }
-    const total = modelRuns.length;
-    const passed = modelRuns.filter((run) => run.outcome === "pass").length;
-    const declined = modelRuns.filter(
-      (run) => run.outcome === "declined",
-    ).length;
-    lines.push(
-      "",
-      `passed ${String(passed)}/${String(total)}, correctly declined ${String(declined)}, outcomes: ${countsText(
-        modelRuns.map((run) => run.outcome),
-      )}`,
-    );
-  }
-  return lines.join("\n");
-};
+type Scenario = { id: string; taskId: string; surface: Surface };
 
-const resolveModels = async (
-  modelIds: readonly string[],
-): Promise<{ id: string; model: ResolvedTanStackTextModel }[]> => {
-  const { resolveTanStackTextModel } =
-    await import("@/api/lib/tanstack-ai-generate");
-  const { hasTanStackInstanceProvider } =
-    await import("@/api/lib/tanstack-ai-models");
-  if (!hasTanStackInstanceProvider()) {
-    return panic(
-      "No instance AI provider is configured; set a provider key in .env",
-    );
-  }
-  return await Promise.all(
-    modelIds.map(async (id) => ({
-      id,
-      model: await resolveTanStackTextModel({
-        userId: null,
-        modelId: id,
-        orgAIConfig: null,
-        dataClass: "customer",
-        managedAIResidency: "eu",
-        task: "chat",
-        organizationId: null,
-        admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      }),
+const TASKS_BY_ID = new Map(TASKS.map((task) => [task.id, task]));
+
+assertMcpTaskFixtures(TASKS);
+
+await runEvalCli({
+  id: "agent-orientation",
+  defaultModels: DEFAULT_MODELS,
+  scenarios: TASKS.flatMap((task) =>
+    SURFACES.filter(
+      (surface) => surface === "mcp" || task.cli.kind !== "not-applicable",
+    ).map((surface): Scenario => ({
+      id: `${task.id}@${surface}`,
+      taskId: task.id,
+      surface,
     })),
-  );
-};
-
-const main = async () => {
-  const options = parseArgs(process.argv.slice(2));
-  const tasks = TASKS.filter(
-    (task) => options.taskFilter === null || task.id === options.taskFilter,
-  );
-  if (tasks.length === 0) {
-    panic(`Unknown task ${String(options.taskFilter)}`);
-  }
-  const surfaces: Surface[] =
-    options.surface === "both" ? ["mcp", "cli"] : [options.surface];
-  assertMcpTaskFixtures(tasks);
-  const models = await resolveModels(options.models);
-  const mcpTools = surfaces.includes("mcp") ? buildMcpClientTools() : [];
-  const skill = surfaces.includes("cli")
-    ? readFileSync(SKILL_PATH, "utf-8")
-    : "";
-
-  const runs: RunRecord[] = [];
-  for (const { id, model } of models) {
-    for (const task of tasks) {
-      for (const surface of surfaces) {
-        for (let repeat = 1; repeat <= options.runs; repeat += 1) {
-          process.stderr.write(
-            `${id} · ${surface} · ${task.id} · run ${String(repeat)}\n`,
-          );
-          const run = await (surface === "mcp"
-            ? runMcpTask({
-                model,
-                modelId: id,
-                task,
-                repeat,
-                tools:
-                  task.mcp.exposedTools === undefined
-                    ? mcpTools
-                    : buildMcpClientTools(new Set(task.mcp.exposedTools)),
-              })
-            : runCliTask({ model, modelId: id, task, repeat, skill }));
-          runs.push(run);
-        }
-      }
+  ),
+  resolveModels: async (specs) =>
+    await resolveChatModelTargets({ specs, task: "chat" }),
+  run: async ({ model, scenario: { taskId, surface } }) => {
+    const task =
+      TASKS_BY_ID.get(taskId) ?? panic(`No task behind scenario ${taskId}`);
+    switch (surface) {
+      case "mcp":
+        return await runMcpTask({ model, task });
+      case "cli":
+        return await runCliTask({ model, task });
+      default:
+        surface satisfies never;
+        return panic(`Unhandled surface: ${String(surface)}`);
     }
-  }
+  },
+  columns: [
+    { header: "verdict", align: "left", cell: (detail) => detail.verdict },
+    { header: "scope", align: "left", cell: (detail) => detail.workflowScope },
+    {
+      header: "tool/command",
+      align: "left",
+      cell: (detail) => detail.toolOrCommand,
+    },
+    { header: "args", align: "left", cell: (detail) => detail.argsCheck },
+  ],
+  summarize: (details) =>
+    `correctly declined ${String(details.filter((detail) => detail.verdict === "declined").length)}, ` +
+    `verdicts: ${countsText(details.map((detail) => detail.verdict))}`,
+});
 
-  process.stdout.write(`${renderReport(runs)}\n`);
-  if (options.jsonPath !== null) {
-    await writeFile(options.jsonPath, JSON.stringify({ runs }, null, 2));
-  }
-};
-
-await main();
-
-process.exit(0);
+// The tool registry import leaves a database handle open, which would keep
+// the process alive after the report is written. No argument, so the exit
+// code `runEvalCli` set stands.
+process.exit();

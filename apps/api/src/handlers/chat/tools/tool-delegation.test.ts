@@ -77,6 +77,7 @@ const registrationProps = (memberRole: MemberRole) =>
     workspaceStatusById: new Map([[workspaceId, "active"]]),
     refRegistry: createChatRefRegistry(),
     toolDefectMemo: createChatToolDefectMemo(),
+    downloadSource: { kind: "background" as const, reason: "test" },
     hasActiveDocxEditClient: true,
     hasActiveDocxFileClient: true,
     docxSuggestionSurface: "file-overlay",
