@@ -895,11 +895,17 @@ type McpToolCallInput<TName extends string> = string extends TName
     ? RegisteredMcpToolInput<TName>
     : never;
 
+/** A call to `handleMcpToolCall` for `TName`, with the input it carries. */
+export type McpToolCall<TName extends string = string> = Omit<
+  McpToolCallArgs,
+  "args" | "toolName"
+> & {
+  args: McpToolCallInput<TName>;
+  toolName: TName;
+};
+
 export const handleMcpToolCall: <const TName extends string = string>(
-  call: Omit<McpToolCallArgs, "args" | "toolName"> & {
-    args: McpToolCallInput<TName>;
-    toolName: TName;
-  },
+  call: McpToolCall<TName>,
 ) => Promise<CallToolResult> = handleAnyMcpToolCall;
 
 type AuthorizedMcpToolCallOptions = Pick<

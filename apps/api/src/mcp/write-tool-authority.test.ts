@@ -24,7 +24,7 @@ import type { McpRequestResources } from "@/api/mcp/context";
 import { listOfferedStaticMcpToolDefinitions } from "@/api/mcp/gateway/static-tool-visibility";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import type { McpToolDefinition } from "@/api/mcp/tool-types";
-import { handleMcpToolCall } from "@/api/mcp/tools";
+import { handleMcpToolCall, type McpToolCall } from "@/api/mcp/tools";
 import {
   type AuthorizedMcpRequestContext,
   authorizeMcpToolContext,
@@ -305,24 +305,24 @@ describe("write tool permissions", () => {
    * Both ways a call reaches dispatch: the direct entry point (evals, the
    * role matrix) and the HTTP transport every MCP client and the CLI use.
    */
-  const TRANSPORTS = {
-    dispatch: handleMcpToolCall,
-    http: async (options: Parameters<typeof handleMcpToolCall>[0]) =>
-      await callMcpToolOverHttp({ ...options, mode: "default" }),
-  } as const;
+  const TRANSPORT_NAMES = ["dispatch", "http"] as const;
 
-  const TRANSPORT_NAMES = Object.keys(TRANSPORTS).filter(
-    (name): name is keyof typeof TRANSPORTS => name in TRANSPORTS,
-  );
+  const callOver = async <const TName extends string>(
+    transport: (typeof TRANSPORT_NAMES)[number],
+    call: McpToolCall<TName>,
+  ) =>
+    transport === "dispatch"
+      ? await handleMcpToolCall(call)
+      : await callMcpToolOverHttp({ ...call, mode: "default" });
 
   const refusalOver = async ({
     context,
     transport,
   }: {
     context: AuthorizedMcpRequestContext;
-    transport: keyof typeof TRANSPORTS;
+    transport: (typeof TRANSPORT_NAMES)[number];
   }): Promise<unknown> => {
-    const result = await TRANSPORTS[transport]({
+    const result = await callOver(transport, {
       args: { matter_id: "matter_1", confirm: true },
       context,
       toolName: "delete_matter",

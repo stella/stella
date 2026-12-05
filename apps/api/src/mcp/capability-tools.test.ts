@@ -55,6 +55,7 @@ import { MCP_ERROR_CODES, projectMcpRefusal } from "@/api/mcp/error-codes";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import type { InternalToolStructuredError } from "@/api/mcp/tool-types";
 import { MAX_LIST_LIMIT } from "@/api/mcp/tool-utils";
+import type { McpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { admittedOAuthCredentialForTest } from "@/api/tests/helpers/admitted-oauth-credential";
@@ -314,9 +315,7 @@ const capabilityExecutorFor = (args: Record<string, unknown>) => {
     ? MCP_CAPABILITY_EXECUTORS.write
     : MCP_CAPABILITY_EXECUTORS[entry.access];
 };
-const handleCapabilityCall = async (
-  options: Omit<Parameters<typeof handleMcpToolCall>[0], "toolName">,
-) =>
+const handleCapabilityCall = async (options: Omit<McpToolCall, "toolName">) =>
   await handleMcpToolCall({
     mode: "advanced",
     ...options,
