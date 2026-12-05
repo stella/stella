@@ -109,8 +109,13 @@ describe("complete CourtListener import mapping", () => {
     };
     for (const value of numbers) {
       const current = bareCitationKey(value);
-      const legacy = bareCitationKey(`Docket No. ${value}`);
-      expect(legacy).not.toBe(current);
+      const legacy = [
+        `Docket No. ${value}`,
+        `Docket: ${value}`,
+        `Docket :${value}`,
+        `No.:${value}`,
+      ].map(bareCitationKey);
+      expect(legacy).not.toContain(current);
       for (const spelling of [value, `No. ${value}`]) {
         const keys = decisionIdentityReadKeys({
           country,
@@ -118,9 +123,9 @@ describe("complete CourtListener import mapping", () => {
         });
         expect(
           keys.identifierRows.find(({ type }) => type === caseNumberType)?.keys,
-        ).toEqual(expect.arrayContaining([current, legacy]));
+        ).toEqual(expect.arrayContaining([current, ...legacy]));
         expect(keys.ownColumn?.keys).toEqual(
-          expect.arrayContaining([current, legacy]),
+          expect.arrayContaining([current, ...legacy]),
         );
         expect(
           exactDecisionMatches(

@@ -159,6 +159,9 @@ const docketSpellingsOf = (
       : []),
   ]);
 
+// Legacy keys fold runs of whitespace but retain the colon and its spacing.
+const LEGACY_US_DOCKET_LABEL_JOINS = ["", " ", ":", ": ", " :", " : "];
+
 /** US docket indexes can hold the canonical key or the key with its printed label. */
 const docketCitationKeys = (
   value: string,
@@ -172,11 +175,13 @@ const docketCitationKeys = (
   return [
     key,
     bareCitationKey(docket),
-    ...US_DOCKET_LABELS.flatMap((label) => [
-      bareCitationKey(`${label} ${docket}`),
-      bareCitationKey(`${label}${docket}`),
-      bareCitationKey(`${label.replaceAll(".", "")}${docket}`),
-    ]),
+    ...US_DOCKET_LABELS.flatMap((label) =>
+      [label, label.replaceAll(".", "")].flatMap((prefix) =>
+        LEGACY_US_DOCKET_LABEL_JOINS.map((join) =>
+          bareCitationKey(`${prefix}${join}${docket}`),
+        ),
+      ),
+    ),
   ];
 };
 
