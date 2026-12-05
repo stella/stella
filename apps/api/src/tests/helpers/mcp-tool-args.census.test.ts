@@ -3,15 +3,22 @@ import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript6";
 
-// Tests reach a tool through `handleMcpToolCall` with a literal name, or
-// through `mcpToolHandler(<SET>, name)` from the owner below; both type the
-// call by the input that tool advertises. The `mcp-tool-handler-maps` and
-// `unchecked-mcp-tool-*` ownership rows hold source files (`.type-test.ts`
-// included) to that; confine-owner skips tests, so this census holds the api's
-// test files to it, one rule per way around the typed call.
+// `handleMcpToolCall` takes a registered tool's name with exactly the input
+// it advertises, or an `UncheckedMcpToolName`; a plain string fails
+// typecheck. Tests also reach a handler through `mcpToolHandler(<SET>, name)`
+// from the owner below, typed the same way. What the types cannot see is held
+// here: a raw handler read around both, each unchecked exemption with its
+// count and reason, and a cast or predicate that mints a tool name type
+// outside the two places that make one (this last across api sources too).
+// The `mcp-tool-handler-maps` and `unchecked-mcp-tool-*` ownership rows hold
+// source files to the first two; confine-owner skips tests, so this census
+// holds the api's test files to them.
 
 const API_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const OWNER = "src/tests/helpers/mcp-tool-args.ts";
+/** The two modules that may mint a tool name type: the guard and the helper. */
+const NAME_TYPE_OWNERS = new Set([OWNER, "src/mcp/static-tool-definitions.ts"]);
+const NAME_TYPES = new Set(["RegisteredMcpToolName", "UncheckedMcpToolName"]);
 const HANDLER_MAP_ROW = "../../scripts/ownership/mcp-tool-handler-maps.ts";
 const TEST_FILE_PATTERNS = [
   "src/**/*.test.{ts,tsx}",
@@ -19,12 +26,14 @@ const TEST_FILE_PATTERNS = [
   "evals/**/*.test.{ts,tsx}",
   "scripts/**/*.test.{ts,tsx}",
 ];
+const SOURCE_FILE_PATTERNS = [
+  "src/**/*.{ts,tsx}",
+  "evals/**/*.{ts,tsx}",
+  "scripts/**/*.{ts,tsx}",
+];
 const HANDLER_MAP_SUFFIX = "_TOOL_HANDLERS";
-// The dispatcher and the wrappers named after it (`dispatchMcpToolCall`,
-// `callMcpToolOverHttp`, ...): a call to one types its arguments by its
-// literal `toolName`.
-const DISPATCHER_CALLEE = /^(?:handle|dispatch|call)\w*McpTool/u;
-const DISPATCHER_NAMES = new Set(["handleMcpToolCall", "dispatchMcpToolCall"]);
+/** A tool set, named `*_TOOL_SET` like every set the registry composes. */
+const TOOL_SET_SUFFIX = "_TOOL_SET";
 
 const RULES = {
   "handler-map":
@@ -39,12 +48,8 @@ const RULES = {
     "calls uncheckedMcpToolHandler; send the advertised input instead.",
   "unchecked-without-reason":
     "calls an unchecked helper without a literal, non-empty reason.",
-  "dispatcher-parameters":
-    "types a call as Parameters<typeof the dispatcher>, which widens its name to string; use McpToolCall<TName>.",
-  "dispatcher-rebinding":
-    "passes the dispatcher or an unchecked helper on as a value, which drops its literal name; wrap it generically instead.",
-  "non-literal-tool-name":
-    "sends a toolName that is neither a literal nor uncheckedMcpToolName(...), so its input is the open record.",
+  "tool-name-cast":
+    "mints a tool name type by a cast or a type predicate; take the name from resolveMcpToolName or uncheckedMcpToolName instead.",
 } as const;
 type Rule = keyof typeof RULES;
 
@@ -57,16 +62,9 @@ type Allowance = {
 };
 
 // Every exemption, per file and rule, with the exact number of sites. A
-// handler map read, a call without a reason, and a re-bound dispatcher have
-// no entries: nothing needs them.
+// handler map read, a call without a reason, and a tool name cast have no
+// entries: nothing needs them.
 const ALLOWED: readonly Allowance[] = [
-  {
-    file: "evals/lib/playbook-store.test.ts",
-    rule: "non-literal-tool-name",
-    count: 1,
-    reason:
-      "toolName is the literal union save_playbook | list_playbooks, so the call is typed.",
-  },
   {
     file: "src/handlers/chat/tools/execute/chat-legal-verification-reads.test.ts",
     rule: "static-handler-lookup",
@@ -83,36 +81,24 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/handlers/lists/verifications/get.db.test.ts",
-    rule: "non-literal-tool-name",
+    rule: "unchecked-tool-name",
     count: 1,
     reason:
-      "A stubbed MCP endpoint forwards the name from the request it receives.",
+      "A stubbed MCP endpoint forwards the tool name the request it receives carries.",
   },
   {
     file: "src/handlers/time-billing-feature-access.test.ts",
-    rule: "non-literal-tool-name",
+    rule: "unchecked-tool-name",
     count: 1,
-    reason: "Loops over every time-billing tool name the mode offers.",
-  },
-  {
-    file: "src/mcp/caller-feature-projection.test.ts",
-    rule: "non-literal-tool-name",
-    count: 1,
-    reason: "Loops over describe_capability and the executor, a literal union.",
-  },
-  {
-    file: "src/mcp/capability-tools.test.ts",
-    rule: "non-literal-tool-name",
-    count: 3,
     reason:
-      "call() takes any tool name for the catalog loops; one loop runs over Object.values(MCP_CAPABILITY_EXECUTORS), and one picks either executor per catalog entry.",
+      "Sends {} to each time-billing tool the mode lists, which is refused before its input is read.",
   },
   {
     file: "src/mcp/capability-tools.test.ts",
     rule: "unchecked-tool-name",
-    count: 1,
+    count: 5,
     reason:
-      "Dispatches to the executor the arguments' capability id picks at run time, including for unknown ids.",
+      "Dispatches to the executor a capability id picks at run time, unknown ids included; sends limit as a string and a numeric capability id; names the retired invoke_capability; sends confirm to the read executor.",
   },
   {
     file: "src/mcp/case-law-results-app-search.test.ts",
@@ -136,13 +122,6 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/mcp/feature-access.test.ts",
-    rule: "dispatcher-rebinding",
-    count: 1,
-    reason:
-      "Hands the dispatcher to the HTTP server under test, which dispatches by the name a request carries.",
-  },
-  {
-    file: "src/mcp/feature-access.test.ts",
     rule: "unchecked-tool-name",
     count: 1,
     reason:
@@ -163,30 +142,17 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/mcp/gateway/skill-tool-contract.integration.test.ts",
-    rule: "non-literal-tool-name",
-    count: 2,
-    reason:
-      "Calls skill tools whose names the gateway builds from each skill at run time.",
-  },
-  {
-    file: "src/mcp/gateway/skill-tool-contract.integration.test.ts",
     rule: "unchecked-tool-name",
-    count: 1,
-    reason: "Calls a skill tool, which only the gateway registers.",
+    count: 3,
+    reason:
+      "Calls skill tools, which only the gateway registers at run time, including a collision-suffixed one and a built-in skill's tool it does not expose.",
   },
   {
     file: "src/mcp/gateway/skills.integration.test.ts",
-    rule: "non-literal-tool-name",
-    count: 7,
+    rule: "unchecked-tool-name",
+    count: 2,
     reason:
-      "Calls skill tools whose names the gateway builds from each skill at run time.",
-  },
-  {
-    file: "src/mcp/gateway/tool-projection-cache.test.ts",
-    rule: "dispatcher-rebinding",
-    count: 1,
-    reason:
-      "Hands the dispatcher to the HTTP server under test, which dispatches by the name a request carries.",
+      "Names skill tools, which the gateway registers per skill at run time, built-in skills included.",
   },
   {
     file: "src/mcp/gateway/tool-projection-cache.test.ts",
@@ -211,16 +177,17 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/mcp/list-selection.db.test.ts",
-    rule: "non-literal-tool-name",
-    count: 2,
+    rule: "unchecked-tool-name",
+    count: 1,
     reason:
-      "call() takes each list tool's name from the table the selection cases loop over.",
+      "Sends the earlier single-id input to each list tool, which the alias layer reads as ids.",
   },
   {
     file: "src/mcp/null-tolerance.test.ts",
-    rule: "non-literal-tool-name",
+    rule: "unchecked-tool-name",
     count: 1,
-    reason: "Sends nulls to each tool the null-tolerance table names.",
+    reason:
+      "Sends null on plain optional fields, which the schema reads as omission.",
   },
   {
     file: "src/mcp/onboarding.test.ts",
@@ -238,10 +205,10 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/mcp/registry-quality.test.ts",
-    rule: "non-literal-tool-name",
+    rule: "unchecked-tool-name",
     count: 1,
     reason:
-      "Loops over every registered definition to check its permission refusal.",
+      "Sends {} to each tool, which is refused for its permission before its input is read.",
   },
   {
     file: "src/mcp/registry.test.ts",
@@ -259,10 +226,10 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/mcp/search-index-unavailable.test.ts",
-    rule: "non-literal-tool-name",
-    count: 7,
+    rule: "unchecked-tool-name",
+    count: 1,
     reason:
-      "Loops over INDEX_BACKED_TOOLS and the corpus tool classes, one call per index-backed tool.",
+      "Sends {} to each corpus tool, so dispatch admits it under its class budget whatever its input.",
   },
   {
     file: "src/mcp/template-tools.test.ts",
@@ -273,38 +240,17 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/mcp/tool-call-outcome.test.ts",
-    rule: "dispatcher-rebinding",
-    count: 1,
-    reason:
-      "Hands the dispatcher to the HTTP server under test, which dispatches by the name a request carries.",
-  },
-  {
-    file: "src/mcp/tool-call-outcome.test.ts",
     rule: "unchecked-tool-name",
     count: 7,
     reason:
       "Sends list_matters a query key it refuses, and names skill and external MCP tools only the gateway dispatches.",
   },
   {
-    file: "src/mcp/tool-outputs.db.test.ts",
-    rule: "non-literal-tool-name",
-    count: 1,
-    reason:
-      "Runs each step of the seeded-organization table, one tool per step.",
-  },
-  {
-    file: "src/mcp/tools.test.ts",
-    rule: "non-literal-tool-name",
-    count: 2,
-    reason:
-      "Loops over the two corpus search tools, and over write and capability tools law mode refuses.",
-  },
-  {
     file: "src/mcp/tools.test.ts",
     rule: "unchecked-tool-name",
-    count: 20,
+    count: 21,
     reason:
-      "Sends deprecated aliases (document_id, entity_id, q, resume_after, range bounds, the matter_id single read), values outside an enum or type, keys a schema refuses (entity_id to a switched-off save_time_entry), and a name no set registers.",
+      "Sends deprecated aliases (document_id, entity_id, q, resume_after, range bounds, the matter_id single read), values outside an enum or type, keys a schema refuses (matter_id and document_id with a disagreeing entity_id to a switched-off save_time_entry), a name no set registers, and a name law mode does not serve.",
   },
   {
     file: "src/mcp/web-handoff-links.test.ts",
@@ -320,11 +266,18 @@ const ALLOWED: readonly Allowance[] = [
       "Sends no url, a numeric url and an extra key, which the schema refuses.",
   },
   {
-    file: "src/tests/helpers/mcp-http-tool-call.ts",
-    rule: "dispatcher-rebinding",
+    file: "src/mcp/write-tool-authority.test.ts",
+    rule: "unchecked-tool-name",
     count: 1,
     reason:
-      "Hands the dispatcher to the HTTP server it builds, which dispatches by the name a request carries.",
+      "Dispatches an unknown name raw, as dispatch took it before resolveMcpToolName, to compare the two answers.",
+  },
+  {
+    file: "src/mcp/write-tool-role-matrix.test.ts",
+    rule: "unchecked-tool-name",
+    count: 3,
+    reason:
+      "Probes each write tool by name with arguments its case picks, and sends the gate-probe key no schema declares, to read where dispatch stops.",
   },
   {
     file: "src/tests/helpers/mcp-tool-args.test.ts",
@@ -339,23 +292,11 @@ const ALLOWED: readonly Allowance[] = [
     reason: "Tests the unchecked accessor itself.",
   },
   {
-    file: "src/tests/security/cross-member-time-entries.integration.test.ts",
-    rule: "non-literal-tool-name",
-    count: 2,
-    reason: "Loops over the time-entry operations, one tool per operation.",
-  },
-  {
-    file: "src/tests/security/mcp-adversarial-isolation.db.test.ts",
-    rule: "non-literal-tool-name",
+    file: "src/tests/security/rls-agent-skill-binding.test.ts",
+    rule: "unchecked-tool-name",
     count: 1,
     reason:
-      "callTool() takes each tool the isolation cases send cross-tenant ids to.",
-  },
-  {
-    file: "src/tests/security/rls-agent-skill-binding.test.ts",
-    rule: "non-literal-tool-name",
-    count: 1,
-    reason: "Calls the skill tool the gateway names after a skill's slug.",
+      "Calls a skill tool, which the gateway registers per skill at run time.",
   },
 ];
 
@@ -431,48 +372,10 @@ const calleeName = ({ expression }: ts.CallExpression) => {
     : undefined;
 };
 
-// Name tables declared `as const`: reading one gives a literal tool name.
-const LITERAL_NAME_TABLES = new Set(["MCP_CAPABILITY_EXECUTORS"]);
-
-const isLiteralName = (value: ts.Expression): boolean =>
-  ts.isStringLiteralLike(value) ||
-  (ts.isParenthesizedExpression(value) && isLiteralName(value.expression)) ||
-  (ts.isConditionalExpression(value) &&
-    isLiteralName(value.whenTrue) &&
-    isLiteralName(value.whenFalse)) ||
-  (ts.isCallExpression(value) &&
-    calleeName(value) === "uncheckedMcpToolName") ||
-  ((ts.isPropertyAccessExpression(value) ||
-    ts.isElementAccessExpression(value)) &&
-    ts.isIdentifier(value.expression) &&
-    LITERAL_NAME_TABLES.has(value.expression.text));
-
 const isLiteralReason = (node: ts.Expression | undefined) =>
   node !== undefined &&
   (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
   node.text.trim() !== "";
-
-// Where naming the dispatcher is not a use of it as a value.
-const isNonValueMention = (node: ts.Identifier) => {
-  const { parent } = node;
-  return (
-    ts.isImportSpecifier(parent) ||
-    ts.isImportClause(parent) ||
-    ts.isExportSpecifier(parent) ||
-    ts.isTypeQueryNode(parent) ||
-    ts.isQualifiedName(parent) ||
-    (ts.isBindingElement(parent) &&
-      (parent.name === node || parent.propertyName === node)) ||
-    (ts.isVariableDeclaration(parent) && parent.name === node) ||
-    // A key, as in a mocked module's `{ handleMcpToolCall: async () => ... }`.
-    (ts.isPropertyAssignment(parent) && parent.name === node) ||
-    (ts.isCallExpression(parent) && parent.expression === node) ||
-    (ts.isPropertyAccessExpression(parent) &&
-      parent.name === node &&
-      ts.isCallExpression(parent.parent) &&
-      parent.parent.expression === parent)
-  );
-};
 
 type Use = { readonly rule: Rule; readonly line: number };
 
@@ -497,14 +400,17 @@ const usesIn = (file: SourceFile, mapNames: ReadonlySet<string>) => {
     if (ts.isIdentifier(node)) {
       if (mapNames.has(node.text)) {
         record("handler-map", node);
-      } else if (
-        (DISPATCHER_NAMES.has(node.text) ||
-          node.text === "uncheckedMcpToolName" ||
-          node.text === "uncheckedMcpToolHandler") &&
-        !isNonValueMention(node)
-      ) {
-        record("dispatcher-rebinding", node);
       }
+    } else if (
+      ts.isBindingElement(node) &&
+      (node.propertyName ?? node.name).getText(sourceFile) === "handlers" &&
+      ts.isVariableDeclaration(node.parent.parent) &&
+      node.parent.parent.initializer
+        ?.getText(sourceFile)
+        .endsWith(TOOL_SET_SUFFIX) === true
+    ) {
+      // `const { handlers } = MATTER_TOOL_SET`: the set's raw handler map.
+      record("handlers-access", node);
     } else if (
       ts.isElementAccessExpression(node) &&
       ts.isStringLiteralLike(node.argumentExpression)
@@ -520,18 +426,6 @@ const usesIn = (file: SourceFile, mapNames: ReadonlySet<string>) => {
         "handlers"
     ) {
       record("handlers-access", node);
-    } else if (
-      ts.isTypeReferenceNode(node) &&
-      ts.isIdentifier(node.typeName) &&
-      node.typeName.text === "Parameters" &&
-      node.typeArguments?.some(
-        (argument) =>
-          ts.isTypeQueryNode(argument) &&
-          ts.isIdentifier(argument.exprName) &&
-          DISPATCHER_NAMES.has(argument.exprName.text),
-      ) === true
-    ) {
-      record("dispatcher-parameters", node);
     } else if (ts.isCallExpression(node)) {
       const callee = calleeName(node);
       if (callee === "getStaticMcpToolHandler") {
@@ -546,33 +440,51 @@ const usesIn = (file: SourceFile, mapNames: ReadonlySet<string>) => {
         if (!isLiteralReason(node.arguments[2])) {
           record("unchecked-without-reason", node);
         }
-      } else if (callee !== undefined && DISPATCHER_CALLEE.test(callee)) {
-        for (const argument of node.arguments) {
-          if (!ts.isObjectLiteralExpression(argument)) {
-            continue;
-          }
-          for (const property of argument.properties) {
-            if (
-              property.name === undefined ||
-              !ts.isIdentifier(property.name) ||
-              property.name.text !== "toolName"
-            ) {
-              continue;
-            }
-            const value = ts.isPropertyAssignment(property)
-              ? property.initializer
-              : undefined;
-            if (value === undefined || !isLiteralName(value)) {
-              record("non-literal-tool-name", property);
-            }
-          }
-        }
       }
     }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
   return uses;
+};
+
+/** Whether `type` names a tool name type anywhere, as in `X | undefined`. */
+const namesToolNameType = (type: ts.Node): boolean =>
+  (ts.isTypeReferenceNode(type) &&
+    ts.isIdentifier(type.typeName) &&
+    NAME_TYPES.has(type.typeName.text)) ||
+  (ts.forEachChild(type, (child) => namesToolNameType(child) || undefined) ??
+    false);
+
+/**
+ * Each place `file` mints a tool name type: an `as` or `<...>` cast to one,
+ * or a type predicate or assertion that narrows to one.
+ */
+const nameTypeCastsIn = (file: SourceFile): readonly Use[] => {
+  if (![...NAME_TYPES].some((name) => file.source.includes(name))) {
+    return [];
+  }
+  const sourceFile = parse(file);
+  const casts: Use[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ((ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) &&
+        namesToolNameType(node.type)) ||
+      (ts.isTypePredicateNode(node) &&
+        node.type !== undefined &&
+        namesToolNameType(node.type))
+    ) {
+      casts.push({
+        rule: "tool-name-cast",
+        line:
+          sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
+            .line + 1,
+      });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return casts;
 };
 
 const sameSet = (left: readonly string[], right: readonly string[]) =>
@@ -627,6 +539,37 @@ const censusProblems = ({
       problems.push(
         `${file} is allowed ${count} ${rule} site(s) but holds ${found}; update the count and reason, or the call.`,
       );
+    }
+  }
+  return problems;
+};
+
+/**
+ * Casts to a tool name type outside its two owners. Each owner must hold one,
+ * so a scan that stops seeing casts, or an owner that moved, fails here.
+ */
+const nameTypeCastProblems = (
+  sourceFiles: readonly SourceFile[],
+): readonly string[] => {
+  const problems: string[] = [];
+  const scanned = new Set(sourceFiles.map(({ path }) => path));
+  for (const owner of NAME_TYPE_OWNERS) {
+    if (!scanned.has(owner)) {
+      problems.push(`${owner} mints tool name types but was not scanned.`);
+    }
+  }
+  for (const file of sourceFiles) {
+    const casts = nameTypeCastsIn(file);
+    if (NAME_TYPE_OWNERS.has(file.path)) {
+      if (casts.length === 0) {
+        problems.push(
+          `${file.path} mints tool name types but holds no mint; the census no longer sees them.`,
+        );
+      }
+      continue;
+    }
+    for (const cast of casts) {
+      problems.push(`${file.path}:${cast.line} ${RULES[cast.rule]}`);
     }
   }
   return problems;
@@ -705,7 +648,7 @@ describe("direct tool handler census", () => {
     ]);
   });
 
-  test("a tool set's handlers and a static handler lookup are reported", () => {
+  test("a tool set's handlers, read or destructured, and a static handler lookup are reported", () => {
     expect(
       census(
         [
@@ -713,6 +656,10 @@ describe("direct tool handler census", () => {
           'type Context = Parameters<typeof MATTER_TOOL_SET.handlers.list_tasks>[0]["context"];',
           'set["handlers"];',
           'getStaticMcpToolHandler("list_tasks");',
+          "const { handlers } = MATTER_TOOL_SET;",
+          "const { handlers: matterHandlers } = MATTER_TOOL_SET;",
+          "const { definitions } = MATTER_TOOL_SET;",
+          "const { handlers: routes } = await loadMultipartHandlers();",
         ].join("\n"),
       ),
     ).toEqual([
@@ -720,38 +667,38 @@ describe("direct tool handler census", () => {
       at(2, "handlers-access"),
       at(3, "handlers-access"),
       at(4, "static-handler-lookup"),
+      at(5, "handlers-access"),
+      at(6, "handlers-access"),
     ]);
   });
 
-  test("widening the dispatcher is reported", () => {
+  test("a cast or predicate that mints a tool name type is reported outside its two owners", () => {
+    const source = [
+      'const name = "list_tasks" as RegisteredMcpToolName;',
+      "const unchecked = <UncheckedMcpToolName>raw;",
+      'const plain = "list_tasks" as string;',
+      "const isName = (name: string): name is RegisteredMcpToolName => true;",
+      "function mark(name: string): asserts name is UncheckedMcpToolName {}",
+      "const maybe = raw as UncheckedMcpToolName | undefined;",
+    ].join("\n");
     expect(
-      census(
-        [
-          'import { handleMcpToolCall } from "@/api/mcp/tools";',
-          "type Call = Parameters<typeof handleMcpToolCall>[0];",
-          "const call: (options: Call) => unknown = handleMcpToolCall;",
-          "const transports = { dispatch: handleMcpToolCall };",
-          "await handleMcpToolCall({ args, context, toolName: definition.name });",
-          "await callMcpToolOverHttp({ args, context, toolName });",
-          'await handleMcpToolCall({ args: {}, context, toolName: "list_tasks" });',
-          'await handleMcpToolCall({ args, context, toolName: uncheckedMcpToolName(name, "loops over every tool") });',
-          "type Result = Awaited<ReturnType<typeof handleMcpToolCall>>;",
-        ].join("\n"),
-        [
-          {
-            file: "src/mcp/sample.test.ts",
-            rule: "unchecked-tool-name",
-            count: 1,
-            reason: "Loops over every tool.",
-          },
-        ],
-      ),
+      nameTypeCastProblems([
+        { path: "src/mcp/sample.test.ts", source },
+        { path: "src/mcp/static-tool-definitions.ts", source },
+        { path: OWNER, source: "export {};" },
+      ]),
     ).toEqual([
-      at(2, "dispatcher-parameters"),
-      at(3, "dispatcher-rebinding"),
-      at(4, "dispatcher-rebinding"),
-      at(5, "non-literal-tool-name"),
-      at(6, "non-literal-tool-name"),
+      `src/mcp/sample.test.ts:1 ${RULES["tool-name-cast"]}`,
+      `src/mcp/sample.test.ts:2 ${RULES["tool-name-cast"]}`,
+      `src/mcp/sample.test.ts:4 ${RULES["tool-name-cast"]}`,
+      `src/mcp/sample.test.ts:5 ${RULES["tool-name-cast"]}`,
+      `src/mcp/sample.test.ts:6 ${RULES["tool-name-cast"]}`,
+      `${OWNER} mints tool name types but holds no mint; the census no longer sees them.`,
+    ]);
+    expect(nameTypeCastProblems([])).toEqual([
+      ...[...NAME_TYPE_OWNERS].map(
+        (owner) => `${owner} mints tool name types but was not scanned.`,
+      ),
     ]);
   });
 
@@ -823,9 +770,14 @@ describe("direct tool handler census", () => {
   });
 
   test("api tests reach tools only through the typed calls", async () => {
-    const sources = await readFiles(
-      ["src/**/*.ts"],
-      (path) => !isTestPath(path) && !path.endsWith(".d.ts"),
+    const allSources = await readFiles(
+      SOURCE_FILE_PATTERNS,
+      (path) => !path.endsWith(".d.ts"),
+    );
+    expect(nameTypeCastProblems(allSources)).toEqual([]);
+    const sources = allSources.filter(
+      ({ path }) =>
+        path.startsWith("src/") && path.endsWith(".ts") && !isTestPath(path),
     );
     const declaring = sources
       .filter(({ source }) => source.includes(HANDLER_MAP_SUFFIX))
