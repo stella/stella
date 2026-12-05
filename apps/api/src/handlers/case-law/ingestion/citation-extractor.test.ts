@@ -2846,7 +2846,7 @@ describe("stored decision identifier projection", () => {
     expect(stored).toEqual(identifiers);
   });
 
-  test("reserves identifier capacity for a legacy reporter citation", () => {
+  test("preserves the legacy identifier ceiling and reserves room for a reporter citation", () => {
     const identifiers = decisionIdentifiersFromStoredMetadata({
       jurisdiction: "CZE",
       caseNumber: "1 As 2/2024",
@@ -2861,7 +2861,7 @@ describe("stored decision identifier projection", () => {
       },
     });
 
-    expect(identifiers).toHaveLength(DECISION_IDENTIFIER_STORED_MAX_COUNT);
+    expect(identifiers).toHaveLength(32);
     expect(identifiers.at(-1)).toEqual({
       type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
       value: "12 Test Reporter 34",

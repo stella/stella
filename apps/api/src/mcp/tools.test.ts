@@ -10377,54 +10377,59 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
-  test("read_case_law_decision grows by the count alone for a decision with many identifiers", async () => {
-    const reporter = {
+  test.each([
+    {
       type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
       value: "347 U.S. 483",
-    };
-    const readText = async (count: number) => {
-      readDecisionHandlerMock.mockResolvedValue({
-        ...createReadDecisionResult(),
-        caseNumber: reporter.value,
-        caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-        // What the read handler answers for a decision storing `count`.
-        ...shownDecisionIdentifiers([
-          reporter,
-          ...Array.from({ length: count - 1 }, (_, index) => ({
-            type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-            value: `12-${String(1000 + index)}(CON)`,
-          })),
-        ]),
-      });
-      const item = (
-        await handleMcpToolCall({
-          args: { decision_ids: [DECISION_ID], include: [] },
-          context: createContext(),
-          toolName: "read_case_law_decision",
-        })
-      ).content.at(0);
-      return item?.type === "text" ? item.text : panic("Expected text");
-    };
+    },
+    { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "12-999(L)" },
+  ])(
+    "read_case_law_decision grows by the count alone with a %j primary",
+    async (primary) => {
+      const readText = async (count: number) => {
+        readDecisionHandlerMock.mockResolvedValue({
+          ...createReadDecisionResult(),
+          caseNumber: primary.value,
+          caseNumberType: primary.type,
+          // What the read handler answers for a decision storing `count`.
+          ...shownDecisionIdentifiers([
+            primary,
+            ...Array.from({ length: count - 1 }, (_, index) => ({
+              type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+              value: `12-${String(1000 + index)}(CON)`,
+            })),
+          ]),
+        });
+        const item = (
+          await handleMcpToolCall({
+            args: { decision_ids: [DECISION_ID], include: [] },
+            context: createContext(),
+            toolName: "read_case_law_decision",
+          })
+        ).content.at(0);
+        return item?.type === "text" ? item.text : panic("Expected text");
+      };
 
-    const shown = await readText(DECISION_IDENTIFIER_SHOWN_MAX_COUNT);
-    const stored = await readText(356);
-    const count = /,\s*"identifiersOmitted":\s*324/u.exec(stored)?.at(0);
+      const shown = await readText(DECISION_IDENTIFIER_SHOWN_MAX_COUNT);
+      const stored = await readText(356);
+      const count = /,\s*"identifiersOmitted":\s*324/u.exec(stored)?.at(0);
 
-    expect(count).toBeDefined();
-    expect(Buffer.byteLength(stored) - Buffer.byteLength(shown)).toBe(
-      Buffer.byteLength(count ?? ""),
-    );
-    expect(stored.replace(count ?? "", "")).toBe(shown);
-    expect(JSON.parse(shown)).toMatchObject({
-      items: [
-        {
-          decision: {
-            identifiers: expect.arrayContaining([reporter]),
+      expect(count).toBeDefined();
+      expect(Buffer.byteLength(stored) - Buffer.byteLength(shown)).toBe(
+        Buffer.byteLength(count ?? ""),
+      );
+      expect(stored.replace(count ?? "", "")).toBe(shown);
+      expect(JSON.parse(shown)).toMatchObject({
+        items: [
+          {
+            decision: {
+              identifiers: expect.arrayContaining([primary]),
+            },
           },
-        },
-      ],
-    });
-  });
+        ],
+      });
+    },
+  );
 
   test("read_case_law_decision answers not_found for a subject the gate denies", async () => {
     // A restricted or missing decision does not exist for any caller, and

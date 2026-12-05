@@ -2046,13 +2046,8 @@ const decisionReadFailedItem = (decisionId: string): DecisionItemResult => ({
   status: DECISION_READ_STATUS.readFailed,
 });
 
-/**
- * The primary reference's kind and the typed identifiers the read shows, only
- * where the primary is not a docket: there `caseNumber` would otherwise read
- * as one, and the docket, if any, is among the identifiers. A decision with
- * more identifiers than a read shows counts the rest.
- */
-const nonDocketReference = ({
+/** Show typed references when the primary alone does not describe them all. */
+const decisionReferences = ({
   caseNumberType,
   identifiers,
   identifiersOmitted,
@@ -2060,7 +2055,9 @@ const nonDocketReference = ({
   ReadCaseLawDecisionSuccess,
   "caseNumberType" | "identifiers" | "identifiersOmitted"
 >) =>
-  caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
+  caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
+  identifiers.length === 1 &&
+  identifiersOmitted === 0
     ? {}
     : {
         caseNumberType,
@@ -2538,7 +2535,7 @@ const decisionItemResult = ({
         : {}),
       decisionId: read.id,
       caseNumber: read.caseNumber,
-      ...nonDocketReference(read),
+      ...decisionReferences(read),
       ...decisionStaticFields({ url, digest, includedFields, read }),
       ...textPart,
       ...(text === null

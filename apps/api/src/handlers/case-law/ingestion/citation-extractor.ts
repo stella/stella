@@ -1,4 +1,4 @@
-// parser-output-unchanged: the identifier count bound reads the stored cap; a record naming more than 32 identifiers was refused before, so no stored row's output changes.
+// parser-output-unchanged: existing typed identifier sets already fit the old cap, and legacy metadata aliases retain their historical limit.
 import { panic, Result } from "better-result";
 
 import {
@@ -1518,6 +1518,7 @@ type StoredDecisionMetadata = {
 };
 
 const PUBLISHER_CASE_NUMBER_ALIASES_METADATA_KEY = "additionalCaseNumbers";
+const LEGACY_DECISION_IDENTIFIER_MAX_COUNT = 32;
 
 export const decisionIdentifiersFromMetadata = ({
   caseNumber,
@@ -1658,7 +1659,7 @@ export const decisionIdentifiersFromStoredMetadata = ({
     ),
   ];
   const capacity =
-    DECISION_IDENTIFIER_STORED_MAX_COUNT -
+    LEGACY_DECISION_IDENTIFIER_MAX_COUNT -
     (ecli ? 2 : 1) -
     reporterIdentifiers.length;
   // A docket alias that spells the primary docket again is dropped here; a
