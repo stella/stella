@@ -14,6 +14,7 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
+import { createIsomorphicFn } from "@tanstack/react-start";
 import { panic } from "better-result";
 
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
@@ -54,6 +55,7 @@ import {
 import type { AnalyticsValue } from "@/lib/analytics/provider";
 import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
 import { RouteErrorLifecycleProvider } from "@/lib/analytics/route-error-lifecycle-context";
+import { preloadBootChain } from "@/lib/boot-chain-preloads.server";
 import { detached } from "@/lib/detached";
 import {
   isPublicKnowledgeCrawlAllowed,
@@ -80,6 +82,8 @@ import "@/styles/app.css";
 import "@/styles/print.css";
 
 const isDev = import.meta.env.DEV;
+// The browser has no chunk table; it reads the links the server wrote.
+const preloadDocumentBootChain = createIsomorphicFn().server(preloadBootChain);
 const DevRoot = isDev
   ? lazy(async () => await import("@/components/dev-root"))
   : null;
@@ -260,6 +264,10 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
     interfaceLocale,
   });
   const dir = getLangDir(interfaceLocale);
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  preloadDocumentBootChain({ pathname, nonce });
 
   // Synchronize later language changes and navigations with the document.
   const catalogReady = readyCatalog !== null;
