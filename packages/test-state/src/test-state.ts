@@ -3,12 +3,15 @@ import { afterAll, afterEach, beforeAll, beforeEach } from "bun:test";
 
 const activeFiles = new Set<string>();
 
-// One per process, from the preload that knows which modules parse
-// `process.env` once: a fixture write after such a parse never reaches the
-// parsed configuration, so the check panics instead of letting it pass.
+// One per process, registered by a preload once the environment is in place:
+// a later fixture write reaches only code that reads `process.env` per call,
+// so the check refuses every key it does not know such a reader for.
 let envWriteCheck: ((key: string) => void) | undefined;
 
-/** Checks every fixture write to `process.env` before it is made. */
+/**
+ * Checks every fixture write to `process.env` (`Bun.env` is the same object)
+ * before it is made, whichever helper makes it.
+ */
 export const guardEnvWrites = (check: (key: string) => void) => {
   if (envWriteCheck !== undefined) {
     panic("Register one environment write guard per process");
@@ -124,27 +127,37 @@ export const createTestState = <Config extends object>({
     process.env[key] = value;
   };
 
-  const forConfig = <Target extends object>(target: Target) => ({
-    setConfig: <Key extends keyof Target>(key: Key, value: Target[Key]) => {
-      captureConfig(target, key);
-      target[key] = value;
-    },
-    deleteConfig: (key: keyof Target) => {
-      captureConfig(target, key);
-      if (!Reflect.deleteProperty(target, key)) {
-        panic(`Could not delete test configuration key ${String(key)}`);
+  const forConfig = <Target extends object>(target: Target) => {
+    const checkWrite = (key: PropertyKey) => {
+      if (target === process.env) {
+        envWriteCheck?.(String(key));
       }
-    },
-    patchConfig: (values: Partial<Target>) => {
-      assertOpen();
-      for (const key of Reflect.ownKeys(values)) {
+    };
+    return {
+      setConfig: <Key extends keyof Target>(key: Key, value: Target[Key]) => {
+        checkWrite(key);
         captureConfig(target, key);
-        if (!Reflect.set(target, key, Reflect.get(values, key))) {
-          panic(`Could not set test configuration key ${String(key)}`);
+        target[key] = value;
+      },
+      deleteConfig: (key: keyof Target) => {
+        checkWrite(key);
+        captureConfig(target, key);
+        if (!Reflect.deleteProperty(target, key)) {
+          panic(`Could not delete test configuration key ${String(key)}`);
         }
-      }
-    },
-  });
+      },
+      patchConfig: (values: Partial<Target>) => {
+        assertOpen();
+        for (const key of Reflect.ownKeys(values)) {
+          checkWrite(key);
+          captureConfig(target, key);
+          if (!Reflect.set(target, key, Reflect.get(values, key))) {
+            panic(`Could not set test configuration key ${String(key)}`);
+          }
+        }
+      },
+    };
+  };
 
   beforeEach(() => {
     // A later teardown hook can write after our afterEach has already run.

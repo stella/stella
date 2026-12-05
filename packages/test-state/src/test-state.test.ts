@@ -531,6 +531,16 @@ test("each write path consults the guard", () => {
   expect(() => state.setEnv(existingKey, "late")).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
   expect(() => state.setEnvIfAbsent(existingKey, "late")).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
   expect(() => state.deleteEnv(existingKey)).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
+  // \`Bun.env\` is \`process.env\`, so both reach the guard as configuration targets.
+  for (const environment of [process.env, Bun.env]) {
+    const target = state.forConfig(environment);
+    expect(() => target.setConfig(existingKey, "late")).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
+    expect(() => target.deleteConfig(existingKey)).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
+    expect(() => target.patchConfig({ [existingKey]: "late" })).toThrow(\`WRITE_AFTER_PARSE:\${existingKey}\`);
+  }
+  const other = { [existingKey]: "own" };
+  state.forConfig(other).setConfig(existingKey, "unguarded");
+  expect(other[existingKey]).toBe("unguarded");
   state.setEnv(absentKey, "unguarded");
   expect(process.env[existingKey]).toBe("file-value");
   expect(process.env[absentKey]).toBe("unguarded");
