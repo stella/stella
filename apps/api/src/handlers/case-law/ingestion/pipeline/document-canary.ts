@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import {
   decodeSourceRawEnvelope,
@@ -13,6 +14,7 @@ import {
   MAX_DOCUMENT_CANARY_SKIPS,
   type OrderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import { MAX_REJECTION_CAUSE_DEPTH } from "@stll/errors/rejection-cause";
 
 import type { Transaction } from "@/api/db/root";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
@@ -25,12 +27,19 @@ import {
   storedDecisionReadInFullFor,
   storedInlineTextIsPresentFor,
 } from "@/api/lib/case-law/stored-payload";
-import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import {
+  AdapterFetchError,
+  ConcurrentModificationError,
+} from "@/api/lib/errors/tagged-errors";
+import { errorSystemFields, errorTag } from "@/api/lib/errors/utils";
 import { readCorpusText } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 
 const MAX_CANARY_SKIPS_PER_CYCLE = 3;
+
+const DECISION_ID = v.pipe(v.string(), v.uuid());
 
 type CanaryOptions = {
   sourceId: SafeId<"caseLawSource">;
@@ -85,24 +94,60 @@ type CanaryUnavailable =
 type CanaryRead =
   | { type: "served" }
   | CanaryUnavailable
+  /** The cycle's deadline passed during the read: no verdict on the canary. */
+  | { type: "cycle-ended" }
   | { type: "skipped"; reason: DocumentCanarySkipReason };
 
 export type DocumentCanaryOutcome = (
   Exclude<CanaryRead, { type: "skipped" }> | { type: "none" | "skip-limit" }
-) & { skipped: DocumentCanarySkip[] };
+) & {
+  /** Earlier skips whose row is still stored with the same content. */
+  retained: DocumentCanarySkip[];
+  skipped: DocumentCanarySkip[];
+};
 
 type ReadCanaryOptions = CanaryOptions & {
   scopedDb: IngestionScopedDb;
   corpus: CaseLawCorpusDependencies;
   buildDecision: SourceReconciliation["buildDecision"];
   identityOfStoredListing: SourceReconciliation["identityOfStoredListing"];
+  /** Aborts the read: the cycle's deadline or the read's own time limit. */
   signal: AbortSignal;
+  /** The cycle's deadline alone, which ends the cycle rather than the read. */
+  cycleSignal: AbortSignal | undefined;
   withRemoteEffect: <T>(effect: () => Promise<T>) => Promise<T>;
 };
 
 type CanaryCandidate = Awaited<ReturnType<typeof selectDocumentCanary>>[number];
 
 const REMOVED = { type: "skipped", reason: "removed" } as const;
+
+/**
+ * A failure that stops the cycle rather than judging the canary: a lost
+ * source lease is thrown on as it is everywhere in the cycle, and a passed
+ * cycle deadline ends the cycle. Anything else is the read's own failure.
+ */
+const cycleStopOf = (
+  error: unknown,
+  cycleSignal: AbortSignal | undefined,
+): { type: "cycle-ended" } | undefined => {
+  if (error instanceof ConcurrentModificationError) {
+    throw error;
+  }
+  return cycleSignal?.aborted === true ? { type: "cycle-ended" } : undefined;
+};
+
+const innermostCause = (error: unknown): unknown => {
+  let current = error;
+  for (let depth = 0; depth < MAX_REJECTION_CAUSE_DEPTH; depth += 1) {
+    const cause: unknown = isRecord(current) ? current["cause"] : undefined;
+    if (cause === undefined || cause === null || cause === current) {
+      return current;
+    }
+    current = cause;
+  }
+  return current;
+};
 
 /**
  * A candidate without inline text keeps it in its corpus object, which the
@@ -114,10 +159,11 @@ const readStoredText = async ({
   corpus,
   scopedDb,
   signal,
+  cycleSignal,
   withRemoteEffect,
 }: Pick<
   ReadCanaryOptions,
-  "corpus" | "scopedDb" | "signal" | "withRemoteEffect"
+  "corpus" | "scopedDb" | "signal" | "cycleSignal" | "withRemoteEffect"
 > & {
   candidate: CanaryCandidate;
 }): Promise<CanaryRead | undefined> => {
@@ -153,11 +199,18 @@ const readStoredText = async ({
     catch: (cause) => cause,
   });
   if (read.status === "error") {
-    return {
-      type: "unavailable",
-      reason: "stored-text-unreadable",
-      error: read.error,
-    };
+    const { error } = read;
+    const stop = cycleStopOf(error, cycleSignal);
+    if (stop !== undefined) {
+      return stop;
+    }
+    logger.warn("case_law.ingestion.canary_stored_text_unreadable", {
+      decisionId: candidate.id,
+      errorType: errorTag(error).slice(0, 128),
+      causeType: errorTag(innermostCause(error)).slice(0, 128),
+      ...errorSystemFields(error),
+    });
+    return { type: "unavailable", reason: "stored-text-unreadable", error };
   }
   return hasDocumentText(read.value)
     ? undefined
@@ -169,8 +222,12 @@ const readCandidate = async ({
   buildDecision,
   identityOfStoredListing,
   signal,
+  cycleSignal,
   withRemoteEffect,
-}: Pick<ReadCanaryOptions, "buildDecision" | "signal" | "withRemoteEffect"> & {
+}: Pick<
+  ReadCanaryOptions,
+  "buildDecision" | "signal" | "cycleSignal" | "withRemoteEffect"
+> & {
   identityOfStoredListing: NonNullable<
     SourceReconciliation["identityOfStoredListing"]
   >;
@@ -220,6 +277,10 @@ const readCandidate = async ({
     catch: (cause) => cause,
   });
   if (read.status === "error") {
+    const stop = cycleStopOf(read.error, cycleSignal);
+    if (stop !== undefined) {
+      return stop;
+    }
     return read.error instanceof AdapterFetchError
       ? { type: "unavailable", reason: "publisher", error: read.error }
       : { type: "unavailable", reason: "publisher" };
@@ -252,15 +313,20 @@ export const readDocumentCanary = async ({
   ...readOptions
 }: ReadCanaryOptions): Promise<DocumentCanaryOutcome> => {
   const skipped: DocumentCanarySkip[] = [];
-  const priorSkips = state.skippedCanaries?.length ?? 0;
-  if (
-    identityOfStoredListing === undefined ||
-    priorSkips >= MAX_DOCUMENT_CANARY_SKIPS
-  ) {
-    return { type: "none", skipped };
+  const prior = state.skippedCanaries ?? [];
+  if (identityOfStoredListing === undefined) {
+    return { type: "none", retained: prior, skipped };
+  }
+  const retained = await retainedCanarySkips(scopedDb, prior);
+  if (retained.length >= MAX_DOCUMENT_CANARY_SKIPS) {
+    return { type: "none", retained, skipped };
   }
   const candidates = await scopedDb(
-    async (tx) => await selectDocumentCanary(tx, { sourceId, state }),
+    async (tx) =>
+      await selectDocumentCanary(tx, {
+        sourceId,
+        state: { ...state, skippedCanaries: retained },
+      }),
   );
   for (const candidate of candidates) {
     const read =
@@ -271,17 +337,60 @@ export const readDocumentCanary = async ({
         ...readOptions,
       }));
     if (read.type !== "skipped") {
-      return { ...read, skipped };
+      return { ...read, retained, skipped };
     }
-    skipped.push({ id: candidate.id, reason: read.reason });
+    skipped.push({
+      id: candidate.id,
+      reason: read.reason,
+      contentHash: candidate.contentHash,
+    });
   }
-  const remaining = MAX_DOCUMENT_CANARY_SKIPS - priorSkips;
+  const remaining = MAX_DOCUMENT_CANARY_SKIPS - retained.length;
   return {
     type:
       skipped.length === MAX_CANARY_SKIPS_PER_CYCLE &&
       remaining > skipped.length
         ? "skip-limit"
         : "none",
+    retained,
     skipped,
   };
+};
+
+/**
+ * The earlier skips that still hold: the row is stored, with the content it
+ * had when it was stepped over. A row stored again with other content is a
+ * candidate again. One lookup of at most the cap's ids, by primary key.
+ */
+const retainedCanarySkips = async (
+  scopedDb: IngestionScopedDb,
+  prior: DocumentCanarySkip[],
+): Promise<DocumentCanarySkip[]> => {
+  // An id that is not a decision id names no row, so its skip lapses.
+  const ids = prior.map(({ id }) => id).filter((id) => v.is(DECISION_ID, id));
+  if (ids.length === 0) {
+    return [];
+  }
+  const row = caseLawDecisions;
+  const stored = new Map(
+    (
+      await scopedDb(
+        async (tx) =>
+          await tx
+            .select({ id: row.id, contentHash: row.contentHash })
+            .from(row)
+            .where(
+              sql`${row.id} IN (${sql.join(
+                ids.map((id) => sql`${id}`),
+                sql`, `,
+              )})`,
+            ),
+      )
+    ).map(({ id, contentHash }): [string, string | null] => [id, contentHash]),
+  );
+  return prior.filter(
+    ({ id, contentHash }) =>
+      stored.has(id) &&
+      (contentHash === undefined || stored.get(id) === contentHash),
+  );
 };

@@ -24,18 +24,45 @@ export type DocumentCanarySkipReason =
 const canarySkip = v.object({
   id: v.string(),
   reason: v.picklist(DOCUMENT_CANARY_SKIP_REASONS),
+  /**
+   * The row's content hash when it was stepped over, so a row stored again
+   * with other content is a candidate again. Absent only on an entry carried
+   * over from a hold written before the hash was recorded.
+   */
+  contentHash: v.optional(v.nullable(v.string())),
 });
 
 export type DocumentCanarySkip = v.InferOutput<typeof canarySkip>;
 
-const holdState = v.object({
-  documentId: v.string(),
-  marker: heldDocumentMarker,
-  canaryAttempted: v.optional(v.boolean()),
-  skippedCanaries: v.optional(
-    v.pipe(v.array(canarySkip), v.maxLength(MAX_DOCUMENT_CANARY_SKIPS)),
-  ),
-});
+const holdState = v.pipe(
+  v.object({
+    documentId: v.string(),
+    marker: heldDocumentMarker,
+    canaryAttempted: v.optional(v.boolean()),
+    skippedCanaries: v.optional(
+      v.pipe(v.array(canarySkip), v.maxLength(MAX_DOCUMENT_CANARY_SKIPS)),
+    ),
+    /** The earlier name of the skip set, which held removed candidates only. */
+    removedCanaryIds: v.optional(
+      v.pipe(v.array(v.string()), v.maxLength(MAX_DOCUMENT_CANARY_SKIPS)),
+    ),
+  }),
+  v.transform(({ removedCanaryIds = [], ...state }) => {
+    const skipped = state.skippedCanaries ?? [];
+    const carried = removedCanaryIds
+      .filter((id) => !skipped.some((skip) => skip.id === id))
+      .map((id): DocumentCanarySkip => ({ id, reason: "removed" }));
+    return carried.length === 0
+      ? state
+      : {
+          ...state,
+          skippedCanaries: [...skipped, ...carried].slice(
+            0,
+            MAX_DOCUMENT_CANARY_SKIPS,
+          ),
+        };
+  }),
+);
 
 export type OrderedDocumentHoldState = v.InferOutput<typeof holdState>;
 

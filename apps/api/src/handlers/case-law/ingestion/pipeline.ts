@@ -721,6 +721,7 @@ const runScopedIngestionPipeline = async ({
         deadline === undefined
           ? timeout
           : AbortSignal.any([deadline.signal, timeout]),
+      cycleSignal: deadline?.signal,
     });
   };
 
@@ -738,16 +739,17 @@ const runScopedIngestionPipeline = async ({
       return await persistDocumentHold(null);
     }
     cursor = page.unreadItemsHoldCursor ?? cursor;
-    const { skipped: canarySkips = [] } = canary ?? {};
-    const { skippedCanaries = [] } = held.state;
     const state = {
       ...held.state,
       ...(canary === undefined
         ? {}
-        : { canaryAttempted: canary.type !== "skip-limit" }),
-      ...(canarySkips.length === 0
-        ? {}
-        : { skippedCanaries: [...skippedCanaries, ...canarySkips] }),
+        : {
+            // A cycle that ended before the canary was judged, or one that
+            // spent its skips, reads a canary again next cycle.
+            canaryAttempted:
+              canary.type !== "skip-limit" && canary.type !== "cycle-ended",
+            skippedCanaries: [...canary.retained, ...canary.skipped],
+          }),
     };
     if (canary?.type === "served") {
       const failures = s3UploadFailures;
@@ -781,12 +783,22 @@ const runScopedIngestionPipeline = async ({
     if (persistFailed !== null) {
       return persistFailed;
     }
+    if (canary?.type === "cycle-ended") {
+      termination = failedCycleTermination(INGESTION_STOP_KIND.DEADLINE);
+      return CYCLE_HALT_REASON.TIMEOUT;
+    }
     const { marker } = state;
     const failure =
       canary?.type === "unavailable" && canary.reason === "publisher"
         ? canary.error
         : undefined;
-    termination = failedCycleTermination(failure?.stopKind ?? marker.stopKind);
+    termination = failedCycleTermination(
+      canary?.type === "unavailable" &&
+        canary.reason === "stored-text-unreadable"
+        ? // The corpus copy failed, not the publisher.
+          INGESTION_STOP_KIND.INTERNAL_ERROR
+        : (failure?.stopKind ?? marker.stopKind),
+    );
     const cooldown =
       failure === undefined ? marker.cooldownUntil : cooldownOf(failure);
     return heldDocumentReason(

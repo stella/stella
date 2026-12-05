@@ -86,12 +86,11 @@ export const storedInlineTextIsPresentFor = (fulltext: Column): SQL<boolean> =>
  * one definition, in both storage modes, of a decision that may stand in
  * for a held document's read.
  *
- * It is never a listing-only observation, and its corpus mirror has
- * settled. Its text is then either in the row, non-empty once trimmed, or in
- * a complete corpus write whose payload is not one of the empty shapes. A
- * redacted row meets neither: the table check
- * `case_law_decisions_redacted_payload_erased` erases its text and content
- * hash, and is what keeps it out.
+ * It is never a listing-only observation and never redacted. Its text is
+ * then either in the row, non-empty once trimmed, or in a settled, complete
+ * corpus write whose payload is not one of the empty shapes. The redaction
+ * test is its own: the table check that erases a redacted row's payload is
+ * not validated against every existing row.
  *
  * The corpus half is as far as the row goes: the writer stores a text object
  * for any payload that carries a document, so one whose text is blank but
@@ -103,14 +102,16 @@ export const storedDecisionReadInFullFor = (
   table: DecisionPayloadColumns & {
     metadata: Column;
     corpusMirrorStatus: Column;
+    redactedAt: Column;
   },
 ): SQL<boolean> => sql<boolean>`(
   ${storedObservationHasDetail(table.metadata)}
-  and ${table.corpusMirrorStatus} = ${CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED}
+  and ${table.redactedAt} is null
   and (
     ${storedInlineTextIsPresentFor(table.fulltext)}
     or (
-      ${storedCorpusWriteIsCompleteSql(table)}
+      ${table.corpusMirrorStatus} = ${CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED}
+      and ${storedCorpusWriteIsCompleteSql(table)}
       and ${notInArray(table.contentHash, [...EMPTY_CORPUS_CONTENT_HASHES])}
     )
   )
