@@ -419,16 +419,25 @@ export const providerRequestScope = ({
     analytics === undefined
       ? undefined
       : (ended) => {
-          // A caller's refusal is no model failure (`beforeEachDispatch`):
-          // the request made no model request and records nothing, whatever
-          // its signal did while the check ran.
+          const { abortSignal: signal, end } = ended;
           if (
-            ended.end.type === "threw" &&
-            ended.end.error instanceof DispatchRefusedError
+            end.type !== "threw" ||
+            !(end.error instanceof DispatchRefusedError)
           ) {
+            analytics.captureUnsentEnd(ended);
             return;
           }
-          analytics.captureUnsentEnd(ended);
+          // A caller's refusal is no model failure (`beforeEachDispatch`):
+          // the request made no model request and records nothing, unless
+          // its deadline fell while the check ran. The caller then receives
+          // the deadline failure, which no other owner records, so the
+          // request records it as an end its deadline cut.
+          if (
+            signal?.aborted === true &&
+            deadlineCutOf(signal.reason) !== null
+          ) {
+            analytics.captureUnsentEnd({ ...ended, end: { type: "returned" } });
+          }
         },
   generation,
 });

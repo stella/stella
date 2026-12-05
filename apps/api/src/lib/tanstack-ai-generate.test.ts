@@ -5496,10 +5496,8 @@ describe("a model request's failure is recorded once, after its last send", () =
 
   // The deadline falls while a request waits on its dispatch check, its
   // model resolved and nothing sent: whatever the check decides, the run
-  // never reaches the provider. A check that admits leaves the request one
-  // end before any send, a deadline failure; one that refuses leaves it
-  // none, a refusal being no model failure whatever the signal did. The
-  // caller's catch records nothing either way.
+  // never reaches the provider, so the request records one end before any
+  // send, a deadline failure, and the caller's catch records nothing.
   test.each(["refuses", "admits"] as const)(
     "a generation deadline during a request's dispatch check ends it once (check %s)",
     async (verdict) => {
@@ -5542,10 +5540,6 @@ describe("a model request's failure is recorded once, after its last send", () =
       family.captureError(failureOf(outcome));
 
       expect(providerRequests).toHaveLength(0);
-      if (verdict === "refuses") {
-        expect(analytics.events).toEqual([]);
-        return;
-      }
       expect(requestEvents()).toEqual([
         {
           event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
@@ -6072,6 +6066,37 @@ describe("a model request's failure is recorded once, after its last send", () =
       expect(analytics.events).toEqual([]);
     },
   );
+
+  // The request's own deadline falls while its caller's check runs, and the
+  // check refuses: the caller receives the deadline failure, which no other
+  // owner records, so the request records it once.
+  test("a request refused after its own deadline fell during the check fails at its deadline", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          abortSignal: controller.signal,
+          analytics: family,
+          beforeEachDispatch: async () => {
+            controller.abort(deadlineReason());
+            return await Promise.resolve(Result.err("Consent withdrawn"));
+          },
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(providerRequests).toHaveLength(0);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+    expect(failureKinds()).toEqual(["deadline_exceeded"]);
+  });
 
   // The request's own failure only coincides with the abort its run fired:
   // the request fails with that error, which the caller receives, and is
