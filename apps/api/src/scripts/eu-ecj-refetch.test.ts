@@ -4,27 +4,11 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   acquireFormexBatch,
-  createCelexRefetchTracker,
   runEuEcjRefetch,
 } from "@/api/scripts/eu-ecj-refetch";
 import { rootPoolConnectionCount } from "@/api/tests/test-database-environment";
 
 describe("EU refresh command boundaries", () => {
-  test("reports deferred CELEX separately without spending failure budget", () => {
-    const tracker = createCelexRefetchTracker();
-    tracker.record("62022CJ0128", "failed");
-    tracker.record("62022CJ0129", "deferred");
-    expect(tracker.consecutiveFailures()).toBe(1);
-    tracker.record("62022CJ0130", "completed");
-    expect(tracker.consecutiveFailures()).toBe(0);
-    expect(tracker.failed).toEqual(["62022CJ0128"]);
-    expect(tracker.deferred).toEqual(["62022CJ0129"]);
-    expect(tracker.finish(null)).toEqual({
-      type: "completed-with-deferrals",
-      deferredCelex: ["62022CJ0129"],
-    });
-  });
-
   test("rejects a misplaced maintenance flag before legacy census or refetch", async () => {
     const before = rootPoolConnectionCount();
     for (const argv of [

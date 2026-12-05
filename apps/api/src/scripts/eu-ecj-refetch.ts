@@ -348,19 +348,26 @@ export const createCelexRefetchTracker = () => {
     failed,
     deferred,
     consecutiveFailures: () => consecutiveFailures,
-    record(celex: string, outcome: "completed" | "failed" | "deferred") {
-      switch (outcome) {
-        case "deferred":
+    async visit(celex: string, refetch: () => Promise<"failed" | "completed">) {
+      let outcome: "failed" | "completed";
+      try {
+        outcome = await refetch();
+      } catch (error) {
+        if (isHeldPublisherPartDeferral(error)) {
           deferred.push(celex);
-          break;
-        case "failed":
-          failed.push(celex);
-          consecutiveFailures += 1;
-          break;
-        case "completed":
-          consecutiveFailures = 0;
-          break;
+          console.error(`${celex}: deferred while a publisher part is held`);
+          return "deferred";
+        }
+        outcome = "failed";
+        printError(`${celex}: failed`, error);
       }
+      if (outcome === "failed") {
+        failed.push(celex);
+        consecutiveFailures += 1;
+      } else {
+        consecutiveFailures = 0;
+      }
+      return outcome;
     },
     finish(reason: string | null): CelexRefetchResult {
       if (reason !== null) {
@@ -472,24 +479,29 @@ const runCelexRefresh = async ({
   };
   const tracker = createCelexRefetchTracker();
   const failedCelex = tracker.failed;
-  let lastVisited: string | null = null;
-  let haltReason: string | null = null;
-
+  let walk: { result: CelexRefetchResult; lastVisited: string | null };
   try {
-    await withPublisherPartSource(fencedDb, source.id, async () => {
+    walk = await withPublisherPartSource(fencedDb, source.id, async () => {
+      let lastAttempted: string | null = null;
       for (const celex of plan) {
         if (runState.interrupted) {
-          haltReason = "interrupted";
-          break;
+          return {
+            result: tracker.finish("interrupted"),
+            lastVisited: lastAttempted,
+          };
         }
         if (tracker.consecutiveFailures() >= FAILURE_HALT_THRESHOLD) {
-          haltReason = `${FAILURE_HALT_THRESHOLD} consecutive CELEX failed`;
-          break;
+          return {
+            result: tracker.finish(
+              `${FAILURE_HALT_THRESHOLD} consecutive CELEX failed`,
+            ),
+            lastVisited: lastAttempted,
+          };
         }
         counts.visited += 1;
-        lastVisited = celex;
-        let celexFailed = false;
-        try {
+        lastAttempted = celex;
+        const outcome = await tracker.visit(celex, async () => {
+          let celexFailed = false;
           const { expected, results } = await readCelexUnderLease(
             celex,
             sourceLease,
@@ -504,7 +516,7 @@ const runCelexRefresh = async ({
               `${celex}: fetched ${results.length} of ${expected.length} listed variants`,
             );
           }
-          for (const result of results) {
+          for (const decision of results) {
             counts.variantsFetched += 1;
             await sourceLease.beforeDatabaseMark();
             // db-await-in-loop: lease-guarded counter: every write needs its own monotonic observation order
@@ -516,7 +528,7 @@ const runCelexRefresh = async ({
             // db-await-in-loop: per-decision ingest pipeline, ordered by the observation number allocated just above
             const written = await processDecision(
               {
-                input: result,
+                input: decision,
                 sourceId: source.id,
                 scopedDb: fencedDb,
                 observedAt: new Date(),
@@ -535,23 +547,18 @@ const runCelexRefresh = async ({
               counts.retryable += 1;
               celexFailed = true;
               console.error(
-                `${celex} (${result.language}): retryable — ${processed.reason}`,
+                `${celex} (${decision.language}): retryable — ${processed.reason}`,
               );
             } else {
               counts.complete += 1;
             }
           }
-        } catch (error) {
-          if (isHeldPublisherPartDeferral(error)) {
-            tracker.record(celex, "deferred");
-            console.error(`${celex}: deferred while a publisher part is held`);
-            await Bun.sleep(delayMs);
-            continue;
-          }
-          celexFailed = true;
-          printError(`${celex}: failed`, error);
+          return celexFailed ? "failed" : "completed";
+        });
+        if (outcome === "deferred") {
+          await Bun.sleep(delayMs);
+          continue;
         }
-        tracker.record(celex, celexFailed ? "failed" : "completed");
         if (counts.visited % 25 === 0) {
           console.error(
             `progress: ${counts.visited}/${plan.length} celex, ${counts.complete} variants written, ${failedCelex.length} celex failed`,
@@ -559,14 +566,15 @@ const runCelexRefresh = async ({
         }
         await Bun.sleep(delayMs);
       }
+      return { result: tracker.finish(null), lastVisited: lastAttempted };
     });
   } finally {
     await held.release();
   }
+  const { result, lastVisited } = walk;
 
   console.log("--- outcomes ---");
   console.log(`celex visited:     ${counts.visited} of ${plan.length}`);
-  const result = tracker.finish(haltReason);
   console.log(`celex deferred:    ${tracker.deferred.length}`);
   console.log(JSON.stringify(result));
   console.log(`variants listed:   ${counts.variantsExpected}`);
@@ -579,8 +587,8 @@ const runCelexRefresh = async ({
     console.log(`celex failed:      ${failedCelex.length} → ${failedOutPath}`);
     console.log(`retry them with:   --celex-file ${failedOutPath} --apply`);
   }
-  if (haltReason !== null) {
-    console.log(`halted:            ${haltReason}`);
+  if (result.type === "halted") {
+    console.log(`halted:            ${result.reason}`);
   }
   if (lastVisited !== null && counts.visited < plan.length) {
     console.log(`resume with:       --after ${lastVisited}`);
