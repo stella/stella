@@ -43,8 +43,8 @@ describe("an answer the page reader found unusable", () => {
       ...context,
       message: "page fetch failed",
       cause: unusable,
-      stopKind: unusable.stopKind,
     });
+    expect(wrapped.stopKind).toBe(unusable.stopKind);
     expect(graded(wrapped)).toBe("unusable");
   });
 
