@@ -1,19 +1,27 @@
+import { APIUserAbortError } from "@anthropic-ai/sdk";
 import { EventType, normalizeStreamChunk } from "@tanstack/ai";
 import type { AnyTextAdapter, ChatMiddleware, StreamChunk } from "@tanstack/ai";
 import { createAnthropicChatWithClient } from "@tanstack/ai-anthropic";
 import type { AnthropicMessagesClient } from "@tanstack/ai-anthropic";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import type { CachingDecision } from "@/api/lib/ai-config";
+import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
+import type { ServerAnalyticsCaptureParams } from "@/api/lib/analytics/server-analytics";
+import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
 import {
+  generateTanStackObjectForTask,
   generateTanStackTextForTask,
   streamTanStackObjectForTask,
 } from "@/api/lib/tanstack-ai-generate";
 import type { TanStackTextFinishPolicy } from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
+import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 // Real `chat()` runtime, no module mocks. `generateTanStackTextForTask`
 // compensates for the chat loop leaving a cancelled provider stream silently
@@ -346,4 +354,164 @@ describe("TanStack output-ceiling canary", () => {
 
     expect(failure).toMatchObject({ code: "max_tokens", status: 502 });
   });
+});
+
+describe("TanStack Anthropic abort canary", () => {
+  type RequestEnding =
+    | {
+        event: typeof SERVER_ANALYTICS_EVENTS.aiGenerationCancelled;
+        attempts: number;
+      }
+    | {
+        event: typeof SERVER_ANALYTICS_EVENTS.aiGenerationFailed;
+        failure_origin: "model_run";
+        attempts: number;
+      }
+    | {
+        event: typeof SERVER_ANALYTICS_EVENTS.aiGenerationFailed;
+        failure_origin: "outside_run";
+      };
+
+  // The Anthropic SDK rejects a call whose signal fired with its own
+  // `APIUserAbortError`, which carries no reason; the adapter reports it
+  // in-band (a stream) or as a new error (structured output). The engine
+  // reads the request's signal, not that error, so the run still ends as
+  // the abort says.
+  const ANTHROPIC_ABORTS = [
+    {
+      signal: "cancellation",
+      reason: () => new DOMException("The caller left", "AbortError"),
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+        attempts: 1,
+      },
+      failureKinds: [],
+    },
+    {
+      signal: "deadline",
+      reason: () => new DOMException("The deadline passed", "TimeoutError"),
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+      failureKinds: ["deadline_exceeded"],
+    },
+  ] as const;
+  test.each(
+    (["text", "object"] as const).flatMap((path) =>
+      ANTHROPIC_ABORTS.map((abort) => ({ path, ...abort })),
+    ),
+  )(
+    "a $signal the Anthropic SDK reports as its own abort ends a $path request as the abort says",
+    async ({ path, reason, ending, failureKinds }) => {
+      const events: ServerAnalyticsCaptureParams[] = [];
+      const family = createTanStackAIAnalyticsCallbacks({
+        dataClass: "customer",
+        analytics: {
+          capture: (event) => {
+            events.push(event);
+          },
+          flush: async () => undefined,
+          identifyOrganizationGroup: () => undefined,
+        },
+        feature: "test.anthropic-abort",
+        modelTier: MANAGED_MODEL_TIER.standard,
+        traceId: "trace-anthropic-abort",
+      });
+      const controller = new AbortController();
+      const client = asTestRaw<AnthropicMessagesClient>({
+        beta: {
+          messages: {
+            create: async () => {
+              controller.abort(reason());
+              await Promise.resolve();
+              throw new APIUserAbortError();
+            },
+          },
+        },
+      });
+      const anthropicModel = asTestRaw<ResolvedTanStackTextModel>({
+        adapter: createAnthropicChatWithClient("claude-opus-4-6", client),
+        keySource: "instance",
+        modelId: "claude-opus-4-6",
+        modelOptions: {},
+        provider: "anthropic",
+      });
+      const request = {
+        abortSignal: controller.signal,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        analytics: family,
+        caching: noCaching,
+        dataClass: "customer",
+        finishPolicy: "require-complete",
+        managedAIResidency: "eu",
+        organizationId: null,
+        orgAIConfig: null,
+        prompt: "Say hello.",
+        resolveTextModel: () => anthropicModel,
+        serviceTier: "standard",
+        task: "chat",
+        tenantWorkspaceIds: [],
+        userId: null,
+      } as const;
+
+      const run = async () => {
+        switch (path) {
+          case "text":
+            return await generateTanStackTextForTask(request);
+          case "object":
+            return await generateTanStackObjectForTask({
+              ...request,
+              outputSchema: v.strictObject({ answer: v.string() }),
+            });
+          default:
+            path satisfies never;
+            return panic("Unhandled request path");
+        }
+      };
+      const failure = await run().then(
+        () => panic("Expected the request to fail"),
+        (error: unknown) => error,
+      );
+      family.captureError(failure);
+
+      expect(
+        // Every other captured event (call records, exceptions) is left out.
+        events.flatMap((captured): RequestEnding[] => {
+          if (
+            captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationCancelled
+          ) {
+            return [
+              { event: captured.event, attempts: captured.properties.attempts },
+            ];
+          }
+          if (captured.event !== SERVER_ANALYTICS_EVENTS.aiGenerationFailed) {
+            return [];
+          }
+          return captured.properties.failure_origin === "model_run"
+            ? [
+                {
+                  event: captured.event,
+                  failure_origin: captured.properties.failure_origin,
+                  attempts: captured.properties.attempts,
+                },
+              ]
+            : [
+                {
+                  event: captured.event,
+                  failure_origin: captured.properties.failure_origin,
+                },
+              ];
+        }),
+      ).toEqual([ending]);
+      expect(
+        events.flatMap((captured) =>
+          captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+            ? [captured.properties.failure_kind]
+            : [],
+        ),
+      ).toEqual([...failureKinds]);
+    },
+  );
 });

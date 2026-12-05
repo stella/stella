@@ -1,4 +1,3 @@
-import { APIUserAbortError } from "@anthropic-ai/sdk";
 import {
   convertSchemaToJsonSchema,
   EventType,
@@ -10,7 +9,6 @@ import type {
   StreamChunk,
   TokenUsage,
 } from "@tanstack/ai";
-import { createAnthropicChatWithClient } from "@tanstack/ai-anthropic";
 import {
   Panic,
   panic,
@@ -5218,95 +5216,6 @@ describe("a model request's failure is recorded once, after its last send", () =
     },
   );
 
-  // The Anthropic SDK rejects a call whose signal fired with its own
-  // `APIUserAbortError`, which carries no reason; the adapter reports it
-  // in-band (a stream) or as a new error (structured output). The engine
-  // reads the request's signal, not that error, so the run still ends as
-  // the abort says.
-  const ANTHROPIC_ABORTS = [
-    {
-      signal: "cancellation",
-      reason: () => new DOMException("The caller left", "AbortError"),
-      ending: {
-        event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
-        attempts: 1,
-      },
-      failureKinds: [],
-    },
-    {
-      signal: "deadline",
-      reason: deadlineReason,
-      ending: {
-        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
-        failure_origin: "model_run",
-        attempts: 1,
-      },
-      failureKinds: ["deadline_exceeded"],
-    },
-  ] as const;
-  test.each(
-    (["text", "object"] as const).flatMap((path) =>
-      ANTHROPIC_ABORTS.map((abort) => ({ path, ...abort })),
-    ),
-  )(
-    "a $signal the Anthropic SDK reports as its own abort ends a $path request as the abort says",
-    async ({ path, reason, ending, failureKinds }) => {
-      const family = requestAnalytics();
-      const controller = new AbortController();
-      const client = asTestRaw<
-        Parameters<typeof createAnthropicChatWithClient>[1]
-      >({
-        beta: {
-          messages: {
-            create: async () => {
-              controller.abort(reason());
-              await Promise.resolve();
-              throw new APIUserAbortError();
-            },
-          },
-        },
-      });
-      const anthropicModel = asTestRaw<ResolvedTanStackTextModel>({
-        adapter: createAnthropicChatWithClient("claude-opus-4-6", client),
-        keySource: "instance",
-        modelId: "claude-opus-4-6",
-        modelOptions: {},
-        provider: "anthropic",
-      });
-      const request = {
-        ...TEXT_REQUEST,
-        abortSignal: controller.signal,
-        analytics: family,
-        resolveTextModel: () => anthropicModel,
-      };
-
-      const outcome = await settle(async () => {
-        switch (path) {
-          case "text":
-            return await generateTanStackTextForTask(request);
-          case "object":
-            return await generateTanStackObjectForTask({
-              ...request,
-              outputSchema: v.strictObject({ answer: v.string() }),
-            });
-          default:
-            path satisfies never;
-            return panic("Unhandled request path");
-        }
-      });
-      family.captureError(failureOf(outcome));
-
-      expect(requestEvents()).toEqual([ending]);
-      expect(
-        analytics.events.flatMap((captured) =>
-          captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
-            ? [captured.properties.failure_kind]
-            : [],
-        ),
-      ).toEqual([...failureKinds]);
-    },
-  );
-
   // A streamed request whose model resolves when the test says, on `signal`.
   const resolvingRequest = (
     family: TanStackAIAnalyticsCallbacks,
@@ -5929,7 +5838,7 @@ describe("a model request's failure is recorded once, after its last send", () =
               abortSignal,
               analytics: observingEnd(family, ended),
             }),
-          { label: "model generation deadline", timeoutMs: 40 },
+          { label: "model generation deadline", timeoutMs: 40 }, // timeout under test
         ),
     );
     providerFails.resolve(undefined);
