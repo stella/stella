@@ -142,9 +142,10 @@ impl Fixture {
         let yielded = wait_for(ATTEMPT_WAIT, || {
           let value = fs::read_to_string(&receipt).ok()?;
           let _cleanup = fs::remove_file(&receipt);
-          Some(value == "yes")
+          Some(value)
         });
-        if yielded != Some(true) {
+        println!("macOS source fixture yield receipt: {yielded:?}");
+        if !yielded.is_some_and(|value| value.starts_with("yes")) {
           refused = "the source fixture did not acknowledge yieldActivation(to:)";
           continue;
         }

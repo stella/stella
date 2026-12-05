@@ -46,13 +46,19 @@ final class Fixture: NSObject, NSApplicationDelegate {
                 window.close()
                 signal("closed")
             } else if command.hasPrefix("yield ") {
-                if #available(macOS 14, *), NSApp.isActive,
-                   let pid = Int32(command.dropFirst(6)),
-                   let target = NSRunningApplication(processIdentifier: pid) {
-                    NSApp.yieldActivation(to: target)
-                    signal("yielded", "yes")
+                // The receipt names the refusal reason. The harness checks the
+                // focus outcome itself, so this side only reports its state.
+                if #available(macOS 14, *) {
+                    if let pid = Int32(command.dropFirst(6)),
+                       let target = NSRunningApplication(processIdentifier: pid) {
+                        let active = NSApp.isActive
+                        NSApp.yieldActivation(to: target)
+                        signal("yielded", "yes active=\(active)")
+                    } else {
+                        signal("yielded", "no: target is not a running application")
+                    }
                 } else {
-                    signal("yielded", "no")
+                    signal("yielded", "no: yieldActivation(to:) needs macOS 14")
                 }
             }
         }
