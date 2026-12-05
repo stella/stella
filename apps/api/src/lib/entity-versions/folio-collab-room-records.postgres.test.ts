@@ -280,8 +280,8 @@ if (databaseUrl && postgresGate === "true") {
         const { term } = (
           await loadFolioCollabRoomRecords(value, "takeOver")
         ).unwrap();
-        const append = (fromSeq: number, records: readonly unknown[]) =>
-          appendFolioCollabRoomRecords({ value, term, fromSeq, records });
+        const append = async (fromSeq: number, records: readonly unknown[]) =>
+          await appendFolioCollabRoomRecords({ value, term, fromSeq, records });
         const firstBatch = [leaseRecord(0), leaseRecord(1)];
         expect(refusalOf(await append(0, []))).toMatchObject({
           status: 400,
@@ -510,9 +510,7 @@ if (databaseUrl && postgresGate === "true") {
           const { document } = await FolioDocxReviewer.openRoomBase(seedDocx);
           const paragraph = document.package.document.content.at(0);
           if (paragraph?.type !== "paragraph" || !paragraph.paraId) {
-            return panic(
-              "The room base must contain its canonical paragraph ID",
-            );
+            panic("The room base must contain its canonical paragraph ID");
           }
           const actor = "reviewer";
           const authority = restoreCanonicalRoomAuthority({
