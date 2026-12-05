@@ -5,6 +5,10 @@ import {
   ingestionStopKindOf,
 } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import {
+  type FailureRun,
+  NO_FAILURE_RUN,
+} from "@stll/legal-atlas/failure-backoff";
+import {
   CYCLE_HALT_REASON,
   CYCLE_OUTCOME,
   INGESTION_PAUSE_REASON,
@@ -24,10 +28,8 @@ import {
   CYCLE_CADENCE_DELAY_MS,
   CYCLE_PRODUCTIVITY,
   cycleMadeProgress,
-  type FailureRun,
   INITIAL_CADENCE_STREAKS,
   INITIAL_STALL_ALERT,
-  NO_FAILURE_RUN,
   type StallAlertState,
   stepAdapterCycleHealth,
   stepCadence,
