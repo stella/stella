@@ -758,6 +758,8 @@
     "registryCredentialUserAgentHint": "Geben Sie den Organisationsnamen und eine Kontakt-E-Mail-Adresse ein. Die Angaben werden für alle in Ihrer Organisation sicher gespeichert.",
     "registryDetails": {
       "enrichmentUnavailable": "Details aus dem Unternehmensregister sind vorübergehend nicht verfügbar",
+      "informationalExtract": "Das Register veröffentlicht diesen Auszug nur zur Information; er ist kein amtlicher Nachweis.",
+      "licenceNumber": "Lizenznummer",
       "tradeLicence": "Gewerbeberechtigung",
       "tradeLicencesAbsent": "In ARES sind keine Gewerbeberechtigungen eingetragen.",
       "tradeRegisterUnavailable": "Die Angaben aus dem Gewerberegister sind vorübergehend nicht verfügbar."

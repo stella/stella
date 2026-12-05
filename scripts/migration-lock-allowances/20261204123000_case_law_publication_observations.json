@@ -1,0 +1,3 @@
+{
+  "add-column": "Two nullable timestamp columns without defaults on existing reconciliation tables. PostgreSQL changes only the catalog and rewrites no rows. The migration uses a one-second lock timeout and a five-second statement timeout."
+}

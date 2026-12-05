@@ -65,6 +65,10 @@ import {
   populationCountsFreshnessSchema,
   populationCountsReadFreshnessSchema,
 } from "@/api/lib/case-law/population-count-freshness";
+import {
+  createPublicationProofFields,
+  publicationCoverageBasisField,
+} from "@/api/lib/case-law/publication-coverage-contract";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -413,6 +417,11 @@ const unreadParts = v.optional(
   ),
   [],
 );
+const {
+  summary: publicationProofSummaryFields,
+  year: publicationProofYearFields,
+} = createPublicationProofFields(boundedString);
+
 const countryCoverage = {
   // An enum record keeps the literal union; a mapped array would widen it.
   country: v.enum(
@@ -463,27 +472,46 @@ const countryCoverage = {
           }),
           v.object({
             type: v.literal("reconciled"),
+            basis: publicationCoverageBasisField,
             summary: v.object({
+              ...publicationProofSummaryFields,
               missing: v.number(),
               shortSlices: v.number(),
               unlistedSlices: v.number(),
+              notYetSurveyedSlices: v.optional(v.number()),
             }),
             years: v.pipe(
               v.array(
                 v.union([
-                  v.object({ year: v.number(), type: v.literal("complete") }),
                   v.object({
-                    year: v.number(),
+                    ...publicationProofYearFields,
+                    type: v.literal("complete"),
+                  }),
+                  v.object({
+                    ...publicationProofYearFields,
+                    type: v.literal("rechecks_incomplete"),
+                  }),
+                  v.object({
+                    ...publicationProofYearFields,
                     type: v.literal("gaps"),
                     missing: v.number(),
                     shortSlices: v.number(),
                   }),
                   v.object({
-                    year: v.number(),
+                    ...publicationProofYearFields,
                     type: v.literal("unlisted"),
                     missing: v.number(),
                     shortSlices: v.number(),
                     unlistedSlices: v.number(),
+                    cannotFitSlices: v.optional(v.number()),
+                    notYetSurveyedSlices: v.optional(v.number()),
+                  }),
+                  v.object({
+                    ...publicationProofYearFields,
+                    type: v.literal("not_yet_surveyed"),
+                    missing: v.number(),
+                    shortSlices: v.number(),
+                    notYetSurveyedSlices: v.number(),
                   }),
                 ]),
               ),

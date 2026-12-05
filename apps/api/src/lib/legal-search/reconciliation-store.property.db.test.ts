@@ -130,6 +130,7 @@ const assertRevisionSequence = async ({
           sourceId,
           leaseToken,
           now,
+          listingObservedAt: now,
           items: [{ slice, identityKey, payload: currentPayload }],
         });
         if (result.outcome !== "refreshed") {
@@ -262,6 +263,7 @@ test(
                 leaseToken,
                 items: [{ slice, identityKey, payload: oldPayload }],
                 now,
+                listingObservedAt: now,
               },
             );
             if (unchanged.outcome !== "refreshed") {
@@ -282,6 +284,7 @@ test(
                 leaseToken,
                 items: [{ slice, identityKey, payload: correctedPayload }],
                 now,
+                listingObservedAt: now,
               },
             );
             if (refreshed.outcome !== "refreshed") {
@@ -319,6 +322,7 @@ test(
               leaseToken,
               items: [{ slice, identityKey, payload: correctedPayload }],
               now,
+              listingObservedAt: now,
             });
             if (repeated.outcome !== "refreshed") {
               panic(
