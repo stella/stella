@@ -488,6 +488,7 @@
       "chatShareNotQueuedMessageSender": "Tę wiadomość dodała do kolejki inna osoba, więc tylko ona może ją zmienić.",
       "chatShareNotSharedWithMatter": "Ten czat nie jest już udostępniony swojej sprawie.",
       "chatShareOwnerOnly": "Tylko właściciel tego czatu może to zrobić.",
+      "chatShareRewriteTooLong": "Spowodowałoby to zastąpienie ponad 100 późniejszych wiadomości tego udostępnionego czatu. Edytuj późniejszą wiadomość lub kontynuuj we własnym czacie.",
       "chatShareRewriteWhileQueued": "W kolejce tego czatu czekają wiadomości innej osoby. Edytuj ponownie, gdy zostaną wysłane lub usunięte.",
       "chatShareScopeLocked": "Ta wiadomość wniosłaby sprawy, których ktoś w tym czacie nie może otworzyć. Poproś właściciela, aby usunął tę osobę z czatu, albo kontynuuj we własnym czacie.",
       "chatShareScopeLockedMatters": "Nie wszyscy w tym czacie mogą otworzyć: {matters}. Poproś właściciela, aby usunął z czatu osoby, które nie mogą ich otworzyć, albo kontynuuj we własnym czacie.",

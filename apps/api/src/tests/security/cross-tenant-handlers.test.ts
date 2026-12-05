@@ -138,6 +138,7 @@ import acceptChatMessageRevision from "@/api/handlers/chat/messages/revisions/ac
 import listChatMessageRevisions from "@/api/handlers/chat/messages/revisions/list";
 import revertChatMessageRevision from "@/api/handlers/chat/messages/revisions/revert";
 import { createProposeMessageSpanEdit } from "@/api/handlers/chat/messages/revisions/span-edit";
+import listChatMessageRewrites from "@/api/handlers/chat/messages/rewrites/list";
 import listOlderChatMessages from "@/api/handlers/chat/older-messages/list";
 import cancelQueuedChatMessage from "@/api/handlers/chat/queue/cancel";
 import enqueueChatMessage from "@/api/handlers/chat/queue/enqueue";
@@ -2696,6 +2697,19 @@ const isolationCases: IsolationCase[] = [
       }),
     expectDenied: expectStatus(404),
     expectPositive: (result) => expect(result).toMatchObject({ items: [] }),
+  },
+  {
+    name: "chat message rewrite list",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(listChatMessageRewrites, workspaceA, {
+        params: { threadId: chatThreadB, messageId: chatUserMessageB },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(listChatMessageRewrites, sameUserWorkspaceB, {
+        params: { threadId: chatThreadB, messageId: chatUserMessageB },
+      }),
+    expectDenied: expectStatus(404),
+    expectPositive: (result) => expect(result).toEqual({ rewrites: [] }),
   },
   {
     name: "chat message current read",

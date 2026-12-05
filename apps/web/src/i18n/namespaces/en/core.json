@@ -488,6 +488,7 @@
       "chatShareNotQueuedMessageSender": "Someone else queued this message, so only they can change it.",
       "chatShareNotSharedWithMatter": "This chat is no longer shared with its matter.",
       "chatShareOwnerOnly": "Only the person who owns this chat can do this.",
+      "chatShareRewriteTooLong": "This would replace more than 100 later messages of this shared chat. Edit a later message, or continue in your own chat.",
       "chatShareRewriteWhileQueued": "Someone else's messages are waiting in this chat's queue. Edit again once they are sent or removed.",
       "chatShareScopeLocked": "This message would bring in matters that someone in this chat can't open. Ask the owner to remove them from the chat, or continue in your own chat.",
       "chatShareScopeLockedMatters": "Not everyone in this chat can open {matters}. Ask the owner to remove whoever can't from the chat, or continue in your own chat.",

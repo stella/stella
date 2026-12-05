@@ -21,6 +21,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 const config = {
@@ -147,14 +148,21 @@ const getMessageRewrites = createSafeRootHandler(
         removedOf.set(row.rewriteId, removed);
       }
       if (row.fate === CHAT_MESSAGE_REWRITE_FATE.replaced) {
-        rewrites.set(row.rewriteId, {
+        const rewrite = {
           rewriteId: row.rewriteId,
           kind: row.kind,
           editor: personOrNull(row.editorUserId),
           editedAt: row.createdAt.toISOString(),
           replaced: kept,
           removed,
-        });
+        };
+        rewrites.set(
+          row.rewriteId,
+          rewrite satisfies AssertNoExtraFields<
+            typeof rewrite,
+            ChatMessageRewrite
+          >,
+        );
       } else {
         removed.push(kept);
       }

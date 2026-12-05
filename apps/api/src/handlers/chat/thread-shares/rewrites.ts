@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import {
   CHAT_MESSAGE_REWRITE_KINDS,
+  CHAT_MESSAGE_REWRITE_REMOVED_MAX,
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   type ChatMessageRewriteKind,
   type ChatMessageRewriteMark,
@@ -25,6 +26,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
@@ -285,12 +287,6 @@ export const rewriteMarkOf = (
 const CHAT_MESSAGE_REWRITES_PAGE_SIZE = 20;
 
 /**
- * The most kept messages one read returns: a rewrite of an early message in
- * a long thread removed every message after it.
- */
-const CHAT_MESSAGE_REWRITE_ROWS_MAX = 500;
-
-/**
  * The rows of the latest {@link CHAT_MESSAGE_REWRITES_PAGE_SIZE} rewrites of
  * `messageId`: each rewrite's replaced message and the messages it removed.
  * Row security holds them to whoever may read the thread.
@@ -316,7 +312,7 @@ export const readChatMessageRewriteRowsOnTx = async ({
     )
     .orderBy(desc(chatMessageRewrites.createdAt), desc(chatMessageRewrites.id))
     .limit(CHAT_MESSAGE_REWRITES_PAGE_SIZE);
-  return await tx
+  const rows = tx
     .select({
       rewriteId: chatMessageRewrites.rewriteId,
       messageId: chatMessageRewrites.messageId,
@@ -340,6 +336,22 @@ export const readChatMessageRewriteRowsOnTx = async ({
       desc(chatMessageRewrites.createdAt),
       chatMessageRewrites.messageCreatedAt,
       chatMessageRewrites.messageId,
-    )
-    .limit(CHAT_MESSAGE_REWRITE_ROWS_MAX);
+    );
+  // Each rewrite keeps its replaced message and at most
+  // `CHAT_MESSAGE_REWRITE_REMOVED_MAX` after it (`rewriteTooLongError`).
+  const read = await readBounded(
+    rows,
+    CHAT_MESSAGE_REWRITES_PAGE_SIZE * (CHAT_MESSAGE_REWRITE_REMOVED_MAX + 1),
+  );
+  return read.type === "complete"
+    ? read.rows
+    : panic("A chat message rewrite kept more messages than a rewrite may");
 };
+
+/** The refusal of a rewrite that would replace too many later messages. */
+export const rewriteTooLongError = () =>
+  new HandlerError({
+    status: 409,
+    code: CHAT_THREAD_SHARE_REFUSAL_CODE.rewriteTooLong,
+    message: `This would replace more than ${String(CHAT_MESSAGE_REWRITE_REMOVED_MAX)} later messages of this shared chat. Edit a later message, or continue in your own chat.`,
+  });
