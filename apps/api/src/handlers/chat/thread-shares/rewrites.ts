@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -283,38 +283,25 @@ export const rewriteMarkOf = (
   editedAt: rewrite.editedAt,
 });
 
-/** The most rewrites of one message one read returns, newest first. */
-const CHAT_MESSAGE_REWRITES_PAGE_SIZE = 20;
-
 /**
- * The rows of the latest {@link CHAT_MESSAGE_REWRITES_PAGE_SIZE} rewrites of
- * `messageId`: each rewrite's replaced message and the messages it removed.
- * Row security holds them to whoever may read the thread.
+ * The rows of one rewrite of `messageId`: the message it replaced and the
+ * messages after it that it removed, in thread order, and the rewrite of the
+ * same message before it, if any, so older versions read one at a time. Row
+ * security holds them to whoever may read the thread.
  */
-export const readChatMessageRewriteRowsOnTx = async ({
+export const readChatMessageRewriteOnTx = async ({
   messageId,
+  rewriteId,
   threadId,
   tx,
 }: {
   messageId: SafeId<"chatMessage">;
+  rewriteId: SafeId<"chatMessageRewrite">;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }) => {
-  const rewrites = tx
-    .select({ rewriteId: chatMessageRewrites.rewriteId })
-    .from(chatMessageRewrites)
-    .where(
-      and(
-        eq(chatMessageRewrites.threadId, threadId),
-        eq(chatMessageRewrites.messageId, messageId),
-        eq(chatMessageRewrites.fate, CHAT_MESSAGE_REWRITE_FATE.replaced),
-      ),
-    )
-    .orderBy(desc(chatMessageRewrites.createdAt), desc(chatMessageRewrites.id))
-    .limit(CHAT_MESSAGE_REWRITES_PAGE_SIZE);
   const rows = tx
     .select({
-      rewriteId: chatMessageRewrites.rewriteId,
       messageId: chatMessageRewrites.messageId,
       fate: chatMessageRewrites.fate,
       kind: chatMessageRewrites.kind,
@@ -329,23 +316,56 @@ export const readChatMessageRewriteRowsOnTx = async ({
     .where(
       and(
         eq(chatMessageRewrites.threadId, threadId),
-        inArray(chatMessageRewrites.rewriteId, rewrites),
+        eq(chatMessageRewrites.rewriteId, rewriteId),
       ),
     )
     .orderBy(
-      desc(chatMessageRewrites.createdAt),
       chatMessageRewrites.messageCreatedAt,
       chatMessageRewrites.messageId,
     );
-  // Each rewrite keeps its replaced message and at most
+  // One rewrite keeps its replaced message and at most
   // `CHAT_MESSAGE_REWRITE_REMOVED_MAX` after it (`rewriteTooLongError`).
-  const read = await readBounded(
-    rows,
-    CHAT_MESSAGE_REWRITES_PAGE_SIZE * (CHAT_MESSAGE_REWRITE_REMOVED_MAX + 1),
+  const read = await readBounded(rows, CHAT_MESSAGE_REWRITE_REMOVED_MAX + 1);
+  if (read.type === "overflow") {
+    return panic(
+      "A chat message rewrite kept more messages than a rewrite may",
+    );
+  }
+  const replaced = read.rows.find(
+    (row) =>
+      row.messageId === messageId &&
+      row.fate === CHAT_MESSAGE_REWRITE_FATE.replaced,
   );
-  return read.type === "complete"
-    ? read.rows
-    : panic("A chat message rewrite kept more messages than a rewrite may");
+  if (replaced === undefined) {
+    return undefined;
+  }
+  const previous = (
+    await tx
+      .select({ rewriteId: chatMessageRewrites.rewriteId })
+      .from(chatMessageRewrites)
+      .where(
+        and(
+          eq(chatMessageRewrites.threadId, threadId),
+          eq(chatMessageRewrites.messageId, messageId),
+          eq(chatMessageRewrites.fate, CHAT_MESSAGE_REWRITE_FATE.replaced),
+          // Resolved in the database, at the column's own precision.
+          lt(
+            chatMessageRewrites.createdAt,
+            sql`(SELECT r.created_at FROM ${chatMessageRewrites} r WHERE r.thread_id = ${threadId} AND r.rewrite_id = ${rewriteId} LIMIT 1)`,
+          ),
+        ),
+      )
+      .orderBy(
+        desc(chatMessageRewrites.createdAt),
+        desc(chatMessageRewrites.id),
+      )
+      .limit(1)
+  ).at(0);
+  return {
+    replaced,
+    removed: read.rows.filter((row) => row !== replaced),
+    previousRewriteId: previous?.rewriteId ?? null,
+  };
 };
 
 /** The refusal of a rewrite that would replace too many later messages. */

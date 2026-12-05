@@ -205,6 +205,12 @@
       }
     },
     {
+      "id": "GET /v1/chat/threads/:threadId/messages/:messageId/rewrites/:rewriteId",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
       "id": "GET /v1/chat/threads/:threadId/messages/older",
       "reason": {
         "type": "awaits-read-scenario"
