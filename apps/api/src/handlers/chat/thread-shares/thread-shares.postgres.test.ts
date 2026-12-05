@@ -35,7 +35,7 @@ import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { createForkThread } from "@/api/handlers/chat/fork/create";
 import getMessages from "@/api/handlers/chat/messages/list";
-import getMessageRewrites from "@/api/handlers/chat/messages/rewrites/list";
+import getMessageRewrite from "@/api/handlers/chat/messages/rewrites/get";
 import cancelQueuedChatMessage from "@/api/handlers/chat/queue/cancel";
 import enqueueChatMessage from "@/api/handlers/chat/queue/enqueue";
 import pauseChatQueue from "@/api/handlers/chat/queue/pause";
@@ -834,8 +834,8 @@ const callAs = async (
 const QUEUE_ROUTE = "/v1/chat/threads/:threadId/queue" as const;
 const QUEUED_ROUTE = "/v1/chat/threads/:threadId/queue/:messageId" as const;
 const HOLD_ROUTE = "/v1/chat/threads/:threadId/queue/hold" as const;
-const REWRITES_ROUTE =
-  "/v1/chat/threads/:threadId/messages/:messageId/rewrites" as const;
+const REWRITE_ROUTE =
+  "/v1/chat/threads/:threadId/messages/:messageId/rewrites/:rewriteId" as const;
 
 const queuedSend = (text: string) => ({
   sendMode: CHAT_SEND_MODE.rawOverride,
@@ -1651,30 +1651,31 @@ const rewriteTests = () => {
         });
       }
 
-      const rewritesSeenBy = async (person: Person) =>
-        await callAs(fixture, person, REWRITES_ROUTE, getMessageRewrites, {
-          params: { threadId: thread.threadId, messageId: question.id },
-        });
-      expect(await rewritesSeenBy("reader")).toMatchObject({
-        rewrites: [
-          {
+      const rewriteSeenBy = async (person: Person) =>
+        await callAs(fixture, person, REWRITE_ROUTE, getMessageRewrite, {
+          params: {
+            threadId: thread.threadId,
+            messageId: question.id,
             rewriteId,
-            kind: "edit",
-            editor: expect.objectContaining(colleague),
-            replaced: {
-              author: expect.objectContaining(owner),
-              message: { id: question.id, role: "user" },
-            },
-            removed: [
-              {
-                author: expect.objectContaining(owner),
-                message: { id: answer.id, role: "assistant" },
-              },
-            ],
+          },
+        });
+      expect(await rewriteSeenBy("reader")).toMatchObject({
+        rewriteId,
+        kind: "edit",
+        editor: expect.objectContaining(colleague),
+        previousRewriteId: null,
+        replaced: {
+          author: expect.objectContaining(owner),
+          message: { id: question.id, role: "user" },
+        },
+        removed: [
+          {
+            author: expect.objectContaining(owner),
+            message: { id: answer.id, role: "assistant" },
           },
         ],
       });
-      expect(await rewritesSeenBy("bystander")).toMatchObject({ code: 404 });
+      expect(await rewriteSeenBy("bystander")).toMatchObject({ code: 404 });
     });
   });
 };

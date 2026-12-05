@@ -215,8 +215,9 @@ export type ChatMessageRewriteKind =
  * The latest rewrite of a message in a shared thread: who rewrote it (the
  * server records the person who sent the rewrite, never a value from a
  * request) and when. The message keeps its author. What it said before, and
- * the answers it had, are read with `GET .../messages/:messageId/rewrites`
- * under `rewriteId`.
+ * the answers it had, are read with
+ * `GET .../messages/:messageId/rewrites/:rewriteId`, which also names the
+ * rewrite before it (`previousRewriteId`).
  */
 export type ChatMessageRewriteMark = {
   rewriteId: string;

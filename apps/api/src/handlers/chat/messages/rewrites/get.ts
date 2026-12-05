@@ -8,13 +8,13 @@ import type {
 } from "@stll/api-contract/chat-thread-shares";
 
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
-import { CHAT_MESSAGE_REWRITE_FATE, chatThreads } from "@/api/db/schema";
+import { chatThreads } from "@/api/db/schema";
 import { projectPageRowsOnTx } from "@/api/handlers/chat/message-page";
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
 import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { callerVisibleKeptMessage } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
-  readChatMessageRewriteRowsOnTx,
+  readChatMessageRewriteOnTx,
   readChatThreadPeopleOnTx,
 } from "@/api/handlers/chat/thread-shares/rewrites";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -34,6 +34,7 @@ const config = {
   params: v.object({
     threadId: resourceIdSchema("chatThread"),
     messageId: resourceIdSchema("chatMessage"),
+    rewriteId: resourceIdSchema("chatMessageRewrite"),
   }),
 } satisfies HandlerConfig;
 
@@ -44,38 +45,36 @@ type KeptMessage = {
   author: ChatThreadPerson | null;
 };
 
-/**
- * One rewrite of the message: who sent it and when, the message as it stood
- * before (`replaced`), and the messages after it that it removed, in thread
- * order.
- */
-type ChatMessageRewrite = {
+/** Who rewrote the message, how and when, and the rewrite before it. */
+type ChatMessageRewriteHeader = {
   rewriteId: string;
   kind: ChatMessageRewriteKind;
   /** Null once the editor's account is deleted. */
   editor: ChatThreadPerson | null;
   editedAt: string;
-  replaced: KeptMessage;
-  removed: KeptMessage[];
+  /** The same message's rewrite before this one; null for its first. */
+  previousRewriteId: string | null;
 };
 
-const threadNotFound = () =>
-  new HandlerError({
-    status: 404,
-    code: "not_found",
-    message: "Chat thread not found",
-  });
+const notFound = (message: string) =>
+  new HandlerError({ status: 404, code: "not_found", message });
 
 /**
- * What a message of a shared thread was before each of its rewrites (edits,
- * regenerations), newest first, at most `CHAT_MESSAGE_REWRITES_PAGE_SIZE`,
- * with the answers each rewrite replaced. For the thread's owner and anyone
- * it is shared with; each kept message is whole only for its author, as the
- * thread's pages show messages.
+ * One rewrite (an edit or a regeneration) of a message of a shared thread:
+ * who sent it and when, what the message said before it (`replaced`), the
+ * answers and later messages it replaced (`removed`, in thread order), and
+ * the id of the rewrite before it, to read older versions one at a time.
+ * For the thread's owner and anyone it is shared with; each kept message is
+ * whole only for its author, as the thread's pages show messages.
  */
-const getMessageRewrites = createSafeRootHandler(
+const getMessageRewrite = createSafeRootHandler(
   config,
-  async function* ({ params: { threadId, messageId }, safeDb, session, user }) {
+  async function* ({
+    params: { threadId, messageId, rewriteId },
+    safeDb,
+    session,
+    user,
+  }) {
     const organizationId = session.activeOrganizationId;
     const reader = { organizationId, userId: user.id };
     const read = yield* Result.await(
@@ -93,15 +92,20 @@ const getMessageRewrites = createSafeRootHandler(
             .limit(1)
         ).at(0);
         if (thread === undefined) {
-          abortTransaction(threadNotFound());
+          abortTransaction(notFound("Chat thread not found"));
         }
-        const rows = await readChatMessageRewriteRowsOnTx({
+        const rewrite = await readChatMessageRewriteOnTx({
           messageId,
+          rewriteId,
           threadId,
           tx,
         });
+        if (rewrite === undefined) {
+          abortTransaction(notFound("Chat message rewrite not found"));
+        }
+        const kept = [rewrite.replaced, ...rewrite.removed];
         const messages = await projectPageRowsOnTx({
-          rows: rows.map((row) => ({
+          rows: kept.map((row) => ({
             content: row.content,
             createdAt: row.messageCreatedAt,
             id: row.messageId,
@@ -115,60 +119,51 @@ const getMessageRewrites = createSafeRootHandler(
         const personOf = await readChatThreadPeopleOnTx({
           organizationId,
           tx,
-          userIds: rows.flatMap((row) =>
-            [row.authorUserId, row.editorUserId].flatMap((id) =>
-              id === null ? [] : [id],
-            ),
-          ),
+          userIds: [
+            rewrite.replaced.editorUserId,
+            ...kept.map((row) => row.authorUserId),
+          ].flatMap((id) => (id === null ? [] : [id])),
         });
-        return { messages, personOf, rows };
+        return { kept, messages, personOf, rewrite };
       }),
     );
     const personOrNull = (id: string | null) =>
       id === null ? null : read.personOf(brandPersistedUserId(id));
-    const rewrites = new Map<string, ChatMessageRewrite>();
-    const removedOf = new Map<string, KeptMessage[]>();
-    for (const [index, row] of read.rows.entries()) {
+    const keptMessages = read.kept.flatMap((row, index): KeptMessage[] => {
       const message = read.messages.at(index);
-      if (message === undefined) {
-        continue;
-      }
-      const kept: KeptMessage = {
-        message: callerVisibleKeptMessage({
-          authorId: row.authorUserId,
-          callerId: user.id,
-          message,
-        }),
-        author: personOrNull(row.authorUserId),
-      };
-      // One list per rewrite, shared by its replaced message's entry.
-      let removed = removedOf.get(row.rewriteId);
-      if (removed === undefined) {
-        removed = [];
-        removedOf.set(row.rewriteId, removed);
-      }
-      if (row.fate === CHAT_MESSAGE_REWRITE_FATE.replaced) {
-        const rewrite = {
-          rewriteId: row.rewriteId,
-          kind: row.kind,
-          editor: personOrNull(row.editorUserId),
-          editedAt: row.createdAt.toISOString(),
-          replaced: kept,
-          removed,
-        };
-        rewrites.set(
-          row.rewriteId,
-          rewrite satisfies AssertNoExtraFields<
-            typeof rewrite,
-            ChatMessageRewrite
-          >,
-        );
-      } else {
-        removed.push(kept);
-      }
+      return message === undefined
+        ? []
+        : [
+            {
+              message: callerVisibleKeptMessage({
+                authorId: row.authorUserId,
+                callerId: user.id,
+                message,
+              }),
+              author: personOrNull(row.authorUserId),
+            },
+          ];
+    });
+    const [replaced, ...removed] = keptMessages;
+    if (replaced === undefined) {
+      return Result.err(notFound("Chat message rewrite not found"));
     }
-    return Result.ok({ rewrites: [...rewrites.values()] });
+    const header = {
+      rewriteId,
+      kind: read.rewrite.replaced.kind,
+      editor: personOrNull(read.rewrite.replaced.editorUserId),
+      editedAt: read.rewrite.replaced.createdAt.toISOString(),
+      previousRewriteId: read.rewrite.previousRewriteId,
+    };
+    return Result.ok({
+      ...(header satisfies AssertNoExtraFields<
+        typeof header,
+        ChatMessageRewriteHeader
+      >),
+      replaced,
+      removed,
+    });
   },
 );
 
-export default getMessageRewrites;
+export default getMessageRewrite;

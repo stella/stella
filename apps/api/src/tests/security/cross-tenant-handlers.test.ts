@@ -49,6 +49,7 @@ import {
   chatBrowserSiteNotes,
   chatLimitReminders,
   chatMessageRevisions,
+  chatMessageRewrites,
   chatMessages,
   chatQueuedMessages,
   chatQueueHolds,
@@ -138,7 +139,7 @@ import acceptChatMessageRevision from "@/api/handlers/chat/messages/revisions/ac
 import listChatMessageRevisions from "@/api/handlers/chat/messages/revisions/list";
 import revertChatMessageRevision from "@/api/handlers/chat/messages/revisions/revert";
 import { createProposeMessageSpanEdit } from "@/api/handlers/chat/messages/revisions/span-edit";
-import listChatMessageRewrites from "@/api/handlers/chat/messages/rewrites/list";
+import getChatMessageRewrite from "@/api/handlers/chat/messages/rewrites/get";
 import listOlderChatMessages from "@/api/handlers/chat/older-messages/list";
 import cancelQueuedChatMessage from "@/api/handlers/chat/queue/cancel";
 import enqueueChatMessage from "@/api/handlers/chat/queue/enqueue";
@@ -708,6 +709,9 @@ const chatUserMessageB = toSafeId<"chatMessage">(
 );
 const chatAssistantMessageB = toSafeId<"chatMessage">(
   "22222222-2222-4222-8222-222222222262",
+);
+const chatMessageRewriteB = toSafeId<"chatMessageRewrite">(
+  "22222222-2222-4222-8222-2222222222e1",
 );
 const chatTurnThreadB = toSafeId<"chatThread">(
   "22222222-2222-4222-8222-222222222263",
@@ -2699,17 +2703,30 @@ const isolationCases: IsolationCase[] = [
     expectPositive: (result) => expect(result).toMatchObject({ items: [] }),
   },
   {
-    name: "chat message rewrite list",
+    name: "chat message rewrite read",
     runAAgainstB: async ({ workspaceA }) =>
-      await runHandler(listChatMessageRewrites, workspaceA, {
-        params: { threadId: chatThreadB, messageId: chatUserMessageB },
+      await runHandler(getChatMessageRewrite, workspaceA, {
+        params: {
+          threadId: chatThreadB,
+          messageId: chatUserMessageB,
+          rewriteId: chatMessageRewriteB,
+        },
       }),
     runBPositive: async ({ sameUserWorkspaceB }) =>
-      await runHandler(listChatMessageRewrites, sameUserWorkspaceB, {
-        params: { threadId: chatThreadB, messageId: chatUserMessageB },
+      await runHandler(getChatMessageRewrite, sameUserWorkspaceB, {
+        params: {
+          threadId: chatThreadB,
+          messageId: chatUserMessageB,
+          rewriteId: chatMessageRewriteB,
+        },
       }),
     expectDenied: expectStatus(404),
-    expectPositive: (result) => expect(result).toEqual({ rewrites: [] }),
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        rewriteId: chatMessageRewriteB,
+        replaced: { message: { id: chatUserMessageB } },
+        removed: [],
+      }),
   },
   {
     name: "chat message current read",
@@ -5215,6 +5232,19 @@ testState.beforeAll(async () => {
       createdAt: chatAskedAt,
     },
   ]);
+  // What a rewrite of B's question kept: its earlier text.
+  await testDb.insert(chatMessageRewrites).values({
+    rewriteId: chatMessageRewriteB,
+    threadId: chatThreadB,
+    messageId: chatUserMessageB,
+    fate: "replaced",
+    kind: "edit",
+    role: "user",
+    authorUserId: ids.userA1,
+    editorUserId: ids.userA1,
+    content: chatText("Summarise the file."),
+    messageCreatedAt: chatAskedAt,
+  });
   await testDb.insert(chatTurns).values({
     id: chatTurnB,
     // An accepted turn holds a lease until an owner claims it.
