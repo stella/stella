@@ -24,6 +24,8 @@ import {
 import {
   createProbeBudget,
   PROBE_TIMEOUT_MS,
+  ProbeInterruptedError,
+  type ProbeResult,
   removeWaiver,
   runWaiverProbe,
 } from "./dated-waiver-probes";
@@ -550,7 +552,7 @@ export const executeProbeCommand = async ({
   cwd,
   env,
   secrets,
-}: ExecuteProbeCommandOptions) => {
+}: ExecuteProbeCommandOptions): Promise<ProbeResult> => {
   const controller = new AbortController();
   // The probe owns a process group, not a PID: launchers such as
   // `bun <package-bin>` run the real tool as a child, which a PID kill would
@@ -576,12 +578,28 @@ export const executeProbeCommand = async ({
     group.dispose();
   }, timeoutMs);
   try {
-    const [stdout, stderr, exit] = await Promise.all([
-      boundedOutput(proc.stdout, controller.signal),
-      boundedOutput(proc.stderr, controller.signal),
-      // Once the command exits, nothing it started may outlive the attempt.
-      proc.exited.finally(group.dispose),
-    ]);
+    const settled = await Result.tryPromise(async () =>
+      Promise.all([
+        boundedOutput(proc.stdout, controller.signal),
+        boundedOutput(proc.stderr, controller.signal),
+        // Once the command exits, nothing it started may outlive the attempt.
+        proc.exited.finally(group.dispose),
+      ]),
+    );
+    // The group forwards a stop signal to the probe and then lets go of it
+    // once the probe exits, but the signal still ends the run: however the
+    // attempt settled, it is not a failed sample to record and probe past.
+    const interrupted = group.exitCode();
+    if (interrupted !== undefined) {
+      throw new ProbeInterruptedError({
+        message: `A stop signal ended the probe (exit ${interrupted}).`,
+        exitCode: interrupted,
+      });
+    }
+    if (Result.isError(settled)) {
+      throw settled.error;
+    }
+    const [stdout, stderr, exit] = settled.value;
     const timedOut = controller.signal.aborted;
     return {
       passed: exit === 0 && !timedOut,
@@ -745,6 +763,9 @@ export const collectProbeReport = async ({
     if (Result.isOk(outcome)) {
       entries.push({ entry, outcome: outcome.value });
       continue;
+    }
+    if (outcome.error.cause instanceof ProbeInterruptedError) {
+      throw outcome.error.cause;
     }
     failures.push({ key: waiverKey(entry), stage: "probe" });
     const fallback = Result.try(() => failedProbe(entry, outcome.error));
@@ -1202,6 +1223,14 @@ export const runHealingBoundary = async (run: () => Promise<void>) => {
   if (Result.isOk(result)) {
     return { status: "complete", exitCode: 0 } as const;
   }
+  if (result.error instanceof ProbeInterruptedError) {
+    return {
+      status: "interrupted",
+      exitCode: result.error.exitCode,
+      output:
+        "Dated waiver healing stopped on a signal; no report was written.",
+    } as const;
+  }
   return {
     status: "failed",
     exitCode: 1,
@@ -1215,7 +1244,7 @@ export const runHealingBoundary = async (run: () => Promise<void>) => {
 if (import.meta.main) {
   const completed = await runHealingBoundary(main);
   process.exitCode = completed.exitCode;
-  if (completed.status === "failed") {
+  if (completed.status !== "complete") {
     console.error(completed.output);
   }
 }

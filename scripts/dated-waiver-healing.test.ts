@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
@@ -415,6 +415,39 @@ test("a finished probe leaves no descendant holding its output open", async () =
     });
     expect(result).toEqual({ passed: true, output: "\n" });
   });
+});
+
+test("a stop signal during a probe ends the healing run once the probe settles, while a plain failure does not", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "dated-waiver-signal-"));
+  const log = path.join(directory, "probes");
+  const ready = path.join(directory, "ready");
+  expect(Bun.spawnSync(["mkfifo", ready]).exitCode).toBe(0);
+  // `cat` exits once the active probe has written to the FIFO.
+  const running = Bun.spawn(["cat", ready], { stdout: "pipe" });
+  const run = Bun.spawn(
+    [
+      process.execPath,
+      path.join(import.meta.dir, "dated-waiver-healing-signal.fixture.ts"),
+      log,
+      ready,
+    ],
+    { stdout: "ignore", stderr: "pipe" },
+  );
+  try {
+    expect(await new Response(running.stdout).text()).toBe("running\n");
+    run.kill("SIGTERM");
+    expect(await run.exited).toBe(128 + 15);
+    expect(await new Response(run.stderr).text()).toContain(
+      "Dated waiver healing stopped on a signal; no report was written.",
+    );
+    // The failed probe before the signal was recorded and probed past; the
+    // waiver after it never ran.
+    expect(readFileSync(log, "utf-8")).toBe("failing\nstopped\n");
+  } finally {
+    run.kill("SIGKILL");
+    running.kill();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("expiry lapses without probing, removal, renewal or duplicate fix creation", async () => {
@@ -2153,6 +2186,7 @@ test("the job boundary emits every aggregate failure without private causes", as
   expect(completed.status).toBe("failed");
   switch (completed.status) {
     case "complete":
+    case "interrupted":
       throw new TypeError("Expected failed boundary");
     case "failed":
       break;
