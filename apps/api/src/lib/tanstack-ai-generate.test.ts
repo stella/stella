@@ -4484,8 +4484,8 @@ describe("a model request's failure is recorded once, after its last send", () =
   );
 
   // The deadline falls before the request sends, while its model resolves:
-  // the caller's catch records nothing, and the request's scope records its
-  // end, and no call, once the resolution settles.
+  // the request's scope records its end, and no call, at the deadline; the
+  // caller's catch and the late resolution record nothing more.
   test("a deadline that falls before any send fails its request once, from its scope", async () => {
     const family = requestAnalytics();
     const model = Promise.withResolvers<ResolvedTanStackTextModel>();
@@ -4515,7 +4515,11 @@ describe("a model request's failure is recorded once, after its last send", () =
         cause: failureOf(outcome),
       }),
     );
-    expect(requestEvents()).toEqual([]);
+    const cutResolution = {
+      event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+      failure_origin: "outside_run",
+    } satisfies RequestEvent;
+    expect(requestEvents()).toEqual([cutResolution]);
     model.resolve(testModel);
     await resolved.promise;
     // The rest of the late resolution is promise work only.
@@ -4525,12 +4529,7 @@ describe("a model request's failure is recorded once, after its last send", () =
 
     expect(failureOf(outcome)).toBeInstanceOf(ModelDeadlineExceededError);
     expect(providerRequests).toHaveLength(0);
-    expect(requestEvents()).toEqual([
-      {
-        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
-        failure_origin: "outside_run",
-      },
-    ]);
+    expect(requestEvents()).toEqual([cutResolution]);
     expect(callRecords()).toEqual([]);
   });
 
@@ -5404,9 +5403,11 @@ describe("a model request's failure is recorded once, after its last send", () =
     family.captureError(failureOf(sent));
     family.captureError(await unsent.resolve());
 
+    // The unsent request ends as the signal fires; the sent one once its
+    // run lets go.
     expect(requestEvents()).toEqual([
-      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 1 },
       { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 0 },
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 1 },
     ]);
     expect(providerRequests).toHaveLength(1);
   });
@@ -5524,8 +5525,9 @@ describe("a model request's failure is recorded once, after its last send", () =
         failure_origin: "outside_run",
       } satisfies RequestEvent;
       // Each request's scope records its end as it ends, whenever the catch
-      // runs: the cut send's first, then the resolution's.
-      expect(requestEvents()).toEqual([cutSend, endedResolving]);
+      // runs: the resolution's at the deadline, then the cut send's once its
+      // provider answers.
+      expect(requestEvents()).toEqual([endedResolving, cutSend]);
       // The resolving request ended past its deadline, not cancelled.
       expect(
         analytics.events.flatMap((captured) =>
@@ -6066,9 +6068,10 @@ describe("a model request's failure is recorded once, after its last send", () =
     expect(analytics.events).toEqual([]);
   });
 
+  // The resolver never settles: the deadline alone ends the request.
   test("a deadline that cuts a run's model resolution ends its request once", async () => {
     const family = requestAnalytics();
-    const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+    const never = Promise.withResolvers<ResolvedTanStackTextModel>();
     const ended = Promise.withResolvers<undefined>();
 
     const outcome = await settle(
@@ -6085,12 +6088,38 @@ describe("a model request's failure is recorded once, after its last send", () =
                 },
               },
               generation,
-              resolve: async () => await model.promise,
+              resolve: async () => await never.promise,
             }),
         ),
     );
     family.captureError(failureOf(outcome));
-    model.resolve(testModel);
+    await ended.promise;
+
+    expect(providerRequests).toHaveLength(0);
+    expect(failureKinds()).toEqual(["deadline_exceeded"]);
+  });
+
+  test("a generation deadline ends a request whose model never resolves, once", async () => {
+    const family = requestAnalytics();
+    const never = Promise.withResolvers<ResolvedTanStackTextModel>();
+    const ended = Promise.withResolvers<undefined>();
+
+    const outcome = await settle(
+      async () =>
+        await generateTanStackTextForTask({
+          ...TEXT_REQUEST,
+          analytics: {
+            ...family,
+            captureUnsentEnd: (end) => {
+              family.captureUnsentEnd(end);
+              ended.resolve(undefined);
+            },
+          },
+          deadlineMs: 40,
+          resolveTextModel: async () => await never.promise,
+        }),
+    );
+    family.captureError(failureOf(outcome));
     await ended.promise;
 
     expect(providerRequests).toHaveLength(0);

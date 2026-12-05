@@ -335,28 +335,47 @@ const cancelledGenerationError = (
   );
 
 // The model a request dispatches to, resolved inside the request's scope. A
-// signal that fired while it resolved ends the request there, before any
+// signal that fires while it resolves ends the request there, before any
 // send: its scope records that end, as the signal's reason says.
 const resolveDispatchModel = async (
   options: ResolveTextModelOptions &
     Pick<GenerateTanStackBaseOptions, "resolveTextModel">,
   abortSignal: AbortSignal | undefined,
 ): Promise<ResolvedTanStackTextModel> =>
-  modelBeforeCut(
-    await (options.resolveTextModel ?? resolveTanStackTextModel)(options),
+  await modelBeforeCut(
+    (async () =>
+      await (options.resolveTextModel ?? resolveTanStackTextModel)(options))(),
     abortSignal,
   );
 
-const modelBeforeCut = (
-  model: ResolvedTanStackTextModel,
+/**
+ * A resolution raced against its request's signal: the signal's cut ends it
+ * at once, so a resolver that ignores the signal cannot hold the request's
+ * scope open, and a model it resolves later is dropped. The cut is raced
+ * first, so a signal that already fired wins over a settled resolution.
+ */
+const modelBeforeCut = async (
+  resolving: Promise<ResolvedTanStackTextModel>,
   abortSignal: AbortSignal | undefined,
-): ResolvedTanStackTextModel => {
-  if (abortSignal?.aborted === true) {
-    throw (
-      deadlineCutOf(abortSignal.reason) ?? cancelledGenerationError(abortSignal)
-    );
+): Promise<ResolvedTanStackTextModel> => {
+  if (abortSignal === undefined) {
+    return await resolving;
   }
-  return model;
+  const cut = Promise.withResolvers<never>();
+  const onAbort = () => {
+    cut.reject(
+      deadlineCutOf(abortSignal.reason) ??
+        cancelledGenerationError(abortSignal),
+    );
+  };
+  if (abortSignal.aborted) {
+    onAbort();
+  } else {
+    abortSignal.addEventListener("abort", onAbort, { once: true });
+  }
+  return await Promise.race([cut.promise, resolving]).finally(() => {
+    abortSignal.removeEventListener("abort", onAbort);
+  });
 };
 
 /**
@@ -404,7 +423,7 @@ export const resolveRunModel = async ({
 }): Promise<ResolvedTanStackTextModel> =>
   await withProviderRequest(
     providerRequestScope({ abortSignal, analytics, generation }),
-    async () => modelBeforeCut(await resolve(), abortSignal),
+    async () => await modelBeforeCut(resolve(), abortSignal),
   );
 
 /**
