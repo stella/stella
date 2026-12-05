@@ -157,13 +157,19 @@ const generateAtOutputCeiling = async ({
   const middlewareFor = () => middleware;
   const forModel: TanStackAIAnalyticsCallbacks["forModel"] = (model) => {
     boundModelIds.push(model.modelId);
-    return { captureError: () => undefined, forModel, middlewareFor };
+    return {
+      captureError: () => undefined,
+      captureUnsentAbort: () => undefined,
+      forModel,
+      middlewareFor,
+    };
   };
 
   return await generateTanStackTextForTask({
     dataClass: "public_corpus",
     analytics: {
       captureError: () => undefined,
+      captureUnsentAbort: () => undefined,
       forModel,
       middlewareFor,
     },

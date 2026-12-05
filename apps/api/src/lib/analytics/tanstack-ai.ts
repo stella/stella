@@ -293,6 +293,11 @@ export type TanStackAIAnalyticsCallbacks = {
   middlewareFor: (attempt: ProviderAttempt) => ChatMiddleware;
   captureError: (error: unknown) => void;
   /**
+   * A request `signal` ended before its first send, with `failure`: the
+   * request's one end. A later `captureError` of `failure` records nothing.
+   */
+  captureUnsentAbort: (failure: unknown, signal: AbortSignal) => void;
+  /**
    * A generation a member's computer answered through its own harness
    * subscription: recorded with provider `desktop:<harness>` and no managed
    * provider cost. Absent where a caller supplies its own callbacks.
@@ -589,7 +594,6 @@ type FamilyRequests = {
 type SendOutcome =
   | {
       type: "finished";
-      durationMs: number;
       /** The last iteration's usage, as the engine reports it at finish. */
       usage: TokenUsage | undefined;
     }
@@ -611,17 +615,14 @@ type RequestEnding =
 
 /**
  * Whether `signal`'s abort caused `error`: the error is, or wraps, the abort
- * reason, or names itself an abort or a timeout. A failure that only ended
- * as the signal fired (a parse error thrown during cleanup) is not one.
+ * reason. Fetch rejects with the reason itself and the provider SDKs keep it
+ * as `cause`. A name alone is no evidence: a provider's own timeout is named
+ * like an abort, and a failure that only ended as the signal fired (a parse
+ * error thrown during cleanup) carries no reason at all.
  */
 const abortCaused = (error: unknown, signal: AbortSignal): boolean =>
   error === signal.reason ||
-  failureCauses(error).some(
-    (cause) =>
-      cause === signal.reason ||
-      (cause instanceof Error &&
-        (cause.name === "AbortError" || cause.name === "TimeoutError")),
-  );
+  failureCauses(error).some((cause) => cause === signal.reason);
 
 const createFamilyMember = (
   family: CallbacksFamily,
@@ -858,9 +859,7 @@ const createFamilyMember = (
             attempts: attempt.number,
             feature: config.feature,
             latency_bucket: bucketLatency(
-              (finished?.durationMs ??
-                monotonic() - requestStartedAt(attempt.request)) /
-                ONE_SECOND_MS,
+              (monotonic() - requestStartedAt(attempt.request)) / ONE_SECOND_MS,
             ),
             ...modelFields(resolveAnalyticsModelInfo()),
             tool_count_bucket: bucketCount(send.run?.toolCount ?? 0),
@@ -983,6 +982,13 @@ const createFamilyMember = (
     const unsent = unsentProviderRequest();
     bindFailureToRequest(failure, unsent);
     owned.add(unsent);
+    // The deadline it reports may also end its request where that request
+    // records it (`captureUnsentAbort`): that request is this one.
+    for (const cause of failureCauses(failure)) {
+      if (deadlineCutOf(cause) !== null) {
+        abortReasons.add(cause);
+      }
+    }
     return true;
   };
 
@@ -1245,6 +1251,12 @@ const createFamilyMember = (
     if (!claimCaughtFailure(error)) {
       return;
     }
+    recordUnsentFailure(error);
+  };
+
+  // A request that failed before any send: its one end, and one error record
+  // for the generation that never reached a model.
+  const recordUnsentFailure = (error: unknown) => {
     const properties = describeFailure({
       error,
       run: undefined,
@@ -1252,6 +1264,39 @@ const createFamilyMember = (
     });
     captureFailedCall({ durationMs: undefined, error, run: undefined });
     captureRequestFailed(properties, { failure_origin: "outside_run" });
+  };
+
+  // A request its signal ended before its first send (while its model
+  // resolved). It records its one end here: a deadline fails it as a caller's
+  // catch would, any other abort cancels it after no sends. `failure` then
+  // names the request, so a catch reporting it, or the deadline that carries
+  // the same reason, records nothing more.
+  const captureUnsentAbort = (failure: unknown, signal: AbortSignal) => {
+    if (!claimCaughtFailure(failure)) {
+      return;
+    }
+    const reason: unknown = signal.reason;
+    if (typeof reason === "object" && reason !== null) {
+      family.requests.abortReasons.add(reason);
+    }
+    if (deadlineCutOf(reason) !== null) {
+      recordUnsentFailure(failure);
+      return;
+    }
+    analytics.capture({
+      distinctId,
+      ...groups,
+      event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+      properties: {
+        ...pickSafeMetadata(config.properties),
+        attempts: 0,
+        feature: config.feature,
+        latency_bucket: bucketLatency(
+          (monotonic() - createdAt) / ONE_SECOND_MS,
+        ),
+        ...modelFields(resolveAnalyticsModelInfo()),
+      },
+    });
   };
 
   /** A model call that answered: its usage, when it reported any. */
@@ -1532,6 +1577,7 @@ const createFamilyMember = (
 
   return {
     captureError: captureCaughtError,
+    captureUnsentAbort,
     captureDesktopGeneration,
     captureRefusal,
     forModel: (model) => createFamilyMember(family, config, model),
@@ -1703,7 +1749,7 @@ const createFamilyMember = (
             }),
           };
         },
-        onFinish: (ctx, { duration, usage }) => {
+        onFinish: (ctx, { usage }) => {
           const run = runs.get(ctx.runId);
           if (run) {
             flushPendingGeneration(run);
@@ -1711,7 +1757,7 @@ const createFamilyMember = (
             send.run = run;
           }
           runs.delete(ctx.runId);
-          send.outcome = { type: "finished", durationMs: duration, usage };
+          send.outcome = { type: "finished", usage };
         },
         onUsage: (ctx, usage) => {
           meterUsage(ctx, usage, usageSourceOf(ctx, sendRun(ctx)));

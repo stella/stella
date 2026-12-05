@@ -91,6 +91,7 @@ import type {
   TanStackTextFinishReason,
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import {
+  deadlineCutOf,
   ModelDeadlineExceededError,
   ModelOutputIncompleteError,
   ModelOutputInvalidError,
@@ -325,18 +326,23 @@ const cancelledGenerationError = (
   );
 
 // The model a request dispatches to. A signal that fires while it resolves
-// (a deadline, a cancellation) ends the request there, before any send
-// opens: its end is decided, and a send would record a second one.
+// ends the request there, before any send opens, as its reason says: a
+// deadline fails it, any other abort cancels it. The request records that
+// end itself; a send would record a second one.
 const resolveDispatchModel = async (
   options: ResolveTextModelOptions &
-    Pick<GenerateTanStackBaseOptions, "resolveTextModel">,
+    Pick<GenerateTanStackBaseOptions, "analytics" | "resolveTextModel">,
   abortSignal: AbortSignal | undefined,
 ): Promise<ResolvedTanStackTextModel> => {
   const model = await (options.resolveTextModel ?? resolveTanStackTextModel)(
     options,
   );
   if (abortSignal?.aborted === true) {
-    throw cancelledGenerationError(abortSignal);
+    const failure =
+      deadlineCutOf(abortSignal.reason) ??
+      cancelledGenerationError(abortSignal);
+    options.analytics?.captureUnsentAbort(failure, abortSignal);
+    throw failure;
   }
   return model;
 };

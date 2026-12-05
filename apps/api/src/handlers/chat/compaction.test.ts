@@ -810,12 +810,23 @@ Continue drafting the termination analysis.
           provider: "openai",
         });
         const middlewareFor = () => middleware;
-        const forModel = () => ({ captureError, forModel, middlewareFor });
+        const forModel = () => ({
+          captureError,
+          captureUnsentAbort,
+          forModel,
+          middlewareFor,
+        });
         const captureError = (error: unknown) => capturedErrors.push(error);
+        const captureUnsentAbort = () => undefined;
         const middleware = { name: "compaction-deadline-test" };
         const options = {
           abortSignal: new AbortController().signal,
-          aiAnalytics: { captureError, forModel, middlewareFor },
+          aiAnalytics: {
+            captureError,
+            captureUnsentAbort,
+            forModel,
+            middlewareFor,
+          },
           summaryDeadlineMs: 40,
           organizationId: toSafeId<"organization">("org_compaction"),
           admission: testModelAdmission(
@@ -921,12 +932,22 @@ Continue drafting the termination analysis.
     const middlewareFor = () => middleware;
     const forModel = (model: { modelId: string }) => {
       meteredModelIds.push(model.modelId);
-      return { captureError: () => undefined, forModel, middlewareFor };
+      return {
+        captureError: () => undefined,
+        captureUnsentAbort: () => undefined,
+        forModel,
+        middlewareFor,
+      };
     };
 
     const compacted = await compactModelMessagesForModel({
       abortSignal: AbortSignal.timeout(1000),
-      aiAnalytics: { captureError: () => undefined, forModel, middlewareFor },
+      aiAnalytics: {
+        captureError: () => undefined,
+        captureUnsentAbort: () => undefined,
+        forModel,
+        middlewareFor,
+      },
       messages: [
         { role: "user", content: "old request ".repeat(80) },
         { role: "assistant", content: "old response ".repeat(80) },

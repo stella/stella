@@ -166,6 +166,8 @@ type ProviderRun =
       controller: AbortController;
       /** The reason the controller aborts with; the platform default if unset. */
       reason?: unknown;
+      /** What the call rejects with; the abort reason if unset. */
+      error?: unknown;
     }
   | {
       type: "object";
@@ -415,7 +417,7 @@ const providerAdapter: AnyTextAdapter = {
         return;
       case "abort-then-throw":
         run.controller.abort(run.reason);
-        throw run.controller.signal.reason;
+        throw run.error ?? run.controller.signal.reason;
       case "throw":
         throw run.error;
       case "object":
@@ -5132,32 +5134,149 @@ describe("a model request's failure is recorded once, after its last send", () =
   );
 
   // The signal fires while the request's model resolves: the request ends
-  // there, and a resolution that arrives later opens no send.
-  test("a request whose signal fires while its model resolves sends nothing", async () => {
-    const controller = new AbortController();
-    const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+  // there, as its reason says, with its one end recorded, and a resolution
+  // that arrives later opens no send. The caller's report of the failure
+  // records nothing more.
+  test.each([
+    {
+      signal: "cancellation",
+      reason: () => new DOMException("The caller left", "AbortError"),
+      failureReason: "generation_cancelled",
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+        attempts: 0,
+      },
+      failureKinds: [],
+    },
+    {
+      signal: "deadline",
+      reason: deadlineReason,
+      failureReason: "model_deadline_exceeded",
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+      failureKinds: ["deadline_exceeded"],
+    },
+  ] as const)(
+    "a $signal while a request's model resolves ends it once, before any send",
+    async ({ reason, failureReason, ending, failureKinds }) => {
+      const family = requestAnalytics();
+      const controller = new AbortController();
+      const model = Promise.withResolvers<ResolvedTanStackTextModel>();
 
-    const outcome = settle(
-      async () =>
-        await Array.fromAsync(
-          streamTanStackTextForTask({
-            ...TEXT_REQUEST,
-            abortSignal: controller.signal,
-            analytics: requestAnalytics(),
-            resolveTextModel: async () => await model.promise,
-          }),
+      const outcome = settle(
+        async () =>
+          await Array.fromAsync(
+            streamTanStackTextForTask({
+              ...TEXT_REQUEST,
+              abortSignal: controller.signal,
+              analytics: family,
+              resolveTextModel: async () => await model.promise,
+            }),
+          ),
+      );
+      controller.abort(reason());
+      model.resolve(testModel);
+      const failure = failureOf(await outcome);
+      family.captureError(failure);
+
+      expect(
+        gradeFailure(
+          readEvidence(failure),
+          failureSink({ event: "generation.test", expected: [] }),
         ),
-    );
-    controller.abort(new DOMException("The caller left", "AbortError"));
-    model.resolve(testModel);
+      ).toMatchObject({ reason: failureReason });
+      expect(providerRequests).toHaveLength(0);
+      expect(requestEvents()).toEqual([ending]);
+      expect(
+        analytics.events.flatMap((captured) =>
+          captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+            ? [captured.properties.failure_kind]
+            : [],
+        ),
+      ).toEqual([...failureKinds]);
+    },
+  );
 
+  // A send's answer took long by the request's clock: its request completes
+  // after that time, while the model call's own record keeps the call's.
+  test("a completed request's latency runs from its own start", async () => {
+    let now = 0;
+    const clock = { monotonic: () => now };
+    const sendTakes = (
+      callbacks: TanStackAIAnalyticsCallbacks,
+    ): TanStackAIAnalyticsCallbacks => ({
+      ...callbacks,
+      forModel: (model) => sendTakes(callbacks.forModel(model)),
+      middlewareFor: (attempt) => {
+        const middleware = callbacks.middlewareFor(attempt);
+        // The request's start is recorded; the model call has not started.
+        now += 31_000;
+        return middleware;
+      },
+    });
+    queueRun(textRun(["Hello"], "stop"));
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          analytics: sendTakes(
+            createTanStackAIAnalyticsCallbacks({
+              clock,
+              dataClass: "customer",
+              feature: "test.request-attempts",
+              modelTier: MANAGED_MODEL_TIER.standard,
+              orgAIConfig: null,
+              traceId: "trace-request-latency",
+            }),
+          ),
+        }),
+    );
+
+    expect(outcome).toEqual({ type: "answered" });
     expect(
-      gradeFailure(
-        readEvidence(failureOf(await outcome)),
-        failureSink({ event: "generation.test", expected: [] }),
-      ),
-    ).toMatchObject({ reason: "generation_cancelled" });
-    expect(providerRequests).toHaveLength(0);
-    expect(requestEvents()).toEqual([]);
+      analytics.events.flatMap((captured) => {
+        if (captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationCompleted) {
+          return [`request ${captured.properties.latency_bucket}`];
+        }
+        if (captured.event === SERVER_ANALYTICS_EVENTS.aiGeneration) {
+          return [`call ${String(captured.properties["$ai_latency"])}`];
+        }
+        return [];
+      }),
+    ).toEqual(["call 0", "request 30s_plus"]);
+  });
+
+  // The provider's own timeout rejects the call just as the caller cancels:
+  // the rejection does not carry the caller's abort, so the request failed.
+  test("a rejection the abort did not cause fails the request, though the signal fired", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    queueRun({
+      type: "abort-then-throw",
+      controller,
+      reason: new DOMException("The caller left", "AbortError"),
+      error: new DOMException("The provider timed out", "TimeoutError"),
+    });
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          abortSignal: controller.signal,
+          analytics: family,
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
   });
 });

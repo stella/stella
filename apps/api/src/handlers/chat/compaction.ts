@@ -53,7 +53,7 @@ export const COMPACTION_SUMMARY_MESSAGE_ID = "stella-chat-compaction-summary";
 
 type TanStackCompactionAIAnalytics = Pick<
   TanStackAIAnalyticsCallbacks,
-  "captureError" | "forModel" | "middlewareFor"
+  "captureError" | "captureUnsentAbort" | "forModel" | "middlewareFor"
 >;
 
 export type ChatCompactionPlan =
