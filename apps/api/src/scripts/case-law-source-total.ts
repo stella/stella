@@ -131,14 +131,6 @@ if (modes.length !== 1) {
   process.exit(1);
 }
 
-// A poll reads the publisher now, and its outcome is dated now: a past day
-// would date a failure observed today back to it.
-if (poll && asOfFlag !== undefined) {
-  console.error("--as-of applies to --total, not to --poll.");
-  console.error(USAGE);
-  process.exit(1);
-}
-
 const knownKeys = listAdapterKeys();
 const activation = readIngestionAdapterActivation();
 if (
@@ -181,6 +173,14 @@ if (
 }
 
 const asOf = asOfFlag === undefined ? new Date() : bareDay("as-of", asOfFlag);
+
+// A poll reads the publisher now, and its outcome is dated now: a past day
+// would date a failure observed today back to it.
+if (poll && asOfFlag !== undefined) {
+  console.error("--as-of applies to --total, not to --poll.");
+  console.error(USAGE);
+  process.exit(1);
+}
 
 // --list and a census dry run only read, so they take no lane; everything
 // else records a figure and serializes with every other writing pass.
