@@ -1,7 +1,7 @@
 import { inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { DAY_IN_MS, Temporal, todayFor } from "@stll/time";
+import { Temporal, todayFor } from "@stll/time";
 import type { TimeZoneId } from "@stll/time";
 
 import {
@@ -47,9 +47,9 @@ const libraryUsageWindow = (now: Date, zone: TimeZoneId) => {
  * earlier than the earliest start any zone's window can have at `now`.
  */
 const libraryUsageExpiryCutoff = (now: Date): string =>
-  new Date(
-    now.getTime() - (LIBRARY_USAGE_WINDOW_DAYS + 1) * DAY_IN_MS,
-  ).toISOString();
+  Temporal.Instant.fromEpochMilliseconds(now.getTime())
+    .subtract({ hours: (LIBRARY_USAGE_WINDOW_DAYS + 1) * 24 })
+    .toString();
 
 export type LibraryUsageItemKey = {
   organizationId: SafeId<"organization">;
