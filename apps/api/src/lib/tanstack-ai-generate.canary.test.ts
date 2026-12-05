@@ -159,7 +159,7 @@ const generateAtOutputCeiling = async ({
     boundModelIds.push(model.modelId);
     return {
       captureError: () => undefined,
-      captureUnsentAbort: () => undefined,
+      captureUnsentEnd: () => undefined,
       forModel,
       middlewareFor,
     };
@@ -169,7 +169,7 @@ const generateAtOutputCeiling = async ({
     dataClass: "public_corpus",
     analytics: {
       captureError: () => undefined,
-      captureUnsentAbort: () => undefined,
+      captureUnsentEnd: () => undefined,
       forModel,
       middlewareFor,
     },

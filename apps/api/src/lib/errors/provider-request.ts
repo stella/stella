@@ -1,5 +1,4 @@
 import { panic, Result } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
  * How a request scope saw its request end: its run returned (a stream ran to
@@ -33,139 +32,54 @@ const requestOwner = Symbol("ProviderRequestIdentity");
  * request's failure cannot settle another's.
  */
 export type ProviderRequestIdentity = {
-  /** The generations it was opened in, innermost first. */
-  readonly [requestOwner]: readonly ProviderGeneration[];
+  readonly [requestOwner]: true;
   /**
-   * The signal the request's sends run under: whether it fired tells an
-   * abort's end from the request's own failure. Its reason names no request;
-   * a signal can be shared.
+   * The signal the request runs under: whether it fired tells an abort's end
+   * from the request's own failure. Its reason names no request; a signal
+   * can be shared.
    */
   readonly abortSignal: AbortSignal | undefined;
 };
 
-const generationOwner = Symbol("ProviderGeneration");
+/**
+ * One bounded generation (`withGenerationDeadline`), handed to its run and
+ * from there to each request scope opened for it. Only a count: the failure
+ * its deadline ends it with names the handle, and a caller's catch reads
+ * whether any request opened for it (each records its own end) or none did.
+ */
+export type GenerationHandle = { opened: number };
 
-/** The requests a generation opened, as they stand. */
-type GenerationRequests = {
-  /** Whether any request opened while it ran. */
-  opened: boolean;
+/** A request that ended before its first send, and how. */
+export type UnsentRequestEnd = {
+  end: ProviderRequestEnd;
+  abortSignal: AbortSignal | undefined;
+};
+
+/** What a request scope is opened with. */
+export type ProviderRequestScope = {
+  readonly abortSignal: AbortSignal | undefined;
   /**
-   * Its requests that have not sent: resolving their model, or opened and
-   * not yet dispatched. A request leaves once it sends or its resolution
-   * settles.
+   * Records the request's end when it ends before its first send; a send's
+   * own hook records it otherwise. Undefined where nothing records ends.
    */
-  readonly unsent: Set<ProviderRequestIdentity>;
+  readonly onUnsentEnd: ((ended: UnsentRequestEnd) => void) | undefined;
+  /** The generation the request is opened for, if any. */
+  readonly generation: GenerationHandle | undefined;
 };
 
-/**
- * One bounded generation (`withGenerationDeadline`): every model request
- * opened while it runs, in an enclosing generation too, is one of its
- * requests. The failure its deadline ends it with names it, so a caller's
- * catch can tell its requests' own ends from a generation that opened none.
- */
-export type ProviderGeneration = {
-  readonly [generationOwner]: GenerationRequests;
-  readonly parent: ProviderGeneration | undefined;
-};
-
-let generationScope: AsyncLocalStorage<ProviderGeneration> | undefined;
-const getGenerationScope = (): AsyncLocalStorage<ProviderGeneration> => {
-  generationScope ??= new AsyncLocalStorage();
-  return generationScope;
-};
-
-const enclosingGenerations = (): ProviderGeneration[] => {
-  const generations: ProviderGeneration[] = [];
-  for (
-    let generation = getGenerationScope().getStore();
-    generation !== undefined;
-    generation = generation.parent
-  ) {
-    generations.push(generation);
-  }
-  return generations;
-};
-
-/**
- * Runs `run` as a new generation, inside the one it is called in (if any):
- * the requests `run` opens are this generation's.
- */
-export const withProviderGeneration = async <T>(
-  run: (generation: ProviderGeneration) => Promise<T>,
-): Promise<T> => {
-  const generation: ProviderGeneration = {
-    [generationOwner]: { opened: false, unsent: new Set() },
-    parent: getGenerationScope().getStore(),
-  };
-  return await getGenerationScope().run(
-    generation,
-    async () => await run(generation),
-  );
-};
-
-/** Whether any request opened under `generation`. */
-export const generationOpenedRequest = (
-  generation: ProviderGeneration,
-): boolean => generation[generationOwner].opened;
-
-/** `generation`'s requests that have not sent, as it stands. */
-export const unsentGenerationRequests = (
-  generation: ProviderGeneration,
-): readonly ProviderRequestIdentity[] => [
-  ...generation[generationOwner].unsent,
-];
-
-// A request opened by a model request (not a catch's stand-in): one of the
-// generations it runs in, unsent until it sends or its resolution settles.
 const openIdentity = (
   abortSignal: AbortSignal | undefined,
-): ProviderRequestIdentity => {
-  const identity: ProviderRequestIdentity = {
-    [requestOwner]: enclosingGenerations(),
-    abortSignal,
-  };
-  for (const generation of identity[requestOwner]) {
-    generation[generationOwner].opened = true;
-    generation[generationOwner].unsent.add(identity);
-  }
-  return identity;
-};
-
-/**
- * A request opened before its first send, while its model resolves: one of
- * the generation it runs in. Its resolution settling releases it
- * (`releaseUnsentRequest`); the sends it goes on to open belong to the
- * request their scope opens.
- */
-export const openProviderRequest = (
-  abortSignal: AbortSignal | undefined,
-): ProviderRequestIdentity => openIdentity(abortSignal);
-
-/**
- * `request` no longer waits unsent in its generations: it sent, or its
- * resolution settled (its end recorded, or handed to the request its sends
- * open).
- */
-export const releaseUnsentRequest = (
-  request: ProviderRequestIdentity,
-): void => {
-  for (const generation of request[requestOwner]) {
-    generation[generationOwner].unsent.delete(request);
-  }
-};
+): ProviderRequestIdentity => ({ [requestOwner]: true, abortSignal });
 
 /**
  * A request that sent nothing: a caller's catch names a failure no request
- * scope named with it, so the failure is reported once. It belongs to no
- * generation.
+ * scope named with it, so the failure is reported once.
  */
-export const unsentProviderRequest = (): ProviderRequestIdentity => ({
-  [requestOwner]: [],
-  abortSignal: undefined,
-});
+export const unsentProviderRequest = (): ProviderRequestIdentity =>
+  openIdentity(undefined);
 
-let failureGenerations: WeakMap<object, ProviderGeneration> | undefined;
-const getFailureGenerations = (): WeakMap<object, ProviderGeneration> => {
+let failureGenerations: WeakMap<object, GenerationHandle> | undefined;
+const getFailureGenerations = (): WeakMap<object, GenerationHandle> => {
   failureGenerations ??= new WeakMap();
   return failureGenerations;
 };
@@ -173,7 +87,7 @@ const getFailureGenerations = (): WeakMap<object, ProviderGeneration> => {
 /** Names `generation` as what `failure` ended; returns `failure`. */
 export const bindFailureToGeneration = <T>(
   failure: T,
-  generation: ProviderGeneration,
+  generation: GenerationHandle,
 ): T => {
   if (typeof failure === "object" && failure !== null) {
     getFailureGenerations().set(failure, generation);
@@ -184,7 +98,7 @@ export const bindFailureToGeneration = <T>(
 /** The generation a failure (or a cause it wraps) ended, if any. */
 export const providerGenerationOf = (
   failure: unknown,
-): ProviderGeneration | undefined => {
+): GenerationHandle | undefined => {
   for (const cause of failureCauses(failure)) {
     const generation = getFailureGenerations().get(cause);
     if (generation !== undefined) {
@@ -344,8 +258,15 @@ type OpenRequest = {
   end: (end: ProviderRequestEnd) => void;
 };
 
-const openRequest = (abortSignal: AbortSignal | undefined): OpenRequest => {
+const openRequest = ({
+  abortSignal,
+  onUnsentEnd,
+  generation,
+}: ProviderRequestScope): OpenRequest => {
   const identity = openIdentity(abortSignal);
+  if (generation !== undefined) {
+    generation.opened += 1;
+  }
   let current: OpenSend | undefined;
   let sends = 0;
   let ended = false;
@@ -357,9 +278,6 @@ const openRequest = (abortSignal: AbortSignal | undefined): OpenRequest => {
           return panic("A provider request sends nothing after it ends");
         }
         current?.attempt.settle({ type: "retried" });
-        if (sends === 0) {
-          releaseUnsentRequest(identity);
-        }
         sends += 1;
         current = { attempt: openAttempt(identity, sends), phase: "sending" };
         return current.attempt.attempt;
@@ -374,16 +292,14 @@ const openRequest = (abortSignal: AbortSignal | undefined): OpenRequest => {
       if (end.type === "threw") {
         bindFailureToRequest(end.error, identity);
       }
-      // Ended unsent before its signal fired, its end reaches its caller.
-      // Ended unsent after, its end may race its generation's deadline to
-      // the caller: it stays unsent, for the deadline's catch to record.
-      if (sends === 0 && abortSignal?.aborted !== true) {
-        releaseUnsentRequest(identity);
-      }
       ended = true;
       const open = current;
       current = undefined;
+      // The request owns its end on every path: a send's verdict records a
+      // request that sent; one that sent nothing records it here, as its
+      // signal and its end say (an abort, a failure, or no model request).
       if (open === undefined) {
+        onUnsentEnd?.({ end, abortSignal });
         return;
       }
       switch (open.phase) {
@@ -406,10 +322,10 @@ const openRequest = (abortSignal: AbortSignal | undefined): OpenRequest => {
  * last one is final when `run` settles, before its outcome reaches the caller.
  */
 export const withProviderRequest = async <T>(
-  abortSignal: AbortSignal | undefined,
+  scope: ProviderRequestScope,
   run: (request: ProviderRequest) => Promise<T>,
 ): Promise<T> => {
-  const { request, end } = openRequest(abortSignal);
+  const { request, end } = openRequest(scope);
   // An async wrapper, so a `run` that throws before its first await still
   // settles the scope.
   const running = (async () => await run(request))();
@@ -502,10 +418,10 @@ const observedStream = <T>(
  * @yields The items `open` yields.
  */
 export const streamProviderRequest = async function* <T>(
-  abortSignal: AbortSignal | undefined,
+  scope: ProviderRequestScope,
   open: (request: ProviderRequest) => AsyncIterable<T>,
 ): AsyncGenerator<T> {
-  const { request, end } = openRequest(abortSignal);
+  const { request, end } = openRequest(scope);
   // Left as `closed` when the reader stops reading: neither the stream's end
   // nor a failure reaches it.
   const ending: StreamEnding = { current: { type: "closed" } };

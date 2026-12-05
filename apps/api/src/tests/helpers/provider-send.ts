@@ -2,8 +2,21 @@ import { panic } from "better-result";
 
 import {
   type ProviderAttempt,
+  type ProviderRequestScope,
   withProviderRequest,
 } from "@/api/lib/errors/provider-request";
+
+/**
+ * A request scope nothing records an unsent end for, in no generation: for
+ * tests of sends and retries, whose sends carry their own hooks.
+ */
+export const unrecordedRequestScope = (
+  abortSignal?: AbortSignal,
+): ProviderRequestScope => ({
+  abortSignal,
+  onUnsentEnd: undefined,
+  generation: undefined,
+});
 
 /** How a hand-driven request ends: its run returns, or throws `error`. */
 type TestRequestEnd = { type: "returned" } | { type: "threw"; error: unknown };
@@ -22,19 +35,22 @@ type TestSend = {
 export const openTestSend = (abortSignal?: AbortSignal): TestSend => {
   const ending = Promise.withResolvers<TestRequestEnd>();
   let attempt: ProviderAttempt | undefined;
-  const settled = withProviderRequest(abortSignal, async (request) => {
-    attempt = request.send();
-    const end = await ending.promise;
-    switch (end.type) {
-      case "returned":
-        return;
-      case "threw":
-        throw end.error;
-      default:
-        end satisfies never;
-        panic("Unhandled test request end");
-    }
-  }).then(
+  const settled = withProviderRequest(
+    unrecordedRequestScope(abortSignal),
+    async (request) => {
+      attempt = request.send();
+      const end = await ending.promise;
+      switch (end.type) {
+        case "returned":
+          return;
+        case "threw":
+          throw end.error;
+        default:
+          end satisfies never;
+          panic("Unhandled test request end");
+      }
+    },
+  ).then(
     () => undefined,
     () => undefined,
   );

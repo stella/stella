@@ -498,8 +498,8 @@ const generateDecisionChunk = async ({
     captureError:
       analytics?.captureError ??
       createErrorCapture(handlerErrorContext("workflow.generateDecisionChunk")),
-    captureUnsentAbort: (abort) => {
-      analytics?.captureUnsentAbort(abort);
+    captureUnsentEnd: (ended) => {
+      analytics?.captureUnsentEnd(ended);
     },
     forModel: (requestModel) => withUsage(analytics?.forModel(requestModel)),
     middlewareFor: (attempt) => {

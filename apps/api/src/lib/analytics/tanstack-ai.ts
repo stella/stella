@@ -48,15 +48,14 @@ import {
 import {
   bindFailureToRequest,
   failureCauses,
-  generationOpenedRequest,
   type ProviderAttempt,
   type ProviderAttemptVerdict,
   providerGenerationOf,
   type ProviderRequestEnd,
   type ProviderRequestIdentity,
   providerRequestOf,
-  unsentGenerationRequests,
   unsentProviderRequest,
+  type UnsentRequestEnd,
 } from "@/api/lib/errors/provider-request";
 import {
   AIGenerationCancelledError,
@@ -280,16 +279,6 @@ type TanStackAIAnalyticsProps = {
   clock?: { monotonic: () => number } | undefined;
 };
 
-/** A request its signal ended before its first send. */
-export type UnsentAbort = {
-  /** What the request ended with, as its caller receives it. */
-  failure: unknown;
-  /** The reason its signal fired with. */
-  reason: unknown;
-  /** The request, opened before its model resolved. */
-  request: ProviderRequestIdentity;
-};
-
 export type TanStackAIAnalyticsCallbacks = {
   /** Shared attribution for nested non-generative model calls. */
   readonly usageMetering?: AIUsageMetering | undefined;
@@ -306,10 +295,10 @@ export type TanStackAIAnalyticsCallbacks = {
   middlewareFor: (attempt: ProviderAttempt) => ChatMiddleware;
   captureError: (error: unknown) => void;
   /**
-   * A request its signal ended before its first send: its one end. A later
-   * `captureError` of the failure records nothing.
+   * A request that ended before its first send, from its scope: its one
+   * end. A send's verdict records every other request's.
    */
-  captureUnsentAbort: (abort: UnsentAbort) => void;
+  captureUnsentEnd: (ended: UnsentRequestEnd) => void;
   /**
    * A generation a member's computer answered through its own harness
    * subscription: recorded with provider `desktop:<harness>` and no managed
@@ -318,10 +307,11 @@ export type TanStackAIAnalyticsCallbacks = {
   captureDesktopGeneration?: (generation: DesktopGeneration) => void;
 };
 
-/** What a chat run's telemetry needs: a middleware per send. */
+/** What a chat run's telemetry needs: a middleware per send, and the end
+ *  of a run that sent nothing. */
 export type ChatRunAnalytics = Pick<
   TanStackAIAnalyticsCallbacks,
-  "middlewareFor"
+  "captureUnsentEnd" | "middlewareFor"
 >;
 
 /** One answer a member's computer produced for an AI action. */
@@ -582,20 +572,12 @@ type CallbacksFamily = {
 };
 
 /**
- * The requests whose end the family records without its callers' catches.
- * A request a send's hook serves records its end from its scope, on its
- * final verdict; one that ended before any send records it once, from its
- * resolution or a caller's catch. A caller's catch records only the ends of
- * requests none of these recorded.
+ * What the family keeps of the requests it serves. Every request records its
+ * own end from its scope (a send's verdict, or `captureUnsentEnd`), so a
+ * caller's catch needs nothing per request: a failure that names a request
+ * or a generation that opened one is already recorded.
  */
 type FamilyRequests = {
-  readonly owned: WeakSet<ProviderRequestIdentity>;
-  /**
-   * Requests whose one end was recorded without a send's verdict: before
-   * their first send, by their own resolution or a caller's catch. A send
-   * such a request still goes on to open records its call, not a second end.
-   */
-  readonly ended: WeakSet<ProviderRequestIdentity>;
   /**
    * When each served request's first send opened. A request's terminal
    * latency runs from there, however long the callbacks lived before it.
@@ -830,10 +812,6 @@ const createFamilyMember = (
     ending: RequestEnding;
     send: SendRecord;
   }) => {
-    // Its end was recorded before this send opened (its generation's catch).
-    if (family.requests.ended.has(attempt.request)) {
-      return;
-    }
     switch (ending.type) {
       case "failed":
         captureRequestFailed(ending.properties, {
@@ -982,18 +960,6 @@ const createFamilyMember = (
     }
   };
 
-  // Whether `request`'s end is recorded here, before any send of its own:
-  // false when a send this family served records it at its verdict, or its
-  // end is already recorded. True marks it recorded.
-  const claimUnsentEnd = (request: ProviderRequestIdentity): boolean => {
-    const { owned, ended } = family.requests;
-    if (owned.has(request) || ended.has(request)) {
-      return false;
-    }
-    ended.add(request);
-    return true;
-  };
-
   // Runs from the request that owns the send, inside its retry loop: a fault
   // here is reported, never thrown in place of the request's own outcome.
   const captureSendVerdict = ({
@@ -1071,8 +1037,7 @@ const createFamilyMember = (
   // Registers a send of a request this family serves: its request records
   // its end from its scope, on its send's verdict.
   const serveSend = (attempt: ProviderAttempt, send: SendRecord) => {
-    const { owned, startedAt } = family.requests;
-    owned.add(attempt.request);
+    const { startedAt } = family.requests;
     if (!startedAt.has(attempt.request)) {
       startedAt.set(attempt.request, monotonic());
     }
@@ -1230,37 +1195,22 @@ const createFamilyMember = (
     });
   };
 
-  // A caller's own catch. A request records its own end, so the catch
-  // records only the ends of requests that never reached a send:
-  // - a failure that names its request: that request's, unless recorded;
-  // - a failure that names its generation (its deadline): each of the
-  //   generation's requests still unsent, unless recorded, and nothing for
-  //   those that sent; a generation that opened no request ends as one;
-  // - any other failure: a request that sent nothing, named by it from here.
-  // Each end is recorded once, so a second report of the failure, or of an
-  // error wrapping it, records nothing more.
+  // A caller's own catch. Every request records its own end from its scope,
+  // so a failure that names a request, or a generation that opened one,
+  // records nothing here. Any other failure (a generation's deadline before
+  // it opened a request, a failure outside every request) is one request that
+  // sent nothing: it is recorded once, and named by that request from here,
+  // so a second report of it, or of an error wrapping it, records nothing.
   const captureCaughtError = (error: unknown) => {
-    const request = providerRequestOf(error);
-    if (request !== undefined) {
-      if (claimUnsentEnd(request)) {
-        recordUnsentFailure(error);
-      }
+    if (providerRequestOf(error) !== undefined) {
       return;
     }
     const generation = providerGenerationOf(error);
-    if (generation !== undefined && generationOpenedRequest(generation)) {
-      for (const unsent of unsentGenerationRequests(generation)) {
-        if (claimUnsentEnd(unsent)) {
-          recordUnsentFailure(error);
-        }
-      }
+    if (generation !== undefined && generation.opened > 0) {
       return;
     }
-    const unsent = unsentProviderRequest();
-    bindFailureToRequest(error, unsent);
-    if (claimUnsentEnd(unsent)) {
-      recordUnsentFailure(error);
-    }
+    bindFailureToRequest(error, unsentProviderRequest());
+    recordUnsentFailure(error);
   };
 
   // A request that failed before any send: its one end, and one error record
@@ -1275,21 +1225,36 @@ const createFamilyMember = (
     captureRequestFailed(properties, { failure_origin: "outside_run" });
   };
 
-  // `request` ended, with `failure`, as its signal fired with `reason` before
-  // its first send (while its model resolved). It records its one end here,
-  // unless its generation's catch already did: a deadline fails it as a
-  // caller's catch would, any other abort cancels it after no sends.
-  // `failure` names `request`, so a catch reporting it records nothing more;
-  // another request on the same signal records its own.
-  const captureUnsentAbort = ({ failure, reason, request }: UnsentAbort) => {
-    bindFailureToRequest(failure, request);
-    if (!claimUnsentEnd(request)) {
+  // A request's scope ended before its first send:
+  // - its signal fired: the abort ended it, as the reason says (a deadline
+  //   fails it, any other abort cancels it after no sends);
+  // - it threw: it failed outside any run;
+  // - it returned, or its reader closed it, unaborted: no model request
+  //   happened, so nothing is recorded.
+  const captureUnsentEnd = ({ end, abortSignal }: UnsentRequestEnd) => {
+    if (abortSignal?.aborted === true) {
+      const deadline = deadlineCutOf(abortSignal.reason);
+      if (deadline !== null) {
+        recordUnsentFailure(deadline);
+        return;
+      }
+      captureUnsentCancellation();
       return;
     }
-    if (deadlineCutOf(reason) !== null) {
-      recordUnsentFailure(failure);
-      return;
+    switch (end.type) {
+      case "threw":
+        recordUnsentFailure(end.error);
+        return;
+      case "returned":
+      case "closed":
+        return;
+      default:
+        end satisfies never;
+        panic("Unhandled request end");
     }
+  };
+
+  const captureUnsentCancellation = () => {
     analytics.capture({
       distinctId,
       ...groups,
@@ -1584,7 +1549,7 @@ const createFamilyMember = (
 
   return {
     captureError: captureCaughtError,
-    captureUnsentAbort,
+    captureUnsentEnd,
     captureDesktopGeneration,
     captureRefusal,
     forModel: (model) => createFamilyMember(family, config, model),
@@ -1786,11 +1751,7 @@ export const createTanStackAIAnalyticsCallbacks = ({
   createFamilyMember(
     {
       analytics,
-      requests: {
-        owned: new WeakSet(),
-        ended: new WeakSet(),
-        startedAt: new WeakMap(),
-      },
+      requests: { startedAt: new WeakMap() },
     },
     config,
     undefined,

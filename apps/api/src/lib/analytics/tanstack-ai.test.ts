@@ -31,7 +31,10 @@ import {
 import { withProviderRequest } from "@/api/lib/errors/provider-request";
 import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
-import { openTestSend } from "@/api/tests/helpers/provider-send";
+import {
+  openTestSend,
+  unrecordedRequestScope,
+} from "@/api/tests/helpers/provider-send";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { SERVER_ANALYTICS_EVENTS } from "./server-analytics";
@@ -1327,7 +1330,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
           // Sent within a request scope, as the generation layer sends it:
           // the failure the caller catches names the request.
           withProviderRequest(
-            undefined,
+            unrecordedRequestScope(),
             async (request) =>
               await generateChatObject({
                 threadId: "test-thread",
@@ -2313,7 +2316,7 @@ describe("a failed generation is recorded once per callbacks family", () => {
     runId: string,
   ): Promise<unknown> =>
     await rejectionOf(
-      withProviderRequest(undefined, async (request) => {
+      withProviderRequest(unrecordedRequestScope(), async (request) => {
         const failure = providerFailure();
         await member
           .middlewareFor(request.send())

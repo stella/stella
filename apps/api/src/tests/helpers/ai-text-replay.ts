@@ -274,6 +274,7 @@ const GENERATION_SEAM_EXPORTS = {
   withProviderRetryWait: "none",
   withProviderStreamRetryWait: "none",
   withProviderChatRunRetry: "none",
+  providerRequestScope: "none",
   withRecoveredProviderStatus: "none",
   structuredOutputWireJsonSchema: "none",
   outputTokensWithinModelLimit: "none",

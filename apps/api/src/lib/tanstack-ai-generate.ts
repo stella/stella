@@ -111,11 +111,10 @@ import {
   bindFailureToGeneration,
   bindFailureToRequest,
   derivedFailure,
-  openProviderRequest,
+  type GenerationHandle,
   type ProviderRequest,
-  releaseUnsentRequest,
+  type ProviderRequestScope,
   streamProviderRequest,
-  withProviderGeneration,
   withProviderRequest,
 } from "@/api/lib/errors/provider-request";
 import { providerRetryDelay } from "@/api/lib/errors/provider-retry-policy";
@@ -186,6 +185,11 @@ type SystemPromptOrigin = "server-built" | "embeds-untrusted";
 type GenerateTanStackBaseOptions = {
   abortSignal?: AbortSignal | undefined;
   analytics?: TanStackAIAnalyticsCallbacks | undefined;
+  /**
+   * The bounded generation this call runs in, as `withGenerationDeadline`
+   * hands it to its run: the call's requests count as that generation's.
+   */
+  generation?: GenerationHandle | undefined;
   /**
    * Runs right before every provider request this layer dispatches: the
    * first one, a retry after a provider's stated delay, a standard-tier
@@ -329,38 +333,47 @@ const cancelledGenerationError = (
     "generation_cancelled",
   );
 
-// The model a request dispatches to, resolved as the request opens: it is
-// one of its generation's requests from here. A signal that fired by the time
-// resolution settles ends the request there, before any send, as its reason
-// says: a deadline fails it, any other abort cancels it. The request records
-// that end under its own identity, whichever of it and its generation's
-// catch comes first; a send would record a second one.
+// The model a request dispatches to, resolved inside the request's scope. A
+// signal that fired while it resolved ends the request there, before any
+// send: its scope records that end, as the signal's reason says.
 const resolveDispatchModel = async (
   options: ResolveTextModelOptions &
-    Pick<GenerateTanStackBaseOptions, "analytics" | "resolveTextModel">,
+    Pick<GenerateTanStackBaseOptions, "resolveTextModel">,
   abortSignal: AbortSignal | undefined,
 ): Promise<ResolvedTanStackTextModel> => {
-  const request = openProviderRequest(abortSignal);
-  const resolved = await Result.tryPromise({
-    try: async () =>
-      await (options.resolveTextModel ?? resolveTanStackTextModel)(options),
-    catch: (error: unknown) => error,
-  });
-  releaseUnsentRequest(request);
+  const model = await (options.resolveTextModel ?? resolveTanStackTextModel)(
+    options,
+  );
   if (abortSignal?.aborted === true) {
-    const reason: unknown = abortSignal.reason;
-    const failure =
-      deadlineCutOf(reason) ?? cancelledGenerationError(abortSignal);
-    options.analytics?.captureUnsentAbort({ failure, reason, request });
-    throw failure;
+    throw (
+      deadlineCutOf(abortSignal.reason) ?? cancelledGenerationError(abortSignal)
+    );
   }
-  if (Result.isError(resolved)) {
-    // Its caller's catch records the failure, as this request's.
-    bindFailureToRequest(resolved.error, request);
-    throw resolved.error;
-  }
-  return resolved.value;
+  return model;
 };
+
+/**
+ * The scope a model request opens with: an end before its first send is
+ * recorded by `analytics`, and the request counts as `generation`'s.
+ */
+export const providerRequestScope = ({
+  abortSignal,
+  analytics,
+  generation,
+}: {
+  abortSignal: AbortSignal | undefined;
+  analytics: Pick<TanStackAIAnalyticsCallbacks, "captureUnsentEnd"> | undefined;
+  generation: GenerationHandle | undefined;
+}): ProviderRequestScope => ({
+  abortSignal,
+  onUnsentEnd:
+    analytics === undefined
+      ? undefined
+      : (ended) => {
+          analytics.captureUnsentEnd(ended);
+        },
+  generation,
+});
 
 /**
  * Bounds a whole generation, model resolution included, by its caller's
@@ -379,6 +392,12 @@ export const withGenerationDeadline = async <T>(
     abortSignal: AbortSignal | undefined,
     /** When the deadline falls, on the `performance.now()` clock. */
     deadlineAt?: number,
+    /**
+     * This generation, for every request scope opened for it: its deadline
+     * error names it, and a caller's catch records that error only when no
+     * request opened for it.
+     */
+    generation?: GenerationHandle,
   ) => Promise<T>,
 ): Promise<T> => {
   if (deadlineMs === undefined) {
@@ -388,44 +407,40 @@ export const withGenerationDeadline = async <T>(
     return panic("A generation deadline must be a positive integer of ms");
   }
   const deadlineAt = performance.now() + deadlineMs;
-  return await withProviderGeneration(async (generation) => {
-    const deadline: { signal: AbortSignal | undefined } = {
-      signal: undefined,
-    };
-    const settled = await Result.tryPromise({
-      try: async () =>
-        await withTimeout(
-          async (deadlineSignal) => {
-            deadline.signal = deadlineSignal;
-            return await run(
-              abortSignal === undefined
-                ? deadlineSignal
-                : AbortSignal.any([abortSignal, deadlineSignal]),
-              deadlineAt,
-            );
-          },
-          { label: "model generation deadline", timeoutMs: deadlineMs },
-        ),
-      catch: (error: unknown) => error,
-    });
-    if (Result.isOk(settled)) {
-      return settled.value;
-    }
-    // This deadline, by identity: a timeout of the caller's, or one another
-    // generation forwarded, is the run's own failure.
-    if (
-      deadline.signal?.aborted === true &&
-      settled.error === deadline.signal.reason
-    ) {
-      // A caller's report of this failure names this generation: its
-      // requests record their own ends, or it opened none.
-      throw bindFailureToGeneration(
-        new ModelDeadlineExceededError({ cause: settled.error, deadlineMs }),
-        generation,
-      );
-    }
-    throw settled.error;
+  const generation: GenerationHandle = { opened: 0 };
+  const deadline: { signal: AbortSignal | undefined } = { signal: undefined };
+  const settled = await Result.tryPromise({
+    try: async () =>
+      await withTimeout(
+        async (deadlineSignal) => {
+          deadline.signal = deadlineSignal;
+          return await run(
+            abortSignal === undefined
+              ? deadlineSignal
+              : AbortSignal.any([abortSignal, deadlineSignal]),
+            deadlineAt,
+            generation,
+          );
+        },
+        { label: "model generation deadline", timeoutMs: deadlineMs },
+      ),
+    catch: (error: unknown) => error,
   });
+  if (Result.isOk(settled)) {
+    return settled.value;
+  }
+  // This deadline, by identity: a timeout of the caller's, or one another
+  // generation forwarded, is the run's own failure.
+  if (
+    deadline.signal?.aborted === true &&
+    settled.error === deadline.signal.reason
+  ) {
+    throw bindFailureToGeneration(
+      new ModelDeadlineExceededError({ cause: settled.error, deadlineMs }),
+      generation,
+    );
+  }
+  throw settled.error;
 };
 
 const isAbortRejection = ({
@@ -595,41 +610,42 @@ export type ProviderRetryOptions = {
  * the error so the caller can say when to retry. The wait honours the abort
  * signal and the call's deadline.
  *
- * `run` opens each send on the request it is handed (`request.send()`) right
- * before dispatching it, so a send's telemetry learns whether its failure was
- * retried or ended the request.
+ * It runs inside `request`'s scope, which its caller opened before the
+ * request's model resolved; the wait honours that request's signal. `run`
+ * opens each send on `request` (`request.send()`) right before dispatching
+ * it, so a send's telemetry learns whether its failure was retried or ended
+ * the request.
  */
 export const withProviderRetryWait = async <T>(
-  abortSignal: AbortSignal | undefined,
+  request: ProviderRequest,
   run: (request: ProviderRequest) => Promise<T>,
   { deadlineAt, random = Math.random }: ProviderRetryOptions = {},
-): Promise<T> =>
-  await withProviderRequest(abortSignal, async (request) => {
-    for (let retries = 0; ; retries += 1) {
-      const attempt = await Result.tryPromise({
-        try: async () => await run(request),
-        catch: (error: unknown) => error,
-      });
-      if (Result.isOk(attempt)) {
-        return attempt.value;
-      }
-      const delay = retryDelayWithin({
-        abortSignal,
-        deadlineAt,
-        error: attempt.error,
-        random,
-        retries,
-      });
-      if (delay === undefined) {
-        throw attempt.error;
-      }
-      request.awaitResend();
-      await waitBeforeRetry(delay, abortSignal);
+): Promise<T> => {
+  const { abortSignal } = request.identity;
+  for (let retries = 0; ; retries += 1) {
+    const attempt = await Result.tryPromise({
+      try: async () => await run(request),
+      catch: (error: unknown) => error,
+    });
+    if (Result.isOk(attempt)) {
+      return attempt.value;
     }
-  });
+    const delay = retryDelayWithin({
+      abortSignal,
+      deadlineAt,
+      error: attempt.error,
+      random,
+      retries,
+    });
+    if (delay === undefined) {
+      throw attempt.error;
+    }
+    request.awaitResend();
+    await waitBeforeRetry(delay, abortSignal);
+  }
+};
 
 type ProviderStreamRetryOptions<T> = ProviderRetryOptions & {
-  abortSignal: AbortSignal | undefined;
   /** Opens the stream; called once per attempt, and opens its send on
    *  `request` (`request.send()`) as it dispatches it. */
   open: (request: ProviderRequest) => AsyncIterable<T>;
@@ -657,17 +673,9 @@ type ProviderStreamRetryOptions<T> = ProviderRetryOptions & {
  *
  * @yields The items of the attempt that answered, or of the last attempt.
  */
-export const withProviderStreamRetryWait = <T>(
-  options: ProviderStreamRetryOptions<T>,
-): AsyncIterable<T> =>
-  streamProviderRequest(options.abortSignal, (request) =>
-    retryProviderStream(request, options),
-  );
-
-const retryProviderStream = async function* <T>(
+export const withProviderStreamRetryWait = async function* <T>(
   request: ProviderRequest,
   {
-    abortSignal,
     open,
     isPreamble = () => false,
     failureOf = () => undefined,
@@ -676,6 +684,7 @@ const retryProviderStream = async function* <T>(
     random = Math.random,
   }: ProviderStreamRetryOptions<T>,
 ): AsyncIterable<T> {
+  const { abortSignal } = request.identity;
   for (let retries = 0; ; retries += 1) {
     const held: T[] = [];
     let started = false;
@@ -738,9 +747,13 @@ export const generateTanStackTextForTask = async (
   const threadId = Bun.randomUUIDv7();
   return await withGenerationDeadline(
     options,
-    async (abortSignal, deadlineAt) =>
+    async (abortSignal, deadlineAt, generation) =>
       await generateTanStackTextWithin(
-        { ...options, abortSignal },
+        {
+          ...options,
+          abortSignal,
+          generation: generation ?? options.generation,
+        },
         threadId,
         deadlineAt,
       ),
@@ -754,22 +767,28 @@ const generateTanStackTextWithin = async (
 ): Promise<string> => {
   // Checked before the model resolves: a dispatch on a settled proof panics.
   const abortSignal = admittedDispatchSignal(options);
-  const model = await resolveDispatchModel(options, abortSignal);
-  const requestMessages = guardedMessagesFromInput(options);
   const abortController = abortSignal
     ? abortControllerFromSignal(abortSignal)
     : undefined;
-  let output = "";
-
-  try {
+  // The request's scope opens before its model resolves: it records the
+  // request's end however it ends.
+  const scope = providerRequestScope({
+    abortSignal: abortController?.signal,
+    analytics: options.analytics,
+    generation: options.generation,
+  });
+  const generate = async (request: ProviderRequest): Promise<string> => {
+    const model = await resolveDispatchModel(options, abortSignal);
+    let output = "";
     for await (const delta of streamTanStackTextDeltas({
+      request,
       threadId,
       abortController,
       analytics: options.analytics,
       beforeEachDispatch: options.beforeEachDispatch,
       caching: options.caching,
       maxOutputTokens: options.maxOutputTokens,
-      messages: requestMessages,
+      messages: guardedMessagesFromInput(options),
       model,
       serviceTier: options.serviceTier,
       system: guardedSystemPrompt(options),
@@ -793,6 +812,11 @@ const generateTanStackTextWithin = async (
     })) {
       output += delta;
     }
+    return output;
+  };
+
+  try {
+    return await withProviderRequest(scope, generate);
   } catch (error) {
     if (isAbortRejection({ error, signal: abortSignal })) {
       throw derivedFailure(cancelledGenerationError(abortSignal), error);
@@ -800,8 +824,6 @@ const generateTanStackTextWithin = async (
 
     throw error;
   }
-
-  return output;
 };
 
 export const streamTanStackTextForTask = async function* (
@@ -809,24 +831,35 @@ export const streamTanStackTextForTask = async function* (
 ): AsyncIterable<string> {
   // Checked before the model resolves: a dispatch on a settled proof panics.
   const abortSignal = admittedDispatchSignal(options);
-  const model = await resolveDispatchModel(options, abortSignal);
-  const requestMessages = guardedMessagesFromInput(options);
   const abortController = abortSignal
     ? abortControllerFromSignal(abortSignal)
     : undefined;
-
-  yield* streamTanStackTextDeltas({
-    threadId: Bun.randomUUIDv7(),
-    abortController,
-    analytics: options.analytics,
-    caching: options.caching,
-    maxOutputTokens: options.maxOutputTokens,
-    messages: requestMessages,
-    model,
-    serviceTier: options.serviceTier,
-    system: guardedSystemPrompt(options),
-    temperature: options.temperature,
-  });
+  const deltas = async function* (request: ProviderRequest) {
+    const model = await resolveDispatchModel(options, abortSignal);
+    yield* streamTanStackTextDeltas({
+      request,
+      threadId: Bun.randomUUIDv7(),
+      abortController,
+      analytics: options.analytics,
+      caching: options.caching,
+      maxOutputTokens: options.maxOutputTokens,
+      messages: guardedMessagesFromInput(options),
+      model,
+      serviceTier: options.serviceTier,
+      system: guardedSystemPrompt(options),
+      temperature: options.temperature,
+    });
+  };
+  // The request's scope opens before its model resolves: it records the
+  // request's end however it ends.
+  yield* streamProviderRequest(
+    providerRequestScope({
+      abortSignal: abortController?.signal,
+      analytics: options.analytics,
+      generation: options.generation,
+    }),
+    deltas,
+  );
 };
 
 /**
@@ -964,11 +997,12 @@ type ChatRunMiddleware = NonNullable<
  * @yields The chunks of the attempt that answered, or of the last attempt.
  */
 export const withProviderChatRunRetry = <TChunk extends PublicStreamChunk>({
-  abortSignal,
+  scope,
   model,
   open,
 }: {
-  abortSignal: AbortSignal | undefined;
+  /** The run's request scope: its model is resolved, so it opens here. */
+  scope: ProviderRequestScope;
   model: ResolvedTanStackTextModel;
   /** Opens the run with `retryGuard` among its middleware, and its send on
    *  `request` (`request.send()`); called once per attempt. */
@@ -984,19 +1018,20 @@ export const withProviderChatRunRetry = <TChunk extends PublicStreamChunk>({
       acted = true;
     },
   };
-  return withProviderStreamRetryWait({
-    abortSignal,
-    open: (request) => {
-      acted = false;
-      return open(retryGuard, request);
-    },
-    isPreamble: (chunk) => chunk.type === EventType.RUN_STARTED,
-    failureOf: (chunk) =>
-      chunk.type === EventType.RUN_ERROR
-        ? tanStackRunError(chunk, model)
-        : undefined,
-    actedBeforeOutput: () => acted,
-  });
+  return streamProviderRequest(scope, (request) =>
+    withProviderStreamRetryWait(request, {
+      open: (attemptRequest) => {
+        acted = false;
+        return open(retryGuard, attemptRequest);
+      },
+      isPreamble: (chunk) => chunk.type === EventType.RUN_STARTED,
+      failureOf: (chunk) =>
+        chunk.type === EventType.RUN_ERROR
+          ? tanStackRunError(chunk, model)
+          : undefined,
+      actedBeforeOutput: () => acted,
+    }),
+  );
 };
 
 /** Each attempt of a chat run checks its admission again; the wait between
@@ -1005,7 +1040,11 @@ const retriedChatRunChunks = (
   admitted: AdmittedChatRunOptions,
 ): AsyncIterable<PublicStreamChunk> =>
   withProviderChatRunRetry({
-    abortSignal: admittedRunSignal(admitted),
+    scope: providerRequestScope({
+      abortSignal: admittedRunSignal(admitted),
+      analytics: admitted.analytics,
+      generation: undefined,
+    }),
     model: admitted.model,
     open: (retryGuard, request) => {
       const options = admittedChatRunOptions(admitted);
@@ -1103,6 +1142,7 @@ const afterDispatchCheck = async function* <TChunk>(
 };
 
 const streamTanStackTextDeltas = async function* ({
+  request: scopeRequest,
   threadId,
   abortController,
   analytics,
@@ -1117,6 +1157,8 @@ const streamTanStackTextDeltas = async function* ({
   deadlineAt,
   acceptFinish,
 }: {
+  /** The request, its scope opened before its model resolved. */
+  request: ProviderRequest;
   threadId: string;
   abortController: AbortController | undefined;
   analytics: TanStackAIAnalyticsCallbacks | undefined;
@@ -1140,7 +1182,7 @@ const streamTanStackTextDeltas = async function* ({
   // The finish of the run being read; each send starts unfinished.
   let finish: TextRunFinish = { kind: "unfinished" };
   yield* iterateWithStandardServiceTierFallback({
-    abortSignal: abortController?.signal,
+    request: scopeRequest,
     deadlineAt,
     model,
     serviceTier,
@@ -1189,7 +1231,8 @@ const streamTanStackTextDeltas = async function* ({
 };
 
 type StandardServiceTierFallbackOptions<TResult> = {
-  abortSignal?: AbortSignal | undefined;
+  /** The request, its scope opened by the caller before its model resolved. */
+  request: ProviderRequest;
   /** When the call's deadline falls, on the `performance.now()` clock. */
   deadlineAt?: number | undefined;
   /** Sent without retries: a run whose tools may act between its requests. */
@@ -1212,7 +1255,7 @@ type StandardServiceTierFallbackOptions<TResult> = {
 // both decisions read the provider's status even where only the message
 // still carries it.
 const withStandardServiceTierFallback = async <TResult>({
-  abortSignal,
+  request,
   deadlineAt,
   sendOnce = false,
   model,
@@ -1220,16 +1263,17 @@ const withStandardServiceTierFallback = async <TResult>({
   run,
 }: StandardServiceTierFallbackOptions<TResult>): Promise<TResult> => {
   let tier = serviceTier;
-  const send = async (request: ProviderRequest): Promise<TResult> => {
+  const { abortSignal } = request.identity;
+  const send = async (): Promise<TResult> => {
     try {
       return await run(tier, request);
     } catch (error) {
       throw withRecoveredProviderStatus({ error, model, abortSignal });
     }
   };
-  const attempt = async (request: ProviderRequest): Promise<TResult> => {
+  const attempt = async (): Promise<TResult> => {
     const sent = await Result.tryPromise({
-      try: async () => await send(request),
+      try: async () => await send(),
       catch: (error: unknown) => error,
     });
     if (Result.isOk(sent)) {
@@ -1245,11 +1289,11 @@ const withStandardServiceTierFallback = async <TResult>({
       throw sent.error;
     }
     tier = "standard";
-    return await send(request);
+    return await send();
   };
   return sendOnce
-    ? await withProviderRequest(abortSignal, attempt)
-    : await withProviderRetryWait(abortSignal, attempt, { deadlineAt });
+    ? await attempt()
+    : await withProviderRetryWait(request, attempt, { deadlineAt });
 };
 
 /** Whether a run offers the model tools, which may act between requests. */
@@ -1260,7 +1304,8 @@ type StandardServiceTierStreamFallbackOptions<
   TChunk extends PublicStreamChunk,
   TResult,
 > = {
-  abortSignal?: AbortSignal | undefined;
+  /** The request, its scope opened by the caller before its model resolved. */
+  request: ProviderRequest;
   /** When the call's deadline falls, on the `performance.now()` clock. */
   deadlineAt?: number | undefined;
   model: ResolvedTanStackTextModel;
@@ -1286,7 +1331,7 @@ const iterateWithStandardServiceTierFallback = <
   TChunk extends PublicStreamChunk,
   TResult,
 >({
-  abortSignal,
+  request,
   deadlineAt,
   model,
   serviceTier,
@@ -1298,12 +1343,13 @@ const iterateWithStandardServiceTierFallback = <
   TResult
 >): AsyncIterable<TResult> => {
   let tier = serviceTier;
+  const { abortSignal } = request.identity;
   const attempt = async function* (
-    request: ProviderRequest,
+    attemptRequest: ProviderRequest,
   ): AsyncIterable<TResult> {
     let yielded = false;
     try {
-      for await (const chunk of stream(tier, request)) {
+      for await (const chunk of stream(tier, attemptRequest)) {
         throwIfTanStackRunError(chunk, model);
         const result = onChunk(chunk);
         if (result === undefined) {
@@ -1331,13 +1377,12 @@ const iterateWithStandardServiceTierFallback = <
       }
     }
     tier = "standard";
-    yield* attempt(request);
+    yield* attempt(attemptRequest);
   };
-  return withProviderStreamRetryWait({
-    abortSignal,
+  return withProviderStreamRetryWait(request, {
     deadlineAt,
-    async *open(request) {
-      yield* attempt(request);
+    async *open(attemptRequest) {
+      yield* attempt(attemptRequest);
       afterRun?.();
     },
   });
@@ -1992,9 +2037,13 @@ export const generateTanStackObjectForTask = async <
 ): Promise<v.InferOutput<TSchema>> =>
   await withGenerationDeadline(
     options,
-    async (abortSignal, deadlineAt) =>
+    async (abortSignal, deadlineAt, generation) =>
       await generateTanStackObjectWithin(
-        { ...options, abortSignal },
+        {
+          ...options,
+          abortSignal,
+          generation: generation ?? options.generation,
+        },
         deadlineAt,
       ),
   );
@@ -2009,7 +2058,6 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
 ): Promise<v.InferOutput<TSchema>> => {
   // Checked before the model resolves: a dispatch on a settled proof panics.
   const abortSignal = admittedDispatchSignal(options);
-  const model = await resolveDispatchModel(options, abortSignal);
   const requestMessages = guardedMessagesFromInput(options);
   const abortController = abortSignal
     ? abortControllerFromSignal(abortSignal)
@@ -2018,6 +2066,7 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
   const run = async (
     messages: GuardedModelMessages<ModelMessage[]>,
     requestModel: ResolvedTanStackTextModel,
+    scopeRequest: ProviderRequest,
   ): Promise<unknown> => {
     const analytics = options.analytics?.forModel(requestModel);
     guardStructuredOutputBudget({ model: requestModel, outputSchema });
@@ -2034,7 +2083,7 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
     const generated = await Result.tryPromise({
       try: async () =>
         await withStandardServiceTierFallback({
-          abortSignal: abortController?.signal,
+          request: scopeRequest,
           deadlineAt,
           model: requestModel,
           // A tool the run called may already have acted when a later
@@ -2085,24 +2134,51 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
     }
     return generated.value;
   };
+  // One model request: its scope opens before its model resolves, so it
+  // records the request's end however it ends.
+  const sendRequest = async (
+    messages: GuardedModelMessages<ModelMessage[]>,
+    resolveModel: () => Promise<ResolvedTanStackTextModel>,
+  ): Promise<{ model: ResolvedTanStackTextModel; output: unknown }> =>
+    await withProviderRequest(
+      providerRequestScope({
+        abortSignal: abortController?.signal,
+        analytics: options.analytics,
+        generation: options.generation,
+      }),
+      async (request) => {
+        const requestModel = await resolveModel();
+        return {
+          model: requestModel,
+          output: await run(messages, requestModel, request),
+        };
+      },
+    );
+  const first = await sendRequest(
+    requestMessages,
+    async () => await resolveDispatchModel(options, abortSignal),
+  );
+  const { model } = first;
 
   return await settleStructuredOutput({
     model,
     outputSchema,
-    output: await run(requestMessages, model),
+    output: first.output,
     // The repair turn carries model output, so the whole list is guarded
     // again rather than appended to the already guarded one.
     repair: async (turn) =>
-      await run(
-        guardModelMessages({
-          messages: structuredOutputRepairMessages({
-            ...turn,
-            messages: messagesFromInput(options),
+      (
+        await sendRequest(
+          guardModelMessages({
+            messages: structuredOutputRepairMessages({
+              ...turn,
+              messages: messagesFromInput(options),
+            }),
+            workspaceIds: options.tenantWorkspaceIds,
           }),
-          workspaceIds: options.tenantWorkspaceIds,
-        }),
-        model,
-      ),
+          async () => await Promise.resolve(model),
+        )
+      ).output,
     fallback: () => {
       const modelId = getStructuredOutputFallbackModelId({
         ...options,
@@ -2114,26 +2190,25 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
       }
       return {
         modelId,
-        run: async () => {
-          // Reuse the same admission and policy, with a fresh request carrying
-          // only the original guarded conversation to the other model.
-          admittedDispatchSignal(options);
-          const fallbackModel = await resolveDispatchModel(
-            { ...options, modelId },
-            abortSignal,
-          );
-          // Custom resolvers may pin an adapter instead of honoring overrides.
-          // Prove the selected identity before sending the conversation again.
-          if (
-            `${fallbackModel.provider}::${fallbackModel.modelId}` !== modelId
-          ) {
-            throw new ModelOutputInvalidError({ model: fallbackModel });
-          }
-          return {
-            model: fallbackModel,
-            output: await run(requestMessages, fallbackModel),
-          };
-        },
+        // Reuse the same admission and policy, with a fresh request carrying
+        // only the original guarded conversation to the other model.
+        run: async () =>
+          await sendRequest(requestMessages, async () => {
+            admittedDispatchSignal(options);
+            const fallbackModel = await resolveDispatchModel(
+              { ...options, modelId },
+              abortSignal,
+            );
+            // Custom resolvers may pin an adapter instead of honoring
+            // overrides. Prove the selected identity before sending the
+            // conversation again.
+            if (
+              `${fallbackModel.provider}::${fallbackModel.modelId}` !== modelId
+            ) {
+              throw new ModelOutputInvalidError({ model: fallbackModel });
+            }
+            return fallbackModel;
+          }),
       };
     },
     role: options.task,
@@ -2152,7 +2227,6 @@ export const streamTanStackObjectForTask = async function* <
 > {
   // Checked before the model resolves: a dispatch on a settled proof panics.
   const abortSignal = admittedDispatchSignal(options);
-  const model = await resolveDispatchModel(options, abortSignal);
   const requestMessages = guardedMessagesFromInput(options);
   const abortController = abortSignal
     ? abortControllerFromSignal(abortSignal)
@@ -2162,9 +2236,13 @@ export const streamTanStackObjectForTask = async function* <
     abortController,
     analytics: options.analytics,
     caching: options.caching,
-    maxOutputTokens: requestedOutputTokens(options, model),
+    generation: options.generation,
+    outputTokens: {
+      maxOutputTokens: options.maxOutputTokens,
+      outputTokenBudget: options.outputTokenBudget,
+    },
     messages: requestMessages,
-    model,
+    resolveModel: async () => await resolveDispatchModel(options, abortSignal),
     outputSchema,
     serviceTier: options.serviceTier,
     system: guardedSystemPrompt(options),
@@ -2227,9 +2305,10 @@ const streamTanStackStructuredOutput = async function* <
   abortController,
   analytics,
   caching,
-  maxOutputTokens,
+  generation,
+  outputTokens,
   messages,
-  model,
+  resolveModel,
   outputSchema,
   serviceTier,
   system,
@@ -2238,9 +2317,14 @@ const streamTanStackStructuredOutput = async function* <
   abortController: AbortController | undefined;
   analytics: TanStackAIAnalyticsCallbacks | undefined;
   caching: CachingDecision;
-  maxOutputTokens: number | undefined;
+  generation: GenerationHandle | undefined;
+  outputTokens: {
+    maxOutputTokens: number | undefined;
+    outputTokenBudget: number | undefined;
+  };
   messages: GuardedModelMessages<ModelMessage[]>;
-  model: ResolvedTanStackTextModel;
+  /** Resolves the request's model, inside its scope. */
+  resolveModel: () => Promise<ResolvedTanStackTextModel>;
   outputSchema: TSchema;
   serviceTier: AIRequestServiceTier;
   system: GuardedSystemPrompt | undefined;
@@ -2249,59 +2333,76 @@ const streamTanStackStructuredOutput = async function* <
   const threadId = Bun.randomUUIDv7();
   let completed = false;
   let rawJson = "";
-  guardStructuredOutputBudget({ model, outputSchema });
-  // No repair turn here: the caller has already been shown the partial
-  // answer, so a mismatch ends the stream as `ModelOutputInvalidError`.
-  const tanStackOutputSchema = ownerValidatedSchema(
-    toTanStackValibotSchema(
-      outputSchema,
-      structuredOutputProjectionOptions({
-        mock: isMockTextAdapter(model.adapter),
-        provider: model.provider,
-      }),
-    ),
-  );
-
-  const stream = iterateWithStandardServiceTierFallback({
-    abortSignal: abortController?.signal,
-    model,
-    serviceTier,
-    stream: (requestedServiceTier, request) =>
-      streamChatObjectWithManagedErrors({
-        threadId,
-        adapter: model.adapter,
-        messages,
-        outputSchema: tanStackOutputSchema,
-        ...systemPromptsPatch({
-          caching,
-          model,
-          system,
+  // Set once the request's model resolves, before its first chunk.
+  const resolved: { model: ResolvedTanStackTextModel | undefined } = {
+    model: undefined,
+  };
+  // The request: its scope opens before its model resolves, so it records
+  // the request's end however it ends. Reading its chunks stays outside it.
+  const chunks = async function* (scopeRequest: ProviderRequest) {
+    const model = await resolveModel();
+    resolved.model = model;
+    guardStructuredOutputBudget({ model, outputSchema });
+    // No repair turn here: the caller has already been shown the partial
+    // answer, so a mismatch ends the stream as `ModelOutputInvalidError`.
+    const tanStackOutputSchema = ownerValidatedSchema(
+      toTanStackValibotSchema(
+        outputSchema,
+        structuredOutputProjectionOptions({
+          mock: isMockTextAdapter(model.adapter),
+          provider: model.provider,
         }),
-        modelOptions: mergeGenerationOptions({
-          caching,
-          model,
-          maxOutputTokens,
-          serviceTier: requestedServiceTier,
-          temperature,
+      ),
+    );
+    const maxOutputTokens = requestedOutputTokens(outputTokens, model);
+    yield* iterateWithStandardServiceTierFallback({
+      request: scopeRequest,
+      model,
+      serviceTier,
+      stream: (requestedServiceTier, request) =>
+        streamChatObjectWithManagedErrors({
+          threadId,
+          adapter: model.adapter,
+          messages,
+          outputSchema: tanStackOutputSchema,
+          ...systemPromptsPatch({
+            caching,
+            model,
+            system,
+          }),
+          modelOptions: mergeGenerationOptions({
+            caching,
+            model,
+            maxOutputTokens,
+            serviceTier: requestedServiceTier,
+            temperature,
+          }),
+          ...(analytics
+            ? { middleware: [analytics.middlewareFor(request.send())] }
+            : {}),
+          ...(abortController ? { abortController } : {}),
         }),
-        ...(analytics
-          ? { middleware: [analytics.middlewareFor(request.send())] }
-          : {}),
-        ...(abortController ? { abortController } : {}),
-      }),
-    onChunk: (chunk) => {
-      if (
-        chunk.type === EventType.TEXT_MESSAGE_CONTENT ||
-        (chunk.type === EventType.CUSTOM &&
-          chunk.name === "structured-output.complete")
-      ) {
-        return chunk;
-      }
-      return undefined;
-    },
-  });
+      onChunk: (chunk) => {
+        if (
+          chunk.type === EventType.TEXT_MESSAGE_CONTENT ||
+          (chunk.type === EventType.CUSTOM &&
+            chunk.name === "structured-output.complete")
+        ) {
+          return chunk;
+        }
+        return undefined;
+      },
+    });
+  };
 
-  for await (const chunk of stream) {
+  for await (const chunk of streamProviderRequest(
+    providerRequestScope({
+      abortSignal: abortController?.signal,
+      analytics,
+      generation,
+    }),
+    chunks,
+  )) {
     if (
       chunk.type === EventType.TEXT_MESSAGE_CONTENT &&
       chunk.delta.length > 0
@@ -2331,7 +2432,7 @@ const streamTanStackStructuredOutput = async function* <
     yield {
       type: "complete",
       object: parseModelOutput({
-        model,
+        model: resolved.model ?? panic("A request's chunks follow its model"),
         outputSchema,
         output: chunk.value.object,
       }),
@@ -3143,32 +3244,40 @@ export const generateTanStackChatObject = async <
   const requestMessages: ChatObjectMessages =
     options.messages ?? panic("A structured chat run needs its messages");
   const run = async (messages: ChatObjectMessages): Promise<unknown> =>
-    await withStandardServiceTierFallback({
-      abortSignal: options.abortController?.signal,
-      model,
-      // A tool the run called may already have acted when a later request
-      // of its loop fails.
-      sendOnce: offersTools(options.tools),
-      // The caller's model options carry its tier; nothing falls back here.
-      serviceTier: "standard",
-      run: async (_serviceTier, request) => {
-        const sent =
-          analytics === undefined
-            ? []
-            : [analytics.middlewareFor(request.send())];
-        return await generateChatObject({
-          ...options,
-          middleware:
-            options.middleware === undefined
-              ? sent
-              : [...sent, ...options.middleware],
-          messages,
-          outputSchema: ownerValidatedSchema(
-            toTanStackValibotSchema(outputSchema),
-          ),
-        });
-      },
-    });
+    await withProviderRequest(
+      providerRequestScope({
+        abortSignal: options.abortController?.signal,
+        analytics,
+        generation: undefined,
+      }),
+      async (scopeRequest) =>
+        await withStandardServiceTierFallback({
+          request: scopeRequest,
+          model,
+          // A tool the run called may already have acted when a later request
+          // of its loop fails.
+          sendOnce: offersTools(options.tools),
+          // The caller's model options carry its tier; nothing falls back here.
+          serviceTier: "standard",
+          run: async (_serviceTier, request) => {
+            const sent =
+              analytics === undefined
+                ? []
+                : [analytics.middlewareFor(request.send())];
+            return await generateChatObject({
+              ...options,
+              middleware:
+                options.middleware === undefined
+                  ? sent
+                  : [...sent, ...options.middleware],
+              messages,
+              outputSchema: ownerValidatedSchema(
+                toTanStackValibotSchema(outputSchema),
+              ),
+            });
+          },
+        }),
+    );
   return await settleStructuredOutput({
     model,
     outputSchema,

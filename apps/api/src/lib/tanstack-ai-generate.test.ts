@@ -71,6 +71,10 @@ import {
   PROVIDER_ERROR_CODE,
   ProviderCallError,
 } from "@/api/lib/errors/provider-call-error";
+import {
+  type GenerationHandle,
+  withProviderRequest,
+} from "@/api/lib/errors/provider-request";
 import { PROVIDER_REQUEST_ATTEMPTS } from "@/api/lib/errors/provider-retry-policy";
 import {
   ChatEmptyCompletionError,
@@ -93,6 +97,7 @@ import {
   generateTanStackTextForTask,
   mergeGenerationOptions,
   outputTokensWithinModelLimit,
+  providerRequestScope,
   streamTanStackChatRun,
   streamTanStackObjectForTask,
   streamTanStackTextForTask,
@@ -4433,13 +4438,14 @@ describe("a model request's failure is recorded once, after its last send", () =
         async () =>
           await withGenerationDeadline(
             { deadlineMs: 40 },
-            async (abortSignal) =>
+            async (abortSignal, _deadlineAt, generation) =>
               await Promise.all(
                 [firstEnded, secondEnded].map(
                   async (ended) =>
                     await generateTextForTestModel({
                       ...TEXT_REQUEST,
                       abortSignal,
+                      generation,
                       analytics: observingEnd(family, ended),
                     }),
                 ),
@@ -4477,12 +4483,13 @@ describe("a model request's failure is recorded once, after its last send", () =
     },
   );
 
-  // The deadline falls before the request sends (its model never resolves):
-  // no request ran under it, so the caller's catch records the request's end
-  // and the model call that never ran.
-  test("a deadline that falls before any send fails its request once, from the caller's catch", async () => {
+  // The deadline falls before the request sends, while its model resolves:
+  // the caller's catch records nothing, and the request's scope records its
+  // end and the model call that never ran once the resolution settles.
+  test("a deadline that falls before any send fails its request once, from its scope", async () => {
     const family = requestAnalytics();
     const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+    const resolved = Promise.withResolvers<undefined>();
 
     const outcome = await settle(
       async () =>
@@ -4490,7 +4497,11 @@ describe("a model request's failure is recorded once, after its last send", () =
           ...TEXT_REQUEST,
           analytics: family,
           deadlineMs: 40,
-          resolveTextModel: async () => await model.promise,
+          resolveTextModel: async () => {
+            const resolvedModel = await model.promise;
+            resolved.resolve(undefined);
+            return resolvedModel;
+          },
         }),
     );
     family.captureError(failureOf(outcome));
@@ -4504,6 +4515,13 @@ describe("a model request's failure is recorded once, after its last send", () =
         cause: failureOf(outcome),
       }),
     );
+    expect(requestEvents()).toEqual([]);
+    model.resolve(testModel);
+    await resolved.promise;
+    // The rest of the late resolution is promise work only.
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
 
     expect(failureOf(outcome)).toBeInstanceOf(ModelDeadlineExceededError);
     expect(providerRequests).toHaveLength(0);
@@ -5432,8 +5450,8 @@ describe("a model request's failure is recorded once, after its last send", () =
   });
 
   // One generation deadline cuts a request mid-send and another still
-  // resolving its model: each records its own end, whichever of its end and
-  // the caller's catch comes first, and the catch adds nothing of its own.
+  // resolving its model: each records its own end from its scope, whether
+  // the caller's catch runs before or after, and the catch adds nothing.
   test.each(["catch-first", "requests-first"] as const)(
     "a generation deadline ends a sending and a resolving request once each (%s)",
     async (ordering) => {
@@ -5453,16 +5471,18 @@ describe("a model request's failure is recorded once, after its last send", () =
         async () =>
           await withGenerationDeadline(
             { deadlineMs: 40 },
-            async (abortSignal) => {
+            async (abortSignal, _deadlineAt, generation) => {
               requests.push(
                 generateTextForTestModel({
                   ...TEXT_REQUEST,
                   abortSignal,
+                  generation,
                   analytics: observingEnd(family, sentEnded),
                 }),
                 generateTanStackTextForTask({
                   ...TEXT_REQUEST,
                   abortSignal,
+                  generation,
                   analytics: family,
                   resolveTextModel: async () => await model.promise,
                 }),
@@ -5503,11 +5523,9 @@ describe("a model request's failure is recorded once, after its last send", () =
         event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
         failure_origin: "outside_run",
       } satisfies RequestEvent;
-      expect(requestEvents()).toEqual(
-        ordering === "catch-first"
-          ? [endedResolving, cutSend]
-          : [cutSend, endedResolving],
-      );
+      // Each request's scope records its end as it ends, whenever the catch
+      // runs: the cut send's first, then the resolution's.
+      expect(requestEvents()).toEqual([cutSend, endedResolving]);
       // The resolving request ended past its deadline, not cancelled.
       expect(
         analytics.events.flatMap((captured) =>
@@ -5521,8 +5539,9 @@ describe("a model request's failure is recorded once, after its last send", () =
   );
 
   // The deadline falls while a request waits on its dispatch check, its
-  // model resolved and nothing sent: the caller's catch records that
-  // request's end, and whatever the check then decides adds none.
+  // model resolved and nothing sent: the caller's catch records nothing, and
+  // the request records one end, before any send if the check refuses, from
+  // the cut send if it admits.
   test.each(["refuses", "admits"] as const)(
     "a generation deadline during a request's dispatch check ends it once (check %s)",
     async (verdict) => {
@@ -5538,10 +5557,11 @@ describe("a model request's failure is recorded once, after its last send", () =
         async () =>
           await withGenerationDeadline(
             { deadlineMs: 40 },
-            async (abortSignal) => {
+            async (abortSignal, _deadlineAt, generation) => {
               const generated = generateTextForTestModel({
                 ...TEXT_REQUEST,
                 abortSignal,
+                generation,
                 analytics: family,
                 beforeEachDispatch: async () => {
                   checking.resolve(undefined);
@@ -5564,13 +5584,142 @@ describe("a model request's failure is recorded once, after its last send", () =
       family.captureError(failureOf(outcome));
 
       expect(requestEvents()).toEqual([
-        {
-          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
-          failure_origin: "outside_run",
-        },
+        verdict === "refuses"
+          ? {
+              event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+              failure_origin: "outside_run",
+            }
+          : {
+              event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+              failure_origin: "model_run",
+              attempts: 1,
+            },
       ]);
     },
   );
+
+  // Work a generation's run schedules can open a request after the
+  // deadline: that request is not the generation's, which opened none, so
+  // the caller's catch records the generation's one end, however often the
+  // deadline is reported, and the request records its own.
+  test("a request a generation's run starts after its deadline is not the generation's", async () => {
+    const family = requestAnalytics();
+    const later = Promise.withResolvers<undefined>();
+    const idle = Promise.withResolvers<string>();
+    const sent = Promise.withResolvers<undefined>();
+    const ended = Promise.withResolvers<undefined>();
+    const providerFails = Promise.withResolvers<undefined>();
+    queueRun(
+      runErrorRun({
+        message: BAD_REQUEST_BODY,
+        usage: FAILED_SEND_USAGE,
+        heldUntil: providerFails.promise,
+        onSent: () => {
+          sent.resolve(undefined);
+        },
+      }),
+    );
+    const scheduled: Promise<string>[] = [];
+
+    const outcome = await settle(
+      async () =>
+        await withGenerationDeadline({ deadlineMs: 40 }, async () => {
+          scheduled.push(
+            later.promise.then(
+              async () =>
+                await generateTextForTestModel({
+                  ...TEXT_REQUEST,
+                  analytics: observingEnd(family, ended),
+                }),
+            ),
+          );
+          return await idle.promise;
+        }),
+    );
+    later.resolve(undefined);
+    await sent.promise;
+    family.captureError(failureOf(outcome));
+    family.captureError(failureOf(outcome));
+    providerFails.resolve(undefined);
+    await ended.promise;
+    await Promise.allSettled(scheduled);
+    idle.resolve("idle");
+
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+  });
+
+  // A request that sent nothing ends as its scope says: after its own
+  // cancellation, cancelled; without one, no model request happened.
+  test.each(["cancelled", "not cancelled"] as const)(
+    "a request that sent nothing and returned records its end (%s)",
+    async (cancellation) => {
+      const family = requestAnalytics();
+      const controller = new AbortController();
+
+      const answer = await withProviderRequest(
+        providerRequestScope({
+          abortSignal: controller.signal,
+          analytics: family,
+          generation: undefined,
+        }),
+        async () => {
+          if (cancellation === "cancelled") {
+            controller.abort(new DOMException("The caller left", "AbortError"));
+          }
+          return await Promise.resolve("handled");
+        },
+      );
+
+      expect(answer).toBe("handled");
+      expect(requestEvents()).toEqual(
+        cancellation === "cancelled"
+          ? [
+              {
+                event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+                attempts: 0,
+              },
+            ]
+          : [],
+      );
+    },
+  );
+
+  // A generation's handle counts its requests and holds nothing of them.
+  test("a generation's handle keeps only a count of its requests", async () => {
+    const family = requestAnalytics();
+    queueRun(textRun(["Hello"], "stop"));
+    const handles: GenerationHandle[] = [];
+
+    await withGenerationDeadline(
+      { deadlineMs: 60_000 },
+      async (abortSignal, _deadlineAt, generation) => {
+        if (generation !== undefined) {
+          handles.push(generation);
+        }
+        return await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          abortSignal,
+          generation,
+          analytics: family,
+        });
+      },
+    );
+
+    expect(handles).toStrictEqual([{ opened: 1 }]);
+    expect(requestEvents()).toEqual([
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCompleted, attempts: 1 },
+    ]);
+  });
 
   // The deadline falls before its generation opened any request: the
   // caller's catch records the generation's one end, once.

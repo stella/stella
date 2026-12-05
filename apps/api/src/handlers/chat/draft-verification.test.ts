@@ -403,7 +403,10 @@ describe("the draft check's model call", () => {
     const generate = createDraftVerifierGenerate({
       model,
       admission,
-      analytics: { middlewareFor: () => usageMiddleware },
+      analytics: {
+        captureUnsentEnd: () => undefined,
+        middlewareFor: () => usageMiddleware,
+      },
       turnBudget: budgetMiddleware,
       caching: { enabled: false, reason: "org-disabled" },
       tenantWorkspaceIds: [TENANT],

@@ -812,18 +812,18 @@ Continue drafting the termination analysis.
         const middlewareFor = () => middleware;
         const forModel = () => ({
           captureError,
-          captureUnsentAbort,
+          captureUnsentEnd,
           forModel,
           middlewareFor,
         });
         const captureError = (error: unknown) => capturedErrors.push(error);
-        const captureUnsentAbort = () => undefined;
+        const captureUnsentEnd = () => undefined;
         const middleware = { name: "compaction-deadline-test" };
         const options = {
           abortSignal: new AbortController().signal,
           aiAnalytics: {
             captureError,
-            captureUnsentAbort,
+            captureUnsentEnd,
             forModel,
             middlewareFor,
           },
@@ -934,7 +934,7 @@ Continue drafting the termination analysis.
       meteredModelIds.push(model.modelId);
       return {
         captureError: () => undefined,
-        captureUnsentAbort: () => undefined,
+        captureUnsentEnd: () => undefined,
         forModel,
         middlewareFor,
       };
@@ -944,7 +944,7 @@ Continue drafting the termination analysis.
       abortSignal: AbortSignal.timeout(1000),
       aiAnalytics: {
         captureError: () => undefined,
-        captureUnsentAbort: () => undefined,
+        captureUnsentEnd: () => undefined,
         forModel,
         middlewareFor,
       },

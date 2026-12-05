@@ -338,6 +338,7 @@ import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import type { SseStreamBinding } from "@/api/lib/sse";
 import {
+  providerRequestScope,
   resolveTanStackTextModel,
   withProviderChatRunRetry,
 } from "@/api/lib/tanstack-ai-generate";
@@ -2349,44 +2350,50 @@ const runChatAttempt = async function* (
     const { adapter, middleware: sandboxMiddleware } =
       resolveStellaSandboxRun(sandboxRun);
     // The harness run is sent once: nothing retries it.
-    yield* streamProviderRequest(abortController.signal, (providerRequest) =>
-      streamChatChunks({
-        adapter: withRunToolCallIds(
-          withProviderStreamContract(adapter),
-          toolCallIds,
-        ),
-        messages: preparedMessages,
-        agentLoopStrategy: CHAT_TURN_LOOP_STRATEGY,
-        abortController,
-        threadId,
-        ...(runId === undefined ? {} : { runId }),
-        ...(parentRunId === undefined ? {} : { parentRunId }),
-        ...(resume === undefined ? {} : { resume }),
-        middleware: [
-          analytics.middlewareFor(providerRequest.send()),
-          createChatRuntimeMiddleware({
-            abortSignal,
-            baseSystem,
-            caching,
-            compactionAnalytics,
-            compactionFeature,
-            onHistoryTrimmed,
-            model,
-            modelId,
-            organizationId,
-            modelAdmission,
-            orgAIConfig,
-            managedAIResidency,
-            task,
-            state,
-            systemLayers,
-            tenantWorkspaceIds,
-            threadId,
-          }),
-          sandboxMiddleware,
-          turnBudget.middleware,
-        ],
+    yield* streamProviderRequest(
+      providerRequestScope({
+        abortSignal: abortController.signal,
+        analytics,
+        generation: undefined,
       }),
+      (providerRequest) =>
+        streamChatChunks({
+          adapter: withRunToolCallIds(
+            withProviderStreamContract(adapter),
+            toolCallIds,
+          ),
+          messages: preparedMessages,
+          agentLoopStrategy: CHAT_TURN_LOOP_STRATEGY,
+          abortController,
+          threadId,
+          ...(runId === undefined ? {} : { runId }),
+          ...(parentRunId === undefined ? {} : { parentRunId }),
+          ...(resume === undefined ? {} : { resume }),
+          middleware: [
+            analytics.middlewareFor(providerRequest.send()),
+            createChatRuntimeMiddleware({
+              abortSignal,
+              baseSystem,
+              caching,
+              compactionAnalytics,
+              compactionFeature,
+              onHistoryTrimmed,
+              model,
+              modelId,
+              organizationId,
+              modelAdmission,
+              orgAIConfig,
+              managedAIResidency,
+              task,
+              state,
+              systemLayers,
+              tenantWorkspaceIds,
+              threadId,
+            }),
+            sandboxMiddleware,
+            turnBudget.middleware,
+          ],
+        }),
     );
     return;
   }
@@ -2394,7 +2401,11 @@ const runChatAttempt = async function* (
   // The provider request is sent again while the run fails before its
   // first output; the generation layer owns that retry.
   const stream = withProviderChatRunRetry({
-    abortSignal,
+    scope: providerRequestScope({
+      abortSignal,
+      analytics,
+      generation: undefined,
+    }),
     model,
     open: (retryGuard, providerRequest) =>
       streamChatChunks({

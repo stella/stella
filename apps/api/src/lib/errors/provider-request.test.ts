@@ -7,6 +7,7 @@ import {
   type ProviderAttemptVerdict,
   streamProviderRequest,
 } from "@/api/lib/errors/provider-request";
+import { unrecordedRequestScope } from "@/api/tests/helpers/provider-send";
 
 class StreamFailedError extends TaggedError("StreamFailedError")<{
   message: string;
@@ -22,7 +23,7 @@ class ReaderInterruptError extends TaggedError("ReaderInterruptError")<{
  */
 const observedRequest = <T>(open: () => AsyncIterable<T>) => {
   const verdicts: ProviderAttemptVerdict[] = [];
-  const stream = streamProviderRequest(undefined, (request) => {
+  const stream = streamProviderRequest(unrecordedRequestScope(), (request) => {
     request.send().onVerdict((verdict) => {
       verdicts.push(verdict);
     });
