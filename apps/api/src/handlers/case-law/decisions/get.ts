@@ -912,7 +912,7 @@ const resolveDecisionBody = async (
 type ReaderDocumentStateOptions = {
   tx: CaseLawPublicReadTransaction;
   decision: NonNullable<Awaited<ReturnType<typeof readDecisionRecord>>>;
-  decisionId: string;
+  decisionId: SafeId<"caseLawDecision">;
   body: Awaited<ReturnType<typeof resolveDecisionBody>>;
 };
 
