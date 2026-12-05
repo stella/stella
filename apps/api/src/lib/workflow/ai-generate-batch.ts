@@ -20,6 +20,7 @@ import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch
 import { splitPropertiesForBudget } from "@/api/lib/structured-output-budget";
 import { markTanStackCacheBreakpoint } from "@/api/lib/tanstack-ai-caching";
 import {
+  resolveRunModel,
   resolveTanStackTextModel,
   streamTanStackObjectForTask,
   structuredOutputWireJsonSchema,
@@ -530,17 +531,35 @@ export const generateWorkflowData = async ({
 
   // Resolved up front because the schema budget is a property of the provider,
   // not of the batch: the planner groups properties by dependency signature
-  // and cannot know how many of them one request may carry.
+  // and cannot know how many of them one request may carry. It resolves in a
+  // request scope of its own, so a model that fails to resolve ends the
+  // batch's request; each chunk then opens its own.
   const model = await Result.tryPromise({
     try: async () =>
-      await (resolveTextModel ?? resolveTanStackTextModel)({
-        userId: admission.userId,
-        dataClass: "customer",
-        managedAIResidency,
-        task: "pdf",
-        orgAIConfig,
-        organizationId,
-        admission,
+      await resolveRunModel({
+        abortSignal: undefined,
+        analytics: createTanStackAIAnalyticsCallbacks({
+          ...buildWorkflowAIAnalyticsProps({
+            entityVersionId,
+            organizationId,
+            orgAIConfig: orgAIConfig ?? null,
+            propertyCount: generativeProperties.length,
+            usageMetering,
+            workspaceId,
+          }),
+          modelTier: admission.modelTier,
+        }),
+        generation: undefined,
+        resolve: async () =>
+          await (resolveTextModel ?? resolveTanStackTextModel)({
+            userId: admission.userId,
+            dataClass: "customer",
+            managedAIResidency,
+            task: "pdf",
+            orgAIConfig,
+            organizationId,
+            admission,
+          }),
       }),
     catch: (error) =>
       new WorkflowIntegrationError({

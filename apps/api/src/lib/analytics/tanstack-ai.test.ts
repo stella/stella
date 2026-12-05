@@ -4,7 +4,8 @@ import type {
   StreamChunk,
   TokenUsage,
 } from "@tanstack/ai";
-import { EventType } from "@tanstack/ai";
+import { EventType, toolDefinition } from "@tanstack/ai";
+import { panic } from "better-result";
 import {
   afterEach,
   beforeEach,
@@ -27,8 +28,14 @@ import {
   streamChatChunks,
   streamChatObject,
 } from "@/api/lib/chat/tanstack-chat-runtime";
+import { withProviderRequest } from "@/api/lib/errors/provider-request";
+import { sendThrough } from "@/api/lib/tanstack-ai-generate";
 import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import {
+  openTestSend,
+  unrecordedRequestScope,
+} from "@/api/tests/helpers/provider-send";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { SERVER_ANALYTICS_EVENTS } from "./server-analytics";
@@ -205,13 +212,22 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       traceId: "trace_complete",
     });
     const ctx = createMiddlewareContext();
+    const send = openTestSend();
+    const middleware = callbacks.middlewareFor(send.attempt);
 
-    await callbacks.middleware.onIteration?.(ctx, {
+    await middleware.onIteration?.(ctx, {
       iteration: 0,
       messageId: "msg_1",
     });
-    await callbacks.middleware.onUsage?.(ctx, usage);
-    await callbacks.middleware.onAfterToolCall?.(ctx, {
+    // The engine reports a call's usage after its terminal chunk.
+    await middleware.onChunk?.(ctx, {
+      type: EventType.RUN_FINISHED,
+      runId: ctx.runId,
+      threadId: ctx.threadId,
+      finishReason: "tool_calls",
+    });
+    await middleware.onUsage?.(ctx, usage);
+    await middleware.onAfterToolCall?.(ctx, {
       duration: 10,
       ok: true,
       result: { ok: true },
@@ -231,12 +247,14 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         (event) => event.event === SERVER_ANALYTICS_EVENTS.aiGeneration,
       ),
     ).toHaveLength(1);
-    await callbacks.middleware.onFinish?.(ctx, {
+    await middleware.onFinish?.(ctx, {
       content: "Done",
       duration: 4200,
       finishReason: "stop",
       usage,
     });
+    // The request records its end when its scope lets go of the send.
+    await send.end({ type: "returned" });
 
     expect(events).toHaveLength(2);
     const generation = events.find(
@@ -303,13 +321,16 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     const ctx = createMiddlewareContext();
 
     // No metering: the generation event still fires from usage.
-    await callbacks.middleware.onUsage?.(ctx, usage);
-    await callbacks.middleware.onFinish?.(ctx, {
+    const send = openTestSend();
+    const middleware = callbacks.middlewareFor(send.attempt);
+    await middleware.onUsage?.(ctx, usage);
+    await middleware.onFinish?.(ctx, {
       content: "Done",
       duration: 4200,
       finishReason: "stop",
       usage,
     });
+    await send.end({ type: "returned" });
     callbacks.captureError(new Error("boom"));
 
     const eventNames = events.map((event) => event.event);
@@ -384,18 +405,18 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       });
       const deferred: Promise<unknown>[] = [];
 
-      await callbacks.middleware.onUsage?.(
-        createMiddlewareContext({ deferred }),
-        usage,
-      );
-      await callbacks.middleware.onUsage?.(
-        createMiddlewareContext({ deferred, iteration: 1 }),
-        usage,
-      );
-      await callbacks.middleware.onUsage?.(
-        createMiddlewareContext({ deferred, runId: "run_2" }),
-        usage,
-      );
+      await callbacks
+        .middlewareFor(openTestSend().attempt)
+        .onUsage?.(createMiddlewareContext({ deferred }), usage);
+      await callbacks
+        .middlewareFor(openTestSend().attempt)
+        .onUsage?.(createMiddlewareContext({ deferred, iteration: 1 }), usage);
+      await callbacks
+        .middlewareFor(openTestSend().attempt)
+        .onUsage?.(
+          createMiddlewareContext({ deferred, runId: "run_2" }),
+          usage,
+        );
       await Promise.all(deferred);
 
       expect(insertedRows).toHaveLength(3);
@@ -478,15 +499,14 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     const deferred: Promise<unknown>[] = [];
 
     // TanStack includes both cache operations in canonical promptTokens.
-    await callbacks.middleware.onUsage?.(
-      createMiddlewareContext({ deferred }),
-      {
+    await callbacks
+      .middlewareFor(openTestSend().attempt)
+      .onUsage?.(createMiddlewareContext({ deferred }), {
         completionTokens: 1538,
         promptTokens: 46_503,
         promptTokensDetails: { cachedTokens: 45_082, cacheWriteTokens: 1204 },
         totalTokens: 48_041,
-      },
-    );
+      });
     await Promise.all(deferred);
 
     expect(insertedRows).toHaveLength(1);
@@ -552,10 +572,9 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     // The hook is called from inside the provider stream: a metering
     // fault must be swallowed and reported, never propagated.
     expect(() => {
-      void callbacks.middleware.onUsage?.(
-        createMiddlewareContext({ deferred }),
-        poisonedUsage,
-      );
+      void callbacks
+        .middlewareFor(openTestSend().attempt)
+        .onUsage?.(createMiddlewareContext({ deferred }), poisonedUsage);
     }).not.toThrow();
     await Promise.all(deferred);
     expect(insertedRows).toHaveLength(0);
@@ -623,16 +642,17 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     });
     const deferred: Promise<unknown>[] = [];
 
-    await callbacks.middleware.onUsage?.(
-      createMiddlewareContext({ deferred }),
-      usage,
-    );
-    await callbacks.middleware.onFinish?.(createMiddlewareContext(), {
-      content: "Done",
-      duration: 4200,
-      finishReason: "stop",
-      usage,
-    });
+    await callbacks
+      .middlewareFor(openTestSend().attempt)
+      .onUsage?.(createMiddlewareContext({ deferred }), usage);
+    await callbacks
+      .middlewareFor(openTestSend().attempt)
+      .onFinish?.(createMiddlewareContext(), {
+        content: "Done",
+        duration: 4200,
+        finishReason: "stop",
+        usage,
+      });
     await Promise.all(deferred);
 
     const ratedMicroUnits = (modelId: string) =>
@@ -721,7 +741,9 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       runId: "original",
     });
     // Prime the shared callback's cached primary identity before binding.
-    await callbacks.middleware.onUsage?.(originalContext, usage);
+    await callbacks
+      .middlewareFor(openTestSend().attempt)
+      .onUsage?.(originalContext, usage);
     const fallback = callbacks.forModel({
       keySource: "instance",
       modelId: "claude-sonnet-5",
@@ -732,18 +754,24 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       modelId: "gpt-5.6",
       provider: "openai",
     });
-    await fallback.middleware.onUsage?.(
-      createMiddlewareContext({ deferred, runId: "fallback" }),
-      usage,
-    );
-    await primary.middleware.onUsage?.(
-      createMiddlewareContext({ deferred, runId: "primary" }),
-      usage,
-    );
-    await callbacks.middleware.onUsage?.(
-      createMiddlewareContext({ deferred, runId: "original", iteration: 1 }),
-      usage,
-    );
+    await fallback
+      .middlewareFor(openTestSend().attempt)
+      .onUsage?.(
+        createMiddlewareContext({ deferred, runId: "fallback" }),
+        usage,
+      );
+    await primary
+      .middlewareFor(openTestSend().attempt)
+      .onUsage?.(
+        createMiddlewareContext({ deferred, runId: "primary" }),
+        usage,
+      );
+    await callbacks
+      .middlewareFor(openTestSend().attempt)
+      .onUsage?.(
+        createMiddlewareContext({ deferred, runId: "original", iteration: 1 }),
+        usage,
+      );
     await Promise.all(deferred);
 
     const expectedModels = [
@@ -862,19 +890,20 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       },
     });
     const deferred: Promise<unknown>[] = [];
-    await callbacks.middleware.onUsage?.(
-      createMiddlewareContext({ deferred, runId: "resolved" }),
-      usage,
-    );
+    await callbacks
+      .middlewareFor(openTestSend().attempt)
+      .onUsage?.(
+        createMiddlewareContext({ deferred, runId: "resolved" }),
+        usage,
+      );
     const bound = callbacks.forModel({
       keySource: "byok",
       modelId: "gpt-5.6",
       provider: "openai",
     });
-    await bound.middleware.onUsage?.(
-      createMiddlewareContext({ deferred, runId: "bound" }),
-      usage,
-    );
+    await bound
+      .middlewareFor(openTestSend().attempt)
+      .onUsage?.(createMiddlewareContext({ deferred, runId: "bound" }), usage);
     await Promise.all(deferred);
 
     expect(insertedRows).toHaveLength(2);
@@ -951,7 +980,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     });
     const deferred: Promise<unknown>[] = [];
 
-    await callbacks.middleware.onUsage?.(
+    await callbacks.middlewareFor(openTestSend().attempt).onUsage?.(
       createMiddlewareContext({
         deferred,
         modelOptions: { service_tier: "default" },
@@ -988,11 +1017,15 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       traceId: "trace_error",
     });
     const error = new Error("provider failed");
+    const send = openTestSend();
 
-    await callbacks.middleware.onError?.(createMiddlewareContext(), {
-      duration: 50,
-      error,
-    });
+    await callbacks
+      .middlewareFor(send.attempt)
+      .onError?.(createMiddlewareContext(), {
+        duration: 50,
+        error,
+      });
+    await send.end({ type: "threw", error });
     callbacks.captureError(error);
 
     // One standard failure record plus one internal event; the catch-path
@@ -1080,13 +1113,13 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     const error = new Error("provider unavailable");
 
     callbacks.captureError(error);
-    await callbacks.middleware.onUsage?.(
-      createMiddlewareContext({ deferred }),
-      usage,
-    );
+    await callbacks
+      .middlewareFor(openTestSend().attempt)
+      .onUsage?.(createMiddlewareContext({ deferred }), usage);
 
     expect(deferred).toHaveLength(0);
-    expect(events).toHaveLength(2);
+    // The request failed before any call, so its failure is its one event.
+    expect(events).toHaveLength(1);
     const failedEvent = events.find(
       (event) => event.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
     );
@@ -1099,8 +1132,8 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     });
     expect(failedEvent?.properties).not.toHaveProperty("model");
     expect(failedEvent?.properties).not.toHaveProperty("provider");
-    // Without resolved model info the standard record still ships, just
-    // without model attribution.
+    // Without resolved model info the failure still ships, just without
+    // model attribution.
     const generation = events.find(
       (event) => event.event === SERVER_ANALYTICS_EVENTS.aiGeneration,
     );
@@ -1136,59 +1169,72 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       const anotherError = new SyntaxError("another private model output");
 
       try {
-        await callbacks.middleware.onChunk?.(truncated, {
-          type: EventType.RUN_FINISHED,
-          runId: truncated.runId,
-          threadId: truncated.threadId,
-          metadata: { tanstack: { finishReason: "length" } },
-        });
-        await callbacks.middleware.onUsage?.(truncated, {
-          promptTokens: 500,
-          completionTokens: 2000,
-          totalTokens: 2500,
-        });
-        await callbacks.middleware.onChunk?.(another, {
-          type: EventType.RUN_FINISHED,
-          runId: another.runId,
-          threadId: another.threadId,
-          finishReason: "tool_calls",
-        });
-        await callbacks.middleware.onUsage?.(another, {
-          promptTokens: 100,
-          completionTokens: 300,
-          totalTokens: 400,
-        });
+        await callbacks
+          .middlewareFor(openTestSend().attempt)
+          .onChunk?.(truncated, {
+            type: EventType.RUN_FINISHED,
+            runId: truncated.runId,
+            threadId: truncated.threadId,
+            metadata: { tanstack: { finishReason: "length" } },
+          });
+        await callbacks
+          .middlewareFor(openTestSend().attempt)
+          .onUsage?.(truncated, {
+            promptTokens: 500,
+            completionTokens: 2000,
+            totalTokens: 2500,
+          });
+        await callbacks
+          .middlewareFor(openTestSend().attempt)
+          .onChunk?.(another, {
+            type: EventType.RUN_FINISHED,
+            runId: another.runId,
+            threadId: another.threadId,
+            finishReason: "tool_calls",
+          });
+        await callbacks
+          .middlewareFor(openTestSend().attempt)
+          .onUsage?.(another, {
+            promptTokens: 100,
+            completionTokens: 300,
+            totalTokens: 400,
+          });
         switch (boundary) {
           case "iteration":
-            await callbacks.middleware.onIteration?.(nextIteration, {
-              iteration: 1,
-              messageId: "next_message",
-            });
+            await callbacks
+              .middlewareFor(openTestSend().attempt)
+              .onIteration?.(nextIteration, {
+                iteration: 1,
+                messageId: "next_message",
+              });
             break;
           case "structured_output":
-            await callbacks.middleware.onStructuredOutputConfig?.(
-              nextIteration,
-              {
+            await callbacks
+              .middlewareFor(openTestSend().attempt)
+              .onStructuredOutputConfig?.(nextIteration, {
                 messages: [],
                 systemPrompts: [],
                 outputSchema: { type: "object" },
-              },
-            );
+              });
             break;
           default: {
             boundary satisfies never;
             throw new Error("Unexpected analytics boundary");
           }
         }
-        await callbacks.middleware.onError?.(truncated, {
-          duration: 50,
-          error: truncatedError,
-        });
+        await callbacks
+          .middlewareFor(openTestSend().attempt)
+          .onError?.(truncated, {
+            duration: 50,
+            error: truncatedError,
+          });
         callbacks.captureError(truncatedError);
-        await callbacks.middleware.onError?.(nextIteration, {
-          duration: 60,
-          error: anotherError,
-        });
+        await callbacks
+          .middlewareFor(openTestSend().attempt)
+          .onError?.(nextIteration, {
+            duration: 60,
+            error: anotherError,
+          });
         callbacks.captureError(anotherError);
 
         const failures = errorSpy.mock.calls.filter(
@@ -1283,16 +1329,21 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     try {
       expect(
         await rejectionOf(
-          generateChatObject({
-            threadId: "test-thread",
-            adapter,
-            messages: [{ role: "user", content: "Return JSON" }],
-            outputSchema: {
-              type: "object",
-              properties: { value: { type: "string" } },
-              required: ["value"],
-            },
-            middleware: [callbacks.middleware],
+          // Sent within a request scope, as the generation layer sends it:
+          // the failure the caller catches names the request.
+          withProviderRequest(unrecordedRequestScope(), async (request) => {
+            const run = sendThrough(request, adapter);
+            return await generateChatObject({
+              threadId: "test-thread",
+              adapter: run.adapter,
+              messages: [{ role: "user", content: "Return JSON" }],
+              outputSchema: {
+                type: "object",
+                properties: { value: { type: "string" } },
+                required: ["value"],
+              },
+              middleware: [callbacks.middlewareFor(run.attempt)],
+            });
           }).catch((error: unknown) => {
             callbacks.captureError(error);
             throw error;
@@ -1440,7 +1491,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         threadId: "test-thread",
         adapter,
         messages: [{ role: "user", content: "Reply." }],
-        middleware: [callbacks.middleware],
+        middleware: [callbacks.middlewareFor(openTestSend().attempt)],
       })) {
         // Drain the stream so the terminal hook runs.
       }
@@ -1532,41 +1583,46 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       } satisfies AnyTextAdapter;
 
       const hookOrder: string[] = [];
-      const options = {
-        threadId: "test-thread",
-        adapter,
-        messages: [{ role: "user", content: "Reply." }] satisfies Parameters<
-          typeof streamChatChunks
-        >[0]["messages"],
-        middleware: [
-          callbacks.middleware,
-          {
-            onChunk: (_ctx: ChatMiddlewareContext, chunk: StreamChunk) => {
-              if (chunk.type === EventType.RUN_ERROR) {
-                hookOrder.push("error");
-              }
-            },
-            onUsage: () => {
-              hookOrder.push("usage");
-            },
-          },
-        ],
-      };
-      const stream =
-        mode === "text"
-          ? streamChatChunks(options)
-          : streamChatObject({
-              ...options,
-              outputSchema: {
-                type: "object",
-                properties: { value: { type: "string" } },
-                required: ["value"],
-              },
-            });
       const chunks: StreamChunk[] = [];
-      for await (const chunk of stream) {
-        chunks.push(chunk);
-      }
+      // Sent within a request scope, through the adapter the generation
+      // layer hands a run, so the send knows its model call reached it.
+      await withProviderRequest(unrecordedRequestScope(), async (request) => {
+        const sent = sendThrough(request, adapter);
+        const options = {
+          threadId: "test-thread",
+          adapter: sent.adapter,
+          messages: [{ role: "user", content: "Reply." }] satisfies Parameters<
+            typeof streamChatChunks
+          >[0]["messages"],
+          middleware: [
+            callbacks.middlewareFor(sent.attempt),
+            {
+              onChunk: (_ctx: ChatMiddlewareContext, chunk: StreamChunk) => {
+                if (chunk.type === EventType.RUN_ERROR) {
+                  hookOrder.push("error");
+                }
+              },
+              onUsage: () => {
+                hookOrder.push("usage");
+              },
+            },
+          ],
+        };
+        const stream =
+          mode === "text"
+            ? streamChatChunks(options)
+            : streamChatObject({
+                ...options,
+                outputSchema: {
+                  type: "object",
+                  properties: { value: { type: "string" } },
+                  required: ["value"],
+                },
+              });
+        for await (const chunk of stream) {
+          chunks.push(chunk);
+        }
+      });
       expect(hookOrder).toEqual(
         mode === "text" ? ["error", "usage"] : ["usage", "error"],
       );
@@ -1634,10 +1690,14 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         completionTokens: 900,
         totalTokens: 5200,
       };
-      await callbacks.middleware.onUsage?.(ctx, first);
-      await callbacks.middleware.onUsage?.(ctx, second);
+      await callbacks
+        .middlewareFor(openTestSend().attempt)
+        .onUsage?.(ctx, first);
+      await callbacks
+        .middlewareFor(openTestSend().attempt)
+        .onUsage?.(ctx, second);
       if (terminal === "finish") {
-        await callbacks.middleware.onFinish?.(ctx, {
+        await callbacks.middlewareFor(openTestSend().attempt).onFinish?.(ctx, {
           content: "Done",
           duration: 1,
           finishReason: "stop",
@@ -1645,12 +1705,12 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         });
       } else {
         if (terminal === "error-chunk") {
-          await callbacks.middleware.onChunk?.(ctx, {
+          await callbacks.middlewareFor(openTestSend().attempt).onChunk?.(ctx, {
             type: EventType.RUN_ERROR,
             message: "Structured validation failed after usage was reported.",
           });
         }
-        await callbacks.middleware.onError?.(ctx, {
+        await callbacks.middlewareFor(openTestSend().attempt).onError?.(ctx, {
           duration: 1,
           error: Object.assign(new Error("unavailable"), { status: 503 }),
         });
@@ -1714,24 +1774,40 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       totalTokens: 5200,
     } satisfies TokenUsage;
 
+    const send = openTestSend();
+    const middleware = callbacks.middlewareFor(send.attempt);
     const ctx0 = createMiddlewareContext({ iteration: 0 });
     const ctx1 = createMiddlewareContext({ iteration: 1 });
-    await callbacks.middleware.onIteration?.(ctx0, {
+    await middleware.onIteration?.(ctx0, {
       iteration: 0,
       messageId: "msg_1",
     });
-    await callbacks.middleware.onUsage?.(ctx0, first);
-    await callbacks.middleware.onIteration?.(ctx1, {
+    // The engine reports a call's usage after its terminal chunk.
+    await middleware.onChunk?.(ctx0, {
+      type: EventType.RUN_FINISHED,
+      runId: ctx0.runId,
+      threadId: ctx0.threadId,
+      finishReason: "tool_calls",
+    });
+    await middleware.onUsage?.(ctx0, first);
+    await middleware.onIteration?.(ctx1, {
       iteration: 1,
       messageId: "msg_2",
     });
-    await callbacks.middleware.onUsage?.(ctx1, second);
-    await callbacks.middleware.onFinish?.(ctx1, {
+    await middleware.onChunk?.(ctx1, {
+      type: EventType.RUN_FINISHED,
+      runId: ctx1.runId,
+      threadId: ctx1.threadId,
+      finishReason: "stop",
+    });
+    await middleware.onUsage?.(ctx1, second);
+    await middleware.onFinish?.(ctx1, {
       content: "Done",
       duration: 4200,
       finishReason: "stop",
       usage: second,
     });
+    await send.end({ type: "returned" });
 
     const generations = events.filter(
       (event) => event.event === SERVER_ANALYTICS_EVENTS.aiGeneration,
@@ -1788,14 +1864,14 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         // cache operation in the corresponding input total.
         const ctx0 = createMiddlewareContext({ iteration: 0 });
         const ctx1 = createMiddlewareContext({ iteration: 1 });
-        await callbacks.middleware.onUsage?.(ctx0, {
+        await callbacks.middlewareFor(openTestSend().attempt).onUsage?.(ctx0, {
           completionTokens: 40,
           promptTokens: 1000,
           promptTokensDetails: { cachedTokens: 0, cacheWriteTokens: 900 },
           totalTokens: 1040,
         });
         // The run then parks at an approval: no terminal hook follows.
-        await callbacks.middleware.onUsage?.(ctx1, {
+        await callbacks.middlewareFor(openTestSend().attempt).onUsage?.(ctx1, {
           completionTokens: 60,
           promptTokens: 1100,
           promptTokensDetails: { cachedTokens: 900, cacheWriteTokens: 0 },
@@ -1878,22 +1954,28 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
 
     // Interleaved: A reports usage, B reports usage and calls two tools, A
     // finishes, B finishes.
-    await callbacks.middleware.onUsage?.(runA, small);
-    await callbacks.middleware.onUsage?.(runB, large);
-    await callbacks.middleware.onAfterToolCall?.(runB, toolCall);
-    await callbacks.middleware.onAfterToolCall?.(runB, toolCall);
-    await callbacks.middleware.onFinish?.(runA, {
+    const sendA = openTestSend();
+    const sendB = openTestSend();
+    const middlewareA = callbacks.middlewareFor(sendA.attempt);
+    const middlewareB = callbacks.middlewareFor(sendB.attempt);
+    await middlewareA.onUsage?.(runA, small);
+    await middlewareB.onUsage?.(runB, large);
+    await middlewareB.onAfterToolCall?.(runB, toolCall);
+    await middlewareB.onAfterToolCall?.(runB, toolCall);
+    await middlewareA.onFinish?.(runA, {
       content: "",
       duration: 100,
       finishReason: "stop",
       usage: small,
     });
-    await callbacks.middleware.onFinish?.(runB, {
+    await middlewareB.onFinish?.(runB, {
       content: "",
       duration: 100,
       finishReason: "stop",
       usage: large,
     });
+    await sendA.end({ type: "returned" });
+    await sendB.end({ type: "returned" });
 
     const completedProperties = () =>
       events
@@ -1909,13 +1991,16 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
 
     // A finished run leaves no state behind: a later run under the same id
     // starts from zero rather than inheriting the earlier totals.
-    await callbacks.middleware.onUsage?.(runA, small);
-    await callbacks.middleware.onFinish?.(runA, {
+    const laterSend = openTestSend();
+    const laterMiddleware = callbacks.middlewareFor(laterSend.attempt);
+    await laterMiddleware.onUsage?.(runA, small);
+    await laterMiddleware.onFinish?.(runA, {
       content: "",
       duration: 100,
       finishReason: "stop",
       usage: small,
     });
+    await laterSend.end({ type: "returned" });
     expect(completedProperties().at(-1)).toMatchObject({
       input_tokens_bucket: "0_1k",
       tool_count_bucket: "0",
@@ -1947,11 +2032,11 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     // for the model call and then reaches no terminal hook at all
     // (onFinish/onAbort/onError never fire; see the TanStack chat engine's
     // `toolPhase !== "wait"` guard).
-    await callbacks.middleware.onIteration?.(ctx, {
+    await callbacks.middlewareFor(openTestSend().attempt).onIteration?.(ctx, {
       iteration: 0,
       messageId: "msg_1",
     });
-    await callbacks.middleware.onUsage?.(ctx, usage);
+    await callbacks.middlewareFor(openTestSend().attempt).onUsage?.(ctx, usage);
 
     expect(events.map((event) => event.event)).toEqual([
       SERVER_ANALYTICS_EVENTS.aiGeneration,
@@ -2178,6 +2263,110 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
   });
 });
 
+describe("a model call's record belongs to an adapter call", () => {
+  // The run's first call answers with a tool call; the next iteration fails
+  // before it calls the provider (a middleware's config rejects it). Only
+  // the call that reached the adapter has a record.
+  test("an iteration that fails before its model call records no call", async () => {
+    const { createTanStackAIAnalyticsCallbacks } =
+      await loadTanStackAIAnalytics();
+    const events: Parameters<ServerAnalytics["capture"]>[0][] = [];
+    const callbacks = createTanStackAIAnalyticsCallbacks({
+      modelTier: MANAGED_MODEL_TIER.standard,
+      dataClass: "public_corpus",
+      analytics: {
+        capture: (event) => {
+          events.push(event);
+        },
+        flush: async () => undefined,
+        identifyOrganizationGroup: () => undefined,
+      },
+      feature: "chat.stream",
+      orgAIConfig: createOpenAIOrgAIConfig(),
+      traceId: "trace_iteration_before_call",
+    });
+    const adapter = {
+      kind: "text",
+      name: "tool-loop",
+      model: "tool-loop",
+      "~types": {
+        providerOptions: {},
+        inputModalities: ["text"],
+        messageMetadataByModality: {},
+        toolCapabilities: [],
+        toolCallMetadata: {},
+        systemPromptMetadata: undefined,
+      },
+      async *chatStream({ runId, threadId }) {
+        const run = runId ?? "tool-loop-run";
+        yield { type: EventType.RUN_STARTED, runId: run, threadId };
+        yield {
+          type: EventType.TOOL_CALL_START,
+          toolCallId: "call_lookup",
+          toolCallName: "lookup",
+        };
+        yield {
+          type: EventType.TOOL_CALL_ARGS,
+          toolCallId: "call_lookup",
+          delta: "{}",
+        };
+        yield { type: EventType.TOOL_CALL_END, toolCallId: "call_lookup" };
+        yield {
+          type: EventType.RUN_FINISHED,
+          runId: run,
+          threadId,
+          finishReason: "tool_calls",
+          usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12 },
+        };
+      },
+      structuredOutput: () => {
+        throw new Error("This run streams");
+      },
+    } satisfies AnyTextAdapter;
+    const configRejected = new Error("The next call's config was rejected");
+
+    const outcome = await rejectionOf(
+      withProviderRequest(unrecordedRequestScope(), async (request) => {
+        const sent = sendThrough(request, adapter);
+        for await (const _ of streamChatChunks({
+          threadId: "test-thread",
+          adapter: sent.adapter,
+          messages: [{ role: "user", content: "Look it up." }],
+          tools: [
+            toolDefinition({
+              name: "lookup",
+              description: "Look it up",
+            }).server(() => ({ found: false })),
+          ],
+          middleware: [
+            callbacks.middlewareFor(sent.attempt),
+            {
+              name: "second-call-config-rejected",
+              onConfig: (ctx, config) => {
+                if (ctx.phase === "beforeModel" && ctx.iteration > 0) {
+                  throw configRejected;
+                }
+                return config;
+              },
+            },
+          ],
+        })) {
+          // Drain the run so its hooks run.
+        }
+      }),
+    );
+
+    expect(outcome).toBe(configRejected);
+    expect(
+      events.flatMap((event) =>
+        event.event === SERVER_ANALYTICS_EVENTS.aiGeneration
+          ? [event.properties["$ai_is_error"] === true]
+          : [],
+      ),
+    ).toEqual([false]);
+  });
+});
+
 describe("a failed generation is recorded once per callbacks family", () => {
   // An anticipated failure keeps these tests off the exception sink; the
   // ledger is the same for every kind.
@@ -2230,23 +2419,32 @@ describe("a failed generation is recorded once per callbacks family", () => {
     return { recorded, root };
   };
 
-  // The middleware's terminal hook for one run that failed at the provider.
+  // One request whose run failed at the provider: its middleware hook runs,
+  // and the failure leaves the request scope for the caller's catch.
   const failRun = async (
     member: TanStackAIAnalyticsCallbacks,
     runId: string,
-  ): Promise<void> => {
-    await member.middleware.onError?.(createMiddlewareContext({ runId }), {
-      duration: 50,
-      error: providerFailure(),
-    });
-  };
+  ): Promise<unknown> =>
+    await rejectionOf(
+      withProviderRequest(unrecordedRequestScope(), async (request) => {
+        const failure = providerFailure();
+        const send = request.send();
+        send.dispatch();
+        await member
+          .middlewareFor(send.attempt)
+          .onError?.(createMiddlewareContext({ runId }), {
+            duration: 50,
+            error: failure,
+          });
+        throw failure;
+      }),
+    );
 
   test("a run that failed on a bound model and is caught by the caller records once", async () => {
     const { recorded, root } = await createFamilyRoot();
     const bound = root.forModel(boundModel("gpt-5.4-mini"));
 
-    await failRun(bound, "run_bound");
-    root.captureError(providerFailure());
+    root.captureError(await failRun(bound, "run_bound"));
 
     expect(recorded()).toEqual({ failed: 1, generationErrors: 1 });
   });
@@ -2254,11 +2452,13 @@ describe("a failed generation is recorded once per callbacks family", () => {
   test("a failure before any model call records once from the catch path", async () => {
     const { recorded, root } = await createFamilyRoot();
     root.forModel(boundModel("gpt-5.4-mini"));
+    const failure = providerFailure();
 
-    root.captureError(providerFailure());
-    root.captureError(providerFailure());
+    root.captureError(failure);
+    root.captureError(failure);
 
-    expect(recorded()).toEqual({ failed: 1, generationErrors: 1 });
+    // No call reached the model, so no call is recorded.
+    expect(recorded()).toEqual({ failed: 1, generationErrors: 0 });
   });
 
   test("two concurrent runs that both fail record twice", async () => {
@@ -2266,11 +2466,26 @@ describe("a failed generation is recorded once per callbacks family", () => {
     const first = root.forModel(boundModel("gpt-5.4-mini"));
     const second = root.forModel(boundModel("gpt-5.4"));
 
-    await Promise.all([failRun(first, "run_a"), failRun(second, "run_b")]);
+    const failures = await Promise.all([
+      failRun(first, "run_a"),
+      failRun(second, "run_b"),
+    ]);
+    for (const failure of failures) {
+      root.captureError(failure);
+    }
+
+    expect(recorded()).toEqual({ failed: 2, generationErrors: 2 });
+  });
+
+  // Concurrent requests share the family: one request's failure, reported
+  // before any send, settles nothing of another.
+  test("two failures before any model call record twice", async () => {
+    const { recorded, root } = await createFamilyRoot();
+
     root.captureError(providerFailure());
     root.captureError(providerFailure());
 
-    expect(recorded()).toEqual({ failed: 2, generationErrors: 2 });
+    expect(recorded()).toEqual({ failed: 2, generationErrors: 0 });
   });
 
   test("a nested binding shares the root's ledger", async () => {
@@ -2278,22 +2493,27 @@ describe("a failed generation is recorded once per callbacks family", () => {
     const child = root.forModel(boundModel("gpt-5.4-mini"));
     const grandchild = child.forModel(boundModel("gpt-5.4"));
 
-    await failRun(grandchild, "run_nested");
-    child.captureError(providerFailure());
-    root.captureError(providerFailure());
+    const failure = await failRun(grandchild, "run_nested");
+    child.captureError(failure);
+    root.captureError(failure);
 
     expect(recorded()).toEqual({ failed: 1, generationErrors: 1 });
   });
 
-  test("every interleaving of run failures and catch-path reports records each failed run once", async () => {
+  test("every interleaving of run failures and catch-path reports records each request once", async () => {
     // The root, two bound children, and two grandchildren.
     const memberCount = 5;
     const step = fc.record({
-      kind: fc.constantFrom("run" as const, "catch" as const),
+      kind: fc.constantFrom(
+        "run" as const,
+        "catch-run" as const,
+        "catch-unsent" as const,
+      ),
       member: fc.nat({ max: memberCount - 1 }),
+      pick: fc.nat(),
     });
     await assertProperty(
-      "every interleaving of run failures and catch-path reports records each failed run once",
+      "every interleaving of run failures and catch-path reports records each request once",
       fc.asyncProperty(
         fc.array(step, { minLength: 1, maxLength: 12 }),
         async (steps) => {
@@ -2307,30 +2527,47 @@ describe("a failed generation is recorded once per callbacks family", () => {
             child.forModel(boundModel("gpt-5.4")),
           ];
 
-          // A run reaches its terminal hook once, so each "run" step is a
-          // distinct failed run. A catch-path report before any run failed
-          // is a failure before the model call: one more distinct failure.
-          // A catch-path report after one is the caller's echo of a run the
-          // middleware already recorded.
-          let failedRuns = 0;
-          let failedBeforeModelCall = 0;
-          for (const [index, { kind, member }] of steps.entries()) {
+          // Each "run" is a distinct request whose run failed; a
+          // "catch-run" is a caller reporting one of those failures again,
+          // and a "catch-unsent" a distinct request that failed before it
+          // sent, reported once or again.
+          const runFailures: unknown[] = [];
+          const unsentFailures: unknown[] = [];
+          for (const [index, { kind, member, pick }] of steps.entries()) {
             const target = members.at(member) ?? root;
-            if (kind === "run") {
-              await failRun(target, `run_${String(index)}`);
-              failedRuns += 1;
-            } else {
-              if (failedRuns === 0) {
-                failedBeforeModelCall = 1;
+            switch (kind) {
+              case "run":
+                runFailures.push(await failRun(target, `run_${String(index)}`));
+                break;
+              case "catch-run": {
+                const failure = runFailures.at(pick % runFailures.length);
+                if (failure !== undefined) {
+                  target.captureError(failure);
+                }
+                break;
               }
-              target.captureError(providerFailure());
+              case "catch-unsent": {
+                const again = unsentFailures.at(pick % unsentFailures.length);
+                const failure =
+                  pick % 2 === 0 || again === undefined
+                    ? providerFailure()
+                    : again;
+                if (failure !== again) {
+                  unsentFailures.push(failure);
+                }
+                target.captureError(failure);
+                break;
+              }
+              default:
+                kind satisfies never;
+                panic("Unhandled step");
             }
           }
 
-          const expected = failedRuns + failedBeforeModelCall;
+          // Each request records one end; only a run's call is recorded.
           expect(recorded()).toEqual({
-            failed: expected,
-            generationErrors: expected,
+            failed: runFailures.length + unsentFailures.length,
+            generationErrors: runFailures.length,
           });
         },
       ),
