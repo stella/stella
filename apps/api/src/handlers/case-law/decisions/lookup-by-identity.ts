@@ -169,7 +169,7 @@ const LEGACY_US_DOCKET_PREFIXES = [
   ...new Set(
     US_DOCKET_LABELS.flatMap((label) => [
       label,
-      label.replaceAll(". ", "."),
+      label.replaceAll(/\. (?=\p{L}\.)/gu, "."),
       label.replaceAll(".", ""),
     ]),
   ),

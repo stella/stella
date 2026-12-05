@@ -133,7 +133,7 @@ const labelOf = (prefix: string): DocketLabel => ({
   type: "docket-label",
   value: prefix.replace(/^\(\s*|[:,;]\s*$/gu, "").trim(),
 });
-const RANGE_CONNECTOR = /\s+(?:to|thru|through|\p{Pd})\s+/iu;
+const RANGE_CONNECTOR = /(?<=\s)(?:to|thru|through|\p{Pd})\s+/iu;
 
 export const readPrintedDocket = (text: string): PrintedDocket => {
   const original = text.trim();
