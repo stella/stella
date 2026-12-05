@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import businessRegistryEnergyLicences, {
   type createBusinessRegistryEnergyLicencesRoute,
@@ -11,8 +11,8 @@ import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
-/** Licences a page reads when the caller names no limit. */
-export const ENERGY_LICENCE_SCALING_LIMIT = 5;
+/** Licence details one call reads at most; a broader search is refused. */
+const DETAILS_PER_CALL = 5;
 
 // Placeholder licences; no holder is a real company.
 const licenceAt = (index: number): BusinessRegistryHit => ({
@@ -21,13 +21,13 @@ const licenceAt = (index: number): BusinessRegistryHit => ({
   name: `Teplárna ${String(index)}`,
   legalForm: null,
   address: null,
-  registryUrl: `https://licence.eru.cz/detail.php?lic-id=${String(119_900_000 + index)}`,
+  registryUrl: `https://example.test/detail.php?lic-id=${String(119_900_000 + index)}`,
 });
 
 /**
  * A facility search over registers of two sizes. The register answer is
- * replaced by one that keeps to the requested limit, as the adapter does, so
- * the measurement is the route's own work.
+ * replaced by one page of matches, so the measurement is the route's own
+ * database work, which must not grow with the register.
  */
 export const energyLicenceFacilityScalingScenario = {
   name: "Czech energy licence facility search",
@@ -39,25 +39,27 @@ export const energyLicenceFacilityScalingScenario = {
     const register = Array.from({ length: size }, (_, index) =>
       licenceAt(index),
     );
-    const route = createRoute(async ({ handler, limit }) => {
-      await Promise.resolve();
-      return {
-        type: "search",
-        registry: handler.slug,
-        hits: register.slice(0, limit ?? ENERGY_LICENCE_SCALING_LIMIT),
-      };
-    });
+    const route = createRoute(
+      async () =>
+        await Promise.resolve(
+          Result.ok({
+            type: "search" as const,
+            registry: "eru" as const,
+            hits: register.slice(0, DETAILS_PER_CALL),
+          }),
+        ),
+    );
     return await runWithMeasuredQueryCounter(async (counter) => {
       const response = await route.handler(
         asTestRaw<Parameters<typeof route.handler>[0]>({
-          query: { city: "Lhotice", limit: ENERGY_LICENCE_SCALING_LIMIT },
+          query: { city: "Lhotice" },
           user: { id: toSafeId<"user">("user_scaling") },
           session: {
             activeOrganizationId: toSafeId<"organization">("org_scaling"),
           },
           memberRole: sessionMemberRole("member"),
           request: new Request(
-            "https://example.test/v1/contacts/business-registries/energy-licences?city=Lhotice&limit=5",
+            "https://example.test/v1/contacts/business-registries/energy-licences?city=Lhotice",
           ),
           route:
             "/v1/contacts/business-registries/energy-licences" satisfies ApiRoutePath,

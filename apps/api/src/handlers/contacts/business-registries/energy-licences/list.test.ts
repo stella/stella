@@ -1,51 +1,90 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { presentFacilityFilter } from "@/api/lib/business-registries/facility-filter";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { HttpStatusResponse } from "@/api/http/status";
+import { toSafeId } from "@/api/lib/branded-types";
+import type { searchEruFacilities } from "@/api/lib/business-registries/dispatch";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
-import businessRegistryEnergyLicences from "./list";
+import businessRegistryEnergyLicences, {
+  createBusinessRegistryEnergyLicencesRoute,
+  NO_FACILITY_FILTER_HINT,
+} from "./list";
+
+type Search = Parameters<typeof searchEruFacilities>[0];
+
+const call = async (
+  query: Record<string, unknown>,
+  searches: Search[] = [],
+) => {
+  const route = createBusinessRegistryEnergyLicencesRoute(async (search) => {
+    searches.push(search);
+    return await Promise.resolve(
+      Result.ok({
+        type: "search" as const,
+        registry: "eru" as const,
+        hits: [],
+      }),
+    );
+  });
+  return await route.handler(
+    asTestRaw<Parameters<typeof route.handler>[0]>({
+      query,
+      user: { id: toSafeId<"user">("user_route") },
+      session: { activeOrganizationId: toSafeId<"organization">("org_route") },
+      memberRole: sessionMemberRole("member"),
+      request: new Request(
+        "https://example.test/v1/contacts/business-registries/energy-licences",
+      ),
+      route:
+        "/v1/contacts/business-registries/energy-licences" satisfies ApiRoutePath,
+    }),
+  );
+};
 
 describe("Czech energy licence facility route", () => {
   const schema = businessRegistryEnergyLicences.config.query;
 
-  test("reads output bounds and the limit from the query string", () => {
+  test("reads output bounds from the query string and takes no limit", () => {
     expect(
       v.parse(schema, {
         city: "Lhotice",
         licence_type: "heat_generation",
         min_electric_mw: "0.5",
-        limit: "3",
       }),
     ).toEqual({
       city: "Lhotice",
       licence_type: "heat_generation",
       min_electric_mw: 0.5,
-      limit: 3,
+    });
+    expect(v.parse(schema, { city: "Lhotice", limit: "3" })).toEqual({
+      city: "Lhotice",
     });
     expect(v.safeParse(schema, { min_thermal_mw: "-1" }).success).toBe(false);
     expect(v.safeParse(schema, { status: "expired" }).success).toBe(false);
-    expect(v.safeParse(schema, { limit: "0" }).success).toBe(false);
   });
 
-  test("a holder alone is no facility search", () => {
-    const {
-      q: _holder,
-      limit: _limit,
-      ...filter
-    } = v.parse(schema, {
-      q: "Teplárna",
-      limit: "5",
+  test("a holder alone is refused with the next step, before any search", async () => {
+    const searches: Search[] = [];
+    const refused = await call({ q: "Teplárna" }, searches);
+    expect(refused instanceof HttpStatusResponse && refused.code).toBe(400);
+    expect(
+      refused instanceof HttpStatusResponse ? refused.response : null,
+    ).toMatchObject({
+      code: "validation_error",
+      hint: NO_FACILITY_FILTER_HINT,
     });
-    expect(presentFacilityFilter(filter)).toBeNull();
-    const { q: _q, ...withCity } = v.parse(schema, {
-      q: "Teplárna",
-      city: "Lhotice",
-    });
-    expect(presentFacilityFilter(withCity)).toEqual({ city: "Lhotice" });
+    expect(searches).toEqual([]);
   });
 
-  test("is a read that spends the register budget", () => {
-    expect(businessRegistryEnergyLicences.config.effect).toBe("unverified");
-    expect(businessRegistryEnergyLicences.config.access).toBe("read");
+  test("the holder q and the facility filter reach the search", async () => {
+    const searches: Search[] = [];
+    await call({ q: "Teplárna", city: "Lhotice" }, searches);
+    expect(searches).toMatchObject([
+      { query: "Teplárna", facility: { city: "Lhotice" } },
+    ]);
   });
 });

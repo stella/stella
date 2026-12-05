@@ -220,7 +220,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/contacts/:contactId": "crud",
   "GET /v1/contacts/:contactId/sanctions": "crud",
   "GET /v1/contacts/business-registries": "crud",
-  "GET /v1/contacts/business-registries/energy-licences": "crud",
+  "GET /v1/contacts/business-registries/energy-licences": "search",
   "GET /v1/contacts/business-registries/filings": "crud",
   "GET /v1/contacts/export": "crud",
   "GET /v1/contacts/sanctions/events": "crud",

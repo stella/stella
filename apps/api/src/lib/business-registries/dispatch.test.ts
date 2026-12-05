@@ -50,13 +50,16 @@ import {
   BUSINESS_REGISTRY_SLUGS,
   type BusinessRegistryHit,
   type BusinessRegistrySlug,
+  ERU_FACILITY_TOO_BROAD_HINT,
   ERU_WITHHELD_MATCHES_NOTE,
   executeRegistryLookup,
   getRegistryHandlerByCountry,
   isBusinessRegistryNativeToolDeployAvailable,
+  mapEruFacilityError,
   NO_REGISTRY_WEB_SEARCH,
   registryConfigurationRequired,
   type RegistryHandler,
+  searchEruFacilities,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -1406,51 +1409,7 @@ describe("mapError — upstream failures", () => {
   }
 });
 
-describe("executeRegistryLookup — facility filter", () => {
-  test("names the field when the registry has no facility search", async () => {
-    const result = await executeRegistryLookup({
-      loadWebSearch: NO_REGISTRY_WEB_SEARCH,
-      organizationId: TEST_ORGANIZATION_ID,
-      observer: "unobserved",
-      permit,
-      handler: BUSINESS_REGISTRY_DISPATCH.ares,
-      query: "99000008",
-      facility: { city: "Lhotice" },
-    });
-    expect(result).toMatchObject({
-      status: 400,
-      code: "validation_error",
-      message: "'facility' is not supported by registry 'ares'",
-    });
-  });
-
-  test("routes a facility filter, with or without a query, to the facility search", async () => {
-    const calls: unknown[] = [];
-    const handler = stubHandler({
-      facilitySearch: async (query, facility) => {
-        calls.push({ query, facility });
-        return Result.ok({ hits: [], withheld: null });
-      },
-    });
-    for (const query of [undefined, "  ", "99000008"]) {
-      const result = await executeRegistryLookup({
-        loadWebSearch: NO_REGISTRY_WEB_SEARCH,
-        organizationId: TEST_ORGANIZATION_ID,
-        observer: "unobserved",
-        permit,
-        handler,
-        query,
-        facility: { licence_type: "heat_generation" },
-      });
-      expect(result).toEqual({ type: "search", registry: "ares", hits: [] });
-    }
-    expect(calls).toEqual([
-      { query: undefined, facility: { licence_type: "heat_generation" } },
-      { query: undefined, facility: { licence_type: "heat_generation" } },
-      { query: "99000008", facility: { licence_type: "heat_generation" } },
-    ]);
-  });
-
+describe("searchEruFacilities", () => {
   test("an empty eru facility filter is refused before any request", async () => {
     const requests = spyOn(outboundRequests, "bytes").mockImplementation(
       async () =>
@@ -1462,15 +1421,17 @@ describe("executeRegistryLookup — facility filter", () => {
         }),
     );
     try {
-      const result = await executeRegistryLookup({
-        loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+      const result = await searchEruFacilities({
+        query: undefined,
         organizationId: TEST_ORGANIZATION_ID,
         observer: "unobserved",
         permit,
-        handler: BUSINESS_REGISTRY_DISPATCH.eru,
         facility: {},
       });
-      expect(result).toMatchObject({ status: 400, code: "validation_error" });
+      expect(result.isErr() ? result.error : null).toMatchObject({
+        status: 400,
+        code: "validation_error",
+      });
       expect(requests).not.toHaveBeenCalled();
     } finally {
       requests.mockRestore();
@@ -1492,15 +1453,14 @@ describe("executeRegistryLookup — facility filter", () => {
           }),
       );
       try {
-        const result = await executeRegistryLookup({
-          loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+        const result = await searchEruFacilities({
+          query: undefined,
           organizationId: TEST_ORGANIZATION_ID,
           observer: "unobserved",
           permit,
-          handler: BUSINESS_REGISTRY_DISPATCH.eru,
           facility: { city: "Lhotice" },
         });
-        expect(result).toMatchObject({
+        expect(result.isErr() ? result.error : null).toMatchObject({
           status: 502,
           code: "upstream_unavailable",
           retryable,
@@ -1532,6 +1492,18 @@ describe("eru error mapping", () => {
       code: "validation_error",
       message:
         "ERÚ matched 7 licences, more than the 5 one call reads: 119900029 (Udělená licence), 119900011 (Zaniklá licence)",
+    });
+  });
+
+  test("too broad on a facility search asks for a filter or a holder", () => {
+    expect(
+      mapEruFacilityError(
+        new EruTooBroadError({ matched: 31, licences: [], limit: 5 }),
+      ),
+    ).toMatchObject({
+      status: 400,
+      code: "validation_error",
+      hint: ERU_FACILITY_TOO_BROAD_HINT,
     });
   });
 
@@ -1572,8 +1544,9 @@ describe("eru error mapping", () => {
 describe("eru withheld matches", () => {
   test("a search answer counts the matches it does not return, with the reason", async () => {
     const handler = stubHandler({
-      facilitySearch: async () =>
-        Result.ok({
+      isCanonicalId: () => false,
+      search: async () =>
+        await Promise.resolve({
           hits: [],
           withheld: { matches: 2, note: ERU_WITHHELD_MATCHES_NOTE },
         }),
@@ -1585,7 +1558,7 @@ describe("eru withheld matches", () => {
         observer: "unobserved",
         permit,
         handler,
-        facility: { city: "Lhotice" },
+        query: "Teplárna",
       }),
     ).toEqual({
       type: "search",

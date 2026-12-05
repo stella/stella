@@ -1,5 +1,5 @@
 import { convertSchemaToJsonSchema } from "@tanstack/ai";
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -385,10 +385,6 @@ describe("the Czech energy licence register", () => {
     lookup: async (input) => {
       calls.push({ lookup: input });
       return null;
-    },
-    facilitySearch: async (query, facility) => {
-      calls.push({ query, facility });
-      return Result.ok({ hits: [], withheld: null });
     },
   });
   const recordingAres = (calls: unknown[]): RegistryHandler => ({

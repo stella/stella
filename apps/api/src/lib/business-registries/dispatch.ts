@@ -393,12 +393,12 @@ export const describeRegistrySelection = (
 export const validateRegistryLookupSelection = (
   registry: BusinessRegistrySlug,
   detail: BusinessRegistryLookupDetail | undefined,
-  query: string | undefined,
+  query: string,
   purpose?: "commercial-register-extract",
 ): HandlerError | undefined =>
   registry === "orsr" &&
   ((detail !== "full" && purpose !== "commercial-register-extract") ||
-    !validateOrsrIco(normalizeOrsrIco(query ?? "")))
+    !validateOrsrIco(normalizeOrsrIco(query)))
     ? new HandlerError({
         status: 400,
         code: "validation_error",
@@ -464,18 +464,6 @@ type RegistrySearchHits = {
   withheld: { matches: number; note: string } | null;
 };
 
-/** Search a register by its facility filter, with or without a query. */
-type RegistryFacilitySearch = (
-  query: string | undefined,
-  facility: RegistryFacilityFilter,
-  options: {
-    observer: RegistryRequestObservation;
-    organizationId: SafeId<"organization">;
-    permit: ThirdPartyOutboundPermit;
-    limit?: number | undefined;
-  },
-) => Promise<Result<RegistrySearchHits, unknown>>;
-
 type RegistryNameSearchMembers<Slug extends BusinessRegistrySlug> =
   (typeof BUSINESS_REGISTRY_SEARCH_CAPABILITIES)[Slug]["nameSearch"] extends "native"
     ? { search: RegistryNameSearch; webCandidateNameSearch?: never }
@@ -523,11 +511,6 @@ type RegistryHandlerBase<Slug extends BusinessRegistrySlug> = {
    * silently swallows malformed IDs as empty name-search results.
    */
   isCanonicalId: (input: string) => boolean;
-  /**
-   * Search by the facility filter. Only registers that publish licensed
-   * facilities define it; elsewhere a facility filter is refused.
-   */
-  facilitySearch?: RegistryFacilitySearch;
   /** Lookup by canonical ID. */
   lookup: (
     input: string,
@@ -1889,8 +1872,6 @@ const ERU_HANDLER: RegistryHandler<"eru"> = {
     eruSearchHits(
       settleRegistryResult(await eruSearch(input, undefined, options)),
     ),
-  facilitySearch: async (query, facility, options) =>
-    (await eruSearch(query, facility, options)).map(eruSearchHits),
   isDeployAvailable: isAlwaysDeployAvailable,
   mapError: mapEruError,
 };
@@ -2608,15 +2589,6 @@ const unexpectedRegistryLookupFailure = (
     cause,
   });
 
-/** A facility filter on a register that cannot search facilities. */
-export const unsupportedFacilityFilter = (registry: BusinessRegistrySlug) =>
-  new HandlerError({
-    status: 400,
-    code: "validation_error",
-    message: `'facility' is not supported by registry '${registry}'`,
-    hint: "Pass facility only with registry eru.",
-  });
-
 const searchResponse = (
   registry: BusinessRegistrySlug,
   { hits, withheld }: RegistrySearchHits,
@@ -2629,31 +2601,49 @@ const searchResponse = (
     : { withheldMatches: withheld.matches, withheldNote: withheld.note }),
 });
 
-/** A facility-filtered search, refused by registers without one. */
-const searchByFacility = async ({
-  handler,
+/** The facility-search hint for a search that matched too many licences. */
+export const ERU_FACILITY_TOO_BROAD_HINT =
+  "Add a facility filter or narrow to one holder with q.";
+
+/** An ERÚ failure on a facility search; a too-broad one names its own next step. */
+export const mapEruFacilityError = (error: unknown): HandlerError => {
+  const mapped =
+    mapEruError(error) ?? unexpectedRegistryLookupFailure("eru", error);
+  return error instanceof EruTooBroadError
+    ? new HandlerError({
+        status: mapped.status,
+        code: "validation_error",
+        message: mapped.message,
+        hint: ERU_FACILITY_TOO_BROAD_HINT,
+      })
+    : mapped;
+};
+
+/**
+ * Search the Czech energy licence register by facility, optionally narrowed to
+ * one holder. The register is public and needs no organization setting.
+ */
+export const searchEruFacilities = async ({
   query,
   facility,
-  options,
+  observer,
+  organizationId,
+  permit,
 }: {
-  handler: RegistryHandler;
-  query: string;
+  query: string | undefined;
   facility: RegistryFacilityFilter;
-  options: Parameters<RegistryFacilitySearch>[2];
-}): Promise<RegistryLookupResponse | HandlerError> => {
-  const { facilitySearch } = handler;
-  if (facilitySearch === undefined) {
-    return unsupportedFacilityFilter(handler.slug);
-  }
-  const found = await facilitySearch(
-    query.length === 0 ? undefined : query,
-    facility,
-    options,
-  );
+  observer: RegistryRequestObservation;
+  organizationId: SafeId<"organization">;
+  permit: ThirdPartyOutboundPermit;
+}): Promise<Result<RegistryLookupResponse, HandlerError>> => {
+  const found = await eruSearch(query, facility, {
+    observer,
+    organizationId,
+    permit,
+  });
   return found.isOk()
-    ? searchResponse(handler.slug, found.value)
-    : (handler.mapError(found.error) ??
-        unexpectedRegistryLookupFailure(handler.slug, found.error));
+    ? Result.ok(searchResponse("eru", eruSearchHits(found.value)))
+    : Result.err(mapEruFacilityError(found.error));
 };
 
 /**
@@ -2670,7 +2660,6 @@ const searchByFacility = async ({
 export const executeRegistryLookup = async ({
   handler,
   query,
-  facility,
   limit,
   detail,
   searchFilters,
@@ -2684,14 +2673,11 @@ export const executeRegistryLookup = async ({
   /** The organization the lookup runs for. */
   organizationId: SafeId<"organization">;
   permit: ThirdPartyOutboundPermit;
-  /** Optional only with `facility`, on a register that searches facilities. */
-  query?: string | undefined;
-  /** Facility filter; refused by registers without `facilitySearch`. */
-  facility?: RegistryFacilityFilter | undefined;
+  query: string;
   /** Forwarded to the canonical-ID lookup; ignored by name search. */
   detail?: BusinessRegistryLookupDetail | undefined;
   /**
-   * Forwarded to the adapter's name-search and facility-search calls.
+   * Forwarded to the adapter's name-search call.
    * Ignored on the lookup path (canonical-ID resolution always returns at most one
    * hit). Per-adapter clamps still apply (e.g. Brreg caps each page
    * at 100); a passed value larger than the adapter's max is
@@ -2701,15 +2687,7 @@ export const executeRegistryLookup = async ({
   searchFilters?: RegistryNameSearchFilters;
   loadWebSearch: LoadRegistryWebSearch;
 }): Promise<RegistryLookupResponse | HandlerError> => {
-  const trimmed = query?.trim() ?? "";
-  if (facility !== undefined) {
-    return await searchByFacility({
-      handler,
-      query: trimmed,
-      facility,
-      options: { observer, organizationId, permit, limit },
-    });
-  }
+  const trimmed = query.trim();
   if (trimmed.length === 0) {
     return new HandlerError({
       status: 400,
