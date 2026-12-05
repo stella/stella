@@ -18,6 +18,7 @@ import { assertProperty, propertySeed } from "@stll/property-testing";
 import {
   extractCitations,
   extractDecisionCitations,
+  retainedCitationIdentity,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import type {
   DecisionCitationExtraction,
@@ -118,6 +119,26 @@ test("US extraction reads the same contextual EU and authority identifiers", () 
     identities(czech.value.citations),
   );
   expect(reads.occurrences).toEqual([]);
+});
+
+test("retained US anchors recover full reporter and labelled docket identities", () => {
+  const recover = (citationText: string) =>
+    retainedCitationIdentity({
+      contextual: [],
+      citationText,
+      sectionIndex: null,
+      jurisdiction: "USA",
+      storedType: undefined,
+    });
+  expect(recover("347 U. S. 483, 495")).toEqual({
+    identifierType: "reporter-citation",
+    identifierValue: "347 U.S. 483",
+  });
+  expect(recover("No. C05-8426 (CON)")).toEqual({
+    identifierType: "case-number",
+    identifierValue: "No. C05-8426 (CON)",
+  });
+  expect(recover("C‑883/99")).toBeUndefined();
 });
 
 const textOf = (blocks: readonly Block[], occurrence: UsCitationOccurrence) => {

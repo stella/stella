@@ -23,6 +23,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -105,7 +106,7 @@ const citation = (
   id,
   citingDecisionId: citing,
   citationText: `č. j. ${DOCKET}`,
-  citationKey: DOCKET_KEY,
+  citationKey: legacyCitationKeyFixture(DOCKET_KEY),
   identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   normalizedIdentifierValue: DOCKET_KEY,
 });

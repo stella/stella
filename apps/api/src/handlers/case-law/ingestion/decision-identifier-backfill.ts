@@ -1,9 +1,8 @@
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 
-import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
-import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
 import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { segmentDecision } from "@stll/case-law-parsers/segment-decision";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type {
   DecisionIdentifiers,
@@ -28,7 +27,10 @@ import {
   effectiveCitationIdentifierValueSql,
   settledCitationSql,
 } from "@/api/handlers/case-law/citation-resolution-status";
-import { citationReferenceIdentity } from "@/api/handlers/case-law/citations/decision-references";
+import {
+  type CitationKey,
+  citationReferenceIdentity,
+} from "@/api/handlers/case-law/citations/decision-references";
 import {
   activeAttachmentIdentifierClaimSql,
   reconcileHostIdentifierClaimsTx,
@@ -37,6 +39,7 @@ import {
   decisionIdentifiersFromStoredMetadata,
   extractContextualCitationIdentities,
   normalizeDecisionIdentifierIn,
+  retainedCitationIdentity,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -72,10 +75,6 @@ type BackfillVersion =
 // Identifier projections bind JSON recordsets. Verification binds at most
 // one decision ID per page row, independent of how many identifiers it holds.
 const MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE = 500;
-const LEGACY_CITATION_CONTEXT_BYTES = Math.floor(
-  LIMITS.caseLawDecisionSectionCacheMaxHeapBytes /
-    MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE,
-);
 const DEFAULT_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE =
   MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE;
 const MAX_DECISION_IDENTIFIER_BACKFILL_RESTARTS = 3;
@@ -95,6 +94,7 @@ type BackfillCheckpointBase = {
   citationCursorDecisionId: string | null;
   decisionsScanned: number;
   citationsScanned: number;
+  repairedCount: number;
   verificationRetryCount: number;
   verificationRetryAfter: string | null;
 };
@@ -227,6 +227,7 @@ const readCheckpoint = (result: unknown): BackfillCheckpoint | null => {
     citationCursorDecisionId: row["citationCursorDecisionId"],
     decisionsScanned: numberOf(row["decisionsScanned"]),
     citationsScanned: numberOf(row["citationsScanned"]),
+    repairedCount: numberOf(row["repairedCount"]),
     verificationRetryCount: numberOf(row["verificationRetryCount"]),
     verificationRetryAfter:
       row["verificationRetryAfter"] instanceof Date
@@ -285,6 +286,7 @@ const loadCheckpoint = async (
              citation_cursor_decision_id AS "citationCursorDecisionId",
              decisions_scanned AS "decisionsScanned",
              citations_scanned AS "citationsScanned",
+             repaired_count AS "repairedCount",
              verification_retry_count AS "verificationRetryCount",
              verification_retry_after AS "verificationRetryAfter",
              completed_at AS "completedAt"
@@ -440,7 +442,10 @@ const readCitationRows = (result: unknown): CitationRow[] =>
             citingJurisdiction: row["citingJurisdiction"],
             language: row["language"],
             sectionIndex: row["sectionIndex"],
-            sections: readCitationSections(row["sections"]),
+            sections:
+              row["sections"] === null && typeof row["fulltext"] === "string"
+                ? segmentDecision(row["fulltext"])
+                : readCitationSections(row["sections"]),
             citedCourtCountry: row["citedCourtCountry"],
             citationKey: row["citationKey"],
             identifierType: row["identifierType"],
@@ -524,7 +529,7 @@ type CitationRowsSqlOptions = CitationCursor & {
   version: BackfillVersion;
 };
 
-const citationRowsSql = ({
+export const citationRowsSql = ({
   cursorId,
   citationCursorDecisionId,
   batchSize,
@@ -540,24 +545,51 @@ const citationRowsSql = ({
             AND (decision.id, citation.id) > (${citationCursorDecisionId}::uuid, ${cursorId}::uuid)`
       : sql`AND citation.id > ${cursorId}::uuid`;
   }
+  const candidateOrder = usRekey
+    ? sql`decision.id, citation.id`
+    : sql`citation.id`;
+  const pageOrder = usRekey ? sql`citing_decision_id, id` : sql`id`;
   return sql`
+    WITH candidate_ids AS MATERIALIZED (
+      SELECT citation.id, decision.id AS citing_decision_id
+      FROM case_law_citations citation
+      JOIN case_law_decisions decision ON decision.id = citation.citing_decision_id
+      WHERE ${sourceScope} ${cursorPredicate}
+      ORDER BY ${candidateOrder}
+      LIMIT ${batchSize}
+    ), candidates AS (
+      SELECT *,
+             row_number() OVER (ORDER BY ${pageOrder}) AS page_position,
+             row_number() OVER (PARTITION BY citing_decision_id ORDER BY id) AS citation_in_decision
+      FROM candidate_ids
+    ), context_bytes AS (
+      SELECT candidates.page_position,
+             COALESCE(octet_length(decision.sections::text), octet_length(decision.fulltext), 0) AS bytes
+      FROM candidates
+      JOIN case_law_decisions decision ON decision.id = candidates.citing_decision_id
+      WHERE candidates.citation_in_decision = 1
+    ), packed AS (
+      SELECT candidates.*,
+             context_bytes.page_position IS NOT NULL AS first_citation,
+             sum(COALESCE(context_bytes.bytes, 0)) OVER (ORDER BY candidates.page_position) AS used_bytes
+      FROM candidates
+      LEFT JOIN context_bytes ON context_bytes.page_position = candidates.page_position
+    )
     SELECT citation.id::text AS id, citation.citation_text AS "citationText",
            decision.id::text AS "citingDecisionId", decision.country AS "citingJurisdiction",
            decision.language, citation.section_index AS "sectionIndex",
-           CASE WHEN (citation.identifier_type IS NULL
-                      OR citation.identifier_type = ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}
-                      OR citation.normalized_identifier_value IS NULL)
-                 AND octet_length(decision.sections::text) <= ${LEGACY_CITATION_CONTEXT_BYTES}
-                THEN decision.sections END AS sections,
+           CASE WHEN packed.first_citation THEN decision.sections END AS sections,
+           CASE WHEN packed.first_citation AND decision.sections IS NULL
+                THEN decision.fulltext END AS fulltext,
            citation.cited_court_country AS "citedCourtCountry",
            citation.citation_key AS "citationKey",
            citation.identifier_type AS "identifierType",
            citation.normalized_identifier_value AS "normalizedIdentifierValue"
-    FROM case_law_citations citation
-    JOIN case_law_decisions decision ON decision.id = citation.citing_decision_id
-    WHERE ${sourceScope} ${cursorPredicate}
-    ORDER BY ${usRekey ? sql`decision.id, citation.id` : sql`citation.id`}
-    LIMIT ${batchSize}
+    FROM packed
+    JOIN case_law_citations citation ON citation.id = packed.id
+    JOIN case_law_decisions decision ON decision.id = packed.citing_decision_id
+    WHERE packed.page_position = 1 OR packed.used_bytes <= ${LIMITS.caseLawDecisionSectionCacheMaxHeapBytes}
+    ORDER BY packed.page_position
     ${lock ? sql`FOR UPDATE OF citation` : sql``}
   `;
 };
@@ -953,76 +985,38 @@ const citationProjectionOfPage = () => {
       });
       contextualCitations.set(row.citingDecisionId, citations);
     }
-    const matches = citations?.filter(
-      (citation) =>
-        citation.citationText === citationText &&
-        (row.sectionIndex === null ||
-          row.sectionIndex === citation.sectionIndex),
-    );
-    const actual = matches?.length === 1 ? matches.at(0) : undefined;
-    const retypesHistoricalDocket =
-      storedType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
-      (actual?.identifierType === DECISION_IDENTIFIER_TYPES.ECLI ||
-        actual?.identifierType ===
-          DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER ||
-        actual?.identifierType ===
-          DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER);
-    if (
-      actual !== undefined &&
-      (storedType === undefined ||
-        row.normalizedIdentifierValue === null ||
-        retypesHistoricalDocket)
-    ) {
+    const actual = retainedCitationIdentity({
+      contextual: citations ?? [],
+      citationText,
+      sectionIndex: row.sectionIndex,
+      jurisdiction,
+      storedType,
+    });
+    if (actual === undefined) {
       return {
-        type: actual.identifierType,
-        ...citationReferenceIdentity({ ...actual, citingJurisdiction }),
+        type: row.identifierType,
+        normalizedValue: row.normalizedIdentifierValue,
+        citationKey: undefined,
       };
     }
-
-    const hasUsDocketShape =
-      readsUsReporterCitations(jurisdiction) &&
-      DECISION_DOCKET_GRAMMARS.USA.parse(citationText) !== null;
-    if (storedType !== undefined && row.normalizedIdentifierValue !== null) {
-      // Keep a complete extraction when the stored body cannot establish
-      // that the previous pass mistook a contextual identity for a docket.
-      const identity = citationReferenceIdentity({
+    return {
+      type: actual.identifierType,
+      ...citationReferenceIdentity({
+        ...actual,
         citationText,
-        identifierType: storedType,
-        identifierValue: citationText,
         citedCourtCountry,
         citingJurisdiction,
-      });
-      return {
-        type: storedType,
-        normalizedValue:
-          identity.usesUsDocketKey && hasUsDocketShape
-            ? identity.normalizedValue
-            : row.normalizedIdentifierValue,
-        citationKey:
-          identity.usesUsDocketKey && !hasUsDocketShape
-            ? row.citationKey
-            : identity.citationKey,
-      };
-    }
-
-    // Historical USA graph entries can use their recognized docket directly.
-    // The printed anchor alone cannot supply an extractor type or ECLI pin.
-    const rekeyLegacyUsDocket = storedType === undefined && hasUsDocketShape;
-    const citationKey = rekeyLegacyUsDocket
-      ? citationReferenceIdentity({
-          citationText,
-          identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-          identifierValue: citationText,
-          citedCourtCountry,
-          citingJurisdiction,
-        }).citationKey
-      : row.citationKey;
-    return {
-      type: row.identifierType,
-      normalizedValue: row.normalizedIdentifierValue,
-      citationKey,
+      }),
     };
   };
+};
+
+type CitationPageWriteRow = {
+  id: string;
+  type: string | null;
+  normalized_value: string | null;
+  citation_key: CitationKey | null;
+  write_citation_key: boolean;
 };
 
 const projectCitationPage = async (
@@ -1065,8 +1059,9 @@ const projectCitationPage = async (
         id: row.id,
         type,
         normalized_value: checked.value,
-        citation_key: citationKey,
-      };
+        citation_key: citationKey ?? null,
+        write_citation_key: citationKey !== undefined,
+      } satisfies CitationPageWriteRow;
     }),
   );
   // The citation's own stored value against its projection: a rewrite of the
@@ -1075,22 +1070,25 @@ const projectCitationPage = async (
     sql.raw("citation.normalized_identifier_value"),
     sql.raw("projected.normalized_value"),
   );
-  const storedCitationKeyUnchanged = sql`COALESCE(
+  const storedCitationKeyUnchanged = sql`(NOT projected.write_citation_key OR COALESCE(
     ${sameStoredCaseNumberKeySql(
       sql.raw("citation.citation_key"),
       sql.raw("projected.citation_key"),
     )},
     citation.citation_key IS NULL AND projected.citation_key IS NULL
-  )`;
-  await tx.execute(sql`
+  ))`;
+  const writtenCitationKey = sql`CASE WHEN projected.write_citation_key
+    THEN projected.citation_key ELSE citation.citation_key END`;
+  const repaired = executedRows(
+    await tx.execute(sql`
     WITH projected AS (
       SELECT * FROM jsonb_to_recordset(${projected}::text::jsonb) AS row(
-        id uuid, type varchar, normalized_value varchar, citation_key varchar
+        id uuid, type varchar, normalized_value varchar, citation_key varchar, write_citation_key boolean
       )
     )
     UPDATE case_law_citations citation
     SET identifier_type = projected.type,
-        citation_key = projected.citation_key,
+        citation_key = ${writtenCitationKey},
         normalized_identifier_value = projected.normalized_value,
         resolution_status = CASE
           WHEN citation.identifier_type IS NULL
@@ -1127,13 +1125,16 @@ const projectCitationPage = async (
       AND (citation.identifier_type IS DISTINCT FROM projected.type
         OR citation.normalized_identifier_value IS DISTINCT FROM projected.normalized_value
         OR NOT ${storedCitationKeyUnchanged})
-  `);
+    RETURNING citation.id
+  `),
+  ).length;
   const citationsScanned = checkpoint.citationsScanned + rows.length;
   await tx.execute(sql`
     UPDATE case_law_decision_identifier_backfills
     SET cursor_id = ${last.id}::uuid,
         citation_cursor_decision_id = ${last.citingDecisionId}::uuid,
         citations_scanned = ${citationsScanned},
+        repaired_count = repaired_count + ${repaired},
         updated_at = clock_timestamp()
     WHERE version = ${version}
   `);
@@ -1240,7 +1241,8 @@ const citationMismatchCount = (rows: readonly CitationRow[]): number => {
     return (
       row.identifierType !== expected.type ||
       row.normalizedIdentifierValue !== expected.normalizedValue ||
-      row.citationKey !== expected.citationKey
+      (expected.citationKey !== undefined &&
+        row.citationKey !== expected.citationKey)
     );
   }).length;
 };

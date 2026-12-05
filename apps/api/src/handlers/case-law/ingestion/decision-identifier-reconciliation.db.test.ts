@@ -14,6 +14,7 @@ import {
 } from "@/api/db/schema";
 import { resolveCitationBatch } from "@/api/handlers/case-law/citation-resolution";
 import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
+import { normalizeDecisionIdentifierValue } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   DECISION_IDENTIFIER_RECONCILIATION_COOLDOWN_MS,
   DECISION_IDENTIFIER_RECONCILIATION_GRACE_MS,
@@ -22,6 +23,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -160,7 +162,7 @@ beforeEach(async () => {
     id: citationId,
     citingDecisionId: citingId,
     citationText: CITED_ECLI,
-    citationKey: CITED_ECLI.toLowerCase(),
+    citationKey: legacyCitationKeyFixture(CITED_ECLI.toLowerCase()),
     resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
     resolutionAttemptedAt: new Date("2026-08-24T10:00:00.000Z"),
   });
@@ -192,8 +194,25 @@ test("a decision without identifier rows gets them on the next pass, and its ECL
         ),
       ),
   ).toEqual([{ value: CITED_ECLI }]);
-  // Both decisions lacked their rows and are older than the grace window.
-  expect(await lastCompletedRepairs()).toBe(2);
+  expect(
+    await db
+      .select({
+        type: caseLawCitations.identifierType,
+        normalizedValue: caseLawCitations.normalizedIdentifierValue,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, citationId)),
+  ).toEqual([
+    {
+      type: DECISION_IDENTIFIER_TYPES.ECLI,
+      normalizedValue: normalizeDecisionIdentifierValue(
+        DECISION_IDENTIFIER_TYPES.ECLI,
+        CITED_ECLI,
+      ),
+    },
+  ]);
+  // The pass repaired two aged decisions and the untyped ECLI citation.
+  expect(await lastCompletedRepairs()).toBe(3);
 
   await resolveCitationBatch(scopedDb, { limit: 100, after: null });
   expect(
@@ -209,7 +228,7 @@ test("a decision without identifier rows gets them on the next pass, and its ECL
 
 test("a pass over complete rows reports zero repairs", async () => {
   await completePass(startedAt);
-  expect(await lastCompletedRepairs()).toBe(2);
+  expect(await lastCompletedRepairs()).toBe(3);
   await completePass(await afterCooldown());
   expect(await lastCompletedRepairs()).toBe(0);
 });
@@ -218,7 +237,7 @@ test("decisions inside the grace window are repaired but not reported", async ()
   const recentId = createSafeId<"caseLawDecision">();
   const agedId = createSafeId<"caseLawDecision">();
   await completePass(startedAt);
-  expect(await lastCompletedRepairs()).toBe(2);
+  expect(await lastCompletedRepairs()).toBe(3);
   const thirdPass = await afterCooldown();
   await db.insert(caseLawDecisions).values([
     {
@@ -303,12 +322,12 @@ test("verification retries preserve repairs and pause a poison row until bounded
         ),
       )
   ).at(0);
-  expect(checkpoint?.repairedCount).toBe(2);
+  expect(checkpoint?.repairedCount).toBe(3);
 
   await db
     .update(caseLawDecisions)
     .set({ caseNumber: "IV. ÚS 2/26" })
     .where(eq(caseLawDecisions.id, poisonId));
   await completePass(new Date(new Date(paused.retryAfter).getTime() + 1));
-  expect(await lastCompletedRepairs()).toBe(3);
+  expect(await lastCompletedRepairs()).toBe(4);
 });

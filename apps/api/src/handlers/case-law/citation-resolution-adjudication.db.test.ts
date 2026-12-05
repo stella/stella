@@ -26,6 +26,7 @@ import {
 } from "@/api/handlers/case-law/citation-resolution-status";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -260,50 +261,50 @@ beforeAll(
         id: oneFileCitation,
         citingDecisionId: citing,
         citationText: "II. ÚS 2766/14",
-        citationKey: "iiús2766/14",
+        citationKey: legacyCitationKeyFixture("iiús2766/14"),
       },
       {
         id: twinCitation,
         citingDecisionId: citing,
         citationText: "III. ÚS 10/16",
-        citationKey: "iiiús10/16",
+        citationKey: legacyCitationKeyFixture("iiiús10/16"),
       },
       {
         id: untypedCitation,
         citingDecisionId: citing,
         citationText: "IV. ÚS 20/16",
-        citationKey: "ivús20/16",
+        citationKey: legacyCitationKeyFixture("ivús20/16"),
       },
       {
         id: crossCourtCitation,
         citingDecisionId: citing,
         citationText: "I. ÚS 30/16",
-        citationKey: "iús30/16",
+        citationKey: legacyCitationKeyFixture("iús30/16"),
       },
       {
         id: crowdedCitation,
         citingDecisionId: citing,
         citationText: "Pl. ÚS 50/16",
-        citationKey: "plús50/16",
+        citationKey: legacyCitationKeyFixture("plús50/16"),
       },
       {
         id: beforeNalezCitation,
         citingDecisionId: lateCiting,
         citationText: "II. ÚS 2766/14",
-        citationKey: "iiús2766/14",
+        citationKey: legacyCitationKeyFixture("iiús2766/14"),
       },
       {
         id: hintOrderCitation,
         citingDecisionId: hintCiting,
         citationText: "I. ÚS 60/16",
-        citationKey: "iús60/16",
+        citationKey: legacyCitationKeyFixture("iús60/16"),
         citedDecisionTypeHint: CITATION_DECISION_TYPE_HINT.ORDER,
       },
       {
         id: hintNalezCitation,
         citingDecisionId: hintCiting,
         citationText: "I. ÚS 60/16",
-        citationKey: "iús60/16",
+        citationKey: legacyCitationKeyFixture("iús60/16"),
         citedDecisionTypeHint: CITATION_DECISION_TYPE_HINT.MERITS,
         sectionIndex: 2,
       },
@@ -311,21 +312,21 @@ beforeAll(
         id: hintTwoOrdersCitation,
         citingDecisionId: hintCiting,
         citationText: "II. ÚS 2766/14",
-        citationKey: "iiús2766/14",
+        citationKey: legacyCitationKeyFixture("iiús2766/14"),
         citedDecisionTypeHint: CITATION_DECISION_TYPE_HINT.ORDER,
       },
       {
         id: hintTwinCitation,
         citingDecisionId: hintCiting,
         citationText: "III. ÚS 10/16",
-        citationKey: "iiiús10/16",
+        citationKey: legacyCitationKeyFixture("iiiús10/16"),
         citedDecisionTypeHint: CITATION_DECISION_TYPE_HINT.MERITS,
       },
       {
         id: hintNoneCitation,
         citingDecisionId: hintCiting,
         citationText: "I. ÚS 60/16",
-        citationKey: "iús60/16",
+        citationKey: legacyCitationKeyFixture("iús60/16"),
         citedDecisionTypeHint: CITATION_DECISION_TYPE_HINT.JUDGMENT,
         sectionIndex: 3,
       },
@@ -461,7 +462,7 @@ test("the Slovak spelling of the file structure resolves the same way", async ()
     id: skCitation,
     citingDecisionId: skCiting,
     citationText: "II. ÚS 40/16",
-    citationKey: "iiús40/16",
+    citationKey: legacyCitationKeyFixture("iiús40/16"),
   });
 
   const counts = await runCitationGraphTransaction(

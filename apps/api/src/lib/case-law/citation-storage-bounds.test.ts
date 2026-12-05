@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import type { normalizeUsDocketKeys } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -17,6 +18,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { citationRowOf } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import { createSafeId } from "@/api/lib/branded-types";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 
 import {
   assertCitationStorageField,
@@ -31,6 +33,23 @@ const text = (maximum: number) =>
       maxLength: maximum,
     })
     .map((parts) => parts.join(""));
+
+test("comparison keys cannot populate the citation key column", () => {
+  type StoredKey = NonNullable<
+    (typeof caseLawCitations.$inferInsert)["citationKey"]
+  >;
+  const bareKeyCanWrite = false satisfies ReturnType<
+    typeof bareCitationKey
+  > extends StoredKey
+    ? true
+    : false;
+  const usKeyCanWrite = false satisfies ReturnType<
+    typeof normalizeUsDocketKeys
+  >[number] extends StoredKey
+    ? true
+    : false;
+  expect([bareKeyCanWrite, usKeyCanWrite]).toEqual([false, false]);
+});
 
 test("all persisted citation key columns share the schema-derived width", () => {
   expect(caseLawDecisions.citationKey.length).toBe(CITATION_STORAGE_WIDTHS.key);
@@ -59,6 +78,7 @@ test("citation keys preserve exact fitting identities and null oversized identit
           ? bare
           : null;
       expect(citationKeyOf(value)).toBe(expected);
+      expect<string | null>(citationFixtureKeyOf(value)).toBe(expected);
       expect(
         decisionCitationKeyOf({
           caseNumber: value,
@@ -74,6 +94,10 @@ test("key generation nulls oversized identities at exact character boundaries", 
     const exact = character.repeat(CITATION_STORAGE_WIDTHS.key);
     expect(citationKeyOf(exact)).toBe(bareCitationKey(exact));
     expect(citationKeyOf(exact + character)).toBeNull();
+    expect<string | null>(citationFixtureKeyOf(exact)).toBe(
+      bareCitationKey(exact),
+    );
+    expect(citationFixtureKeyOf(exact + character)).toBeNull();
     expect(
       decisionCitationKeyOf({
         caseNumber: exact + character,
@@ -125,7 +149,8 @@ test("citation row projection either fits every column or refuses before SQL", (
         hint: fc.option(text(160), { nil: null }),
         identifier: text(300),
       }),
-      ({ printed, key, hint, identifier }) => {
+      ({ printed, key: keyInput, hint, identifier }) => {
+        const key = keyInput === null ? null : citationFixtureKeyOf(keyInput);
         const row = citationRowOf(decisionId, {
           verdict: null,
           citedPart: "not-stated",
@@ -153,8 +178,6 @@ test("citation row projection either fits every column or refuses before SQL", (
         });
         const fits =
           Array.from(printed).length <= CITATION_STORAGE_WIDTHS.text &&
-          (key === null ||
-            Array.from(key).length <= CITATION_STORAGE_WIDTHS.key) &&
           (hint === null ||
             Array.from(hint).length <= CITATION_STORAGE_WIDTHS.courtHint) &&
           Array.from(identifier).length <=
@@ -175,12 +198,10 @@ test("citation row projection either fits every column or refuses before SQL", (
 
 const project = ({
   printed = "citation",
-  key = "key",
   hint = "court",
   identifier = "reference",
 }: {
   printed?: string;
-  key?: string;
   hint?: string;
   identifier?: string;
 }) =>
@@ -190,7 +211,7 @@ const project = ({
     reference: {
       index: 0,
       printed,
-      citationKey: key,
+      citationKey: citationFixtureKeyOf("key"),
       identifiers: [
         {
           type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
@@ -213,7 +234,6 @@ const project = ({
 test("each citation row field is checked independently at its schema boundary", () => {
   for (const { field, input, column } of [
     { field: "text", input: "printed", column: "citationText" },
-    { field: "key", input: "key", column: "citationKey" },
     { field: "courtHint", input: "hint", column: "citedCourtHint" },
     {
       field: "normalizedIdentifier",
