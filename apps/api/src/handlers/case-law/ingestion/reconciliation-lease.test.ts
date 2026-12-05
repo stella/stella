@@ -19,17 +19,20 @@ import {
 } from "@/api/lib/case-law/publication-ranges";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { withRenewingCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { logger } from "@/api/lib/observability/logger";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { runReconciliationWorkUnit } from "./reconciliation-engine";
 
 const SLICE = "2026-01-02";
+const ANNUAL_RETRY = { slice: "2018", tip: "2026" } as const;
 const ADAPTER_KEY = "engine-fixture";
 const MINUTE_MS = 60_000;
 
 const leaseFixture = (
   pilot = false,
   startedAt = new Date(`${SLICE}T00:00:00Z`),
+  annualRetry?: typeof ANNUAL_RETRY,
 ) => {
   let nowMs = startedAt.getTime();
   const clock = spyOn(Temporal.Now, "instant").mockImplementation(() =>
@@ -94,7 +97,8 @@ const leaseFixture = (
             ?.at(1);
           leaseToken = String(params.at(Number(tokenParam) - 1));
           state.leaseExpiresAtMs = expiresAt;
-          expect(expiresAt).toBe(nowMs + 60 * MINUTE_MS);
+          expect(expiresAt).toBeGreaterThan(nowMs);
+          expect(expiresAt).toBeLessThanOrEqual(nowMs + 60 * MINUTE_MS);
           return { rows: [[sourceId]] };
         }
         if (leaseToken !== undefined && params.includes(leaseToken)) {
@@ -219,6 +223,18 @@ const leaseFixture = (
             ]),
         };
       }
+      if (
+        annualRetry !== undefined &&
+        query.startsWith(
+          'select "slice", "checked_at" from "case_law_coverage_slices"',
+        )
+      ) {
+        return {
+          rows: query.includes('"walk_error" is not null')
+            ? [[annualRetry.slice, new Date(nowMs - 2 * 24 * 60 * MINUTE_MS)]]
+            : [[annualRetry.tip, new Date(nowMs)]],
+        };
+      }
       expect(query).toStartWith("select ");
       return { rows: [] };
     });
@@ -266,16 +282,23 @@ const leaseFixture = (
   const run = async (
     listSlicePage: SourceReconciliation["listSlicePage"],
     signal?: AbortSignal,
+    waitForTurnTimer?: typeof waitForLeaseTimer,
   ) =>
     await runReconciliationWorkUnit({
       adapterKey: pilot ? "cz-us" : ADAPTER_KEY,
       sourceId,
       reconciliation: {
         revisionOf: (payload) => payload,
-        firstSlice: slice,
-        sliceOf: () => slice,
-        nextSlice: () => null,
-        previousSlice: () => null,
+        firstSlice: annualRetry?.slice ?? slice,
+        sliceOf: () => annualRetry?.tip ?? slice,
+        nextSlice: (key) =>
+          annualRetry !== undefined && key === annualRetry.slice
+            ? annualRetry.tip
+            : null,
+        previousSlice: (key) =>
+          annualRetry !== undefined && key === annualRetry.tip
+            ? annualRetry.slice
+            : null,
         tipWindowDays: 1,
         listSlicePage,
         buildDecision,
@@ -287,6 +310,7 @@ const leaseFixture = (
       fetchDelayMs: 0,
       sleep: async () => await Promise.resolve(),
       waitForLeaseTimer,
+      waitForTurnTimer,
       signal,
     });
   return {
@@ -342,6 +366,93 @@ test.each([
     expect(fixture.withdrawalReads).toHaveLength(
       kind === "verified-empty" ? 1 : 0,
     );
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
+test("the listing watchdog cancels an unbounded annual retry and logs its source", async () => {
+  const fixture = leaseFixture(false, undefined, ANNUAL_RETRY);
+  const info = spyOn(logger, "info");
+  const warn = spyOn(logger, "warn");
+  const entered = Promise.withResolvers<undefined>();
+  const page = Promise.withResolvers<{ items: []; totalPages: 1 }>();
+  const release = Promise.withResolvers<undefined>();
+  fixture.state.beforeRelease = async () => await release.promise;
+  const listSlicePage = mock(async ({ slice }: { slice: string }) => {
+    expect(slice).toBe(ANNUAL_RETRY.slice);
+    entered.resolve(undefined);
+    return await page.promise;
+  });
+  try {
+    const turn = fixture.run(
+      listSlicePage,
+      undefined,
+      fixture.waitForLeaseTimer,
+    );
+    await entered.promise;
+    await fixture.advance(1);
+    await fixture.advance(6);
+    expect(info.mock.calls.map(([event]) => event)).not.toContain(
+      "case_law.reconciliation.turn_finished",
+    );
+    await fixture.advance(1);
+    expect(await turn).toMatchObject({
+      type: "aborted",
+      cause: {
+        type: "phase-wedge",
+        phase: "listing",
+        slice: ANNUAL_RETRY.slice,
+      },
+    });
+    expect(warn).toHaveBeenCalledWith(
+      "case_law.reconciliation.turn_wedged",
+      expect.objectContaining({ adapterKey: ADAPTER_KEY, phase: "listing" }),
+    );
+    const source = expect.objectContaining({ adapterKey: ADAPTER_KEY });
+    expect(info).toHaveBeenCalledWith(
+      "case_law.reconciliation.turn_started",
+      source,
+    );
+    expect(info).toHaveBeenCalledWith(
+      "case_law.reconciliation.turn_progress",
+      source,
+    );
+    expect(info).toHaveBeenCalledWith(
+      "case_law.reconciliation.turn_finished",
+      expect.objectContaining({
+        adapterKey: ADAPTER_KEY,
+        outcome: "aborted",
+        pages: 0,
+        walkReason: "retry",
+        stopKind: "phase-wedge",
+        durationMs: 8 * MINUTE_MS,
+      }),
+    );
+    page.resolve({ items: [], totalPages: 1 });
+    release.resolve(undefined);
+    await fixture.advance(0);
+    expect(listSlicePage).toHaveBeenCalledTimes(1);
+    expect(fixture.ledgerWrites).toEqual([]);
+    expect(fixture.events).toContain("released");
+  } finally {
+    info.mockRestore();
+    warn.mockRestore();
+    fixture.clock.mockRestore();
+  }
+});
+
+test("completed pages keep a slow listing within its progress window", async () => {
+  const fixture = leaseFixture();
+  const listSlicePage = mock(async () => {
+    await fixture.advance(5);
+    return { items: [], totalPages: 2, publisherCount: 0 };
+  });
+  try {
+    expect(
+      await fixture.run(listSlicePage, undefined, fixture.waitForLeaseTimer),
+    ).toMatchObject({ type: "worked", summary: { slice: SLICE } });
+    expect(listSlicePage).toHaveBeenCalledTimes(4);
   } finally {
     fixture.clock.mockRestore();
   }

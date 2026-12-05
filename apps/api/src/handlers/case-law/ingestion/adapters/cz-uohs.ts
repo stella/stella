@@ -1863,6 +1863,7 @@ export const czUohsAdapter = defineSourceAdapter({
     wholeSource: {
       slice: "all",
       ingestBudget: CZ_UOHS_WHOLE_SOURCE_INGEST_BUDGET,
+      listingPageLimit: 1,
       crawlRecovery: "same-complete-listing",
       dailyDocumentRequests: CZ_UOHS_DAILY_DOCUMENT_REQUESTS,
       documentRequestsOf: czUohsDocumentRequestsOf,

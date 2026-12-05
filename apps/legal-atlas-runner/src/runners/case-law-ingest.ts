@@ -53,12 +53,12 @@ import {
   startDocumentFetchBudget,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
-import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   RECONCILIATION_INGEST_BUDGET_MS,
   RECONCILIATION_LISTING_WORST_CASE_MS,
   RECONCILIATION_UNIT_SETTLE_MS,
   runReconciliationWorkUnit,
+  type SliceRetrySchedule,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   createSourceStoredTotalMaintenanceRuntime,
@@ -76,7 +76,10 @@ import {
 } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { backfillSearchIndex } from "@/api/lib/legal-search/case-law-search-index";
-import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  SOURCE_LEASE_RENEWAL_TIMEOUT_MS,
+  withCaseLawSourceIngestionLease,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   hasPendingDeferredDocuments,
   scopedPendingDocumentTierLoaders,
@@ -135,7 +138,6 @@ import {
   RECOMPUTE_OUTCOME,
   type RecomputeOutcome,
 } from "./recompute-schedule";
-import { createSettlingDeadlineSignal } from "./settling-deadline";
 import {
   DEFERRED_DOCUMENT_DRAIN_TIMING,
   runDeferredDocumentDrain,
@@ -330,19 +332,13 @@ const SEARCH_INDEX_HARD_DEADLINE_MS = Math.max(
     (LEGAL_ATLAS_RUNNER_ENV.dbBackfillTransactionTimeoutMs +
       BACKFILL_DEADLINE_TRANSACTION_GRACE_MS),
 );
-// Summed from the engine's own phase bounds rather than restated, so this can
-// never drift underneath what a healthy unit does — which is the whole failure
-// this backstop had: a merely-large walk read as a wedge and took the process
-// down with it. Listing dominates, and cannot be given a clock of its own (it
-// has nowhere to resume from), so the deadline clears its worst case instead.
-// Large, and correctly so: a backstop that fires before healthy work finishes
-// is not a safety net, it is the fault.
-const RECONCILIATION_HARD_DEADLINE_MS =
+// Process backstop for the turn supervisor itself, after its deadline and
+// bounded cancellation grace have both had time to run.
+const RECONCILIATION_HARD_BACKSTOP_MS =
   RECONCILIATION_LISTING_WORST_CASE_MS +
   RECONCILIATION_INGEST_BUDGET_MS +
-  RECONCILIATION_UNIT_SETTLE_MS;
-const RECONCILIATION_ABORT_SETTLE_MARGIN_MS = RECONCILIATION_UNIT_SETTLE_MS;
-
+  RECONCILIATION_UNIT_SETTLE_MS +
+  2 * SOURCE_LEASE_RENEWAL_TIMEOUT_MS;
 type Semaphore = {
   acquire: (signal?: AbortSignal) => Promise<void>;
   release: () => void;
@@ -1547,16 +1543,9 @@ export const runCaseLawIngest = async (
       reconcilable.push({
         adapterKey,
         runWorkUnit: async () => {
-          const signal = AbortSignal.any([
-            drainController.signal,
-            createSettlingDeadlineSignal({
-              hardDeadlineMs: RECONCILIATION_HARD_DEADLINE_MS,
-              settleMarginMs: RECONCILIATION_ABORT_SETTLE_MARGIN_MS,
-            }),
-          ]);
           const outcome = await runWithHardDeadline(
             "case-law-reconciliation",
-            RECONCILIATION_HARD_DEADLINE_MS,
+            RECONCILIATION_HARD_BACKSTOP_MS,
             async () =>
               await runReconciliationWorkUnit({
                 adapterKey,
@@ -1570,7 +1559,7 @@ export const runCaseLawIngest = async (
                   await Bun.sleep(ms);
                 },
                 sliceRetries,
-                signal,
+                signal: drainController.signal,
               }),
           );
           switch (outcome.type) {

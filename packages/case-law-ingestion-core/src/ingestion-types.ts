@@ -1380,6 +1380,8 @@ export type SourceSliceWalk = {
 export type WholeSourceSlice = {
   readonly slice: string;
   readonly ingestBudget: number;
+  /** Maximum pages in each pass of the whole-source listing. */
+  readonly listingPageLimit?: number;
   /**
    * This slice reads the same complete listing the crawl can attest in a
    * committed checkpoint. A fresh attestation can make a failed slice
