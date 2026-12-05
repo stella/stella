@@ -9,6 +9,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   encodeSourceRawEnvelope,
+  listingIdentityKey,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { parseFormexBibliography } from "@stll/case-law-parsers/eu-ecj-formex-bibliography";
@@ -16,13 +17,16 @@ import { parseEcjNotice } from "@stll/case-law-parsers/eu-ecj-notice";
 import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { sha256Hex as legacySha256Hex } from "@stll/sha256/node";
+import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/root";
 import {
+  caseLawDecisionJudges,
   caseLawDecisions,
   caseLawIndexJobs,
+  caseLawReconciliationItems,
   caseLawSources,
   databaseBackfillStates,
   euCompletionApprovals,
@@ -48,18 +52,21 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { zstdCompressAsync } from "@/api/lib/compression";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { RECONCILIATION_PART_RETRY } from "@/api/lib/legal-search/reconciliation-store";
 import { isUsableStaticCredential } from "@/api/lib/s3/credentials";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   openGatedTestDatabase,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import { EU_ECJ_BINDING } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import {
   guardPostgresSuiteSeeding,
   insertProjectedFixtureDecisions,
 } from "@/api/tests/helpers/corpus-projection-seeding-guard-postgres";
 import { runEuCompletionTickFixture } from "@/api/tests/helpers/eu-completion-tick";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -214,11 +221,25 @@ if (!databaseUrl || !enabled) {
       return startFakeS3();
     };
 
+    const readCompletionCapture = async (part: "html" | "fmx.xml") =>
+      new TextDecoder().decode(
+        Bun.gunzipSync(
+          await Bun.file(
+            new URL(
+              `../handlers/case-law/ingestion/parsers/__fixtures__/eu-ecj/${EU_ECJ_BINDING.celex.value}.en.${part}.gz`,
+              import.meta.url,
+            ),
+          ).bytes(),
+        ),
+      );
+
     const createCompletionDecisionFixture = async (
       sourceId: SafeId<"caseLawSource">,
       options: {
         offloaded?: { textS3Key?: string; astS3Key?: string };
-        pendingFormex?: boolean;
+        pendingPart?: "notice" | "formex";
+        coherentCapture?: true;
+        useCanonicalWriter?: true;
       } = {},
     ) => {
       const store = createEuCompletionStore({
@@ -228,42 +249,53 @@ if (!databaseUrl || !enabled) {
       const pendingRead = {
         type: "unavailable",
         scope: "part",
-        cause: { kind: "status", status: 503 },
+        cause: {
+          kind: "status",
+          status: options.pendingPart === "notice" ? 500 : 503,
+        },
         consecutiveCycles: 1,
       };
-      const pendingParts =
-        options.pendingFormex === true
-          ? {
-              notice: await (
-                await successfulPublisher(
-                  "https://publications.europa.eu/resource/celex/62021CJ0128",
-                )
-              ).text(),
-              "formex-state": "formex:pending",
-              "formex-pending-cause": JSON.stringify(pendingRead),
-            }
-          : {};
+      const pendingParts: Record<string, string> = {};
+      if (options.pendingPart !== undefined) {
+        const part = options.pendingPart;
+        if (part === "formex") {
+          const notice = await successfulPublisher(
+            "https://publications.europa.eu/resource/celex/62021CJ0128",
+          );
+          pendingParts["notice"] = await notice.text();
+        }
+        pendingParts[`${part}-state`] = `${part}:pending`;
+        pendingParts[`${part}-pending-cause`] = JSON.stringify(pendingRead);
+      }
       const payload = encodeSourceRawEnvelope({
         ...pendingParts,
-        document: await Bun.file(
-          new URL(
-            "../handlers/case-law/ingestion/adapters/__fixtures__/eu-ecj-fulltext-en.html",
-            import.meta.url,
-          ),
-        ).text(),
+        document: options.coherentCapture
+          ? await readCompletionCapture("html")
+          : await Bun.file(
+              new URL(
+                "../handlers/case-law/ingestion/adapters/__fixtures__/eu-ecj-fulltext-en.html",
+                import.meta.url,
+              ),
+            ).text(),
       });
-      const metadata = {
-        celex: "62021CJ0128",
-        ecli: "ECLI:EU:C:2024:49",
-        decisionDate: "2024-01-18",
-      };
+      const metadata = options.coherentCapture
+        ? {
+            celex: EU_ECJ_BINDING.celex.value,
+            ecli: EU_ECJ_BINDING.ecli.value,
+            decisionDate: EU_ECJ_BINDING.date.value,
+          }
+        : {
+            celex: "62021CJ0128",
+            ecli: "ECLI:EU:C:2024:49",
+            decisionDate: "2024-01-18",
+          };
       if (euEcjAdapter.reparseStoredRaw === undefined) {
         panic("EU adapter has no stored-raw parser");
       }
       const parsed = await euEcjAdapter.reparseStoredRaw({
         raw: new TextEncoder().encode(payload),
         contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-        caseNumber: "C-128/21",
+        caseNumber: options.coherentCapture ? "C-128/22" : "C-128/21",
         sourceDocumentId: null,
         language: "en",
         court: "Court of Justice",
@@ -278,43 +310,73 @@ if (!databaseUrl || !enabled) {
         panic("Canonical EU fixture failed to parse");
       }
       const candidate = parsed.result;
-      const id = createSafeId<"caseLawDecision">();
-      await insertProjectedFixtureDecisions(db, [
-        {
-          id,
-          sourceId,
-          caseNumber: candidate.caseNumber,
-          sourceDocumentId: candidate.sourceDocumentId,
-          court: candidate.court,
-          country: candidate.country,
-          language: candidate.language,
-          ecli: candidate.ecli,
-          decisionDate: candidate.decisionDate,
-          decisionType: candidate.decisionType,
-          sourceUrl: candidate.sourceUrl,
-          documentUrl: candidate.documentUrl,
-          metadata,
-          ...options.offloaded,
-          ...(options.pendingFormex === true
-            ? {
-                sourceRaw: payload,
-                sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-                fulltext: candidate.fulltext,
-                metadata: {
-                  ...metadata,
-                  _stellaPartialObservation: { detail: "secondary-pending" },
-                  readOutcome: pendingRead,
-                },
-              }
-            : {}),
-          parserVersion: 1,
-        },
-      ]);
+      if (options.useCanonicalWriter) {
+        const scopedDb = createIngestionDb(markRlsDatabase(db));
+        const lease =
+          (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+          panic("Fixture failed to acquire canonical writer lease");
+        const signal = AbortSignal.timeout(20_000);
+        try {
+          const observationOrder = await allocateSourceObservationOrder({
+            scopedDb,
+            sourceId,
+            leaseToken: lease.leaseToken,
+          });
+          const written = (
+            await processDecision({
+              input: candidate,
+              scopedDb,
+              sourceId,
+              observedAt: new Date(createTestClock().now()),
+              observationOrder,
+              signal,
+              s3Policy: { mode: "replay-strict", signal },
+              refresh: DECISION_REFRESH.ALWAYS,
+            })
+          ).unwrap();
+          expect(written.inserted).toBe(true);
+        } finally {
+          await lease.release();
+        }
+      } else {
+        const id = createSafeId<"caseLawDecision">();
+        await insertProjectedFixtureDecisions(db, [
+          {
+            id,
+            sourceId,
+            caseNumber: candidate.caseNumber,
+            sourceDocumentId: candidate.sourceDocumentId,
+            court: candidate.court,
+            country: candidate.country,
+            language: candidate.language,
+            ecli: candidate.ecli,
+            decisionDate: candidate.decisionDate,
+            decisionType: candidate.decisionType,
+            sourceUrl: candidate.sourceUrl,
+            documentUrl: candidate.documentUrl,
+            metadata,
+            ...options.offloaded,
+            ...(options.pendingPart !== undefined
+              ? {
+                  sourceRaw: payload,
+                  sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+                  fulltext: candidate.fulltext,
+                  metadata: {
+                    ...metadata,
+                    _stellaPartialObservation: { detail: "secondary-pending" },
+                    readOutcome: pendingRead,
+                  },
+                }
+              : {}),
+            parserVersion: 1,
+          },
+        ]);
+      }
       const row = (
         await db
           .select()
           .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.id, id))
+          .where(eq(caseLawDecisions.sourceId, sourceId))
       ).at(0);
       if (row === undefined) {
         panic("Missing completion fixture decision");
@@ -326,7 +388,9 @@ if (!databaseUrl || !enabled) {
       options: {
         offloaded?: { textS3Key?: string; astS3Key?: string };
         receiptStage?: "fetched" | "pending";
-        pendingFormex?: boolean;
+        pendingPart?: "notice" | "formex";
+        coherentCapture?: true;
+        useCanonicalWriter?: true;
       } = {},
     ) => {
       const { store, row, candidate, payload } =
@@ -414,33 +478,16 @@ if (!databaseUrl || !enabled) {
     ) => {
       const readClock =
         options.clock ?? (() => Temporal.Now.instant().epochMilliseconds);
-      let nextSendAt = 0;
-      let cooldownUntil = 0;
-      const reservations: number[] = [];
+      const {
+        redis,
+        admissions: reservations,
+        cooldownUntil,
+      } = publisherGateRedisFixture(readClock);
       const dependencies = {
-        redis: () => ({
-          send: (_command: string, args: string[]) => {
-            const clock = readClock();
-            if (args.at(2)?.endsWith(":cooldown")) {
-              const delay = args.at(3);
-              if (delay !== undefined) {
-                cooldownUntil = Math.max(cooldownUntil, clock + Number(delay));
-                return cooldownUntil;
-              }
-              if (args.at(0)?.includes("return untilAt > now")) {
-                return cooldownUntil > clock ? cooldownUntil : 0;
-              }
-              return Math.max(0, cooldownUntil - clock);
-            }
-            const slot = Math.max(clock, nextSendAt, cooldownUntil);
-            reservations.push(slot);
-            nextSendAt = slot + Number(args.at(-1));
-            return slot - clock;
-          },
-        }),
+        redis: () => redis,
         sleep: options.sleep ?? abortableSleep,
       };
-      return { dependencies, reservations, cooldownUntil: () => cooldownUntil };
+      return { dependencies, reservations, cooldownUntil };
     };
     const withPublisher = async (options: {
       respond: (url: string, init?: RequestInit) => Promise<Response>;
@@ -779,7 +826,6 @@ if (!databaseUrl || !enabled) {
       { surface: "formex", status: 403, evidence: "status" },
       { surface: "formex", status: 200, evidence: "challenge" },
       { surface: "formex", status: 200, evidence: "retry-after" },
-      { surface: "formex", status: 503, evidence: "status" },
     ] as const)(
       "HTTP $status $evidence at the final $surface response stops before the adjacent document",
       async ({ surface, status, evidence }) => {
@@ -1250,13 +1296,264 @@ if (!databaseUrl || !enabled) {
       });
     }, 30_000);
 
+    // timeout: Runs the supervised scheduler and its receipt selection against PostgreSQL.
+    test.each(["fresh", "queued"] as const)(
+      "scheduled completion leaves a %s receipt to the exhausted reconciliation retry",
+      async (stage) => {
+        await withSource(async (sourceId) => {
+          const storage = startCompletionFixtureStorage();
+          try {
+            const { row, receipt } = await fetchedApprovedFixture(sourceId, {
+              pendingPart: "notice",
+              receiptStage: "pending",
+            });
+            if (stage === "fresh") {
+              await db
+                .delete(euCompletionReceipts)
+                .where(eq(euCompletionReceipts.id, receipt.id));
+            }
+            const identityKey =
+              listingIdentityKey({
+                type: "document",
+                sourceDocumentId:
+                  row.sourceDocumentId ?? panic("Expected publisher identity"),
+              }) ?? panic("Expected a keyable publisher identity");
+            await db.insert(caseLawReconciliationItems).values({
+              id: createSafeId<"caseLawReconciliationItem">(),
+              sourceId,
+              slice: "2023",
+              identityKey,
+              payload: { celex: EU_ECJ_BINDING.celex.value, language: "en" },
+              status: "terminal",
+              attempts: 3,
+              lastError: RECONCILIATION_PART_RETRY.EXHAUSTED,
+            });
+            const gate = fixtureGate();
+            await withPublisher({
+              respond: async () =>
+                panic("Exhausted retry must own the publisher read"),
+              run: async (sent) => {
+                const report = await withPublisherGateFixture(
+                  gate.dependencies,
+                  async () =>
+                    await runEuCompletionTickFixture(
+                      AbortSignal.timeout(20_000),
+                      healthyCompletionFixture,
+                    ),
+                );
+                expect(report).toMatchObject({ attempted: 0, requests: 0 });
+                expect(sent).toEqual([]);
+                const applyReceipts = await db
+                  .select()
+                  .from(euCompletionReceipts)
+                  .where(
+                    and(
+                      eq(euCompletionReceipts.sourceId, sourceId),
+                      eq(euCompletionReceipts.mode, "apply"),
+                    ),
+                  );
+                expect(applyReceipts).toEqual(
+                  stage === "fresh" ? [] : [receipt],
+                );
+              },
+            });
+          } finally {
+            storage.stop();
+          }
+        });
+      },
+      30_000,
+    );
+
+    // timeout: Applies a supervised completion cycle through PostgreSQL.
+    test("a pending notice with a new read failure remains retryable", async () => {
+      await withSource(async (sourceId) => {
+        const storage = startCompletionFixtureStorage();
+        try {
+          const { row, receipt, store } = await fetchedApprovedFixture(
+            sourceId,
+            {
+              pendingPart: "notice",
+              receiptStage: "pending",
+            },
+          );
+          const gate = fixtureGate();
+          await withPublisher({
+            respond: async (url, init) =>
+              url.includes("/resource/celex/")
+                ? new Response("<NOTICE/>", {
+                    headers: { "Content-Type": "application/xml" },
+                  })
+                : await successfulPublisher(url, init),
+            run: async (sent) => {
+              const report = await withPublisherGateFixture(
+                gate.dependencies,
+                async () =>
+                  await runEuCompletionTickFixture(
+                    AbortSignal.timeout(20_000),
+                    healthyCompletionFixture,
+                  ),
+              );
+              expect(report).toMatchObject({
+                attempted: 1,
+                applied: 0,
+                reviewRequired: 0,
+                failed: 0,
+                retries: 1,
+                requests: 3,
+              });
+              expect(sent.at(-1)?.url).toContain("/resource/celex/");
+              const saved = await store.getReceipt(receipt.id);
+              expect(saved).toMatchObject({
+                status: "failed-backoff",
+                completedAt: null,
+                detail: "publisher-part",
+                payload: null,
+                writtenSourceHash: null,
+              });
+              expect(saved.retryAt).toBeInstanceOf(Date);
+              expect(
+                (await store.loadSourceGateState(sourceId)).holdUntil,
+              ).toBeNull();
+              const current = (
+                await db
+                  .select()
+                  .from(caseLawDecisions)
+                  .where(eq(caseLawDecisions.id, row.id))
+              ).at(0);
+              expect(current).toEqual(row);
+            },
+          });
+        } finally {
+          storage.stop();
+        }
+      });
+    }, 30_000);
+
+    // timeout: Runs both an approved partial write and the later part completion through PostgreSQL and the corpus mirror.
+    test("the scheduled full completion writes the notice while Formex is pending", async () => {
+      await withSource(async (sourceId) => {
+        const storage = startCompletionFixtureStorage();
+        try {
+          const { row, receipt, store } = await fetchedApprovedFixture(
+            sourceId,
+            {
+              pendingPart: "notice",
+              receiptStage: "pending",
+              coherentCapture: true,
+            },
+          );
+          const gate = fixtureGate();
+          let partAvailable = false;
+          await withPublisher({
+            respond: async (url, init) => {
+              if (url.includes("sparql")) {
+                return Response.json({
+                  results: { bindings: [EU_ECJ_BINDING] },
+                });
+              }
+              if (url.endsWith("/DOC_1")) {
+                return partAvailable
+                  ? new Response(await readCompletionCapture("fmx.xml"), {
+                      headers: { "Content-Type": "application/xml" },
+                    })
+                  : new Response(null, { status: 503 });
+              }
+              if (url.includes("/resource/cellar/")) {
+                return new Response(await readCompletionCapture("html"), {
+                  headers: { "Content-Type": "application/xhtml+xml" },
+                });
+              }
+              return await successfulPublisher(url, init);
+            },
+            run: async (sent) => {
+              const tick = async () =>
+                await withPublisherGateFixture(
+                  gate.dependencies,
+                  async () =>
+                    await runEuCompletionTickFixture(
+                      AbortSignal.timeout(20_000),
+                      healthyCompletionFixture,
+                    ),
+                );
+              const selectDecision = async () =>
+                (
+                  await db
+                    .select()
+                    .from(caseLawDecisions)
+                    .where(eq(caseLawDecisions.id, row.id))
+                ).at(0);
+              const first = await tick();
+              expect(first).toMatchObject({
+                status: "completed",
+                attempted: 1,
+                applied: 1,
+                requests: 4,
+              });
+              const pending = await selectDecision();
+              expect(pending?.fulltext).toBe(row.fulltext);
+              expect(pending?.metadata).toMatchObject({
+                _stellaPartialObservation: { detail: "secondary-pending" },
+                readOutcome: {
+                  type: "unavailable",
+                  scope: "part",
+                  cause: { kind: "status", status: 503 },
+                },
+              });
+              expect(pending?.metadata?.["noticeCelex"]).toBeDefined();
+              expect(pending?.metadata?.["formexCelex"]).toBeUndefined();
+              expect(await store.getReceipt(receipt.id)).toMatchObject({
+                status: "applied",
+                target: "full",
+                completionSourceHash: null,
+              });
+              expect(
+                (await store.loadSourceGateState(sourceId)).holdUntil,
+              ).toBeNull();
+
+              const firstRequests = sent.length;
+              partAvailable = true;
+              const second = await tick();
+              const receipts = await db
+                .select({
+                  status: euCompletionReceipts.status,
+                  detail: euCompletionReceipts.detail,
+                })
+                .from(euCompletionReceipts)
+                .where(eq(euCompletionReceipts.decisionId, row.id));
+              expect(second, JSON.stringify(receipts)).toMatchObject({
+                status: "completed",
+                attempted: 1,
+                applied: 1,
+                requests: 1,
+              });
+              expect(
+                sent
+                  .slice(firstRequests)
+                  .map(({ url }) => new URL(url).pathname),
+              ).toEqual([expect.stringMatching(/\/DOC_1$/u)]);
+              const completed = await selectDecision();
+              expect(completed?.fulltext).toBe(row.fulltext);
+              expect(completed?.metadata?.["formexCelex"]).toBeDefined();
+              expect(completed?.metadata?.["readOutcome"]).toBeUndefined();
+              expect(
+                completed?.metadata?.["_stellaPartialObservation"],
+              ).toBeUndefined();
+            },
+          });
+        } finally {
+          storage.stop();
+        }
+      });
+    }, 60_000);
+
     // timeout: Creates a supervised approval and applies the completion through PostgreSQL and the corpus mirror.
     test("the scheduled runner enrols and completes a stored pending Formex part", async () => {
       await withSource(async (sourceId) => {
         const storage = startCompletionFixtureStorage();
         try {
           const { row, receipt } = await fetchedApprovedFixture(sourceId, {
-            pendingFormex: true,
+            pendingPart: "formex",
             receiptStage: "pending",
           });
           // The supervised dry-run supplies approval. The scheduler itself
@@ -1313,6 +1610,94 @@ if (!databaseUrl || !enabled) {
                 }),
               ]);
               expect(applied[0]?.id).not.toBe(receipt.id);
+            },
+          });
+        } finally {
+          storage.stop();
+        }
+      });
+    }, 30_000);
+
+    // timeout: Writes a recorded judgment and completes its pending part through the real scheduled runner.
+    test("ordinary Formex completion preserves the canonical stored bench and AST", async () => {
+      await withSource(async (sourceId) => {
+        const storage = startCompletionFixtureStorage();
+        try {
+          const { row, receipt, store } = await fetchedApprovedFixture(
+            sourceId,
+            {
+              pendingPart: "formex",
+              receiptStage: "pending",
+              coherentCapture: true,
+              useCanonicalWriter: true,
+            },
+          );
+          const readBench = async () =>
+            await db
+              .select({
+                role: caseLawDecisionJudges.role,
+                name: caseLawDecisionJudges.nameAsPrinted,
+                position: caseLawDecisionJudges.position,
+              })
+              .from(caseLawDecisionJudges)
+              .where(eq(caseLawDecisionJudges.decisionId, row.id))
+              .orderBy(
+                caseLawDecisionJudges.role,
+                caseLawDecisionJudges.position,
+              );
+          const before = await readBench();
+          expect(before.map(({ role }) => role)).toEqual([
+            "advocate-general",
+            "rapporteur",
+          ]);
+          expect(row.documentAst).not.toBeNull();
+          const gate = fixtureGate();
+          await withPublisher({
+            respond: async (url) => {
+              if (!url.endsWith("/DOC_1")) {
+                panic("Ordinary Formex completion requested another part");
+              }
+              return new Response(await readCompletionCapture("fmx.xml"), {
+                headers: { "Content-Type": "application/xml" },
+              });
+            },
+            run: async (sent) => {
+              const result = await withPublisherGateFixture(
+                gate.dependencies,
+                async () =>
+                  await runEuCompletionTickFixture(
+                    AbortSignal.timeout(20_000),
+                    healthyCompletionFixture,
+                  ),
+              );
+              const settled = await store.getReceipt(receipt.id);
+              expect(
+                settled,
+                JSON.stringify({
+                  status: settled.status,
+                  detail: settled.detail,
+                }),
+              ).toMatchObject({ status: "applied", target: "formex" });
+              expect(result).toMatchObject({
+                status: "completed",
+                attempted: 1,
+                applied: 1,
+                requests: 1,
+              });
+              expect(sent.map(({ url }) => new URL(url).pathname)).toEqual([
+                expect.stringMatching(/\/DOC_1$/u),
+              ]);
+              const completed = (
+                await db
+                  .select()
+                  .from(caseLawDecisions)
+                  .where(eq(caseLawDecisions.id, row.id))
+              ).at(0);
+              expect(completed?.documentAst).toStrictEqual(row.documentAst);
+              expect(completed?.fulltext).toBe(row.fulltext);
+              expect(await readBench()).toStrictEqual(before);
+              expect(completed?.metadata?.["formexCelex"]).toBeDefined();
+              expect(completed?.metadata?.["readOutcome"]).toBeUndefined();
             },
           });
         } finally {

@@ -1,3 +1,4 @@
+// parser-output-unchanged: Switching a held secondary surface resets its canary history without changing decision projections.
 // parser-output-unchanged: A held document records the page reader's unusable classification on its marker; parsed documents are unchanged.
 // parser-output-unchanged: Ordered document holds only annotate listing-only observations.
 import { Result } from "better-result";
@@ -10,7 +11,10 @@ import {
   relayAdapterFetchError,
 } from "./adapter-fetch-error";
 import type { IngestionResult, OrderedDocumentHold } from "./ingestion-types";
-import type { OrderedDocumentHoldState } from "./ordered-document-hold-state";
+import type {
+  CanaryPublisherPart,
+  OrderedDocumentHoldState,
+} from "./ordered-document-hold-state";
 import {
   isUnusablePublisherAnswer,
   PublisherPageError,
@@ -20,6 +24,7 @@ import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "./read-outcome";
 
 export type { OrderedDocumentHold } from "./ingestion-types";
 export {
+  type CanaryPublisherPart,
   MAX_DOCUMENT_CANARY_SKIPS,
   ORDERED_DOCUMENT_HOLD_KEY,
   orderedDocumentHoldState,
@@ -64,10 +69,12 @@ export const orderedDocumentFailure = ({
   prior,
   listing,
   error,
+  canaryPart,
 }: {
   prior: OrderedDocumentHoldState | undefined;
   listing: IngestionResult;
   error: AdapterFetchError;
+  canaryPart?: CanaryPublisherPart | undefined;
 }): OrderedDocumentHold | undefined => {
   const { stopKind, httpStatus, retryAfter } = error;
   const documentId = listing.sourceDocumentId;
@@ -78,8 +85,9 @@ export const orderedDocumentFailure = ({
   ) {
     return undefined;
   }
-  const same =
-    prior?.documentId === documentId && prior.marker.stopKind === stopKind;
+  const sameSurface =
+    prior?.documentId === documentId && prior.canaryPart === canaryPart;
+  const same = sameSurface && prior.marker.stopKind === stopKind;
   const consecutiveCycles = Math.min(
     (same ? prior.marker.consecutiveCycles : 0) + 1,
     UNAVAILABLE_CYCLES_BEFORE_MARKING,
@@ -89,8 +97,8 @@ export const orderedDocumentFailure = ({
     listing,
     state: {
       documentId,
-      ...(prior?.documentId === documentId &&
-      prior.removedCanaryIds !== undefined
+      ...(canaryPart === undefined ? {} : { canaryPart }),
+      ...(sameSurface && prior.removedCanaryIds !== undefined
         ? { removedCanaryIds: prior.removedCanaryIds }
         : {}),
       marker: {

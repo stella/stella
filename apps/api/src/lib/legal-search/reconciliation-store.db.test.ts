@@ -15,6 +15,8 @@ import {
   RECONCILIATION_ITEM_STATUS,
   relations,
 } from "@/api/db/schema";
+import { atFindokAdapter } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
+import { euEcjAdapter } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
@@ -127,7 +129,7 @@ test("lost source ownership supersedes every reconciliation mutation without cha
       errorTag: "publisher-miss",
       now,
     }),
-  ).toEqual({ outcome: "superseded" });
+  ).toEqual({ outcome: "lease-lost" });
   expect(
     await retireReconciliationItem(scopedDb, {
       revisionOf: (payload) => payload,
@@ -1006,6 +1008,107 @@ test("a locked revision mismatch refuses the entire refresh batch with a typed c
   });
 });
 
+const priorEcjVariant = { celex: "62022CJ0128", language: "EN" };
+const listedEcjVariant = {
+  ...priorEcjVariant,
+  ecli: "ECLI:EU:C:2023:951",
+  date: "2023-12-05",
+  manifestations: ["published-first"],
+};
+const findokListing = {
+  stammNr: 1,
+  pathZip: "152/1/1.zip",
+  pathPdf: "152/1/1.1.pdf",
+  dokumenttyp: "Erkenntnis",
+  behoerde: "BFG",
+  appdat: "10.09.2026",
+  gz: "RV/2100968/2026",
+  titel: "Publisher title",
+  gueltig: true,
+  dokumentId: "ffa6f670-dc36-42cc-ae37-52683327a048",
+};
+
+test.each([
+  {
+    label: "EU identity-only",
+    adapter: euEcjAdapter,
+    oldPayload: priorEcjVariant,
+    equivalent: listedEcjVariant,
+    changed: {
+      ...listedEcjVariant,
+      manifestations: ["published-first", "published-second"],
+    },
+  },
+  {
+    label: "EU expanded listing with old hash",
+    adapter: euEcjAdapter,
+    oldPayload: listedEcjVariant,
+    equivalent: listedEcjVariant,
+    changed: { ...listedEcjVariant, ecli: "ECLI:EU:C:2023:952" },
+  },
+  {
+    label: "Findok normalized wrapper",
+    adapter: atFindokAdapter,
+    oldPayload: {
+      collection: "bfg",
+      item: { ...findokListing, type: "document", raw: findokListing },
+    },
+    equivalent: { collection: "bfg", item: findokListing },
+    changed: {
+      collection: "bfg",
+      item: { ...findokListing, titel: "Revised publisher title" },
+    },
+  },
+])(
+  "legacy $label revisions settle unchanged and reopen only on publisher changes",
+  async ({ adapter, oldPayload, equivalent, changed }) => {
+    const { revisionOf, revisionCompatibility } = adapter.reconciliation;
+    if (revisionCompatibility === undefined) {
+      panic("Expected the adapter's previous revision projection");
+    }
+    const sourceId = await seedSource();
+    const now = new Date("2026-10-02T12:00:00Z");
+    const controls = { sourceId, leaseToken: LEASE_TOKEN, now };
+    await retireReconciliationItem(scopedDb, {
+      ...controls,
+      revisionOf: revisionCompatibility.previousRevisionOf,
+      slice: SLICE,
+      identityKey: DOCUMENT_KEY,
+      payload: oldPayload,
+      errorTag: "unkeyable",
+    });
+    const read = async () => await readRow(sourceId, DOCUMENT_KEY);
+    expect(await read()).toMatchObject({
+      status: "terminal",
+      payloadHash: fingerprintReconciliationPayload(
+        revisionCompatibility.previousRevisionOf(oldPayload),
+      ),
+    });
+    const refresh = async (payload: unknown) =>
+      await refreshTrackedReconciliationItems(scopedDb, {
+        ...controls,
+        revisionOf,
+        revisionCompatibility,
+        listingObservedAt: now,
+        items: [{ slice: SLICE, identityKey: DOCUMENT_KEY, payload }],
+      });
+    await refresh(equivalent);
+    expect(await read()).toMatchObject({
+      payload: equivalent,
+      status: "terminal",
+      revivalCount: 0,
+      nextAttemptAt: null,
+    });
+    await refresh(changed);
+    expect(await read()).toMatchObject({
+      payload: changed,
+      status: "parked",
+      revivalCount: 1,
+      nextAttemptAt: now,
+    });
+  },
+);
+
 test("park and retire reject stale projections using the persisted hash, including legacy null hashes", async () => {
   for (const legacy of [false, true]) {
     const sourceId = await seedSource();
@@ -1032,7 +1135,7 @@ test("park and retire reject stale projections using the persisted hash, includi
     const before = await readRow(sourceId, DOCUMENT_KEY);
     const stale = { ...options, payload: { content: "obsolete", position: 2 } };
     expect(await parkReconciliationItem(scopedDb, stale)).toEqual({
-      outcome: "superseded",
+      outcome: "revision-mismatch",
     });
     expect(await retireReconciliationItem(scopedDb, stale)).toEqual({
       outcome: "superseded",

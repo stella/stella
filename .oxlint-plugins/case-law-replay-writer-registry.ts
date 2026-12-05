@@ -174,7 +174,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-context.ts",
-    line: 199,
+    line: 200,
     kind: "pending",
   },
   {
@@ -184,12 +184,12 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 403,
+    line: 448,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 469,
+    line: 514,
     kind: "pending",
   },
   {
@@ -203,7 +203,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/unread-items.ts",
-    line: 214,
+    line: 275,
     kind: "pending",
   },
   {

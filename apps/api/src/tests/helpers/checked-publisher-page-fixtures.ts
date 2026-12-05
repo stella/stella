@@ -21,7 +21,12 @@ export const isPublisherRefusalFault = (fault: PublisherPageFault): boolean =>
   fault === "challenge-header" ||
   fault === "retry-after-empty";
 
-export type PageRequest = { url: URL; method: string; headers: Headers };
+export type PageRequest = {
+  url: URL;
+  method: string;
+  headers: Headers;
+  body?: string;
+};
 
 type StandInResponseOptions = {
   fault: PublisherPageFault;
@@ -88,6 +93,7 @@ export const runCheckedPageFixture = async (
             url: new URL(input instanceof Request ? input.url : input),
             method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
             headers: new Headers(init?.headers ?? request?.headers),
+            ...(typeof init?.body === "string" ? { body: init.body } : {}),
           };
           if (fixture.matches(page)) {
             hits.push(page);

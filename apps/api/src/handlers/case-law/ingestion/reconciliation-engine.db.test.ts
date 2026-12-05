@@ -195,6 +195,7 @@ afterEach(() => {
 });
 
 const stubReconciliation: SourceReconciliation = {
+  heldRequiresDetail: false,
   revisionOf: (payload) => payload,
   firstSlice: OWED_SLICE,
   sliceOf: toUtcDateString,

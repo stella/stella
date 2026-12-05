@@ -1,3 +1,4 @@
+// parser-output-unchanged: The checked reader classifies missing data and returns valid payload values unchanged.
 // parser-output-unchanged: The unusable-answer check reads the page reader's own classification and changes no read.
 // parser-output-unchanged: The shared classifier preserves accepted payloads and distinguishes failed reads by evidence.
 // parser-output-unchanged: expected payloads survive publisher interstitial markers.
@@ -102,6 +103,7 @@ type PublisherPageContext = {
 };
 
 type PageEvidenceDetails = {
+  cause?: Error | undefined;
   message?: string | undefined;
   httpStatus?: number | undefined;
 };
@@ -125,6 +127,7 @@ type PageInspectionFailure =
   PublisherPageEvidence | (PageEvidenceDetails & { type: ValidatorFailure });
 
 type PublisherPageFailureOptions = PublisherPageContext & {
+  cause?: Error | undefined;
   reason: PublisherPageReason;
   message?: string | undefined;
   httpStatus?: number | undefined;
@@ -160,6 +163,7 @@ export class PublisherPageError extends AdapterFetchError {
       message,
       httpStatus,
       diagnostic,
+      cause,
       failure,
       cooldownUntil,
     }: PublisherPageFailureOptions,
@@ -179,7 +183,7 @@ export class PublisherPageError extends AdapterFetchError {
       message: message ?? `Publisher page rejected: ${reason}`,
       ...(failedStatus === undefined ? {} : { httpStatus: failedStatus }),
       ...(retryAfter === undefined ? {} : { retryAfter }),
-      ...(failure === undefined ? {} : { cause: failure }),
+      ...((failure ?? cause) === undefined ? {} : { cause: failure ?? cause }),
       [OWNER_STOP_KIND]: PUBLISHER_PAGE_STOP_KIND[classification],
     });
     this.reason = reason;
@@ -239,10 +243,12 @@ export const unavailablePublisherPageCause = (
 const publisherSessionCooldownError = ({
   expiry,
   failure,
+  persistenceFailed,
   ...context
 }: PublisherPageContext & {
   expiry: Date;
   failure?: AdapterFetchError | undefined;
+  persistenceFailed?: boolean | undefined;
 }): PublisherPageError => {
   const cooldownUntil = expiry.toISOString();
   const reason =
@@ -257,7 +263,7 @@ const publisherSessionCooldownError = ({
     failure,
     cooldownUntil,
     reason,
-    message: `Publisher refusal holds the session until ${cooldownUntil}${retryAfter}${detail}`,
+    message: `Publisher refusal holds the session until ${cooldownUntil}${retryAfter}${detail}${persistenceFailed ? " (shared cooldown could not be stored)" : ""}`,
     httpStatus:
       failure instanceof PublisherPageError
         ? failure.responseStatus
@@ -401,14 +407,19 @@ export const parkPublisherReadRefusal = async (
       retryAfterMaxMs: publisherRefusalRetryCeiling(retryAfter, now),
     }),
   );
-  const stored = await deferPublisherGate(gateId, delay, signal);
-  const deadline = stored ?? now + delay;
+  const deferred = await Result.tryPromise({
+    try: async () => await deferPublisherGate(gateId, delay, signal),
+    catch: (cause) => cause,
+  });
+  signal?.throwIfAborted();
+  const deadline = deferred.unwrapOr(null) ?? now + delay;
   publisherRunControls(gateId)?.onRefusal?.(deadline);
   return refusal instanceof PublisherPageError
     ? publisherSessionCooldownError({
         ...context,
         expiry: new Date(deadline),
         failure: refusal,
+        persistenceFailed: deferred.isErr(),
         refusalScope: refusal.refusalScope,
       })
     : publisherRateLimitRefusal({
@@ -420,19 +431,44 @@ export const parkPublisherReadRefusal = async (
       });
 };
 
+export const settleCheckedPublisherPage = async <TValue>(
+  checked: Result<TValue, PublisherPageError>,
+  context: { adapterKey: AdapterKey; cursor: string | null },
+  signal?: AbortSignal,
+): Promise<Result<TValue, AdapterFetchError>> => {
+  if (checked.isOk() || checked.error.classification !== "refusal") {
+    return checked;
+  }
+  return Result.err(
+    await parkPublisherReadRefusal(
+      ADAPTER_PUBLISHER_GATES[context.adapterKey],
+      checked.error,
+      context,
+      signal,
+    ),
+  );
+};
+
 /** Report an active shared publisher hold before a crawl sends a request. */
 export const readPublisherHold = async (
   gateId: PublisherGateId,
   context: Pick<PublisherPageContext, "adapterKey" | "cursor">,
+  persistedCooldownUntil?: string,
 ): Promise<Result<PublisherPageError | null, AdapterFetchError>> =>
   await runPublisherGateOperation(
     async () => {
       const deadline = await readPublisherCooldown(gateId);
-      if (deadline === null) {
+      if (deadline !== null) {
+        const expiry = new Date(deadline);
+        return Number.isFinite(expiry.getTime())
+          ? publisherSessionCooldownError({ ...context, expiry })
+          : null;
+      }
+      if (persistedCooldownUntil === undefined) {
         return null;
       }
-      const expiry = new Date(deadline);
-      return Number.isFinite(expiry.getTime())
+      const expiry = new Date(persistedCooldownUntil);
+      return expiry.getTime() > Temporal.Now.instant().epochMilliseconds
         ? publisherSessionCooldownError({ ...context, expiry })
         : null;
     },
@@ -576,6 +612,21 @@ const startsJsonContainer = (text: string): boolean => {
   return first === "{" || first === "[";
 };
 
+/** JSON readers supply their existing envelope parser as shape evidence. */
+export const inspectPublisherJson = <TValue>(
+  body: string,
+  inspect: (json: unknown) => TValue | null | undefined,
+): Result<TValue, PublisherPageEvidence> => {
+  const parsed = Result.try((): unknown => JSON.parse(body));
+  if (parsed.isErr()) {
+    return Result.err({ type: "body-did-not-parse" });
+  }
+  const accepted = inspect(parsed.value);
+  return accepted === null || accepted === undefined
+    ? Result.err({ type: "expected-content-invalid" })
+    : Result.ok(accepted);
+};
+
 const inspectedFailureReason = (
   failure: PageInspectionFailure,
   body: string | Uint8Array,
@@ -595,6 +646,29 @@ const inspectedFailureReason = (
     : failure.type;
 };
 
+const publisherPageRefusal = (
+  context: PublisherPageContext,
+  challenge: BotChallengeVendor | null,
+): PublisherPageError =>
+  pageFailure({
+    ...context,
+    reason: "interstitial",
+    message:
+      challenge === null
+        ? undefined
+        : `${context.adapterKey}: publisher answered a bot challenge (${challenge})`,
+  });
+
+/** Explicit refusal headers can reject before an archive or compressed body is read. */
+export const checkPublisherPageRefusalHeader = (
+  context: PublisherPageContext,
+): Result<void, PublisherPageError> => {
+  const challenge = readBotChallengeHeader(context.headers);
+  return challenge === null
+    ? Result.ok(undefined)
+    : Result.err(publisherPageRefusal(context, challenge));
+};
+
 const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
   {
     body,
@@ -604,21 +678,12 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
   }: PublisherPageReaderOptions<TBody, TValue, PageInspectionFailure>,
   challengeText: string,
 ): Result<TValue, PublisherPageError> => {
-  const refusal = (challenge: BotChallengeVendor | null) =>
-    Result.err(
-      pageFailure({
-        ...context,
-        reason: "interstitial",
-        message:
-          challenge === null
-            ? undefined
-            : `${context.adapterKey}: publisher answered a bot challenge (${challenge})`,
-      }),
-    );
-  const headerChallenge = readBotChallengeHeader(context.headers);
-  if (headerChallenge !== null) {
-    return refusal(headerChallenge);
+  const header = checkPublisherPageRefusalHeader(context);
+  if (header.isErr()) {
+    return Result.err(header.error);
   }
+  const refusal = (challenge: BotChallengeVendor | null) =>
+    Result.err(publisherPageRefusal(context, challenge));
   const hasRetryAfter = context.headers?.has("Retry-After") === true;
   const inspected: Result<TValue, PageInspectionFailure> =
     body.length === 0 && context.emptyBody !== "inspect"
@@ -644,12 +709,13 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
       return refusal(challenge);
     }
   }
-  const { message, httpStatus } = inspected.error;
+  const { message, httpStatus, cause } = inspected.error;
   return Result.err(
     pageFailure({
       ...context,
       reason: inspectedFailureReason(inspected.error, body),
       message,
+      cause,
       diagnostic:
         inspected.error.type === "expected-content-invalid"
           ? inspected.error.diagnostic

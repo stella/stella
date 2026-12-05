@@ -36,6 +36,7 @@ import { Temporal } from "@stll/time";
 import type * as RedisClientModule from "@/api/lib/admission-redis";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
+import { isUnknownArray } from "@/api/lib/type-guards";
 import { withTimeout } from "@/api/lib/with-timeout";
 import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
 
@@ -84,25 +85,60 @@ const PUBLISHER_GATE_TIMEOUT_LABEL = {
   "mv-cz": "mv-cz publisher gate reservation",
 } as const satisfies Record<PublisherGateId, string>;
 
+// A delayed sleeper can miss its reserved time. Track actual admissions on
+// the same Redis clock so two overdue sleepers cannot send together.
+const DISPATCH_SLOT_SCRIPT = `
+local function lastDispatch(now)
+  local value = KEYS[3] and redis.call("GET", KEYS[3])
+  if not value then return now, nil end
+  local at, nextAt = string.match(value, "^(%d+):(%d+)$")
+  return tonumber(nextAt) or tonumber(value) or now, tonumber(at)
+end
+local function markDispatch(now, interval)
+  if KEYS[3] then
+    redis.call("PSETEX", KEYS[3], interval, tostring(now) .. ":" .. tostring(now + interval))
+  end
+end
+`;
+
 const TRY_RESERVE_SLOT_SCRIPT = `
+${DISPATCH_SLOT_SCRIPT}
 local clock = redis.call("TIME")
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 local reserved = tonumber(redis.call("GET", KEYS[1])) or now
 local cooldown = KEYS[2] and tonumber(redis.call("GET", KEYS[2])) or now
-if math.max(reserved, cooldown) > now then return 0 end
+local dispatchAt = lastDispatch(now)
+if math.max(reserved, cooldown, dispatchAt) > now then return 0 end
 local interval = tonumber(ARGV[1])
 redis.call("PSETEX", KEYS[1], interval * 2, tostring(now + interval))
+markDispatch(now, interval)
 return 1
 `;
 
 const RESERVE_SLOT_SCRIPT = `
+${DISPATCH_SLOT_SCRIPT}
 local clock = redis.call("TIME")
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 local reserved = tonumber(redis.call("GET", KEYS[1])) or now
 local cooldown = KEYS[2] and tonumber(redis.call("GET", KEYS[2])) or now
-local slot = math.max(now, reserved, cooldown or now)
-local next = slot + tonumber(ARGV[1])
-redis.call("PSETEX", KEYS[1], next - now + tonumber(ARGV[1]), tostring(next))
+local dispatchAt, lastAdmittedAt = lastDispatch(now)
+local interval = tonumber(ARGV[1])
+local bookedAt = tonumber(ARGV[2])
+if bookedAt and cooldown <= math.max(now, bookedAt) then
+  local eligibleAt = math.max(bookedAt, dispatchAt)
+  if eligibleAt <= now then
+    markDispatch(now, interval)
+    return 0
+  end
+  if not lastAdmittedAt or lastAdmittedAt < bookedAt then
+    return {eligibleAt - now, bookedAt}
+  end
+end
+local slot = math.max(now, reserved, cooldown, dispatchAt)
+local next = slot + interval
+redis.call("PSETEX", KEYS[1], next - now + interval, tostring(next))
+if slot == now then markDispatch(now, interval) end
+if KEYS[3] and slot > now then return {slot - now, slot} end
 return slot - now
 `;
 
@@ -110,14 +146,11 @@ return slot - now
 const COOLDOWN_SCRIPT = `
 local clock = redis.call("TIME")
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
-local untilAt = tonumber(redis.call("GET", KEYS[1])) or now
-if ARGV[1] then
-  untilAt = math.max(untilAt, now + tonumber(ARGV[1]))
-  if untilAt > now then
-    redis.call("PSETEX", KEYS[1], untilAt - now, tostring(untilAt))
-  end
+local untilAt = math.max(tonumber(redis.call("GET", KEYS[1])) or now, now + tonumber(ARGV[1]))
+if untilAt > now then
+  redis.call("PSETEX", KEYS[1], untilAt - now, tostring(untilAt))
 end
-return ARGV[1] and untilAt or math.max(0, untilAt - now)
+return untilAt
 `;
 
 // Deadline and expiry are evaluated on the same Redis TIME clock as reservations.
@@ -133,7 +166,11 @@ export const publisherGateKeys = (slot: string) => {
   // Preserve deployed gate keys so rolling workers share pacing. Redis hashes
   // an unbraced key in full; bracing that full key colocates the cooldown.
   // coordinationKey prefixes its hash tag, so it cannot preserve this format.
-  return { key, cooldownKey: `{${key}}:cooldown` };
+  return {
+    key,
+    cooldownKey: `{${key}}:cooldown`,
+    dispatchKey: `{${key}}:dispatch`,
+  };
 };
 
 const fixtureDependencies =
@@ -193,23 +230,28 @@ const defaultDependencies = (
   let generation = publisherGateFixtureGeneration();
   let localNextRequestAt = 0;
   let localCooldownUntil = 0;
+  let localNextDispatchAt = 0;
+  let localLastAdmittedAt: number | undefined;
+  let localClockFloor = 0;
   const localRedis: PublisherGateClient = {
     send: (_command, args) => {
       if (generation !== publisherGateFixtureGeneration()) {
         generation = publisherGateFixtureGeneration();
         localNextRequestAt = 0;
         localCooldownUntil = 0;
+        localNextDispatchAt = 0;
+        localLastAdmittedAt = undefined;
+        localClockFloor = 0;
       }
-      const now = Temporal.Now.instant().epochMilliseconds;
+      const now = Math.max(
+        Temporal.Now.instant().epochMilliseconds,
+        localClockFloor,
+      );
       if (args[0] === READ_COOLDOWN_SCRIPT) {
         return localCooldownUntil > now ? localCooldownUntil : 0;
       }
       if (args[0] === COOLDOWN_SCRIPT) {
-        const duration = args.at(3);
-        if (duration === undefined) {
-          return Math.max(0, localCooldownUntil - now);
-        }
-        const durationMs = parseDecimalToken(duration, { min: 0 });
+        const durationMs = parseDecimalToken(args.at(3) ?? "", { min: 0 });
         if (durationMs.isErr()) {
           return panic("Invalid local publisher cooldown duration");
         }
@@ -219,17 +261,49 @@ const defaultDependencies = (
         );
         return localCooldownUntil;
       }
-      const cooldownUntil = cooldown === "shared" ? localCooldownUntil : 0;
+      const nextAdmission =
+        cooldown === "shared"
+          ? Math.max(localCooldownUntil, localNextDispatchAt)
+          : now;
+      const slot = Math.max(now, localNextRequestAt, nextAdmission);
+      const markDispatch = () => {
+        if (cooldown === "shared") {
+          localLastAdmittedAt = now;
+          localNextDispatchAt = now + intervalMs;
+        }
+      };
       if (args[0] === TRY_RESERVE_SLOT_SCRIPT) {
-        if (Math.max(localNextRequestAt, cooldownUntil) > now) {
+        if (slot > now) {
           return 0;
         }
         localNextRequestAt = now + intervalMs;
+        markDispatch();
         return 1;
       }
-      const slot = Math.max(now, localNextRequestAt, cooldownUntil);
+      const bookedAt =
+        cooldown === "shared" && args.length === 7
+          ? parseDecimalToken(args.at(6) ?? "", { min: 0 }).unwrapOr(null)
+          : null;
+      if (bookedAt !== null && localCooldownUntil <= Math.max(now, bookedAt)) {
+        const eligibleAt = Math.max(bookedAt, localNextDispatchAt);
+        if (eligibleAt <= now) {
+          markDispatch();
+          return 0;
+        }
+        if (
+          localLastAdmittedAt === undefined ||
+          localLastAdmittedAt < bookedAt
+        ) {
+          return [eligibleAt - now, bookedAt];
+        }
+      }
       localNextRequestAt = slot + intervalMs;
-      return slot - now;
+      if (slot === now) {
+        markDispatch();
+      }
+      return cooldown === "shared" && slot > now
+        ? [slot - now, slot]
+        : slot - now;
     },
   };
   return {
@@ -241,7 +315,23 @@ const defaultDependencies = (
       }
       return await deployedPublisherGateClient();
     },
-    sleep: abortableSleep,
+    sleep: async (durationMs, signal) => {
+      if (durationMs > 0 && isLocalTestRun()) {
+        // A test may replace the timer while keeping the local Redis fixture.
+        // A completed wait advances that fixture's clock by at least its delay.
+        const startedAt = Math.max(
+          Temporal.Now.instant().epochMilliseconds,
+          localClockFloor,
+        );
+        const fixture = publisherGateFixtureGeneration();
+        await abortableSleep(durationMs, signal);
+        if (fixture === publisherGateFixtureGeneration()) {
+          localClockFloor = Math.max(localClockFloor, startedAt + durationMs);
+        }
+        return;
+      }
+      await abortableSleep(durationMs, signal);
+    },
   };
 };
 
@@ -264,6 +354,29 @@ class PublisherGateReplyError extends TaggedError("PublisherGateReplyError")<{
   message: string;
 }> {}
 
+const validWait = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+type SharedReservation = { waitMs: number; bookedAt: number };
+
+const sharedReservationOf = (value: unknown): SharedReservation | undefined => {
+  if (value === 0) {
+    return { waitMs: 0, bookedAt: 0 };
+  }
+  if (isUnknownArray(value) && value.length === 2) {
+    const [waitMs, bookedAt] = value;
+    if (
+      validWait(waitMs) &&
+      waitMs > 0 &&
+      validWait(bookedAt) &&
+      bookedAt >= waitMs
+    ) {
+      return { waitMs, bookedAt };
+    }
+  }
+  return undefined;
+};
+
 export const createPublisherRequestSlot = (
   {
     intervalMs,
@@ -274,15 +387,17 @@ export const createPublisherRequestSlot = (
   }: PublisherRequestGateConfig,
   dependencies = defaultDependencies(intervalMs, cooldown),
 ) => {
-  const { key, cooldownKey } = publisherGateKeys(slot);
+  const { key, cooldownKey, dispatchKey } = publisherGateKeys(slot);
+  const keys = cooldown === "shared" ? [key, cooldownKey, dispatchKey] : [key];
   type CommandWaitOptions = {
     signal?: AbortSignal | undefined;
     replies?: readonly number[];
     mode?: "immediate";
   };
-  const commandResult = async (
+  const commandResult = async <T>(
     args: string[],
-    { signal, replies, mode }: CommandWaitOptions,
+    { signal, mode }: CommandWaitOptions,
+    readReply: (reply: unknown) => T | undefined,
   ) => {
     const response = await Result.tryPromise({
       try: async () =>
@@ -324,13 +439,8 @@ export const createPublisherRequestSlot = (
           : error,
       );
     }
-    const waitMs = response.value;
-    if (
-      typeof waitMs !== "number" ||
-      !Number.isSafeInteger(waitMs) ||
-      waitMs < 0 ||
-      (replies !== undefined && !replies.includes(waitMs))
-    ) {
+    const reply = readReply(response.value);
+    if (reply === undefined) {
       const error = new LimiterStoreUnavailableError({
         message: LIMITER_STORE_UNAVAILABLE.message,
         operation: "command",
@@ -348,7 +458,7 @@ export const createPublisherRequestSlot = (
           : error,
       );
     }
-    if (mode === "immediate" && waitMs === 0) {
+    if (mode === "immediate" && reply === 0) {
       return Result.err(
         new PublisherPacingStopped({
           message: "Publisher pacing deferred",
@@ -356,51 +466,61 @@ export const createPublisherRequestSlot = (
         }),
       );
     }
-    return Result.ok(waitMs);
+    return Result.ok(reply);
   };
   const commandWait = async (
     args: string[],
     options: CommandWaitOptions = {},
   ) => {
-    const result = await commandResult(args, options);
+    const result = await commandResult(args, options, (reply) =>
+      validWait(reply) &&
+      (options.replies === undefined || options.replies.includes(reply))
+        ? reply
+        : undefined,
+    );
     if (Result.isError(result)) {
       throw result.error;
     }
     return result.value;
   };
   const reserve = async (signal?: AbortSignal) => {
-    while (true) {
-      const keys = cooldown === "shared" ? [key, cooldownKey] : [key];
-      const waitMs = await commandWait(
-        [RESERVE_SLOT_SCRIPT, String(keys.length), ...keys, String(intervalMs)],
+    const args = [
+      RESERVE_SLOT_SCRIPT,
+      String(keys.length),
+      ...keys,
+      String(intervalMs),
+    ];
+    const { sleep } = fixtureDependencies.getStore() ?? dependencies;
+    if (cooldown !== "shared") {
+      await sleep(await commandWait(args, { signal }), signal);
+      return;
+    }
+    let bookedAt: number | undefined;
+    for (;;) {
+      const reservation = await commandResult(
+        bookedAt === undefined ? args : [...args, String(bookedAt)],
         { signal },
+        sharedReservationOf,
       );
-      await (fixtureDependencies.getStore() ?? dependencies).sleep(
-        waitMs,
-        signal,
-      );
-      if (cooldown !== "shared") {
+      if (reservation.isErr()) {
+        throw reservation.error;
+      }
+      const { waitMs } = reservation.value;
+      if (bookedAt === undefined || waitMs > 0) {
+        await sleep(waitMs, signal);
+      }
+      if (waitMs === 0) {
         return;
       }
-      // Recheck reservations already sleeping when another worker backs off.
-      // Re-reserving after the cooldown preserves spacing between those workers.
-      const remaining = await commandWait([COOLDOWN_SCRIPT, "1", cooldownKey], {
-        signal,
-      });
-      if (remaining === 0) {
-        return;
-      }
-      await (fixtureDependencies.getStore() ?? dependencies).sleep(
-        remaining,
-        signal,
-      );
+      // Recheck the same reservation after an early wake. A competing
+      // dispatch or cooldown can replace it with a later booking.
+      bookedAt = reservation.value.bookedAt;
     }
   };
   const tryReserve = async ({
     signal,
     mode,
   }: Pick<CommandWaitOptions, "signal" | "mode"> = {}): Promise<boolean> => {
-    const keys = cooldown === "shared" ? [key, cooldownKey] : [key];
     const reply = await commandWait(
       [
         TRY_RESERVE_SLOT_SCRIPT,

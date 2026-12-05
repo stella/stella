@@ -12,10 +12,28 @@ import { panic } from "better-result";
  * Every read is bounded and scoped to one source. Nothing here contacts a
  * publisher; the payload is stored verbatim so a retry needs no listing walk.
  */
-import { and, count, eq, gt, inArray, like, lte, ne, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  gt,
+  inArray,
+  like,
+  lte,
+  ne,
+  sql,
+  type SQLWrapper,
+} from "drizzle-orm";
 
-import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
-import type { ReconciliationBuildOutcome } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  LISTING_DOCUMENT_IDENTITY_KEY_PREFIX,
+  listingIdentityKey,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  ReconciliationBuildOutcome,
+  SourceReconciliation,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "@stll/case-law-ingestion-core/read-outcome";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -31,6 +49,11 @@ import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { PUBLICATION_RANGE_PREFIX } from "@/api/lib/case-law/publication-ranges";
+import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";
+import {
+  lockCaseLawReconciliationItem,
+  lockCaseLawReconciliationListings,
+} from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
 import {
@@ -41,7 +64,10 @@ import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
 import { logger } from "@/api/lib/observability/logger";
 
-import { fingerprintReconciliationPayload } from "./reconciliation-payload";
+import {
+  fingerprintReconciliationPayload,
+  matchesReconciliationRevision,
+} from "./reconciliation-payload";
 
 type ReconciliationLease = {
   sourceId: SafeId<"caseLawSource">;
@@ -186,10 +212,66 @@ export type ParkedReconciliationItem = {
   payload: unknown;
   payloadHash: string | null;
   attempts: number;
+  lastError: string | null;
 };
 
-type ReconciliationRevision = {
-  revisionOf: (payload: unknown) => unknown;
+type ReconciliationRevision = Pick<
+  SourceReconciliation,
+  "revisionOf" | "revisionCompatibility"
+>;
+
+export const RECONCILIATION_PART_RETRY = {
+  HELD: "part-read-held",
+  PENDING: "part-unavailable",
+  EXHAUSTED: "part-retry-exhausted",
+} as const;
+
+const PART_RETRY_TAGS = Object.values(RECONCILIATION_PART_RETRY);
+
+export const isActiveReconciliationPartRetry = (tag: string | null): boolean =>
+  tag === RECONCILIATION_PART_RETRY.PENDING ||
+  tag === RECONCILIATION_PART_RETRY.HELD;
+
+/** The retry row owns pending-part reads until reconciliation settles it. */
+export const reconciliationOwnsPart = (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource"> | SQLWrapper,
+  documentId: SQLWrapper,
+) =>
+  tx
+    .select({ id: caseLawReconciliationItems.id })
+    .from(caseLawReconciliationItems)
+    .where(
+      and(
+        eq(caseLawReconciliationItems.sourceId, sourceId),
+        eq(
+          caseLawReconciliationItems.identityKey,
+          sql`${LISTING_DOCUMENT_IDENTITY_KEY_PREFIX} || ${documentId}`,
+        ),
+        inArray(caseLawReconciliationItems.lastError, PART_RETRY_TAGS),
+      ),
+    );
+
+const reportReconciliationItemTerminal = ({
+  sourceId,
+  slice,
+  identityKey,
+  attempts,
+  errorTag,
+}: {
+  sourceId: SafeId<"caseLawSource">;
+  slice: string;
+  identityKey: string;
+  attempts: number;
+  errorTag: string;
+}) => {
+  logger.warn("case_law.reconciliation.item_terminal", {
+    sourceId,
+    slice,
+    identityKey,
+    attempts,
+    "error.type": errorTag,
+  });
 };
 
 export type ParkReconciliationItemInput = ReconciliationLease &
@@ -199,16 +281,76 @@ export type ParkReconciliationItemInput = ReconciliationLease &
     payload: unknown;
     /** An `errorTag`, never a raw message. */
     errorTag: string;
+    retryKind?: "pending-part" | "unsettled-part" | undefined;
+    freshListing?: true;
     now: Date;
     listingObservedAt?: Date | undefined;
   };
 
 export type ParkReconciliationItemResult =
-  | { outcome: "superseded" }
+  | { outcome: "lease-lost" }
+  | { outcome: "revision-mismatch" }
   | { outcome: "recorded"; status: ReconciliationItemStatus; attempts: number };
 
 export type ReconciliationMutationOutcome = {
   outcome: "recorded" | "superseded";
+};
+
+type ParkedAttemptOptions = Pick<
+  ParkReconciliationItemInput,
+  "now" | "errorTag" | "retryKind"
+> & {
+  previous: { attempts: number; lastError: string | null } | undefined;
+};
+
+const planParkedAttempt = ({
+  previous,
+  errorTag,
+  retryKind,
+  now,
+}: ParkedAttemptOptions) => {
+  const alreadyOwnsPart = isActiveReconciliationPartRetry(
+    previous?.lastError ?? null,
+  );
+  const ownsPart = alreadyOwnsPart || retryKind !== undefined;
+  const previousAttempts =
+    !ownsPart || alreadyOwnsPart ? (previous?.attempts ?? 0) : 0;
+  const spentAttempt = !ownsPart || retryKind === "pending-part";
+  const attempts = spentAttempt ? previousAttempts + 1 : previousAttempts;
+  // The crawl meets this identity again only on a fresh listing. A changed
+  // revision reactivates it; only the retry worker spends remaining attempts.
+  const becameTerminal =
+    ownsPart && spentAttempt && attempts >= UNAVAILABLE_CYCLES_BEFORE_MARKING;
+  const status = becameTerminal
+    ? RECONCILIATION_ITEM_STATUS.TERMINAL
+    : RECONCILIATION_ITEM_STATUS.PARKED;
+  const nextAttemptAt = becameTerminal
+    ? null
+    : reconciliationSchedule({ attempts: Math.max(1, attempts), now });
+  const partRetryTag =
+    spentAttempt || previous?.lastError === RECONCILIATION_PART_RETRY.PENDING
+      ? RECONCILIATION_PART_RETRY.PENDING
+      : RECONCILIATION_PART_RETRY.HELD;
+  const activeRetryTag = ownsPart ? partRetryTag : errorTag;
+  const lastError = becameTerminal
+    ? RECONCILIATION_PART_RETRY.EXHAUSTED
+    : activeRetryTag;
+  return { status, attempts, nextAttemptAt, lastError, becameTerminal };
+};
+
+const mayReplaceParkedRevision = ({
+  current,
+  observed,
+  freshListing,
+}: {
+  current?: Date | null | undefined;
+  observed?: Date | undefined;
+  freshListing?: true | undefined;
+}): boolean => {
+  if (freshListing !== true || observed === undefined) {
+    return false;
+  }
+  return current === undefined || current === null || observed >= current;
 };
 
 /**
@@ -230,7 +372,10 @@ export const parkReconciliationItem = async (
     identityKey,
     payload,
     revisionOf,
+    revisionCompatibility,
     errorTag,
+    retryKind,
+    freshListing,
     now,
     listingObservedAt,
   }: ParkReconciliationItemInput,
@@ -238,48 +383,68 @@ export const parkReconciliationItem = async (
   const payloadHash = fingerprintReconciliationPayload(revisionOf(payload));
   const result = await scopedDb(async (tx) => {
     if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
-      return { outcome: "superseded" as const };
+      return { outcome: "lease-lost" as const };
     }
-    const existing = (
-      await tx
-        .select({
-          attempts: caseLawReconciliationItems.attempts,
-          status: caseLawReconciliationItems.status,
-          payload: sql<unknown>`CASE WHEN ${caseLawReconciliationItems.payloadHash} IS NULL THEN ${caseLawReconciliationItems.payload} ELSE NULL END`,
-          payloadHash: caseLawReconciliationItems.payloadHash,
-        })
-        .from(caseLawReconciliationItems)
-        .where(
-          and(
-            eq(caseLawReconciliationItems.sourceId, sourceId),
-            eq(caseLawReconciliationItems.identityKey, identityKey),
-          ),
-        )
-        .for("update")
-        .limit(1)
-    ).at(0);
+    const existing = await lockCaseLawReconciliationItem({
+      tx,
+      items: caseLawReconciliationItems,
+      sourceId,
+      identityKey,
+      includeStoredPayload: revisionCompatibility !== undefined,
+    });
 
+    const sameRevision =
+      existing === undefined ||
+      matchesReconciliationRevision(
+        { revisionOf, revisionCompatibility },
+        existing,
+        { payload, hash: payloadHash },
+      );
     if (
-      existing !== undefined &&
-      (existing.payloadHash ??
-        fingerprintReconciliationPayload(revisionOf(existing.payload))) !==
-        payloadHash
+      !sameRevision &&
+      !mayReplaceParkedRevision({
+        current: existing?.listingObservedAt,
+        observed: listingObservedAt,
+        freshListing,
+      })
     ) {
-      return { outcome: "superseded" as const };
+      return { outcome: "revision-mismatch" as const };
     }
-    // Historical terminal dispositions require an explicit operator reset or
-    // a changed listing revision; an in-flight failure must not reopen them.
-    if (existing?.status === RECONCILIATION_ITEM_STATUS.TERMINAL) {
+    const previous = sameRevision ? existing : undefined;
+    // A terminal revision stays settled, and the crawl does not spend the
+    // retry worker's remaining attempts on the same listing again.
+    if (
+      previous !== undefined &&
+      (previous.status === RECONCILIATION_ITEM_STATUS.TERMINAL ||
+        (freshListing &&
+          previous.lastError === RECONCILIATION_PART_RETRY.PENDING))
+    ) {
       return {
         outcome: "recorded" as const,
-        status: existing.status,
-        attempts: existing.attempts,
+        status: previous.status,
+        attempts: previous.attempts,
+        becameTerminal: false,
       };
     }
-    const attempts = (existing?.attempts ?? 0) + 1;
-    const status = RECONCILIATION_ITEM_STATUS.PARKED;
-    const nextAttemptAt = reconciliationSchedule({ attempts, now });
+    const { status, attempts, nextAttemptAt, lastError, becameTerminal } =
+      planParkedAttempt({ previous, errorTag, retryKind, now });
 
+    const write = replayWrite(caseLawReconciliationItems, {
+      // A later listing may place the same decision in another slice;
+      // the row follows the listing rather than pinning the first one.
+      slice,
+      payload,
+      payloadHash,
+      status,
+      attempts,
+      nextAttemptAt,
+      lastError,
+      lastAttemptAt: now,
+      listingObservedAt:
+        listingObservedAt === undefined
+          ? undefined
+          : sql`greatest(${caseLawReconciliationItems.listingObservedAt}, ${listingObservedAt}::timestamptz)`,
+    });
     // audit: skip — ingestion bookkeeping for public source data
     const written = await tx
       .insert(caseLawReconciliationItems)
@@ -293,7 +458,7 @@ export const parkReconciliationItem = async (
         status,
         attempts,
         nextAttemptAt,
-        lastError: errorTag,
+        lastError,
         lastAttemptAt: now,
         listingObservedAt,
       })
@@ -302,40 +467,39 @@ export const parkReconciliationItem = async (
           caseLawReconciliationItems.sourceId,
           caseLawReconciliationItems.identityKey,
         ],
-        setWhere: sql`${caseLawReconciliationItems.payloadHash} IS NOT DISTINCT FROM ${existing?.payloadHash ?? null}`,
-        set: {
-          // A later listing may place the same decision in another slice;
-          // the row follows the listing rather than pinning the first one.
-          slice,
-          payload,
-          payloadHash,
-          status,
-          attempts,
-          nextAttemptAt,
-          lastError: errorTag,
-          lastAttemptAt: now,
-          listingObservedAt:
-            listingObservedAt === undefined
-              ? undefined
-              : sql`greatest(${caseLawReconciliationItems.listingObservedAt}, ${listingObservedAt}::timestamptz)`,
-        },
+        setWhere:
+          and(
+            write.setWhere,
+            sql`${caseLawReconciliationItems.payloadHash} IS NOT DISTINCT FROM ${existing?.payloadHash ?? null}`,
+          ) ?? panic("Expected the locked reconciliation revision predicate"),
+        set: write.set,
       })
       .returning({ id: caseLawReconciliationItems.id });
     if (written.length === 0) {
-      return { outcome: "superseded" as const };
+      return { outcome: "revision-mismatch" as const };
     }
 
     return {
       outcome: "recorded" as const,
       status,
       attempts,
+      becameTerminal,
     };
   });
 
-  if (result.outcome === "superseded") {
+  if (result.outcome !== "recorded") {
     return result;
   }
 
+  if (result.becameTerminal) {
+    reportReconciliationItemTerminal({
+      sourceId,
+      slice,
+      identityKey,
+      attempts: result.attempts,
+      errorTag: RECONCILIATION_PART_RETRY.EXHAUSTED,
+    });
+  }
   return {
     outcome: "recorded",
     status: result.status,
@@ -372,6 +536,7 @@ export const retireReconciliationItem = async (
     identityKey,
     payload,
     revisionOf,
+    revisionCompatibility,
     errorTag,
     now,
     listingObservedAt,
@@ -382,29 +547,21 @@ export const retireReconciliationItem = async (
     if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
       return { outcome: "superseded" as const };
     }
-    const existing = (
-      await tx
-        .select({
-          status: caseLawReconciliationItems.status,
-          payload: sql<unknown>`CASE WHEN ${caseLawReconciliationItems.payloadHash} IS NULL THEN ${caseLawReconciliationItems.payload} ELSE NULL END`,
-          payloadHash: caseLawReconciliationItems.payloadHash,
-        })
-        .from(caseLawReconciliationItems)
-        .where(
-          and(
-            eq(caseLawReconciliationItems.sourceId, sourceId),
-            eq(caseLawReconciliationItems.identityKey, identityKey),
-          ),
-        )
-        .for("update")
-        .limit(1)
-    ).at(0);
+    const existing = await lockCaseLawReconciliationItem({
+      tx,
+      items: caseLawReconciliationItems,
+      sourceId,
+      identityKey,
+      includeStoredPayload: revisionCompatibility !== undefined,
+    });
 
     if (
       existing !== undefined &&
-      (existing.payloadHash ??
-        fingerprintReconciliationPayload(revisionOf(existing.payload))) !==
-        payloadHash
+      !matchesReconciliationRevision(
+        { revisionOf, revisionCompatibility },
+        existing,
+        { payload, hash: payloadHash },
+      )
     ) {
       return { outcome: "superseded" as const };
     }
@@ -412,6 +569,20 @@ export const retireReconciliationItem = async (
     if (existing?.status === RECONCILIATION_ITEM_STATUS.TERMINAL) {
       return { outcome: "recorded" as const, becameTerminal: false as const };
     }
+    const write = replayWrite(caseLawReconciliationItems, {
+      slice,
+      payload,
+      payloadHash,
+      status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+      attempts: sql`${caseLawReconciliationItems.attempts} + 1`,
+      nextAttemptAt: null,
+      lastError: errorTag,
+      lastAttemptAt: now,
+      listingObservedAt:
+        listingObservedAt === undefined
+          ? undefined
+          : sql`greatest(${caseLawReconciliationItems.listingObservedAt}, ${listingObservedAt}::timestamptz)`,
+    });
     // audit: skip — ingestion bookkeeping for public source data
     const written = await tx
       .insert(caseLawReconciliationItems)
@@ -434,21 +605,12 @@ export const retireReconciliationItem = async (
           caseLawReconciliationItems.sourceId,
           caseLawReconciliationItems.identityKey,
         ],
-        setWhere: sql`${caseLawReconciliationItems.payloadHash} IS NOT DISTINCT FROM ${existing?.payloadHash ?? null}`,
-        set: {
-          slice,
-          payload,
-          payloadHash,
-          status: RECONCILIATION_ITEM_STATUS.TERMINAL,
-          attempts: sql`${caseLawReconciliationItems.attempts} + 1`,
-          nextAttemptAt: null,
-          lastError: errorTag,
-          lastAttemptAt: now,
-          listingObservedAt:
-            listingObservedAt === undefined
-              ? undefined
-              : sql`greatest(${caseLawReconciliationItems.listingObservedAt}, ${listingObservedAt}::timestamptz)`,
-        },
+        setWhere:
+          and(
+            write.setWhere,
+            sql`${caseLawReconciliationItems.payloadHash} IS NOT DISTINCT FROM ${existing?.payloadHash ?? null}`,
+          ) ?? panic("Expected the locked reconciliation revision predicate"),
+        set: write.set,
       })
       .returning({
         id: caseLawReconciliationItems.id,
@@ -470,12 +632,12 @@ export const retireReconciliationItem = async (
     return result;
   }
   if (result.becameTerminal) {
-    logger.warn("case_law.reconciliation.item_terminal", {
+    reportReconciliationItemTerminal({
       sourceId,
       slice,
       identityKey,
       attempts: result.attempts,
-      "error.type": errorTag,
+      errorTag,
     });
   }
   return { outcome: "recorded" };
@@ -594,6 +756,7 @@ export const selectDueReconciliationItems = async (
           payload: caseLawReconciliationItems.payload,
           payloadHash: caseLawReconciliationItems.payloadHash,
           attempts: caseLawReconciliationItems.attempts,
+          lastError: caseLawReconciliationItems.lastError,
         })
         .from(caseLawReconciliationItems)
         .where(
@@ -707,6 +870,7 @@ type RefreshTrackedReconciliationItemsOptions = ReconciliationLease &
     items: readonly { identityKey: string; slice: string; payload: unknown }[];
     now: Date;
     listingObservedAt: Date;
+    onlyDeferredParts?: true;
   };
 
 type RefreshTrackedReconciliationItemsResult =
@@ -727,8 +891,10 @@ export const refreshTrackedReconciliationItems = async (
     leaseToken,
     items,
     revisionOf,
+    revisionCompatibility,
     now,
     listingObservedAt,
+    onlyDeferredParts,
   }: RefreshTrackedReconciliationItemsOptions,
 ): Promise<RefreshTrackedReconciliationItemsResult> => {
   const trackedIdentityKeys = new Set<string>();
@@ -740,33 +906,14 @@ export const refreshTrackedReconciliationItems = async (
         return { outcome: "superseded" as const };
       }
       const incoming = new Map(page.map((item) => [item.identityKey, item]));
-      const rows = await tx
-        .select({
-          id: caseLawReconciliationItems.id,
-          identityKey: caseLawReconciliationItems.identityKey,
-          slice: caseLawReconciliationItems.slice,
-          status: caseLawReconciliationItems.status,
-          revivalCount: caseLawReconciliationItems.revivalCount,
-          payloadHash: caseLawReconciliationItems.payloadHash,
-          rawPayloadChanged: sql<boolean>`${caseLawReconciliationItems.payload} IS DISTINCT FROM incoming.payload`,
-          payload: sql<unknown>`CASE WHEN ${caseLawReconciliationItems.payloadHash} IS NULL THEN ${caseLawReconciliationItems.payload} ELSE NULL END`,
-        })
-        .from(caseLawReconciliationItems)
-        .innerJoin(
-          sql`jsonb_to_recordset(${JSON.stringify(page)}::text::jsonb) AS incoming("identityKey" text, payload jsonb)`,
-          sql`${caseLawReconciliationItems.identityKey} = incoming."identityKey"`,
-        )
-        .where(
-          and(
-            eq(caseLawReconciliationItems.sourceId, sourceId),
-            inArray(
-              caseLawReconciliationItems.identityKey,
-              page.map(({ identityKey }) => identityKey),
-            ),
-          ),
-        )
-        .for("update", { of: caseLawReconciliationItems })
-        .limit(page.length);
+      const rows = await lockCaseLawReconciliationListings({
+        tx,
+        items: caseLawReconciliationItems,
+        sourceId,
+        incoming: page,
+        includeStoredPayload: revisionCompatibility !== undefined,
+        ...(onlyDeferredParts ? { eligibleErrors: PART_RETRY_TAGS } : {}),
+      });
       const updates = [];
       const refreshed: string[] = [];
       const accountedByOwner: string[] = [];
@@ -783,20 +930,28 @@ export const refreshTrackedReconciliationItems = async (
         const payloadHash = fingerprintReconciliationPayload(
           revisionOf(item.payload),
         );
-        // Every selected identity stays tracked. This branch owns only writes.
+        const changed = !matchesReconciliationRevision(
+          { revisionOf, revisionCompatibility },
+          row,
+          { payload: item.payload, hash: payloadHash },
+        );
+        // Retain a compatible legacy hash until the publisher's payload or
+        // slice gives us a reason to write the row again.
         if (
           rehomed ||
-          row.payloadHash !== payloadHash ||
-          row.rawPayloadChanged
+          changed ||
+          row.rawPayloadChanged ||
+          (revisionCompatibility === undefined && row.payloadHash === null)
         ) {
-          const changed =
-            (row.payloadHash ??
-              fingerprintReconciliationPayload(revisionOf(row.payload))) !==
-            payloadHash;
+          const deferredPart =
+            isActiveReconciliationPartRetry(row.lastError) ||
+            row.lastError === RECONCILIATION_PART_RETRY.EXHAUSTED;
           const revived =
             changed &&
-            (row.status !== RECONCILIATION_ITEM_STATUS.TERMINAL ||
+            (deferredPart ||
+              row.status !== RECONCILIATION_ITEM_STATUS.TERMINAL ||
               row.revivalCount < RECONCILIATION_MAX_REVIVALS);
+          const restartPart = deferredPart && revived;
           if (revived || rehomed) {
             refreshed.push(row.identityKey);
           }
@@ -808,6 +963,7 @@ export const refreshTrackedReconciliationItems = async (
             replace_payload: row.rawPayloadChanged,
             payload_hash: payloadHash,
             expected_hash: row.payloadHash,
+            restart_part: restartPart,
             disposition: rehomed ? "rehomed" : revisionDisposition,
           });
         }
@@ -815,32 +971,43 @@ export const refreshTrackedReconciliationItems = async (
       if (updates.length > 0) {
         // Check the entire locked batch before updating. A mismatch must
         // refuse the batch rather than apply some revisions and skip others.
+        const revisions = replayRawWrite({
+          table: caseLawReconciliationItems,
+          alias: "tracked",
+          ctes: [
+            {
+              name: "incoming",
+              query: sql`
+            SELECT * FROM jsonb_to_recordset(${JSON.stringify(updates)}::text::jsonb)
+              AS incoming(id uuid, slice text, payload jsonb, replace_payload boolean, payload_hash text, expected_hash text, restart_part boolean, disposition text)
+          `,
+            },
+          ],
+          values: {
+            slice: sql`incoming.slice`,
+            payloadHash: sql`incoming.payload_hash`,
+            payload: sql`CASE WHEN incoming.replace_payload THEN incoming.payload ELSE tracked.payload END`,
+            listingObservedAt: sql`greatest(tracked.listing_observed_at, ${listingObservedAt}::timestamptz)`,
+            status: sql`CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN 'parked' ELSE tracked.status END`,
+            attempts: sql`CASE WHEN incoming.restart_part THEN 0 ELSE tracked.attempts END`,
+            revivalCount: sql`CASE WHEN NOT incoming.restart_part AND incoming.disposition = 'revived' AND tracked.status = 'terminal' THEN tracked.revival_count + 1 ELSE tracked.revival_count END`,
+            nextAttemptAt: sql`CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN ${now}::timestamptz ELSE tracked.next_attempt_at END`,
+            lastError: sql`CASE WHEN incoming.restart_part THEN ${RECONCILIATION_PART_RETRY.PENDING} WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_error END`,
+            lastAttemptAt: sql`CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_attempt_at END`,
+          },
+          operation: { kind: "update", from: sql`incoming` },
+          predicate: sql`tracked.id = incoming.id AND tracked.source_id = ${sourceId}
+            AND tracked.payload_hash IS NOT DISTINCT FROM incoming.expected_hash
+            AND NOT EXISTS (
+              SELECT 1 FROM incoming AS expected
+              LEFT JOIN ${caseLawReconciliationItems} AS locked
+                ON locked.id = expected.id AND locked.source_id = ${sourceId}
+              WHERE locked.id IS NULL OR locked.payload_hash IS DISTINCT FROM expected.expected_hash
+            )`,
+          result: { kind: "rows", columns: sql`tracked.id` },
+        });
         const updated = executedRows(
-          await tx.execute(sql`
-        WITH incoming AS (
-          SELECT * FROM jsonb_to_recordset(${JSON.stringify(updates)}::text::jsonb)
-            AS incoming(id uuid, slice text, payload jsonb, replace_payload boolean, payload_hash text, expected_hash text, disposition text)
-        )
-        UPDATE ${caseLawReconciliationItems} AS tracked
-        SET slice = incoming.slice, payload_hash = incoming.payload_hash,
-          payload = CASE WHEN incoming.replace_payload THEN incoming.payload ELSE tracked.payload END,
-          listing_observed_at = greatest(tracked.listing_observed_at, ${listingObservedAt}::timestamptz),
-          status = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN 'parked' ELSE tracked.status END,
-          revival_count = CASE WHEN incoming.disposition = 'revived' AND tracked.status = 'terminal' THEN tracked.revival_count + 1 ELSE tracked.revival_count END,
-          next_attempt_at = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN ${now}::timestamptz ELSE tracked.next_attempt_at END,
-          last_error = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_error END,
-          last_attempt_at = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_attempt_at END
-        FROM incoming
-        WHERE tracked.id = incoming.id AND tracked.source_id = ${sourceId}
-          AND tracked.payload_hash IS NOT DISTINCT FROM incoming.expected_hash
-          AND NOT EXISTS (
-            SELECT 1 FROM incoming AS expected
-            LEFT JOIN ${caseLawReconciliationItems} AS locked
-              ON locked.id = expected.id AND locked.source_id = ${sourceId}
-            WHERE locked.id IS NULL OR locked.payload_hash IS DISTINCT FROM expected.expected_hash
-          )
-        RETURNING tracked.id
-      `),
+          await revisions.execute({ kind: "drizzle", connection: tx }),
         );
         if (updated.length !== updates.length) {
           return {
@@ -852,9 +1019,17 @@ export const refreshTrackedReconciliationItems = async (
           };
         }
       }
+      const refreshedSet = new Set(refreshed);
       return {
         outcome: "refreshed" as const,
-        tracked: rows.map(({ identityKey }) => identityKey),
+        tracked: rows
+          .filter(
+            ({ lastError, identityKey }) =>
+              !onlyDeferredParts ||
+              lastError !== RECONCILIATION_PART_RETRY.HELD ||
+              refreshedSet.has(identityKey),
+          )
+          .map(({ identityKey }) => identityKey),
         refreshed,
         accountedByOwner,
       };
@@ -1145,19 +1320,23 @@ export const resetTerminalReconciliationItems = async (
     if (due.length === 0) {
       return 0;
     }
+    const write = replayWrite(caseLawReconciliationItems, {
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      attempts: 0,
+      nextAttemptAt: now,
+      lastError: sql`NULL`,
+    });
     // audit: skip — ingestion bookkeeping for public source data
     const reset = await tx
       .update(caseLawReconciliationItems)
-      .set({
-        status: RECONCILIATION_ITEM_STATUS.PARKED,
-        attempts: 0,
-        nextAttemptAt: now,
-        lastError: sql`NULL`,
-      })
+      .set(write.set)
       .where(
-        inArray(
-          caseLawReconciliationItems.id,
-          due.map(({ id }) => id),
+        and(
+          write.setWhere,
+          inArray(
+            caseLawReconciliationItems.id,
+            due.map(({ id }) => id),
+          ),
         ),
       )
       .returning({ id: caseLawReconciliationItems.id });

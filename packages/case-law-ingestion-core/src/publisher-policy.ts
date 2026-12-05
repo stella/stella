@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher reservations honor the stored cooldown without changing accepted payloads.
 // parser-output-unchanged: Gate error classification moves to the ingestion core without changing response bytes.
 // parser-output-unchanged: Gate operation failures keep their existing disposition without changing read payloads.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -95,6 +96,14 @@ export const ADAPTER_PUBLISHER_GATES = {
   [ADAPTER_KEYS.CZ_ISIR]: "isir-justice-cz",
 } as const satisfies Record<AdapterKey, PublisherGateId>;
 
+const CHECKED_CASE_LAW_GATES = new Set<PublisherGateId>([
+  "nsud-sk",
+  "nssud-sk",
+  ...Object.values(ADAPTER_PUBLISHER_GATES).filter(
+    (gateId) => gateId !== ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.CZ_US],
+  ),
+]);
+
 /** The hosts an adapter's publisher serves from. */
 export const publisherHosts = (adapterKey: AdapterKey): readonly string[] =>
   PUBLISHER_GATES[ADAPTER_PUBLISHER_GATES[adapterKey]].hosts;
@@ -151,9 +160,7 @@ const createPublisherGateSlotAtInterval = ({
       key: gateId,
       publisherCode: gateId,
       publisher,
-      ...(gateId === "cellar-eu" || gateId === "uzp-pl"
-        ? { cooldown: "shared" as const }
-        : {}),
+      ...(CHECKED_CASE_LAW_GATES.has(gateId) ? { cooldown: "shared" } : {}),
     },
     dependencies,
   );

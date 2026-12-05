@@ -165,8 +165,10 @@ import {
   countTerminalReconciliationItemsBySlice,
   countTrackedReconciliationItems,
   hasLegacyAnnualItems,
+  isActiveReconciliationPartRetry,
   parkReconciliationItem,
   pruneUnlistedReconciliationItems,
+  RECONCILIATION_PART_RETRY,
   refreshTrackedReconciliationItems,
   resolveReconciliationItem,
   resolveReconciliationItems,
@@ -1446,51 +1448,71 @@ const reportListedItemFailure = ({
   });
 };
 
+const parkListedItem = async (
+  {
+    failureDisposition,
+    lease,
+    reconciliation,
+    sourceId,
+    slice,
+    item,
+    now,
+    listingObservedAt,
+    summary,
+  }: IngestItemOptions,
+  tag: string,
+  retryKind?: "pending-part" | "unsettled-part",
+): Promise<void> => {
+  if (failureDisposition === "hold") {
+    summary.failed += 1;
+    return;
+  }
+  await lease.beforeDatabaseMark();
+  const parked = await parkReconciliationItem(lease.fencedDb, {
+    revisionOf: reconciliation.revisionOf,
+    revisionCompatibility: reconciliation.revisionCompatibility,
+    sourceId,
+    leaseToken: lease.leaseToken,
+    slice,
+    identityKey: item.identityKey,
+    payload: item.payload,
+    errorTag: tag,
+    ...(retryKind === undefined ? {} : { retryKind }),
+    now,
+    listingObservedAt,
+  });
+  if (parked.outcome !== "recorded") {
+    summary.deferred += 1;
+  } else if (parked.status === RECONCILIATION_ITEM_STATUS.TERMINAL) {
+    summary.terminal += 1;
+  } else {
+    summary.parked += 1;
+  }
+};
+
 /** Build and store one listed item, parking publisher and pipeline failures. */
-const ingestListedItem = async ({
-  adapterKey,
-  item,
-  lease,
-  now,
-  buildDecision,
-  reconciliation,
-  reparseStoredRaw,
-  scopedDb,
-  resolveSourceContract,
-  slice,
-  sourceId,
-  summary,
-  failureDisposition = "park",
-  listingObservedAt,
-  signal,
-}: IngestItemOptions): Promise<void> => {
-  const park = async (tag: string): Promise<void> => {
-    if (failureDisposition === "hold") {
-      summary.failed += 1;
-      return;
-    }
-    await lease.beforeDatabaseMark();
-    const parked = await parkReconciliationItem(lease.fencedDb, {
-      revisionOf: reconciliation.revisionOf,
-      sourceId,
-      leaseToken: lease.leaseToken,
-      slice,
-      identityKey: item.identityKey,
-      payload: item.payload,
-      errorTag: tag,
-      now,
-      listingObservedAt,
-    });
-    if (parked.outcome === "superseded") {
-      summary.deferred += 1;
-      return;
-    }
-    if (parked.status === RECONCILIATION_ITEM_STATUS.TERMINAL) {
-      summary.terminal += 1;
-    } else {
-      summary.parked += 1;
-    }
-  };
+const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
+  const {
+    adapterKey,
+    item,
+    lease,
+    now,
+    buildDecision,
+    reconciliation,
+    reparseStoredRaw,
+    scopedDb,
+    resolveSourceContract,
+    slice,
+    sourceId,
+    summary,
+    failureDisposition = "park",
+    listingObservedAt,
+    signal,
+  } = options;
+  const park = async (
+    tag: string,
+    retryKind?: "pending-part" | "unsettled-part",
+  ) => await parkListedItem(options, tag, retryKind);
 
   const failed = async (error: unknown) => {
     if (signal.aborted) {
@@ -1503,11 +1525,16 @@ const ingestListedItem = async ({
       identityKey: item.identityKey,
       error,
     });
-    if (failureDisposition === "hold") {
-      return;
+    if (failureDisposition !== "hold") {
+      await park(errorTag(error));
     }
-    await park(errorTag(error));
   };
+
+  const parkPart = async (countsAttempt: boolean) =>
+    await park(
+      RECONCILIATION_PART_RETRY.PENDING,
+      countsAttempt ? "pending-part" : "unsettled-part",
+    );
 
   try {
     await lease.beforePublisherRequest();
@@ -1516,6 +1543,13 @@ const ingestListedItem = async ({
       item.payload,
       AbortSignal.any([signal, AbortSignal.timeout(ITEM_FETCH_TIMEOUT_MS)]),
     );
+    if (
+      built.type === "detail-unavailable" &&
+      built.pendingPart !== undefined
+    ) {
+      await parkPart(built.pendingPart.countsAttempt);
+      return;
+    }
     switch (built.type) {
       case "unkeyable": {
         if (failureDisposition === "hold") {
@@ -1528,6 +1562,7 @@ const ingestListedItem = async ({
         await lease.beforeDatabaseMark();
         const retired = await retireReconciliationItem(lease.fencedDb, {
           revisionOf: reconciliation.revisionOf,
+          revisionCompatibility: reconciliation.revisionCompatibility,
           sourceId,
           leaseToken: lease.leaseToken,
           slice,
@@ -1580,6 +1615,10 @@ const ingestListedItem = async ({
           return;
         }
         summary.written += 1;
+        if (built.pendingPart !== undefined) {
+          await parkPart(built.pendingPart.countsAttempt);
+          return;
+        }
         await lease.beforeDatabaseMark();
         await resolveReconciliationItem(lease.fencedDb, {
           sourceId,
@@ -1628,7 +1667,7 @@ const ingestListedItem = async ({
         const heldAfter = await selectHeldIdentityKeys(scopedDb, {
           sourceId,
           identities: [item.identity],
-          requireDetail: reconciliation.heldRequiresDetail === true,
+          requireDetail: reconciliation.heldRequiresDetail,
           heldWithoutDetail: reconciliation.heldWithoutDetail,
           rowRules: {
             withoutDocument: reconciliation.heldWithoutDocument,
@@ -2114,6 +2153,7 @@ const walkSlice = async ({
   await lease.beforeDatabaseMark();
   const refresh = await refreshTrackedReconciliationItems(lease.fencedDb, {
     revisionOf: reconciliation.revisionOf,
+    revisionCompatibility: reconciliation.revisionCompatibility,
     sourceId,
     leaseToken: lease.leaseToken,
     items,
@@ -2131,7 +2171,7 @@ const walkSlice = async ({
   const held = await selectHeldIdentityKeys(scopedDb, {
     sourceId,
     identities: items.map(({ identity }) => identity),
-    requireDetail: reconciliation.heldRequiresDetail === true,
+    requireDetail: reconciliation.heldRequiresDetail,
     heldWithoutDetail: reconciliation.heldWithoutDetail,
     rowRules: {
       withoutDocument: reconciliation.heldWithoutDocument,
@@ -2473,13 +2513,19 @@ const retryParkedItems = async ({
   const held = await selectHeldIdentityKeys(scopedDb, {
     sourceId,
     identities: candidates.map(({ identity }) => identity),
-    requireDetail: reconciliation.heldRequiresDetail === true,
+    requireDetail: reconciliation.heldRequiresDetail,
     heldWithoutDetail: reconciliation.heldWithoutDetail,
     rowRules: {
       withoutDocument: reconciliation.heldWithoutDocument,
       recheck: reconciliation.recheckHeld,
     },
   });
+  // A parked part is work even when its primary document is already kept.
+  for (const { identityKey, lastError } of due) {
+    if (isActiveReconciliationPartRetry(lastError)) {
+      held.delete(identityKey);
+    }
+  }
   const heldItems = due.filter(({ identityKey }) => held.has(identityKey));
   summary.heldBefore = heldItems.length;
   if (heldItems.length > 0) {

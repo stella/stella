@@ -1,15 +1,31 @@
 import { Result } from "better-result";
-import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  isNotNull,
+  isNull,
+  ne,
+  notExists,
+  sql,
+} from "drizzle-orm";
 
 import {
   decodeSourceRawEnvelope,
   type SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
+  type CanaryPublisherPart,
   hasFullyReadDocument,
   MAX_DOCUMENT_CANARY_SKIPS,
   type OrderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import {
+  OBSERVATION_DETAIL,
+  observationDetailOf,
+  PARTIAL_OBSERVATION_FIELD,
+  PARTIAL_OBSERVATION_KEY,
+} from "@stll/case-law-ingestion-core/partial-observation";
 
 import type { Transaction } from "@/api/db/root";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
@@ -17,6 +33,7 @@ import { caseLawDecisions } from "@/api/db/schema";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import type { SafeId } from "@/api/lib/branded-types";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import { reconciliationOwnsPart } from "@/api/lib/legal-search/reconciliation-store";
 import { isRecord } from "@/api/lib/type-guards";
 
 const MAX_CANARY_REMOVALS_PER_CYCLE = 3;
@@ -49,7 +66,9 @@ export const selectDocumentCanary = (
         isNotNull(row.fulltext),
         sql`btrim(${row.fulltext}, ${FULLTEXT_WHITESPACE}) <> ''`,
         isNull(row.redactedAt),
+        sql`coalesce(jsonb_extract_path_text(${row.metadata}, ${PARTIAL_OBSERVATION_KEY}, ${PARTIAL_OBSERVATION_FIELD.DETAIL}), ${OBSERVATION_DETAIL.COMPLETE}) = ${OBSERVATION_DETAIL.COMPLETE}`,
         ne(row.sourceDocumentId, state.documentId),
+        notExists(reconciliationOwnsPart(tx, sourceId, row.sourceDocumentId)),
         removedCanaryIds.length === 0
           ? undefined
           : sql`${row.id} NOT IN (${sql.join(
@@ -79,6 +98,7 @@ export type DocumentCanaryOutcome = (
 type ReadCanaryOptions = CanaryOptions & {
   scopedDb: IngestionScopedDb;
   buildDecision: SourceReconciliation["buildDecision"];
+  requiredPart?: CanaryPublisherPart | undefined;
   identityOfStoredListing: SourceReconciliation["identityOfStoredListing"];
   signal: AbortSignal;
   withRemoteEffect: <T>(effect: () => Promise<T>) => Promise<T>;
@@ -86,13 +106,53 @@ type ReadCanaryOptions = CanaryOptions & {
 
 type CanaryCandidate = Awaited<ReturnType<typeof selectDocumentCanary>>[number];
 
+const classifyCanaryBuild = (
+  built: Awaited<ReturnType<SourceReconciliation["buildDecision"]>>,
+  documentId: CanaryCandidate["documentId"],
+  requiredPart: CanaryPublisherPart | undefined,
+): CanaryRead => {
+  if (
+    (built.type === "built" || built.type === "detail-unavailable") &&
+    built.pendingPart !== undefined
+  ) {
+    return { type: "unavailable", error: built.pendingPart.failure };
+  }
+  if (built.type === "built") {
+    if (built.decision.sourceDocumentId !== documentId) {
+      return { type: "removed" };
+    }
+    if (built.permanentlyUnavailable === true) {
+      return { type: "removed" };
+    }
+    const servedPart =
+      requiredPart === undefined ||
+      Boolean(
+        decodeSourceRawEnvelope(built.decision.sourceRaw ?? "")?.[requiredPart],
+      );
+    return servedPart &&
+      hasFullyReadDocument(built.decision) &&
+      observationDetailOf(built.decision) === OBSERVATION_DETAIL.COMPLETE
+      ? { type: "served" }
+      : { type: "unavailable" };
+  }
+  return built.type === "unkeyable" ||
+    (built.type === "detail-unavailable" &&
+      built.permanentlyUnavailable === true)
+    ? { type: "removed" }
+    : { type: "unavailable" };
+};
+
 const readCandidate = async ({
   candidate,
   buildDecision,
+  requiredPart,
   identityOfStoredListing,
   signal,
   withRemoteEffect,
-}: Pick<ReadCanaryOptions, "buildDecision" | "signal" | "withRemoteEffect"> & {
+}: Pick<
+  ReadCanaryOptions,
+  "buildDecision" | "requiredPart" | "signal" | "withRemoteEffect"
+> & {
   identityOfStoredListing: NonNullable<
     SourceReconciliation["identityOfStoredListing"]
   >;
@@ -120,8 +180,11 @@ const readCandidate = async ({
     }
     raw = decoded.value;
   }
-  const listing =
-    raw === null ? undefined : decodeSourceRawEnvelope(raw)?.["listing"];
+  const parts = raw === null ? null : decodeSourceRawEnvelope(raw);
+  if (requiredPart !== undefined && !parts?.[requiredPart]) {
+    return { type: "removed" };
+  }
+  const listing = parts?.["listing"];
   if (listing === undefined) {
     return { type: "removed" };
   }
@@ -146,23 +209,7 @@ const readCandidate = async ({
       ? { type: "unavailable", error: read.error }
       : { type: "unavailable" };
   }
-  const built = read.value;
-  if (built.type === "built") {
-    if (built.decision.sourceDocumentId !== candidate.documentId) {
-      return { type: "removed" };
-    }
-    if (built.permanentlyUnavailable === true) {
-      return { type: "removed" };
-    }
-    return hasFullyReadDocument(built.decision)
-      ? { type: "served" }
-      : { type: "unavailable" };
-  }
-  return built.type === "unkeyable" ||
-    (built.type === "detail-unavailable" &&
-      built.permanentlyUnavailable === true)
-    ? { type: "removed" }
-    : { type: "unavailable" };
+  return classifyCanaryBuild(read.value, candidate.documentId, requiredPart);
 };
 
 export const readDocumentCanary = async ({
