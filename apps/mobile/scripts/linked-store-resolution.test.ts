@@ -65,7 +65,7 @@ const linkedStoreWorkspace = (root: string) => {
   );
   writeFile(
     path.join(workspace, "package.json"),
-    JSON.stringify({ private: true, workspaces: ["apps/*"] }),
+    JSON.stringify({ private: true, workspaces: ["apps/mobile"] }),
   );
   const projectRoot = path.join(workspace, "apps", "mobile");
   writeFile(
@@ -87,7 +87,7 @@ const linkedStoreWorkspace = (root: string) => {
 // the watch folders each command keeps.
 const RESOLVE = `
 const path = require('node:path');
-const fixture = JSON.parse(process.env.FIXTURE);
+const fixture = JSON.parse(require('node:fs').readFileSync(0, 'utf-8'));
 const createFileMapModule = require('@expo/metro/metro/node-haste/DependencyGraph/createFileMap');
 const expoFileMap = require('@expo/cli/build/src/start/server/metro/createFileMap-fork');
 Object.defineProperty(createFileMapModule, 'default', { value: expoFileMap.default });
@@ -140,23 +140,20 @@ test("Metro resolves a package subpath through links into Bun's global store", (
     const result = spawnSync(process.execPath, ["-e", RESOLVE], {
       cwd: APP_ROOT,
       encoding: "utf-8",
-      env: {
-        ...process.env,
-        FIXTURE: JSON.stringify({
-          cache: path.join(root, "cache"),
-          origin: fixture.origin,
-          projectRoot: fixture.projectRoot,
-          watchFolders: {
-            export: [fixture.projectRoot, fixture.runtime],
-            start: [
-              fixture.projectRoot,
-              path.join(fixture.workspace, "node_modules"),
-              fixture.runtime,
-            ],
-          },
-          workspace: fixture.workspace,
-        }),
-      },
+      input: JSON.stringify({
+        cache: path.join(root, "cache"),
+        origin: fixture.origin,
+        projectRoot: fixture.projectRoot,
+        watchFolders: {
+          export: [fixture.projectRoot, fixture.runtime],
+          start: [
+            fixture.projectRoot,
+            path.join(fixture.workspace, "node_modules"),
+            fixture.runtime,
+          ],
+        },
+        workspace: fixture.workspace,
+      }),
       maxBuffer: 2 ** 30,
     });
     expect(result.status).toBe(0);
