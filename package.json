@@ -388,7 +388,8 @@
     "@neftaly/editcontext-polyfill@0.1.1": "patches/@neftaly%2Feditcontext-polyfill@0.1.1.patch",
     "@tanstack/router-core@1.171.39": "patches/@tanstack%2Frouter-core@1.171.39.patch",
     "@better-auth/oauth-provider@1.7.29": "patches/@better-auth%2Foauth-provider@1.7.29.patch",
-    "@better-auth/cimd@1.7.29": "patches/@better-auth%2Fcimd@1.7.29.patch"
+    "@better-auth/cimd@1.7.29": "patches/@better-auth%2Fcimd@1.7.29.patch",
+    "better-auth@1.7.29": "patches/better-auth@1.7.29.patch"
   },
   "trustedDependencies": [
     "lefthook"
