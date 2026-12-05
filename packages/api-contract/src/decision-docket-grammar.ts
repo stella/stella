@@ -852,6 +852,8 @@ type UnitedStatesDocketParts = {
   readonly number: string;
 };
 
+/** Roman part numerals run from one to thirty-nine. */
+const ROMAN_PART_NUMERAL_SOURCE = String.raw`(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})`;
 const OPTIONAL_US_DOCKET_PREFIX = `(?:${US_QUERY_DOCKET_PREFIX_SOURCE})?`;
 const USA_DOCKET_FORMS = [
   {
@@ -896,13 +898,22 @@ const USA_DOCKET_FORMS = [
   },
   {
     pattern: new RegExp(
-      String.raw`^${US_QUERY_DOCKET_PREFIX_SOURCE}(?<number>(?=[^\s()]*\p{Nd})[^\s()]+)(?:\s*\([^()]*\))*$`,
+      String.raw`^${US_QUERY_DOCKET_PREFIX_SOURCE}(?<number>(?=[^\s()]*\p{Nd})(?![^\s()]*\p{Nd}[-/,]${ROMAN_PART_NUMERAL_SOURCE}\.?$)[^\s()]+)(?:\s*\([^()]*\))*$`,
       "iu",
     ),
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
   },
   {
-    pattern: /^(?<number>[a-z]{1,3}\d{1,4}-\d[a-z\d]*)$/iu,
+    // Court-prefixed dockets carry a two-digit year and a serial of at least
+    // three digits, sometimes followed by another three-digit segment.
+    pattern: /^(?<number>[a-z]{1,2}\d{2}-\d{3,}(?:-\d{3})?)$/iu,
+    format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
+  },
+  {
+    // The two-letter series with a separate two-digit year has fixed tail
+    // forms. Keep serial and office-code lengths as printed in the dockets.
+    pattern:
+      /^(?<number>[a-z]{2}-\d{2}-(?:\d{2}-\d{5}-[a-z]{2}|\d{4,5}-\d-[a-z]{3}|\d{4,5}-[a-z]{2,3}|\d{6}-[a-z]{3}|\d{5}[a-z]{3}))$/iu,
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
   },
 ] as const;
@@ -1464,13 +1475,6 @@ export const formatDecisionDocket = (docket: ParsedDecisionDocket): string =>
 /** Stable comparison form shared by all declared docket grammars. */
 export const canonicalDecisionDocket = (docket: ParsedDecisionDocket): string =>
   docket.canonical;
-
-/**
- * A Roman numeral from one to thirty-nine, the range publishers number a
- * ruling's parts or a docket's sibling documents in. Spelled out rather than
- * `[ivxl]+`, which would read a word made of those letters as a numeral.
- */
-const ROMAN_PART_NUMERAL_SOURCE = String.raw`(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})`;
 
 /**
  * What a publisher can leave glued to the end of a docket without changing

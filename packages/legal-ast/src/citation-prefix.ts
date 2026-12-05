@@ -227,7 +227,7 @@ export const readPrintedDocket = (text: string): PrintedDocket => {
           .replace(/\s+/gu, " ")
           .replace(/ ?([-/:,]) ?/gu, "$1")
           .toLowerCase()
-      : `${Number.parseInt(originalNumber, 10)} orig`;
+      : `${originalNumber.replace(/^0+(?=\d)/u, "")} orig`;
   return {
     original,
     number,

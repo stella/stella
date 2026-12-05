@@ -22,7 +22,10 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { findDecisionIdsByIdentity } from "@/api/handlers/case-law/decisions/search";
+import {
+  decisionIdsByIdentityQuery,
+  findDecisionIdsByIdentity,
+} from "@/api/handlers/case-law/decisions/search";
 import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
@@ -76,10 +79,16 @@ if (!databaseUrl || !runPostgresTests) {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
     const caseLawDb = readAsPublicReader as unknown as CaseLawPublicReadDb;
 
+    const grammarRows = docketGrammarFamilyDecisionRows(
+      grammarScenario,
+      sourceId,
+    );
     const czechTemplate =
-      docketGrammarFamilyDecisionRows(grammarScenario, sourceId).find(
-        ({ country }) => country === "CZE",
-      ) ?? panic("Missing Czech docket seed");
+      grammarRows.find(({ country }) => country === "CZE") ??
+      panic("Missing Czech docket seed");
+    const usTemplate =
+      grammarRows.find(({ country }) => country === "USA") ??
+      panic("Missing US docket seed");
     const legacyCzechRows = ["4 Tdo 1323/2020.", "36 Co 52,53/2023"].map(
       (caseNumber) => {
         const id = createSafeId<"caseLawDecision">();
@@ -95,12 +104,11 @@ if (!databaseUrl || !runPostgresTests) {
       },
     );
     const sharedBareDocket = "29-54731";
-    const sharedDocketRows = ["USA", "CZE"].map((country) => {
+    const sharedDocketRows = [usTemplate, czechTemplate].map((template) => {
       const id = createSafeId<"caseLawDecision">();
       return {
-        ...czechTemplate,
+        ...template,
         id,
-        country,
         caseNumber: sharedBareDocket,
         citationKey: citationKeyOf(sharedBareDocket),
         docketFamilyKey: null,
@@ -154,13 +162,16 @@ if (!databaseUrl || !runPostgresTests) {
       const usRow =
         sharedDocketRows.find(({ country }) => country === "USA") ??
         panic("Missing US docket seed");
-      expect(
-        await findDecisionIdsByIdentity({
-          caseLawDb,
-          country: undefined,
-          identity: storedDecisionReferenceIntent(`No. ${sharedBareDocket}`),
-        }),
-      ).toEqual([usRow.id]);
+      const rows = await caseLawDb(
+        async (tx) =>
+          await decisionIdsByIdentityQuery({
+            country: undefined,
+            familyKey: null,
+            identity: storedDecisionReferenceIntent(`No. ${sharedBareDocket}`),
+            tx,
+          }),
+      );
+      expect(rows).toEqual([{ id: usRow.id }]);
     });
 
     describeDocketFamilyIdentity(() => ({

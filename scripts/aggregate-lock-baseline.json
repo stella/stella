@@ -648,12 +648,6 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "5b49ad0f0ea216b055da92c716c359c2894b1466400f63be85fb9eb1f35c5da4",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
     "fingerprint": "7f025dd0ef0883e6cfa006b7289fff9525693c983757de60c281d51e8ed9f8d4",
     "count": 1,
     "reason": "The existing restart transaction passes its checkpoint version to the row lock and reset, preserving acquisition order."
@@ -661,20 +655,8 @@
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
     "fingerprint": "847ce741a58b3de5b1ec27c5b15a987a8251fb86148c9381318efd0dc9b4222b",
-    "count": 3,
+    "count": 1,
     "reason": "The existing checkpoint reads now pass the selected backfill version, retaining the same transaction boundary and lock mode."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "a0690965bd560f00d985028944908c008eadd6e306e235f42a0e8c504ecdaf7a",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "b2d1293fb8256591f5a7d7d96a737b01dd20f732e780c52688c92ce6aae95c94",
-    "count": 1,
-    "reason": "The existing verification transaction reads a source-scoped decision page for the US version, retaining its original transaction boundary and read-only lock mode."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",

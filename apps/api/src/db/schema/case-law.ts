@@ -484,6 +484,11 @@ export const caseLawSources = p.pgTable(
      * is public bookkeeping and kept apart from the sync cursor.
      */
     importSnapshotDate: p.date("import_snapshot_date"),
+    /** Verified completion receipt for this source's one-shot identifier pass. */
+    decisionIdentifierBackfillVersion: p.varchar(
+      "decision_identifier_backfill_version",
+      { length: 32 },
+    ),
     observationOrder: p
       .bigint("observation_order", { mode: "bigint" })
       .default(0n)
@@ -997,7 +1002,7 @@ export const caseLawDecisions = p.pgTable(
       .default(DECISION_IDENTIFIER_TYPES.CASE_NUMBER)
       .notNull(),
     /**
-     * `caseNumber` under `bareCitationKey`. A citation's text canonicalizes
+     * The jurisdiction's key for `caseNumber`. A citation's text canonicalizes
      * to the same key, so resolution is an indexed equality join rather than
      * a scan. Null when the case number does not canonicalize, which keeps
      * unresolvable rows out of the join instead of matching on "", and when
@@ -1812,6 +1817,7 @@ export const caseLawDecisionIdentifierBackfills = p.pgTable(
       .notNull()
       .default(CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS),
     cursorId: p.uuid("cursor_id"),
+    citationCursorDecisionId: p.uuid("citation_cursor_decision_id"),
     decisionsScanned: p
       .bigint("decisions_scanned", { mode: "number" })
       .notNull()
@@ -2981,7 +2987,7 @@ export const caseLawCitations = p.pgTable(
       onDelete: "set null",
     }),
     citationText: p.varchar("citation_text", { length: 512 }).notNull(),
-    /** `citationText` under `bareCitationKey`; joins to a decision's own key. */
+    /** The jurisdiction-aware key for `citationText`, used to find its holder. */
     citationKey: p.varchar("citation_key", { length: 128 }),
     /** Typed lookup identity; null only on rows written before its rollout. */
     identifierType: p

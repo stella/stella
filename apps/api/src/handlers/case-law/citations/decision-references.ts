@@ -95,6 +95,40 @@ type DeriveDecisionReferencesOptions = {
   sections: { text: string }[];
 };
 
+type CitationReferenceIdentityOptions = Pick<
+  ExtractedCitation,
+  "citationText" | "identifierType" | "identifierValue"
+> & {
+  citedCourtCountry: string | null;
+  citingJurisdiction?: string | undefined;
+};
+
+/** The stored citation identity, shared by ingestion and reconciliation. */
+export const citationReferenceIdentity = ({
+  citationText,
+  identifierType,
+  identifierValue,
+  citedCourtCountry,
+  citingJurisdiction,
+}: CitationReferenceIdentityOptions) => {
+  const docketJurisdiction =
+    identifierType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
+      ? (citedCourtCountry ?? citingJurisdiction)
+      : undefined;
+  const usesUsDocketKey = readsUsReporterCitations(docketJurisdiction);
+  return {
+    citationKey: citationKeyOf(citationText, docketJurisdiction),
+    normalizedValue: usesUsDocketKey
+      ? normalizeDecisionIdentifierValueIn(
+          docketJurisdiction,
+          identifierType,
+          identifierValue,
+        )
+      : normalizeDecisionIdentifierValue(identifierType, identifierValue),
+    usesUsDocketKey,
+  };
+};
+
 /**
  * One decision's references, in extraction order. Pure: the citing decision's
  * identity is carried, never looked up.
@@ -108,14 +142,10 @@ export const deriveDecisionReferences = ({
 }: DeriveDecisionReferencesOptions): DecisionReferences => ({
   citingDecisionId,
   references: citations.map((citation, index) => {
-    const docketJurisdiction =
-      citation.identifierType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
-        ? (citation.citedCourtCountry ?? citingJurisdiction)
-        : undefined;
-    const citationKey = citationKeyOf(
-      citation.citationText,
-      docketJurisdiction,
-    );
+    const { citationKey, normalizedValue } = citationReferenceIdentity({
+      ...citation,
+      citingJurisdiction,
+    });
     const windows = extractContexts(
       sections,
       citation.citationText,
@@ -134,16 +164,7 @@ export const deriveDecisionReferences = ({
       identifiers: [
         {
           type: citation.identifierType,
-          normalizedValue: readsUsReporterCitations(docketJurisdiction)
-            ? normalizeDecisionIdentifierValueIn(
-                docketJurisdiction,
-                citation.identifierType,
-                citation.identifierValue,
-              )
-            : normalizeDecisionIdentifierValue(
-                citation.identifierType,
-                citation.identifierValue,
-              ),
+          normalizedValue,
         },
       ],
       kind,

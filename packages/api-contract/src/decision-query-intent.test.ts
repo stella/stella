@@ -408,6 +408,7 @@ describe("the hits that are the named decision", () => {
     "civil action 1983",
     "November-5",
     "b747",
+    "b747-8",
     "r134a",
     "B782431",
   ])("the USA scope keeps prose %j as text", (text) => {

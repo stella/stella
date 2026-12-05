@@ -251,7 +251,7 @@ const TRAILING_DOCKET_REMARK = new RegExp(
   "iu",
 );
 
-const DOCKET_DESIGNATION = String.raw`(?:summary|non[- ]argument|oral argument|argument|regular|special|expedited)\s+calendar`;
+const DOCKET_DESIGNATION = String.raw`(?:summary|conference|non[- ]argument|oral argument|argument|regular|special|expedited)\s+calendar`;
 const TRAILING_DOCKET_DESIGNATION = new RegExp(
   String.raw`(?:[;,]\s*|(?<=\s))(?:(?<plain>${DOCKET_DESIGNATION})\.?|\(\s*(?<parenthetical>${DOCKET_DESIGNATION})\s*\)\.?)$`,
   "iu",

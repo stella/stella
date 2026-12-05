@@ -353,14 +353,15 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
     value: original,
     normalizedValue: mainKey,
   });
-  const readBare = async () =>
+  const readDocket = async (value: string, country: string | undefined) =>
     await findDecisionIdsByIdentity({
       caseLawDb,
-      country: undefined,
-      identity: storedDecisionReferenceIntent(bare),
+      country,
+      identity: storedDecisionReferenceIntent(value),
     });
   expect(mainKey).not.toBe(bare);
-  expect(await readBare()).toEqual([]);
+  expect(await readDocket(bare, undefined)).toEqual([]);
+  expect(await readDocket(original, "USA")).toEqual([decisionId]);
 
   const result = await runDecisionIdentifierBackfill(executeRowsDatabase(db), {
     version: DECISION_IDENTIFIER_BACKFILL_VERSION,
@@ -371,7 +372,14 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
     decisionsScanned: 1,
     citationsScanned: 0,
   });
-  expect(await readBare()).toEqual([decisionId]);
+  expect(await readDocket(bare, undefined)).toEqual([decisionId]);
+  expect(await readDocket(bare, "USA")).toEqual([decisionId]);
+  expect(
+    await db
+      .select({ version: caseLawSources.decisionIdentifierBackfillVersion })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, legacySourceId)),
+  ).toEqual([{ version: DECISION_IDENTIFIER_BACKFILL_VERSION }]);
   expect(
     await db
       .select({
@@ -390,6 +398,19 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
       .from(caseLawDecisionIdentifiers)
       .where(eq(caseLawDecisionIdentifiers.decisionId, decisionId)),
   ).toEqual([{ value: original, normalizedValue: bare }]);
+
+  // A legacy-only key distinguishes the scoped retirement from the
+  // unscoped lookup, which continues to read the main-era key.
+  await db
+    .update(caseLawDecisions)
+    .set({ citationKey: mainKey })
+    .where(eq(caseLawDecisions.id, decisionId));
+  await db
+    .update(caseLawDecisionIdentifiers)
+    .set({ normalizedValue: mainKey })
+    .where(eq(caseLawDecisionIdentifiers.decisionId, decisionId));
+  expect(await readDocket(original, "USA")).toEqual([]);
+  expect(await readDocket(original, undefined)).toEqual([decisionId]);
 });
 
 test("an ECLI resolves by equality regardless of the reader's case", async () => {

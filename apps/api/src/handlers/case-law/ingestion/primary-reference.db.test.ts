@@ -534,7 +534,7 @@ test("a correction of the reference type alone is written under an unchanged sou
   await ingest(sourceId, mistyped);
   const before = await storedDecision(sourceId, "cluster-4");
   expect(before.caseNumberType).toBe(DECISION_IDENTIFIER_TYPES.CASE_NUMBER);
-  expect(before.citationKey).toBe(citationKeyOf(REPORTER));
+  expect(before.citationKey).toBe(citationKeyOf(REPORTER, mistyped.country));
 
   await ingest(sourceId, {
     ...mistyped,

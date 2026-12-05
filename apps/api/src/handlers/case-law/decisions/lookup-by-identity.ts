@@ -46,6 +46,7 @@ import {
   readsUsReporterCitations,
   US_REPORTER_JURISDICTION,
 } from "@stll/api-contract/us-reporter-citation";
+import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifierType,
@@ -73,6 +74,7 @@ import {
   courtPresentation,
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
+import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import type { DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY } from "@/api/lib/case-law/decision-language";
 import {
   authenticLanguageTag,
@@ -480,6 +482,59 @@ const ownColumnCondition = (own: OwnColumnKeys | null) => {
   }
 };
 
+const pendingUsIdentifierBackfill = (
+  tx: Pick<CaseLawPublicReadTransaction, "select">,
+) =>
+  inArray(
+    publishedCaseLawDecisions.sourceId,
+    tx
+      .select({ id: caseLawSources.id })
+      .from(caseLawSources)
+      .where(
+        and(
+          eq(caseLawSources.adapterKey, IMPORT_SOURCE_KEYS.COURTLISTENER),
+          sql`${caseLawSources.decisionIdentifierBackfillVersion} IS DISTINCT FROM ${DECISION_IDENTIFIER_BACKFILL_VERSION}`,
+        ),
+      ),
+  );
+
+const legacyScopedUsDocketKey = (
+  country: string | undefined,
+  locator: DecisionIdentityLocator,
+  canonical: readonly string[],
+): string | null => {
+  if (
+    !readsUsReporterCitations(country) ||
+    (locator.kind !== "docket" && locator.kind !== "reference")
+  ) {
+    return null;
+  }
+  const legacy = bareCitationKey(locator.value);
+  return legacy.length > 0 && !canonical.includes(legacy) ? legacy : null;
+};
+
+const legacyUsIdentifierDecisionIds = (
+  tx: Pick<CaseLawPublicReadTransaction, "select">,
+  key: string,
+) =>
+  tx
+    .select({ id: publishedCaseLawDecisions.id })
+    .from(publishedCaseLawDecisions)
+    .where(
+      and(
+        pendingUsIdentifierBackfill(tx),
+        inArray(
+          publishedCaseLawDecisions.id,
+          identifierRowDecisionIds({
+            rows: [
+              { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, keys: [key] },
+            ],
+            tx,
+          }),
+        ),
+      ),
+    );
+
 /**
  * The case-file key a reference reads its file by, or null when it reads none.
  *
@@ -531,7 +586,7 @@ export const decisionIdsNamedBy = ({
     country === undefined
       ? ownColumnKeysOf(locator, country, "legacy")
       : keys.ownColumn;
-  const mainDocketKeys =
+  const mainDocketKeys: readonly string[] =
     ownColumn?.column === "citation-key" ? ownColumn.keys : [];
   const published = identifierRowDecisionIds({
     rows: keys.identifierRows.map((row) =>
@@ -595,8 +650,27 @@ export const decisionIdsNamedBy = ({
               ),
             ),
         );
+  const legacyUsKey = legacyScopedUsDocketKey(country, locator, mainDocketKeys);
+  const withLegacyUsKey =
+    legacyUsKey === null
+      ? withUsKeys
+      : unionAll(
+          withUsKeys,
+          tx
+            .select({ id: publishedCaseLawDecisions.id })
+            .from(publishedCaseLawDecisions)
+            .where(
+              and(
+                pendingUsIdentifierBackfill(tx),
+                caseNumberKeyAmongSql(publishedCaseLawDecisions.citationKey, [
+                  legacyUsKey,
+                ]),
+              ),
+            ),
+          legacyUsIdentifierDecisionIds(tx, legacyUsKey),
+        );
   if (familyKey === null) {
-    return withUsKeys;
+    return withLegacyUsKey;
   }
   const family = tx
     .select({ id: publishedCaseLawDecisions.id })
@@ -609,7 +683,7 @@ export const decisionIdsNamedBy = ({
           : [familyKey],
       ),
     );
-  return unionAll(withUsKeys, family);
+  return unionAll(withLegacyUsKey, family);
 };
 
 /**
@@ -665,6 +739,7 @@ const publishedSheetColumns = {
 /** What a decision answers to, enough to resolve a reference among several. */
 export type DecisionIdentityHit = {
   caseNumber: string;
+  country: string;
   ecli: string | null;
   id: SafeId<"caseLawDecision">;
   identifiers: readonly { type: DecisionIdentifierType; value: string }[];
@@ -688,6 +763,7 @@ export const readDecisionIdentityHits = async (
   const rows = await tx
     .select({
       caseNumber: publishedCaseLawDecisions.caseNumber,
+      country: publishedCaseLawDecisions.country,
       ecli: publishedCaseLawDecisions.ecli,
       id: publishedCaseLawDecisions.id,
       ...publishedSheetColumns,
@@ -771,26 +847,30 @@ export const lookupDecisionsByIdentity = async ({
     ...JurisdictionIdentityRead[],
   ] = [first, ...otherReads];
   const rows = await caseLawDb(async (tx) => {
-    const exactDocketSets = reads.flatMap(({ country, locator }) =>
-      locator.kind === "docket" && locator.selector.kind === "none"
-        ? [
-            identifierRowDecisionIds({
-              tx,
-              rows: identifierRowKeysOf({
-                caseNumberKeys: decisionDocketFamilySpellings(
-                  locator.value,
-                  country,
-                )
-                  .flatMap((spelling) => docketCitationKeys(spelling, country))
-                  .filter((key) => key.length > 0),
-                jurisdiction: country,
-                types: [DECISION_IDENTIFIER_TYPES.CASE_NUMBER],
-                values: [],
-              }),
-            }),
-          ]
-        : [],
-    );
+    const exactDocketSets = reads.flatMap(({ country, locator }) => {
+      if (locator.kind !== "docket" || locator.selector.kind !== "none") {
+        return [];
+      }
+      const caseNumberKeys = decisionDocketFamilySpellings(
+        locator.value,
+        country,
+      )
+        .flatMap((spelling) => docketCitationKeys(spelling, country))
+        .filter((key) => key.length > 0);
+      const canonical = identifierRowDecisionIds({
+        tx,
+        rows: identifierRowKeysOf({
+          caseNumberKeys,
+          jurisdiction: country,
+          types: [DECISION_IDENTIFIER_TYPES.CASE_NUMBER],
+          values: [],
+        }),
+      });
+      const legacy = legacyScopedUsDocketKey(country, locator, caseNumberKeys);
+      return legacy === null
+        ? [canonical]
+        : [unionAll(canonical, legacyUsIdentifierDecisionIds(tx, legacy))];
+    });
     const [firstExactSet, ...otherExactSets] = exactDocketSets.map((ids) =>
       inArray(publishedCaseLawDecisions.id, ids),
     );

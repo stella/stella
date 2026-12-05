@@ -10491,7 +10491,7 @@ describe("OpenAI-compatible MCP tools", () => {
           .exec(stored)
           ?.at(0);
       if (counts === undefined) {
-        return panic("Expected stored identifier counts");
+        panic("Expected stored identifier counts");
       }
 
       expect(Buffer.byteLength(stored) - Buffer.byteLength(shown)).toBe(

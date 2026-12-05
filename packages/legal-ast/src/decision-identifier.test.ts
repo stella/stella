@@ -223,14 +223,15 @@ describe("a printed list of case numbers", () => {
     ]);
   });
 
-  test("a calendar designation is a typed remark next to the docket", () => {
-    const { items, remarks } = readCaseNumberList(
-      "No. 74-82651 (Summary Calendar)",
-    );
-    expect(items.map(({ key }) => key)).toEqual(["74-82651"]);
-    expect(remarks).toEqual([
-      { type: "designation", value: "Summary Calendar" },
-    ]);
+  test.each([
+    ["17-40052 Summary Calendar", "17-40052", "Summary Calendar"],
+    ["No. 74-82651 (Summary Calendar)", "74-82651", "Summary Calendar"],
+    ["48-73619 Conference Calendar", "48-73619", "Conference Calendar"],
+    ["No. 46-73918 (Conference Calendar)", "46-73918", "Conference Calendar"],
+  ])("%j keeps its designation as a typed remark", (docket, key, value) => {
+    const { items, remarks } = readCaseNumberList(docket);
+    expect(items.map((item) => item.key)).toEqual([key]);
+    expect(remarks).toEqual([{ type: "designation", value }]);
   });
 
   test("preserves ordinary identifier items next to a four-digit number", () => {

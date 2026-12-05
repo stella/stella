@@ -1,7 +1,9 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
@@ -18,13 +20,18 @@ import {
   corpusIndexGenerations,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
+import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
+import { resolveCitationsForDecision } from "@/api/handlers/case-law/citation-resolution";
 import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
+import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
 import {
+  citationKeyOf,
   normalizeDecisionIdentifier,
   normalizeDecisionIdentifierIn,
   normalizeDecisionIdentifierValue,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
+  DECISION_IDENTIFIER_BACKFILL_VERSION,
   DECISION_IDENTIFIER_RECONCILIATION_COOLDOWN_MS,
   DECISION_IDENTIFIER_RECONCILIATION_VERSION,
   reconcileDecisionIdentifiersStep,
@@ -580,4 +587,133 @@ test("advances past malformed decisions but bounds non-converging retries", asyn
       .filter((event) => event.type === "retry")
       .map((event) => event.attempt),
   ).toEqual([1, 2, 3]);
+});
+
+test("the US pass keeps ingestion citation keys and releases the US reference to the resolver", async () => {
+  const usSourceId = createSafeId<"caseLawSource">();
+  const citingDecisionId = createSafeId<"caseLawDecision">();
+  const targetId = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawSources).values({
+    id: usSourceId,
+    adapterKey: IMPORT_SOURCE_KEYS.COURTLISTENER,
+    name: "US citation backfill fixture",
+  });
+  const heldDecision = {
+    sourceId: usSourceId,
+    court: "Example Court of Appeals",
+    country: "USA",
+    language: "en",
+  };
+  await standUpDecision({
+    ...heldDecision,
+    id: citingDecisionId,
+    caseNumber: "16-41529",
+    decisionDate: "2020-06-08",
+    slug: "citing-us-backfill-fixture",
+    languageGroupKey: "citing-us-backfill-fixture",
+  });
+  await standUpDecision({
+    ...heldDecision,
+    id: targetId,
+    caseNumber: "C05-8426",
+    decisionDate: "2008-05-01",
+    citationKey: "c05-8426",
+    slug: "cited-us-backfill-fixture",
+    languageGroupKey: "cited-us-backfill-fixture",
+  });
+
+  const usCitationId = createSafeId<"caseLawCitation">();
+  const fixtures = [
+    { id: usCitationId, text: "No. C05-8426 (CON)", citedCourtCountry: null },
+    {
+      id: createSafeId<"caseLawCitation">(),
+      text: "21 Cdo 6123/2024",
+      citedCourtCountry: "CZE",
+    },
+    {
+      id: createSafeId<"caseLawCitation">(),
+      text: "C-929/24",
+      citedCourtCountry: null,
+    },
+  ] as const;
+  const { references } = deriveDecisionReferences({
+    citingDecisionId,
+    citingJurisdiction: "USA",
+    citations: fixtures.map(({ text, citedCourtCountry }) => ({
+      citationText: text,
+      citedCourtCountry,
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      identifierValue: text,
+      sectionIndex: null,
+      citedDecisionTypeHint: null,
+      citedCourtHint: null,
+      citedSheetNumber: null,
+      citedDecisionDate: null,
+    })),
+    proceduralKeys: new Set(),
+    sections: [],
+  });
+  await db.insert(caseLawCitations).values(
+    fixtures.map(({ id, text, citedCourtCountry }) => ({
+      id,
+      citingDecisionId,
+      citedCourtCountry,
+      citationText: text,
+      citationKey: citationKeyOf(text),
+      resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+      resolutionAttemptedAt: new Date("2020-06-09"),
+    })),
+  );
+  const pending = await verifyDecisionIdentifierBackfill(
+    rootDb(),
+    1,
+    DECISION_IDENTIFIER_BACKFILL_VERSION,
+  );
+  expect(pending.usSourceCompletion?.status).toBe("pending");
+
+  const result = await runDecisionIdentifierBackfill(rootDb(), {
+    batchSize: 1,
+    version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+  });
+  expect(result.verification.usSourceCompletion).toEqual({
+    source: IMPORT_SOURCE_KEYS.COURTLISTENER,
+    status: "done",
+    decisionsScanned: 2,
+    citationsScanned: fixtures.length,
+  });
+  const stored = await db
+    .select({
+      citationKey: caseLawCitations.citationKey,
+      identifierType: caseLawCitations.identifierType,
+      normalizedValue: caseLawCitations.normalizedIdentifierValue,
+    })
+    .from(caseLawCitations)
+    .where(eq(caseLawCitations.citingDecisionId, citingDecisionId))
+    .orderBy(asc(caseLawCitations.id));
+  expect(stored).toEqual(
+    references.map(({ citationKey, identifiers }) => {
+      const identifier =
+        identifiers.at(0) ?? panic("Fixture reference has no identifier");
+      return {
+        citationKey,
+        identifierType: identifier.type,
+        normalizedValue: identifier.normalizedValue,
+      };
+    }),
+  );
+
+  await runCitationGraphTransaction(
+    rootDb().transaction.bind(rootDb()),
+    async (tx) => await resolveCitationsForDecision(tx, citingDecisionId),
+  );
+  const linked = await db
+    .select({
+      target: caseLawCitations.citedDecisionId,
+      status: caseLawCitations.resolutionStatus,
+    })
+    .from(caseLawCitations)
+    .where(eq(caseLawCitations.id, usCitationId));
+  expect(linked).toEqual([
+    { target: targetId, status: CITATION_RESOLUTION_STATUS.RESOLVED },
+  ]);
 });

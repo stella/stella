@@ -10,6 +10,11 @@ import {
   docketReaderEntryArbitrary,
 } from "@stll/api-contract/decision-docket-identity.fixtures";
 import {
+  decisionDocketFamilySpellings,
+  decisionDocketTailSpellings,
+} from "@stll/api-contract/decision-docket-reference";
+import {
+  type DecisionIdentifierIntent,
   exactDecisionMatches,
   parseDecisionQuery,
   storedDecisionReferenceIntent,
@@ -92,6 +97,26 @@ const readerSpelling = (docket: Docket) =>
 const keyOf = (docket: string): string =>
   citationKeyOf(docket) ?? panic(`No citation key for ${docket}`);
 
+const expectedUnscopedKeys = (intent: DecisionIdentifierIntent): string[] => {
+  const family =
+    intent.kind === "docket"
+      ? [
+          ...decisionDocketFamilySpellings(intent.family, undefined).flatMap(
+            (spelling) =>
+              [spelling, ...decisionDocketTailSpellings(spelling)].map(keyOf),
+          ),
+          ...normalizeUsDocketKeys(intent.family, "reference"),
+        ]
+      : [];
+  return [
+    ...new Set([
+      keyOf(intent.value),
+      ...family,
+      ...normalizeUsDocketKeys(intent.value, "reference"),
+    ]),
+  ];
+};
+
 const familyOf = (entry: string) => {
   const intent = parseDecisionQuery(entry, CZE);
   return intent.type === "identifier" && intent.kind === "docket"
@@ -133,10 +158,15 @@ test("US docket locators read the stored key across labels, case and spacing", (
           grammar: DECISION_DOCKET_GRAMMARS.USA,
         });
         const reference = storedDecisionReferenceIntent(query);
-        const intents =
+        const docketIntent =
           docket.type === "identifier" && docket.kind === "docket"
-            ? [docket, reference]
-            : [reference];
+            ? docket
+            : null;
+        if (docketIntent === null && label !== "") {
+          panic(`A labelled US docket must parse: ${query}`);
+        }
+        const intents =
+          docketIntent === null ? [reference] : [docketIntent, reference];
         const hit = {
           country: "USA",
           caseNumber: "74-8637",
@@ -153,12 +183,11 @@ test("US docket locators read the stored key across labels, case and spacing", (
             const keys =
               identifierRows.find((row) => row.type === type)?.keys ?? [];
             expect(keys).toContain(key);
-            expect(ownColumn?.keys).toEqual(keys);
+            expect([...(ownColumn?.keys ?? [])]).toEqual([...keys]);
             if (country === "USA") {
               expect(keys).toEqual([key]);
             } else {
-              expect(keys).toContain(keyOf(intent.value));
-              expect(keys.length).toBeLessThanOrEqual(24);
+              expect(keys).toEqual(expectedUnscopedKeys(intent));
             }
           }
           expect(exactDecisionMatches(intent, [different, hit])).toEqual([hit]);
@@ -183,6 +212,27 @@ test.each(["4 Tdo 1323/2020.", "36 Co 52,53/2023"])(
     expect(ownColumn?.keys.length).toBeLessThanOrEqual(4);
   },
 );
+
+test("unscoped US docket and reference bind the deduplicated owner spellings", () => {
+  const value = "No. C05-8426";
+  const docket = parseDecisionQuery(value, {
+    grammar: DECISION_DOCKET_GRAMMARS.USA,
+  });
+  if (docket.type !== "identifier" || docket.kind !== "docket") {
+    panic("Labelled US docket did not parse");
+  }
+  for (const intent of [docket, storedDecisionReferenceIntent(value)]) {
+    const { identifierRows, ownColumn } = decisionIdentityReadKeys({
+      country: undefined,
+      locator: decisionIdentityLocatorOf(intent),
+    });
+    const expected = expectedUnscopedKeys(intent);
+    expect([...(ownColumn?.keys ?? [])]).toEqual(expected);
+    expect(
+      identifierRows.find(({ type }) => type === "case-number")?.keys,
+    ).toEqual(expected);
+  }
+});
 
 test("unscoped US range lookup adds its three keys alongside the existing key", () => {
   const value = "Nos. 74-82651 thru 74-82654";
