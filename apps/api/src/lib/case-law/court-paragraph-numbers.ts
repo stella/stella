@@ -4,6 +4,7 @@ import { courtParagraphNumbersByAnchor } from "@stll/legal-ast/court-paragraph-n
 import type { Block } from "@stll/legal-ast/document-ast";
 
 import { publishedCaseLawDecisions } from "@/api/db/schema";
+import { corpusStorageMode } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
@@ -80,7 +81,10 @@ export const loadDecisionBlocks = async ({
   // failed lookup costs.
   const entries = await Promise.all(
     rows.map(async (row) => {
-      const ast = await readDecisionAnalysisAst(row, readCorpusTombstones);
+      const ast = await readDecisionAnalysisAst(row, {
+        storageMode: corpusStorageMode,
+        readTombstones: readCorpusTombstones,
+      });
       return ast === null ? null : ([row.id, ast.blocks] as const);
     }),
   );

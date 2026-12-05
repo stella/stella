@@ -2615,7 +2615,11 @@ type ActiveDecisionAstPointers = {
  */
 const readActiveDecisionAst = async (row: ActiveDecisionAstPointers) => {
   const read = await Result.tryPromise(
-    async () => await readDecisionAnalysisAst(row, readCorpusTombstones),
+    async () =>
+      await readDecisionAnalysisAst(row, {
+        storageMode: corpusStorageMode,
+        readTombstones: readCorpusTombstones,
+      }),
   );
   if (Result.isOk(read)) {
     return read.value;
