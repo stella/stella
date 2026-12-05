@@ -24,7 +24,10 @@ import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import { serializeToolResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
+import {
+  mcpToolHandler,
+  type McpToolSetInput,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { settingsSelectFixture } from "./settings-select.fixture";
@@ -145,7 +148,10 @@ const updateOverMcp = async ({
   memberRole = "owner",
   stored = NO_ZONE,
 }: {
-  args: Record<string, unknown>;
+  args: McpToolSetInput<
+    typeof RESEARCH_ADMIN_TOOL_SET,
+    "update_organization_settings"
+  >;
   memberRole?: MemberRole;
   stored?: StoredSettings;
 }) => {

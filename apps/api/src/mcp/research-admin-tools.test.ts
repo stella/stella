@@ -407,9 +407,10 @@ describe("matter membership and organization settings", () => {
     };
     expect(
       errorText(
-        await mcpToolHandler(
+        await uncheckedMcpToolHandler(
           RESEARCH_ADMIN_TOOL_SET,
           "add_matter_member",
+          "sends reassign_to and confirm, which only the remove_matter_member schema declares",
         )({
           args,
           context: createContext(),

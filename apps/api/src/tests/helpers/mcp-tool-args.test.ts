@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
+import { LEGAL_RESOLVE_TOOL_SET } from "@/api/mcp/legal-resolve-tools";
 import { REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION } from "@/api/mcp/reformat-into-template-tool";
+import { handleMcpToolCall, type McpToolCall } from "@/api/mcp/tools";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 
 import {
   mcpToolArgs,
@@ -77,5 +80,64 @@ describe("direct tool handlers", () => {
         "checks the name check",
       ),
     ).toThrow("The tool set registers no read_documents handler");
+  });
+});
+
+// Calls built only to be typechecked: each directive fails the build if the
+// call it marks stops being an error. None of them runs.
+const typedOnly = {
+  open: (context: AuthorizedMcpRequestContext) => {
+    const read = mcpToolHandler(DOCUMENT_TOOL_SET, "read_document");
+    const open: Record<string, unknown> = { document_id: DOCUMENT_ID };
+    const withExtraKey = { document_id: DOCUMENT_ID, entity_id: DOCUMENT_ID };
+    return [
+      read({
+        // @ts-expect-error an open record may carry any key, so it is refused
+        args: open,
+        context,
+      }),
+      read({
+        // @ts-expect-error a key the input lacks is refused even when the object is not fresh
+        args: withExtraKey,
+        context,
+      }),
+      mcpToolHandler(
+        LEGAL_RESOLVE_TOOL_SET,
+        "resolve_law_citation",
+      )({
+        args: {
+          country: "CZE",
+          source: {
+            type: "citation",
+            citation: "89/2012 Sb.",
+            // @ts-expect-error a key the input lacks is refused at any depth
+            collection: "sb",
+          },
+          section: "1",
+        },
+        context,
+      }),
+    ];
+  },
+  dispatch: (context: McpToolCall["context"]) => [
+    handleMcpToolCall({
+      // @ts-expect-error entity_id was renamed to document_id
+      args: { entity_id: DOCUMENT_ID },
+      context,
+      toolName: "read_document",
+    }),
+    handleMcpToolCall({
+      // @ts-expect-error a name no set registers takes no input
+      args: { document_id: DOCUMENT_ID },
+      context,
+      toolName: "read_documents",
+    }),
+  ],
+};
+
+describe("typed calls", () => {
+  test("refuse open records, extra keys, renamed inputs and unregistered names at typecheck", () => {
+    // The directives above are the assertions; this keeps the calls compiled.
+    expect(Object.keys(typedOnly)).toEqual(["open", "dispatch"]);
   });
 });

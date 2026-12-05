@@ -105,8 +105,9 @@ type RegisteredMcpToolDefinition =
   (typeof DEFAULT_MCP_TOOL_SETS)[number]["definitions"][number];
 
 /**
- * What the named tool accepts, read from the input schema it advertises; a
- * tool whose input schema is still written by hand takes the open record.
+ * What the named tool accepts, read from the input schema it advertises. Every
+ * registered tool declares that schema, so a tool without one takes nothing
+ * rather than an open record.
  */
 export type RegisteredMcpToolInput<TName extends RegisteredMcpToolName> =
   Extract<RegisteredMcpToolDefinition, { readonly name: TName }> extends {
@@ -115,7 +116,7 @@ export type RegisteredMcpToolInput<TName extends RegisteredMcpToolName> =
     };
   }
     ? v.InferInput<TSchema>
-    : Record<string, unknown>;
+    : never;
 
 export const DEFAULT_MCP_TOOL_DEFINITIONS: readonly RegisteredMcpToolDefinition[] =
   [

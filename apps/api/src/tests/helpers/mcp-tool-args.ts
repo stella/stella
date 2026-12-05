@@ -58,10 +58,9 @@ type ToolSetName<TSet extends HandledToolSet> =
 
 /**
  * What the named tool of a set accepts, read from the input schema it
- * advertises; a tool whose input schema is still written by hand takes the
- * open record.
+ * advertises. A tool without one takes nothing rather than an open record.
  */
-type ToolSetInput<TSet extends HandledToolSet, TName extends string> =
+export type McpToolSetInput<TSet extends HandledToolSet, TName extends string> =
   Extract<TSet["definitions"][number], { readonly name: TName }> extends {
     readonly inputSchemaSource: {
       readonly advertisedSchema: infer TSchema extends v.GenericSchema<
@@ -70,7 +69,53 @@ type ToolSetInput<TSet extends HandledToolSet, TName extends string> =
     };
   }
     ? v.InferInput<TSchema>
-    : Record<string, unknown>;
+    : never;
+
+/** The member of the union `TShape` that `TArgs` is assignable to. */
+type MatchingShape<TArgs, TShape> = TShape extends unknown
+  ? TArgs extends TShape
+    ? TShape
+    : never
+  : never;
+
+/**
+ * `TArgs` when it carries only keys `TShape` declares, at every depth; each
+ * key `TShape` lacks becomes `never`, and so does an index signature where
+ * `TShape` has none. A plain parameter of type `TShape` would accept a
+ * `Record<string, unknown>` for a tool whose inputs are all optional, and an
+ * object with extra keys when it is not a fresh literal.
+ */
+type ExactMcpToolArgs<TArgs, TShape> = unknown extends TShape
+  ? TArgs
+  : // A branded string is an intersection with an object; it has no keys to
+    // check.
+    TArgs extends string | number | boolean | bigint | symbol | null | undefined
+    ? TArgs
+    : string extends keyof TShape
+      ? TArgs
+      : string extends keyof TArgs
+        ? never
+        : TArgs extends readonly (infer TElement)[]
+          ? TShape extends readonly (infer TShapeElement)[]
+            ? readonly ExactMcpToolArgs<TElement, TShapeElement>[]
+            : TArgs
+          : TArgs extends Date
+            ? TArgs
+            : TArgs extends object
+              ? [MatchingShape<TArgs, TShape>] extends [never]
+                ? TArgs
+                : {
+                    [TKey in keyof TArgs]: TKey extends keyof MatchingShape<
+                      TArgs,
+                      TShape
+                    >
+                      ? ExactMcpToolArgs<
+                          TArgs[TKey],
+                          Exclude<MatchingShape<TArgs, TShape>[TKey], undefined>
+                        >
+                      : never;
+                  }
+              : TArgs;
 
 const toolSetHandler = <TSet extends HandledToolSet>(
   set: TSet,
@@ -78,12 +123,16 @@ const toolSetHandler = <TSet extends HandledToolSet>(
 ): McpToolHandler =>
   set.handlers[name] ?? panic(`The tool set registers no ${name} handler`);
 
-/** A set's handler for `TName`, taking the input that tool advertises. */
+/**
+ * A set's handler for `TName`, taking exactly the input that tool advertises:
+ * the arguments are read as their own type and refused when they carry a key
+ * the input lacks or an open index signature.
+ */
 type DirectMcpToolHandler<
   TSet extends HandledToolSet,
   TName extends ToolSetName<TSet>,
-> = (call: {
-  args: ToolSetInput<TSet, TName>;
+> = <TArgs extends McpToolSetInput<TSet, TName>>(call: {
+  args: TArgs & ExactMcpToolArgs<TArgs, McpToolSetInput<TSet, TName>>;
   context: AuthorizedMcpRequestContext;
 }) => ReturnType<TSet["handlers"][TName]>;
 
