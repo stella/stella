@@ -1965,6 +1965,7 @@ const listSliceForReconciliation = async ({
         await listReconciliationSlice({
           adapterKey,
           proof: SLICE_LISTING_PROOF.IDENTITIES,
+          pageLimit,
           listSlicePage: async (options) => {
             await lease.beforePublisherRequest();
             const requestAt = now();
@@ -1980,13 +1981,6 @@ const listSliceForReconciliation = async ({
             listingObservedAt ??= requestAt;
             const page = await reconciliation.listSlicePage(options);
             options.signal?.throwIfAborted();
-            if (pageLimit !== undefined && page.totalPages > pageLimit) {
-              throw new AdapterFetchError({
-                message: `Whole-source listing exceeded its ${pageLimit}-page declaration`,
-                adapterKey,
-                cursor: slice,
-              });
-            }
             turn.progress("page");
             if (
               listingEndsAt !== undefined &&

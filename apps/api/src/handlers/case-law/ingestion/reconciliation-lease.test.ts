@@ -292,13 +292,9 @@ const leaseFixture = (
         firstSlice: annualRetry?.slice ?? slice,
         sliceOf: () => annualRetry?.tip ?? slice,
         nextSlice: (key) =>
-          annualRetry !== undefined && key === annualRetry.slice
-            ? annualRetry.tip
-            : null,
+          annualRetry?.slice === key ? annualRetry.tip : null,
         previousSlice: (key) =>
-          annualRetry !== undefined && key === annualRetry.tip
-            ? annualRetry.slice
-            : null,
+          annualRetry?.tip === key ? annualRetry.slice : null,
         tipWindowDays: 1,
         listSlicePage,
         buildDecision,
