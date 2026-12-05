@@ -1,10 +1,8 @@
 // parser-output-unchanged: the USA docket prefix is stripped during exact read-side matching only.
 import { panic } from "better-result";
 
-import {
-  DECISION_IDENTIFIER_TYPES,
-  normalizeUsDocketKeys,
-} from "@stll/legal-ast/decision-identifier";
+import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {

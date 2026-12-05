@@ -41,16 +41,18 @@ import {
   sanitizeUrl,
 } from "@stll/case-law-parsers/sanitize-url";
 import {
+  docketIdentifierSpellings,
+  type DocketListItem,
+  type DocketRemark,
+  readCaseNumberList,
+} from "@stll/legal-ast/decision-docket-list";
+import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifier,
   type DecisionIdentifiers,
   decisionIdentifierSchema,
   type DecisionPrimaryReferenceType,
-  docketIdentifierSpellings,
-  type DocketListItem,
-  type DocketRemark,
-  readCaseNumberList,
 } from "@stll/legal-ast/decision-identifier";
 
 import { normalizeDecisionIdentifierIn } from "@/api/handlers/case-law/ingestion/citation-extractor";

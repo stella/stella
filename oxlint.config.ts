@@ -3809,6 +3809,7 @@ const config = defineConfig({
       // or reverse a fresh array there (apps/desktop/tests/webview-baseline).
       files: [
         "apps/desktop/src/**/*.{ts,tsx}",
+        "packages/legal-ast/src/decision-docket-list.ts",
         "packages/legal-ast/src/decision-identifier.ts",
         "packages/ui/src/calendar/day-calendar.logic.ts",
       ],
