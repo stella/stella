@@ -1835,7 +1835,7 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
       case "built-supplement": {
         if (reparseStoredRaw === undefined) {
           panic(
-            `Adapter ${adapterKey} lists supplements but cannot rebuild the judgments they join`,
+            `Adapter ${options.adapterKey} lists supplements but cannot rebuild the judgments they join`,
           );
         }
         const nextObservationOrder = async (): Promise<bigint> => {
