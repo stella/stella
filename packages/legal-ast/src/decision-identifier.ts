@@ -269,21 +269,23 @@ const listItems = (
   level: "semicolon" | "item",
 ): Span[] => {
   const items: Span[] = [];
-  let label: Span | null = null;
+  let labelStart: number | undefined;
+  let labelEnd = range.start;
   for (const span of separatedSpans(value, range, level)) {
     if (!DIGIT.test(value.slice(span.start, span.end))) {
-      label = { start: label?.start ?? span.start, end: span.end };
+      labelStart ??= span.start;
+      labelEnd = span.end;
       continue;
     }
-    items.push({ start: label?.start ?? span.start, end: span.end });
-    label = null;
+    items.push({ start: labelStart ?? span.start, end: span.end });
+    labelStart = undefined;
   }
   const last = items.at(-1);
-  if (label !== null) {
+  if (labelStart !== undefined) {
     if (last === undefined) {
-      items.push(label);
+      items.push({ start: labelStart, end: labelEnd });
     } else {
-      last.end = label.end;
+      last.end = labelEnd;
     }
   }
   return items;
