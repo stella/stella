@@ -1,4 +1,4 @@
--- requires: 20261203200300_case_law_document_open_outstanding_idx
+-- requires: 20261205215710_case_law_document_open_outstanding_idx
 SET lock_timeout = '1s';--> statement-breakpoint
 SET statement_timeout = '5s';--> statement-breakpoint
 -- Who holds a withdrawn decision's text back: one row per owner and decision,

@@ -27,7 +27,7 @@ const OPEN_DEFINITION_PREDICATE = `((redacted_at IS NULL) AND (text_withdrawn_at
  * twin, whose predicate still took withdrawn decisions in.
  */
 const OPEN_OUTSTANDING_MIGRATION =
-  "20261203200300_case_law_document_open_outstanding_idx";
+  "20261205215710_case_law_document_open_outstanding_idx";
 
 /** Presence probe and id-ordered pages over the queue's pending rows. */
 export const DOCUMENT_OPEN_OUTSTANDING_INDEX = {
