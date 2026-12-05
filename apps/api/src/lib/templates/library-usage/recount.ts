@@ -191,21 +191,13 @@ export const recountLibraryUsageItems = async (
 };
 
 /**
- * Marks every item of `organizationId` due for a recount, in the transaction
- * of a settings write that can change the organization's zone: the zone
- * decides the window, so counts judged in the old one are stale, including
- * those of items with nothing due.
+ * A count's due time once it must be derived again now, keeping any earlier
+ * one. A settings write that can change the organization's zone sets it on
+ * every count of the organization, under that write's own audit event: the
+ * zone decides the window, so counts judged in the old one are stale,
+ * including those of items with nothing due.
  */
-export const markOrganizationLibraryUsageDue = async (
-  tx: Pick<Transaction, "execute">,
-  organizationId: SafeId<"organization">,
-): Promise<void> => {
-  // audit: skip - bookkeeping inside a settings write, which records its own audit event
-  await tx.execute(sql`
-    UPDATE ${libraryUsageItems}
-    SET refresh_due_at = LEAST(COALESCE(${libraryUsageItems.refreshDueAt}, now()), now())
-    WHERE ${libraryUsageItems.organizationId} = ${organizationId}`);
-};
+export const LIBRARY_USAGE_DUE_NOW = sql`LEAST(COALESCE(${libraryUsageItems.refreshDueAt}, now()), now())`;
 
 /** The scheduler run a batch belongs to, and the time it judges at. */
 export type LibraryUsageRun = {

@@ -1,6 +1,8 @@
+import { eq } from "drizzle-orm";
+
 import { isCountryCode } from "@stll/country-codes";
 
-import { organizationSettings } from "@/api/db/schema";
+import { libraryUsageItems, organizationSettings } from "@/api/db/schema";
 import type { PracticeJurisdiction } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { getServerAnalytics } from "@/api/lib/analytics/client";
@@ -9,7 +11,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { markOrganizationLibraryUsageDue } from "@/api/lib/templates/library-usage/recount";
+import { LIBRARY_USAGE_DUE_NOW } from "@/api/lib/templates/library-usage/recount";
 
 type RawJurisdictionInput = {
   countryCode: string;
@@ -107,7 +109,10 @@ export const upsertPracticeJurisdictions = async ({
     });
   // The primary jurisdiction decides the zone of an organization without
   // one of its own, and with it the window of every usage count.
-  await markOrganizationLibraryUsageDue(tx, organizationId);
+  await tx
+    .update(libraryUsageItems)
+    .set({ refreshDueAt: LIBRARY_USAGE_DUE_NOW })
+    .where(eq(libraryUsageItems.organizationId, organizationId));
 
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,

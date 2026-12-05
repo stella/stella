@@ -41,8 +41,8 @@ type StoredSettings = {
 type Capture = {
   safeDb: SafeDb;
   writes: () => Record<string, unknown>[];
-  /** Statements run outside the settings upsert (library usage marked due). */
-  executed: () => number;
+  /** Updates outside the settings upsert: usage counts marked due. */
+  usageMarks: () => number;
 };
 
 /**
@@ -51,13 +51,16 @@ type Capture = {
  */
 const capturingDb = (stored: StoredSettings): Capture => {
   const writes: Record<string, unknown>[] = [];
-  let executed = 0;
+  let usageMarks = 0;
   const rows = [stored];
   const tx = asTestRaw<Transaction>({
-    execute: async () => {
-      executed += 1;
-      return [];
-    },
+    update: () => ({
+      set: () => ({
+        where: async () => {
+          usageMarks += 1;
+        },
+      }),
+    }),
     select: settingsSelectFixture(() =>
       rows.map((row) => ({ organizationId, ...row })),
     ),
@@ -78,7 +81,7 @@ const capturingDb = (stored: StoredSettings): Capture => {
   return {
     safeDb: async (operation) => Result.ok(await operation(tx)),
     writes: () => writes,
-    executed: () => executed,
+    usageMarks: () => usageMarks,
   };
 };
 
@@ -106,7 +109,7 @@ const updateOverRest = async ({
       ...(now === undefined ? {} : { now }),
     }),
   );
-  return { result, writes: db.writes(), executed: db.executed(), audits };
+  return { result, writes: db.writes(), usageMarks: db.usageMarks(), audits };
 };
 
 const mcpContext = (
@@ -168,7 +171,7 @@ const updateOverMcp = async ({
 
 describe("organization time zone setting", () => {
   test("stores the tz database's spelling and audits the change", async () => {
-    const { result, writes, executed, audits } = await updateOverRest({
+    const { result, writes, usageMarks, audits } = await updateOverRest({
       body: { timeZone: " europe/prague " },
     });
 
@@ -176,7 +179,7 @@ describe("organization time zone setting", () => {
     expect(echoed).toEqual({ timeZone: "Europe/Prague" });
     expect(writes).toEqual([{ timeZone: "Europe/Prague" }]);
     // The zone decides every usage count's window: they are marked due.
-    expect(executed).toBe(1);
+    expect(usageMarks).toBe(1);
     expect(audits).toMatchObject([
       { changes: { timeZone: { old: null, new: "Europe/Prague" } } },
     ]);

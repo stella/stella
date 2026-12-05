@@ -25,6 +25,7 @@ import {
   DEFAULT_TIME_NARRATIVE_REQUIRED,
   DOCUMENT_PROCESSING_MODE,
   documentProcessingRuns,
+  libraryUsageItems,
   organizationSettings,
 } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -46,7 +47,7 @@ import {
   TIME_ZONE_ID_MAX_LENGTH,
 } from "@/api/lib/organization-time-zone";
 import { pickDefined } from "@/api/lib/pick-defined";
-import { markOrganizationLibraryUsageDue } from "@/api/lib/templates/library-usage/recount";
+import { LIBRARY_USAGE_DUE_NOW } from "@/api/lib/templates/library-usage/recount";
 
 import { resolveMemoryExtractionEnabledAt } from "./memory-extraction-consent";
 
@@ -719,7 +720,10 @@ export const updateOrganizationSettingsHandler = async function* ({
 
       if (wantsTimeZoneUpdate) {
         // The zone decides the window of every usage count.
-        await markOrganizationLibraryUsageDue(tx, organizationId);
+        await tx
+          .update(libraryUsageItems)
+          .set({ refreshDueAt: LIBRARY_USAGE_DUE_NOW })
+          .where(eq(libraryUsageItems.organizationId, organizationId));
       }
 
       await recordAuditEvent(tx, {
