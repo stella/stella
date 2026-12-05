@@ -8,10 +8,9 @@ import {
   JUDGE_VERDICT,
 } from "./judge";
 import type { JudgeGenerate } from "./judge";
-import { JUDGE_CRITERIA } from "./judge-criteria";
 
 const USAGE = { promptTokens: 120, completionTokens: 14, totalTokens: 134 };
-const CRITERION = "asks-for-governing-law";
+const STATEMENT = "The text asks which law governs the agreement.";
 const REPLY = "Welches Recht soll für die Vereinbarung gelten?";
 
 const answering =
@@ -23,7 +22,7 @@ const ask = async (generate: JudgeGenerate<string>, text = REPLY) =>
   await askJudge({
     generate,
     model: "judge-model",
-    criterionId: CRITERION,
+    statement: STATEMENT,
     text,
   });
 
@@ -43,14 +42,14 @@ describe("askJudge", () => {
     },
   );
 
-  test("a failed call is an error that names the criterion, not a no", async () => {
+  test("a failed call is an error, not a no", async () => {
     const result = await ask(async () => {
       await Promise.resolve();
       return panic("provider refused");
     });
 
     expect(result.isErr() && result.error.message).toBe(
-      `${CRITERION}: the judge call failed: provider refused`,
+      "the judge call failed: provider refused",
     );
   });
 
@@ -69,7 +68,7 @@ describe("askJudge", () => {
     const result = await ask(answering(output));
 
     expect(result.isErr() && result.error.message).toStartWith(
-      `${CRITERION}: the judge answer did not parse`,
+      "the judge answer did not parse",
     );
   });
 
@@ -84,7 +83,7 @@ describe("askJudge", () => {
     expect(calls).toBe(0);
   });
 
-  test("sends the fixed system prompt and the criterion's statement with the text between its delimiters", async () => {
+  test("sends the fixed system prompt and the statement with the text between its delimiters", async () => {
     const requests: { system: string; prompt: string; deadlineMs: number }[] =
       [];
     await ask(async (request) => {
@@ -100,7 +99,7 @@ describe("askJudge", () => {
     expect(request?.system).toBe(JUDGE_SYSTEM_PROMPT);
     expect(request?.deadlineMs).toBeGreaterThan(0);
     expect(request?.prompt).toBe(
-      `Statement: ${JUDGE_CRITERIA[CRITERION]}\n\n<judged-text>\n${REPLY}\n</judged-text>`,
+      `Statement: ${STATEMENT}\n\n<judged-text>\n${REPLY}\n</judged-text>`,
     );
   });
 });

@@ -13,8 +13,8 @@ import * as v from "valibot";
 import { toJsonValue } from "@/api/lib/json-value";
 import type { JsonValue } from "@/api/lib/json-value";
 
-import type { JudgeAsk, JudgeVerdict } from "./judge";
-import type { JudgeCriterionId } from "./judge-criteria";
+import type { JudgeVerdict } from "./judge";
+import type { JudgeAsk, JudgeCriterionId } from "./judge-criteria";
 
 export const EVAL_OUTCOME = {
   pass: "pass",

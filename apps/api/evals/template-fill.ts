@@ -80,8 +80,8 @@ import { resolveChatModelTargets } from "./lib/chat-model-targets";
 import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
 import type { EvalColumn, EvalRunResult } from "./lib/harness";
 import { JUDGE_VERDICT } from "./lib/judge";
-import type { JudgeAsk, JudgeVerdict } from "./lib/judge";
-import type { JudgeCriterionId } from "./lib/judge-criteria";
+import type { JudgeVerdict } from "./lib/judge";
+import type { JudgeAsk, JudgeCriterionId } from "./lib/judge-criteria";
 import { EVAL_JUDGE } from "./lib/judge-model";
 import { runEvalModelTurn } from "./lib/model-turn";
 

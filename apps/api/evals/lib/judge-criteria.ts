@@ -1,3 +1,5 @@
+import type { JudgeResult } from "./judge";
+
 /**
  * Every question an eval may put to the judge. Each entry is one English
  * statement that is true or false about a text in any language. An eval names
@@ -10,6 +12,12 @@ export const JUDGE_CRITERIA = {
 } as const;
 
 export type JudgeCriterionId = keyof typeof JUDGE_CRITERIA;
+
+/** The judge bound to a model: what an eval's run receives. */
+export type JudgeAsk = (
+  criterionId: JudgeCriterionId,
+  text: string,
+) => Promise<JudgeResult>;
 
 const isJudgeCriterionId = (value: string): value is JudgeCriterionId =>
   value in JUDGE_CRITERIA;

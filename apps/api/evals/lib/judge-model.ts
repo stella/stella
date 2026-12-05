@@ -18,6 +18,7 @@ import { EvalUsageError } from "./harness";
 import type { EvalJudge } from "./harness";
 import { askJudge } from "./judge";
 import type { JudgeGenerate } from "./judge";
+import { JUDGE_CRITERIA } from "./judge-criteria";
 import { resolveModelTargets } from "./org-model-targets";
 import type { OrgModel } from "./org-model-targets";
 
@@ -114,7 +115,7 @@ export const EVAL_JUDGE: EvalJudge = {
         await askJudge({
           generate: generateJudgeAnswer,
           model: target.model,
-          criterionId,
+          statement: JUDGE_CRITERIA[criterionId],
           text,
         }),
     });

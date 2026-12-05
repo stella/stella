@@ -107,16 +107,19 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
 
 ## The judge
 
-`lib/judge.ts` asks a cheap model one yes-or-no question about one text and
-returns the verdict with a one-line rationale. It exists so that a reply can
-be scored in every language Stella ships, where an English pattern cannot.
+`lib/judge.ts` asks a cheap model one yes-or-no question about one text: a
+text and an English statement go in, the verdict and a one-line rationale
+come out. It knows nothing about the evals, the criteria or the locales. The
+evals use it so that a reply can be scored in every language Stella ships,
+where an English pattern cannot.
 
 - Code comes first. Tool calls, stored values and structure stay checked by
   code; the judge only confirms that a text says one specific thing. It never
   grades legal quality.
 - A question is a criterion in `lib/judge-criteria.ts`: one English statement
-  that is true or false of a text. An eval names a criterion by id and never
-  passes free text.
+  that is true or false of a text. The `judge` function an eval receives
+  takes a criterion id and never free text, so every question an eval asks
+  has test cases.
 - A criterion needs test cases in every UI locale (`lib/judge-cases.ts`):
   right replies, plainly wrong replies, and near-miss replies that are wrong
   in a way a careless reader would accept. The table's type is total over the

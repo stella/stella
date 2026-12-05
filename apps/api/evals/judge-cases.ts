@@ -29,7 +29,7 @@ import {
   summarizeJudgedCases,
 } from "./lib/judge-cases-score";
 import type { JudgedCase } from "./lib/judge-cases-score";
-import { JUDGE_CRITERION_IDS } from "./lib/judge-criteria";
+import { JUDGE_CRITERIA, JUDGE_CRITERION_IDS } from "./lib/judge-criteria";
 import type { JudgeCriterionId } from "./lib/judge-criteria";
 import { DEFAULT_JUDGE_MODEL, generateJudgeAnswer } from "./lib/judge-model";
 import { resolveModelTargets } from "./lib/org-model-targets";
@@ -65,7 +65,7 @@ const runScenario = async ({
       answer: await askJudge({
         generate: generateJudgeAnswer,
         model,
-        criterionId,
+        statement: JUDGE_CRITERIA[criterionId],
         text,
       }),
     })),

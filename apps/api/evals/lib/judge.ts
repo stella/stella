@@ -1,14 +1,13 @@
 /**
- * The eval judge: one yes-or-no question to a model about one text, for what
- * code cannot check because the text may be in any language. It confirms that
- * a text says one specific thing and grades nothing else.
+ * The judge: one yes-or-no question to a model about one text, for what code
+ * cannot check. A text and a statement go in; a verdict and a one-line
+ * rationale come out. It confirms that the statement is true of the text and
+ * grades nothing else. Stella's evals reach it through the criteria in
+ * `judge-criteria.ts`.
  */
 import type { TokenUsage } from "@tanstack/ai";
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
-
-import { JUDGE_CRITERIA } from "./judge-criteria";
-import type { JudgeCriterionId } from "./judge-criteria";
 
 export const JUDGE_VERDICT = { yes: "yes", no: "no" } as const;
 export type JudgeVerdict = (typeof JUDGE_VERDICT)[keyof typeof JUDGE_VERDICT];
@@ -60,12 +59,6 @@ export type JudgeAnswer = {
 
 export type JudgeResult = Result<JudgeAnswer, JudgeError>;
 
-/** The judge bound to a model: what an eval's run receives. */
-export type JudgeAsk = (
-  criterionId: JudgeCriterionId,
-  text: string,
-) => Promise<JudgeResult>;
-
 type JudgeGenerateRequest<TModel> = {
   model: TModel;
   system: string;
@@ -82,7 +75,8 @@ export type JudgeGenerate<TModel> = (
 type AskJudgeArgs<TModel> = {
   generate: JudgeGenerate<TModel>;
   model: TModel;
-  criterionId: JudgeCriterionId;
+  /** One statement, in English, that is true or false of the text. */
+  statement: string;
   text: string;
 };
 
@@ -93,13 +87,11 @@ type AskJudgeArgs<TModel> = {
 export const askJudge = async <TModel>({
   generate,
   model,
-  criterionId,
+  statement,
   text,
 }: AskJudgeArgs<TModel>): Promise<JudgeResult> => {
   if (text.trim() === "") {
-    return Result.err(
-      new JudgeError({ message: `${criterionId}: there is no text to judge` }),
-    );
+    return Result.err(new JudgeError({ message: "there is no text to judge" }));
   }
   const startedAt = performance.now();
   const generated = await Result.tryPromise({
@@ -107,13 +99,13 @@ export const askJudge = async <TModel>({
       await generate({
         model,
         system: JUDGE_SYSTEM_PROMPT,
-        prompt: buildJudgePrompt(JUDGE_CRITERIA[criterionId], text),
+        prompt: buildJudgePrompt(statement, text),
         outputSchema: JUDGE_OUTPUT_SCHEMA,
         deadlineMs: JUDGE_DEADLINE_MS,
       }),
     catch: (error) =>
       new JudgeError({
-        message: `${criterionId}: the judge call failed: ${error instanceof Error ? error.message : String(error)}`,
+        message: `the judge call failed: ${error instanceof Error ? error.message : String(error)}`,
       }),
   });
   if (Result.isError(generated)) {
@@ -123,7 +115,7 @@ export const askJudge = async <TModel>({
   if (!parsed.success) {
     return Result.err(
       new JudgeError({
-        message: `${criterionId}: the judge answer did not parse: ${v.summarize(parsed.issues)}`,
+        message: `the judge answer did not parse: ${v.summarize(parsed.issues)}`,
       }),
     );
   }
