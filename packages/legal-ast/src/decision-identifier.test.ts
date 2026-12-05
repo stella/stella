@@ -135,6 +135,8 @@ describe("a printed list of case numbers", () => {
     ["No. 74-82651 (L), No. 74-82652 (CON)", ["74-82651", "74-82652"]],
     ["No. 46 (6,871), No. 47 (Q. Z.)", ["46", "47"]],
     ["No. 57-683/57-684", ["57-683", "57-684"]],
+    ["No. 57-683/57-684 (CON)", ["57-683", "57-684"]],
+    ["No. 57-683 / No. 57-684 (CON)", ["57-683", "57-684"]],
     ["22 Cdo 816/2025", ["22 cdo 816/2025"]],
     ["C-826/24", ["c-826/24"]],
     ["Misc. 23; No. 24, Misc.", ["23", "24"]],
@@ -154,6 +156,22 @@ describe("a printed list of case numbers", () => {
     expect(items.map(({ suffixQualifiers }) => suffixQualifiers)).toEqual([
       [{ type: "docket-suffix", value: "(6,871)" }],
       [{ type: "docket-suffix", value: "(Q. Z.)" }],
+    ]);
+  });
+
+  test("a slash-separated docket keeps its own suffix qualifier", () => {
+    const { items } = readCaseNumberList("No. 57-683 / No. 57-684 (CON)");
+    expect(
+      items.map(({ original, suffixQualifiers }) => ({
+        original,
+        suffixQualifiers,
+      })),
+    ).toEqual([
+      { original: "No. 57-683", suffixQualifiers: [] },
+      {
+        original: "No. 57-684 (CON)",
+        suffixQualifiers: [{ type: "docket-suffix", value: "(CON)" }],
+      },
     ]);
   });
 

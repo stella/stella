@@ -232,7 +232,7 @@ const SEMICOLON_SEPARATOR = /;/gu;
 const ITEM_SEPARATOR =
   /&|,|(?<![\p{L}\p{M}\p{N}])(?:and|consolidated\s+with)(?![\p{L}\p{M}\p{N}])(?:\s*:)?/giu;
 const RANGE_START = /^\s*(?:to|through|thru)\s+(?=\p{Nd})/iu;
-const RANGE_END = /(?:^|\s)(?:to|through|thru|\p{Pd})\s*$/iu;
+const RANGE_END = /(?:(?:^|\s)(?:to|through|thru|\p{Pd})|\/)\s*$/iu;
 const INLINE_DOCKET_LABEL = new RegExp(
   String.raw`(?<=\s)(?:\(\s*)?${US_DOCKET_PREFIX_SOURCE}`,
   "giu",
@@ -419,7 +419,9 @@ const slashDockets = (item: string): string[] => {
   const right = item.slice(slashAt + 1).trimStart();
   const leftNumber = readPrintedDocket(left).number;
   const leftSeries = COMPLETE_SLASH_DOCKET.exec(leftNumber)?.groups?.["series"];
-  const rightSeries = COMPLETE_SLASH_DOCKET.exec(right)?.groups?.["series"];
+  const rightNumber = readPrintedDocket(right).number;
+  const rightSeries =
+    COMPLETE_SLASH_DOCKET.exec(rightNumber)?.groups?.["series"];
   const shape = (series: string) =>
     series.replace(/\p{Nd}/gu, "0").replace(/\p{L}/gu, "L");
   return leftSeries !== undefined &&
