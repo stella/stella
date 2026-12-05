@@ -112,7 +112,7 @@ const skillReadResourceId = ({
  * the skill was handed to (one chat message, one MCP call), so repeated reads
  * for the same operation count once.
  */
-export type SkillReadUse =
+type SkillReadUse =
   | {
       type: "counted";
       organizationId: SafeId<"organization">;
