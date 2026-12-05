@@ -186,6 +186,7 @@ import {
   handleMcpToolCall as dispatchMcpToolCall,
   isDocumentsMcpCapabilityAllowed,
   listMcpTools,
+  type McpCallToolName,
   type McpToolCall,
   type McpToolCallInput,
 } from "@/api/mcp/tools";
@@ -288,8 +289,8 @@ const outputCheckedTools = new Set<string>();
  * and is exempt.
  */
 const handleMcpToolCall = async <
-  const TName extends string,
-  TArgs extends McpToolCallInput<TName>,
+  const TName extends McpCallToolName,
+  const TArgs extends object,
 >(
   call: McpToolCall<TName, TArgs>,
 ): ReturnType<typeof dispatchMcpToolCall> => {
@@ -318,8 +319,8 @@ const handleMcpToolCall = async <
 };
 
 const handleMcpToolCallWithCapturedObserver = async <
-  const TName extends string,
-  TArgs extends McpToolCallInput<TName>,
+  const TName extends McpCallToolName,
+  const TArgs extends object,
 >(
   call: McpToolCall<TName, TArgs>,
 ) => {
@@ -3333,9 +3334,28 @@ describe("OpenAI-compatible MCP tools", () => {
     },
   );
 
-  test.each(["search_case_law", "search_legislation"] as const)(
-    "%s surfaces exclusion-budget truncation even without a continuation",
-    async (toolName) => {
+  test.each([
+    {
+      toolName: "search_case_law",
+      search: async () =>
+        await handleMcpToolCall({
+          args: { country: "CZE", queries: ["contract"] },
+          context: createContext(),
+          toolName: "search_case_law",
+        }),
+    },
+    {
+      toolName: "search_legislation",
+      search: async () =>
+        await handleMcpToolCall({
+          args: { country: "CZE", query: "contract" },
+          context: createContext(),
+          toolName: "search_legislation",
+        }),
+    },
+  ])(
+    "$toolName surfaces exclusion-budget truncation even without a continuation",
+    async ({ search }) => {
       const result = {
         paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
         nextCursor: null,
@@ -3349,16 +3369,7 @@ describe("OpenAI-compatible MCP tools", () => {
         warnings: [],
       });
       searchLegislationHandlerMock.mockResolvedValue({ ...result, items: [] });
-      const payload = parseToolPayload(
-        await handleMcpToolCall({
-          args:
-            toolName === "search_case_law"
-              ? { country: "CZE", queries: ["contract"] }
-              : { country: "CZE", query: "contract" },
-          context: createContext(),
-          toolName,
-        }),
-      );
+      const payload = parseToolPayload(await search());
       expect(payload).toMatchObject({
         paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
         nextCursor: null,
@@ -12288,7 +12299,7 @@ describe("OpenAI-compatible MCP tools", () => {
           }),
           toolName: uncheckedMcpToolName(
             "save_time_entry",
-            "sends document_id beside a disagreeing entity_id, which the schema lacks, to a switched-off tool",
+            "sends matter_id and document_id with a disagreeing entity_id, a key the schema lacks, to a switched-off tool",
           ),
         });
         expectErrorEnvelope(result, {
@@ -13794,7 +13805,7 @@ describe("OpenAI-compatible MCP tools", () => {
       },
     }).scopedDb;
 
-  test("list_tasks rejects a task_id that is not a task", async () => {
+  test("list_tasks rejects an id that is not a task", async () => {
     const result = await handleMcpToolCall({
       args: { ids: [DOCUMENT_ENTITY_ID], detail: "full" },
       context: createContext({ scopedDb: createTaskKindScopedDb("document") }),
@@ -13839,10 +13850,9 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
-  // list_tasks detail resolved by task_id alone, so a task_id paired with a
-  // different accessible matter_id leaked a task from the wrong matter. The
-  // detail branch now enforces the same pairing check as save_task.
-  test("list_tasks detail rejects a task whose matter_id does not match", async () => {
+  // A full read of a task id paired with a different accessible matter_id is
+  // refused, with the same pairing check as save_task.
+  test("list_tasks full read rejects a task id outside the named matter_id", async () => {
     const result = await handleMcpToolCall({
       args: {
         ids: ["00000000-0000-4000-8000-00000007a001"],
@@ -14539,7 +14549,10 @@ describe("OpenAI-compatible MCP tools", () => {
         args: {},
         context: createContext(),
         mode: "law",
-        toolName,
+        toolName: uncheckedMcpToolName(
+          toolName,
+          "names a tool law mode does not serve, with no input",
+        ),
       });
 
       expectErrorEnvelope(result, {

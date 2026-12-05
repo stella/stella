@@ -324,20 +324,26 @@ const invoke = async ({
   context?: McpRequestResources;
   validateOnly?: boolean;
   confirm?: boolean;
-}) =>
-  await handleMcpToolCall({
-    mode: "advanced",
-    toolName: MCP_CAPABILITY_EXECUTORS[EXPOSED[capability].access],
-    args: {
-      capability,
-      input,
-      ...(validateOnly ? { validate_only: true } : {}),
-      ...(confirm && EXPOSED[capability].access === "write"
-        ? { confirm: true }
-        : {}),
-    },
-    context,
-  });
+}) => {
+  const args = {
+    capability,
+    input,
+    ...(validateOnly ? { validate_only: true } : {}),
+  };
+  return EXPOSED[capability].access === "write"
+    ? await handleMcpToolCall({
+        mode: "advanced",
+        toolName: MCP_CAPABILITY_EXECUTORS.write,
+        args: { ...args, ...(confirm ? { confirm: true } : {}) },
+        context,
+      })
+    : await handleMcpToolCall({
+        mode: "advanced",
+        toolName: MCP_CAPABILITY_EXECUTORS.read,
+        args,
+        context,
+      });
+};
 
 const EXPOSED_IDS = Object.keys(EXPOSED).filter(
   (id): id is ExposedId => id in EXPOSED,

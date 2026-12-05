@@ -54,7 +54,11 @@ import { cents } from "@/api/lib/money";
 import { isRecord } from "@/api/lib/type-guards";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
-import { handleMcpToolCall } from "@/api/mcp/tools";
+import {
+  handleMcpToolCall,
+  type McpCallToolName,
+  type McpToolCall,
+} from "@/api/mcp/tools";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   mintAuthProviderId,
@@ -159,20 +163,40 @@ const buildContext = async (
       : { tokenWorkspaceIds: options.tokenWorkspaceIds }),
   });
 
-const callTool = async (
+type CallOptions = {
+  tokenWorkspaceIds?: readonly SafeId<"workspace">[];
+};
+
+const callTool = async <
+  const TName extends McpCallToolName,
+  const TArgs extends object,
+>(
   actor: Actor,
-  toolName: string,
-  args: Record<string, unknown>,
-  options?: {
-    tokenWorkspaceIds?: readonly SafeId<"workspace">[];
-  },
+  toolName: TName,
+  args: McpToolCall<TName, TArgs>["args"],
+  options?: CallOptions,
 ) =>
-  await handleMcpToolCall({
+  await handleMcpToolCall<TName, TArgs>({
     mode: "advanced",
     toolName,
     args,
     context: await buildContext(actor, options),
   });
+
+/** One call a table case makes, by whichever actor the case runs it as. */
+type ToolRun = (
+  actor: Actor,
+  options?: CallOptions,
+) => ReturnType<typeof handleMcpToolCall>;
+
+/** A table case's call, its arguments typed by the tool it names. */
+const toolRun =
+  <const TName extends McpCallToolName, const TArgs extends object>(
+    toolName: TName,
+    args: McpToolCall<TName, TArgs>["args"],
+  ): ToolRun =>
+  async (actor, options) =>
+    await callTool<TName, TArgs>(actor, toolName, args, options);
 
 const expectAllowed = (
   result: Awaited<ReturnType<typeof handleMcpToolCall>>,
@@ -666,11 +690,11 @@ describe("MCP adversarial runtime isolation", () => {
 
       // Positive controls: each owner can read their own tenant resources
       expectAllowed(
-        await callTool(fx.ownerA, "read_document", { entity_id: fx.docA1 }),
+        await callTool(fx.ownerA, "read_document", { document_id: fx.docA1 }),
         "control: ownerA read_document(docA1)",
       );
       expectAllowed(
-        await callTool(fx.ownerB, "read_document", { entity_id: fx.docB }),
+        await callTool(fx.ownerB, "read_document", { document_id: fx.docB }),
         "control: ownerB read_document(docB)",
       );
       expectAllowed(
@@ -678,195 +702,247 @@ describe("MCP adversarial runtime isolation", () => {
         "control: ownerB read_contact(contactB)",
       );
       expectAllowed(
-        await callTool(fx.ownerB, "list_invoices", { invoice_id: fx.invoiceB }),
+        await callTool(fx.ownerB, "list_invoices", {
+          ids: [fx.invoiceB],
+          detail: "full",
+        }),
         "control: ownerB list_invoices(invoiceB)",
       );
 
       // Direct ID probes into Org B must all be denied
-      const deniedReads: readonly [string, Record<string, unknown>][] = [
-        ["list_documents(matterB)", { matter_id: fx.matterB }],
-        ["read_document(docB)", { entity_id: fx.docB }],
-        ["list_properties(matterB)", { matter_id: fx.matterB }],
-        ["list_tasks(matterB)", { matter_id: fx.matterB }],
-        ["list_tasks(taskB)", { task_id: fx.taskB }],
-        ["read_contact(contactB)", { contact_id: fx.contactB }],
-        ["list_clauses(clauseB)", { clause_id: fx.clauseB }],
-        ["list_playbooks(playbookB)", { playbook_id: fx.playbookB }],
-        ["list_time_entries(matterB)", { matter_id: fx.matterB }],
-        ["list_time_entries(timeEntryB)", { time_entry_id: fx.timeEntryB }],
+      const deniedReads: readonly [string, ToolRun][] = [
+        [
+          "list_documents(matterB)",
+          toolRun("list_documents", { matter_id: fx.matterB }),
+        ],
+        [
+          "read_document(docB)",
+          toolRun("read_document", { document_id: fx.docB }),
+        ],
+        [
+          "list_properties(matterB)",
+          toolRun("list_properties", { matter_id: fx.matterB }),
+        ],
+        [
+          "list_tasks(matterB)",
+          toolRun("list_tasks", { matter_id: fx.matterB }),
+        ],
+        [
+          "list_tasks(taskB)",
+          toolRun("list_tasks", { ids: [fx.taskB], detail: "full" }),
+        ],
+        [
+          "read_contact(contactB)",
+          toolRun("read_contact", { contact_id: fx.contactB }),
+        ],
+        [
+          "list_clauses(clauseB)",
+          toolRun("list_clauses", { ids: [fx.clauseB], detail: "full" }),
+        ],
+        [
+          "list_playbooks(playbookB)",
+          toolRun("list_playbooks", { ids: [fx.playbookB], detail: "full" }),
+        ],
+        [
+          "list_time_entries(matterB)",
+          toolRun("list_time_entries", { matter_id: fx.matterB }),
+        ],
+        [
+          "list_time_entries(timeEntryB)",
+          toolRun("list_time_entries", {
+            ids: [fx.timeEntryB],
+            detail: "full",
+          }),
+        ],
         [
           "resolve_rate(matterB, ownerB)",
-          {
+          toolRun("resolve_rate", {
             matter_id: fx.matterB,
             user_id: fx.ownerB.userId,
             date: FIXED_WORK_DATE,
-          },
+          }),
         ],
         [
           "resolve_rate(matterA, ownerB)",
-          {
+          toolRun("resolve_rate", {
             matter_id: fx.matterA_accessible,
             user_id: fx.ownerB.userId,
             date: FIXED_WORK_DATE,
-          },
+          }),
         ],
-        ["list_invoices(matterB)", { matter_id: fx.matterB }],
-        ["list_invoices(invoiceB)", { invoice_id: fx.invoiceB }],
+        [
+          "list_invoices(matterB)",
+          toolRun("list_invoices", { matter_id: fx.matterB }),
+        ],
+        [
+          "list_invoices(invoiceB)",
+          toolRun("list_invoices", { ids: [fx.invoiceB], detail: "full" }),
+        ],
       ];
 
-      for (const [label, args] of deniedReads) {
-        const toolName = label.slice(0, label.indexOf("("));
-        const res = await callTool(fx.ownerA, toolName, args);
+      for (const [label, run] of deniedReads) {
+        const res = await run(fx.ownerA);
         expectDenied(res, label);
       }
     });
 
     test("org A owner cannot mutate or cross-link any org B resource", async () => {
-      const deniedWrites: readonly [string, string, Record<string, unknown>][] =
+      const deniedWrites: readonly [string, ToolRun][] = [
         [
-          [
-            "save_matter(update matterB)",
-            "save_matter",
-            { matter_id: fx.matterB, name: "Hijacked" },
-          ],
-          [
-            "save_matter(create with contactB)",
-            "save_matter",
-            { name: "Cross-org client", client_id: fx.contactB },
-          ],
-          [
-            "save_matter(update matterA with contactB)",
-            "save_matter",
-            { matter_id: fx.matterA_accessible, client_id: fx.contactB },
-          ],
-          [
-            "save_document(create in matterB)",
-            "save_document",
-            { matter_id: fx.matterB, name: "Injected" },
-          ],
-          [
-            "save_document(update docB)",
-            "save_document",
-            { entity_id: fx.docB, name: "Hijacked Doc" },
-          ],
-          [
-            "delete_document(docB)",
-            "delete_document",
-            { entity_id: fx.docB, confirm: true },
-          ],
-          [
-            "set_field_value(docB, propB)",
-            "set_field_value",
-            {
-              entity_id: fx.docB,
-              property_id: fx.propB,
-              content: { type: "text", value: "injected" },
-            },
-          ],
-          [
-            "save_task(create in matterB)",
-            "save_task",
-            { matter_id: fx.matterB, name: "Injected Task" },
-          ],
-          [
-            "save_task(update taskB)",
-            "save_task",
-            { task_id: fx.taskB, name: "Hijacked Task" },
-          ],
-          [
-            "save_task(link docB onto taskA1)",
-            "save_task",
-            { task_id: fx.taskA1, link_entity_id: fx.docB },
-          ],
-          [
-            "save_task(assign ownerB to taskA1)",
-            "save_task",
-            { task_id: fx.taskA1, assignee: fx.ownerB.userId },
-          ],
-          [
-            "delete_task(taskB)",
-            "delete_task",
-            { task_id: fx.taskB, confirm: true },
-          ],
-          [
-            "save_contact(update contactB)",
-            "save_contact",
-            { contact_id: fx.contactB, display_name: "Hijacked Contact" },
-          ],
-          [
-            "delete_contact(contactB)",
-            "delete_contact",
-            { contact_id: fx.contactB, confirm: true },
-          ],
-          [
-            "link_matter_contact(matterA + contactB)",
-            "link_matter_contact",
-            {
-              matter_id: fx.matterA_accessible,
-              contact_id: fx.contactB,
-              role: "opposing_party",
-            },
-          ],
-          [
-            "save_clause(update clauseB)",
-            "save_clause",
-            { clause_id: fx.clauseB, title: "Hijacked Clause" },
-          ],
-          [
-            "delete_clause(clauseB)",
-            "delete_clause",
-            { clause_id: fx.clauseB, confirm: true },
-          ],
-          [
-            "save_playbook(update playbookB)",
-            "save_playbook",
-            { playbook_id: fx.playbookB, name: "Hijacked Playbook" },
-          ],
-          [
-            "save_time_entry(create in matterB)",
-            "save_time_entry",
-            {
-              matter_id: fx.matterB,
-              date_worked: FIXED_WORK_DATE,
-              timezone_id: "UTC",
-              duration_minutes: 15,
-              narrative: "Injected",
-              billable: false,
-            },
-          ],
-          [
-            "save_time_entry(update timeEntryB)",
-            "save_time_entry",
-            { time_entry_id: fx.timeEntryB, narrative: "Hijacked" },
-          ],
-          [
-            "delete_time_entry(timeEntryB)",
-            "delete_time_entry",
-            { time_entry_id: fx.timeEntryB, confirm: true },
-          ],
-          [
-            "add_matter_member(matterA + ownerB)",
-            "add_matter_member",
-            { matter_id: fx.matterA_accessible, user_id: fx.ownerB.userId },
-          ],
-          [
-            "add_matter_member(matterB + ownerA)",
-            "add_matter_member",
-            { matter_id: fx.matterB, user_id: fx.ownerA.userId },
-          ],
-          [
-            "remove_matter_member(matterB + ownerB)",
-            "remove_matter_member",
-            {
-              matter_id: fx.matterB,
-              user_id: fx.ownerB.userId,
-              confirm: true,
-            },
-          ],
-        ];
+          "save_matter(update matterB)",
+          toolRun("save_matter", { matter_id: fx.matterB, name: "Hijacked" }),
+        ],
+        [
+          "save_matter(create with contactB)",
+          toolRun("save_matter", {
+            name: "Cross-org client",
+            client_id: fx.contactB,
+          }),
+        ],
+        [
+          "save_matter(update matterA with contactB)",
+          toolRun("save_matter", {
+            matter_id: fx.matterA_accessible,
+            client_id: fx.contactB,
+          }),
+        ],
+        [
+          "save_document(create in matterB)",
+          toolRun("save_document", { matter_id: fx.matterB, name: "Injected" }),
+        ],
+        [
+          "save_document(update docB)",
+          toolRun("save_document", {
+            document_id: fx.docB,
+            name: "Hijacked Doc",
+          }),
+        ],
+        [
+          "delete_document(docB)",
+          toolRun("delete_document", { document_id: fx.docB, confirm: true }),
+        ],
+        [
+          "set_field_value(docB, propB)",
+          toolRun("set_field_value", {
+            document_id: fx.docB,
+            property_id: fx.propB,
+            content: { type: "text", value: "injected" },
+          }),
+        ],
+        [
+          "save_task(create in matterB)",
+          toolRun("save_task", {
+            matter_id: fx.matterB,
+            name: "Injected Task",
+          }),
+        ],
+        [
+          "save_task(update taskB)",
+          toolRun("save_task", { task_id: fx.taskB, name: "Hijacked Task" }),
+        ],
+        [
+          "save_task(link docB onto taskA1)",
+          toolRun("save_task", { task_id: fx.taskA1, link_entity_id: fx.docB }),
+        ],
+        [
+          "save_task(assign ownerB to taskA1)",
+          toolRun("save_task", {
+            task_id: fx.taskA1,
+            assignee: fx.ownerB.userId,
+          }),
+        ],
+        [
+          "delete_task(taskB)",
+          toolRun("delete_task", { task_id: fx.taskB, confirm: true }),
+        ],
+        [
+          "save_contact(update contactB)",
+          toolRun("save_contact", {
+            contact_id: fx.contactB,
+            display_name: "Hijacked Contact",
+          }),
+        ],
+        [
+          "delete_contact(contactB)",
+          toolRun("delete_contact", { contact_id: fx.contactB, confirm: true }),
+        ],
+        [
+          "link_matter_contact(matterA + contactB)",
+          toolRun("link_matter_contact", {
+            matter_id: fx.matterA_accessible,
+            contact_id: fx.contactB,
+            role: "opposing_party",
+          }),
+        ],
+        [
+          "save_clause(update clauseB)",
+          toolRun("save_clause", {
+            clause_id: fx.clauseB,
+            title: "Hijacked Clause",
+          }),
+        ],
+        [
+          "delete_clause(clauseB)",
+          toolRun("delete_clause", { clause_id: fx.clauseB, confirm: true }),
+        ],
+        [
+          "save_playbook(update playbookB)",
+          toolRun("save_playbook", {
+            playbook_id: fx.playbookB,
+            name: "Hijacked Playbook",
+          }),
+        ],
+        [
+          "save_time_entry(create in matterB)",
+          toolRun("save_time_entry", {
+            matter_id: fx.matterB,
+            date_worked: FIXED_WORK_DATE,
+            timezone_id: "UTC",
+            duration_minutes: 15,
+            narrative: "Injected",
+            billable: false,
+          }),
+        ],
+        [
+          "save_time_entry(update timeEntryB)",
+          toolRun("save_time_entry", {
+            time_entry_id: fx.timeEntryB,
+            narrative: "Hijacked",
+          }),
+        ],
+        [
+          "delete_time_entry(timeEntryB)",
+          toolRun("delete_time_entry", {
+            time_entry_id: fx.timeEntryB,
+            confirm: true,
+          }),
+        ],
+        [
+          "add_matter_member(matterA + ownerB)",
+          toolRun("add_matter_member", {
+            matter_id: fx.matterA_accessible,
+            user_id: fx.ownerB.userId,
+          }),
+        ],
+        [
+          "add_matter_member(matterB + ownerA)",
+          toolRun("add_matter_member", {
+            matter_id: fx.matterB,
+            user_id: fx.ownerA.userId,
+          }),
+        ],
+        [
+          "remove_matter_member(matterB + ownerB)",
+          toolRun("remove_matter_member", {
+            matter_id: fx.matterB,
+            user_id: fx.ownerB.userId,
+            confirm: true,
+          }),
+        ],
+      ];
 
-      for (const [label, toolName, args] of deniedWrites) {
-        const res = await callTool(fx.ownerA, toolName, args);
+      for (const [label, run] of deniedWrites) {
+        const res = await run(fx.ownerA);
         expectDenied(res, label);
       }
 
@@ -909,149 +985,158 @@ describe("MCP adversarial runtime isolation", () => {
       expect(textOf(allTasks)).toContain(fx.taskA1);
       expect(textOf(allTasks)).not.toContain(fx.taskA_secret);
 
-      const blockedCalls: readonly [string, string, Record<string, unknown>][] =
+      const blockedCalls: readonly [string, ToolRun][] = [
         [
-          [
-            "list_documents(restricted)",
-            "list_documents",
-            { matter_id: fx.matterA_restricted },
-          ],
-          [
-            "read_document(docA_secret)",
-            "read_document",
-            { entity_id: fx.docA_secret },
-          ],
-          [
-            "save_document(create in restricted)",
-            "save_document",
-            { matter_id: fx.matterA_restricted, name: "Bypass" },
-          ],
-          [
-            "save_document(update docA_secret)",
-            "save_document",
-            { entity_id: fx.docA_secret, name: "Bypass" },
-          ],
-          [
-            "delete_document(docA_secret)",
-            "delete_document",
-            { entity_id: fx.docA_secret, confirm: true },
-          ],
-          [
-            "list_properties(restricted)",
-            "list_properties",
-            { matter_id: fx.matterA_restricted },
-          ],
-          [
-            "set_field_value(docA_secret)",
-            "set_field_value",
-            {
-              entity_id: fx.docA_secret,
-              property_id: fx.propA_secret,
-              content: { type: "text", value: "bypass" },
-            },
-          ],
-          [
-            "list_tasks(restricted)",
-            "list_tasks",
-            { matter_id: fx.matterA_restricted },
-          ],
-          [
-            "list_tasks(taskA_secret)",
-            "list_tasks",
-            { task_id: fx.taskA_secret },
-          ],
-          [
-            "save_task(create in restricted)",
-            "save_task",
-            { matter_id: fx.matterA_restricted, name: "Bypass Task" },
-          ],
-          [
-            "save_task(update taskA_secret)",
-            "save_task",
-            { task_id: fx.taskA_secret, name: "Bypass" },
-          ],
-          [
-            "save_task(link docA_secret onto taskA1)",
-            "save_task",
-            { task_id: fx.taskA1, link_entity_id: fx.docA_secret },
-          ],
-          [
-            "delete_task(taskA_secret)",
-            "delete_task",
-            { task_id: fx.taskA_secret, confirm: true },
-          ],
-          [
-            "list_time_entries(restricted)",
-            "list_time_entries",
-            { matter_id: fx.matterA_restricted },
-          ],
-          [
-            "list_time_entries(timeEntryA_secret)",
-            "list_time_entries",
-            { time_entry_id: fx.timeEntryA_secret },
-          ],
-          [
-            "save_time_entry(create in restricted)",
-            "save_time_entry",
-            {
-              matter_id: fx.matterA_restricted,
-              date_worked: FIXED_WORK_DATE,
-              timezone_id: "UTC",
-              duration_minutes: 15,
-              narrative: "Bypass",
-              billable: false,
-            },
-          ],
-          [
-            "save_time_entry(update timeEntryA_secret)",
-            "save_time_entry",
-            { time_entry_id: fx.timeEntryA_secret, narrative: "Bypass" },
-          ],
-          [
-            "delete_time_entry(timeEntryA_secret)",
-            "delete_time_entry",
-            { time_entry_id: fx.timeEntryA_secret, confirm: true },
-          ],
-          [
-            "list_invoices(restricted)",
-            "list_invoices",
-            { matter_id: fx.matterA_restricted },
-          ],
-          [
-            "list_invoices(invoiceA_secret)",
-            "list_invoices",
-            { invoice_id: fx.invoiceA_secret },
-          ],
-          // Multi-matter client invoice spanning accessible + restricted matters
-          // must NOT be readable by memberA because it touches matterA_restricted.
-          [
-            "list_invoices(invoiceA_spanning)",
-            "list_invoices",
-            { invoice_id: fx.invoiceA_spanning },
-          ],
-        ];
+          "list_documents(restricted)",
+          toolRun("list_documents", { matter_id: fx.matterA_restricted }),
+        ],
+        [
+          "read_document(docA_secret)",
+          toolRun("read_document", { document_id: fx.docA_secret }),
+        ],
+        [
+          "save_document(create in restricted)",
+          toolRun("save_document", {
+            matter_id: fx.matterA_restricted,
+            name: "Bypass",
+          }),
+        ],
+        [
+          "save_document(update docA_secret)",
+          toolRun("save_document", {
+            document_id: fx.docA_secret,
+            name: "Bypass",
+          }),
+        ],
+        [
+          "delete_document(docA_secret)",
+          toolRun("delete_document", {
+            document_id: fx.docA_secret,
+            confirm: true,
+          }),
+        ],
+        [
+          "list_properties(restricted)",
+          toolRun("list_properties", { matter_id: fx.matterA_restricted }),
+        ],
+        [
+          "set_field_value(docA_secret)",
+          toolRun("set_field_value", {
+            document_id: fx.docA_secret,
+            property_id: fx.propA_secret,
+            content: { type: "text", value: "bypass" },
+          }),
+        ],
+        [
+          "list_tasks(restricted)",
+          toolRun("list_tasks", { matter_id: fx.matterA_restricted }),
+        ],
+        [
+          "list_tasks(taskA_secret)",
+          toolRun("list_tasks", { ids: [fx.taskA_secret], detail: "full" }),
+        ],
+        [
+          "save_task(create in restricted)",
+          toolRun("save_task", {
+            matter_id: fx.matterA_restricted,
+            name: "Bypass Task",
+          }),
+        ],
+        [
+          "save_task(update taskA_secret)",
+          toolRun("save_task", { task_id: fx.taskA_secret, name: "Bypass" }),
+        ],
+        [
+          "save_task(link docA_secret onto taskA1)",
+          toolRun("save_task", {
+            task_id: fx.taskA1,
+            link_entity_id: fx.docA_secret,
+          }),
+        ],
+        [
+          "delete_task(taskA_secret)",
+          toolRun("delete_task", { task_id: fx.taskA_secret, confirm: true }),
+        ],
+        [
+          "list_time_entries(restricted)",
+          toolRun("list_time_entries", { matter_id: fx.matterA_restricted }),
+        ],
+        [
+          "list_time_entries(timeEntryA_secret)",
+          toolRun("list_time_entries", {
+            ids: [fx.timeEntryA_secret],
+            detail: "full",
+          }),
+        ],
+        [
+          "save_time_entry(create in restricted)",
+          toolRun("save_time_entry", {
+            matter_id: fx.matterA_restricted,
+            date_worked: FIXED_WORK_DATE,
+            timezone_id: "UTC",
+            duration_minutes: 15,
+            narrative: "Bypass",
+            billable: false,
+          }),
+        ],
+        [
+          "save_time_entry(update timeEntryA_secret)",
+          toolRun("save_time_entry", {
+            time_entry_id: fx.timeEntryA_secret,
+            narrative: "Bypass",
+          }),
+        ],
+        [
+          "delete_time_entry(timeEntryA_secret)",
+          toolRun("delete_time_entry", {
+            time_entry_id: fx.timeEntryA_secret,
+            confirm: true,
+          }),
+        ],
+        [
+          "list_invoices(restricted)",
+          toolRun("list_invoices", { matter_id: fx.matterA_restricted }),
+        ],
+        [
+          "list_invoices(invoiceA_secret)",
+          toolRun("list_invoices", {
+            ids: [fx.invoiceA_secret],
+            detail: "full",
+          }),
+        ],
+        // Multi-matter client invoice spanning accessible + restricted matters
+        // must NOT be readable by memberA because it touches matterA_restricted.
+        [
+          "list_invoices(invoiceA_spanning)",
+          toolRun("list_invoices", {
+            ids: [fx.invoiceA_spanning],
+            detail: "full",
+          }),
+        ],
+      ];
 
       // Positive controls: ownerA can access restricted resources and memberA
       // can access assigned matterA_accessible resources.
       expectAllowed(
         await callTool(fx.ownerA, "read_document", {
-          entity_id: fx.docA_secret,
+          document_id: fx.docA_secret,
         }),
         "control: ownerA read_document(docA_secret)",
       );
       expectAllowed(
         await callTool(fx.ownerA, "list_invoices", {
-          invoice_id: fx.invoiceA_spanning,
+          ids: [fx.invoiceA_spanning],
+          detail: "full",
         }),
         "control: ownerA list_invoices(invoiceA_spanning)",
       );
       expectAllowed(
-        await callTool(fx.memberA, "read_document", { entity_id: fx.docA1 }),
+        await callTool(fx.memberA, "read_document", { document_id: fx.docA1 }),
         "control: memberA read_document(docA1)",
       );
 
-      for (const [label, toolName, args] of blockedCalls) {
-        const res = await callTool(fx.memberA, toolName, args);
+      for (const [label, run] of blockedCalls) {
+        const res = await run(fx.memberA);
         expectDenied(res, label);
       }
 
@@ -1071,31 +1156,39 @@ describe("MCP adversarial runtime isolation", () => {
       expect(textOf(ownList)).toContain(fx.timeEntryA1_member);
       expect(textOf(ownList)).not.toContain(fx.timeEntryA1_owner);
 
-      const denied: readonly [string, string, Record<string, unknown>][] = [
+      const denied: readonly [string, ToolRun][] = [
         [
           "list_time_entries(filter by ownerA)",
-          "list_time_entries",
-          { matter_id: fx.matterA_accessible, user_id: fx.ownerA.userId },
+          toolRun("list_time_entries", {
+            matter_id: fx.matterA_accessible,
+            user_id: fx.ownerA.userId,
+          }),
         ],
         [
           "list_time_entries(detail ownerA entry)",
-          "list_time_entries",
-          { time_entry_id: fx.timeEntryA1_owner },
+          toolRun("list_time_entries", {
+            ids: [fx.timeEntryA1_owner],
+            detail: "full",
+          }),
         ],
         [
           "save_time_entry(update ownerA entry)",
-          "save_time_entry",
-          { time_entry_id: fx.timeEntryA1_owner, narrative: "Tampered" },
+          toolRun("save_time_entry", {
+            time_entry_id: fx.timeEntryA1_owner,
+            narrative: "Tampered",
+          }),
         ],
         [
           "delete_time_entry(delete ownerA entry)",
-          "delete_time_entry",
-          { time_entry_id: fx.timeEntryA1_owner, confirm: true },
+          toolRun("delete_time_entry", {
+            time_entry_id: fx.timeEntryA1_owner,
+            confirm: true,
+          }),
         ],
       ];
 
-      for (const [label, toolName, args] of denied) {
-        expectDenied(await callTool(fx.memberA, toolName, args), label);
+      for (const [label, run] of denied) {
+        expectDenied(await run(fx.memberA), label);
       }
 
       const [entryRow] = await testDb
@@ -1279,7 +1372,7 @@ describe("MCP adversarial runtime isolation", () => {
       expect(textOf(unpinnedMatters)).toContain(fx.matterA_restricted);
       expectAllowed(
         await callTool(fx.ownerA, "read_document", {
-          entity_id: fx.docA_secret,
+          document_id: fx.docA_secret,
         }),
         "control: unpinned ownerA read_document(docA_secret)",
       );
@@ -1304,7 +1397,7 @@ describe("MCP adversarial runtime isolation", () => {
         await callTool(
           fx.ownerA,
           "read_document",
-          { entity_id: fx.docA1 },
+          { document_id: fx.docA1 },
           pinned,
         ),
         "control: pinned ownerA read_document(docA1)",
@@ -1326,46 +1419,54 @@ describe("MCP adversarial runtime isolation", () => {
       // so the multi-matter invoice touching matterA_restricted must be excluded.
       expect(textOf(accessibleInvoices)).not.toContain(fx.invoiceA_spanning);
 
-      const blocked: readonly [string, string, Record<string, unknown>][] = [
+      const blocked: readonly [string, ToolRun][] = [
         [
           "read_document(docA_secret)",
-          "read_document",
-          { entity_id: fx.docA_secret },
+          toolRun("read_document", { document_id: fx.docA_secret }),
         ],
         [
           "save_document(docA_secret)",
-          "save_document",
-          { entity_id: fx.docA_secret, name: "Token Escape" },
+          toolRun("save_document", {
+            document_id: fx.docA_secret,
+            name: "Token Escape",
+          }),
         ],
         [
           "list_tasks(taskA_secret)",
-          "list_tasks",
-          { task_id: fx.taskA_secret },
+          toolRun("list_tasks", { ids: [fx.taskA_secret], detail: "full" }),
         ],
         [
           "list_time_entries(timeEntryA_secret)",
-          "list_time_entries",
-          { time_entry_id: fx.timeEntryA_secret },
+          toolRun("list_time_entries", {
+            ids: [fx.timeEntryA_secret],
+            detail: "full",
+          }),
         ],
         [
           "list_invoices(invoiceA_secret)",
-          "list_invoices",
-          { invoice_id: fx.invoiceA_secret },
+          toolRun("list_invoices", {
+            ids: [fx.invoiceA_secret],
+            detail: "full",
+          }),
         ],
         [
           "list_invoices(invoiceA_spanning)",
-          "list_invoices",
-          { invoice_id: fx.invoiceA_spanning },
+          toolRun("list_invoices", {
+            ids: [fx.invoiceA_spanning],
+            detail: "full",
+          }),
         ],
         [
           "save_matter(update restricted)",
-          "save_matter",
-          { matter_id: fx.matterA_restricted, name: "Token Escape" },
+          toolRun("save_matter", {
+            matter_id: fx.matterA_restricted,
+            name: "Token Escape",
+          }),
         ],
       ];
 
-      for (const [label, toolName, args] of blocked) {
-        expectDenied(await callTool(fx.ownerA, toolName, args, pinned), label);
+      for (const [label, run] of blocked) {
+        expectDenied(await run(fx.ownerA, pinned), label);
       }
     });
   });
@@ -1373,7 +1474,7 @@ describe("MCP adversarial runtime isolation", () => {
   describe("4. Archived matter write freeze", () => {
     test("reads succeed on matterA_archived while every write is rejected", async () => {
       const readDoc = await callTool(fx.memberA, "read_document", {
-        entity_id: fx.docA_arch,
+        document_id: fx.docA_arch,
       });
       expect(readDoc.isError).not.toBe(true);
 
@@ -1383,99 +1484,106 @@ describe("MCP adversarial runtime isolation", () => {
       expect(listTasks.isError).not.toBe(true);
       expect(textOf(listTasks)).toContain(fx.taskA_arch);
 
-      const blockedWrites: readonly [
-        string,
-        Actor,
-        string,
-        Record<string, unknown>,
-      ][] = [
+      const blockedWrites: readonly [string, Actor, ToolRun][] = [
         [
           "save_document(create in archived)",
           fx.ownerA,
-          "save_document",
-          { matter_id: fx.matterA_archived, name: "New Doc" },
+          toolRun("save_document", {
+            matter_id: fx.matterA_archived,
+            name: "New Doc",
+          }),
         ],
         [
           "save_document(update docA_arch)",
           fx.ownerA,
-          "save_document",
-          { entity_id: fx.docA_arch, name: "Edited Archived Doc" },
+          toolRun("save_document", {
+            document_id: fx.docA_arch,
+            name: "Edited Archived Doc",
+          }),
         ],
         [
           "delete_document(docA_arch)",
           fx.ownerA,
-          "delete_document",
-          { entity_id: fx.docA_arch, confirm: true },
+          toolRun("delete_document", {
+            document_id: fx.docA_arch,
+            confirm: true,
+          }),
         ],
         [
           "set_field_value(docA_arch)",
           fx.ownerA,
-          "set_field_value",
-          {
-            entity_id: fx.docA_arch,
+          toolRun("set_field_value", {
+            document_id: fx.docA_arch,
             property_id: fx.propA_arch,
             content: { type: "text", value: "mutated" },
-          },
+          }),
         ],
         [
           "save_task(create in archived)",
           fx.ownerA,
-          "save_task",
-          { matter_id: fx.matterA_archived, name: "New Task" },
+          toolRun("save_task", {
+            matter_id: fx.matterA_archived,
+            name: "New Task",
+          }),
         ],
         [
           "save_task(update taskA_arch)",
           fx.ownerA,
-          "save_task",
-          { task_id: fx.taskA_arch, name: "Edited Task" },
+          toolRun("save_task", { task_id: fx.taskA_arch, name: "Edited Task" }),
         ],
         [
           "delete_task(taskA_arch)",
           fx.ownerA,
-          "delete_task",
-          { task_id: fx.taskA_arch, confirm: true },
+          toolRun("delete_task", { task_id: fx.taskA_arch, confirm: true }),
         ],
         [
           "save_time_entry(create in archived)",
           fx.memberA,
-          "save_time_entry",
-          {
+          toolRun("save_time_entry", {
             matter_id: fx.matterA_archived,
             date_worked: FIXED_WORK_DATE,
             timezone_id: "UTC",
             duration_minutes: 10,
             narrative: "Post-archive work",
             billable: false,
-          },
+          }),
         ],
         [
           "save_time_entry(update timeEntryA_arch)",
           fx.memberA,
-          "save_time_entry",
-          { time_entry_id: fx.timeEntryA_arch, narrative: "Edited" },
+          toolRun("save_time_entry", {
+            time_entry_id: fx.timeEntryA_arch,
+            narrative: "Edited",
+          }),
         ],
         [
           "delete_time_entry(timeEntryA_arch)",
           fx.memberA,
-          "delete_time_entry",
-          { time_entry_id: fx.timeEntryA_arch, confirm: true },
+          toolRun("delete_time_entry", {
+            time_entry_id: fx.timeEntryA_arch,
+            confirm: true,
+          }),
         ],
         [
           "save_matter(rename archived)",
           fx.ownerA,
-          "save_matter",
-          { matter_id: fx.matterA_archived, name: "Renamed Archived" },
+          toolRun("save_matter", {
+            matter_id: fx.matterA_archived,
+            name: "Renamed Archived",
+          }),
         ],
         [
           "add_matter_member(archived)",
           fx.ownerA,
-          "add_matter_member",
-          { matter_id: fx.matterA_archived, user_id: fx.collabA.userId },
+          toolRun("add_matter_member", {
+            matter_id: fx.matterA_archived,
+            user_id: fx.collabA.userId,
+          }),
         ],
       ];
 
-      for (const [label, actor, toolName, args] of blockedWrites) {
-        expectDenied(await callTool(actor, toolName, args), label);
+      for (const [label, actor, run] of blockedWrites) {
+        expectDenied(await run(actor), label);
       }
 
       const [archDoc] = await testDb
@@ -1489,111 +1597,126 @@ describe("MCP adversarial runtime isolation", () => {
   describe("5. External collaborator role boundary & entity/matter confusion guards", () => {
     test("external assigned to matterA_accessible is denied every write tool", async () => {
       const readDoc = await callTool(fx.collabA, "read_document", {
-        entity_id: fx.docA1,
+        document_id: fx.docA1,
       });
       expect(readDoc.isError).not.toBe(true);
 
-      const forbiddenWrites: readonly [
-        string,
-        string,
-        Record<string, unknown>,
-      ][] = [
-        ["save_matter(create)", "save_matter", { name: "Unauthorized Matter" }],
+      const forbiddenWrites: readonly [string, ToolRun][] = [
+        [
+          "save_matter(create)",
+          toolRun("save_matter", { name: "Unauthorized Matter" }),
+        ],
         [
           "save_matter(update)",
-          "save_matter",
-          { matter_id: fx.matterA_accessible, name: "Renamed" },
+          toolRun("save_matter", {
+            matter_id: fx.matterA_accessible,
+            name: "Renamed",
+          }),
         ],
         [
           "save_document(create)",
-          "save_document",
-          { matter_id: fx.matterA_accessible, name: "Unauthorized Doc" },
+          toolRun("save_document", {
+            matter_id: fx.matterA_accessible,
+            name: "Unauthorized Doc",
+          }),
         ],
         [
           "save_document(update)",
-          "save_document",
-          { entity_id: fx.docA1, name: "Renamed Doc" },
+          toolRun("save_document", {
+            document_id: fx.docA1,
+            name: "Renamed Doc",
+          }),
         ],
         [
           "delete_document",
-          "delete_document",
-          { entity_id: fx.docA1, confirm: true },
+          toolRun("delete_document", { document_id: fx.docA1, confirm: true }),
         ],
         [
           "set_field_value",
-          "set_field_value",
-          {
-            entity_id: fx.docA1,
+          toolRun("set_field_value", {
+            document_id: fx.docA1,
             property_id: fx.propA1,
             content: { type: "text", value: "x" },
-          },
+          }),
         ],
         [
           "save_task(create)",
-          "save_task",
-          { matter_id: fx.matterA_accessible, name: "Unauthorized Task" },
+          toolRun("save_task", {
+            matter_id: fx.matterA_accessible,
+            name: "Unauthorized Task",
+          }),
         ],
         [
           "save_task(update)",
-          "save_task",
-          { task_id: fx.taskA1, name: "Renamed Task" },
+          toolRun("save_task", { task_id: fx.taskA1, name: "Renamed Task" }),
         ],
-        ["delete_task", "delete_task", { task_id: fx.taskA1, confirm: true }],
+        [
+          "delete_task",
+          toolRun("delete_task", { task_id: fx.taskA1, confirm: true }),
+        ],
         [
           "save_contact(create)",
-          "save_contact",
-          { type: "organization", display_name: "Unauthorized Contact" },
+          toolRun("save_contact", {
+            type: "organization",
+            display_name: "Unauthorized Contact",
+          }),
         ],
         [
           "save_clause(create)",
-          "save_clause",
-          { title: "Unauthorized Clause", body: [{ text: "x" }] },
+          toolRun("save_clause", {
+            title: "Unauthorized Clause",
+            body: [{ text: "x" }],
+          }),
         ],
         [
           "save_playbook(create)",
-          "save_playbook",
-          { name: "Unauthorized Playbook" },
+          toolRun("save_playbook", { name: "Unauthorized Playbook" }),
         ],
         [
           "add_matter_member",
-          "add_matter_member",
-          { matter_id: fx.matterA_accessible, user_id: fx.memberA.userId },
+          toolRun("add_matter_member", {
+            matter_id: fx.matterA_accessible,
+            user_id: fx.memberA.userId,
+          }),
         ],
         [
           "update_organization_settings",
-          "update_organization_settings",
-          { time_narrative_required: true },
+          toolRun("update_organization_settings", {
+            time_narrative_required: true,
+          }),
         ],
       ];
 
-      for (const [label, toolName, args] of forbiddenWrites) {
-        expectDenied(await callTool(fx.collabA, toolName, args), label);
+      for (const [label, run] of forbiddenWrites) {
+        expectDenied(await run(fx.collabA), label);
       }
     });
 
     test("entity-kind confusion and matter-pairing mismatches are rejected without cross-tenant oracle leakage", async () => {
       // Own accessible entity of wrong kind -> explicit wrong-kind rejection
       const taskAsDoc = await callTool(fx.ownerA, "read_document", {
-        entity_id: fx.taskA1,
+        document_id: fx.taskA1,
       });
       expectDenied(taskAsDoc, "read_document(taskA1)");
       expect(textOf(taskAsDoc)).toContain("Not a document or folder entity");
 
       const docAsTask = await callTool(fx.ownerA, "list_tasks", {
-        task_id: fx.docA1,
+        ids: [fx.docA1],
+        detail: "full",
       });
       expectDenied(docAsTask, "list_tasks(docA1)");
       expect(textOf(docAsTask)).toContain("Not a task entity");
 
       // Cross-tenant wrong-kind entity MUST return generic not-found (never leak entity existence/type)
       const orgBTaskAsDoc = await callTool(fx.ownerA, "read_document", {
-        entity_id: fx.taskB,
+        document_id: fx.taskB,
       });
       expectDenied(orgBTaskAsDoc, "read_document(taskB)");
       expect(textOf(orgBTaskAsDoc)).not.toContain("Not a document");
 
       const orgBDocAsTask = await callTool(fx.ownerA, "list_tasks", {
-        task_id: fx.docB,
+        ids: [fx.docB],
+        detail: "full",
       });
       expectDenied(orgBDocAsTask, "list_tasks(docB)");
       expect(textOf(orgBDocAsTask)).not.toContain("Not a task");
@@ -1601,7 +1724,8 @@ describe("MCP adversarial runtime isolation", () => {
       // Matter-pairing mismatches across two accessible matters
       const mismatchedTask = await callTool(fx.ownerA, "list_tasks", {
         matter_id: fx.matterA_archived,
-        task_id: fx.taskA1,
+        ids: [fx.taskA1],
+        detail: "full",
       });
       expectDenied(mismatchedTask, "list_tasks(matterA_archived, taskA1)");
 
@@ -1610,7 +1734,8 @@ describe("MCP adversarial runtime isolation", () => {
         "list_time_entries",
         {
           matter_id: fx.matterA_archived,
-          time_entry_id: fx.timeEntryA1_owner,
+          ids: [fx.timeEntryA1_owner],
+          detail: "full",
         },
       );
       expectDenied(
@@ -1624,7 +1749,7 @@ describe("MCP adversarial runtime isolation", () => {
     test("removing memberA from matterA_accessible immediately revokes all reads and writes", async () => {
       // Confirm access before removal
       const before = await callTool(fx.memberA, "read_document", {
-        entity_id: fx.docA1,
+        document_id: fx.docA1,
       });
       expect(before.isError).not.toBe(true);
 
@@ -1638,41 +1763,42 @@ describe("MCP adversarial runtime isolation", () => {
           ),
         );
 
-      const postRevocation: readonly [
-        string,
-        string,
-        Record<string, unknown>,
-      ][] = [
+      const postRevocation: readonly [string, ToolRun][] = [
         [
           "list_documents(after removal)",
-          "list_documents",
-          { matter_id: fx.matterA_accessible },
+          toolRun("list_documents", { matter_id: fx.matterA_accessible }),
         ],
         [
           "read_document(after removal)",
-          "read_document",
-          { entity_id: fx.docA1 },
+          toolRun("read_document", { document_id: fx.docA1 }),
         ],
         [
           "save_document(after removal)",
-          "save_document",
-          { entity_id: fx.docA1, name: "Post-revocation edit" },
+          toolRun("save_document", {
+            document_id: fx.docA1,
+            name: "Post-revocation edit",
+          }),
         ],
-        ["list_tasks(after removal)", "list_tasks", { task_id: fx.taskA1 }],
+        [
+          "list_tasks(after removal)",
+          toolRun("list_tasks", { ids: [fx.taskA1], detail: "full" }),
+        ],
         [
           "list_time_entries(after removal)",
-          "list_time_entries",
-          { time_entry_id: fx.timeEntryA1_member },
+          toolRun("list_time_entries", {
+            ids: [fx.timeEntryA1_member],
+            detail: "full",
+          }),
         ],
       ];
 
-      for (const [label, toolName, args] of postRevocation) {
-        expectDenied(await callTool(fx.memberA, toolName, args), label);
+      for (const [label, run] of postRevocation) {
+        expectDenied(await run(fx.memberA), label);
       }
 
       // Positive control: ownerA still retains access to matterA_accessible
       expectAllowed(
-        await callTool(fx.ownerA, "read_document", { entity_id: fx.docA1 }),
+        await callTool(fx.ownerA, "read_document", { document_id: fx.docA1 }),
         "control: ownerA read_document(docA1) after memberA removal",
       );
     });

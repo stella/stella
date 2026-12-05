@@ -4,11 +4,7 @@ import * as v from "valibot";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import type { serializeToolResult } from "@/api/mcp/tool-utils";
-import {
-  handleMcpToolCall,
-  type McpToolCall,
-  type McpToolCallInput,
-} from "@/api/mcp/tools";
+import { handleMcpToolCall, type McpToolCall } from "@/api/mcp/tools";
 
 import {
   ACCESSIBLE_MATTER_IDS,
@@ -24,7 +20,7 @@ import { createPlaybookStore } from "./playbook-store";
 
 const call = async <
   const TName extends "save_playbook" | "list_playbooks",
-  TArgs extends McpToolCallInput<TName>,
+  const TArgs extends object,
 >(
   store: ReturnType<typeof createPlaybookStore>,
   toolName: TName,

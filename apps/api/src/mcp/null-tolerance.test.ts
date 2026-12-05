@@ -5,9 +5,14 @@ import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-exec
 
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
-import type { McpToolCallInput } from "@/api/mcp/tools";
+import type {
+  McpCallToolName,
+  McpToolCall,
+  McpToolCallInput,
+} from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
@@ -178,8 +183,18 @@ const errorEnvelope = (
   };
 };
 
-const call = async (toolName: string, args: Record<string, unknown>) =>
-  await handleMcpToolCall({ args, context: createContext(), toolName });
+const call = async <
+  const TName extends McpCallToolName,
+  const TArgs extends object,
+>(
+  toolName: TName,
+  args: McpToolCall<TName, TArgs>["args"],
+) =>
+  await handleMcpToolCall<TName, TArgs>({
+    args,
+    context: createContext(),
+    toolName,
+  });
 
 const invokeValidateOnly = async (
   capability: string,
@@ -241,7 +256,15 @@ describe("static tools read explicit null on plain optional fields as omission",
   // own rule (`name is required to create a matter`) in both calls; what this
   // pins is that the null reaches that rule at exactly the same place.
   const outcome = async (tool: string, args: Record<string, unknown>) =>
-    JSON.stringify(await call(tool, args));
+    JSON.stringify(
+      await call(
+        uncheckedMcpToolName(
+          tool,
+          "sends null on plain optional fields, which the schema reads as omission",
+        ),
+        args,
+      ),
+    );
 
   const cases: {
     tool: string;

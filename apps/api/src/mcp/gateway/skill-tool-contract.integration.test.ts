@@ -213,7 +213,10 @@ describe("skill tool output contract", () => {
       mode: "advanced",
       args: {},
       context: createContext(),
-      toolName: suffixed.name,
+      toolName: uncheckedMcpToolName(
+        suffixed.name,
+        "names a collision-suffixed skill tool the gateway listed at run time",
+      ),
     });
 
     expect(result.isError).toBeUndefined();
@@ -277,7 +280,10 @@ describe("built-in skill guidance", () => {
         mode: "advanced",
         args: {},
         context: builtInContext(),
-        toolName: namespaceSkillToolName(name),
+        toolName: uncheckedMcpToolName(
+          namespaceSkillToolName(name),
+          "names a built-in skill's tool, which the gateway does not expose",
+        ),
       });
       expect(result.isError).toBe(true);
     },

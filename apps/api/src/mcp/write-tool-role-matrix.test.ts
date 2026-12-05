@@ -47,6 +47,7 @@ import {
   selectableOperations,
 } from "@/api/mcp/write-tool-authority";
 import { callMcpToolOverHttp } from "@/api/tests/helpers/mcp-http-tool-call";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -779,7 +780,15 @@ const callOutcome = async ({
   role: MemberRole;
   tool: string;
 }): Promise<{ outcome: CallOutcome; code: string | null }> => {
-  const call = { args, context: mcpContextFor(role), mode, toolName: tool };
+  const call = {
+    args,
+    context: mcpContextFor(role),
+    mode,
+    toolName: uncheckedMcpToolName(
+      tool,
+      "probes each tool by name, with arguments a case picks, to read where dispatch stops",
+    ),
+  };
   const code = errorCodeOf(await callMcpToolOverHttp(call));
   expect({ tool, role, mode, code }).toEqual({
     tool,
@@ -1290,7 +1299,10 @@ describe("static feature tool enrolment boundary", () => {
           args: { [GATE_PROBE_ARGUMENT]: true },
           context: principal,
           mode,
-          toolName: definition.name,
+          toolName: uncheckedMcpToolName(
+            definition.name,
+            "sends the gate-probe key no schema declares, so the gate or validation answers",
+          ),
         };
         const expected = enrolled ? "validation_error" : "unknown_tool";
         expect(errorCodeOf(await handleMcpToolCall(call))).toBe(expected);
@@ -1318,7 +1330,7 @@ describe("static feature tool enrolment boundary", () => {
           args: { capability: capabilityId },
           context,
           mode: "advanced" as const,
-          toolName: "describe_capability",
+          toolName: "describe_capability" as const,
         };
         const expected =
           enrolled || entry.featureAccess === "conditional"
@@ -1351,7 +1363,10 @@ describe("static feature tool enrolment boundary", () => {
             args: { [GATE_PROBE_ARGUMENT]: true },
             context: principal,
             mode,
-            toolName: definition.name,
+            toolName: uncheckedMcpToolName(
+              definition.name,
+              "sends the gate-probe key no schema declares, so the gate or validation answers",
+            ),
           };
           expect(errorCodeOf(await handleMcpToolCall(call))).toBe(
             "permission_denied",
