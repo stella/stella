@@ -31,7 +31,6 @@ import {
   FAILING_MIN_ATTEMPTS,
 } from "@/api/handlers/case-law/decisions/coverage-health";
 import {
-  ADAPTER_PARK_ATTEMPT_INTERVAL_MS,
   ADAPTER_PARK_MIN_CYCLES,
   ADAPTER_PARK_MIN_DURATION_MS,
   type SourceFailureRuns,
@@ -290,7 +289,7 @@ describe("a source whose latest attempts fail", () => {
     });
   });
 
-  test("a park run long enough parks the source, dated from the first failure", () => {
+  test("a long matching failure run reports failures without promising a retry time", () => {
     const run = runs({
       failedCycles: 40,
       spanMs: 2 * ADAPTER_PARK_MIN_DURATION_MS,
@@ -310,11 +309,9 @@ describe("a source whose latest attempts fail", () => {
         now: NOW,
       }),
     ).toEqual({
-      state: CASE_LAW_COVERAGE_HEALTH.PARKED,
+      state: CASE_LAW_COVERAGE_HEALTH.FAILING,
       since: new Date(run.failingSinceMs).toISOString(),
-      nextAttemptAt: new Date(
-        run.lastAtMs + ADAPTER_PARK_ATTEMPT_INTERVAL_MS,
-      ).toISOString(),
+      failedAttempts: run.failedCycles,
       lastSyncAt: null,
     });
   });
@@ -470,15 +467,7 @@ const expectedHealthState = ({
     return CASE_LAW_COVERAGE_HEALTH.NOT_RUN;
   }
   if (failureRun !== null && failureRun.failedCycles >= 3) {
-    const park = failureRun.park;
-    const parked =
-      park !== null &&
-      park.cycles >= 5 &&
-      park.lastAtMs - park.startedAtMs >= 6 * HOUR_IN_MS &&
-      park.lastAtMs + DAY_IN_MS > NOW.getTime();
-    return parked
-      ? CASE_LAW_COVERAGE_HEALTH.PARKED
-      : CASE_LAW_COVERAGE_HEALTH.FAILING;
+    return CASE_LAW_COVERAGE_HEALTH.FAILING;
   }
   if (syncAgeMs === null || syncAgeMs < -5 * 60 * 1000) {
     return CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
@@ -552,10 +541,7 @@ describe("source health truth table", () => {
                       eventAgeMs,
                     }),
                   );
-                  if (
-                    health.state === CASE_LAW_COVERAGE_HEALTH.FAILING ||
-                    health.state === CASE_LAW_COVERAGE_HEALTH.PARKED
-                  ) {
+                  if (health.state === CASE_LAW_COVERAGE_HEALTH.FAILING) {
                     expect(health.since).toBe(
                       new Date(
                         failureRun?.failingSinceMs ??
@@ -603,12 +589,6 @@ const HEALTH_CASES = {
     failedAttempts: 3,
     lastSyncAt: null,
   },
-  parkedOld: {
-    state: CASE_LAW_COVERAGE_HEALTH.PARKED,
-    since: ago(9 * DAY_IN_MS).toISOString(),
-    nextAttemptAt: ago(-DAY_IN_MS).toISOString(),
-    lastSyncAt: ago(9 * DAY_IN_MS).toISOString(),
-  },
   notRunOld: {
     state: CASE_LAW_COVERAGE_HEALTH.NOT_RUN,
     lastAttemptAt: ago(60 * DAY_IN_MS).toISOString(),
@@ -631,7 +611,6 @@ const HEALTH_CASE_KEYS: readonly HealthCase[] = [
   "stalled",
   "failingFresh",
   "failingNeverSynced",
-  "parkedOld",
   "notRunOld",
   "notRunNever",
   "unknown",
@@ -686,7 +665,6 @@ const expectedCountry = (
       case CASE_LAW_COVERAGE_HEALTH.UNKNOWN:
         return true;
       case CASE_LAW_COVERAGE_HEALTH.FAILING:
-      case CASE_LAW_COVERAGE_HEALTH.PARKED:
       case CASE_LAW_COVERAGE_HEALTH.NOT_RUN:
         return (
           health.lastSyncAt === null ||
@@ -894,6 +872,7 @@ type CompletenessCase = {
   stored: number | null;
   storedAgeMs: number;
   read: CaseLawPublishedTotalRead;
+  knownMissing?: number;
 };
 
 const completenessOf = (c: CompletenessCase) =>
@@ -907,6 +886,7 @@ const completenessOf = (c: CompletenessCase) =>
     publishedTotalRead: c.read,
     storedTotal: c.stored,
     storedTotalAsOf: c.stored === null ? null : ago(c.storedAgeMs),
+    knownMissing: c.knownMissing ?? 0,
     now: NOW,
   });
 
@@ -941,8 +921,7 @@ const expectedCompleteness = (
     c.declaration.type === "count" &&
     c.declaration.basis === "publisher-stated" &&
     c.declaration.statement.type === "search-results";
-  const stale = (ageMs: number) =>
-    ageMs > 3 * DAY_IN_MS || ageMs < -5 * 60 * 1000;
+  const stale = (ageMs: number) => ageMs > 3 * DAY_IN_MS || ageMs < 0;
   const reasons = [
     ...(by === "listing" ? [CASE_LAW_COMPLETENESS_REASON.SELF_MEASURED] : []),
     ...(by === "operator"
@@ -966,6 +945,14 @@ const expectedCompleteness = (
       ? [CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_STALE]
       : []),
     ...unreadable,
+    ...(!c.snapshot &&
+    c.origin === SOURCE_TOTAL_ORIGIN.ADAPTER_POLL &&
+    c.declaration.type === "count" &&
+    c.declaration.basis === "publisher-stated" &&
+    c.declaration.unit.type === "stored-row" &&
+    c.read.state === "not-recorded"
+      ? [CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED]
+      : []),
     ...(c.health.state !== CASE_LAW_COVERAGE_HEALTH.CURRENT && !c.snapshot
       ? [CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT]
       : []),
@@ -1020,15 +1007,14 @@ describe("source completeness truth table", () => {
                         expect(health.state).toBe(
                           CASE_LAW_COVERAGE_HEALTH.CURRENT,
                         );
-                        expect(Math.abs(storedAgeMs)).toBeLessThanOrEqual(
+                        expect(storedAgeMs).toBeGreaterThanOrEqual(0);
+                        expect(storedAgeMs).toBeLessThanOrEqual(
                           COVERAGE_COUNT_FRESH_WITHIN_MS,
                         );
                         expect(reportedAgeMs).toBeLessThanOrEqual(
                           COVERAGE_COUNT_FRESH_WITHIN_MS,
                         );
-                        expect(reportedAgeMs).toBeGreaterThanOrEqual(
-                          -COVERAGE_CLOCK_SKEW_MS,
-                        );
+                        expect(reportedAgeMs).toBeGreaterThanOrEqual(0);
                       }
                       cases += 1;
                     }
@@ -1089,6 +1075,30 @@ describe("source completeness", () => {
     });
   });
 
+  test.each([999, 1001])(
+    "requires a recorded publisher read when %d decisions are held",
+    (stored) => {
+      const verdict = completenessOf({
+        ...measured,
+        stored,
+        read: { state: "not-recorded" },
+      });
+      expect(verdict).toMatchObject({
+        state: "unverified",
+        stored,
+        reported: measured.reported,
+        reasons: [
+          {
+            type: CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED,
+          },
+        ],
+      });
+      expect(completenessOf({ ...measured, stored }).state).toBe(
+        stored === measured.reported ? "complete" : "incomplete",
+      );
+    },
+  );
+
   test("a publisher total of zero is no measurement, held zero is never complete", () => {
     expect(completenessOf({ ...measured, reported: 0, stored: 0 }).state).toBe(
       "not-measured-yet",
@@ -1142,7 +1152,7 @@ describe("source completeness", () => {
 
   test("stale and future counts each carry their own date", () => {
     const storedAgeMs = COVERAGE_COUNT_FRESH_WITHIN_MS + 1;
-    const reportedAgeMs = -COVERAGE_CLOCK_SKEW_MS - 1;
+    const reportedAgeMs = -1;
     expect(
       completenessOf({ ...measured, storedAgeMs, reportedAgeMs }),
     ).toMatchObject({
@@ -1158,6 +1168,19 @@ describe("source completeness", () => {
         },
       ],
     });
+  });
+
+  test("known reconciliation gaps rule out completeness even when the totals match", () => {
+    expect(completenessOf(measured).state).toBe("complete");
+    expect(completenessOf({ ...measured, knownMissing: 30 })).toMatchObject({
+      state: "incomplete",
+      stored: measured.stored,
+      reported: measured.reported,
+      missing: 30,
+    });
+    expect(
+      completenessOf({ ...measured, stored: 950, knownMissing: 30 }),
+    ).toMatchObject({ state: "incomplete", missing: 51 });
   });
 
   test("a source with nothing to compare yet still says since when its publisher cannot be read", () => {

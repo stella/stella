@@ -14,10 +14,7 @@ import { DAY_IN_MS } from "@stll/time";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { SourceTotalOrigin } from "@/api/db/schema";
-import {
-  adapterParkOf,
-  type SourceFailureRuns,
-} from "@/api/handlers/case-law/ingestion/adapter-park";
+import type { SourceFailureRuns } from "@/api/handlers/case-law/ingestion/adapter-park";
 
 /**
  * How current a source is, and how complete it is, as named states.
@@ -55,11 +52,6 @@ export const CASE_LAW_COVERAGE_HEALTH = {
    */
   FAILING: "failing",
   /**
-   * The run of failures is long enough that the source now asks the
-   * publisher once a day ({@link adapterParkOf}).
-   */
-  PARKED: "parked",
-  /**
    * Ingestion as a whole runs, but nothing has asked this standing source for
    * `COVERAGE_INGESTION_SILENT_AFTER_MS`: it is not scheduled, which is a
    * different remedy from a source asked and failing. A source whose cycles
@@ -72,13 +64,12 @@ type CaseLawCoverageHealth =
   (typeof CASE_LAW_COVERAGE_HEALTH)[keyof typeof CASE_LAW_COVERAGE_HEALTH];
 
 /**
- * A country's headline: a failing, parked or unscheduled source is weighed by
+ * A country's headline: a failing or unscheduled source is weighed by
  * its last sync.
  */
 export type CaseLawCountryHealth = Exclude<
   CaseLawCoverageHealth,
   | typeof CASE_LAW_COVERAGE_HEALTH.FAILING
-  | typeof CASE_LAW_COVERAGE_HEALTH.PARKED
   | typeof CASE_LAW_COVERAGE_HEALTH.NOT_RUN
 >;
 
@@ -104,15 +95,6 @@ export type CaseLawSourceHealth =
        * paused attempt is not one.
        */
       failedAttempts: number;
-      /** The last successful sync, ISO 8601; null when there was none. */
-      lastSyncAt: string | null;
-    }
-  | {
-      state: typeof CASE_LAW_COVERAGE_HEALTH.PARKED;
-      /** The first failed attempt of the run. ISO 8601. */
-      since: string;
-      /** When the source next asks the publisher. ISO 8601. */
-      nextAttemptAt: string;
       /** The last successful sync, ISO 8601; null when there was none. */
       lastSyncAt: string | null;
     }
@@ -266,21 +248,12 @@ export const caseLawSourceHealth = ({
     };
   }
   if (failureRun !== null && failureRun.failedCycles >= FAILING_MIN_ATTEMPTS) {
-    const since = new Date(failureRun.failingSinceMs).toISOString();
-    const park = adapterParkOf(failureRun.park, now.getTime());
-    return park === null
-      ? {
-          state: CASE_LAW_COVERAGE_HEALTH.FAILING,
-          since,
-          failedAttempts: failureRun.failedCycles,
-          lastSyncAt: lastSync,
-        }
-      : {
-          state: CASE_LAW_COVERAGE_HEALTH.PARKED,
-          since,
-          nextAttemptAt: new Date(park.untilMs).toISOString(),
-          lastSyncAt: lastSync,
-        };
+    return {
+      state: CASE_LAW_COVERAGE_HEALTH.FAILING,
+      since: new Date(failureRun.failingSinceMs).toISOString(),
+      failedAttempts: failureRun.failedCycles,
+      lastSyncAt: lastSync,
+    };
   }
   if (lastSyncAt === null) {
     return { state: CASE_LAW_COVERAGE_HEALTH.UNKNOWN };
@@ -294,8 +267,8 @@ export const caseLawSourceHealth = ({
 /**
  * How long ingestion may record nothing at all before the page says it is not
  * running, and one source nothing while the rest run before it reads not run.
- * Every running worker records an event per source each day, a parked
- * source's daily attempt included.
+ * A running worker is expected to record an event per standing source each
+ * day.
  */
 export const COVERAGE_INGESTION_SILENT_AFTER_MS = 2 * DAY_IN_MS;
 
@@ -356,7 +329,7 @@ type CountrySourceRead = {
 /**
  * How a source expected to update weighs in its country's headline, and the
  * sync it speaks for; null for a source nothing is expected from (switched
- * off, or a fixed release). A failing, parked or unscheduled source is never
+ * off, or a fixed release). A failing or unscheduled source is never
  * current, whatever its last sync, and one never synced weighs as stalled.
  */
 const countryWeighing = (
@@ -369,7 +342,6 @@ const countryWeighing = (
     case CASE_LAW_COVERAGE_HEALTH.STALLED:
       return { lastSyncAt: health.lastSyncAt, state: health.state };
     case CASE_LAW_COVERAGE_HEALTH.FAILING:
-    case CASE_LAW_COVERAGE_HEALTH.PARKED:
     case CASE_LAW_COVERAGE_HEALTH.NOT_RUN:
       return {
         lastSyncAt: health.lastSyncAt,
@@ -431,7 +403,7 @@ const unexpectedCountryHealth = (
  * One country's headline from the sources expected to update: every enabled
  * source that reads a live publisher.
  *
- * - current only when every one of them is current: a failing, parked,
+ * - current only when every one of them is current: a failing,
  *   not run, stalled, delayed or never-synced source is an exception, however
  *   few decisions it holds;
  * - otherwise `unknown` when none of them has synced or failed yet;
@@ -567,6 +539,8 @@ export const CASE_LAW_COMPLETENESS_REASON = {
   HELD_COUNT_STALE: "held-count-stale",
   /** The publisher's total is older than its freshness window. */
   PUBLISHED_COUNT_STALE: "published-count-stale",
+  /** There is no recorded successful read for this polled total. */
+  PUBLISHED_COUNT_READ_NOT_RECORDED: "published-count-read-not-recorded",
   /** The latest attempts to read the publisher's total failed. */
   PUBLISHED_COUNT_UNREADABLE: "published-count-unreadable",
   /** The source is not current, so its counts say nothing about today. */
@@ -582,6 +556,7 @@ export type CaseLawCompletenessReason =
         | typeof CASE_LAW_COMPLETENESS_REASON.WINDOW_SUSPECT
         | typeof CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED
         | typeof CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER
+        | typeof CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED
         | typeof CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT;
     }
   | {
@@ -709,18 +684,17 @@ type SourceCompletenessRead = {
   /** The persisted pair; both set together or both null. */
   storedTotal: number | null;
   storedTotalAsOf: Date | null;
+  /** Publisher-listed decisions the reconciliation ledger found missing. */
+  knownMissing?: number;
   now: Date;
 };
 
 /**
- * Whether a stored instant is too old, or stamped too far ahead of `now`, to
- * state a count as today's.
+ * Whether the count predates its freshness window or has yet to be observed.
  */
 const countIsStale = (asOf: Date, now: Date) => {
   const ageMs = now.getTime() - asOf.getTime();
-  return (
-    ageMs > COVERAGE_COUNT_FRESH_WITHIN_MS || ageMs < -COVERAGE_CLOCK_SKEW_MS
-  );
+  return ageMs > COVERAGE_COUNT_FRESH_WITHIN_MS || ageMs < 0;
 };
 
 /**
@@ -754,6 +728,23 @@ const basisReasons = (
   }
 };
 
+/** Legacy polls can carry a dated total without a tracked read outcome. */
+const missingPublisherReadReasons = ({
+  edition,
+  publishedTotalRead,
+  publisherStatement,
+  unitsDiffer,
+}: Pick<SourceCompletenessRead, "edition" | "publishedTotalRead"> &
+  Pick<CaseLawCompletenessMeasurement, "publisherStatement"> & {
+    unitsDiffer: boolean;
+  }): CaseLawCompletenessReason[] =>
+  edition.type === "live" &&
+  publisherStatement !== null &&
+  !unitsDiffer &&
+  publishedTotalRead.state === "not-recorded"
+    ? [{ type: CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED }]
+    : [];
+
 export const caseLawSourceCompleteness = ({
   edition,
   health,
@@ -765,6 +756,7 @@ export const caseLawSourceCompleteness = ({
   publisherTotal,
   storedTotal,
   storedTotalAsOf,
+  knownMissing = 0,
 }: SourceCompletenessRead): CaseLawSourceCompleteness => {
   const unreadable: PublishedCountUnreadableReason[] =
     publishedTotalRead.state === "unreadable"
@@ -848,6 +840,12 @@ export const caseLawSourceCompleteness = ({
         ]
       : []),
     ...unreadable,
+    ...missingPublisherReadReasons({
+      edition,
+      publishedTotalRead,
+      publisherStatement: measurement.publisherStatement,
+      unitsDiffer,
+    }),
     // A fixed release states its own reason above; anything else that is not
     // current has counts that say nothing about today.
     ...(health.state !== CASE_LAW_COVERAGE_HEALTH.CURRENT &&
@@ -859,10 +857,11 @@ export const caseLawSourceCompleteness = ({
   if (first !== undefined) {
     return { state: "unverified", reasons: [first, ...rest], ...measurement };
   }
-  return storedTotal < reportedTotal
+  const missing = Math.max(reportedTotal - storedTotal, knownMissing);
+  return missing > 0
     ? {
         state: "incomplete",
-        missing: reportedTotal - storedTotal,
+        missing,
         ...measurement,
       }
     : { state: "complete", ...measurement };

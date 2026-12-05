@@ -256,12 +256,6 @@ const sourceHealth = v.variant("state", [
     lastSyncAt: v.nullable(instant),
   }),
   v.object({
-    state: v.literal(CASE_LAW_COVERAGE_HEALTH.PARKED),
-    since: instant,
-    nextAttemptAt: instant,
-    lastSyncAt: v.nullable(instant),
-  }),
-  v.object({
     state: v.literal(CASE_LAW_COVERAGE_HEALTH.NOT_RUN),
     lastAttemptAt: v.nullable(instant),
     lastSyncAt: v.nullable(instant),
@@ -483,6 +477,7 @@ const completenessReason = v.variant("type", [
       CASE_LAW_COMPLETENESS_REASON.WINDOW_SUSPECT,
       CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED,
       CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER,
+      CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED,
       CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT,
     ]),
   }),

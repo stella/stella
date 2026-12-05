@@ -25,9 +25,8 @@ type CaseLawCorpusStatus = Awaited<
 >;
 
 /**
- * One source's state, with what each state is dated by: a failing source
- * since when, a paused one when it asks again. The coverage page and the
- * badge receive the same value.
+ * One source's state, including when a failure run began or when the source
+ * was last asked. The coverage page and the badge receive the same value.
  */
 export type CaseLawSourceHealth =
   CaseLawCorpusStatus["sources"][number]["health"];
@@ -59,10 +58,8 @@ export const CASE_LAW_HEALTH_TONES = {
   snapshot: "neutral",
   stalled: "destructive",
   unknown: "neutral",
-  // A source whose latest cycles fail is a fault, whatever its last
-  // success; a paused one waits for its daily attempt.
+  // Repeated failed cycles outweigh the last successful sync.
   failing: "destructive",
-  parked: "warning",
   // Nothing asks it while the rest run: not broken, not scheduled.
   "not-run": "warning",
 } as const satisfies Record<CaseLawSourceHealth["state"], ReviewStatusTone>;
@@ -95,10 +92,6 @@ export const CaseLawSourceHealthLabel = ({
       return t(CASE_LAW_HEALTH_LABEL_KEYS[health.state]);
     case "failing":
       return t("caseLaw.coverage.healthFailing", { date: day(health.since) });
-    case "parked":
-      return t("caseLaw.coverage.healthParked", {
-        date: day(health.nextAttemptAt),
-      });
     case "not-run":
       return health.lastAttemptAt === null
         ? t("caseLaw.coverage.healthNotRunYet")
@@ -143,12 +136,11 @@ export const CaseLawSourceHealthSignal = ({
   health: CaseLawSourceHealth;
 }) => (
   <span
-    className={cn(
-      "inline-flex items-center gap-1.5 whitespace-nowrap",
-      className,
-    )}
+    className={cn("inline-flex max-w-full items-baseline gap-1.5", className)}
   >
     <ReviewStatusDot tone={CASE_LAW_HEALTH_TONES[health.state]} />
-    <CaseLawSourceHealthLabel health={health} />
+    <span className="min-w-0 wrap-break-word whitespace-normal">
+      <CaseLawSourceHealthLabel health={health} />
+    </span>
   </span>
 );

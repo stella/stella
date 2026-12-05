@@ -55,8 +55,6 @@ export const caseLawSourceHealthSentence = (
       return "Not loaded yet";
     case CASE_LAW_COVERAGE_HEALTH.FAILING:
       return `Updates failing since ${dayOf(health.since)}`;
-    case CASE_LAW_COVERAGE_HEALTH.PARKED:
-      return `Paused, next attempt ${dayOf(health.nextAttemptAt)}`;
     case CASE_LAW_COVERAGE_HEALTH.NOT_RUN:
       return health.lastAttemptAt === null
         ? "Not run yet"
@@ -87,8 +85,10 @@ export const caseLawCompletenessReasonSentence = (
       return `Our count dates from ${dayOf(reason.asOf)}`;
     case CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_STALE:
       return `The publisher's total dates from ${dayOf(reason.asOf)}`;
+    case CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED:
+      return "No successful read of the publisher's total has been recorded";
     case CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE:
-      return `The publisher's total cannot be read since ${dayOf(reason.since)}`;
+      return `The publisher's total has not been readable since ${dayOf(reason.since)}`;
     case CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT:
       return "The source is not up to date";
     default:
@@ -102,7 +102,7 @@ export const caseLawSourceCompletenessSentence = (
 ): string => {
   switch (completeness.state) {
     case "complete":
-      return "Complete";
+      return `Our count from ${dayOf(completeness.storedAsOf)} matches the publisher's total from ${dayOf(completeness.reportedAsOf)}`;
     case "incomplete":
       return completeness.missing === 1
         ? "1 decision missing"

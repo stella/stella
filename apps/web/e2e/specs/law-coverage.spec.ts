@@ -132,6 +132,53 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+for (const { locale, label } of [
+  { locale: "en", label: /Updates failing since.*2026/u },
+  { locale: "cs", label: /Aktualizace selhávají od.*2026/u },
+  { locale: "ar", label: /التحديثات تفشل منذ/u },
+]) {
+  test(`dated source status stays inside its column (${locale})`, async ({
+    page,
+  }) => {
+    await page.goto(`/law/coverage?locale=${locale}&dated-status#country-cze`, {
+      waitUntil: "domcontentloaded",
+    });
+    const source = page.getByRole("rowheader", { name: /Ústavní soud/u });
+    const status = source.getByText(label);
+    const dot = source.locator('[data-slot="review-status-dot"]');
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(status).toBeVisible();
+      await expect(dot).toBeVisible();
+      const bounds = await source.evaluate((cell) => {
+        const { left, right } = cell.getBoundingClientRect();
+        return { left, right };
+      });
+      const lines = await status.evaluate((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return Array.from(range.getClientRects(), ({ left, right }) => ({
+          left,
+          right,
+        }));
+      });
+      expect(lines.length).toBeGreaterThan(
+        width === 390 && locale === "en" ? 1 : 0,
+      );
+      const dotBounds = await dot.boundingBox();
+      expect(dotBounds).not.toBeNull();
+      if (dotBounds !== null) {
+        expect(dotBounds.x).toBeGreaterThanOrEqual(bounds.left);
+        expect(dotBounds.x + dotBounds.width).toBeLessThanOrEqual(bounds.right);
+      }
+      for (const line of lines) {
+        expect(line.left).toBeGreaterThanOrEqual(bounds.left);
+        expect(line.right).toBeLessThanOrEqual(bounds.right);
+      }
+    }
+  });
+}
+
 for (const locale of ["en", "ar"]) {
   test(`country disclosures and anchors work with the keyboard (${locale})`, async ({
     page,

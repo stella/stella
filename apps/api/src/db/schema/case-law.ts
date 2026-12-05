@@ -5226,6 +5226,15 @@ export const caseLawIngestionEvents = p.pgTable(
     p
       .index("case_law_ingestion_events_source_finished_idx")
       .on(t.sourceId, t.finishedAt.desc(), t.id.desc()),
+    // Keep paused cycles out of both ends of a bounded failure-run scan.
+    p
+      .index("case_law_ingestion_events_source_attempt_idx")
+      .on(
+        t.sourceId,
+        t.finishedAt.desc().nullsFirst(),
+        t.id.desc().nullsFirst(),
+      )
+      .where(sql`${t.status} <> '${sql.raw(CYCLE_OUTCOME.PAUSED)}'`),
     // The latest completed attempt, so a run of attempts that did not
     // complete is bounded without reading it (`case_law_source_failure_runs`).
     p

@@ -35,7 +35,7 @@ import {
   SOURCE_TOTAL_ORIGIN,
 } from "@/api/db/schema";
 import {
-  coverageAttemptTimesOf,
+  coverageAttemptTimeOf,
   coverageSourceAttempts,
 } from "@/api/handlers/case-law/decisions/coverage";
 import {
@@ -714,16 +714,17 @@ test("the coverage read states a source's last attempt, whatever its status", as
     completed,
     { status: "failed", pagesProcessed: 0 },
   ]);
-  const [row] = await db
-    .select({ attempts: coverageSourceAttempts })
-    .from(caseLawSources)
-    .where(eq(caseLawSources.id, sourceId));
-  const times = coverageAttemptTimesOf(
-    row?.attempts ?? panic("the seeded source is read"),
-    sourceId,
-  );
-  expect(times.lastAttemptAt?.getTime()).toBe(at(1).getTime());
-  expect(times.lastEventAt?.getTime()).toBeGreaterThanOrEqual(at(1).getTime());
+  const readAttempt = async (id: SafeId<"caseLawSource">) => {
+    const [row] = await db
+      .select({ attempts: coverageSourceAttempts })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, id));
+    return coverageAttemptTimeOf(
+      row?.attempts ?? panic("the seeded source is read"),
+      id,
+    );
+  };
+  expect((await readAttempt(sourceId))?.getTime()).toBe(at(1).getTime());
   // A source with no events has no last attempt.
   const silentId = createSafeId<"caseLawSource">();
   await db.insert(caseLawSources).values({
@@ -731,12 +732,40 @@ test("the coverage read states a source's last attempt, whatever its status", as
     adapterKey: ADAPTER_KEYS.AT_UBAS,
     name: "silent source",
   });
+  expect(await readAttempt(silentId)).toBeNull();
+});
+
+test("future failures and completions leave the last valid attempt and failure tail intact", async () => {
+  const { at, runs, sourceId } = await seedEvents(ADAPTER_KEYS.AT_COURTS, [
+    completed,
+    { status: CYCLE_OUTCOME.FAILED, pagesProcessed: 1 },
+  ]);
+  const finishedAt = new Date("2099-01-01T00:00:00.000Z");
+  await db.insert(caseLawIngestionEvents).values(
+    [CYCLE_OUTCOME.FAILED, CYCLE_OUTCOME.COMPLETED].map((status) => ({
+      sourceId,
+      status,
+      startedAt: finishedAt,
+      finishedAt,
+      durationMs: 1,
+      pagesProcessed: 0,
+    })),
+  );
+  const actual = await scopedDb(
+    async (tx) => await readAdapterFailureRunsIn(tx, [sourceId]),
+  );
+  expect(runs?.failedCycles).toBe(1);
+  expect(actual.get(sourceId)).toEqual(runs);
+  const [row] = await db
+    .select({ attempts: coverageSourceAttempts })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.id, sourceId));
   expect(
-    coverageAttemptTimesOf(
+    coverageAttemptTimeOf(
       row?.attempts ?? panic("the seeded source is read"),
-      silentId,
-    ).lastAttemptAt,
-  ).toBeNull();
+      sourceId,
+    )?.getTime(),
+  ).toBe(at(1).getTime());
 });
 
 const failed = (errorMessage: string, pagesProcessed = 0) =>
@@ -931,6 +960,7 @@ test(
       name: "generated history source",
     });
     const seen = new Set<string>();
+    const parameters = propertyConfig({ numRuns: 200 });
     const event = fc.record({
       status: fc.constantFrom(...CYCLE_OUTCOMES),
       stored: fc.boolean(),
@@ -992,10 +1022,9 @@ test(
             now: FIXED_NOW,
           });
           if (tail.length >= FAILING_MIN_ATTEMPTS) {
-            expect(
-              health.state === CASE_LAW_COVERAGE_HEALTH.FAILING ||
-                health.state === CASE_LAW_COVERAGE_HEALTH.PARKED,
-            ).toBe(true);
+            expect(health.state === CASE_LAW_COVERAGE_HEALTH.FAILING).toBe(
+              true,
+            );
             expect(completeness.state).not.toBe("complete");
           }
           if (completeness.state === "complete") {
@@ -1003,10 +1032,12 @@ test(
           }
         },
       ),
-      propertyConfig({ numRuns: 200 }),
+      parameters,
     );
     // Every status was generated, the timeout included.
-    expect([...seen].toSorted()).toEqual([...CYCLE_OUTCOMES].toSorted());
+    if (parameters.path === undefined) {
+      expect([...seen].toSorted()).toEqual([...CYCLE_OUTCOMES].toSorted());
+    }
   },
   propertyTestTimeout(60_000),
 );

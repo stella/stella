@@ -889,12 +889,7 @@ const SourceCompleteness = ({
 };
 
 /**
- * A measured source's ratio and the warranty its denominator carries.
- *
- * The count's own date is not repeated on every row: the page states once,
- * at the top, when its figures were taken. The publisher's total states its
- * date only where it is out of date: on a current total the date is noise, on
- * a lagging one it is the explanation.
+ * A measured source's ratio and the evidence that supports its verdict.
  */
 const MeasuredCompleteness = ({
   completeness,
@@ -950,6 +945,8 @@ const COMPLETENESS_REASON_KEYS = {
   "window-suspect": "caseLaw.coverage.reasonRoundFigure",
   "held-exceeds-published": "caseLaw.coverage.reasonHeldExceedsPublished",
   "units-differ": "caseLaw.coverage.reasonUnitsDiffer",
+  "published-count-read-not-recorded":
+    "caseLaw.coverage.reasonPublishedCountReadNotRecorded",
   "updates-not-current": "caseLaw.coverage.reasonUpdatesNotCurrent",
 } as const satisfies Record<
   Exclude<
@@ -974,6 +971,7 @@ const CompletenessReasonLabel = ({
     case "window-suspect":
     case "held-exceeds-published":
     case "units-differ":
+    case "published-count-read-not-recorded":
     case "updates-not-current":
       return t(COMPLETENESS_REASON_KEYS[reason.type]);
     case "held-count-stale":
@@ -1004,11 +1002,17 @@ const CompletenessVerdict = ({
   completeness: CaseLawMeasuredCompleteness;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
 
   switch (completeness.state) {
     case "complete":
       return (
-        <span className="text-xs">{t("caseLaw.coverage.censusComplete")}</span>
+        <span className="text-xs">
+          {t("caseLaw.coverage.countsMatch", {
+            storedDate: observedDate(completeness.storedAsOf, format),
+            reportedDate: observedDate(completeness.reportedAsOf, format),
+          })}
+        </span>
       );
     case "incomplete":
       return (

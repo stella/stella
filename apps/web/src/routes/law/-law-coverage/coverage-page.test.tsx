@@ -237,7 +237,7 @@ describe("the coverage page states what it counts", () => {
     expect(markup).toContain("4 decisions missing");
   });
 
-  test("a complete source says complete, and a dated reason states its day", () => {
+  test("a match states both observation dates, and a dated reason states its day", () => {
     const markup = render(
       <CaseLawCoveragePage
         coverage={{
@@ -253,7 +253,7 @@ describe("the coverage page states what it counts", () => {
                     stored: 1000,
                     reported: 1000,
                     storedAsOf: "2026-09-17T00:00:00.000Z",
-                    reportedAsOf: "2026-09-17T00:00:00.000Z",
+                    reportedAsOf: "2026-09-15T00:00:00.000Z",
                     reportedBy: "publisher",
                     publisherStatement: { type: "stated-total" },
                   },
@@ -284,9 +284,14 @@ describe("the coverage page states what it counts", () => {
       />,
     );
 
-    expect(markup).toContain(`>${messages.caseLaw.coverage.censusComplete}<`);
     expect(markup).toContain(
-      "The publisher’s total cannot be read since Sep 10, 2026",
+      "Our count from Sep 17, 2026 matches the publisher’s total from Sep 15, 2026",
+    );
+    expect(markup).not.toContain(
+      `>${messages.caseLaw.coverage.censusComplete}<`,
+    );
+    expect(markup).toContain(
+      "The publisher’s total has not been readable since Sep 10, 2026",
     );
   });
 
@@ -385,7 +390,7 @@ describe("the coverage page states what it counts", () => {
 
     expect(markup).toContain(messages.caseLaw.coverage.notMeasuredYet);
     expect(markup).toContain(
-      "The publisher’s total cannot be read since Sep 12, 2026",
+      "The publisher’s total has not been readable since Sep 12, 2026",
     );
   });
 

@@ -1,5 +1,6 @@
 {
   "entries": {
+    "apps/api/src/db/online-migration-entries/indexes-case-law-ingestion-events-source-attempt-idx.ts": "The coverage and ingestion reads in this release scan non-paused attempts in timestamp order. Build the partial index before the release serves so paused history cannot dominate the work of its bounded scans.",
     "apps/api/src/db/online-migration-entries/indexes-case-law-ingestion-events-source-completed-idx.ts": "The coverage and ingestion reads in the same release find a source's latest completed attempt through this partial index; without it that lookup walks the source's whole run of attempts that did not complete, so the deploy builds it before the release serves."
   }
 }

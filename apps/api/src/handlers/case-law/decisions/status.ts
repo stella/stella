@@ -16,9 +16,10 @@ import { CASE_LAW_SOURCE_ROWS_BOUND } from "@stll/case-law-ingestion-core/ingest
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import {
   caseLawSourcePlacement,
-  coverageAttemptTimesOf,
+  coverageAttemptTimeOf,
   coverageFailureRunOf,
   coverageSourceAttempts,
+  latestCoverageAttemptAt,
 } from "@/api/handlers/case-law/decisions/coverage";
 import {
   CASE_LAW_COVERAGE_HEALTH,
@@ -177,8 +178,6 @@ type CaseLawSourceHealthRow = {
   failureRun: SourceFailureRuns | null;
   /** When this source last recorded a cycle, whatever its outcome. */
   lastAttemptAt: Date | null;
-  /** When any shown source last recorded a cycle; the same on every row. */
-  lastEventAt: Date | null;
 };
 
 /**
@@ -223,7 +222,7 @@ export const readCaseLawSourceHealthQuery = definePublicLawSharedQuery(
           rows: read.rows.map(({ attempts, ...row }) => ({
             ...row,
             failureRun: coverageFailureRunOf(attempts, row.id),
-            ...coverageAttemptTimesOf(attempts, row.id),
+            lastAttemptAt: coverageAttemptTimeOf(attempts, row.id),
           })),
         };
   },
@@ -343,19 +342,21 @@ export const loadCaseLawCorpusSnapshot = async ({
     ({ value }) => value === country,
   );
   const withheld = new Set<string>(excludedSourceIds.map(String));
+  const admitted = sources.value.rows.filter(
+    ({ id }) => !withheld.has(String(id)),
+  );
   return Result.ok({
     ...(facets.value.value.countsFreshness
       ? { countsFreshness: facets.value.value.countsFreshness }
       : {}),
     decisions: bucket?.count ?? 0,
     updatedAt: updatedAt.value,
-    lastEventAt: sources.value.rows[0]?.lastEventAt ?? null,
-    sources: sources.value.rows.flatMap(
+    lastEventAt: latestCoverageAttemptAt(admitted),
+    sources: admitted.flatMap(
       ({
         adapterKey,
         enabled,
         failureRun,
-        id,
         importSnapshotDate,
         lastAttemptAt,
         lastSyncAt,
@@ -367,9 +368,7 @@ export const loadCaseLawCorpusSnapshot = async ({
           adapterKey,
           importSnapshotDate,
         });
-        return placement.type !== "placed" ||
-          withheld.has(String(id)) ||
-          placement.country !== country
+        return placement.type !== "placed" || placement.country !== country
           ? []
           : [
               {

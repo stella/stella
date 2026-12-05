@@ -322,12 +322,11 @@ const observeCourtsReadFailure = (error: CoverageError, country: string) => {
 
 /**
  * Each source's attempts as the public coverage read may state them: when
- * any source last recorded a cycle, when each source last did, and the
+ * each source last recorded a cycle, and the
  * failure runs a source's latest attempt ends. The error text stays
  * operator-only.
  */
 export type CoverageSourceAttempts = {
-  lastEventAt: string | null;
   /** A source's latest event, by source id; absent when it has none. */
   lastAttempts: Partial<Record<string, string>>;
   failureRuns: Partial<
@@ -355,17 +354,25 @@ export type CoverageSourceAttempts = {
 /** Uncorrelated, so it runs once for the statement it is selected in. */
 export const coverageSourceAttempts = sql<CoverageSourceAttempts>`(SELECT public.read_case_law_coverage_source_attempts())`;
 
-/** The read's instants for one source row: its last attempt and any source's. */
-export const coverageAttemptTimesOf = (
+export const coverageAttemptTimeOf = (
   attempts: CoverageSourceAttempts,
   sourceId: SafeId<"caseLawSource">,
-): { lastAttemptAt: Date | null; lastEventAt: Date | null } => {
+): Date | null => {
   const lastAttempt = attempts.lastAttempts[sourceId];
-  return {
-    lastAttemptAt: lastAttempt === undefined ? null : new Date(lastAttempt),
-    lastEventAt:
-      attempts.lastEventAt === null ? null : new Date(attempts.lastEventAt),
-  };
+  return lastAttempt === undefined ? null : new Date(lastAttempt);
+};
+
+/** Latest activity among the sources admitted by this public read. */
+export const latestCoverageAttemptAt = (
+  sources: readonly { lastAttemptAt: Date | null }[],
+): Date | null => {
+  let latest: Date | null = null;
+  for (const { lastAttemptAt } of sources) {
+    if (lastAttemptAt !== null && (latest === null || lastAttemptAt > latest)) {
+      latest = lastAttemptAt;
+    }
+  }
+  return latest;
 };
 
 /** A source's publisher-total read times, as the row columns would state them. */
@@ -506,8 +513,6 @@ type CaseLawCoverageSourceRow = {
   failureRun: SourceFailureRuns | null;
   /** When this source last recorded a cycle, whatever its outcome. */
   lastAttemptAt: Date | null;
-  /** When any shown source last recorded a cycle; the same on every row. */
-  lastEventAt: Date | null;
 };
 
 /**
@@ -595,7 +600,7 @@ export const readCaseLawCoverageSourcesQuery = definePublicLawSharedQuery(
             0,
           ),
           failureRun: coverageFailureRunOf(attempts, source.id),
-          ...coverageAttemptTimesOf(attempts, source.id),
+          lastAttemptAt: coverageAttemptTimeOf(attempts, source.id),
           ...coveragePublisherReadOf(attempts, source.id),
         }) satisfies CaseLawCoverageSourceRow,
     );
@@ -774,12 +779,16 @@ const coverageSourceVerdicts = ({
   edition,
   schedule,
   publisherTotal,
+  lastEventAt,
+  knownGaps,
   now,
 }: {
   source: CaseLawCoverageSourceRow;
   edition: AdapterEdition;
   schedule: AdapterSchedule;
   publisherTotal: PublisherTotalDeclaration;
+  lastEventAt: Date | null;
+  knownGaps: CaseLawKnownGaps;
   now: Date;
 }) => {
   const health = caseLawSourceHealth({
@@ -788,7 +797,7 @@ const coverageSourceVerdicts = ({
     enabled: source.enabled,
     failureRun: source.failureRun,
     lastAttemptAt: source.lastAttemptAt,
-    lastEventAt: source.lastEventAt,
+    lastEventAt,
     lastSyncAt: source.lastSyncAt,
     now,
   });
@@ -804,6 +813,8 @@ const coverageSourceVerdicts = ({
       publishedTotalRead: caseLawPublishedTotalReadOf(source),
       storedTotal: source.storedTotal,
       storedTotalAsOf: source.storedTotalAsOf,
+      knownMissing:
+        knownGaps.type === "reconciled" ? knownGaps.summary.missing : 0,
       now,
     }),
   };
@@ -838,6 +849,7 @@ export const loadCaseLawCoverage = async ({
 
   const withheld = new Set<string>(excludedSourceIds.map(String));
   const admitted = sources.value.filter(({ id }) => !withheld.has(String(id)));
+  const lastEventAt = latestCoverageAttemptAt(admitted);
   // Parts read once for every country: a failure leaves each country without it.
   const sharedUnread = new Set<CaseLawCoveragePart>();
   const unreadEverywhere = (part: CaseLawCoveragePart) => {
@@ -904,6 +916,8 @@ export const loadCaseLawCoverage = async ({
         edition,
         schedule: placement.schedule,
         publisherTotal: placement.publisherTotal,
+        lastEventAt,
+        knownGaps,
         now,
       }),
       edition,
@@ -1022,8 +1036,7 @@ export const loadCaseLawCoverage = async ({
   return Result.ok({
     generatedAt: now.toISOString(),
     ingestionRun: caseLawIngestionRun({
-      // The same on every row: the latest cycle any shown source recorded.
-      lastEventAt: sources.value[0]?.lastEventAt ?? null,
+      lastEventAt,
       now,
     }),
     unreadParts: orderedCoverageParts(

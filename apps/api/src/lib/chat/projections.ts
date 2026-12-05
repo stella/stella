@@ -43,6 +43,7 @@ import { DECISION_PARAGRAPH_NUMBERING } from "@stll/legal-ast/court-paragraph-nu
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { READER_TEXT_QUOTE_ORPHAN_REASONS } from "@stll/legal-ast/reader-text-quote";
 
+import { CASE_LAW_COMPLETENESS_REASON } from "@/api/handlers/case-law/decisions/coverage-health";
 import { TIME_ENTRY_VISIBILITY } from "@/api/lib/billing-constants";
 import {
   SANCTIONS_COMPANY_ID_COUNTRIES,
@@ -1559,14 +1560,6 @@ const caseLawSourceHealthProjection = v.variant("state", [
   ),
   projectionBranch(
     v.strictObject({
-      state: v.literal("parked"),
-      since: v.string(),
-      nextAttemptAt: v.string(),
-      lastSyncAt: v.nullable(v.string()),
-    }),
-  ),
-  projectionBranch(
-    v.strictObject({
       state: v.literal("not-run"),
       lastAttemptAt: v.nullable(v.string()),
       lastSyncAt: v.nullable(v.string()),
@@ -1592,6 +1585,7 @@ const caseLawCompletenessReasonProjection = v.variant("type", [
         "window-suspect",
         "held-exceeds-published",
         "units-differ",
+        CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED,
         "updates-not-current",
       ]),
     }),

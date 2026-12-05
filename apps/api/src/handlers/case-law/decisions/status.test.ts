@@ -39,7 +39,6 @@ type SourceRow = {
   publishedDecisions: number;
   failureRun: SourceFailureRuns | null;
   lastAttemptAt: Date | null;
-  lastEventAt: Date | null;
 };
 
 const sourceOf = (
@@ -64,8 +63,6 @@ const sourceOf = (
   failureRun,
   // Asked today, so its sync age alone decides its state.
   lastAttemptAt: NOW,
-  // Some source recorded a cycle at the time of its sync.
-  lastEventAt: new Date(NOW.getTime() - syncedDaysAgo * DAY_IN_MS),
 });
 
 const CURRENT_CZ_SOURCE = sourceOf(ADAPTER_KEYS.CZ_NS, 0);
@@ -328,14 +325,21 @@ test("a source whose latest cycles fail is failing on the badge, never current",
 });
 
 test("ingestion that recorded nothing for days says it is not running", async () => {
+  const lastAttemptAt = new Date(NOW.getTime() - 5 * DAY_IN_MS);
+  const withheld = sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 0);
   const { result } = await loadWith({
-    readSources: async () => complete([sourceOf(ADAPTER_KEYS.CZ_NS, 5)]),
+    excludedSourceIds: [withheld.id],
+    readSources: async () =>
+      complete([
+        { ...sourceOf(ADAPTER_KEYS.CZ_NS, 5), lastAttemptAt },
+        withheld,
+      ]),
   });
   if (Result.isError(result)) {
     throw result.error;
   }
   expect(result.value.ingestionRun).toEqual({
     state: "not-running",
-    lastEventAt: new Date(NOW.getTime() - 5 * DAY_IN_MS).toISOString(),
+    lastEventAt: lastAttemptAt.toISOString(),
   });
 });

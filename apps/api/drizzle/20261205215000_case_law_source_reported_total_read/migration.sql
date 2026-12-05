@@ -55,6 +55,7 @@ AS $function$
     SELECT e.status, e.pages_processed, e.error_message, e.finished_at
     FROM public.case_law_ingestion_events AS e
     WHERE e.source_id = s.id AND e.status <> 'paused'
+      AND e.finished_at <= CURRENT_TIMESTAMP
     ORDER BY e.finished_at DESC, e.id DESC
     LIMIT 1
   ) AS latest
@@ -69,6 +70,7 @@ AS $function$
       SELECT e.finished_at, e.id
       FROM public.case_law_ingestion_events AS e
       WHERE e.source_id = s.id AND e.status = 'completed'
+        AND e.finished_at <= CURRENT_TIMESTAMP
       ORDER BY e.finished_at DESC, e.id DESC
       LIMIT 1
     ) AS e
@@ -78,6 +80,7 @@ AS $function$
     FROM public.case_law_ingestion_events AS e
     WHERE e.source_id = s.id
       AND e.status <> 'paused'
+      AND e.finished_at <= latest.finished_at
       AND (e.finished_at, e.id) > (last_completed.finished_at, last_completed.id)
     ORDER BY e.finished_at ASC, e.id ASC
     LIMIT 1
@@ -89,6 +92,7 @@ AS $function$
       FROM public.case_law_ingestion_events AS e
       WHERE e.source_id = s.id
         AND e.status <> 'paused'
+        AND e.finished_at <= latest.finished_at
         AND (e.finished_at, e.id) > (last_completed.finished_at, last_completed.id)
       ORDER BY e.finished_at DESC, e.id DESC
       LIMIT 1000
@@ -108,6 +112,7 @@ AS $function$
         FROM public.case_law_ingestion_events AS e
         WHERE e.source_id = s.id
           AND e.status <> 'paused'
+          AND e.finished_at <= latest.finished_at
           AND (e.finished_at, e.id) > (last_completed.finished_at, last_completed.id)
         ORDER BY e.finished_at DESC, e.id DESC
         LIMIT 1000
@@ -141,12 +146,12 @@ AS $function$
       SELECT e.finished_at
       FROM public.case_law_ingestion_events AS e
       WHERE e.source_id = shown.id
+        AND e.finished_at <= CURRENT_TIMESTAMP
       ORDER BY e.finished_at DESC, e.id DESC
       LIMIT 1
     ) AS last
   )
   SELECT jsonb_build_object(
-    'lastEventAt', (SELECT max(latest.finished_at) FROM latest),
     'lastAttempts', coalesce((
       SELECT jsonb_object_agg(latest.id::text, latest.finished_at)
       FROM latest
@@ -170,6 +175,7 @@ AS $function$
         'unreadableSince', s.reported_total_unreadable_since
       ))
       FROM public.case_law_sources AS s
+      JOIN shown ON shown.id = s.id
       WHERE s.reported_total_read_at IS NOT NULL
         OR s.reported_total_unreadable_since IS NOT NULL
     ), '{}'::jsonb)

@@ -8844,7 +8844,7 @@ describe("OpenAI-compatible MCP tools", () => {
                 completenessSentences: [
                   "Not verified",
                   "Total recorded by hand",
-                  "The publisher's total cannot be read since 2026-09-29",
+                  "The publisher's total has not been readable since 2026-09-29",
                 ],
               },
             ],
@@ -8912,7 +8912,7 @@ describe("OpenAI-compatible MCP tools", () => {
         stored: 1000,
         storedAsOf: "2026-09-30T12:00:00.000Z",
         reported: 1000,
-        reportedAsOf: "2026-09-30T06:00:00.000Z",
+        reportedAsOf: "2026-09-29T06:00:00.000Z",
         reportedBy: "publisher",
       } as const;
       const result = await call({ country: "CZ" }, async () => ({
@@ -8939,6 +8939,7 @@ describe("OpenAI-compatible MCP tools", () => {
                   state: "unverified",
                   reasons: [
                     { type: "window-suspect" },
+                    { type: "published-count-read-not-recorded" },
                     { type: "updates-not-current" },
                   ],
                   ...measured,
@@ -8971,7 +8972,7 @@ describe("OpenAI-compatible MCP tools", () => {
                   },
                 },
                 completenessSentences: [
-                  "Complete",
+                  "Our count from 2026-09-30 matches the publisher's total from 2026-09-29",
                   "The total is our difference of counts the publisher states",
                 ],
               },
@@ -8982,6 +8983,7 @@ describe("OpenAI-compatible MCP tools", () => {
                 completenessSentences: [
                   "Not verified",
                   "The total is a round figure and may be capped",
+                  "No successful read of the publisher's total has been recorded",
                   "The source is not up to date",
                   "The total is the hit count of the publisher's search",
                 ],
@@ -8990,7 +8992,9 @@ describe("OpenAI-compatible MCP tools", () => {
                 completeness: {
                   publisherStatement: { type: "stated-total" },
                 },
-                completenessSentences: ["Complete"],
+                completenessSentences: [
+                  "Our count from 2026-09-30 matches the publisher's total from 2026-09-29",
+                ],
               },
             ],
           },
@@ -9030,7 +9034,8 @@ describe("OpenAI-compatible MCP tools", () => {
         ],
       }));
       expect(result.isError).not.toBe(true);
-      const sentence = "The publisher's total cannot be read since 2026-09-29";
+      const sentence =
+        "The publisher's total has not been readable since 2026-09-29";
       expect(result.structuredContent).toMatchObject({
         countries: [
           {
