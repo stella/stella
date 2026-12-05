@@ -500,6 +500,8 @@ export type StructuralApiRefusalCode =
   | "service_unavailable"
   | "skill_install_failed"
   | "skill_name_conflict"
+  | "skill_proposal_comments_required"
+  | "skill_proposal_comments_too_many"
   | "skill_team_limit_reached"
   | "skill_user_limit_reached"
   | "source_changed"

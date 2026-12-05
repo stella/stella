@@ -19,6 +19,7 @@ export default {
       "subjectType",
       "subjectId",
       "chatThreadId",
+      "agentSkillProposalId",
       "target",
       "harness",
       "model",

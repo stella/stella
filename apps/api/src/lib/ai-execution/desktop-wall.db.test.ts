@@ -23,6 +23,9 @@ import { user as authUser } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
+  agentSkillComments,
+  agentSkillProposals,
+  agentSkillResources,
   aiExecutionRecords,
   chatMessages,
   chatThreads,
@@ -51,6 +54,11 @@ import { createImprovePrompt } from "@/api/handlers/chat/improve-prompt";
 import { createSuggestThreadTitle } from "@/api/handlers/chat/suggest-thread-title";
 import { RECAP_PROMPT_VERSION } from "@/api/handlers/chat/thread-recap";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { createGenerateSkillDraft } from "@/api/handlers/skills/drafts/generate";
+import { createDraftSkillFromChat } from "@/api/handlers/skills/from-chat/draft";
+import { createCreateProposalFromComments } from "@/api/handlers/skills/proposals/from-comments/create";
+import { createSuggestSkillImprovements } from "@/api/handlers/skills/proposals/suggest-improvements/create";
+import { createRewriteSkillResource } from "@/api/handlers/skills/resources/rewrite";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
@@ -86,10 +94,16 @@ import {
 import { readDocumentUnderstandingRecords } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { ACTION_DESKTOP_PATHS } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import {
+  insertTestSkill,
+  latestTestSkillRevisionId,
+} from "@/api/tests/helpers/agent-skill-db";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -419,6 +433,19 @@ const CLOUD_DESCRIPTION = {
   documentTypeKey: null,
 };
 
+/** The frontmatter every SKILL.md of the proof keeps unchanged. */
+const SKILL_FRONTMATTER =
+  "---\nname: lease-review\ndescription: Reviews a lease for the member.\n---\n";
+
+const skillMarkdown = (body: string) => `${SKILL_FRONTMATTER}${body}\n`;
+
+/** What the cloud answers each structured kind with: the one its schema takes. */
+const CLOUD_OBJECTS: readonly unknown[] = [
+  CLOUD_DESCRIPTION,
+  { markdown: skillMarkdown("Cloud draft."), resources: [] },
+  { markdown: skillMarkdown("Cloud revision."), summary: "Cloud summary." },
+];
+
 type ProofDeps = CustomerTextDeps & CustomerObjectDeps;
 
 /** The completion collaborators of the proof: the cloud counts and answers. */
@@ -448,9 +475,10 @@ const proofDeps = (
     },
     generateObject: async (options) => {
       cloud.dispatches += 1;
-      return await Promise.resolve(
-        v.parse(options.outputSchema, CLOUD_DESCRIPTION),
+      const answer = CLOUD_OBJECTS.find(
+        (candidate) => v.safeParse(options.outputSchema, candidate).success,
       );
+      return await Promise.resolve(v.parse(options.outputSchema, answer));
     },
     answerMs: 10_000,
     pollMs: 50,
@@ -580,14 +608,65 @@ const seedChatThread = async () => {
 
 /** Where a chat's stored result was produced, as its record keeps it. */
 const storedRanOn = async (
-  threadId: SafeId<"chatThread">,
+  subjectId: SafeId<"chatThread"> | SafeId<"agentSkillProposal">,
   actionKind: (typeof OWNED_COMPLETION_KINDS)[number],
+  subjectType: "chat_thread" | "skill_proposal" = "chat_thread",
 ) =>
   await readAIExecution(asTestRaw<Transaction>(testDb), {
     organizationId: ids.orgA,
-    subject: { type: "chat_thread", id: threadId },
+    subject: { type: subjectType, id: subjectId },
     actionKind,
   });
+
+/** A skill of the member's, whose SKILL.md keeps the proof's frontmatter. */
+const seedSkill = async () =>
+  await insertTestSkill(testDb, {
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    body: skillMarkdown("Follow the fixture instructions."),
+  });
+
+/** What a skill action's request carries besides its own input. */
+const skillRequest = (input: Record<string, unknown>) => ({
+  memberRole: sessionMemberRole("owner"),
+  audit: auditRecorderDouble(),
+  ...input,
+});
+
+/**
+ * One skill action that stores a proposal, through its real handler: the
+ * proposal holds the answer, and its record where it was written.
+ */
+const driveProposalHandler = async ({
+  actionKind,
+  handler,
+  body,
+  skillId,
+}: {
+  actionKind: (typeof OWNED_COMPLETION_KINDS)[number];
+  handler: { handler: (context: never) => Promise<unknown> };
+  body: Record<string, unknown>;
+  skillId: SafeId<"agentSkill">;
+}): Promise<KindRun> => {
+  const run = await driveHandler({
+    actionKind,
+    handler,
+    input: skillRequest({ params: { skillId }, body }),
+    read: (answered) => answered["id"],
+  });
+  const proposalId = asTestRaw<SafeId<"agentSkillProposal">>(run.text);
+  const [stored] = await testDb
+    .select({ body: agentSkillProposals.body })
+    .from(agentSkillProposals)
+    .where(eq(agentSkillProposals.id, proposalId));
+  expect(await storedRanOn(proposalId, actionKind, "skill_proposal")).toEqual(
+    run.ranOn,
+  );
+  if (stored === undefined) {
+    throw new Error(`proposal ${proposalId} was not stored`);
+  }
+  return { text: stored.body, ranOn: run.ranOn };
+};
 
 /** One chat action that reads a thread, through its real handler. */
 const driveChatThreadHandler = async ({
@@ -818,6 +897,69 @@ const OWNED_KIND_DRIVERS: Record<
     }
     return { text: stored.title, ranOn };
   },
+  "skills.rewrite-resource": async (deps) => {
+    const skillId = await seedSkill();
+    const path = "references/notes.md";
+    await testDb.insert(agentSkillResources).values({
+      organizationId: ids.orgA,
+      skillId,
+      path,
+      content: "Notes on leases.",
+      sizeBytes: 16,
+    });
+    return await driveHandler({
+      actionKind: "skills.rewrite-resource",
+      handler: createRewriteSkillResource(deps),
+      input: skillRequest({
+        params: { skillId },
+        body: { path, prompt: "Make it shorter." },
+      }),
+      read: (answered) => answered["content"],
+    });
+  },
+  "skills.generate-draft": async (deps) =>
+    await driveHandler({
+      actionKind: "skills.generate-draft",
+      handler: createGenerateSkillDraft(deps),
+      input: skillRequest({ body: { intent: "Review leases." } }),
+      read: (answered) => answered["markdown"],
+    }),
+  "skills.draft-from-chat": async (deps) => {
+    const { threadId } = await seedChatThread();
+    return await driveHandler({
+      actionKind: "skills.draft-from-chat",
+      handler: createDraftSkillFromChat(deps),
+      input: skillRequest({ body: { threadId } }),
+      read: (answered) =>
+        v.parse(v.object({ markdown: v.string() }), answered["draft"]).markdown,
+    });
+  },
+  "skills.propose-from-comments": async (deps) => {
+    const skillId = await seedSkill();
+    await testDb.insert(agentSkillComments).values({
+      organizationId: ids.orgA,
+      skillId,
+      revisionId: await latestTestSkillRevisionId(testDb, skillId),
+      rangeStart: 0,
+      rangeEnd: 6,
+      anchorText: "Follow",
+      body: "Name the lease clauses to check.",
+      authorId: ids.userA1,
+    });
+    return await driveProposalHandler({
+      actionKind: "skills.propose-from-comments",
+      handler: createCreateProposalFromComments(deps),
+      body: {},
+      skillId,
+    });
+  },
+  "skills.suggest-improvements": async (deps) =>
+    await driveProposalHandler({
+      actionKind: "skills.suggest-improvements",
+      handler: createSuggestSkillImprovements(deps),
+      body: {},
+      skillId: await seedSkill(),
+    }),
   "email.summarize": async (deps) =>
     await driveEmailHandler({
       actionKind: "email.summarize",
@@ -858,6 +1000,15 @@ const OWNED_KIND_ANSWERS: Record<
   "documents.describe": (nonce) =>
     JSON.stringify({ summary: nonce, sections: [], documentTypeKey: null }),
   "time-entries.polish-narrative": (nonce) => nonce,
+  "skills.rewrite-resource": (nonce) => nonce,
+  "skills.generate-draft": (nonce) =>
+    JSON.stringify({ markdown: skillMarkdown(nonce), resources: [] }),
+  "skills.draft-from-chat": (nonce) =>
+    JSON.stringify({ markdown: skillMarkdown(nonce), resources: [] }),
+  "skills.propose-from-comments": (nonce) =>
+    JSON.stringify({ markdown: skillMarkdown(nonce), summary: "Applied." }),
+  "skills.suggest-improvements": (nonce) =>
+    JSON.stringify({ markdown: skillMarkdown(nonce), summary: "Improved." }),
   "chat.generate-thread-title": (nonce) => nonce,
   "chat.improve-prompt": (nonce) => nonce,
   "chat.suggest-thread-title": (nonce) => nonce,
@@ -878,6 +1029,11 @@ const OWNED_KIND_ANSWER_TURNS: Record<
 > = {
   "documents.describe": 2,
   "time-entries.polish-narrative": 1,
+  "skills.rewrite-resource": 1,
+  "skills.generate-draft": 2,
+  "skills.draft-from-chat": 2,
+  "skills.propose-from-comments": 2,
+  "skills.suggest-improvements": 2,
   "chat.generate-thread-title": 1,
   "chat.improve-prompt": 1,
   "chat.suggest-thread-title": 1,
