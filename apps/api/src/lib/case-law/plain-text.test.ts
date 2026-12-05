@@ -41,11 +41,13 @@ describe("plain text preserves publisher wording without presentation syntax", (
 
   test.each([
     "{\\rtf1\\ansi court}",
-    "court \\'e8",
-    "\\par court",
-    "&#92;par court",
-    "&amp;#92;rtf1 court",
-  ])("rejects undecodable syntax %s", (raw) => {
+    "{\\rtf1 court}",
+    "{\\*\\generator x} court",
+    "\\par\\pard court",
+    "\\pard \\plain court",
+    "&#92;par&#92;pard court",
+    "&amp;#123;&amp;#92;rtf1 court",
+  ])("rejects RTF document syntax %s", (raw) => {
     const result = toPlainText(raw);
     expect(result.isErr()).toBe(true);
     if (result.isErr()) {
@@ -69,6 +71,48 @@ describe("plain text preserves publisher wording without presentation syntax", (
       expect(toPlainText(raw).unwrap().toString()).toBe(raw);
     },
   );
+
+  // Invented OCR-shaped court text and paths in several scripts.
+  test.each([
+    ["court \\'e8", "court \\'e8"],
+    ["\\par court", "\\par court"],
+    ["&#92;par court", "\\par court"],
+    ["&amp;#92;rtf1 court", "\\rtf1 court"],
+    ["the court \\vas asked", "the court \\vas asked"],
+    ["District Judge \\~ said", "District Judge \\~ said"],
+    ["ta\\modify the order", "ta\\modify the order"],
+    ["\\par one \\par two", "\\par one \\par two"],
+    ["HKEY Software\\Vendor\\App", "HKEY Software\\Vendor\\App"],
+    ["суд \\vas решил", "суд \\vas решил"],
+    ["το δικαστήριο \\i αποφάσισε", "το δικαστήριο \\i αποφάσισε"],
+    ["法院\\par判决", "法院\\par判决"],
+  ])("a literal backslash is publisher text: %s", (raw, expected) => {
+    expect(toPlainText(raw).unwrap().toString()).toBe(expected);
+  });
+
+  test("one backslashed word in court text stays; an RTF signature is rejected", () => {
+    const courtText = fc
+      .string({ unit: "grapheme", maxLength: 60 })
+      // No backslash, brace, quote, markup or entity of its own.
+      .map((text) => text.replaceAll(/[\\{<>&"'`“”‘’]/gu, ""));
+    assertProperty(
+      "one backslashed word in court text stays; an RTF signature is rejected",
+      fc.property(
+        courtText,
+        fc.stringMatching(/^[a-zA-Z]{1,12}$/u),
+        (text, word) => {
+          const literal = toPlainText(`${text} \\${word} ${text}`);
+          expect(literal.isOk()).toBe(true);
+          expect(literal.unwrap().toString()).toContain(`\\${word}`);
+          const signed = toPlainText(`${text} {\\rtf1 ${text}`);
+          expect(signed.isErr()).toBe(true);
+          if (signed.isErr()) {
+            expect(signed.error.reason).toBe("rtf-syntax");
+          }
+        },
+      ),
+    );
+  });
 
   test.each([Number.NaN, Infinity, -Infinity])(
     "non-finite metadata numbers are rejected at every nesting level: %s",
@@ -120,8 +164,14 @@ describe("plain text preserves publisher wording without presentation syntax", (
     if (nested.isErr()) {
       expect(nested.error.reason).toBe("unsupported-metadata");
     }
+    expect(
+      Bun.deepEquals(
+        toPlainTextMetadata({ nested: ["court", "\\par kept"] }).unwrap(),
+        { nested: ["court", "\\par kept"] },
+      ),
+    ).toBe(true);
     const encodedSyntax = toPlainTextMetadata({
-      nested: ["court", "\\par broken"],
+      nested: ["court", "\\par\\pard broken"],
     });
     expect(encodedSyntax.isErr()).toBe(true);
     if (encodedSyntax.isErr()) {

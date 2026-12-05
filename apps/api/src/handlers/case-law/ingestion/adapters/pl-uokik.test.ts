@@ -1816,19 +1816,9 @@ for (const name of [
           expect(file.name).toBe(name);
         }
       }
-      expect(decision.plainTextOutcome.type).toBe("item_build_failed");
-      if (decision.plainTextOutcome.type === "item_build_failed") {
-        expect(decision.plainTextOutcome.error.reason).toBe("rtf-syntax");
-      }
-      expect(decision.metadata).toHaveProperty(
-        "plainTextFailureReason",
-        "rtf-syntax",
-      );
-      expect(decision.metadata["decisionFiles"]).toBeUndefined();
-      expect(decision.metadata["appealRulings"]).toBeUndefined();
-      expect(decision.metadata["metadataUrlDiagnostics"]).toBeUndefined();
-      expect(decision.documentUrl).toBeUndefined();
-      return;
+      // A lone backslashed word is the publisher's file name, not RTF.
+      expect(decision.plainTextOutcome.type).not.toBe("item_build_failed");
+      expect(decision.metadata["plainTextFailureReason"]).toBeUndefined();
     }
     const expectedUrl = plUokikFileUrl(WITH_RULINGS, name);
     const diagnostics: { address: string; reason: string }[] = [];

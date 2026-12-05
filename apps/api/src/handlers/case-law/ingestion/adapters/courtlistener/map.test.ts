@@ -107,7 +107,7 @@ describe("complete CourtListener import mapping", () => {
   test("a rejected label returns a typed cluster rejection while other records map", () => {
     const bad = mapCourtListenerRecord(
       courtListenerRecord({
-        cluster: clusterRow({ case_name: "\\par broken" }),
+        cluster: clusterRow({ case_name: "\\par\\pard broken" }),
       }),
     );
     expect(bad.isErr()).toBe(true);
@@ -120,6 +120,14 @@ describe("complete CourtListener import mapping", () => {
       });
     }
     expect(mapCourtListenerRecord(courtListenerRecord()).isOk()).toBe(true);
+    // One backslashed word is the publisher's text (OCR noise), not RTF.
+    expect(
+      mapCourtListenerRecord(
+        courtListenerRecord({
+          cluster: clusterRow({ case_name: "In re D\\vas" }),
+        }),
+      ).isOk(),
+    ).toBe(true);
   });
 
   test("a short order maps completely and replay is a fixed point", () => {

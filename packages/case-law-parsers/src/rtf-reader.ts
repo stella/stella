@@ -1,4 +1,5 @@
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
+// parser-output-unchanged: readRtf decoding is unchanged; the residue scan only narrows what plain text and CourtListener refuse as RTF.
 /**
  * An RTF reader that answers in folio's document model.
  *
@@ -1675,11 +1676,32 @@ const rtfLiteralSpans = (text: string): LiteralSpan[] => {
 // parser-output-unchanged: [hu-bhgy] Shared lexical scanning preserves the decoder's existing recovery policy.
 // parser-output-unchanged: [us-courtlistener] Only the control-residue scan below is read there; it decodes no bytes, and the code page and C1 changes reach only readRtf.
 // parser-output-unchanged: [courtlistener-parser-version] Only the control-residue scan below is read there; it decodes no bytes, and the code page and C1 changes reach only readRtf.
+/** A word token's span without the one delimiting space RTF consumes. */
+const tokenEnd = (text: string, token: RtfLexicalToken): number =>
+  token.type === "word" && text.charAt(token.next - 1) === " "
+    ? token.next - 1
+    : token.next;
+
+/** A valid control word from the specification vocabulary. */
+const isKnownControlWord = (
+  token: RtfLexicalToken | null,
+): token is Extract<RtfLexicalToken, { type: "word" }> =>
+  token?.type === "word" &&
+  token.syntax === "valid" &&
+  KNOWN_RTF_CONTROLS.has(token.word);
+
 /**
- * Recognize known spec tokens without decoding or changing publisher text.
- * @yields Recognized control spans outside literal path and quoted/code spans.
+ * Spans that prove an RTF document leaked into text, outside literal path and
+ * quoted/code spans; nothing is decoded or changed. The evidence is the
+ * `{\rtf` signature, an ignorable destination group `{\*\word`, or two or
+ * more known control words chained, the second starting where the first ends
+ * (after the one delimiting space RTF consumes). A single control word, a
+ * control symbol (`\~`, `\_`, `\'hh`) or a chain of unknown words is how a
+ * literal backslash in court text reads (OCR noise, a path), so it is not
+ * evidence. This is the one rule every RTF residue check reads.
+ * @yields Evidence spans, in text order and non-overlapping.
  */
-export function* rtfControlResidueMatchesIn(
+export function* rtfResidueEvidenceIn(
   text: string,
 ): Generator<{ index: number; matched: string }> {
   const literalSpans = rtfLiteralSpans(text);
@@ -1704,15 +1726,55 @@ export function* rtfControlResidueMatchesIn(
       cursor += 1;
       continue;
     }
-    const control = token.type === "word" ? token.word : token.symbol;
-    if (token.syntax === "valid" && KNOWN_RTF_CONTROLS.has(control)) {
-      // The one consumed word-delimiting space is not part of the finding.
-      const end =
-        token.type === "word" && text.charAt(token.next - 1) === " "
-          ? token.next - 1
-          : token.next;
-      yield { index: cursor, matched: text.slice(cursor, end) };
+    if (token.syntax === "valid" && text.charAt(cursor - 1) === "{") {
+      if (token.type === "word" && token.word === "rtf") {
+        yield {
+          index: cursor - 1,
+          matched: text.slice(cursor - 1, tokenEnd(text, token)),
+        };
+        cursor = token.next;
+        continue;
+      }
+      const destination =
+        token.type === "symbol" &&
+        token.symbol === "*" &&
+        text.charAt(token.next) === "\\"
+          ? readRtfToken(text, token.next)
+          : null;
+      if (destination?.type === "word" && destination.syntax === "valid") {
+        yield {
+          index: cursor - 1,
+          matched: text.slice(cursor - 1, tokenEnd(text, destination)),
+        };
+        cursor = destination.next;
+        continue;
+      }
     }
-    cursor = token.next;
+    if (!isKnownControlWord(token)) {
+      cursor = token.next;
+      continue;
+    }
+    let last = token;
+    let chained = 1;
+    for (;;) {
+      const next =
+        text.charAt(last.next) === "\\" ? readRtfToken(text, last.next) : null;
+      if (!isKnownControlWord(next)) {
+        break;
+      }
+      last = next;
+      chained += 1;
+    }
+    if (chained >= 2) {
+      yield {
+        index: cursor,
+        matched: text.slice(cursor, tokenEnd(text, last)),
+      };
+    }
+    cursor = last.next;
   }
 }
+
+/** Whether `text` carries RTF document evidence; see `rtfResidueEvidenceIn`. */
+export const containsRtfResidueEvidence = (text: string): boolean =>
+  rtfResidueEvidenceIn(text).next().done === false;

@@ -29,9 +29,13 @@ test("backslashed OCR fragments and publisher paths remain literal", () => {
   assertProperty(
     "backslashed OCR fragments and publisher paths remain literal",
     fc.property(LETTERS, LETTERS, (first, second) => {
+      // One known word after an unknown one is not a chain of known words.
       const escapedWord = `\\a\\${second} finding`;
       expect(escapedWord).toMatch(/\\[a-z]+\\[a-z]+/u);
-      expect(markupResidueIn(escapedWord)?.rule).toBe(
+      expect(markupResidueIn(escapedWord)).toBeUndefined();
+
+      const chained = `\\pard\\${second} finding`;
+      expect(markupResidueIn(chained)?.rule).toBe(
         RTF_CONTROL_WORDS.has(second) ? "rtf-control" : undefined,
       );
 
@@ -42,8 +46,18 @@ test("backslashed OCR fragments and publisher paths remain literal", () => {
   );
 });
 
-test("a known control word after an unknown control is residue", () => {
-  expect(markupResidueIn(String.raw`\a\ab finding`)?.rule).toBe("rtf-control");
+test("a lone known control word is literal; a chain of known words is residue", () => {
+  for (const text of [
+    String.raw`\a\ab finding`,
+    String.raw`\ab finding`,
+    String.raw`\par one \par two`,
+    String.raw`\par  \pard two spaces apart`,
+  ]) {
+    expect(markupResidueIn(text)).toBeUndefined();
+  }
+  expect(markupResidueIn(String.raw`\a\ab\b finding`)?.rule).toBe(
+    "rtf-control",
+  );
 });
 
 test("real RTF groups and control sequences are detected", () => {
@@ -60,17 +74,20 @@ test("real RTF groups and control sequences are detected", () => {
   }
 });
 
-test("RTF controls remain detectable across parameters and group separators", () => {
+test("RTF control chains and signatures are detectable across parameters and separators", () => {
   assertProperty(
-    "RTF controls remain detectable across parameters and group separators",
+    "RTF control chains and signatures are detectable across parameters and separators",
     fc.property(
       fc.integer({ min: -32_768, max: 32_767 }),
       fc.constantFrom("", " ", "\n", "}{", " \t{}"),
       (parameter, separator) => {
-        expect(
-          markupResidueIn(`before \\picw${parameter}${separator}\\pich32 after`)
-            ?.rule,
-        ).toBe("rtf-control");
+        // Chained means the next word starts where RTF ends the first one:
+        // directly, or after the one delimiting space it consumes.
+        const text = `before \\picw${parameter}${separator}\\pich32 after`;
+        expect(markupResidueIn(text)?.rule).toBe(
+          separator === "" || separator === " " ? "rtf-control" : undefined,
+        );
+        expect(markupResidueIn(`{\\rtf1 ${text}`)?.rule).toBe("rtf-control");
       },
     ),
   );
