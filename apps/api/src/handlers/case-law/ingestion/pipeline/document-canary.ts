@@ -164,7 +164,9 @@ const classifyCanaryBuild = (
         const partRemoved =
           requiredPart === "notice"
             ? noticeRemoved
-            : noticeRemoved || parts["formex-state"] === "formex:not-located";
+            : noticeRemoved ||
+              parts["formex-state"] === "formex:not-located" ||
+              parts["formex-state"] === "formex:gone";
         return { type: partRemoved ? "removed" : "unavailable" };
       }
     }

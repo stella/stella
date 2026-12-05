@@ -26,7 +26,9 @@ import {
   listReconciliationItems,
   parkReconciliationItem,
   pruneUnlistedReconciliationItems,
+  RECONCILIATION_PART_RETRY,
   RECONCILIATION_RETRY_DELAYS_MS,
+  recordReconciliationCanaryProofTx,
   refreshTrackedReconciliationItems,
   resetTerminalReconciliationItems,
   resolveReconciliationItem,
@@ -1167,6 +1169,71 @@ test("a current Findok quarantine revision compares a changed observation only o
     revivalCount: 1,
     payload: next,
   });
+});
+
+test("a source hold preserves two spent part attempts and proof settles the third", async () => {
+  const sourceId = await seedSource();
+  const now = new Date("2026-10-02T12:00:00Z");
+  const item = {
+    sourceId,
+    leaseToken: LEASE_TOKEN,
+    now,
+    slice: SLICE,
+    identityKey: DOCUMENT_KEY,
+    payload: { documentId: DOCUMENT_KEY },
+    revisionOf: (payload: unknown) => payload,
+    errorTag: RECONCILIATION_PART_RETRY.PENDING,
+  };
+  for (const attempt of [1, 2]) {
+    expect(
+      await parkReconciliationItem(scopedDb, {
+        ...item,
+        retryKind: "pending-part",
+      }),
+    ).toEqual({ outcome: "recorded", status: "parked", attempts: attempt });
+  }
+  expect(
+    await parkReconciliationItem(scopedDb, {
+      ...item,
+      retryKind: "unsettled-part",
+      isolatedPart: null,
+      unsettledPart: "notice",
+    }),
+  ).toEqual({ outcome: "recorded", status: "parked", attempts: 2 });
+  const terminal = await scopedDb(
+    async (tx) =>
+      await recordReconciliationCanaryProofTx({
+        tx,
+        sourceId,
+        identityKey: DOCUMENT_KEY,
+        part: "notice",
+        now,
+      }),
+  );
+  expect(terminal).toMatchObject({
+    attempts: 3,
+    errorTag: RECONCILIATION_PART_RETRY.EXHAUSTED,
+  });
+  const settled = await readRow(sourceId, DOCUMENT_KEY);
+  expect(settled).toMatchObject({
+    status: "terminal",
+    attempts: 3,
+    nextAttemptAt: null,
+    lastError: RECONCILIATION_PART_RETRY.EXHAUSTED,
+  });
+  expect(
+    await scopedDb(
+      async (tx) =>
+        await recordReconciliationCanaryProofTx({
+          tx,
+          sourceId,
+          identityKey: DOCUMENT_KEY,
+          part: "notice",
+          now,
+        }),
+    ),
+  ).toBeUndefined();
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toEqual(settled);
 });
 
 test("a fresh-listing park spends and honours the terminal revival cap", async () => {

@@ -22,6 +22,7 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
+import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { holdCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import { runEcjFormexRefresh } from "@/api/scripts/eu-ecj-formex-refresh";
@@ -307,6 +308,30 @@ type CelexRefreshOptions = Omit<FormexOnlyOptions, "resultsOut"> & {
   delayMs: number;
   failedOutPath: string;
 };
+const readCelexUnderLease = async (
+  celex: string,
+  sourceLease: Pick<CaseLawSourceIngestionLease, "beforeRemoteEffect">,
+  counts: { variantsExpected: number },
+) => {
+  // The expected listing count detects variants missing from the full read.
+  const expected = await sourceLease.beforeRemoteEffect(
+    async () =>
+      await listCelexVariants({
+        celexNumbers: [celex],
+        signal: AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
+      }),
+  );
+  counts.variantsExpected += expected.length;
+  const results = await sourceLease.beforeRemoteEffect(
+    async () =>
+      await fetchDecisionsByCelex({
+        celexNumbers: [celex],
+        signal: AbortSignal.timeout(CELEX_FETCH_TIMEOUT_MS),
+      }),
+  );
+  return { expected, results };
+};
+
 const runCelexRefresh = async ({
   flagValue,
   apply,
@@ -427,18 +452,11 @@ const runCelexRefresh = async ({
       lastVisited = celex;
       let celexFailed = false;
       try {
-        // Listed again right before the fetch: the count is what detects a
-        // variant the fetch dropped silently, and the extra query per CELEX
-        // is noise next to the manifestation downloads themselves.
-        const expected = await listCelexVariants({
-          celexNumbers: [celex],
-          signal: AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
-        });
-        counts.variantsExpected += expected.length;
-        const results = await fetchDecisionsByCelex({
-          celexNumbers: [celex],
-          signal: AbortSignal.timeout(CELEX_FETCH_TIMEOUT_MS),
-        });
+        const { expected, results } = await readCelexUnderLease(
+          celex,
+          sourceLease,
+          counts,
+        );
         if (results.length < expected.length) {
           // The missing variants stay stored as they were; the CELEX goes to
           // the failed set so a retry revisits every variant.

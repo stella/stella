@@ -293,7 +293,7 @@ export const reconciliationOwnsPart = (
       ),
     );
 
-const reportReconciliationItemTerminal = ({
+export const reportReconciliationItemTerminal = ({
   sourceId,
   slice,
   identityKey,
@@ -354,6 +354,19 @@ const carriedPartProofTag = (
     ? (lastError ?? undefined)
     : undefined;
 
+const hasAttemptsForHeldPart = (
+  lastError: string | null | undefined,
+  heldPart: CanaryPublisherPart | undefined,
+): boolean => {
+  if (heldPart === undefined) {
+    return false;
+  }
+  const lastPart =
+    isolatedReconciliationPart(lastError ?? null) ??
+    provenPartFailures.get(lastError ?? "")?.part;
+  return lastPart === undefined || lastPart === heldPart;
+};
+
 const planParkedAttempt = ({
   previous,
   errorTag,
@@ -367,7 +380,10 @@ const planParkedAttempt = ({
   );
   const ownsPart = alreadyOwnsPart || retryKind !== undefined;
   const carriesAttempts =
-    isolatedPart !== null && (!ownsPart || alreadyOwnsPart);
+    isolatedPart === null
+      ? alreadyOwnsPart &&
+        hasAttemptsForHeldPart(previous?.lastError, unsettledPart)
+      : !ownsPart || alreadyOwnsPart;
   const previousAttempts = carriesAttempts ? (previous?.attempts ?? 0) : 0;
   const spentAttempt = !ownsPart || retryKind === "pending-part";
   const attempts = spentAttempt ? previousAttempts + 1 : previousAttempts;
@@ -424,12 +440,16 @@ export const recordReconciliationCanaryProofTx = async ({
   sourceId,
   identityKey,
   part,
+  now,
 }: {
   tx: Transaction;
   sourceId: SafeId<"caseLawSource">;
   identityKey: string;
   part: CanaryPublisherPart;
-}): Promise<void> => {
+  now: Date;
+}): Promise<
+  Parameters<typeof reportReconciliationItemTerminal>[0] | undefined
+> => {
   const item = await lockCaseLawReconciliationItem({
     tx,
     items: caseLawReconciliationItems,
@@ -451,12 +471,21 @@ export const recordReconciliationCanaryProofTx = async ({
     return;
   }
   const cycles = (proof?.cycles ?? 0) + 1;
-  const isolated = cycles >= UNAVAILABLE_CYCLES_BEFORE_MARKING;
+  const attempt =
+    cycles + item.attempts < UNAVAILABLE_CYCLES_BEFORE_MARKING
+      ? undefined
+      : planParkedAttempt({
+          previous: item,
+          errorTag: RECONCILIATION_PART_RETRY.PENDING,
+          retryKind: "pending-part",
+          isolatedPart: part,
+          now,
+        });
   const plan = replayWrite(caseLawReconciliationItems, {
-    lastError: isolated
-      ? PART_RETRY_ISOLATION_TAG[part]
-      : provenPartFailureTag(part, cycles),
-    attempts: isolated ? 1 : undefined,
+    lastError: attempt?.lastError ?? provenPartFailureTag(part, cycles),
+    attempts: attempt?.attempts,
+    status: attempt?.status,
+    nextAttemptAt: attempt?.nextAttemptAt,
   });
   // audit: skip — ingestion bookkeeping for public source data
   await tx
@@ -469,6 +498,15 @@ export const recordReconciliationCanaryProofTx = async ({
         eq(caseLawReconciliationItems.identityKey, identityKey),
       ),
     );
+  return attempt?.becameTerminal === true
+    ? {
+        sourceId,
+        slice: item.slice,
+        identityKey,
+        attempts: attempt.attempts,
+        errorTag: attempt.lastError,
+      }
+    : undefined;
 };
 
 /**

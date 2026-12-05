@@ -828,6 +828,7 @@ describe("a listed item whose read stays unavailable", () => {
     "notice-only Formex canary",
     "stored notice-only canary",
     "refused Formex canary",
+    "gone Formex canary",
     "served Formex canary",
   ] as const)(
     "an EU notice %s defers the listed variant under a bounded revision retry",
@@ -866,11 +867,13 @@ describe("a listed item whose read stays unavailable", () => {
         noticeFault === "notice-only Formex canary" ||
         noticeFault === "stored notice-only canary" ||
         noticeFault === "refused Formex canary" ||
+        noticeFault === "gone Formex canary" ||
         noticeFault === "served Formex canary";
       const holdsFormex =
         noticeFault === "notice-only Formex canary" ||
         noticeFault === "stored notice-only canary" ||
         noticeFault === "refused Formex canary" ||
+        noticeFault === "gone Formex canary" ||
         noticeFault === "served Formex canary";
       let seedingCanary = seedKnownCanary;
       let readingCanary = false;
@@ -1098,12 +1101,13 @@ describe("a listed item whose read stays unavailable", () => {
             }
             if (pathname.endsWith("/DOC_1")) {
               requests.push("formex");
-              if (
-                noticeFault === "refused Formex canary" &&
-                readingCanary &&
-                !seedingCanary
-              ) {
-                return new Response(null, { status: 400 });
+              if (readingCanary && !seedingCanary) {
+                if (noticeFault === "refused Formex canary") {
+                  return new Response(null, { status: 400 });
+                }
+                if (noticeFault === "gone Formex canary") {
+                  return new Response(null, { status: 404 });
+                }
               }
               if (noticeFault === "formex no-content") {
                 return new Response(null, { status: 204 });
@@ -1315,7 +1319,9 @@ describe("a listed item whose read stays unavailable", () => {
                   "canary listing",
                   "manifestation",
                   "notice",
-                  ...(noticeFault === "refused Formex canary"
+                  ...(["refused Formex canary", "gone Formex canary"].includes(
+                    noticeFault,
+                  )
                     ? ["formex"]
                     : []),
                 ],
@@ -1344,7 +1350,10 @@ describe("a listed item whose read stays unavailable", () => {
           const saved = orderedDocumentHoldState(
             (await sourceState(sourceId)).config,
           );
-          if (noticeFault === "notice-only Formex canary") {
+          if (
+            noticeFault === "notice-only Formex canary" ||
+            noticeFault === "gone Formex canary"
+          ) {
             expect(saved?.removedCanaryIds).toEqual([
               storedCanary?.id ?? panic("Expected recorded canary id"),
             ]);

@@ -120,6 +120,7 @@ import type {
 import {
   RECONCILIATION_RETRY_DELAYS_MS,
   recordReconciliationCanaryProofTx,
+  reportReconciliationItemTerminal,
 } from "@/api/lib/legal-search/reconciliation-store";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
@@ -727,7 +728,7 @@ const runScopedIngestionPipeline = async ({
       return null;
     }
     await sourceLease.beforeDatabaseMark();
-    const written = await scopedDb(async (tx) => {
+    const result = await scopedDb(async (tx) => {
       const changed = await writeOrderedDocumentHold({
         scopedDb: async (run) => await run(tx),
         sourceId: source.id,
@@ -740,19 +741,24 @@ const runScopedIngestionPipeline = async ({
           sourceDocumentId: releasedHold.documentId,
         });
         if (identityKey !== null) {
-          await recordReconciliationCanaryProofTx({
+          const terminal = await recordReconciliationCanaryProofTx({
             tx,
             sourceId: source.id,
             identityKey,
             part: releasedHold.canaryPart,
+            now: new Date(),
           });
+          return { changed, terminal };
         }
       }
-      return changed;
+      return { changed };
     });
-    if (!written) {
+    if (!result.changed) {
       termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
       return "Source ingestion lease was lost; cursor held for retry";
+    }
+    if (result.terminal !== undefined) {
+      reportReconciliationItemTerminal(result.terminal);
     }
     orderedHold = nextHold ?? undefined;
     return null;

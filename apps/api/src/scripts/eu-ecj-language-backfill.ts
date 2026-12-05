@@ -322,16 +322,18 @@ const ingestVariantWith = ({
       return { type: "retryable", reason: "publisher-part-held" };
     }
     try {
-      const decision = (
-        await fetchDecisionsByCelex({
-          celexNumbers: [celex],
-          languages: [language],
-          signal: AbortSignal.any([
-            signal,
-            AbortSignal.timeout(VARIANT_FETCH_TIMEOUT_MS),
-          ]),
-        })
-      ).at(0);
+      const decisions = await sourceLease.beforeRemoteEffect(
+        async () =>
+          await fetchDecisionsByCelex({
+            celexNumbers: [celex],
+            languages: [language],
+            signal: AbortSignal.any([
+              signal,
+              AbortSignal.timeout(VARIANT_FETCH_TIMEOUT_MS),
+            ]),
+          }),
+      );
+      const decision = decisions.at(0);
       if (decision === undefined) {
         return { type: "unavailable" };
       }
