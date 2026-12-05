@@ -25,8 +25,8 @@ import {
   normalizeDecisionIdentifierValue,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
-  DECISION_IDENTIFIER_BACKFILL_VERSION,
   DECISION_IDENTIFIER_RECONCILIATION_COOLDOWN_MS,
+  DECISION_IDENTIFIER_RECONCILIATION_VERSION,
   reconcileDecisionIdentifiersStep,
   runDecisionIdentifierBackfill,
   verifyDecisionIdentifierBackfill,
@@ -65,7 +65,7 @@ const checkpoint = async () =>
       .where(
         eq(
           caseLawDecisionIdentifierBackfills.version,
-          DECISION_IDENTIFIER_BACKFILL_VERSION,
+          DECISION_IDENTIFIER_RECONCILIATION_VERSION,
         ),
       )
       .limit(1)

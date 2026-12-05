@@ -902,7 +902,7 @@ const USA_DOCKET_FORMS = [
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
   },
   {
-    pattern: /^(?<number>[a-z]{1,3}(?:\d{3}[a-z\d]*|\d{1,4}-\d[a-z\d]*))$/iu,
+    pattern: /^(?<number>[a-z]{1,3}\d{1,4}-\d[a-z\d]*)$/iu,
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
   },
 ] as const;

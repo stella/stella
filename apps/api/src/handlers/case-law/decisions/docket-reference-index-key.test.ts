@@ -104,12 +104,9 @@ const usDocketSpellings = [
   { number: "C05-8426", key: "c05-8426", published: "No. C05-8426 (CON)" },
 ] as const;
 
-const US_DOCKET_KEY_PROPERTY =
-  "US docket locators read only the stored key across labels, case and spacing";
-
-test(US_DOCKET_KEY_PROPERTY, () => {
+test("US docket locators read the stored key across labels, case and spacing", () => {
   assertProperty(
-    US_DOCKET_KEY_PROPERTY,
+    "US docket locators read the stored key across labels, case and spacing",
     fc.property(
       fc.constantFrom(...usDocketSpellings),
       fc.constantFrom("", "No.", "Case No.", "Civil Action No."),
@@ -135,9 +132,11 @@ test(US_DOCKET_KEY_PROPERTY, () => {
         const docket = parseDecisionQuery(query, {
           grammar: DECISION_DOCKET_GRAMMARS.USA,
         });
-        if (docket.type !== "identifier" || docket.kind !== "docket") {
-          panic(`Not a docket: ${query}`);
-        }
+        const reference = storedDecisionReferenceIntent(query);
+        const intents =
+          docket.type === "identifier" && docket.kind === "docket"
+            ? [docket, reference]
+            : [reference];
         const hit = {
           country: "USA",
           caseNumber: "74-8637",
@@ -145,16 +144,22 @@ test(US_DOCKET_KEY_PROPERTY, () => {
           identifiers: [printed],
         };
         const different = { ...hit, identifiers: [{ type, value: "B735196" }] };
-        for (const intent of [docket, storedDecisionReferenceIntent(query)]) {
+        for (const intent of intents) {
           for (const country of [undefined, "USA"]) {
             const { identifierRows, ownColumn } = decisionIdentityReadKeys({
               country,
               locator: decisionIdentityLocatorOf(intent),
             });
-            expect(
-              identifierRows.find((row) => row.type === type)?.keys,
-            ).toEqual([key]);
-            expect(ownColumn).toEqual({ column: "citation-key", keys: [key] });
+            const keys =
+              identifierRows.find((row) => row.type === type)?.keys ?? [];
+            expect(keys).toContain(key);
+            expect(ownColumn?.keys).toEqual(keys);
+            if (country === "USA") {
+              expect(keys).toEqual([key]);
+            } else {
+              expect(keys).toContain(keyOf(intent.value));
+              expect(keys.length).toBeLessThanOrEqual(24);
+            }
           }
           expect(exactDecisionMatches(intent, [different, hit])).toEqual([hit]);
         }
@@ -162,6 +167,35 @@ test(US_DOCKET_KEY_PROPERTY, () => {
     ),
     {},
   );
+});
+
+test.each(["4 Tdo 1323/2020.", "36 Co 52,53/2023"])(
+  "unscoped Czech %j retains its existing key",
+  (value) => {
+    const { identifierRows, ownColumn } = decisionIdentityReadKeys({
+      country: undefined,
+      locator: decisionIdentityLocatorOf(storedDecisionReferenceIntent(value)),
+    });
+    expect(
+      identifierRows.find(({ type }) => type === "case-number")?.keys,
+    ).toContain(keyOf(value));
+    expect(ownColumn?.keys).toContain(keyOf(value));
+    expect(ownColumn?.keys.length).toBeLessThanOrEqual(4);
+  },
+);
+
+test("unscoped US range lookup adds its three keys alongside the existing key", () => {
+  const value = "Nos. 74-82651 thru 74-82654";
+  const { ownColumn } = decisionIdentityReadKeys({
+    country: undefined,
+    locator: decisionIdentityLocatorOf(storedDecisionReferenceIntent(value)),
+  });
+  expect(ownColumn?.keys).toEqual([
+    keyOf(value),
+    "74-82651 thru 74-82654",
+    "74-82651",
+    "74-82654",
+  ]);
 });
 
 describe("the docket a query reads is keyed as the stored docket", () => {

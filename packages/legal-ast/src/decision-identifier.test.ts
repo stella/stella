@@ -208,9 +208,28 @@ describe("a printed list of case numbers", () => {
         number: "74-82651 through 74-82654",
         qualifier: { type: "docket-label", value: "Docket" },
         rangeEndQualifier: { type: "docket-label", value: "Docket" },
+        endpointNumbers: ["74-82651", "74-82654"],
         key: "74-82651 through 74-82654",
         suffixQualifiers: [],
       },
+    ]);
+  });
+
+  test("a written range has keys for the original and the two printed endpoints", () => {
+    expect(normalizeUsDocketKeys("Nos. 74-82651 thru 74-82654")).toEqual([
+      "74-82651 thru 74-82654",
+      "74-82651",
+      "74-82654",
+    ]);
+  });
+
+  test("a calendar designation is a typed remark next to the docket", () => {
+    const { items, remarks } = readCaseNumberList(
+      "No. 74-82651 (Summary Calendar)",
+    );
+    expect(items.map(({ key }) => key)).toEqual(["74-82651"]);
+    expect(remarks).toEqual([
+      { type: "designation", value: "Summary Calendar" },
     ]);
   });
 

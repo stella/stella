@@ -606,15 +606,20 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
           : caseNumberMatchKey(decisionIdentifierComparisonKey(value, grammar));
       const wanted = keyOf(identifier.value);
       const wantedUs = new Set(
-        normalizeUsDocketKeys(identifier.value).map(caseNumberMatchKey),
+        normalizeUsDocketKeys(
+          identifier.kind === "docket" ? identifier.family : identifier.value,
+        ).map(storedReferenceMatchKey),
       );
       return hits.filter((hit) => {
+        const matchesUsDocket = (value: string) =>
+          normalizeUsDocketKeys(value).some((key) =>
+            wantedUs.has(storedReferenceMatchKey(key)),
+          );
         const matches = (value: string) =>
-          hit.country === US_REPORTER_JURISDICTION && identifier.kind !== "ecli"
-            ? normalizeUsDocketKeys(value).some((key) =>
-                wantedUs.has(caseNumberMatchKey(key)),
-              )
-            : keyOf(value) === wanted;
+          keyOf(value) === wanted ||
+          (hit.country === US_REPORTER_JURISDICTION &&
+            (identifier.kind === "reference" || identifier.kind === "docket") &&
+            matchesUsDocket(value));
         return (
           matches(hit.caseNumber) ||
           (hit.ecli !== null && matches(hit.ecli)) ||

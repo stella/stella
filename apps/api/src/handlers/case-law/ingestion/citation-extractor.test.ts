@@ -2846,6 +2846,31 @@ describe("stored decision identifier projection", () => {
     expect(stored).toEqual(identifiers);
   });
 
+  test("US stored lists and ranges keep their published aliases and recover every named docket", () => {
+    const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+    const original = "Nos. 38-87397 thru 38-87408";
+    const alias = "Nos. 38-87429, 38-87436";
+    for (const metadata of [
+      { additionalCaseNumbers: [alias] },
+      storeDecisionIdentifiersInMetadata({}, [{ type, value: alias }]),
+    ]) {
+      const identifiers = decisionIdentifiersFromStoredMetadata({
+        jurisdiction: "USA",
+        caseNumber: original,
+        caseNumberType: type,
+        ecli: null,
+        metadata,
+      });
+      expect(identifiers.map(({ value }) => value)).toEqual([
+        original,
+        alias,
+        "38-87397",
+        "38-87408",
+        "38-87436",
+      ]);
+    }
+  });
+
   test("preserves the legacy identifier ceiling and reserves room for a reporter citation", () => {
     const identifiers = decisionIdentifiersFromStoredMetadata({
       jurisdiction: "CZE",

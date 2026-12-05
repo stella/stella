@@ -15,9 +15,9 @@ import {
 import { resolveCitationBatch } from "@/api/handlers/case-law/citation-resolution";
 import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
 import {
-  DECISION_IDENTIFIER_BACKFILL_VERSION,
   DECISION_IDENTIFIER_RECONCILIATION_COOLDOWN_MS,
   DECISION_IDENTIFIER_RECONCILIATION_GRACE_MS,
+  DECISION_IDENTIFIER_RECONCILIATION_VERSION,
   reconcileDecisionIdentifiersStep,
 } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -99,7 +99,7 @@ const afterCooldown = async () => {
       .where(
         eq(
           caseLawDecisionIdentifierBackfills.version,
-          DECISION_IDENTIFIER_BACKFILL_VERSION,
+          DECISION_IDENTIFIER_RECONCILIATION_VERSION,
         ),
       )
   ).at(0)?.completedAt;
@@ -121,7 +121,7 @@ const lastCompletedRepairs = async () =>
       .where(
         eq(
           caseLawDecisionIdentifierBackfills.version,
-          DECISION_IDENTIFIER_BACKFILL_VERSION,
+          DECISION_IDENTIFIER_RECONCILIATION_VERSION,
         ),
       )
   ).at(0)?.repairs;
@@ -299,7 +299,7 @@ test("verification retries preserve repairs and pause a poison row until bounded
       .where(
         eq(
           caseLawDecisionIdentifierBackfills.version,
-          DECISION_IDENTIFIER_BACKFILL_VERSION,
+          DECISION_IDENTIFIER_RECONCILIATION_VERSION,
         ),
       )
   ).at(0);

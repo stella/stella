@@ -227,7 +227,7 @@ export const DECISION_DOCKET_GRAMMAR_FIXTURES = {
   USA: [
     {
       canonical: "21-123",
-      variants: ["No. 21-123", "no. 21‑123", " 21–123 "],
+      variants: ["No. 21-123", "no.21‑123", " 21–123 "],
     },
     // The same term one number apart is another case, not a sheet of it.
     {
@@ -253,11 +253,11 @@ export const DECISION_DOCKET_GRAMMAR_FIXTURES = {
     },
     {
       canonical: "No. 1",
-      variants: ["no. 1", "No 1", "No.  1"],
+      variants: ["no. 1", "No 1", "No.1"],
     },
     {
       canonical: "No. 8",
-      variants: ["no. 8"],
+      variants: ["no.8"],
     },
   ],
 } as const satisfies Record<

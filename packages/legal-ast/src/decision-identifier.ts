@@ -251,6 +251,12 @@ const TRAILING_DOCKET_REMARK = new RegExp(
   "iu",
 );
 
+const DOCKET_DESIGNATION = String.raw`(?:summary|non[- ]argument|oral argument|argument|regular|special|expedited)\s+calendar`;
+const TRAILING_DOCKET_DESIGNATION = new RegExp(
+  String.raw`(?:[;,]\s*|(?<=\s))(?:(?<plain>${DOCKET_DESIGNATION})\.?|\(\s*(?<parenthetical>${DOCKET_DESIGNATION})\s*\)\.?)$`,
+  "iu",
+);
+
 type Span = { start: number; end: number };
 
 const PARENTHETICAL_QUALIFIER = /\([^()]*\)/gu;
@@ -433,7 +439,10 @@ const slashDockets = (item: string): string[] => {
 
 export type DocketListItem = ReturnType<typeof readPrintedDocket>;
 
-export type DocketRemark = { type: "term" | "date"; value: string };
+export type DocketRemark = {
+  type: "term" | "date" | "designation";
+  value: string;
+};
 
 /**
  * Read a printed docket list in source order. Grouping commas stay within a
@@ -451,6 +460,14 @@ export const readCaseNumberList = (
   let docket = value.replaceAll(/&amp;/giu, "&").trim();
   const remarks: DocketRemark[] = [];
   for (;;) {
+    const designation = TRAILING_DOCKET_DESIGNATION.exec(docket);
+    const designationText =
+      designation?.groups?.["plain"] ?? designation?.groups?.["parenthetical"];
+    if (designation !== null && designationText !== undefined) {
+      remarks.push({ type: "designation", value: designationText });
+      docket = docket.slice(0, designation.index).trimEnd();
+      continue;
+    }
     const match = TRAILING_DOCKET_REMARK.exec(docket);
     if (match === null) {
       break;
@@ -480,14 +497,33 @@ export const readCaseNumberList = (
   };
 };
 
+export const docketIdentifierSpellings = ({
+  items,
+}: ReturnType<typeof readCaseNumberList>) =>
+  items.flatMap(({ original, endpointNumbers }) => [
+    original,
+    ...(endpointNumbers ?? []),
+  ]);
+
 /** Same keys for publisher strings and docket lookups, without reconstructing labels. */
-export const normalizeUsDocketKeys = (value: string): string[] => [
-  ...new Set(
-    readCaseNumberList(value)
-      .items.map(({ key }) => key)
-      .filter((key) => key.length > 0),
-  ),
-];
+export const normalizeUsDocketKeys = (
+  value: string,
+  scope: "list" | "reference" = "list",
+): string[] => {
+  const { items } = readCaseNumberList(value);
+  return [
+    ...new Set(
+      (scope === "reference" ? items.slice(0, 1) : items)
+        .flatMap(({ key, endpointNumbers }) => [
+          key,
+          ...(endpointNumbers?.map(
+            (endpoint) => readPrintedDocket(endpoint).key,
+          ) ?? []),
+        ])
+        .filter((key) => key.length > 0),
+    ),
+  ];
+};
 
 const normalizeStructuredCitation = (value: string): string =>
   normalizeUnicode(stripDangerousChars(value), "NFKC")

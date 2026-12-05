@@ -42,8 +42,10 @@ import {
   type DecisionIdentityRead,
 } from "@stll/api-contract/decision-query-intent";
 import { czechReporterLookupSpellings } from "@stll/api-contract/decision-reporter-grammar";
-import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
-import { readPrintedDocket } from "@stll/legal-ast/citation-prefix";
+import {
+  readsUsReporterCitations,
+  US_REPORTER_JURISDICTION,
+} from "@stll/api-contract/us-reporter-citation";
 import {
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifierType,
@@ -164,19 +166,12 @@ const docketCitationKeys = (
   jurisdiction: string | undefined,
 ) => {
   if (readsUsReporterCitations(jurisdiction)) {
-    return normalizeUsDocketKeys(value);
+    return normalizeUsDocketKeys(value, "reference");
   }
   const key = bareCitationKey(value);
-  if (jurisdiction !== undefined) {
-    return [key];
-  }
-  const keys = normalizeUsDocketKeys(value);
-  const printed = readPrintedDocket(value);
-  return printed.number === value.trim() &&
-    printed.originalJurisdictionNumber === undefined &&
-    keys.length <= 1
-    ? [key, ...keys]
-    : keys;
+  return jurisdiction === undefined
+    ? [key, ...normalizeUsDocketKeys(value, "reference")]
+    : [key];
 };
 
 /**
@@ -189,17 +184,21 @@ export const docketFamilyCitationKeys = (
     "family" | "selector" | "docketJurisdiction"
   >,
   jurisdiction?: string,
+  scope: "all" | "legacy" = "all",
 ): string[] => {
-  if (readsUsReporterCitations(jurisdiction ?? locator.docketJurisdiction)) {
-    return normalizeUsDocketKeys(locator.family);
+  if (readsUsReporterCitations(jurisdiction)) {
+    return normalizeUsDocketKeys(locator.family, "reference");
   }
-  return [
-    ...new Set(
-      docketSpellingsOf(locator, jurisdiction)
-        .flatMap((spelling) => docketCitationKeys(spelling, jurisdiction))
-        .filter((key) => key.length > 0),
-    ),
-  ];
+  const mainKeys = docketSpellingsOf(locator, jurisdiction).map(
+    bareCitationKey,
+  );
+  const usKeys =
+    scope === "all" &&
+    jurisdiction === undefined &&
+    readsUsReporterCitations(locator.docketJurisdiction)
+      ? normalizeUsDocketKeys(locator.family, "reference")
+      : [];
+  return [...new Set([...mainKeys, ...usKeys].filter((key) => key.length > 0))];
 };
 
 /**
@@ -370,14 +369,25 @@ type OwnColumnKeys =
 const ownColumnKeysOf = (
   locator: DecisionIdentityLocator,
   country: string | undefined,
+  scope: "all" | "legacy" = "all",
 ): OwnColumnKeys | null => {
   switch (locator.kind) {
     case "docket": {
-      const [first, ...rest] = readsUsReporterCitations(
-        country ?? locator.docketJurisdiction,
-      )
-        ? normalizeUsDocketKeys(locator.value)
-        : docketFamilyCitationKeys(locator, country);
+      const keys = docketFamilyCitationKeys(locator, country, scope);
+      const directUsKeys =
+        scope === "all" &&
+        readsUsReporterCitations(country ?? locator.docketJurisdiction)
+          ? normalizeUsDocketKeys(locator.value, "reference")
+          : [];
+      const existingKeys =
+        country === undefined
+          ? [bareCitationKey(locator.value), ...keys]
+          : keys;
+      const [first, ...rest] = new Set(
+        readsUsReporterCitations(country) && locator.selector.kind !== "none"
+          ? directUsKeys
+          : [...existingKeys, ...directUsKeys],
+      );
       return first === undefined
         ? null
         : { column: "citation-key", keys: [first, ...rest] };
@@ -389,9 +399,10 @@ const ownColumnKeysOf = (
       // function that writes the column, read as a docket's spellings are;
       // a reference with none is held only in the identifier rows.
       const [first, ...rest] = new Set(
-        docketCitationKeys(locator.value, country).filter(
-          (key) => key.length > 0,
-        ),
+        (scope === "legacy"
+          ? [bareCitationKey(locator.value)]
+          : docketCitationKeys(locator.value, country)
+        ).filter((key) => key.length > 0),
       );
       return first === undefined
         ? null
@@ -516,11 +527,21 @@ export const decisionIdsNamedBy = ({
   tx: Pick<CaseLawPublicReadTransaction, "select">;
 }) => {
   const keys = decisionIdentityReadKeys({ country, locator });
+  const ownColumn =
+    country === undefined
+      ? ownColumnKeysOf(locator, country, "legacy")
+      : keys.ownColumn;
+  const mainDocketKeys =
+    ownColumn?.column === "citation-key" ? ownColumn.keys : [];
   const published = identifierRowDecisionIds({
-    rows: keys.identifierRows,
+    rows: keys.identifierRows.map((row) =>
+      row.type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
+        ? { type: row.type, keys: mainDocketKeys }
+        : row,
+    ),
     tx,
   });
-  const ownCondition = ownColumnCondition(keys.ownColumn);
+  const ownCondition = ownColumnCondition(ownColumn);
   if (ownCondition === null) {
     return published;
   }
@@ -528,8 +549,54 @@ export const decisionIdsNamedBy = ({
     .select({ id: publishedCaseLawDecisions.id })
     .from(publishedCaseLawDecisions)
     .where(ownCondition);
+  const main = unionAll(own, published);
+  const [firstUsKey, ...otherUsKeys] =
+    country === undefined && keys.ownColumn?.column === "citation-key"
+      ? keys.ownColumn.keys.filter((key) => !mainDocketKeys.includes(key))
+      : [];
+  // A new US spelling must never admit a row in another jurisdiction.
+  const usDocketKeys: readonly [string, ...string[]] | null =
+    firstUsKey === undefined ? null : [firstUsKey, ...otherUsKeys];
+  const withUsKeys =
+    usDocketKeys === null
+      ? main
+      : unionAll(
+          main,
+          tx
+            .select({ id: publishedCaseLawDecisions.id })
+            .from(publishedCaseLawDecisions)
+            .where(
+              and(
+                eq(publishedCaseLawDecisions.country, US_REPORTER_JURISDICTION),
+                caseNumberKeyAmongSql(
+                  publishedCaseLawDecisions.citationKey,
+                  usDocketKeys,
+                ),
+              ),
+            ),
+          tx
+            .select({ id: publishedCaseLawDecisions.id })
+            .from(publishedCaseLawDecisions)
+            .where(
+              and(
+                eq(publishedCaseLawDecisions.country, US_REPORTER_JURISDICTION),
+                inArray(
+                  publishedCaseLawDecisions.id,
+                  identifierRowDecisionIds({
+                    rows: [
+                      {
+                        type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+                        keys: usDocketKeys,
+                      },
+                    ],
+                    tx,
+                  }),
+                ),
+              ),
+            ),
+        );
   if (familyKey === null) {
-    return unionAll(own, published);
+    return withUsKeys;
   }
   const family = tx
     .select({ id: publishedCaseLawDecisions.id })
@@ -542,7 +609,7 @@ export const decisionIdsNamedBy = ({
           : [familyKey],
       ),
     );
-  return unionAll(own, published, family);
+  return unionAll(withUsKeys, family);
 };
 
 /**

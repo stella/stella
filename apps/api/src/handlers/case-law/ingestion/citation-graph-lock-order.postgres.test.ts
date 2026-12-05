@@ -33,7 +33,7 @@ import {
 
 import { citationKeyOf } from "./citation-extractor";
 import {
-  DECISION_IDENTIFIER_BACKFILL_VERSION,
+  DECISION_IDENTIFIER_RECONCILIATION_VERSION,
   runDecisionIdentifierBackfill,
 } from "./decision-identifier-backfill";
 import { processDecision } from "./pipeline/decision";
@@ -367,7 +367,7 @@ if (!databaseUrl || !enabled) {
                 .where(
                   eq(
                     caseLawDecisionIdentifierBackfills.version,
-                    DECISION_IDENTIFIER_BACKFILL_VERSION,
+                    DECISION_IDENTIFIER_RECONCILIATION_VERSION,
                   ),
                 );
             });
@@ -662,7 +662,7 @@ if (!databaseUrl || !enabled) {
                       await fixture.participant(tx)(
                         async (local) =>
                           await local.execute(
-                            sql`SELECT version FROM ${caseLawDecisionIdentifierBackfills} WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION} FOR UPDATE`,
+                            sql`SELECT version FROM ${caseLawDecisionIdentifierBackfills} WHERE version = ${DECISION_IDENTIFIER_RECONCILIATION_VERSION} FOR UPDATE`,
                           ),
                       ),
                   },
@@ -1021,7 +1021,7 @@ if (!databaseUrl || !enabled) {
                         .where(
                           eq(
                             caseLawDecisionIdentifierBackfills.version,
-                            DECISION_IDENTIFIER_BACKFILL_VERSION,
+                            DECISION_IDENTIFIER_RECONCILIATION_VERSION,
                           ),
                         );
                     });
@@ -1073,7 +1073,7 @@ if (!databaseUrl || !enabled) {
                   .where(
                     eq(
                       caseLawDecisionIdentifierBackfills.version,
-                      DECISION_IDENTIFIER_BACKFILL_VERSION,
+                      DECISION_IDENTIFIER_RECONCILIATION_VERSION,
                     ),
                   )
               ).at(0),

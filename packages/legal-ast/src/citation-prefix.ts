@@ -120,8 +120,14 @@ const labelPattern = (label: string) =>
   });
 
 const NUMBER_TOKEN_SOURCE = String.raw`(?=\S*\p{Nd})\S+`;
-const docketPrefixSource = (labels: readonly string[]) =>
-  String.raw`(?:${labels.map(labelPattern).join("|")})(?:[:,;])?\s+(?=${NUMBER_TOKEN_SOURCE})`;
+const docketPrefixSource = (labels: readonly string[]) => {
+  const separated = labels.map(labelPattern).join("|");
+  const glued = labels
+    .filter((label) => label.endsWith("."))
+    .map((label) => String.raw`${labelPattern(label.slice(0, -1))}\.`)
+    .join("|");
+  return String.raw`(?:(?:${separated})(?:[:,;])?\s+|(?:${glued}))(?=${NUMBER_TOKEN_SOURCE})`;
+};
 
 export const US_DOCKET_PREFIX_SOURCE = docketPrefixSource(US_DOCKET_LABELS);
 export const US_QUERY_DOCKET_PREFIX_SOURCE = docketPrefixSource(
@@ -154,6 +160,7 @@ type PrintedDocket = {
   number: string;
   key: string;
   originalJurisdictionNumber?: string;
+  endpointNumbers?: readonly [string, string];
   qualifier?: DocketLabel;
   rangeEndQualifier?: DocketLabel;
   suffixQualifiers: readonly (DocketLabel | DocketSuffix)[];
@@ -170,7 +177,8 @@ export const readPrintedDocket = (text: string): PrintedDocket => {
   let number = original
     .slice(prefix.length)
     .replace(/^(?<bare>\p{Nd}+(?:,\p{Nd}{3})*)\)$/u, "$<bare>")
-    .replace(/(?<=[\p{Nd})])\.$/u, "");
+    .replace(/(?<=[\p{Nd})])\.$/u, "")
+    .replace(/(?<part>\p{Pd} *[ivxlcdm]+)\.$/iu, "$<part>");
   const suffixQualifiers: (DocketLabel | DocketSuffix)[] = [];
   for (;;) {
     const suffix = PARENTHETICAL_DOCKET_SUFFIX.exec(number);
@@ -199,6 +207,15 @@ export const readPrintedDocket = (text: string): PrintedDocket => {
     number =
       number.slice(0, endStart) + number.slice(endStart + endLabel.length);
   }
+  const firstEndpoint =
+    range === null
+      ? ""
+      : number.slice(0, range.index).trimEnd().replace(/,$/u, "");
+  const lastEndpoint = range === null ? "" : number.slice(endStart).trimStart();
+  const endpointNumbers: readonly [string, string] = [
+    firstEndpoint,
+    lastEndpoint,
+  ];
   const originalDocket = ORIGINAL_DOCKET.exec(number)?.groups;
   const originalNumber =
     originalDocket?.["electronic"] ?? originalDocket?.["printed"];
@@ -215,6 +232,9 @@ export const readPrintedDocket = (text: string): PrintedDocket => {
     original,
     number,
     key,
+    ...(endpointNumbers.every((endpoint) => /\p{Nd}/u.test(endpoint))
+      ? { endpointNumbers }
+      : {}),
     ...(originalNumber === undefined
       ? {}
       : { originalJurisdictionNumber: originalNumber }),

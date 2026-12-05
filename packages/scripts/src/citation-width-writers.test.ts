@@ -458,17 +458,12 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   requireProducer(
     "src/handlers/case-law/ingestion/citation-extractor.ts",
     "citationKeyOf",
-    [
-      /^\(text:\s*string\)[\s\S]*=>\s*boundedCitationKey\(bareCitationKey\(text\)\)$/u,
-    ],
+    [/boundedCitationKey\(caseNumberKeyIn\(docketJurisdiction,\s*text\)\)/u],
   );
   requireProducer(
     "src/handlers/case-law/ingestion/citation-extractor.ts",
     "decisionCitationKeyOf",
-    [
-      /citationKeyOf\(caseNumber\)/u,
-      /boundedCitationKey\(caseNumberKeyIn\(country, caseNumber\)\)/u,
-    ],
+    [/citationKeyOf\(caseNumber, country\)/u],
   );
   requireProducer(
     `${pipeline}decision-docket-columns.ts`,
@@ -614,8 +609,8 @@ test("a producer bypass cannot hide behind a registered writer", () => {
   changed.set(
     extractor,
     (sources.get(extractor) ?? "").replace(
-      "boundedCitationKey(bareCitationKey(text))",
-      "bareCitationKey(text)",
+      "boundedCitationKey(caseNumberKeyIn(docketJurisdiction, text))",
+      "caseNumberKeyIn(docketJurisdiction, text)",
     ),
   );
   expect(producerProblems(changed).length).toBeGreaterThan(0);

@@ -47,6 +47,7 @@ import {
   type DecisionIdentifiers,
   decisionIdentifierSchema,
   type DecisionPrimaryReferenceType,
+  docketIdentifierSpellings,
   type DocketListItem,
   type DocketRemark,
   readCaseNumberList,
@@ -195,9 +196,12 @@ const planReferences = (
   const { items, remarks } = readCaseNumberList(
     admitted.record.docket.docket_number,
   );
-  const docket: DecisionIdentifier[] = items
-    .filter(({ number }) => hasVisibleText(number))
-    .map(({ original }) => ({
+  const docket: DecisionIdentifier[] = docketIdentifierSpellings({
+    items,
+    remarks,
+  })
+    .filter(hasVisibleText)
+    .map((original) => ({
       type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       value: original,
     }));
