@@ -3,12 +3,12 @@ import AppKit
 final class Fixture: NSObject, NSApplicationDelegate {
     private let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     private let window = NSWindow(
-        contentRect: NSRect(x: 120, y: 120, width: 360, height: 160),
+        // The harness places the two fixtures side by side.
+        contentRect: NSRect(x: Double(CommandLine.arguments[3])!, y: 120, width: 360, height: 160),
         styleMask: [.titled, .closable], backing: .buffered, defer: false
     )
     private let deadline = ProcessInfo.processInfo.systemUptime + 120
     private var wasFocused = false
-    private var pendingYield: NSRunningApplication?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window.isReleasedWhenClosed = false
@@ -41,34 +41,10 @@ final class Fixture: NSObject, NSApplicationDelegate {
         let request = directory.appendingPathComponent("request")
         if let command = try? String(contentsOf: request, encoding: .utf8) {
             try? FileManager.default.removeItem(at: request)
-            if command == "focus" {
-                activate()
-            } else if command == "close" {
+            if command == "close" {
                 window.close()
                 signal("closed")
-            } else if command.hasPrefix("yield ") {
-                if #available(macOS 14, *) {
-                    if let pid = Int32(command.dropFirst(6)),
-                       let target = NSRunningApplication(processIdentifier: pid) {
-                        // Only the active app can yield. A frontmost app can
-                        // be inactive, so reactivate first; the receipt waits
-                        // until the yield is real.
-                        pendingYield = target
-                        if !NSApp.isActive {
-                            activate()
-                        }
-                    } else {
-                        signal("yielded", "no: target is not a running application")
-                    }
-                } else {
-                    signal("yielded", "no: yieldActivation(to:) needs macOS 14")
-                }
             }
-        }
-        if #available(macOS 14, *), let target = pendingYield, NSApp.isActive {
-            pendingYield = nil
-            NSApp.yieldActivation(to: target)
-            signal("yielded", "yes")
         }
         let focused = NSApp.isActive && window.isKeyWindow
         if focused != wasFocused {

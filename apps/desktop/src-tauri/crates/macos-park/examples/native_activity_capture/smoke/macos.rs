@@ -6,8 +6,14 @@ use std::{
 };
 
 use objc2_app_kit::NSWorkspace;
+use objc2_core_foundation::CGPoint;
+use objc2_core_graphics::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton};
 
 use super::{Fixture, wait_for};
+
+/// Window x origins, side by side so a click on one never lands on the other.
+const FIRST_WINDOW_X: &str = "120";
+const SECOND_WINDOW_X: &str = "560";
 
 pub const READY_REQUIRED: &str =
   "macOS prerequisite missing: AppKit did not start the Activity fixture window";
@@ -56,8 +62,7 @@ impl Launcher {
     launch.args(["-n", "-W"]);
     if !first {
       // A foreground launch while the first fixture is active can leave no
-      // app active, so nothing can yield to the new one. The active fixture
-      // hands focus over instead.
+      // app active. The harness clicks the new fixture's window instead.
       launch.arg("-g");
     }
     launch
@@ -66,6 +71,11 @@ impl Launcher {
       .arg("--args")
       .arg(directory)
       .arg(caption)
+      .arg(if first {
+        FIRST_WINDOW_X
+      } else {
+        SECOND_WINDOW_X
+      })
       .stdout(Stdio::null())
       .stderr(Stdio::null())
       .spawn()
@@ -108,6 +118,40 @@ fn command_output(program: &str, args: &[&str]) -> Option<String> {
     .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+fn frontmost() -> String {
+  let front = NSWorkspace::sharedWorkspace().frontmostApplication();
+  let bundle = front
+    .as_ref()
+    .and_then(|app| app.bundleIdentifier())
+    .map_or_else(|| "unknown".into(), |bundle| bundle.to_string());
+  let pid = front
+    .as_ref()
+    .and_then(|app| u32::try_from(app.processIdentifier()).ok());
+  format!("bundle={bundle}, PID={pid:?}")
+}
+
+/// The centre of the fixture's on-screen window, in the global top-left
+/// coordinates that CGWindowList reports and mouse events take.
+fn window_centre(target: Target) -> Option<CGPoint> {
+  let bounds =
+    stella_desktop_macos::largest_window_bounds(i32::try_from(target.pid).ok()?)?;
+  Some(CGPoint {
+    x: bounds.x + bounds.width / 2.0,
+    y: bounds.y + bounds.height / 2.0,
+  })
+}
+
+/// A real left click through the HID event tap. macOS 14+ refuses an app's
+/// own activation request without user input, so the switch takes input.
+fn click(point: CGPoint) -> Result<(), String> {
+  for kind in [CGEventType::LeftMouseDown, CGEventType::LeftMouseUp] {
+    let event = CGEvent::new_mouse_event(None, kind, point, CGMouseButton::Left)
+      .ok_or("macOS prerequisite missing: CoreGraphics did not create a mouse event")?;
+    CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+  }
+  Ok(())
+}
+
 impl Fixture {
   pub(super) fn activate(&self, previous: Option<&Self>) -> Result<(), String> {
     const ATTEMPTS: u8 = 3;
@@ -115,50 +159,28 @@ impl Fixture {
     let trusted = stella_desktop_macos::accessibility_trusted();
     let mut refused = "the fixture launch did not make its PID frontmost";
     for attempt in 1..=ATTEMPTS {
-      let phase = if previous.is_some() {
-        "handoff"
-      } else {
-        "launch"
-      };
-      let front = NSWorkspace::sharedWorkspace().frontmostApplication();
-      let front_bundle = front.as_ref().and_then(|app| app.bundleIdentifier());
-      let front_pid = front
-        .as_ref()
-        .and_then(|app| u32::try_from(app.processIdentifier()).ok());
-      println!(
-        "macOS focus {phase} {attempt}/{ATTEMPTS} to fixture PID {}: frontmost bundle={}, PID={front_pid:?}",
-        self.target.pid,
-        front_bundle
-          .as_ref()
-          .map_or_else(|| "unknown".into(), ToString::to_string),
+      let phase = previous.map_or_else(
+        || "launch".to_owned(),
+        |source| format!("click from fixture PID {}", source.target.pid),
       );
-      if let Some(previous) = previous
-        && front_pid != Some(self.target.pid)
-      {
-        if front_pid != Some(previous.target.pid) {
-          refused = "NSWorkspace did not report the source fixture as frontmost";
-          let _elapsed = wait_for(ATTEMPT_WAIT, || {
-            is_foreground(previous.target).then_some(())
-          });
+      println!(
+        "macOS focus {phase} {attempt}/{ATTEMPTS} to fixture PID {}: frontmost before {}",
+        self.target.pid,
+        frontmost(),
+      );
+      if previous.is_some() && !is_foreground(self.target) {
+        let Some(point) = wait_for(ATTEMPT_WAIT, || window_centre(self.target)) else {
+          refused = "CGWindowList listed no on-screen window for the target fixture";
           continue;
-        }
-        let receipt = previous.directory.join("yielded");
-        let _old_receipt = fs::remove_file(&receipt);
-        previous.send(&format!("yield {}", self.target.pid))?;
-        let yielded = wait_for(ATTEMPT_WAIT, || {
-          let value = fs::read_to_string(&receipt).ok()?;
-          let _cleanup = fs::remove_file(&receipt);
-          Some(value)
-        });
-        println!("macOS source fixture yield receipt: {yielded:?}");
-        if !yielded.is_some_and(|value| value.starts_with("yes")) {
-          refused = "the source fixture did not acknowledge yieldActivation(to:)";
-          continue;
-        }
-        self.send("focus")?;
+        };
+        println!(
+          "macOS click target for fixture PID {}: ({:.0}, {:.0})",
+          self.target.pid, point.x, point.y
+        );
+        click(point)?;
       }
       let mut was_frontmost = false;
-      if wait_for(ATTEMPT_WAIT, || {
+      let confirmed = wait_for(ATTEMPT_WAIT, || {
         if !is_foreground(self.target) {
           return None;
         }
@@ -176,8 +198,13 @@ impl Fixture {
         };
         (focused && is_foreground(self.target)).then_some(())
       })
-      .is_some()
-      {
+      .is_some();
+      println!(
+        "macOS focus {phase} {attempt}/{ATTEMPTS} to fixture PID {}: frontmost after {}",
+        self.target.pid,
+        frontmost(),
+      );
+      if confirmed {
         return Ok(());
       }
       refused = if was_frontmost {
@@ -187,7 +214,7 @@ impl Fixture {
           "the untrusted fixture did not acknowledge its key window"
         }
       } else if previous.is_some() {
-        "NSWorkspace did not confirm the target fixture PID after activate()"
+        "NSWorkspace did not confirm the target fixture PID after the click"
       } else {
         "NSWorkspace did not confirm the fixture PID after LaunchServices launch"
       };
