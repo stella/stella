@@ -2809,7 +2809,9 @@ const settleVerifiedParkedItem = async ({
   scopedDb,
   sourceId,
   summary,
-}: SettleVerifiedParkedItemOptions): Promise<KeyedListingItem | undefined> => {
+}: SettleVerifiedParkedItemOptions): Promise<
+  Result<KeyedListingItem | undefined, unknown>
+> => {
   const currentItem =
     current === undefined
       ? undefined
@@ -2836,7 +2838,7 @@ const settleVerifiedParkedItem = async ({
     } else if (currentHeld) {
       summary.heldBefore += 1;
     }
-    return undefined;
+    return Result.ok(undefined);
   }
   const refreshed = await refreshTrackedReconciliationItems(lease.fencedDb, {
     revisionOf: reconciliation.revisionOf,
@@ -2849,11 +2851,11 @@ const settleVerifiedParkedItem = async ({
   switch (refreshed.outcome) {
     case "superseded":
       summary.deferred += 1;
-      return undefined;
+      return Result.ok(undefined);
     case "revision-conflict":
-      throw refreshed.error;
+      return Result.err(refreshed.error);
     case "refreshed":
-      return currentItem;
+      return Result.ok(currentItem);
     default:
       return panic(
         "Unhandled reconciliation refresh outcome",
@@ -2882,7 +2884,7 @@ const retryParkedItems = async ({
   sourceId,
   signal,
   spentWholeSourceSlice,
-}: RetryParkedOptions): Promise<ReconciliationUnitSummary> => {
+}: RetryParkedOptions): Promise<Result<ReconciliationUnitSummary, unknown>> => {
   const summary = emptySummary("parked-retries");
   const due = await selectDueReconciliationItems(scopedDb, {
     sourceId,
@@ -2934,7 +2936,7 @@ const retryParkedItems = async ({
     });
     if (resolved.outcome === "superseded") {
       summary.deferred = candidates.length;
-      return summary;
+      return Result.ok(summary);
     }
   }
   const outstanding = candidates.filter(
@@ -2996,7 +2998,7 @@ const retryParkedItems = async ({
       // Start the item budget once there is a verified listing to act on.
       ingestEndsAtMs ??= now().getTime() + RECONCILIATION_INGEST_BUDGET_MS;
       // db-await-in-loop: settle each item of the bounded retry batch against its verified listing under the lease
-      const current = await settleVerifiedParkedItem({
+      const settled = await settleVerifiedParkedItem({
         cached,
         current: fresh.keyed.get(cached.identityKey),
         lease,
@@ -3007,6 +3009,10 @@ const retryParkedItems = async ({
         sourceId,
         summary,
       });
+      if (settled.isErr()) {
+        return settled;
+      }
+      const current = settled.value;
       if (current === undefined) {
         continue;
       }
@@ -3055,7 +3061,7 @@ const retryParkedItems = async ({
       fetched += 1;
     }
   }
-  return summary;
+  return Result.ok(summary);
 };
 
 type HoldOnRefusal = (error: unknown) => Promise<true>;
@@ -3432,9 +3438,8 @@ const executeReconciliationUnit = async ({
       const resolveSourceContract = createSourceContractResolver(scopedDb);
       switch (unit.type) {
         case "parked-retries":
-          return Result.ok({
-            type: "worked",
-            summary: await retryParkedItems({
+          return (
+            await retryParkedItems({
               adapterKey,
               fetchDelayMs,
               holdOnRefusal,
@@ -3448,8 +3453,8 @@ const executeReconciliationUnit = async ({
               sourceId,
               signal,
               spentWholeSourceSlice,
-            }),
-          });
+            })
+          ).map((summary) => ({ type: "worked", summary }));
         case "textless-detail-rechecks":
           return Result.ok({
             type: "worked",
