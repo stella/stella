@@ -1552,6 +1552,20 @@ const createFamilyMember = (
     usageMetering: config.usageMetering,
     middlewareFor: (attempt) => {
       const send: SendRecord = { outcome: undefined, run: undefined };
+      // The send's adapter calls before its run's current model call: each
+      // model call (a tool loop's next iteration, structured finalization)
+      // starts here, and reached the provider once the count passes it. A
+      // call that failed before it reached the adapter made no model call,
+      // so it has no call record.
+      let adapterCallsBefore = 0;
+      const startModelCall = () => {
+        adapterCallsBefore = attempt.adapterCalls();
+      };
+      // Whether a send's failure or abort cut a model call that reached the
+      // adapter and has no record yet.
+      const cutCallAwaitsRecord = (run: RunAnalyticsState | undefined) =>
+        attempt.adapterCalls() > adapterCallsBefore &&
+        callAwaitsFailureRecord(run);
       // A run parked at an interrupt reaches no terminal hook: its answered
       // call is recorded when its request lets go of it, before the
       // request's own record.
@@ -1590,7 +1604,7 @@ const createFamilyMember = (
         if (run !== undefined) {
           recordAnsweredCall(run);
         }
-        if (callAwaitsFailureRecord(run)) {
+        if (cutCallAwaitsRecord(run)) {
           captureFailedCall({
             durationMs,
             error:
@@ -1620,6 +1634,7 @@ const createFamilyMember = (
         // billable calls within one iteration. Usage is never deduplicated by
         // iteration (the run-level duration spans every iteration and tool).
         onIteration: (ctx) => {
+          startModelCall();
           const run = sendRun(ctx);
           run.iterationStartedAt = monotonic();
           run.finishReason = null;
@@ -1630,6 +1645,7 @@ const createFamilyMember = (
           run.call = { type: "open" };
         },
         onStructuredOutputConfig: (ctx) => {
+          startModelCall();
           const run = sendRun(ctx);
           flushPendingGeneration(run);
           recordAnsweredCall(run);
@@ -1682,7 +1698,7 @@ const createFamilyMember = (
         // made no model call: its request records that end from its scope.
         onAbort: (ctx, { duration }) => {
           const run = takeSendRun(ctx);
-          if (!attempt.dispatched()) {
+          if (attempt.adapterCalls() === 0) {
             return;
           }
           endSendByAbort({
@@ -1696,7 +1712,7 @@ const createFamilyMember = (
           // The SDK rethrows this error to the caller, whose catch reports
           // it.
           bindFailureToRequest(error, attempt.request);
-          if (!attempt.dispatched()) {
+          if (attempt.adapterCalls() === 0) {
             return;
           }
           // The SDK routes a rejection the abort caused (an adapter call the
@@ -1714,7 +1730,7 @@ const createFamilyMember = (
           if (run !== undefined) {
             recordAnsweredCall(run);
           }
-          if (callAwaitsFailureRecord(run)) {
+          if (cutCallAwaitsRecord(run)) {
             captureFailedCall({ durationMs: duration, error: failure, run });
           }
           send.outcome = {
@@ -1728,7 +1744,7 @@ const createFamilyMember = (
         },
         onFinish: (ctx, { usage }) => {
           const run = runs.get(ctx.runId);
-          if (!attempt.dispatched()) {
+          if (attempt.adapterCalls() === 0) {
             runs.delete(ctx.runId);
             return;
           }

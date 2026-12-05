@@ -4,7 +4,7 @@ import type {
   StreamChunk,
   TokenUsage,
 } from "@tanstack/ai";
-import { EventType } from "@tanstack/ai";
+import { EventType, toolDefinition } from "@tanstack/ai";
 import { panic } from "better-result";
 import {
   afterEach,
@@ -1583,41 +1583,46 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       } satisfies AnyTextAdapter;
 
       const hookOrder: string[] = [];
-      const options = {
-        threadId: "test-thread",
-        adapter,
-        messages: [{ role: "user", content: "Reply." }] satisfies Parameters<
-          typeof streamChatChunks
-        >[0]["messages"],
-        middleware: [
-          callbacks.middlewareFor(openTestSend().attempt),
-          {
-            onChunk: (_ctx: ChatMiddlewareContext, chunk: StreamChunk) => {
-              if (chunk.type === EventType.RUN_ERROR) {
-                hookOrder.push("error");
-              }
-            },
-            onUsage: () => {
-              hookOrder.push("usage");
-            },
-          },
-        ],
-      };
-      const stream =
-        mode === "text"
-          ? streamChatChunks(options)
-          : streamChatObject({
-              ...options,
-              outputSchema: {
-                type: "object",
-                properties: { value: { type: "string" } },
-                required: ["value"],
-              },
-            });
       const chunks: StreamChunk[] = [];
-      for await (const chunk of stream) {
-        chunks.push(chunk);
-      }
+      // Sent within a request scope, through the adapter the generation
+      // layer hands a run, so the send knows its model call reached it.
+      await withProviderRequest(unrecordedRequestScope(), async (request) => {
+        const sent = sendThrough(request, adapter);
+        const options = {
+          threadId: "test-thread",
+          adapter: sent.adapter,
+          messages: [{ role: "user", content: "Reply." }] satisfies Parameters<
+            typeof streamChatChunks
+          >[0]["messages"],
+          middleware: [
+            callbacks.middlewareFor(sent.attempt),
+            {
+              onChunk: (_ctx: ChatMiddlewareContext, chunk: StreamChunk) => {
+                if (chunk.type === EventType.RUN_ERROR) {
+                  hookOrder.push("error");
+                }
+              },
+              onUsage: () => {
+                hookOrder.push("usage");
+              },
+            },
+          ],
+        };
+        const stream =
+          mode === "text"
+            ? streamChatChunks(options)
+            : streamChatObject({
+                ...options,
+                outputSchema: {
+                  type: "object",
+                  properties: { value: { type: "string" } },
+                  required: ["value"],
+                },
+              });
+        for await (const chunk of stream) {
+          chunks.push(chunk);
+        }
+      });
       expect(hookOrder).toEqual(
         mode === "text" ? ["error", "usage"] : ["usage", "error"],
       );
@@ -2255,6 +2260,110 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+});
+
+describe("a model call's record belongs to an adapter call", () => {
+  // The run's first call answers with a tool call; the next iteration fails
+  // before it calls the provider (a middleware's config rejects it). Only
+  // the call that reached the adapter has a record.
+  test("an iteration that fails before its model call records no call", async () => {
+    const { createTanStackAIAnalyticsCallbacks } =
+      await loadTanStackAIAnalytics();
+    const events: Parameters<ServerAnalytics["capture"]>[0][] = [];
+    const callbacks = createTanStackAIAnalyticsCallbacks({
+      modelTier: MANAGED_MODEL_TIER.standard,
+      dataClass: "public_corpus",
+      analytics: {
+        capture: (event) => {
+          events.push(event);
+        },
+        flush: async () => undefined,
+        identifyOrganizationGroup: () => undefined,
+      },
+      feature: "chat.stream",
+      orgAIConfig: createOpenAIOrgAIConfig(),
+      traceId: "trace_iteration_before_call",
+    });
+    const adapter = {
+      kind: "text",
+      name: "tool-loop",
+      model: "tool-loop",
+      "~types": {
+        providerOptions: {},
+        inputModalities: ["text"],
+        messageMetadataByModality: {},
+        toolCapabilities: [],
+        toolCallMetadata: {},
+        systemPromptMetadata: undefined,
+      },
+      async *chatStream({ runId, threadId }) {
+        const run = runId ?? "tool-loop-run";
+        yield { type: EventType.RUN_STARTED, runId: run, threadId };
+        yield {
+          type: EventType.TOOL_CALL_START,
+          toolCallId: "call_lookup",
+          toolCallName: "lookup",
+        };
+        yield {
+          type: EventType.TOOL_CALL_ARGS,
+          toolCallId: "call_lookup",
+          delta: "{}",
+        };
+        yield { type: EventType.TOOL_CALL_END, toolCallId: "call_lookup" };
+        yield {
+          type: EventType.RUN_FINISHED,
+          runId: run,
+          threadId,
+          finishReason: "tool_calls",
+          usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12 },
+        };
+      },
+      structuredOutput: () => {
+        throw new Error("This run streams");
+      },
+    } satisfies AnyTextAdapter;
+    const configRejected = new Error("The next call's config was rejected");
+
+    const outcome = await rejectionOf(
+      withProviderRequest(unrecordedRequestScope(), async (request) => {
+        const sent = sendThrough(request, adapter);
+        for await (const _ of streamChatChunks({
+          threadId: "test-thread",
+          adapter: sent.adapter,
+          messages: [{ role: "user", content: "Look it up." }],
+          tools: [
+            toolDefinition({
+              name: "lookup",
+              description: "Look it up",
+            }).server(() => ({ found: false })),
+          ],
+          middleware: [
+            callbacks.middlewareFor(sent.attempt),
+            {
+              name: "second-call-config-rejected",
+              onConfig: (ctx, config) => {
+                if (ctx.phase === "beforeModel" && ctx.iteration > 0) {
+                  throw configRejected;
+                }
+                return config;
+              },
+            },
+          ],
+        })) {
+          // Drain the run so its hooks run.
+        }
+      }),
+    );
+
+    expect(outcome).toBe(configRejected);
+    expect(
+      events.flatMap((event) =>
+        event.event === SERVER_ANALYTICS_EVENTS.aiGeneration
+          ? [event.properties["$ai_is_error"] === true]
+          : [],
+      ),
+    ).toEqual([false]);
   });
 });
 

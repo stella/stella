@@ -189,11 +189,12 @@ export type ProviderAttempt = {
   /** This send's position in its request, from 1. */
   readonly number: number;
   /**
-   * Whether the send opened: its run called the provider adapter. A run cut
-   * before that call sent nothing, and its request ends as one that did not
-   * send.
+   * How many times the send's run has called the provider adapter: once per
+   * model call (a tool loop makes several). The first call opens the send;
+   * a run cut before it sent nothing, and its request ends as one that did
+   * not send.
    */
-  readonly dispatched: () => boolean;
+  readonly adapterCalls: () => number;
   /**
    * Runs `listener` with this send's verdict: at once if the request has
    * decided, otherwise when the next send opens (`retried`) or the request
@@ -203,8 +204,8 @@ export type ProviderAttempt = {
   readonly onVerdict: (listener: ProviderAttemptListener) => void;
 };
 
-/** A send prepared for one run: `dispatch` opens it as the run first calls
- *  the provider adapter, and again is a no-op. */
+/** A send prepared for one run: `dispatch` marks each call its run makes to
+ *  the provider adapter, and the first opens the send. */
 export type ProviderSend = {
   readonly attempt: ProviderAttempt;
   readonly dispatch: () => void;
@@ -218,11 +219,11 @@ type OpenAttempt = {
 const openAttempt = ({
   request,
   number,
-  dispatched,
+  adapterCalls,
 }: {
   request: ProviderRequestIdentity;
   number: number;
-  dispatched: () => boolean;
+  adapterCalls: () => number;
 }): OpenAttempt => {
   let verdict: ProviderAttemptVerdict | undefined;
   const listeners: ProviderAttemptListener[] = [];
@@ -231,7 +232,7 @@ const openAttempt = ({
       [attemptOwner]: true,
       request,
       number,
-      dispatched,
+      adapterCalls,
       onVerdict: (listener) => {
         if (verdict === undefined) {
           listeners.push(listener);
@@ -294,29 +295,28 @@ const openRequest = ({
     request: {
       identity,
       send: () => {
-        let dispatched = false;
+        let adapterCalls = 0;
         const number = sends + 1;
         const prepared = openAttempt({
           request: identity,
           number,
-          dispatched: () => dispatched,
+          adapterCalls: () => adapterCalls,
         });
         return {
           attempt: prepared.attempt,
           dispatch: () => {
-            if (dispatched) {
-              return;
+            if (adapterCalls === 0) {
+              if (ended) {
+                panic("A provider request sends nothing after it ends");
+              }
+              if (number !== sends + 1) {
+                panic("A provider request opens its sends in order");
+              }
+              current?.attempt.settle({ type: "retried" });
+              sends = number;
+              current = { attempt: prepared, phase: "sending" };
             }
-            if (ended) {
-              panic("A provider request sends nothing after it ends");
-            }
-            if (number !== sends + 1) {
-              panic("A provider request opens its sends in order");
-            }
-            dispatched = true;
-            current?.attempt.settle({ type: "retried" });
-            sends = number;
-            current = { attempt: prepared, phase: "sending" };
+            adapterCalls += 1;
           },
         };
       },
