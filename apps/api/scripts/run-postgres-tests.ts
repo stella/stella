@@ -139,7 +139,9 @@ process.exitCode = await runGatedTests({
   exclusiveTestPaths: EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS,
   runnerArguments: parsedWorkers.arguments,
   spawnTestProcess: spawnPostgresTestProcess,
-  prepare: preparePostgresTests,
+  prepare: async () => {
+    await preparePostgresTests({ childEnvironment: {} });
+  },
   validateTestPlan: async (apiRoot, files) => {
     assertTemplateDatabaseTestsAreExclusive();
     clusterExclusivePaths = await classifyPostgresTestIsolation(apiRoot, files);
