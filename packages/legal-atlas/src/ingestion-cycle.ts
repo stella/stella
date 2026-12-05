@@ -71,6 +71,16 @@ export type IngestionCycleTermination =
       unusableAnswer?: UnusableAnswer;
     };
 
+/** A source deferred before fetching. Held turns have no ingestion event. */
+export const PUBLISHER_HELD_OUTCOME = "held";
+
+export type PublisherHeldCycle = {
+  outcome: typeof PUBLISHER_HELD_OUTCOME;
+  heldUntilMs: number;
+  stopKind?: never;
+  pauseReason?: never;
+};
+
 /** Source availability is measured separately from defects. */
 export const INGESTION_STOP_DISPOSITION = {
   [INGESTION_STOP_KIND.SOURCE_UNREACHABLE]: "source_unavailable",
@@ -93,6 +103,7 @@ type IngestionPipelineCounts = {
 
 export type IngestionPipelineResult = IngestionPipelineCounts &
   (
+    | (PublisherHeldCycle & { haltReason: null })
     | (Extract<
         IngestionCycleTermination,
         { outcome: typeof CYCLE_OUTCOME.COMPLETED }

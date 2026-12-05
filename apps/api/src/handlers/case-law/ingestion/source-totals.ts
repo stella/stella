@@ -4,8 +4,12 @@ import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
+import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { SOURCE_TOTAL_BASIS } from "@stll/case-law-ingestion-core/ingestion-types";
-import type { SourceTotalBasis } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  SourceTotalBasis,
+  SourceTotalCount,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import type { HealthConfig, Signal } from "@stll/db-load-gate/health";
 import { classifyFailure } from "@stll/errors";
 import { rejectionCause } from "@stll/errors/rejection-cause";
@@ -32,6 +36,7 @@ import {
   setSharedStatementTimeout,
 } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
+import { readIngestionAdapterActivation } from "@/api/env-ingestion";
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -45,6 +50,10 @@ import {
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import {
+  type CaseLawSourceIngestionLease,
+  withCaseLawSourceIngestionLease,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
   remainingCycleMs,
   startCycleDeadline,
 } from "@/api/lib/legal-search/cycle-deadline";
@@ -55,6 +64,7 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { isPgStatementTimeout, pgErrorFields } from "@/api/lib/pg-error";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
+import { extendPublisherRefusalHold } from "./publisher-refusal-hold";
 import {
   createSourceStoredTotalAdmission,
   SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS,
@@ -1259,6 +1269,65 @@ export const readSourceReportedTotals = async (
         .from(caseLawSources)
         .orderBy(caseLawSources.adapterKey)
         .limit(SOURCE_READ_LIMIT),
+  );
+
+/** Run an operator's count sweep, subject to opt-in for publishers that require it. */
+export const pollActiveSourceTotals = async <T>(
+  keys: readonly string[],
+  poll: (key: string) => Promise<T>,
+  activation = readIngestionAdapterActivation(),
+) => {
+  const active = keys.filter((key) => !isOptInAdapterInactive(key, activation));
+  const pending: Promise<T>[] = [];
+  // Invoke directly so a synchronous callback failure stops dispatch.
+  for (const key of active) {
+    pending.push(poll(key));
+  }
+  return await Promise.all(pending);
+};
+
+export type SourceTotalProbeLease = Pick<
+  CaseLawSourceIngestionLease,
+  "beforeRemoteEffect"
+> & {
+  config: CaseLawSourceIngestionLease["source"]["config"];
+  extendHold: (error: unknown, nowMs: number) => Promise<void>;
+};
+
+type SourceTotalProbeLeaseOptions = {
+  isDraining: () => boolean;
+  minimumHoldMs: number;
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+};
+
+/** Bind the scheduled count to the same leased source configuration as ingestion. */
+export const withSourceTotalProbeLease = async (
+  {
+    isDraining,
+    minimumHoldMs,
+    scopedDb,
+    sourceId,
+  }: SourceTotalProbeLeaseOptions,
+  work: (lease: SourceTotalProbeLease) => Promise<SourceTotalCount | null>,
+): Promise<SourceTotalCount | null> =>
+  await withCaseLawSourceIngestionLease(
+    { scopedDb, sourceId },
+    async (lease) =>
+      lease.source.enabled && !isDraining()
+        ? await work({
+            config: lease.source.config,
+            beforeRemoteEffect: lease.beforeRemoteEffect,
+            extendHold: async (error, nowMs) =>
+              await extendPublisherRefusalHold({
+                error,
+                lease,
+                minimumHoldMs,
+                nowMs,
+                scopedDb,
+              }),
+          })
+        : null,
   );
 
 const sourceStoredTotalHeartbeatFailure = failureSink({

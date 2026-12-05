@@ -51,6 +51,7 @@ type CourtWeightSeedDisposition =
  * Entry order is the flat seed's order, which the seed migrations render.
  */
 const COURT_WEIGHT_SEED_BY_JURISDICTION = {
+  COE: { type: "ranked-by-name", rows: [] },
   CZE: {
     type: "ranked-by-name",
     rows: [
@@ -336,16 +337,15 @@ export const courtWeightMapFromSeed = (): CourtWeightMap => {
   return map;
 };
 
-/**
- * One jurisdiction's seeded entries, highest tier first. A jurisdiction the
- * seed does not declare is a programming error here, never an empty rank: a
- * caller handed no entries would exercise the unseeded path by accident.
- */
+/** One declared jurisdiction's seeded entries, highest tier first. */
 export const seededCourtWeightEntries = (
   country: CaseLawJurisdiction,
-): readonly CourtWeightEntry[] =>
-  courtWeightMapFromSeed().get(country) ??
-  panic(`court weight seed declares no jurisdiction ${country}`);
+): readonly CourtWeightEntry[] => {
+  const patterns = seededPatterns(COURT_WEIGHT_SEED_BY_JURISDICTION[country]);
+  return patterns
+    .map((pattern) => compile({ country, ...pattern }))
+    .toSorted(compareCourtWeightPrecedence);
+};
 
 /** Every seeded entry across jurisdictions, in precedence order. */
 export const courtWeightEntriesFromSeed = (): CourtWeightEntry[] =>
@@ -433,9 +433,12 @@ export const courtWeightSeedSql = (
  * job.
  */
 export const courtWeightJurisdictionSeedSql = (country: string): string => {
+  if (!isCaseLawJurisdiction(country)) {
+    return panic(`court weight seed declares no jurisdiction ${country}`);
+  }
   const rows = COURT_WEIGHT_SEED.filter((row) => row.country === country);
   if (rows.length === 0) {
-    return panic(`court weight seed declares no jurisdiction ${country}`);
+    return "";
   }
   const values = seedValuesSql(rows);
   return [seedUpdateSql(values), seedInsertSql(values, rows.length)].join(

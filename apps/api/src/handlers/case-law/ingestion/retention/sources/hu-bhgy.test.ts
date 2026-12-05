@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
 import { validateAst } from "@stll/case-law-parsers/validate-ast";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 
 import {
@@ -73,6 +74,56 @@ describe("hu-bhgy retention projection", () => {
   if (policy.type !== "checked") {
     expect.unreachable("The registered source checks retained text");
   }
+
+  test.each(["within-budget", "oversized"] as const)(
+    "keeps the original Word paragraph stream with %s styles",
+    async (styleSize) => {
+      const archive = new ZipArchive();
+      archive.set(
+        "word/document.xml",
+        `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                     xmlns:x="urn:unsupported">
+          <w:body>
+            <w:p><w:r><w:t>Indokolás</w:t></w:r></w:p>
+            <w:moveFrom><w:p><w:r><w:t>Áthelyezett szöveg</w:t></w:r></w:p></w:moveFrom>
+            <w:p><w:r><w:rPr><w:rStyle w:val="Rejtett"/></w:rPr><w:t>Korábbi bekezdés</w:t></w:r></w:p>
+            <mc:AlternateContent>
+              <mc:Choice Requires="x"><w:p><w:r><w:t>Első változat</w:t></w:r></w:p></mc:Choice>
+              <mc:Choice Requires="w"><w:p><w:r><w:t>Második változat</w:t></w:r></w:p></mc:Choice>
+              <mc:Fallback><w:p><w:r><w:t>Tartalék változat</w:t></w:r></w:p></mc:Fallback>
+            </mc:AlternateContent>
+          </w:body>
+        </w:document>`,
+      );
+      archive.set(
+        "word/styles.xml",
+        `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:style w:type="character" w:styleId="Rejtett"><w:rPr><w:vanish/></w:rPr></w:style>
+          ${styleSize === "oversized" ? " ".repeat(8 * 1024 * 1024) : ""}
+        </w:styles>`,
+      );
+      const sourceRaw = encodeSourceRawEnvelope({
+        document: Buffer.from(await archive.generate()).toString("base64"),
+      });
+
+      expect(await policy.project(sourceRaw, { sourceRawObjects: {} })).toEqual(
+        {
+          type: "source",
+          source: {
+            type: "paragraphs",
+            paragraphs: [
+              "Indokolás",
+              "Áthelyezett szöveg",
+              "Korábbi bekezdés",
+              "Első változat",
+              "Második változat",
+            ],
+          },
+        },
+      );
+    },
+  );
 
   test.each(DOCUMENTS.map((fixture) => [fixture.name, fixture] as const))(
     "the parsed decision keeps the file's text: %s",

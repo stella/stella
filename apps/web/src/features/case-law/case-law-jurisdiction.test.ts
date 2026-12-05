@@ -41,4 +41,9 @@ describe("case-law launch readiness", () => {
     expect(publicCaseLawCountryFromParam("eu") === "EU").toBe(true);
     expect(publicCaseLawPageCountryFromParam("eu") === "EU").toBe(true);
   });
+
+  test("the Council of Europe cannot open public search or pages while admission is pending", () => {
+    expect(publicCaseLawCountryFromParam("coe")).toBeNull();
+    expect(publicCaseLawPageCountryFromParam("coe")).toBeNull();
+  });
 });

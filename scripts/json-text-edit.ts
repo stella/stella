@@ -1,8 +1,9 @@
 // Surgical edits to a JSON document's *text*.
 //
-// Two repo guards must change a handful of string values inside a JSON file and
-// leave every other byte identical: the bun.lock workspace-version synchronizer
-// and the root package.json resolution fixer. `JSON.parse` + `JSON.stringify`
+// Repo guards must change a handful of string values inside a JSON file and
+// leave every other byte identical: the bun.lock workspace-version synchronizer,
+// the root package.json resolution fixer and the dependency patch re-keyer.
+// `JSON.parse` + `JSON.stringify`
 // reformats the whole file (and bun.lock is not even strict JSON); a regex
 // matches nested lookalikes. Walking the structure to the exact string token,
 // then splicing, is the only approach that is both precise and format-preserving.
@@ -72,18 +73,24 @@ export const stringTokenAt = (text: string, start: number): JsonStringToken => {
   throw new JsonTextEditError(`unterminated JSON string at offset ${start}`);
 };
 
+export type JsonPropertyEntry = {
+  readonly key: JsonStringToken;
+  readonly valueStart: number;
+};
+
 /**
- * Offset of the value of `property` declared directly on the object starting at
- * `objectStart`. Nested objects are skipped by depth, so a same-named property
- * one level down can never be mistaken for the requested one.
+ * The key token and value offset of `property` declared directly on the object
+ * starting at `objectStart`. Nested objects are skipped by depth, so a
+ * same-named property one level down can never be mistaken for the requested
+ * one.
  */
-export const directPropertyValue = ({
+export const directPropertyEntry = ({
   label,
   missingMessage,
   objectStart,
   property,
   text,
-}: DirectPropertyOptions): number => {
+}: DirectPropertyOptions): JsonPropertyEntry => {
   if (text[objectStart] !== "{") {
     throw new JsonTextEditError(`expected object at offset ${objectStart}`);
   }
@@ -96,7 +103,7 @@ export const directPropertyValue = ({
       if (depth === 1) {
         const colon = skipWhitespace(text, token.end);
         if (text[colon] === ":" && token.value === property) {
-          return skipWhitespace(text, colon + 1);
+          return { key: token, valueStart: skipWhitespace(text, colon + 1) };
         }
       }
       index = token.end;
@@ -114,6 +121,10 @@ export const directPropertyValue = ({
       `${label} is missing property ${JSON.stringify(property)}`,
   );
 };
+
+/** Offset of the value of `property`; see `directPropertyEntry`. */
+export const directPropertyValue = (options: DirectPropertyOptions): number =>
+  directPropertyEntry(options).valueStart;
 
 export const rootObjectStart = (text: string, label: string): number => {
   const start = skipWhitespace(text, 0);

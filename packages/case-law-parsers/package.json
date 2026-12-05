@@ -39,6 +39,10 @@
       "types": "./src/citation-scopes.ts",
       "import": "./src/citation-scopes.ts"
     },
+    "./coe-echr": {
+      "types": "./src/coe-echr.ts",
+      "import": "./src/coe-echr.ts"
+    },
     "./court-paragraph-numbers": {
       "types": "./src/court-paragraph-numbers.ts",
       "import": "./src/court-paragraph-numbers.ts"

@@ -266,6 +266,17 @@ test("two stored spellings of one type collapse into one canonical bucket with t
   ]);
 });
 
+test("the same French spellings fold into distinct buckets only for HUDOC", () => {
+  const stated = [bucket("arrêt", 3), bucket("décision", 2)];
+  expect(foldStatedDecisionTypeBuckets(stated, "CZE")).toEqual([
+    { value: "other", label: null, count: 5 },
+  ]);
+  expect(foldStatedDecisionTypeBuckets(stated, "COE")).toEqual([
+    { value: "judgment", label: null, count: 3 },
+    { value: "decision", label: null, count: 2 },
+  ]);
+});
+
 test("stored casings, joined lists and docket numbers collapse safely into canonical buckets", () => {
   expect(
     foldStatedDecisionTypeBuckets([

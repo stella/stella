@@ -50,6 +50,10 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
 import {
+  libraryUseOperationKey,
+  recordLibraryUsesAfterCommit,
+} from "@/api/lib/templates/library-usage/record";
+import {
   ModelRunCapError,
   modelRunCapRefusal,
   startModelRun,
@@ -486,6 +490,24 @@ const createDocumentReviewRun = createSafeHandler(
                 cause: enqueued.error,
               }),
             );
+          }
+
+          // A review run against a saved playbook is one use of it, counted
+          // once the run is queued; positions confirmed for this run alone
+          // name no playbook.
+          const { definitionId } = checked.playbook;
+          if (definitionId !== null) {
+            await recordLibraryUsesAfterCommit({
+              safeDb: checked.safeDb,
+              organizationId: checked.organizationId,
+              userId: checked.userId,
+              uses: [
+                {
+                  item: { kind: "playbook", id: definitionId },
+                  operationKey: libraryUseOperationKey("playbook-run", runId),
+                },
+              ],
+            });
           }
 
           return Result.ok({ runId });

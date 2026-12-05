@@ -64,6 +64,7 @@ const EU_OFFICIAL_LANGUAGES = [
 const CASE_LAW_DOCUMENT_LANGUAGES = {
   AUT: { primary: "de", languages: ["de", "en"] },
   BRA: { primary: "pt", languages: ["pt", "en"] },
+  COE: { primary: null, languages: ["en", "fr"] },
   CZE: { primary: "cs", languages: ["cs", "en"] },
   EU: { primary: null, languages: EU_OFFICIAL_LANGUAGES },
   GBR: { primary: "en", languages: ["en"] },

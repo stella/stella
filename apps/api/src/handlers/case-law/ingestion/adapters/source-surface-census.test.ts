@@ -39,6 +39,7 @@ import {
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
+  IngestionResult,
   LegacyRawShape,
   SourceSurfaceDisposition,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -49,6 +50,8 @@ import {
   type SourceRegistrationKey,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import baseline from "@/api/handlers/case-law/ingestion/adapters/source-surface-backlog-baseline.json";
+import { planSourceRawPayload } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
+import { toSafeId } from "@/api/lib/branded-types";
 import { readGzipJson } from "@/api/lib/gzip-json";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -57,6 +60,7 @@ import {
   type AtRisFixtureAdapter,
   brTjdftFixture,
   brTstAcordaoFixture,
+  coeEchrFixture,
   czIsirFixture,
   czNsFixture,
   czNsSbirkaFixture,
@@ -180,6 +184,7 @@ const SURFACE_EVIDENCE = {
   [ADAPTER_KEYS.AT_BKS]: atRisEvidence(ADAPTER_KEYS.AT_BKS),
   [ADAPTER_KEYS.AT_FINDOK]: [{ kind: "built", fixture: atFindokFixture }],
   [ADAPTER_KEYS.EU_ECJ]: [{ kind: "built", fixture: euEcjFixture }],
+  [ADAPTER_KEYS.COE_ECHR]: [{ kind: "built", fixture: coeEchrFixture }],
   [ADAPTER_KEYS.HU_BHGY]: [{ kind: "built", fixture: huBhgyFixture }],
   [ADAPTER_KEYS.UK_FCL]: [{ kind: "built", fixture: ukFclFixture }],
   [ADAPTER_KEYS.PL_KIO]: [{ kind: "built", fixture: plKioFixture }],
@@ -197,6 +202,12 @@ const SURFACE_EVIDENCE = {
 // ── Reading a stored raw back into part names ────────────
 
 const FIXTURES_DIR = new URL("__fixtures__/", import.meta.url);
+const SOURCE_ID = toSafeId<"caseLawSource">(
+  "00000000-0000-7000-8000-000000000001",
+);
+const DECISION_ID = toSafeId<"caseLawDecision">(
+  "00000000-0000-7000-8000-000000000002",
+);
 
 const LEGACY_SHAPES_BY_ADAPTER = new Map<string, readonly LegacyRawShape[]>(
   Object.entries(LEGACY_RAW_SHAPES),
@@ -274,6 +285,22 @@ const pageRecordingNames = async (
   return [...names];
 };
 
+const builtDecisionNames = (
+  adapter: SourceRegistrationKey,
+  decision: IngestionResult,
+): readonly string[] => {
+  const payload = planSourceRawPayload({
+    result: decision,
+    sourceId: SOURCE_ID,
+    decisionId: DECISION_ID,
+  })?.payload;
+  return storedNamesOf(
+    adapter,
+    typeof payload === "string" ? payload : new TextDecoder().decode(payload),
+    decision.sourceRawContentType ?? null,
+  );
+};
+
 const evidenceNames = async (
   adapter: SourceRegistrationKey,
 ): Promise<readonly string[]> => {
@@ -287,13 +314,7 @@ const evidenceNames = async (
     switch (evidence.kind) {
       case "built": {
         const decision = await evidence.fixture().buildDecision();
-        add(
-          storedNamesOf(
-            adapter,
-            decision.sourceRaw ?? "",
-            decision.sourceRawContentType ?? null,
-          ),
-        );
+        add(builtDecisionNames(adapter, decision));
         break;
       }
       case "page-recording":
@@ -338,6 +359,18 @@ const surfacesOf = (
 const SURFACE_KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
 // ── Invariants ───────────────────────────────────────────
+
+test("the census ignores sidecars when raw bytes replace their envelope", async () => {
+  const decision = await coeEchrFixture().buildDecision();
+  const names = builtDecisionNames(ADAPTER_KEYS.COE_ECHR, decision);
+  expect(names).toContain("document");
+
+  const namesWithRawBytes = builtDecisionNames(ADAPTER_KEYS.COE_ECHR, {
+    ...decision,
+    sourceRawBytes: new TextEncoder().encode("%PDF-1.7"),
+  });
+  expect(namesWithRawBytes).toEqual([]);
+});
 
 describe("every adapter accounts for the surfaces its publisher serves", () => {
   test.each(DECLARED_ADAPTER_KEYS)(

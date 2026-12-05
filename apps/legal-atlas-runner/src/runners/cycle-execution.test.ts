@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { panic } from "better-result";
+import { describe, expect, mock, test } from "bun:test";
 
 import {
   AdapterFetchError,
@@ -11,11 +12,13 @@ import {
   INGESTION_STOP_KIND,
   type IngestionPipelineResult,
   type IngestionStopKind,
+  PUBLISHER_HELD_OUTCOME,
 } from "@stll/legal-atlas/ingestion-cycle";
 import {
   UnusableAnswer,
   unusableAnswerVerdict,
 } from "@stll/legal-atlas/unusable-answer";
+import { DAY_IN_MS } from "@stll/time";
 
 import { executeIngestionCycle } from "./cycle-execution";
 import {
@@ -24,6 +27,7 @@ import {
   CYCLE_CADENCE_DELAY_MS,
   CYCLE_PRODUCTIVITY,
   cycleMadeProgress,
+  type CycleResult,
   type FailureRun,
   INITIAL_CADENCE_STREAKS,
   INITIAL_STALL_ALERT,
@@ -55,7 +59,64 @@ const pipelineStop = (
   stopKind,
 });
 
+/** Health records only cycles that reached the publisher. */
+const recordedCycle = (cycle: CycleResult) =>
+  cycle.outcome === PUBLISHER_HELD_OUTCOME
+    ? panic("Expected a cycle that reached the publisher")
+    : cycle;
+
 describe("runner cycle and loop wiring", () => {
+  test("a publisher hold carries its deadline without reporting cycle progress", async () => {
+    const heldUntilMs = Date.parse("2100-01-01T00:00:00Z");
+    const recordPages = mock(() => undefined);
+    const describeFailure = mock(() => ({
+      stopKind: INGESTION_STOP_KIND.INTERNAL_ERROR,
+      message: "Unexpected cycle failure",
+    }));
+    const execution = await executeIngestionCycle({
+      cursorBefore: "cursor-1",
+      recordPages,
+      describeFailure,
+      runPipeline: async () => ({
+        outcome: "held",
+        heldUntilMs,
+        haltReason: null,
+        inserted: 0,
+        skipped: 0,
+        searchVectorFailures: 0,
+        s3UploadFailures: 0,
+        pagesProcessed: 0,
+        nextCursor: "cursor-1",
+      }),
+    });
+    expect(execution.cycle).toMatchObject({ outcome: "held", heldUntilMs });
+    expect(cycleMadeProgress(execution.cycle)).toBe(false);
+    expect(recordPages).not.toHaveBeenCalled();
+    expect(describeFailure).not.toHaveBeenCalled();
+    const stallAlert = { noProgressStreak: 2, captured: true };
+    const stalledAdapters = new Map<string, IngestionStopKind>([
+      ["coe-echr", INGESTION_STOP_KIND.PUBLISHER_REFUSAL],
+    ]);
+    expect(
+      stepAdapterCycleHealth({
+        adapterKey: "coe-echr",
+        cycle: execution.cycle,
+        stallAlert,
+        stalledAdapters,
+        threshold: 5,
+      }).stall,
+    ).toEqual({ state: stallAlert, sustained: null, capture: false });
+    expect(stalledAdapters.get("coe-echr")).toBe(
+      INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    );
+    const cadenceStreaks = { quietCycles: 2, unproductiveCycles: 0 };
+    expect(stepCadence(cadenceStreaks, execution.cycle)).toMatchObject({
+      streaks: cadenceStreaks,
+      cadence: "fast",
+      unproductiveRescan: null,
+    });
+  });
+
   test.each(["pl-tk", "pl-kio", "eu-ecj"])(
     "a 72-hour %s hold records its deadline and is counted as sustained",
     async (adapterKey) => {
@@ -90,7 +151,7 @@ describe("runner cycle and loop wiring", () => {
         if (poll === 0) {
           expect(errorMessage).toBe(reason);
         }
-        const step = health.step(adapterKey, cycle);
+        const step = health.step(adapterKey, recordedCycle(cycle));
         expect(step.stopKind).toBe(INGESTION_STOP_KIND.PUBLISHER_REFUSAL);
         expect(step.disposition).toBe("source_unavailable");
         expect(step.stall.sustained).toBe(poll === 4 ? 5 : null);
@@ -139,7 +200,7 @@ describe("runner cycle and loop wiring", () => {
           throw new Error("Escalation completed the listing page");
         },
       });
-      const healthStep = health.step("pl-kio", cycle);
+      const healthStep = health.step("pl-kio", recordedCycle(cycle));
       expect(cycleMadeProgress(cycle)).toBe(attempt === 6);
       expect(healthStep.stall.sustained).toBe(attempt === 5 ? 5 : null);
       now += sixHours;
@@ -608,5 +669,25 @@ describe("the adapter loop's wait after failed cycles", () => {
     expect(
       stepLoopWait({ run, pass: { type: "lease-busy" }, cadenceDelayMs: 7000 }),
     ).toEqual({ run, delayMs: 5000 });
+  });
+
+  test("a publisher hold keeps the run and waits until it lifts, within the fast and caught-up delays", () => {
+    const run: FailureRun = {
+      failures: 2,
+      failureClass: "transient",
+      classFailures: 2,
+    };
+    const waitFor = (heldForMs: number) =>
+      stepLoopWait({
+        run,
+        pass: { type: "publisher-held", heldForMs },
+        cadenceDelayMs: 7000,
+      });
+    expect(waitFor(90_000)).toEqual({ run, delayMs: 90_000 });
+    // A hold that has just lifted, or lifted already, waits the fast cadence.
+    expect(waitFor(1000)).toEqual({ run, delayMs: 5000 });
+    expect(waitFor(-30_000)).toEqual({ run, delayMs: 5000 });
+    // A hold longer than a day is looked at again after the caught-up delay.
+    expect(waitFor(3 * DAY_IN_MS)).toEqual({ run, delayMs: DAY_IN_MS });
   });
 });

@@ -115,6 +115,10 @@
       "types": "./src/publisher-page.ts",
       "import": "./src/publisher-page.ts"
     },
+    "./publisher-refusal-hold": {
+      "types": "./src/publisher-refusal-hold.ts",
+      "import": "./src/publisher-refusal-hold.ts"
+    },
     "./publisher-request-gate-hook": {
       "types": "./src/publisher-request-gate-hook.ts",
       "import": "./src/publisher-request-gate-hook.ts"
@@ -178,6 +182,10 @@
     "./publisher-response": {
       "types": "./src/publisher-response.ts",
       "import": "./src/publisher-response.ts"
+    },
+    "./publisher-refusal.test-helper": {
+      "types": "./src/publisher-refusal.test-helper.ts",
+      "import": "./src/publisher-refusal.test-helper.ts"
     },
     "./publisher-nalus": {
       "types": "./src/publisher-nalus.ts",

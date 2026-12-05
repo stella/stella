@@ -68,6 +68,7 @@ export default createSafeHandler(
         buffer,
         name: body.name,
         parentId: body.parentId ?? null,
+        style: { kind: "built_in_style" },
       }),
     );
 

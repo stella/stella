@@ -10,7 +10,7 @@ import {
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
-import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import type { SearchHistoryCountry } from "@stll/api-contract/search-history-identity";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -243,7 +243,7 @@ const recordEntry = async (
 const recordQuery = async (
   fixture: HistoryFixture,
   query: string,
-  country: CaseLawJurisdiction = "CZE",
+  country: SearchHistoryCountry = "CZE",
 ) => await recordEntry(fixture, { kind: "search", query, country });
 
 if (!databaseUrl || !enabled) {
@@ -404,7 +404,7 @@ if (!databaseUrl || !enabled) {
             }),
           ),
         ).toEqual({ deleted: 1 });
-        const importCountry = async (country: CaseLawJurisdiction) =>
+        const importCountry = async (country: SearchHistoryCountry) =>
           await importEntries.handler(
             createTestHandlerContext<
               Parameters<typeof importEntries.handler>[0]
@@ -748,7 +748,7 @@ if (!databaseUrl || !enabled) {
           lookupKey: scopedKey,
           deletedAt: new Date(testClock.now()),
         });
-        const restore = async (country: CaseLawJurisdiction) =>
+        const restore = async (country: SearchHistoryCountry) =>
           await importEntries.handler(
             createTestHandlerContext<
               Parameters<typeof importEntries.handler>[0]
@@ -1458,7 +1458,7 @@ if (!databaseUrl || !enabled) {
               }),
           );
         };
-        const filed = async (country: CaseLawJurisdiction) =>
+        const filed = async (country: SearchHistoryCountry) =>
           (await readHistory(fixture, { country })).items.map(
             (item) => item.kind,
           );

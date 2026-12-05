@@ -10,7 +10,8 @@ import { panic } from "better-result";
  * only an explicit unkeyable outcome may retire it and close the difference.
  *
  * Every read is bounded and scoped to one source. Nothing here contacts a
- * publisher; the payload is stored verbatim so a retry needs no listing walk.
+ * publisher. The verbatim payload is available to retries that can use it
+ * directly and is retained when a retry needs a fresh listing.
  */
 import {
   and,
@@ -19,6 +20,7 @@ import {
   gt,
   inArray,
   like,
+  lt,
   lte,
   ne,
   sql,
@@ -51,6 +53,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { PUBLICATION_RANGE_PREFIX } from "@/api/lib/case-law/publication-ranges";
 import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";
+import { pgTimestampCursorBoundary } from "@/api/lib/db-pagination";
 import {
   lockCaseLawReconciliationItem,
   lockCaseLawReconciliationListings,
@@ -64,6 +67,7 @@ import {
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
 import { logger } from "@/api/lib/observability/logger";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import {
   matchesReconciliationRevision,
@@ -910,6 +914,60 @@ export const resolveReconciliationItems = async (
     }
   }
   return { outcome: "recorded" };
+};
+
+type DeferParkedSliceRetriesInput = ReconciliationLease & {
+  slice: string;
+  retryAt: Date;
+};
+
+/** One failed listing affects every queued retry for that slice, across batches. */
+export const deferParkedSliceRetries = async (
+  scopedDb: ScopedDb,
+  { sourceId, leaseToken, slice, retryAt }: DeferParkedSliceRetriesInput,
+): Promise<void> => {
+  await scopedDb(async (tx) => {
+    if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
+      return;
+    }
+    const plan = replayWrite(caseLawReconciliationItems, {
+      nextAttemptAt: retryAt,
+    });
+    const deferred = tx.$with("deferred").as(
+      tx
+        .update(caseLawReconciliationItems)
+        .set(plan.set)
+        .where(
+          and(
+            plan.setWhere,
+            eq(caseLawReconciliationItems.sourceId, sourceId),
+            eq(caseLawReconciliationItems.slice, slice),
+            eq(
+              caseLawReconciliationItems.status,
+              RECONCILIATION_ITEM_STATUS.PARKED,
+            ),
+            // The new deadline comes from the retry clock, so milliseconds are exact.
+            lt(
+              caseLawReconciliationItems.nextAttemptAt,
+              pgTimestampCursorBoundary({
+                type: "pgTimestampCursor",
+                value: retryAt.toISOString(),
+                precision: "milliseconds",
+              }),
+            ),
+          ),
+        )
+        .returning({ id: caseLawReconciliationItems.id }),
+    );
+    const rows = await tx
+      .with(deferred)
+      .select({ deferredItems: count() })
+      .from(deferred);
+    await recordSystemAudit(tx, "system:case-law-parked-retry-deferral", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: rows.at(0) ?? panic("Parked retry audit count is missing"),
+    });
+  });
 };
 
 export type SelectDueReconciliationItemsInput = {
