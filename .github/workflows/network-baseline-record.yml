@@ -73,7 +73,7 @@ jobs:
   record:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: read
@@ -139,7 +139,7 @@ jobs:
         uses: ./.github/actions/flaky-test-quarantine
 
       - name: Record network baseline
-        timeout-minutes: 8
+        timeout-minutes: 14
         env:
           E2E_EXECUTION_PROFILE: network-baseline
           E2E_EXPECT_DEV_ROUTES: "false"
