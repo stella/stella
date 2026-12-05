@@ -64,3 +64,60 @@ test("keeps an upstream pause when its first shared write fails", async () => {
     retryAfterSeconds: 40,
   });
 });
+
+test("a pause published while another is stored sets the wait a caller is told", async () => {
+  let available = false;
+  const budget = createSbirkaRequestBudget({
+    now: () => 0,
+    slot: "unit-cooldown-extended",
+    client: async () => {
+      if (!available) {
+        return await brokenStore();
+      }
+      return {
+        send: (_command, args) => {
+          if (args.at(-1) === "40000") {
+            // A later response asks for a longer pause meanwhile.
+            void budget.onBlocked(120);
+          }
+          return 1;
+        },
+      };
+    },
+  });
+  await budget.onBlocked(40);
+  available = true;
+  expect(await budget.reserveRequest(actor)).toEqual({
+    allowed: false,
+    retryAfterSeconds: 120,
+  });
+});
+
+test("a reservation whose caller stopped while the store connected is never sent", async () => {
+  const ready = Promise.withResolvers<undefined>();
+  const stop = new AbortController();
+  let sent = 0;
+  const budget = createSbirkaRequestBudget({
+    now: () => 0,
+    slot: "unit-reservation-stopped",
+    client: async () => {
+      await ready.promise;
+      return {
+        send: () => {
+          sent += 1;
+          return 0;
+        },
+      };
+    },
+  });
+  const reservation = budget.reserveRequest(actor, stop.signal);
+  stop.abort();
+  expect(await reservation).toEqual({
+    allowed: false,
+    retryAfterSeconds: 30,
+  });
+  ready.resolve(undefined);
+  await ready.promise;
+  await Promise.resolve();
+  expect(sent).toBe(0);
+});

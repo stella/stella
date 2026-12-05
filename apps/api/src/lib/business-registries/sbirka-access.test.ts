@@ -134,6 +134,37 @@ test("coalesces overlapping lookups and refreshes the listing before the subject
   expect(fetchedSubjects).toEqual([publicIco, publicIco]);
 });
 
+test("a caller joining another actor's listing gets its own budget's answer, not the other's refusal", async () => {
+  const subjectResponse = Promise.withResolvers<undefined>();
+  const askedBy: string[] = [];
+  const list = createSbirkaFilingsCache({
+    now: () => 0,
+    createClient: ({ actor }) => ({
+      findSubject: async () => {
+        askedBy.push(actor.userId);
+        if (actor.userId === "user-a") {
+          await subjectResponse.promise;
+          return Result.err(
+            new SbirkaUpstreamUnavailableError({
+              message: "The register request budget is busy.",
+              retryAfterSeconds: 40,
+            }),
+          );
+        }
+        return Result.ok(publicSubject);
+      },
+      listFilings: async () => Result.ok([filing]),
+    }),
+  });
+  const first = list(caller("user-a"));
+  const second = list(caller("user-b"));
+  subjectResponse.resolve(undefined);
+  const [refused, answered] = await Promise.all([first, second]);
+  expect(refused.isErr()).toBe(true);
+  expect(answered).toEqual(Result.ok([filing]));
+  expect(askedBy).toEqual(["user-a", "user-b"]);
+});
+
 test("retries a transient upstream refusal without asking for the same subject again", async () => {
   const refusal = Result.err(
     new SbirkaUpstreamUnavailableError({

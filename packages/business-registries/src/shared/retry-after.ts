@@ -31,6 +31,10 @@ export const parseRetryAfterMs = ({
   if (seconds.isOk()) {
     return Math.min(seconds.value * 1000, MAX_RETRY_AFTER_MS);
   }
+  // A delta too long for a safe integer is still a delta: the longest pause.
+  if (/^\d+$/u.test(trimmed)) {
+    return MAX_RETRY_AFTER_MS;
+  }
   // HTTP-date is IMF-fixdate rather than an ISO Temporal grammar. Date is the
   // platform parser for this legacy protocol form.
   const dateMs = new Date(trimmed).getTime();

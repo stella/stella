@@ -189,9 +189,12 @@ const retryAfterSecondsOf = (headers: Headers): number | null => {
     : Math.max(1, Math.ceil(milliseconds / 1000));
 };
 
-const blocked = (headers: Headers): SbirkaBlocked => ({
+const blocked = (
+  headers: Headers,
+  retryAfterSeconds = retryAfterSecondsOf(headers),
+): SbirkaBlocked => ({
   type: "blocked",
-  retryAfterSeconds: retryAfterSecondsOf(headers) ?? DEFAULT_RETRY_SECONDS,
+  retryAfterSeconds: retryAfterSeconds ?? DEFAULT_RETRY_SECONDS,
 });
 
 /**
@@ -220,11 +223,10 @@ export const readSbirkaHop = (
         : invalidPage(),
     );
   }
-  if (
-    BLOCKED_STATUS_CODES.has(status) ||
-    retryAfterSecondsOf(headers) !== null
-  ) {
-    return Result.ok(blocked(headers));
+  // Read once: the pause chosen is the pause published.
+  const retryAfterSeconds = retryAfterSecondsOf(headers);
+  if (BLOCKED_STATUS_CODES.has(status) || retryAfterSeconds !== null) {
+    return Result.ok(blocked(headers, retryAfterSeconds));
   }
   if (status === 404 && request.kind === "detail") {
     return Result.err(

@@ -326,8 +326,22 @@ export const createSbirkaFilingsCache = ({
     }
     return await client.listFilings(subjectId);
   };
+  const settles = (result: ListResult) =>
+    result.isOk() ||
+    result.error._tag === "company_not_found" ||
+    result.error._tag === "no_filings";
   return async (options: SbirkaListOptions): Promise<ListResult> => {
     const { ico, permit } = options;
+    const remember = async (loading: Promise<ListResult>) => {
+      const result = await loading;
+      if (settles(result)) {
+        filings.set(ico, {
+          expiresAt: now() + FILINGS_CACHE_MS,
+          value: result,
+        });
+      }
+      return result;
+    };
     assertThirdPartyOutboundPermit(permit);
     const cached = filings.get(ico);
     if (cached !== undefined && cached.expiresAt > now()) {
@@ -335,7 +349,10 @@ export const createSbirkaFilingsCache = ({
     }
     const existing = inFlight.get(ico);
     if (existing !== undefined) {
-      return await existing;
+      const joined = await existing;
+      // A shared answer serves every caller; a refusal was decided by the
+      // first caller's budget, so this caller asks with its own.
+      return settles(joined) ? joined : await remember(load(options));
     }
     if (inFlight.size >= IN_FLIGHT_LIST_LIMIT) {
       return Result.err(
@@ -349,18 +366,7 @@ export const createSbirkaFilingsCache = ({
       inFlight.delete(ico);
     });
     inFlight.set(ico, pending);
-    const result = await pending;
-    if (
-      result.isOk() ||
-      result.error._tag === "company_not_found" ||
-      result.error._tag === "no_filings"
-    ) {
-      filings.set(ico, {
-        expiresAt: now() + FILINGS_CACHE_MS,
-        value: result,
-      });
-    }
-    return result;
+    return await remember(pending);
   };
 };
 

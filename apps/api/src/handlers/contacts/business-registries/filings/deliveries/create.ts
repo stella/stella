@@ -69,6 +69,9 @@ const createBusinessRegistryFilingDelivery = createSafeRootHandler(
       consumesServices: true,
     },
     access: "read",
+    // The register's pages, the attachment download, the scan and the
+    // store run in one request; the CLI waits for all of them.
+    requestTimeoutMs: 120_000,
     body: sbirkaFilingDeliveryBodySchema,
     response: safeHandlerResponseSchemas(fileDeliverySchema),
   },

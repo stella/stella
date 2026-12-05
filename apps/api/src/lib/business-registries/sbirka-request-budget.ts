@@ -110,12 +110,23 @@ export const createSbirkaRequestBudget = ({
   const cooldownKey = key("cooldown");
   // Retain a block locally while the shared store cannot acknowledge it.
   let pendingCooldownUntil = 0;
+  // The latest pause this process has seen, kept after it is stored, so a
+  // caller is never told a shorter wait than a newer pause asks for.
+  let latestCooldownUntil = 0;
   const command = async (args: string[], signal?: AbortSignal) =>
-    await withTimeout(async () => await (await client()).send("EVAL", args), {
-      label: "Czech collection of deeds request budget",
-      signal,
-      timeoutMs: BUDGET_COMMAND_TIMEOUT_MS,
-    });
+    await withTimeout(
+      async (operation) => {
+        const ready = await client();
+        // A command whose deadline passed while the store connected is never sent.
+        operation.throwIfAborted();
+        return await ready.send("EVAL", args);
+      },
+      {
+        label: "Czech collection of deeds request budget",
+        signal,
+        timeoutMs: BUDGET_COMMAND_TIMEOUT_MS,
+      },
+    );
   const publishCooldown = async (
     milliseconds: number,
   ): Promise<Result<void, SbirkaBudgetReplyError>> => {
@@ -161,6 +172,7 @@ export const createSbirkaRequestBudget = ({
       pendingCooldownUntil,
       now() + retryAfterSeconds * 1000,
     );
+    latestCooldownUntil = Math.max(latestCooldownUntil, pendingCooldownUntil);
     return await confirmCooldown(pendingCooldownUntil);
   };
   const reserveRequest = async (
@@ -171,10 +183,13 @@ export const createSbirkaRequestBudget = ({
     const pending = Math.ceil(cooldown - now());
     if (pending > 0) {
       const confirmed = await confirmCooldown(cooldown);
-      if (confirmed.isErr()) {
-        return retryIn(Math.max(pending, STORE_RETRY_SECONDS * 1000));
-      }
-      return retryIn(pending);
+      // A pause published while this one was stored may end later.
+      const remaining = Math.max(latestCooldownUntil - now(), 1);
+      return retryIn(
+        confirmed.isErr()
+          ? Math.max(remaining, STORE_RETRY_SECONDS * 1000)
+          : remaining,
+      );
     }
     const actorKey = (scope: "organization" | "user", id: string) =>
       key(`${scope}:${sha256Hex(id)}`);

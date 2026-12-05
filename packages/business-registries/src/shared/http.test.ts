@@ -352,6 +352,7 @@ describe("parseRetryAfterMs", () => {
   });
   test.each([
     ["a huge delta", "99999999999999"],
+    ["a delta past the safe integer range", "99999999999999999999"],
     ["a far-future date", "Fri, 01 Jan 9999 00:00:00 GMT"],
   ])("caps %s at one hour", (_label, header) => {
     const response = new Response(null, {

@@ -74,7 +74,9 @@ export const sbirkaFileFormat = (
   bytes: Uint8Array,
   mediaType: string | null,
 ): SbirkaDownload["contentType"] | null => {
-  const mimeType = mediaType?.split(";").at(0)?.trim().toLowerCase();
+  const declared = mediaType?.split(";").at(0)?.trim().toLowerCase();
+  // An empty media type declares nothing, like an absent one.
+  const mimeType = declared === "" ? undefined : declared;
   if (
     (mimeType === undefined ||
       mimeType === PDF_CONTENT_TYPE ||

@@ -245,6 +245,23 @@ describe("pages", () => {
     ).toEqual({ type: "blocked", retryAfterSeconds: 60 });
   });
 
+  test("read an empty media type as an undeclared one", () => {
+    const bytes = new TextEncoder().encode("%PDF-1.7\n%%EOF");
+    expect(
+      readSbirkaAttachment(
+        answer(bytes, { headers: { "Content-Type": " " } }),
+        {
+          attachment,
+          sha256Hex,
+          retrievedAt: "2026-12-04T00:00:00Z",
+        },
+      ).unwrap(),
+    ).toMatchObject({
+      type: "read",
+      value: { contentType: "application/pdf" },
+    });
+  });
+
   test("keep an attachment byte for byte with its digest", () => {
     const bytes = new TextEncoder().encode("%PDF-1.7\n%%EOF");
     expect(
