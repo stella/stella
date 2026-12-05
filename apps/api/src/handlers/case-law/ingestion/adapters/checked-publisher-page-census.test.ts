@@ -7,6 +7,7 @@ import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy"
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { compareCodeUnit } from "@stll/collation";
 
 import {
   getAdapter,
@@ -1139,8 +1140,12 @@ test("Cellar part requests only originate in the fenced adapter", async () => {
       .filter(
         ({ callee }) => callee === "fetchNotice" || callee === "fetchFormex",
       )
-      .map(({ scope, callee }) => [scope, callee])
-      .toSorted(),
+      .toSorted(
+        (left, right) =>
+          compareCodeUnit(left.scope, right.scope) ||
+          compareCodeUnit(left.callee, right.callee),
+      )
+      .map(({ scope, callee }) => [scope, callee]),
   ).toEqual([
     ["readFormex", "fetchFormex"],
     ["readNotice", "fetchNotice"],

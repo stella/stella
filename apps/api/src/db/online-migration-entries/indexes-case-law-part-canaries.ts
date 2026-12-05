@@ -22,9 +22,9 @@ export default {
     indexForPart("formex"),
     {
       introducedBy: "20261206000500_case_law_part_hold_waiters",
-      createSql: `CREATE INDEX CONCURRENTLY "case_law_decisions_unknown_canary_idx" ON public."case_law_decisions" USING btree ("source_id", "created_at", "id") WHERE "source_raw_part_presence" IS NULL`,
+      createSql: `CREATE INDEX CONCURRENTLY "case_law_decisions_unknown_canary_idx" ON public."case_law_decisions" USING btree ("source_id", "created_at", "id") WHERE "source_raw_part_presence" IS NULL AND "fulltext" IS NOT NULL AND "redacted_at" IS NULL`,
       definitionBody:
-        "ON public.case_law_decisions USING btree (source_id, created_at, id) WHERE (source_raw_part_presence IS NULL)",
+        "ON public.case_law_decisions USING btree (source_id, created_at, id) WHERE ((source_raw_part_presence IS NULL) AND (fulltext IS NOT NULL) AND (redacted_at IS NULL))",
       isUnique: false,
       name: "case_law_decisions_unknown_canary_idx",
       tableName: "case_law_decisions",

@@ -981,6 +981,8 @@ const partCanaryIndexes = (t: {
   createdAt: PgColumn;
   id: PgColumn;
   sourceRawPartPresence: SQLWrapper;
+  fulltext: SQLWrapper;
+  redactedAt: SQLWrapper;
 }) => [
   p
     .index("case_law_decisions_notice_canary_idx")
@@ -993,7 +995,9 @@ const partCanaryIndexes = (t: {
   p
     .index("case_law_decisions_unknown_canary_idx")
     .on(t.sourceId, t.createdAt, t.id)
-    .where(isNull(t.sourceRawPartPresence)),
+    .where(
+      sql`${isNull(t.sourceRawPartPresence)} AND ${isNotNull(t.fulltext)} AND ${isNull(t.redactedAt)}`,
+    ),
 ];
 
 export const caseLawDecisions = p.pgTable(

@@ -827,9 +827,9 @@ test.each([
       expect(retry).toMatchObject({
         slice: publishedSlice,
         attempts: 0,
-        nextAttemptAt: null,
-        status: "terminal",
-        lastError: RECONCILIATION_PART_RETRY.NOTICE_NOT_PUBLISHED_410,
+        nextAttemptAt: now,
+        status: "parked",
+        lastError: RECONCILIATION_PART_RETRY.HELD,
       });
       nextCycle = true;
       requests.length = 0;
@@ -851,6 +851,144 @@ test.each([
     });
   }),
 );
+
+test("a direct notice absence wakes the retry that completes a stored partial decision", async () =>
+  await withLogicalPublisherWaits(async () => {
+    const now = new Date("2023-12-07T12:00:00Z");
+    setSystemTime(now);
+    const binding = EU_ECJ_BINDING;
+    const documentId = `${binding.celex.value}:en`;
+    const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ, binding.date.value);
+    const nextCanaryAt = new Date(now.getTime() + 6 * 3_600_000);
+    await db
+      .update(caseLawSources)
+      .set({
+        config: {
+          [ORDERED_DOCUMENT_HOLD_KEY]: {
+            origin: "reconciliation",
+            documentId,
+            canaryPart: "notice",
+            marker: {
+              type: "document-held",
+              scope: "document",
+              stopKind: "source_unreachable",
+              consecutiveCycles: 1,
+              reason: "Notice unread",
+            },
+            nextCanaryAt: nextCanaryAt.toISOString(),
+          },
+        },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+    const document = await fixtureText(
+      `eu-ecj/${binding.celex.value}.en.html.gz`,
+      "parsers",
+    );
+    const requests: string[] = [];
+    let phase: "publish" | "probe" | "retry" = "publish";
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request, init?: RequestInit) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+        if (pathname.endsWith("/sparql")) {
+          const query =
+            new URLSearchParams(
+              typeof init?.body === "string" ? init.body : "",
+            ).get("query") ?? "";
+          if (query.includes("VALUES ?celex")) {
+            requests.push("identity");
+            return Response.json({ results: { bindings: [binding] } });
+          }
+          requests.push("listing");
+          return Response.json({
+            results: { bindings: phase === "publish" ? [binding] : [] },
+          });
+        }
+        if (pathname.includes("/resource/cellar/")) {
+          requests.push("primary");
+          return new Response(document, {
+            headers: { "Content-Type": "application/xhtml+xml" },
+          });
+        }
+        expect(pathname).toBe(`/resource/celex/${binding.celex.value}`);
+        requests.push("notice");
+        return new Response(null, { status: 410 });
+      }),
+    );
+    const run = async () =>
+      await runSourceCycle(sourceId, undefined, undefined, {
+        ...corpus,
+        mode: "off",
+      });
+    expect(await run()).toMatchObject({
+      outcome: "completed",
+      nextCursor: "2023-12-06",
+    });
+    expect(requests.splice(0)).toEqual(["listing", "primary"]);
+    const partial = await decisionRow(sourceId, documentId);
+    expect(partial?.fulltext).toBeTruthy();
+    expect(partialObservationFromMetadata(partial?.metadata).detail).toBe(
+      OBSERVATION_DETAIL.SECONDARY_PENDING,
+    );
+    expect(partial?.metadata?.[READ_OUTCOME_METADATA_KEY]).toMatchObject({
+      type: "unavailable",
+      scope: "part",
+    });
+
+    phase = "probe";
+    setSystemTime(nextCanaryAt);
+    expect(await run()).toMatchObject({
+      outcome: "completed",
+    });
+    expect(requests.splice(0)).toEqual(["notice", "listing"]);
+    expect(
+      orderedDocumentHoldState((await sourceState(sourceId)).config),
+    ).toBeUndefined();
+    expect(await decisionRow(sourceId, documentId)).toEqual(partial);
+    const due = await selectDueReconciliationItems(scopedDb, {
+      sourceId,
+      now: nextCanaryAt,
+      limit: 1,
+    });
+    expect(
+      due.map(({ identityKey, attempts }) => ({ identityKey, attempts })),
+    ).toEqual([{ identityKey: `document:${documentId}`, attempts: 0 }]);
+
+    phase = "retry";
+    expect(
+      (
+        await runReconciliationWorkUnit({
+          adapterKey: ADAPTER_KEYS.EU_ECJ,
+          sourceId,
+          reconciliation: euEcjAdapter.reconciliation,
+          reparseStoredRaw: euEcjAdapter.reparseStoredRaw,
+          scopedDb,
+          now: () => nextCanaryAt,
+          fetchDelayMs: 0,
+          sleep: async () => {},
+          sliceRetries: new Map(),
+        })
+      ).type,
+    ).toBe("worked");
+    expect(requests.filter((request) => request !== "listing")).toEqual([
+      "identity",
+      "primary",
+      "notice",
+    ]);
+    const completed = await decisionRow(sourceId, documentId);
+    expect(completed?.id).toBe(partial?.id);
+    expect(completed?.fulltext).toBe(partial?.fulltext);
+    expect(partialObservationFromMetadata(completed?.metadata).detail).toBe(
+      OBSERVATION_DETAIL.COMPLETE,
+    );
+    expect(completed?.sourceRawPartPresence?.notice).toBe("absent");
+    expect(completed?.metadata?.[READ_OUTCOME_METADATA_KEY]).toBeUndefined();
+    expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
+      parked: 0,
+      terminal: 0,
+    });
+  })(undefined));
 
 test.each(["crawl", "reconciliation", "both", "formex", "isolated"] as const)(
   "EU reconciliation keeps the primary walk open under %s holds",
@@ -977,7 +1115,7 @@ test.each(["crawl", "reconciliation", "both", "formex", "isolated"] as const)(
     expect(generalRefusals).toBe(origin === "both" ? 1 : 0);
     const primary = await decisionRow(sourceId, documentId);
     expect(primary?.fulltext).toBeTruthy();
-    expect(partialObservationFromMetadata(primary?.metadata)?.detail).toBe(
+    expect(partialObservationFromMetadata(primary?.metadata).detail).toBe(
       "secondary-pending",
     );
     const source = await sourceState(sourceId);
@@ -2460,16 +2598,14 @@ describe("a listed item whose read stays unavailable", () => {
           canaryAttempted: true,
           nextCanaryAt: new Date(canaryDue).toISOString(),
         });
-        // Independent month scans may continue. Only drain those listing
-        // requests before checking the exact traffic to the held identities.
-        const rowRequests = () =>
-          requests.splice(0).filter((request) => request !== "month listing");
+        const monthListings = (count: number) =>
+          Array.from({ length: count }, () => "month listing");
         phase = "reconciliation";
         for (const hours of [1, 4]) {
           const later = new Date(observedAt.getTime() + hours * 3_600_000);
           setSystemTime(later);
-          await reconcile(later);
-          expect(rowRequests()).toEqual([]);
+          expect((await reconcile(later)).type).toBe("worked");
+          expect(requests.splice(0)).toEqual(monthListings(24));
           expect(await queued()).toMatchObject({
             status: "parked",
             attempts: 0,
@@ -2499,8 +2635,8 @@ describe("a listed item whose read stays unavailable", () => {
           terminal: 0,
         });
         phase = "reconciliation";
-        await reconcile(new Date(canaryDue - 1));
-        expect(rowRequests()).toEqual([]);
+        expect((await reconcile(new Date(canaryDue - 1))).type).toBe("worked");
+        expect(requests.splice(0)).toEqual(monthListings(24));
         phase = "next-date";
         publishDuringHold = false;
         reconciliationRecovered = true;
@@ -2522,7 +2658,7 @@ describe("a listed item whose read stays unavailable", () => {
         expect((await sourceState(sourceId)).cursor).toBe(publicationDate);
         phase = "reconciliation";
         expect((await reconcile(new Date(canaryDue))).type).toBe("worked");
-        expect(rowRequests()).toEqual([
+        expect(requests.splice(0)).toEqual([
           "identity retry",
           "manifestation",
           "notice",

@@ -481,7 +481,12 @@ export const readDocumentCanary = async ({
         requiredPart: readOptions.requiredPart,
       }),
   );
-  for (const candidate of candidates) {
+  // Each round may stamp one candidate. The same bound applies to recovery reads.
+  for (let index = 0; index < MAX_CANARY_REMOVALS_PER_CYCLE; index += 1) {
+    const candidate = candidates.at(index);
+    if (candidate === undefined) {
+      break;
+    }
     const read = await readCandidate({
       candidate,
       scopedDb,

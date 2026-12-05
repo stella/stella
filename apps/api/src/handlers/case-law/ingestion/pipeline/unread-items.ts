@@ -49,8 +49,7 @@ import {
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
-  parkReconciliationItem,
-  RECONCILIATION_PART_RETRY,
+  parkReconciliationPage,
   refreshTrackedReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
 import { logger } from "@/api/lib/observability/logger";
@@ -98,29 +97,6 @@ export const crawlPartRetryOwner = ({
       }
       return refreshed.trackedIdentityKeys;
     },
-    record: async (
-      { countsAttempt, ...item }: CrawlDeferredPart,
-      observedAt: Date,
-      isolatedPart?: CanaryPublisherPart,
-    ) => {
-      const parked = await parkReconciliationItem(scopedDb, {
-        ...item,
-        sourceId,
-        leaseToken: sourceLease.leaseToken,
-        revisionOf,
-        revisionCompatibility,
-        now: observedAt,
-        listingObservedAt: observedAt,
-        errorTag: RECONCILIATION_PART_RETRY.PENDING,
-        retryKind:
-          countsAttempt || isolatedPart !== undefined
-            ? "pending-part"
-            : "unsettled-part",
-        isolatedPart,
-        freshListing: true,
-      });
-      return parked.outcome !== "lease-lost";
-    },
   };
   return {
     refresh: owner.refresh,
@@ -136,19 +112,25 @@ export const crawlPartRetryOwner = ({
       isolatedPart: CanaryPublisherPart | undefined;
     }) => {
       await sourceLease.beforeDatabaseMark();
-      let recorded = Promise.resolve(true);
-      for (const part of parts) {
-        recorded = recorded.then(
-          async (previous) =>
-            previous &&
-            (await owner.record(
-              part,
-              observedAt,
-              part.identityKey === heldIdentity ? isolatedPart : undefined,
-            )),
-        );
-      }
-      return await recorded;
+      return await parkReconciliationPage(scopedDb, {
+        parts: parts.map(({ countsAttempt, ...part }) => {
+          const isolated =
+            part.identityKey === heldIdentity ? isolatedPart : undefined;
+          return {
+            ...part,
+            retryKind:
+              countsAttempt || isolated !== undefined
+                ? "pending-part"
+                : "unsettled-part",
+            isolatedPart: isolated,
+          };
+        }),
+        sourceId,
+        leaseToken: sourceLease.leaseToken,
+        revisionOf,
+        revisionCompatibility,
+        now: observedAt,
+      });
     },
   };
 };

@@ -20,7 +20,6 @@ import {
   ORDERED_DOCUMENT_HOLD_KEY,
   type OrderedDocumentHoldState,
   orderedDocumentHoldState,
-  type PublisherPartAbsence,
   publisherPartHoldKey,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
@@ -797,7 +796,6 @@ const runScopedIngestionPipeline = async ({
     recovery?: {
       held: OrderedDocumentHoldState;
       proof: "stored-canary" | "held-part";
-      absence?: PublisherPartAbsence;
     },
   ): Promise<string | null> => {
     if (
@@ -813,9 +811,10 @@ const runScopedIngestionPipeline = async ({
     const current = orderedHold;
     const same =
       current !== undefined &&
-      current.documentId === nextHold?.documentId &&
-      current.canaryPart === nextHold?.canaryPart &&
-      current.origin === nextHold?.origin;
+      nextHold !== null &&
+      current.documentId === nextHold.documentId &&
+      current.canaryPart === nextHold.canaryPart &&
+      current.origin === nextHold.origin;
     const state =
       nextHold?.canaryPart !== undefined
         ? {
@@ -836,10 +835,8 @@ const runScopedIngestionPipeline = async ({
       const releasedHold = recovery?.held;
       if (
         changed &&
-        (recovery?.proof === "stored-canary" ||
-          recovery?.absence !== undefined) &&
-        releasedHold !== undefined &&
-        releasedHold.canaryPart !== undefined
+        recovery?.proof === "stored-canary" &&
+        releasedHold?.canaryPart !== undefined
       ) {
         const identityKey = listingIdentityKey({
           type: "document",
@@ -853,9 +850,6 @@ const runScopedIngestionPipeline = async ({
             part: releasedHold.canaryPart,
             partProbeRevision: releasedHold.partProbeRevision,
             now: new Date(),
-            ...(recovery.absence === undefined
-              ? {}
-              : { absence: recovery.absence }),
           });
           return { changed, terminal };
         }
@@ -943,14 +937,14 @@ const runScopedIngestionPipeline = async ({
     };
   };
 
-  const probeReconciliationOriginHold = async (): Promise<void> => {
+  const probeReconciliationOriginHold = async (): Promise<string | null> => {
     if (orderedHold?.origin !== "reconciliation") {
-      return;
+      return null;
     }
     const held = orderedHold;
     const now = Temporal.Now.instant().epochMilliseconds;
     if (!mayReadDocumentCanary(held, now)) {
-      return;
+      return null;
     }
     // Reserve the recovery window under the source lease before sending.
     const scheduled: OrderedDocumentHoldState = {
@@ -961,8 +955,7 @@ const runScopedIngestionPipeline = async ({
     };
     const reservationFailure = await persistDocumentHold(scheduled);
     if (reservationFailure !== null) {
-      haltReason = reservationFailure;
-      return;
+      return reservationFailure;
     }
     const canary = await readStoredHoldCanary(held);
     const noEligibleCanary = canary.type === "none";
@@ -987,6 +980,14 @@ const runScopedIngestionPipeline = async ({
         nextCanaryAt: scheduled.nextCanaryAt,
       });
     }
+    // A definitive answer releases the surface. The due reconciliation row
+    // is still responsible for settling the stored decision.
+    if (direct?.type === "served" || direct?.type === "absent") {
+      return await persistDocumentHold(null, { held, proof: "held-part" });
+    }
+    if (canary.type === "served") {
+      return await persistDocumentHold(null, { held, proof: "stored-canary" });
+    }
     const {
       recoveryProbe: _recoveryProbe,
       recoveryProbeOutcome: _recoveryProbeOutcome,
@@ -996,36 +997,14 @@ const runScopedIngestionPipeline = async ({
       direct?.type === "refused" && direct.error !== undefined
         ? cooldownOf(direct.error)
         : undefined;
-    const absence = direct?.type === "absent" ? direct.evidence : undefined;
-    const failure =
-      canary.type === "served" ||
-      direct?.type === "served" ||
-      absence !== undefined
-        ? await persistDocumentHold(null, {
-            held,
-            // A read of R itself proves recovery, but cannot distinguish an
-            // isolated failure of R from a wider outage.
-            proof:
-              direct?.type === "served" || absence !== undefined
-                ? "held-part"
-                : "stored-canary",
-            ...(absence === undefined ? {} : { absence }),
-          })
-        : await persistDocumentHold({
-            ...next,
-            ...(noEligibleCanary
-              ? { recoveryProbe: "held-part" as const }
-              : {}),
-            ...(direct === undefined || direct.type === "absent"
-              ? {}
-              : { recoveryProbeOutcome: direct.type }),
-            ...(directCooldown === undefined
-              ? {}
-              : { marker: { ...next.marker, cooldownUntil: directCooldown } }),
-          });
-    if (failure !== null) {
-      haltReason = failure;
-    }
+    return await persistDocumentHold({
+      ...next,
+      ...(noEligibleCanary ? { recoveryProbe: "held-part" as const } : {}),
+      ...(direct === undefined ? {} : { recoveryProbeOutcome: direct.type }),
+      ...(directCooldown === undefined
+        ? {}
+        : { marker: { ...next.marker, cooldownUntil: directCooldown } }),
+    });
   };
 
   const recordPagePartRetry = async (
@@ -1569,7 +1548,7 @@ const runScopedIngestionPipeline = async ({
     }
   };
 
-  await probeReconciliationOriginHold();
+  haltReason = await probeReconciliationOriginHold();
   let terminalHoldPage: ObservedPage | undefined;
   while (haltReason === null && pagesProcessed < maxPages) {
     // db-await-in-loop: the source lease orders each publisher response and its observation before the next page

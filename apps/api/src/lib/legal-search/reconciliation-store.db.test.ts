@@ -27,6 +27,7 @@ import {
   deferParkedSliceRetries,
   listReconciliationItems,
   parkReconciliationItem,
+  parkReconciliationPage,
   pruneUnlistedReconciliationItems,
   RECONCILIATION_PART_RETRY,
   RECONCILIATION_RETRY_DELAYS_MS,
@@ -325,6 +326,63 @@ test.each(Object.values(RECONCILIATION_ITEM_STATUS))(
     expect(await readRow(sourceId, "document:listed")).toBeUndefined();
   },
 );
+
+test("page retry marks share the lease fence and keep a held row immediately due", async () => {
+  const sourceId = await seedSource();
+  const now = new Date("2026-08-11T09:00:00.000Z");
+  const input = {
+    sourceId,
+    revisionOf: (payload: unknown) => payload,
+    revisionCompatibility: undefined,
+    now,
+    parts: [
+      {
+        identityKey: DOCUMENT_KEY,
+        slice: SLICE,
+        payload: PAYLOAD,
+        retryKind: "pending-part",
+      },
+      {
+        identityKey: DOCKET_KEY,
+        slice: SLICE,
+        payload: PAYLOAD,
+        retryKind: "unsettled-part",
+        waitingOnPartHold: "fixture-hold",
+      },
+    ],
+  } as const;
+  expect(
+    await parkReconciliationPage(scopedDb, {
+      ...input,
+      leaseToken: createSafeId<"caseLawSourceIngestionLease">(),
+    }),
+  ).toBe(false);
+  expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
+    parked: 0,
+    terminal: 0,
+  });
+  expect(
+    await parkReconciliationPage(scopedDb, {
+      ...input,
+      leaseToken: LEASE_TOKEN,
+    }),
+  ).toBe(true);
+  const [ordinary, held] = await Promise.all([
+    readRow(sourceId, DOCUMENT_KEY),
+    readRow(sourceId, DOCKET_KEY),
+  ]);
+  expect(ordinary?.attempts).toBe(1);
+  expect(ordinary?.nextAttemptAt).toEqual(
+    new Date(now.getTime() + RECONCILIATION_RETRY_DELAYS_MS[0]),
+  );
+  expect(held?.attempts).toBe(0);
+  expect(held?.nextAttemptAt).toEqual(now);
+  expect(held?.waitingOnPartHold).toBe("fixture-hold");
+  expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
+    parked: 2,
+    terminal: 0,
+  });
+});
 
 test("repeated parks advance one row along the widening schedule", async () => {
   const sourceId = await seedSource();

@@ -2726,7 +2726,7 @@ const fetchNotice = async ({
   }));
 };
 
-export const readNotice = (
+export const readNotice = async (
   options: FetchNoticeOptions,
 ): ReturnType<typeof fetchNotice> => {
   const language = toEcjLanguage(options.languageUri);
@@ -2734,7 +2734,7 @@ export const readNotice = (
     language === undefined
       ? undefined
       : ecjSourceDocumentId(options.celex, ecjRowLanguage(language));
-  return sendPublisherPart(
+  return await sendPublisherPart(
     RAW_PART.NOTICE,
     ADAPTER_KEYS.EU_ECJ,
     documentId,
@@ -3033,10 +3033,10 @@ const fetchFormex = async (
       });
 };
 
-const readFormex = (
+const readFormex = async (
   ...options: Parameters<typeof fetchFormex>
 ): ReturnType<typeof fetchFormex> =>
-  sendPublisherPart(
+  await sendPublisherPart(
     RAW_PART.FORMEX,
     ADAPTER_KEYS.EU_ECJ,
     options[2]?.documentId,

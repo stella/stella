@@ -3078,6 +3078,8 @@ export const lockCaseLawReconciliationListings = async ({
       identityKey: items.identityKey,
       slice: items.slice,
       status: items.status,
+      attempts: items.attempts,
+      listingObservedAt: items.listingObservedAt,
       lastError: items.lastError,
       revivalCount: items.revivalCount,
       payloadHash: items.payloadHash,

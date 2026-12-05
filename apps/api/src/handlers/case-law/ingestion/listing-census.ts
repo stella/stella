@@ -343,9 +343,8 @@ export const inspectListingCensus = async ({
 
   const hold = orderedDocumentHoldState(row.config);
   const publisherPartHold =
-    hold === undefined || hold.canaryPart === undefined
-      ? undefined
-      : {
+    hold?.canaryPart !== undefined
+      ? {
           part: hold.canaryPart,
           documentId: hold.documentId,
           recovery: hold.recoveryProbe ?? ("stored-document" as const),
@@ -355,7 +354,8 @@ export const inspectListingCensus = async ({
           ...(hold.nextCanaryAt === undefined
             ? {}
             : { nextCanaryAt: hold.nextCanaryAt }),
-        };
+        }
+      : undefined;
   return Result.ok({
     sourceId: row.id,
     fromSlice,

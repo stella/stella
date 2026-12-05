@@ -1647,7 +1647,7 @@ const persistReconciliationPartHold = async (
   const existing = isRecord(config)
     ? orderedDocumentHoldState(config)
     : undefined;
-  if (existing !== undefined && existing.canaryPart !== undefined) {
+  if (existing?.canaryPart !== undefined) {
     // The active marker owns its deadline until recovery. Another surface
     // remains eligible for its own retry schedule.
     return existing.canaryPart === pending.part
@@ -2609,7 +2609,7 @@ const heldListingIdentityOptions = ({
 }: HeldListingItemsOptions): HeldIdentityKeysOptions => ({
   sourceId,
   identities: items.map(({ identity }) => identity),
-  requireDetail: reconciliation.heldRequiresDetail === true,
+  requireDetail: reconciliation.heldRequiresDetail,
   heldWithoutDetail: reconciliation.heldWithoutDetail,
   rowRules: {
     withoutDocument: reconciliation.heldWithoutDocument,
