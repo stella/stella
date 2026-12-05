@@ -815,9 +815,11 @@ Continue drafting the termination analysis.
           captureUnsentEnd,
           forModel,
           middlewareFor,
+          openRequest,
         });
         const captureError = (error: unknown) => capturedErrors.push(error);
         const captureUnsentEnd = () => undefined;
+        const openRequest = () => undefined;
         const middleware = { name: "compaction-deadline-test" };
         const options = {
           abortSignal: new AbortController().signal,
@@ -826,6 +828,7 @@ Continue drafting the termination analysis.
             captureUnsentEnd,
             forModel,
             middlewareFor,
+            openRequest,
           },
           summaryDeadlineMs: 40,
           organizationId: toSafeId<"organization">("org_compaction"),
@@ -935,6 +938,7 @@ Continue drafting the termination analysis.
       return {
         captureError: () => undefined,
         captureUnsentEnd: () => undefined,
+        openRequest: () => undefined,
         forModel,
         middlewareFor,
       };
@@ -945,6 +949,7 @@ Continue drafting the termination analysis.
       aiAnalytics: {
         captureError: () => undefined,
         captureUnsentEnd: () => undefined,
+        openRequest: () => undefined,
         forModel,
         middlewareFor,
       },

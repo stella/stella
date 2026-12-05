@@ -168,6 +168,7 @@ const generateAtOutputCeiling = async ({
     return {
       captureError: () => undefined,
       captureUnsentEnd: () => undefined,
+      openRequest: () => undefined,
       forModel,
       middlewareFor,
     };
@@ -178,6 +179,7 @@ const generateAtOutputCeiling = async ({
     analytics: {
       captureError: () => undefined,
       captureUnsentEnd: () => undefined,
+      openRequest: () => undefined,
       forModel,
       middlewareFor,
     },

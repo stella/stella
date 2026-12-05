@@ -483,7 +483,10 @@ export type BrowseWebAgentOptions = {
  * The child's metering: its request's end before its model is known, and,
  * bound to the model that serves it, every call it makes.
  */
-type BrowseRunMeter = Pick<TanStackAIAnalyticsCallbacks, "captureUnsentEnd"> & {
+type BrowseRunMeter = Pick<
+  TanStackAIAnalyticsCallbacks,
+  "captureUnsentEnd" | "openRequest"
+> & {
   forModel: (model: ResolvedTanStackTextModel) => ChatRunAnalytics;
 };
 

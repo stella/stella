@@ -502,6 +502,9 @@ const generateDecisionChunk = async ({
     captureUnsentEnd: (ended) => {
       analytics?.captureUnsentEnd(ended);
     },
+    openRequest: (request) => {
+      analytics?.openRequest(request);
+    },
     forModel: (requestModel) => withUsage(analytics?.forModel(requestModel)),
     middlewareFor: (attempt) => {
       const middleware = analytics?.middlewareFor(attempt);

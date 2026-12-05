@@ -53,11 +53,15 @@ export type GenerationHandle = { opened: number };
 export type UnsentRequestEnd = {
   end: ProviderRequestEnd;
   abortSignal: AbortSignal | undefined;
+  /** The request that ended, as its scope's `onOpen` was handed it. */
+  request: ProviderRequestIdentity;
 };
 
 /** What a request scope is opened with. */
 export type ProviderRequestScope = {
   readonly abortSignal: AbortSignal | undefined;
+  /** Told of the request as it opens, before it can send or end. */
+  readonly onOpen: ((request: ProviderRequestIdentity) => void) | undefined;
   /**
    * Records the request's end when it ends before its first send; a send's
    * own hook records it otherwise. Undefined where nothing records ends.
@@ -281,10 +285,12 @@ type OpenRequest = {
 
 const openRequest = ({
   abortSignal,
+  onOpen,
   onUnsentEnd,
   generation,
 }: ProviderRequestScope): OpenRequest => {
   const identity = openIdentity(abortSignal);
+  onOpen?.(identity);
   if (generation !== undefined) {
     generation.opened += 1;
   }
@@ -337,7 +343,7 @@ const openRequest = ({
       // request that sent; one that sent nothing records it here, as its
       // signal and its end say (an abort, a failure, or no model request).
       if (open === undefined) {
-        onUnsentEnd?.({ end, abortSignal });
+        onUnsentEnd?.({ end, abortSignal, request: identity });
         return;
       }
       switch (open.phase) {

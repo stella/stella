@@ -405,6 +405,7 @@ describe("the draft check's model call", () => {
       admission,
       analytics: {
         captureUnsentEnd: () => undefined,
+        openRequest: () => undefined,
         middlewareFor: () => usageMiddleware,
       },
       turnBudget: budgetMiddleware,

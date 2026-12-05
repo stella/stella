@@ -14,6 +14,7 @@ export const unrecordedRequestScope = (
   abortSignal?: AbortSignal,
 ): ProviderRequestScope => ({
   abortSignal,
+  onOpen: undefined,
   onUnsentEnd: undefined,
   generation: undefined,
 });

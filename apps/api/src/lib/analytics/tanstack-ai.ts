@@ -299,6 +299,8 @@ export type TanStackAIAnalyticsCallbacks = {
    * end. A send's verdict records every other request's.
    */
   captureUnsentEnd: (ended: UnsentRequestEnd) => void;
+  /** A request opened, from its scope: its latency runs from here. */
+  openRequest: (request: ProviderRequestIdentity) => void;
   /**
    * A generation a member's computer answered through its own harness
    * subscription: recorded with provider `desktop:<harness>` and no managed
@@ -311,7 +313,7 @@ export type TanStackAIAnalyticsCallbacks = {
  *  of a run that sent nothing. */
 export type ChatRunAnalytics = Pick<
   TanStackAIAnalyticsCallbacks,
-  "captureUnsentEnd" | "middlewareFor"
+  "captureUnsentEnd" | "middlewareFor" | "openRequest"
 >;
 
 /** One answer a member's computer produced for an AI action. */
@@ -804,6 +806,15 @@ const createFamilyMember = (
 
   // When a served request started; `serveSend` records it as the request's
   // first send opens, before any verdict reads it.
+  // A request's latency runs from its scope's opening; a send of a request
+  // opened without one runs from its first send.
+  const openRequest = (request: ProviderRequestIdentity) => {
+    const { startedAt } = family.requests;
+    if (!startedAt.has(request)) {
+      startedAt.set(request, monotonic());
+    }
+  };
+
   const requestStartedAt = (request: ProviderRequestIdentity): number =>
     family.requests.startedAt.get(request) ??
     panic("A served request records when it started");
@@ -1042,10 +1053,7 @@ const createFamilyMember = (
   // Registers a send of a request this family serves: its request records
   // its end from its scope, on its send's verdict.
   const serveSend = (attempt: ProviderAttempt, send: SendRecord) => {
-    const { startedAt } = family.requests;
-    if (!startedAt.has(attempt.request)) {
-      startedAt.set(attempt.request, monotonic());
-    }
+    openRequest(attempt.request);
     attempt.onVerdict((verdict) => {
       captureSendVerdict({ attempt, send, verdict });
     });
@@ -1213,15 +1221,17 @@ const createFamilyMember = (
       return;
     }
     bindFailureToRequest(error, unsentProviderRequest());
-    recordUnsentFailure(error);
+    // No scope opened it: it measures from the callbacks' creation, the
+    // nearest start it has.
+    recordUnsentFailure(error, createdAt);
   };
 
   // A request that failed before any send: its one end and nothing more. A
   // call record (`aiGeneration`) stands for a model call that reached the
   // adapter, and this request made none.
-  const recordUnsentFailure = (error: unknown) => {
+  const recordUnsentFailure = (error: unknown, startedAt: number) => {
     captureRequestFailed(
-      describeFailure({ error, run: undefined, startedAt: createdAt }),
+      describeFailure({ error, run: undefined, startedAt }),
       { failure_origin: "outside_run" },
     );
   };
@@ -1257,20 +1267,21 @@ const createFamilyMember = (
     }
   };
 
-  const recordUnsentEnd = ({ end, abortSignal }: UnsentRequestEnd) => {
+  const recordUnsentEnd = ({ end, abortSignal, request }: UnsentRequestEnd) => {
     const signal = abortSignal?.aborted === true ? abortSignal : undefined;
+    const startedAt = requestStartedAt(request);
     switch (end.type) {
       case "threw":
         if (signal !== undefined && abortCaused(end.error, signal)) {
-          recordUnsentAbort(signal);
+          recordUnsentAbort(signal, startedAt);
           return;
         }
-        recordUnsentFailure(end.error);
+        recordUnsentFailure(end.error, startedAt);
         return;
       case "returned":
       case "closed":
         if (signal !== undefined) {
-          recordUnsentAbort(signal);
+          recordUnsentAbort(signal, startedAt);
         }
         return;
       default:
@@ -1279,16 +1290,16 @@ const createFamilyMember = (
     }
   };
 
-  const recordUnsentAbort = (signal: AbortSignal) => {
+  const recordUnsentAbort = (signal: AbortSignal, startedAt: number) => {
     const deadline = deadlineCutOf(signal.reason);
     if (deadline !== null) {
-      recordUnsentFailure(deadline);
+      recordUnsentFailure(deadline, startedAt);
       return;
     }
-    captureUnsentCancellation();
+    captureUnsentCancellation(startedAt);
   };
 
-  const captureUnsentCancellation = () => {
+  const captureUnsentCancellation = (startedAt: number) => {
     analytics.capture({
       distinctId,
       ...groups,
@@ -1298,7 +1309,7 @@ const createFamilyMember = (
         attempts: 0,
         feature: config.feature,
         latency_bucket: bucketLatency(
-          (monotonic() - createdAt) / ONE_SECOND_MS,
+          (monotonic() - startedAt) / ONE_SECOND_MS,
         ),
         ...modelFields(resolveAnalyticsModelInfo()),
       },
@@ -1584,6 +1595,7 @@ const createFamilyMember = (
   return {
     captureError: captureCaughtError,
     captureUnsentEnd,
+    openRequest,
     captureDesktopGeneration,
     captureRefusal,
     forModel: (model) => createFamilyMember(family, config, model),

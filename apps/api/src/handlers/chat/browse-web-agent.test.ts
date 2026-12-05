@@ -224,9 +224,11 @@ const browseScenario = ({
       childDependencies ?? {
         meter: () => ({
           captureUnsentEnd: () => undefined,
+          openRequest: () => undefined,
           forModel: () => ({
             captureUnsentEnd: () => undefined,
             middlewareFor: () => meter,
+            openRequest: () => undefined,
           }),
         }),
         resolveModel: async () => await Promise.resolve(childModel),

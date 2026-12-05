@@ -5017,6 +5017,40 @@ describe("a model request's failure is recorded once, after its last send", () =
     ]);
   });
 
+  // The same for requests that end before any send: a failure and a
+  // cancellation each measure from their own request's start.
+  test("an unsent request's latency runs from its own start, not its callbacks'", async () => {
+    const clock = createTestClock();
+    const family = requestAnalytics(Promise.resolve(), clock);
+    await clock.advance(31_000);
+    await settle(
+      async () =>
+        await resolveRunModel({
+          abortSignal: undefined,
+          analytics: family,
+          generation: undefined,
+          resolve: async () =>
+            await Promise.reject(new TypeError("No model is available")),
+        }),
+    );
+    const controller = new AbortController();
+    controller.abort();
+    await settle(
+      async () =>
+        await resolveRunModel({
+          abortSignal: controller.signal,
+          analytics: family,
+          generation: undefined,
+          resolve: async () => await Promise.resolve(testModel),
+        }),
+    );
+
+    expect(terminalLatencies()).toEqual([
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed, latency: "0_2s" },
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, latency: "0_2s" },
+    ]);
+  });
+
   // `callbacks` whose sends' signal fires, with `reason`, once the send's
   // finish hook has run.
   const abortingAfterFinish = (
@@ -6144,6 +6178,7 @@ describe("a model request's failure is recorded once, after its last send", () =
             await resolveRunModel({
               abortSignal,
               analytics: {
+                ...family,
                 captureUnsentEnd: (end) => {
                   family.captureUnsentEnd(end);
                   ended.resolve(undefined);

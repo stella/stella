@@ -389,6 +389,12 @@ export class DispatchRefusedError extends TaggedError("DispatchRefusedError")<{
   refusal: unknown;
 }> {}
 
+/** What a request scope records: its start, and its end before any send. */
+type RequestScopeAnalytics = Pick<
+  TanStackAIAnalyticsCallbacks,
+  "captureUnsentEnd" | "openRequest"
+>;
+
 /**
  * The scope a model request opens with: an end before its first send is
  * recorded by `analytics`, and the request counts as `generation`'s.
@@ -399,18 +405,25 @@ export const providerRequestScope = ({
   generation,
 }: {
   abortSignal: AbortSignal | undefined;
-  analytics: Pick<TanStackAIAnalyticsCallbacks, "captureUnsentEnd"> | undefined;
+  analytics: RequestScopeAnalytics | undefined;
   generation: GenerationHandle | undefined;
 }): ProviderRequestScope => ({
   abortSignal,
+  onOpen:
+    analytics === undefined
+      ? undefined
+      : (request) => {
+          analytics.openRequest(request);
+        },
   onUnsentEnd:
     analytics === undefined
       ? undefined
-      : ({ abortSignal: signal, end }) => {
+      : ({ abortSignal: signal, end, request }) => {
           // A caller's refusal is no model failure (`beforeEachDispatch`):
           // the request ended as one that made no model request.
           analytics.captureUnsentEnd({
             abortSignal: signal,
+            request,
             end:
               end.type === "threw" && end.error instanceof DispatchRefusedError
                 ? { type: "returned" }
@@ -436,7 +449,7 @@ export const resolveRunModel = async ({
 }: {
   abortSignal: AbortSignal | undefined;
   /** The request's analytics before its model is known. */
-  analytics: Pick<TanStackAIAnalyticsCallbacks, "captureUnsentEnd"> | undefined;
+  analytics: RequestScopeAnalytics | undefined;
   generation: GenerationHandle | undefined;
   resolve: () => Promise<ResolvedTanStackTextModel>;
 }): Promise<ResolvedTanStackTextModel> =>
