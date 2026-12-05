@@ -32,6 +32,7 @@ import {
   caseLawDecisions,
   caseLawDecisionSupplements,
   caseLawSources,
+  caseLawWithdrawalHolds,
   relations,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
@@ -46,6 +47,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorption";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -270,6 +272,7 @@ const rows = async (sourceId: SafeId<"caseLawSource">) =>
       fulltext: caseLawDecisions.fulltext,
       citationKey: caseLawDecisions.citationKey,
       metadata: caseLawDecisions.metadata,
+      withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
     })
     .from(caseLawDecisions)
     .where(eq(caseLawDecisions.sourceId, sourceId))
@@ -372,6 +375,20 @@ test("the fold merges every reasons row into the ruling it explains and keeps th
       kind: "reasons",
       sourceDocumentId: String(reasons),
     });
+    // The absorption's hold names its own withdrawal, which its revert ends.
+    const instant = absorbed.withdrawn ?? panic("expected a withdrawal");
+    expect(
+      await db
+        .select({
+          ownerDecisionId: caseLawWithdrawalHolds.ownerDecisionId,
+          since: timestampCasToken(caseLawWithdrawalHolds.since),
+          state: caseLawWithdrawalHolds.state,
+        })
+        .from(caseLawWithdrawalHolds)
+        .where(eq(caseLawWithdrawalHolds.decisionId, absorbed.id)),
+    ).toEqual([
+      { ownerDecisionId: judgment.id, since: instant, state: "absorbed" },
+    ]);
     expect(await citationsOf(absorbed.id)).toEqual([]);
   }
   // The citations moved with the text.

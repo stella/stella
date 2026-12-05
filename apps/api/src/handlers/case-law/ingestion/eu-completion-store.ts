@@ -123,10 +123,15 @@ export class CompletionApprovalError extends TaggedError(
     | "database";
   cause?: unknown;
 }> {}
+/**
+ * Neither emptied by a corpus withdrawal nor withdrawn from publication: a
+ * decision withdrawn from publication is rebuilt only by its withdrawal's
+ * owner (`OwnWithdrawalEnd`), never completed here.
+ */
 export const euCompletionDecisionNotWithdrawn = (
   decisionId: SQLWrapper = sql`${caseLawDecisions}.${sql.identifier("id")}`,
 ) =>
-  sql<boolean>`NOT EXISTS (SELECT 1 FROM ${caseLawIndexJobs} withdrawal JOIN ${caseLawDecisions} document ON document.id = withdrawal.decision_id WHERE withdrawal.decision_id = ${decisionId} AND withdrawal.operation = 'withdraw' AND withdrawal.status = 'succeeded' AND document.fulltext IS NULL AND document.document_ast IS NULL AND document.content_hash IS NULL AND document.text_s3_key IS NULL LIMIT 1)`;
+  sql<boolean>`(NOT EXISTS (SELECT 1 FROM ${caseLawIndexJobs} withdrawal JOIN ${caseLawDecisions} document ON document.id = withdrawal.decision_id WHERE withdrawal.decision_id = ${decisionId} AND withdrawal.operation = 'withdraw' AND withdrawal.status = 'succeeded' AND document.fulltext IS NULL AND document.document_ast IS NULL AND document.content_hash IS NULL AND document.text_s3_key IS NULL LIMIT 1) AND NOT EXISTS (SELECT 1 FROM ${caseLawDecisions} marked WHERE marked.id = ${decisionId} AND marked.text_withdrawn_at IS NOT NULL))`;
 const MIRROR_REPAIR_REQUIRED = "canonical mirror repair required";
 const GLOBAL_CONTROL = "global";
 const sourceControl = (sourceId: EuCompletionReceipt["sourceId"]) =>

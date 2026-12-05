@@ -76,6 +76,8 @@ export type CaseLawResearchAnswerState =
 /** Why a cell ended `failed`; a class, never the provider's wording. */
 export const CASE_LAW_RESEARCH_ANSWER_FAILURE_REASONS = [
   "decision_unavailable",
+  /** The decision's text changed after the answer was read from it. */
+  "decision_changed",
   "no_text",
   "model_error",
   "missing_answer",

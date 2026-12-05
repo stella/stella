@@ -33,6 +33,7 @@ import {
   DECISION_ROW_AST_VERSION_CHANGED,
   readCachedDecisionRowAst,
 } from "@/api/lib/case-law/decision-row-ast-cache";
+import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
 import { decisionPayloadKey } from "@/api/lib/case-law/decision-versioned-payload";
 import { defineWindowedRead } from "@/api/lib/files/windowed-read-surface";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
@@ -62,6 +63,8 @@ export type AnalysisInputResolution =
       anchorIds: string[];
     }
   | { kind: "decision-not-found" }
+  /** Only the decision's identity is served; no text reaches a model. */
+  | { kind: "text-withdrawn" }
   | { kind: "unparseable-document" }
   /** No analysis prompt is written for the decision's language. */
   | { kind: "unsupported-language"; language: string };
@@ -94,6 +97,10 @@ export const resolveAnalysisInput = defineWindowedRead(
 
       if (!decision) {
         return Result.ok({ kind: "decision-not-found" });
+      }
+      // Before the stored analysis is consulted: it was derived from the text.
+      if (!decisionTextShown(decision)) {
+        return Result.ok({ kind: "text-withdrawn" });
       }
       // Decided from the row alone, before the tree is read from storage.
       const systemPrompt = getSystemPrompt(decision.language);

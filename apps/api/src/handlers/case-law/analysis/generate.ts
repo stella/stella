@@ -780,6 +780,8 @@ const unavailableAnalysisInputResponse = (
         "document_unparseable",
         "Decision has no parseable AST",
       );
+    case "text-withdrawn":
+      return unavailable("text_withdrawn", "The decision's text was withdrawn");
     case "unsupported-language":
       return unavailable(
         "language_unsupported",

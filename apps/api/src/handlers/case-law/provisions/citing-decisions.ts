@@ -26,6 +26,7 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import { courtPresentation } from "@/api/lib/case-law/court-presentation";
 import type { CourtRegistry } from "@/api/lib/case-law/court-presentation";
+import { extractedSentencesShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import { provisionAnchorSubtreeSql } from "@/api/lib/case-law/provision-anchor-lineage";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
@@ -299,6 +300,11 @@ export const citingDecisionsPageQuery = ({
       languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
       decisionDate: publishedCaseLawDecisions.decisionDate,
       citationAuthority: publishedCaseLawDecisions.citationAuthority,
+      // Its citing sentence only while the document it was cut from is held.
+      textShown:
+        sql<boolean>`${extractedSentencesShownSql(publishedCaseLawDecisions)}`.as(
+          "text_shown",
+        ),
     })
     .from(publishedCaseLawDecisions)
     .innerJoin(
@@ -333,6 +339,7 @@ export const citingDecisionsPageQuery = ({
       languageGroupKey: decision.languageGroupKey,
       decisionDate: decision.decisionDate,
       citationAuthority: decision.citationAuthority,
+      textShown: decision.textShown,
     })
     .from(citing)
     .innerJoinLateral(decision, sql`true`)
@@ -401,8 +408,13 @@ export const citingDecisionsPageQuery = ({
       languageGroupKey: page.languageGroupKey,
       decisionDate: page.decisionDate,
       citationAuthority: page.citationAuthority,
-      sentenceText: firstMention.sentenceText,
-      printText: firstMention.printText,
+      // Read from the citing decision's own text: none while it is not shown.
+      sentenceText: sql<
+        string | null
+      >`CASE WHEN ${page.textShown} THEN ${firstMention.sentenceText} END`,
+      printText: sql<
+        string | null
+      >`CASE WHEN ${page.textShown} THEN ${firstMention.printText} END`,
       mentionCount: page.mentionCount,
       spanStart: firstMention.spanStart,
       spanEnd: firstMention.spanEnd,

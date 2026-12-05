@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} jest teraz niedostępny dla klucza Twojej organizacji.} other {Dostawca AI jest teraz niedostępny.}}",
         "retryAfter": "Możesz spróbować ponownie po {time}.",
         "sourceRestricted": "Źródło nie zezwala na analizę AI. Przeczytaj tekst orzeczenia lub materiał źródłowy.",
+        "textWithdrawn": "Tekst orzeczenia został wycofany, dlatego analiza jest niedostępna.",
         "timedOut": "{source, select, organization {{provider} nie odpowiedział na czas z kluczem Twojej organizacji.} other {Model AI nie odpowiedział na czas.}}"
       },
       "generate": "Ułóż tezy w AI",
@@ -259,6 +260,7 @@
       "answering": "{count, plural, one {Odpowiadam na # komórkę…} few {Odpowiadam na # komórki…} many {Odpowiadam na # komórek…} other {Odpowiadam na # komórki…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Tekst orzeczenia od tego czasu się zmienił. Uruchom pytanie ponownie.",
           "decisionUnavailable": "Orzeczenie niedostępne",
           "missingAnswer": "Model nie odpowiedział",
           "modelError": "Błąd modelu",

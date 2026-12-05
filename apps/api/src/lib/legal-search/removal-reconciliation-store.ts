@@ -477,6 +477,12 @@ export const removalReconciliationCountsQuery = (
         sql<number>`count(*) filter (where ${caseLawRemovalReconciliationItems.kind} = ${REMOVAL_RETRY_KIND.UNPROBEABLE})::int`.as(
           "unprobeable",
         ),
+      // An erasure item stays while its work does: its next retry is when the
+      // holds it left pending are next worked (`withdrawal-hold-store.ts`).
+      nextErasureRetryAt:
+        sql<Date | null>`min(${caseLawRemovalReconciliationItems.nextAttemptAt}) filter (where ${caseLawRemovalReconciliationItems.kind} = ${REMOVAL_RETRY_KIND.ERASURE})`
+          .mapWith(caseLawRemovalReconciliationItems.nextAttemptAt)
+          .as("next_erasure_retry_at"),
     })
     .from(caseLawRemovalReconciliationItems)
     .where(eq(caseLawRemovalReconciliationItems.sourceId, caseLawSources.id))
@@ -486,6 +492,7 @@ export const removalReconciliationCountsQuery = (
       sourceId: caseLawSources.id,
       pendingRemovals: counts.pendingRemovals,
       unprobeable: counts.unprobeable,
+      nextErasureRetryAt: counts.nextErasureRetryAt,
     })
     .from(caseLawSources)
     .innerJoinLateral(counts, sql`true`)

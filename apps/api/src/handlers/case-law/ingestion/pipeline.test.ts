@@ -2153,6 +2153,9 @@ describe("processDecision — corpus storage off", () => {
     // the row would keep pointing at objects that no longer match its text.
     const sourceId = createSafeId<"caseLawSource">();
     const existing = {
+      redactedAt: null,
+      textWithdrawnToken: null,
+      textWithdrawnAt: null,
       id: createSafeId<"caseLawDecision">(),
       sourceId,
       metadata: {},
@@ -2269,6 +2272,9 @@ describe("processDecision — the decision's judges", () => {
   }: RefreshOptions): Promise<ReplacedJudges[]> => {
     const sourceId = createSafeId<"caseLawSource">();
     const existing = {
+      redactedAt: null,
+      textWithdrawnToken: null,
+      textWithdrawnAt: null,
       id: createSafeId<"caseLawDecision">(),
       sourceId,
       metadata: {},
@@ -2394,6 +2400,9 @@ describe("processDecision — fields on an existing row", () => {
   > => {
     const sourceId = createSafeId<"caseLawSource">();
     const existing = {
+      redactedAt: null,
+      textWithdrawnToken: null,
+      textWithdrawnAt: null,
       id: createSafeId<"caseLawDecision">(),
       sourceId,
       metadata: storedMetadata,

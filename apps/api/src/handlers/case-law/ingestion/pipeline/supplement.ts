@@ -82,7 +82,10 @@ const leaveFormerHolder = async (
       supplementJudgmentReadFailed(placement, formerId, rebuiltFormer.error),
     );
   }
-  if (rebuiltFormer.type === "unreadable") {
+  if (
+    rebuiltFormer.type === "unreadable" ||
+    rebuiltFormer.type === "cannot-rebuild"
+  ) {
     logger.warn(SUPPLEMENT_JUDGMENT_UNREADABLE, {
       sourceId,
       judgmentId: formerId,
@@ -341,7 +344,7 @@ export const processSupplement = async (
       supplementJudgmentReadFailed(placement, judgment.id, rebuilt.error),
     );
   }
-  if (rebuilt.type === "unreadable") {
+  if (rebuilt.type === "unreadable" || rebuilt.type === "cannot-rebuild") {
     logger.warn(SUPPLEMENT_JUDGMENT_UNREADABLE, {
       sourceId,
       judgmentId: judgment.id,

@@ -120,10 +120,12 @@ if (!databaseUrl || !runPostgresTests) {
           SET status = 'active',
             generation = case_law_provision_extraction_scopes.generation + 1
           WHERE case_law_provision_extraction_scopes.status <> 'active'`;
+        // Citation sentences are served only while the row holds the
+        // document they were cut from.
         await owner`INSERT INTO case_law_decisions
-          (id, source_id, country, language, court, case_number, content_hash)
+          (id, source_id, country, language, court, case_number, fulltext, content_hash)
           VALUES (${decisionId}::uuid, ${sourceId}::uuid, 'CZE', ${language},
-            'Court', ${decisionId}, ${"a".repeat(64)})`;
+            'Court', ${decisionId}, 'Synthetic decision text.', ${"a".repeat(64)})`;
         await owner`INSERT INTO case_law_decisions
           (id, source_id, country, language, court, case_number, content_hash, metadata, redacted_at)
           VALUES

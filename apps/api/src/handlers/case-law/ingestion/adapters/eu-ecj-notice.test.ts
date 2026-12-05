@@ -547,6 +547,7 @@ describe("notice publication outcomes", () => {
       sourceObservedAt: new Date("2026-10-01T00:00:00Z"),
       sourceObservationHash: result.rawHash,
       redactedAt: null,
+      textWithdrawnToken: null,
       corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
       fulltext: result.fulltext ?? null,
       sections: result.sections ?? null,

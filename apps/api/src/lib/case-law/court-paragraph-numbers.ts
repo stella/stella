@@ -8,6 +8,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
+import { decisionTextAvailabilitySelection } from "@/api/lib/case-law/decision-text-availability";
 import { withRedistributableDecisions } from "@/api/lib/case-law/public-subject";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
 
@@ -65,6 +66,7 @@ export const loadDecisionBlocks = async ({
               astS3Key: publishedCaseLawDecisions.astS3Key,
               contentHash: publishedCaseLawDecisions.contentHash,
               documentAst: publishedCaseLawDecisions.documentAst,
+              ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
             })
             .from(publishedCaseLawDecisions)
             .where(

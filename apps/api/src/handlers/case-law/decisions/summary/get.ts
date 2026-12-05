@@ -23,6 +23,10 @@ import {
   courtPresentation,
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+} from "@/api/lib/case-law/decision-text-availability";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import {
@@ -51,6 +55,7 @@ const DECISION_SUMMARY_COLUMNS = {
   headnote: publisherHeadnoteMetadataSql(publishedCaseLawDecisions.metadata),
   keywords: publisherKeywordsMetadataSql(publishedCaseLawDecisions.metadata),
   citationCount: publishedCaseLawDecisions.citationCount,
+  ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
 };
 
 type PublishedDecisionRow = typeof publishedCaseLawDecisions.$inferSelect;
@@ -120,7 +125,6 @@ const UNSELECTED_SUMMARY_COLUMNS = [
   "sourceObservedAt",
   "sourceObservationOrder",
   "sourceObservationHash",
-  "redactedAt",
   "corpusMirrorStatus",
   "citationAuthority",
   "citationAuthorityComputedAt",
@@ -174,7 +178,7 @@ true satisfies MissingReporterColumn extends never ? true : never;
 true satisfies UnexpectedReporterColumn extends never ? true : never;
 
 /** A bounded, stored-only projection for citation cards. */
-const readDecisionSummary = async (
+export const readDecisionSummary = async (
   subject: RedistributableDecisionSubject,
 ): Promise<CaseLawDecisionSummary> => {
   const [decision, publication, courtWeights] = await Promise.all([
@@ -216,10 +220,12 @@ const readDecisionSummary = async (
     courtTier: presentation.courtTier,
     decisionDate: decision.decisionDate,
     decisionType: decision.decisionType,
-    headnote: readDecisionHeadnote({
-      headnote: decision.headnote,
-      keywords: decision.keywords,
-    }),
+    // Headnote and keywords are read from the text: none while it is not shown.
+    headnote: readDecisionHeadnote(
+      decisionTextShown(decision)
+        ? { headnote: decision.headnote, keywords: decision.keywords }
+        : { headnote: null, keywords: null },
+    ),
     citationCount: decision.citationCount,
     publication: publication?.value ?? null,
   });

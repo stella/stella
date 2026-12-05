@@ -88,6 +88,9 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   "case_law_reconciliation_items",
   // Removal retries are corpus coordination state; ingestion owns mutations.
   "case_law_removal_reconciliation_items",
+  // Who holds a withdrawn decision's text back: the ingestion health report
+  // reads it, only the withdrawal's owner writes it.
+  "case_law_withdrawal_holds",
   // Where the citation-resolution walk had got to. Operational progress the
   // status rollup reads; only the resolution loop advances it.
   "case_law_citation_resolution_progress",

@@ -68,6 +68,11 @@ import {
 } from "@/api/lib/case-law/decision-row-ast-cache";
 import { readDecisionSectionIndex } from "@/api/lib/case-law/decision-section-cache";
 import {
+  decisionTextAvailabilitySelection,
+  decisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
+import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
+import {
   decisionPayloadKey,
   readDecisionVersionedPayloads,
 } from "@/api/lib/case-law/decision-versioned-payload";
@@ -194,7 +199,7 @@ type PassageSourcePointer = {
   textEligibilityFingerprint: string;
   extractionWarnings: ExtractionWarnings;
   textWithheldReason: DecisionTextWithheldReason | null;
-};
+} & DecisionTextAvailabilityColumns;
 
 export const readPassageSourcePointers = async (
   tx: CaseLawPublicReadTransaction,
@@ -216,6 +221,7 @@ export const readPassageSourcePointers = async (
         publishedCaseLawDecisions.updatedAt,
       ),
       ...decisionTextCompletionColumns,
+      ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
     })
     .from(publishedCaseLawDecisions)
     .innerJoin(
@@ -227,6 +233,9 @@ export const readPassageSourcePointers = async (
         inArray(publishedCaseLawDecisions.id, [...ids]),
         inArray(publishedCaseLawDecisions.country, [...countries]),
         decisionTextCompletionGate,
+        // A decision whose text is not shown has no passage source at all,
+        // so neither its passages nor its own citing sentences are served.
+        decisionTextShownSql(publishedCaseLawDecisions),
       ),
     );
   // The same split the decision read makes: redistribution decides whether a

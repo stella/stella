@@ -42,6 +42,7 @@ import { CLEAN_AGENT_SKILL_ORIGINAL_OBJECTS_TASK } from "@/api/lib/scheduler/tas
 import { BACKFILL_HEARTBEAT_TASK } from "@/api/lib/scheduler/tasks/backfill-heartbeat";
 import { RECONCILE_BILINGUAL_RUNS_TASK } from "@/api/lib/scheduler/tasks/bilingual-run-reconcile";
 import { RECONCILE_BUFFER_INTENTS_TASK } from "@/api/lib/scheduler/tasks/buffer-intent-reconciliation";
+import { RECONCILE_ABSORPTION_HOLDS_TASK } from "@/api/lib/scheduler/tasks/case-law-absorption-holds";
 import { SEED_CASE_LAW_CALENDAR_COUNTS_TASK } from "@/api/lib/scheduler/tasks/case-law-calendar-seed";
 import { RECONCILE_CASE_LAW_CORPUS_UPLOAD_INTENTS_TASK } from "@/api/lib/scheduler/tasks/case-law-corpus-upload-cleanup";
 import { REFRESH_CASE_LAW_COVERAGE_TASK } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
@@ -579,6 +580,16 @@ export const DECLARED_SCHEDULER_JOBS = [
     payload: { cursor: null },
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: RECONCILE_CLAIMED_ERASURES_TASK,
+    reads: "load-governed",
+  },
+  {
+    description: "Complete case-law supplement absorptions left pending",
+    id: SCHEDULER_BACKFILL_IDS.absorptionHolds,
+    mode: "recurring",
+    payloadUpdate: "preserve",
+    payload: { cursor: null },
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: RECONCILE_ABSORPTION_HOLDS_TASK,
     reads: "load-governed",
   },
   {

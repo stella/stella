@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} est indisponible pour la clé de votre organisation pour le moment.} other {Le fournisseur d’IA est indisponible pour le moment.}}",
         "retryAfter": "Vous pourrez réessayer à partir du {time}.",
         "sourceRestricted": "La source n’autorise pas l’analyse par IA. Consultez le texte de la décision ou la source originale.",
+        "textWithdrawn": "Le texte de la décision a été retiré, aucune analyse n’est donc disponible.",
         "timedOut": "{source, select, organization {{provider} n’a pas répondu à temps avec la clé de votre organisation.} other {Le modèle d’IA n’a pas répondu à temps.}}"
       },
       "generate": "Générer les sommaires par IA",
@@ -259,6 +260,7 @@
       "answering": "{count, plural, one {Réponse en cours pour # cellule…} other {Réponse en cours pour # cellules…} many {Réponse en cours pour # cellules…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Le texte de la décision a changé depuis. Relancez la question.",
           "decisionUnavailable": "Décision indisponible",
           "missingAnswer": "Le modèle n'a pas répondu",
           "modelError": "Erreur du modèle",

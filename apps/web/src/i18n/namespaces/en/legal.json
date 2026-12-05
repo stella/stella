@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} is unavailable for your organization's key right now.} other {The AI provider is unavailable right now.}}",
         "retryAfter": "You can try again after {time}.",
         "sourceRestricted": "The source does not permit AI analysis. Read the decision text or original source.",
+        "textWithdrawn": "This decision's text was withdrawn, so there is no analysis of it.",
         "timedOut": "{source, select, organization {{provider} did not answer in time using your organization's key.} other {The AI model did not answer in time.}}"
       },
       "generate": "Generate AI headnotes",
@@ -259,6 +260,7 @@
       "answering": "{count, plural, one {Answering # cell…} other {Answering # cells…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "The decision's text has changed since. Run it again.",
           "decisionUnavailable": "Decision unavailable",
           "missingAnswer": "Model gave no answer",
           "modelError": "Model error",

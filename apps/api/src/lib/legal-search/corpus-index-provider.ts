@@ -19,6 +19,7 @@ import {
   type CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import {
   caseLawAppliedProjections,
@@ -187,6 +188,12 @@ export const rehydrateCorpusIndexProviderCandidatesStatement = (
       citationAuthority: publishedCaseLawDecisions.citationAuthority,
       createdAt: publishedCaseLawDecisions.createdAt,
       canRecur: caseLawCorpusDocumentCanRecur(generation).as("can_recur"),
+      // An engine excerpt is read from the text: none is shown while the
+      // text is not.
+      textShown:
+        sql<boolean>`${decisionTextShownSql(publishedCaseLawDecisions)}`.as(
+          "text_shown",
+        ),
       appliedRevision:
         caseLawCorpusAppliedRevision(generation).as("applied_revision"),
       appliedGeneration:
@@ -302,6 +309,61 @@ export const rankCorpusIndexProviderCandidates = async ({
     }),
   };
 };
+
+type CorpusIndexProviderPage = {
+  anchorIdById: ReadonlyMap<string, string>;
+  displayById: Awaited<
+    ReturnType<typeof rankCorpusIndexProviderCandidates>
+  >["context"]["displayById"];
+  pageRanked: Awaited<
+    ReturnType<typeof rankCorpusIndexProviderCandidates>
+  >["ranked"];
+  passageCountById: ReadonlyMap<string, number>;
+  snippetById: ReadonlyMap<string, string>;
+};
+
+/**
+ * The provider's hits for one engine page, each from its hydrated row: an
+ * excerpt or an anchor only while the decision's text is shown.
+ */
+export const corpusIndexProviderHits = ({
+  anchorIdById,
+  displayById,
+  pageRanked,
+  passageCountById,
+  snippetById,
+}: CorpusIndexProviderPage): LegalSearchHit[] =>
+  pageRanked.flatMap((hit) => {
+    const row = displayById.get(hit.id);
+    if (!row) {
+      return [];
+    }
+    return [
+      {
+        decisionId: row.id,
+        caseNumber: row.caseNumber,
+        ecli: toNullableString(row.ecli),
+        identifiers: decisionIdentifierProjection(row.identifiers, {
+          caseNumber: row.caseNumber,
+          caseNumberType: row.caseNumberType,
+          ecli: toNullableString(row.ecli),
+        }),
+        court: row.court,
+        country: row.country,
+        language: row.language,
+        decisionDate: toNullableString(row.decisionDate),
+        decisionType: toNullableString(row.decisionType),
+        sourceUrl: toNullableString(row.sourceUrl),
+        headline: row.textShown ? (snippetById.get(hit.id) ?? null) : null,
+        anchorId: row.textShown ? (anchorIdById.get(hit.id) ?? null) : null,
+        matchingPassages: passageCountById.get(hit.id) ?? 1,
+        citationCount: row.citationCount,
+        citationAuthority: hit.citationAuthority,
+        score: hit.score,
+        createdAt: row.createdAt.toISOString(),
+      },
+    ];
+  });
 
 type CorpusIndexSearchResultOptions = {
   query: LegalSearchQuery;
@@ -503,36 +565,12 @@ const searchResult = async (
           target: cursorTarget,
         });
 
-  const hits: LegalSearchHit[] = pageRanked.flatMap((hit) => {
-    const row = displayById.get(hit.id);
-    if (!row) {
-      return [];
-    }
-    return [
-      {
-        decisionId: row.id,
-        caseNumber: row.caseNumber,
-        ecli: toNullableString(row.ecli),
-        identifiers: decisionIdentifierProjection(row.identifiers, {
-          caseNumber: row.caseNumber,
-          caseNumberType: row.caseNumberType,
-          ecli: toNullableString(row.ecli),
-        }),
-        court: row.court,
-        country: row.country,
-        language: row.language,
-        decisionDate: toNullableString(row.decisionDate),
-        decisionType: toNullableString(row.decisionType),
-        sourceUrl: toNullableString(row.sourceUrl),
-        headline: snippetById.get(hit.id) ?? null,
-        anchorId: anchorIdById.get(hit.id) ?? null,
-        matchingPassages: passageCountById.get(hit.id) ?? 1,
-        citationCount: row.citationCount,
-        citationAuthority: hit.citationAuthority,
-        score: hit.score,
-        createdAt: row.createdAt.toISOString(),
-      },
-    ];
+  const hits = corpusIndexProviderHits({
+    anchorIdById,
+    displayById,
+    pageRanked,
+    passageCountById,
+    snippetById,
   });
 
   // Exact facet counts over broad queries are expensive in corpus index; the

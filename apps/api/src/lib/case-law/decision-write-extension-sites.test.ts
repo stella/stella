@@ -43,7 +43,7 @@ const MUTATION_OWNERS = {
     eraseFencedDecision: "redactCaseLawDecision",
   },
   "handlers/case-law/withdraw-document.ts": {
-    withdrawCaseLawDecisionDocument: "withdrawCaseLawDecisionDocument",
+    withdrawDocument: "withdrawDocument",
   },
   "lib/legal-search/corpus-projectability-write.ts": {
     writeProjectedCorpusColumnsTx: "writeProjectedCorpusColumnsTx",

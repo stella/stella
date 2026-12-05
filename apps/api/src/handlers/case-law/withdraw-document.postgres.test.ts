@@ -16,7 +16,10 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
-import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import {
@@ -104,6 +107,7 @@ if (!databaseUrl || !runPostgresTests) {
 
       const outcome = await withdrawCaseLawDecisionDocument({
         decisionId: id,
+        removal: DOCUMENT_REMOVAL.PARSE_YIELDED_NO_DOCUMENT,
         reason: "stored payload is not a document",
         scopedDb,
       });

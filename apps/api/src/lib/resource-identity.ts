@@ -89,6 +89,8 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     type: "non_resource",
     reason: "workflow",
   },
+  // Which owner holds a withdrawn decision's text back; never addressed by a client.
+  caseLawWithdrawalHold: { type: "non_resource", reason: "workflow" },
   // Which run owns a pending answer cell; a lease, never addressed by a client.
   caseLawResearchAnswerClaim: { type: "non_resource", reason: "workflow" },
   // A question the organization asks of every decision it looks at;

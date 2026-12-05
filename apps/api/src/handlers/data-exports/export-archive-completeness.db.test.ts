@@ -212,6 +212,7 @@ const TABLE_CLASSIFICATIONS = {
   caseLawRawSweeps: RESEARCH_CORPUS_EXCLUSION,
   caseLawReconciliationItems: RESEARCH_CORPUS_EXCLUSION,
   caseLawRemovalReconciliationItems: RESEARCH_CORPUS_EXCLUSION,
+  caseLawWithdrawalHolds: RESEARCH_CORPUS_EXCLUSION,
   caseLawReplayAuditEvents: RESEARCH_CORPUS_EXCLUSION,
   caseLawReplayBatches: RESEARCH_CORPUS_EXCLUSION,
   caseLawReplayBlocked: RESEARCH_CORPUS_EXCLUSION,

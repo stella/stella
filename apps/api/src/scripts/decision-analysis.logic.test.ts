@@ -64,6 +64,7 @@ const row = (
   contentHash: "c".repeat(64),
   analysis: null,
   redactedAt: null,
+  textWithdrawnAt: null,
   source: {
     descriptor: {
       license: "public-domain",

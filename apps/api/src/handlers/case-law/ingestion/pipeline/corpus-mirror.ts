@@ -112,6 +112,9 @@ export const settleCaseLawCorpusMirrorTx = async ({
           CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
         ),
         isNull(caseLawDecisions.redactedAt),
+        // A withdrawn row is settled by its withdrawal's emptying, holding
+        // no payload (`withdraw-document.ts`), never by this one.
+        isNull(caseLawDecisions.textWithdrawnAt),
         mirrorCarriesDocument
           ? undefined
           : sql`NOT ${pgPayloadCarriesDocumentFor(caseLawDecisions)}`,

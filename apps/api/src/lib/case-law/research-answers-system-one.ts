@@ -105,8 +105,8 @@ export type SystemOneResolution = {
 };
 
 type SystemOneRunFacts = Pick<
-  CaseLawResearchAnswerRun,
-  "completedAt" | "retrieved"
+  Extract<CaseLawResearchAnswerRun, { version: 2 }>,
+  "completedAt" | "retrieved" | "revision"
 >;
 
 type ResolveSystemOneOutcomesOptions = {
@@ -163,7 +163,8 @@ export const resolveSystemOneOutcomes = ({
     }
     const sourceId = outcome.state === "answered" ? outcome.sourceId : null;
     const cellRun: CaseLawResearchAnswerRun = {
-      version: 1,
+      version: 2,
+      revision: run.revision,
       model: outcome.model,
       completedAt: run.completedAt,
       retrieved: run.retrieved,

@@ -35,6 +35,7 @@ import type {
 import type { TranslationKey } from "@/i18n/types";
 
 const FAILURE_REASON_MESSAGE = {
+  decision_changed: "caseLaw.research.answers.failureReasons.decisionChanged",
   decision_unavailable:
     "caseLaw.research.answers.failureReasons.decisionUnavailable",
   no_text: "caseLaw.research.answers.failureReasons.noText",

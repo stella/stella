@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} šiuo metu nepasiekiamas su jūsų organizacijos raktu.} other {DI teikėjas šiuo metu nepasiekiamas.}}",
         "retryAfter": "Bandyti dar kartą galėsite po {time}.",
         "sourceRestricted": "Šaltinis neleidžia atlikti DI analizės. Skaitykite sprendimo tekstą arba pirminį šaltinį.",
+        "textWithdrawn": "Sprendimo tekstas atšauktas, todėl analizės nėra.",
         "timedOut": "{source, select, organization {{provider} neatsakė laiku naudojant jūsų organizacijos raktą.} other {DI modelis neatsakė laiku.}}"
       },
       "generate": "Parengti DI santraukas",
@@ -259,6 +260,7 @@
       "answering": "{count, plural, one {Atsakoma į # langelį…} few {Atsakoma į # langelius…} many {Atsakoma į # langelio…} other {Atsakoma į # langelių…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Sprendimo tekstas nuo to laiko pasikeitė. Paleiskite klausimą iš naujo.",
           "decisionUnavailable": "Sprendimas nepasiekiamas",
           "missingAnswer": "Modelis neatsakė",
           "modelError": "Modelio klaida",

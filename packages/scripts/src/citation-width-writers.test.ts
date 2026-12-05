@@ -101,7 +101,7 @@ const declarations: Record<string, Declaration> = {
       reason:
         "metadata or document payload update; no citation identity assignment",
     },
-  "src/handlers/case-law/withdraw-document.ts:withdrawCaseLawDecisionDocument:orm-set-caseLawDecisions:1":
+  "src/handlers/case-law/withdraw-document.ts:withdrawDocument:orm-set-caseLawDecisions:1":
     {
       disposition: "copy",
       reason:

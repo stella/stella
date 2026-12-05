@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} está indisponível no momento para a chave da sua organização.} other {O provedor de IA está indisponível no momento.}}",
         "retryAfter": "Você poderá tentar novamente a partir de {time}.",
         "sourceRestricted": "A fonte não permite análise por IA. Leia o texto da decisão ou consulte a fonte original.",
+        "textWithdrawn": "O texto da decisão foi retirado, por isso não há análise.",
         "timedOut": "{source, select, organization {{provider} não respondeu a tempo com a chave da sua organização.} other {O modelo de IA não respondeu a tempo.}}"
       },
       "generate": "Gerar ementas com IA",
@@ -259,6 +260,7 @@
       "answering": "{count, plural, one {Respondendo # célula…} other {Respondendo # células…} many {Respondendo # células…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "O texto da decisão mudou desde então. Execute a pergunta novamente.",
           "decisionUnavailable": "Decisão indisponível",
           "missingAnswer": "O modelo não respondeu",
           "modelError": "Erro do modelo",

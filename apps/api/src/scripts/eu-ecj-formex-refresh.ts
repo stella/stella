@@ -861,6 +861,7 @@ export const runEcjFormexRefresh = async ({
                         identities.map(({ id }) => id),
                       ),
                       isNull(caseLawDecisions.redactedAt),
+                      isNull(caseLawDecisions.textWithdrawnAt),
                     ),
                   )
                   .limit(identities.length),

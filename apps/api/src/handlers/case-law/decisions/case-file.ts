@@ -311,6 +311,8 @@ const UNPROJECTED_CASE_FILE_COLUMNS = [
   "sourceObservationHash",
   // The published view excludes redacted rows rather than exposing a marker.
   "redactedAt",
+  // A compact link carries no text; the detail reader asks whether it is shown.
+  "textWithdrawnAt",
   // Corpus replication state is internal bookkeeping.
   "corpusMirrorStatus",
   // Ranking is unrelated to membership in a case file.

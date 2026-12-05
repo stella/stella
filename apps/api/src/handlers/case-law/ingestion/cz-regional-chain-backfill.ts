@@ -27,7 +27,7 @@
 
 import { panic, Result } from "better-result";
 import type { UnhandledException } from "better-result";
-import { and, asc, eq, gt, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 
 import {
   decodeSourceRawEnvelope,
@@ -162,6 +162,8 @@ const backfillPageReader =
         .where(
           and(
             eq(caseLawDecisions.sourceId, sourceId),
+            // A withdrawn row is rebuilt only by its withdrawal's owner.
+            isNull(caseLawDecisions.textWithdrawnAt),
             isNotNull(caseLawDecisions.sourceRawS3Key),
             isNotNull(caseLawDecisions.sourceDocumentId),
             eq(

@@ -19,6 +19,7 @@ export const schedulerBackfillConfig = (
 
 export const SCHEDULER_BACKFILL_IDS = {
   claimedErasures: "caseLaw.reconcileClaimedErasures.minutely",
+  absorptionHolds: "caseLaw.reconcileAbsorptionHolds.minutely",
   coverage: "caseLaw.refreshCoverage.fiveMinute",
   populationCounts: "caseLaw.foldPopulationCounts.minutely",
   sourceRedistribution: "caseLaw.mirrorSourceRedistribution.minutely",

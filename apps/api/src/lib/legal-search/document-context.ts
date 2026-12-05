@@ -4,8 +4,15 @@ import { publishedCaseLawDecisions } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+} from "@/api/lib/case-law/decision-text-availability";
 import {
   readCorpusAst,
   readCorpusText,
@@ -36,6 +43,7 @@ export const readDocumentContextDecision = definePublicLawSharedQuery(
         fulltext: publishedCaseLawDecisions.fulltext,
         astS3Key: publishedCaseLawDecisions.astS3Key,
         textS3Key: publishedCaseLawDecisions.textS3Key,
+        ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
       })
       .from(publishedCaseLawDecisions)
       .where(eq(publishedCaseLawDecisions.id, decisionId))
@@ -54,13 +62,25 @@ export const readDocumentContextDecision = definePublicLawSharedQuery(
  */
 export const loadDocumentContext = async (
   decisionId: SafeId<"caseLawDecision">,
+  /** The public-law reader; tests pass their own. */
+  caseLawDb: CaseLawPublicReadDb = caseLawPublicReadDb,
 ): Promise<LegalDocumentContext | null> => {
-  const decision = await caseLawPublicReadDb(
+  const decision = await caseLawDb(
     async (tx) => await readDocumentContextDecision(tx, decisionId),
   );
 
   if (!decision) {
     return null;
+  }
+  // Identity only: no payload is read for a decision whose text is not shown.
+  if (!decisionTextShown(decision)) {
+    return {
+      decisionId: decision.id,
+      caseNumber: decision.caseNumber,
+      court: decision.court,
+      fulltext: null,
+      documentAst: null,
+    };
   }
 
   const corpus = corpusStorageMode !== "off";

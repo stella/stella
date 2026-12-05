@@ -418,6 +418,7 @@ test("a mixed research run sends only planned typed questions to its generative 
       court: "synthetic-court",
       language: "en",
       decisionType: null,
+      revision: "synthetic-revision",
     },
     questions: [typedQuestion, textQuestion, unplannedQuestion],
     text: {
