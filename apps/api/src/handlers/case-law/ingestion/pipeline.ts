@@ -326,12 +326,6 @@ const canaryHoldReason = ({
   if (canary?.type === "none" || skips >= MAX_DOCUMENT_CANARY_SKIPS) {
     return "no servable canary";
   }
-  if (
-    canary?.type === "unavailable" &&
-    canary.reason === "stored-copy-unreadable"
-  ) {
-    return `stored canary ${canary.copy} unreadable`;
-  }
   return fallback;
 };
 
@@ -768,10 +762,11 @@ const runScopedIngestionPipeline = async ({
       ...(canary === undefined
         ? {}
         : {
-            // A cycle that ended before the canary was judged, or one that
-            // spent its skips, reads a canary again next cycle.
-            canaryAttempted:
-              canary.type !== "skip-limit" && canary.type !== "cycle-ended",
+            // A cycle that spent its skips reads a canary again next cycle.
+            // One that ended before the canary was judged asks the held
+            // document again first, so a canary read that never fits in a
+            // cycle cannot keep the held document from being asked.
+            canaryAttempted: canary.type !== "skip-limit",
             skippedCanaries: [...canary.retained, ...canary.skipped],
           }),
     };
@@ -820,17 +815,18 @@ const runScopedIngestionPipeline = async ({
       canary?.type === "unavailable" &&
       canary.reason === "stored-copy-unreadable"
     ) {
-      // A stored copy failed, not the publisher: no answer was read.
+      // A stored copy failed, not the publisher: no answer was read, so the
+      // stop names neither the held answer's kind nor a publisher cooldown.
       termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
-    } else {
-      termination =
-        failure === undefined
-          ? failedCycleTermination(marker.stopKind, heldAnswerStop(marker))
-          : failedCycleTermination(
-              failure.stopKind,
-              unusableAnswerStop(failure.stopKind, failure),
-            );
+      return `Listed document ${state.documentId} held: stored canary ${canary.copy} unreadable`;
     }
+    termination =
+      failure === undefined
+        ? failedCycleTermination(marker.stopKind, heldAnswerStop(marker))
+        : failedCycleTermination(
+            failure.stopKind,
+            unusableAnswerStop(failure.stopKind, failure),
+          );
     const cooldown =
       failure === undefined ? marker.cooldownUntil : cooldownOf(failure);
     return heldDocumentReason(

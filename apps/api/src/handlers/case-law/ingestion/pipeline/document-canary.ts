@@ -5,6 +5,7 @@ import * as v from "valibot";
 import {
   decodeSourceRawEnvelope,
   type SourceReconciliation,
+  StoredRawReadError,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   type DocumentCanarySkip,
@@ -26,11 +27,11 @@ import {
   storedDecisionReadInFullFor,
   storedInlineTextIsPresentFor,
 } from "@/api/lib/case-law/stored-payload";
+import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
-  AdapterFetchError,
-  ConcurrentModificationError,
-} from "@/api/lib/errors/tagged-errors";
-import { readCorpusText } from "@/api/lib/legal-search/corpus-storage";
+  corpusReadFailureIsPermanent,
+  readCorpusText,
+} from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -60,6 +61,7 @@ export const selectDocumentCanary = (
       inlineText: storedInlineTextIsPresentFor(row.fulltext),
       textS3Key: row.textS3Key,
       contentHash: row.contentHash,
+      sourceHash: row.sourceHash,
     })
     .from(row)
     .where(
@@ -135,19 +137,15 @@ type CanaryCandidate = Awaited<ReturnType<typeof selectDocumentCanary>>[number];
 const REMOVED = { type: "skipped", reason: "removed" } as const;
 
 /**
- * A failure that stops the cycle rather than judging the canary: a lost
- * source lease is thrown on as it is everywhere in the cycle, and a passed
+ * A failure that stops the cycle rather than judging the canary: a passed
  * cycle deadline ends the cycle. Anything else is the read's own failure.
+ * A lost source lease never reaches here: the lease guard runs outside each
+ * read, so it is thrown on as it is everywhere in the cycle.
  */
 const cycleStopOf = (
-  error: unknown,
   cycleSignal: AbortSignal | undefined,
-): { type: "cycle-ended" } | undefined => {
-  if (error instanceof ConcurrentModificationError) {
-    throw error;
-  }
-  return cycleSignal?.aborted === true ? { type: "cycle-ended" } : undefined;
-};
+): { type: "cycle-ended" } | undefined =>
+  cycleSignal?.aborted === true ? { type: "cycle-ended" } : undefined;
 
 /** A stored copy of the canary read back with an error, cause chain kept. */
 const STORED_COPY_UNREADABLE_SINK = failureSink({
@@ -156,8 +154,22 @@ const STORED_COPY_UNREADABLE_SINK = failureSink({
 });
 
 /**
+ * Whether a stored copy failed for good: reading it again gives the same
+ * answer until the row is stored again.
+ */
+const storedCopyFailedForGood = (
+  copy: StoredCanaryCopy,
+  error: unknown,
+): boolean =>
+  copy === "listing"
+    ? StoredRawReadError.is(error) && error.permanent
+    : corpusReadFailureIsPermanent(error);
+
+/**
  * A stored copy of the candidate that could not be read back: the cycle's
  * stop if it stopped, else the store's own failure, observed with its cause.
+ * A copy that failed for good is stepped over under the skip limits, so it
+ * cannot hold the canary every cycle; any other failure ends the cycle.
  */
 const storedCopyUnreadable = ({
   candidate,
@@ -170,7 +182,7 @@ const storedCopyUnreadable = ({
   error: unknown;
   cycleSignal: AbortSignal | undefined;
 }): CanaryRead => {
-  const stop = cycleStopOf(error, cycleSignal);
+  const stop = cycleStopOf(cycleSignal);
   if (stop !== undefined) {
     return stop;
   }
@@ -178,7 +190,9 @@ const storedCopyUnreadable = ({
     sink: STORED_COPY_UNREADABLE_SINK,
     ctx: { decisionId: candidate.id, phase: copy },
   });
-  return { type: "unavailable", reason: "stored-copy-unreadable", copy, error };
+  return storedCopyFailedForGood(copy, error)
+    ? { type: "skipped", reason: "stored-copy-unreadable" }
+    : { type: "unavailable", reason: "stored-copy-unreadable", copy, error };
 };
 
 /**
@@ -203,10 +217,12 @@ const readStoredText = async ({
     return undefined;
   }
   const { textS3Key } = candidate;
-  const read = await Result.tryPromise({
-    try: async () =>
-      await withRemoteEffect(
-        async () =>
+  // The lease guard stays outside the read: a lost lease is thrown on as it
+  // is everywhere in the cycle, and only the read's own failure is caught.
+  const read = await withRemoteEffect(
+    async () =>
+      await Result.tryPromise({
+        try: async () =>
           await readServedDecisionText({
             textS3Key,
             contentHash: candidate.contentHash,
@@ -227,9 +243,9 @@ const readStoredText = async ({
             // The selection found no text in the row's own column.
             readRow: async () => await Promise.resolve(null),
           }),
-      ),
-    catch: (cause) => cause,
-  });
+        catch: (cause) => cause,
+      }),
+  );
   if (read.status === "error") {
     return storedCopyUnreadable({
       candidate,
@@ -304,16 +320,18 @@ const readCandidate = async ({
   ) {
     return REMOVED;
   }
-  const read = await Result.tryPromise({
-    try: async () =>
-      await withRemoteEffect(async () => {
-        signal.throwIfAborted();
-        return await buildDecision(payload.value, signal);
+  const read = await withRemoteEffect(
+    async () =>
+      await Result.tryPromise({
+        try: async () => {
+          signal.throwIfAborted();
+          return await buildDecision(payload.value, signal);
+        },
+        catch: (cause) => cause,
       }),
-    catch: (cause) => cause,
-  });
+  );
   if (read.status === "error") {
-    const stop = cycleStopOf(read.error, cycleSignal);
+    const stop = cycleStopOf(cycleSignal);
     if (stop !== undefined) {
       return stop;
     }
@@ -395,6 +413,7 @@ const readCanaryOutcome = async ({
       id: candidate.id,
       reason: read.reason,
       contentHash: candidate.contentHash,
+      sourceHash: candidate.sourceHash,
     });
   }
   const remaining = MAX_DOCUMENT_CANARY_SKIPS - retained.length;
@@ -429,7 +448,11 @@ const retainedCanarySkips = async (
       await scopedDb(
         async (tx) =>
           await tx
-            .select({ id: row.id, contentHash: row.contentHash })
+            .select({
+              id: row.id,
+              contentHash: row.contentHash,
+              sourceHash: row.sourceHash,
+            })
             .from(row)
             .where(
               sql`${row.id} IN (${sql.join(
@@ -438,11 +461,16 @@ const retainedCanarySkips = async (
               )})`,
             ),
       )
-    ).map(({ id, contentHash }): [string, string | null] => [id, contentHash]),
+    ).map(({ id, ...hashes }) => [String(id), hashes] as const),
   );
-  return prior.filter(
-    ({ id, contentHash }) =>
-      stored.has(id) &&
-      (contentHash === undefined || stored.get(id) === contentHash),
-  );
+  // A hash the entry did not record (one carried over from an earlier hold)
+  // is not compared: such an entry lapses only when its row is gone.
+  return prior.filter(({ id, contentHash, sourceHash }) => {
+    const current = stored.get(id);
+    return (
+      current !== undefined &&
+      (contentHash === undefined || current.contentHash === contentHash) &&
+      (sourceHash === undefined || current.sourceHash === sourceHash)
+    );
+  });
 };

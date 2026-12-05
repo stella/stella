@@ -1176,6 +1176,30 @@ export const classifyCorpusReadFailure = (
 };
 
 /**
+ * Whether a corpus read failed for good: a member the store does not serve,
+ * a stored copy that failed validation, or an object the store no longer
+ * holds. Reading again gives the same answer until the row is stored again.
+ */
+export const corpusReadFailureIsPermanent = (error: unknown): boolean => {
+  const failure = classifyCorpusReadFailure(error);
+  if (failure.kind === "unserved" || failure.kind === "invalid") {
+    return true;
+  }
+  let current: unknown = error;
+  for (
+    let depth = 0;
+    depth < MAX_REJECTION_CAUSE_DEPTH && current !== undefined;
+    depth += 1
+  ) {
+    if (isMissingCorpusObjectError(current)) {
+      return true;
+    }
+    current = causeOf(current);
+  }
+  return false;
+};
+
+/**
  * The validation failure behind a corpus read error: raised directly by a
  * row parse, or the cause of the unavailable payload an invalid stored
  * object left. Its reporter has already recorded it (the parser given a

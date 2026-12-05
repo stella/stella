@@ -72,6 +72,7 @@ import type { StartCycleDeadlineOptions } from "@/api/lib/legal-search/cycle-dea
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import { logger } from "@/api/lib/observability/logger";
+import { MissingCorpusObjectError } from "@/api/lib/s3";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -117,6 +118,8 @@ afterEach(() => {
 const transferred: EncodedPack[] = [];
 /** Packs whose reads fail, as an unreachable corpus object store does. */
 const unreadablePacks = new Set<string>();
+/** Packs the corpus object store no longer holds. */
+const lostPacks = new Set<string>();
 /** Runs before each corpus read, where a lost lease or an ending cycle lands. */
 let beforePackRead: (() => Promise<void>) | undefined;
 /** Reads stored raw payloads kept out of their rows, where a test sets one. */
@@ -157,6 +160,12 @@ const corpus: CaseLawCorpusDependencies = {
   readBytes: {
     readRange: async ({ key, offset, length }) => {
       await beforePackRead?.();
+      if (lostPacks.has(key)) {
+        throw new MissingCorpusObjectError({
+          message: `Pack not stored: ${key}`,
+          key,
+        });
+      }
       const pack = transferred.find(({ packKey }) => packKey === key);
       if (pack === undefined || unreadablePacks.has(key)) {
         throw new Error(`Pack not readable: ${key}`);
@@ -907,10 +916,12 @@ describe("a listed item whose read stays unavailable", () => {
         expect(held).toMatchObject({ nextCursor: cursor, outcome: "failed" });
         if (attempt === 2) {
           // The corpus copy failed, not the publisher, and the cycle says so.
+          // It names neither the held answer's kind nor a publisher cooldown.
           expect(held).toMatchObject({
             stopKind: INGESTION_STOP_KIND.INTERNAL_ERROR,
+            haltReason:
+              "Listed document 30306 held: stored canary text unreadable",
           });
-          expect(held.haltReason).toContain("stored canary text unreadable");
         }
       }
       const records = failures.records();
@@ -938,6 +949,7 @@ describe("a listed item whose read stays unavailable", () => {
         id: blank.id,
         reason: "stored-text-empty",
         contentHash: blank.contentHash,
+        sourceHash: blank.sourceHash,
       },
     ]);
 
@@ -1003,6 +1015,7 @@ describe("a listed item whose read stays unavailable", () => {
         id: expect.any(String),
         reason: "stored-text-empty",
         contentHash: expect.any(String),
+        sourceHash: expect.any(String),
       })),
     );
     const last = await runSourceCycle(sourceId);
@@ -1091,6 +1104,109 @@ describe("a listed item whose read stays unavailable", () => {
   const holdOf = async (sourceId: SafeId<"caseLawSource">) =>
     orderedDocumentHoldState((await sourceState(sourceId)).config);
 
+  test("real KIO cycles step over a canary whose stored text object is gone, with its own reason", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    const { rows } = await kioPublisherServing([]);
+    const lost = await storeDecision(
+      sourceId,
+      storedKio("30317", rows[9], FULL_TEXT),
+    );
+    // The corpus object store no longer holds the canary's text: reading it
+    // again gives the same answer until the row is stored again.
+    lostPacks.add(textPackOf(lost));
+    const failures = watchStoredCopyFailures();
+    try {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        expect(await runSourceCycle(sourceId)).toMatchObject({
+          nextCursor: cursor,
+          outcome: "failed",
+        });
+      }
+      expect(failures.records()).toEqual([
+        expect.objectContaining({ decisionId: lost.id, phase: "text" }),
+      ]);
+      // Stepped over under the skip limits, the canary holds nothing next
+      // cycle: the cycle is judged as any cycle without a servable canary.
+      const fourth = await runSourceCycle(sourceId);
+      expect(fourth.stopKind).not.toBe(INGESTION_STOP_KIND.INTERNAL_ERROR);
+      expect(fourth.haltReason).toContain("no servable canary");
+      expect(failures.records()).toHaveLength(1);
+    } finally {
+      failures.restore();
+      lostPacks.clear();
+    }
+    expect((await holdOf(sourceId))?.skippedCanaries).toEqual([
+      {
+        id: lost.id,
+        reason: "stored-copy-unreadable",
+        contentHash: lost.contentHash,
+        sourceHash: lost.sourceHash,
+      },
+    ]);
+  });
+
+  test("a canary whose text is only in its row is a candidate again once it is stored again", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    const { rows } = await kioPublisherServing(["30317"]);
+    const inline = await storeDecision(
+      sourceId,
+      storedKio("30317", rows[9], FULL_TEXT),
+      postgresOnly,
+    );
+    // Such a row has no content hash: its source hash names what was stored.
+    expect(inline.contentHash).toBeNull();
+    expect(inline.fulltext).toBe(FULL_TEXT);
+    await db
+      .update(caseLawSources)
+      .set({
+        config: {
+          [ORDERED_DOCUMENT_HOLD_KEY]: {
+            documentId: "30306",
+            marker: {
+              type: "document-held",
+              scope: "document",
+              stopKind: "source_unreachable",
+              consecutiveCycles: 2,
+              reason: "Document request unavailable",
+            },
+            skippedCanaries: [
+              {
+                id: inline.id,
+                reason: "removed",
+                contentHash: null,
+                sourceHash: inline.sourceHash,
+              },
+            ],
+          },
+        },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+    const held = await runSourceCycle(sourceId);
+    expect(held).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+    expect(held.haltReason).toContain("no servable canary");
+
+    // The publisher revised the decision and the writer stored it again.
+    const restored = await storeDecision(
+      sourceId,
+      {
+        ...storedKio("30317", rows[9], FULL_TEXT),
+        rawHash: "kio-30317-revised",
+      },
+      postgresOnly,
+    );
+    expect(restored.id).toBe(inline.id);
+    expect(restored.contentHash).toBeNull();
+    expect(restored.sourceHash).not.toBe(inline.sourceHash);
+    expect(await runSourceCycle(sourceId)).toMatchObject({
+      nextCursor: "2025-09:1+0",
+      outcome: "completed",
+    });
+  });
+
   test("real KIO cycles serve a canary whose blank stored text was stored again in full", async () => {
     resetPublisherGateFixtures();
     const cursor = "2025-09:0+0";
@@ -1111,6 +1227,7 @@ describe("a listed item whose read stays unavailable", () => {
         id: blank.id,
         reason: "stored-text-empty",
         contentHash: blank.contentHash,
+        sourceHash: blank.sourceHash,
       },
     ]);
 
@@ -1175,7 +1292,7 @@ describe("a listed item whose read stays unavailable", () => {
     });
 
     // The cycle's deadline passes during the read: the cycle ends as a
-    // timeout, and the canary is read again next cycle.
+    // timeout, with no verdict on the canary.
     const ending = new AbortController();
     beforePackRead = async () => {
       ending.abort();
@@ -1195,7 +1312,7 @@ describe("a listed item whose read stays unavailable", () => {
       beforePackRead = undefined;
     }
     expect(await holdOf(sourceId)).toMatchObject({
-      canaryAttempted: false,
+      canaryAttempted: true,
       skippedCanaries: [],
     });
 
@@ -1443,13 +1560,131 @@ describe("a listed item whose read stays unavailable", () => {
         storedRawReader = undefined;
       }
       expect(await holdOf(sourceId)).toMatchObject({
-        canaryAttempted: !cycleEnds,
+        // Whether the read failed or the cycle ended around it, the held
+        // document is asked again first next cycle.
+        canaryAttempted: true,
         // A listing the store no longer holds is a fact about its row, kept
         // even when the cycle ended around the read.
         skippedCanaries: missing ? [{ id: canaryId, reason: "removed" }] : [],
       });
     },
   );
+
+  test("a KIO canary whose stored listing can never be read is stepped over with its own reason", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    // The held document answers unusably on every cycle.
+    const rows = await kioPublisher(
+      (_id, recorded) => unusableDetail(recorded),
+      () => UNAVAILABLE_DOCUMENT,
+    );
+    const canaryId = await insertCanary({
+      sourceId,
+      documentId: "30317",
+      payload: rows[9],
+      createdAt: new Date("2025-09-03"),
+    });
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRaw: null, sourceRawS3Key: `raw/${canaryId}` })
+      .where(eq(caseLawDecisions.id, canaryId));
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      expect(isUnusableAnswer(verdictOf(await runSourceCycle(sourceId)))).toBe(
+        true,
+      );
+    }
+
+    // The store answers that it can never return this listing as stored.
+    storedRawReader = async (key) =>
+      await Promise.resolve(
+        Result.err(
+          new StoredRawReadError({
+            message: "Stored payload is over its read budget",
+            key,
+            cause: new Error("Object larger than the read budget"),
+            permanent: true,
+          }),
+        ),
+      );
+    const failures = watchStoredCopyFailures();
+    try {
+      const third = await runSourceCycle(sourceId);
+      // The canary is stepped over, so the cycle is judged on the publisher's
+      // answer as any cycle without a servable canary is.
+      expect(third).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+      expect(third.stopKind).not.toBe(INGESTION_STOP_KIND.INTERNAL_ERROR);
+      expect(third.haltReason).toContain("no servable canary");
+      expect(isUnusableAnswer(verdictOf(third))).toBe(true);
+      expect(failures.records()).toEqual([
+        expect.objectContaining({ decisionId: canaryId, phase: "listing" }),
+      ]);
+    } finally {
+      failures.restore();
+      storedRawReader = undefined;
+    }
+    expect((await holdOf(sourceId))?.skippedCanaries).toEqual([
+      expect.objectContaining({
+        id: canaryId,
+        reason: "stored-copy-unreadable",
+      }),
+    ]);
+  });
+
+  test("a refused document whose canary read the deadline cut off is asked again next cycle", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    const { rows, seen } = await kioPublisherServing(["30306", "30317"]);
+    await storeDecision(sourceId, storedKio("30317", rows[9], FULL_TEXT));
+    await db
+      .update(caseLawSources)
+      .set({
+        config: {
+          [ORDERED_DOCUMENT_HOLD_KEY]: {
+            documentId: "30306",
+            marker: {
+              type: "document-held",
+              scope: "document",
+              stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+              consecutiveCycles: 3,
+              reason: "Document request refused",
+            },
+          },
+        },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+
+    // A refusal due for a canary is not asked again: the canary is read
+    // instead, and the deadline passes during that read.
+    const ending = new AbortController();
+    beforePackRead = async () => {
+      ending.abort();
+      throw new Error("The read ended with the cycle");
+    };
+    try {
+      expect(
+        await runSourceCycle(sourceId, undefined, undefined, {
+          budgetMs: 600_000,
+          abortEarlyOn: [ending.signal],
+        }),
+      ).toMatchObject({
+        haltReason: CYCLE_HALT_REASON.TIMEOUT,
+        stopKind: INGESTION_STOP_KIND.DEADLINE,
+      });
+    } finally {
+      beforePackRead = undefined;
+    }
+    expect(seen).not.toContain("/Home/ContentHtml/30306");
+
+    // The next cycle asks the refused document before any canary, so a
+    // canary read that never fits in a cycle cannot keep it unasked.
+    expect(await runSourceCycle(sourceId)).toMatchObject({
+      nextCursor: "2025-09:1+0",
+      inserted: 1,
+    });
+    expect(seen[0]).toBe("/Home/ContentHtml/30306");
+  });
 
   test("real TK cycles keep an unusable case and escalate only after a stored ruling reads fully", async () => {
     resetPublisherGateFixtures();

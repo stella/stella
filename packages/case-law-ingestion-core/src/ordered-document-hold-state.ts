@@ -10,12 +10,14 @@ export const MAX_DOCUMENT_CANARY_SKIPS = 32;
 
 /**
  * Why a stored decision was stepped over as the held document's canary:
- * its publisher no longer serves it as stored, or the text its corpus
- * object holds is empty. Both spend the same bounded skip set.
+ * its publisher no longer serves it as stored, the text its corpus object
+ * holds is empty, or a stored copy of it can never be read back as it is
+ * stored. All spend the same bounded skip set.
  */
 export const DOCUMENT_CANARY_SKIP_REASONS = [
   "removed",
   "stored-text-empty",
+  "stored-copy-unreadable",
 ] as const;
 
 export type DocumentCanarySkipReason =
@@ -25,11 +27,14 @@ const canarySkip = v.object({
   id: v.string(),
   reason: v.picklist(DOCUMENT_CANARY_SKIP_REASONS),
   /**
-   * The row's content hash when it was stepped over, so a row stored again
-   * with other content is a candidate again. Absent only on an entry carried
-   * over from a hold written before the hash was recorded.
+   * The row's corpus content hash and source hash when it was stepped over,
+   * so a row stored again with other content is a candidate again: the
+   * source hash also changes for a row whose text is only in its own column,
+   * which has no content hash. Absent only on an entry carried over from a
+   * hold written before they were recorded.
    */
   contentHash: v.optional(v.nullable(v.string())),
+  sourceHash: v.optional(v.nullable(v.string())),
 });
 
 export type DocumentCanarySkip = v.InferOutput<typeof canarySkip>;

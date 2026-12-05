@@ -36,6 +36,7 @@ import {
   corpusKeys,
   corpusMirrorColumns,
   corpusPayloadDisposition,
+  corpusReadFailureIsPermanent,
   deleteCorpusDocument,
   EMPTY_CORPUS_CONTENT_HASHES,
   parsePersistedCorpusAst,
@@ -709,6 +710,45 @@ describe("classifyCorpusReadFailure", () => {
     expect(
       classifyCorpusReadFailure(wrappedTimes(new Error("deep"), 40)).kind,
     ).toBe("unserved");
+  });
+
+  const gone = new MissingCorpusObjectError({
+    message: "Fixture object is absent",
+    key: "corpus/text.zst",
+  });
+  test.each([
+    {
+      name: "a member the store does not serve",
+      error: wrapped(refusal),
+      permanent: true,
+    },
+    {
+      name: "a copy that failed validation",
+      error: unavailable(wrapped(invalid)),
+      permanent: true,
+    },
+    {
+      name: "an object the store no longer holds",
+      error: wrapped(unavailable(wrapped(gone))),
+      permanent: true,
+    },
+    {
+      name: "an absent object wrapped seven times",
+      error: wrappedTimes(gone, 7),
+      permanent: true,
+    },
+    {
+      name: "an outage",
+      error: wrapped(unavailable(wrapped(new Error("bucket unreachable")))),
+      permanent: false,
+    },
+    {
+      name: "a defect in the read",
+      error: wrapped(new Error("defect")),
+      permanent: false,
+    },
+  ])("calls $name permanent: $permanent", ({ error, permanent }) => {
+    expect(corpusReadFailureIsPermanent(error)).toBe(permanent);
   });
 
   test("a cyclic cause chain is not served", () => {
