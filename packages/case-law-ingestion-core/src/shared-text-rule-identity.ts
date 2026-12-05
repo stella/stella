@@ -1,3 +1,4 @@
+// parser-output-unchanged: Rule identities and evidence schedule replay without changing the installed baseline's admitted text or refusals.
 import { panic } from "better-result";
 import { decodeHTMLStrict } from "entities";
 import { isStringObject } from "node:util/types";
