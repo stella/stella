@@ -9,7 +9,10 @@ import { redirectRouteComponent } from "@/routes/-route-pending-view";
 
 // The root sends almost every visitor on to the chat, so while the session
 // is read it shows the chat home's pending view in the member frame; a
-// visitor without a session goes on to sign in from there.
+// visitor without a session goes on to sign in from there. A production
+// server usually redirects a document request for `/` before rendering
+// (`@/root-redirect`); this navigator serves in-app navigations to `/` and
+// servers that leave the root to the browser.
 export const Route = createFileRoute("/")({
   staticData: { appFrame: APP_FRAME_SCOPE.none },
   component: redirectRouteComponent({ navigator: RootNavigator, to: "/chat" }),
