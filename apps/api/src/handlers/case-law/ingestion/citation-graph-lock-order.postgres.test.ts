@@ -24,6 +24,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import { createAggregateSavepointDatabase } from "@/api/lib/db/aggregate-lock";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
@@ -83,6 +84,7 @@ if (!databaseUrl || !enabled) {
         phase: (typeof CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE)[keyof typeof CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE],
       ) => Promise<void>;
       participant: (tx: Transaction) => ScopedDb;
+      backfillParticipant: (tx: Transaction) => Promise<CaseLawRootHandle>;
       reset: () => Promise<void>;
       refresh: () => DecisionRowWrite;
       sourceId: ReturnType<typeof createSafeId<"caseLawSource">>;
@@ -194,6 +196,16 @@ if (!databaseUrl || !enabled) {
             await configure(tx);
             return await callback(tx);
           };
+        // Backfill owns each transaction it opens. The scheduler needs the
+        // same backend until the actor commits, so lend it tracked savepoints.
+        const backfillParticipant = async (
+          tx: Transaction,
+        ): Promise<CaseLawRootHandle> => {
+          await configure(tx);
+          return Object.assign(createAggregateSavepointDatabase(tx), {
+            execute: tx.execute.bind(tx),
+          });
+        };
         const sourceId = createSafeId<"caseLawSource">();
         let prepared: DecisionRowWrite | undefined;
         let standalone = createSafeId<"caseLawDecision">();
@@ -373,6 +385,7 @@ if (!databaseUrl || !enabled) {
             });
           },
           participant,
+          backfillParticipant,
           reset,
           refresh: () => prepared ?? panic("Fixture not prepared"),
           sourceId,
@@ -494,10 +507,7 @@ if (!databaseUrl || !enabled) {
                           expect(absorbed.value.type).toBe("absorbed");
                         } else {
                           const backfill = await runDecisionIdentifierBackfill(
-                            {
-                              execute: tx.execute.bind(tx),
-                              transaction: scoped,
-                            },
+                            await fixture.backfillParticipant(tx),
                             { batchSize: 10 },
                           );
                           expect(backfill.status).toBe("complete");
@@ -603,12 +613,8 @@ if (!databaseUrl || !enabled) {
                   {
                     name: "verify",
                     run: async (tx) => {
-                      await fixture.participant(tx)(async () => undefined);
                       const result = await runDecisionIdentifierBackfill(
-                        {
-                          execute: tx.execute.bind(tx),
-                          transaction: fixture.participant(tx),
-                        },
+                        await fixture.backfillParticipant(tx),
                         { batchSize: 10 },
                       );
                       expect(result.status).toBe("complete");
@@ -684,14 +690,10 @@ if (!databaseUrl || !enabled) {
                   {
                     name: "project",
                     run: async (tx) => {
-                      await fixture.participant(tx)(async () => undefined);
                       expect(
                         (
                           await runDecisionIdentifierBackfill(
-                            {
-                              execute: tx.execute.bind(tx),
-                              transaction: fixture.participant(tx),
-                            },
+                            await fixture.backfillParticipant(tx),
                             { batchSize: 10 },
                           )
                         ).status,
