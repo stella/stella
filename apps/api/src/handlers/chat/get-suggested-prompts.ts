@@ -1,6 +1,9 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
+
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { normalizePersistedChatMessageContent } from "@/api/handlers/chat/chat-message-parts";
 import {
   assertChatThreadScopeMatches,
@@ -12,6 +15,13 @@ import type { ChatMessage } from "@/api/handlers/chat/types";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerTextDeps,
+  generateCustomerText,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
@@ -53,7 +63,13 @@ const config = {
   query: v.object({ workspaceId: v.optional(resourceIdSchema("workspace")) }),
 } satisfies HandlerConfig;
 
-type SuggestedPromptsResult = { prompts: string[] };
+// Follow-ups that were written say where; none written ran nowhere.
+type SuggestedPromptsResult =
+  OwnedResult<{ prompts: string[] }> | { prompts: []; ranOn?: never };
+
+type SuggestedPromptsCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps & Partial<Pick<CustomerTextDeps, "generateText">>;
 
 type SuggestedPromptMessage = {
   parts: ReturnType<typeof normalizePersistedChatMessageContent>["parts"];
@@ -194,7 +210,7 @@ type WithoutSuggestionRequest<T> = T extends unknown
   : never;
 
 type SuggestedPromptsDispatch = WithoutSuggestionRequest<
-  Parameters<typeof generateTanStackTextForTask>[0]
+  Parameters<typeof generateCustomerText>[0]
 >;
 
 /**
@@ -206,23 +222,38 @@ type SuggestedPromptsDispatch = WithoutSuggestionRequest<
 export const generateSuggestedPrompts = async (
   transcript: string,
   options: SuggestedPromptsDispatch,
-): Promise<string[]> => {
-  const text = await generateTanStackTextForTask({
-    ...options,
-    finishPolicy: "require-complete",
-    maxOutputTokens: SUGGESTIONS_MAX_OUTPUT_TOKENS,
-    prompt: `Conversation transcript:\n\n${transcript}\n\nSuggested follow-up prompts:`,
-    system: SUGGESTIONS_SYSTEM_PROMPT,
-    systemPromptOrigin: "server-built",
-    task: "short-text",
-    temperature: 0.3,
-  });
-  return cleanSuggestionsText(text);
+  completion: ReturnType<SuggestedPromptsCompletionDeps>,
+): Promise<OwnedResult<{ prompts: string[] }>> => {
+  const answered = await generateCustomerText(
+    {
+      ...options,
+      finishPolicy: "require-complete",
+      maxOutputTokens: SUGGESTIONS_MAX_OUTPUT_TOKENS,
+      prompt: `Conversation transcript:\n\n${transcript}\n\nSuggested follow-up prompts:`,
+      system: SUGGESTIONS_SYSTEM_PROMPT,
+      systemPromptOrigin: "server-built",
+      task: "short-text",
+      temperature: 0.3,
+    },
+    {
+      generateText: async (cloud) => await generateTanStackTextForTask(cloud),
+      ...completion,
+    },
+  );
+  return {
+    prompts: cleanSuggestionsText(answered.text),
+    ranOn: ranOnOf(answered.execution),
+  };
 };
 
-const getSuggestedPrompts = createSafeRootHandler(
-  config,
-  async function* (ctx) {
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createGetSuggestedPrompts = (
+  completionDeps: SuggestedPromptsCompletionDeps = customerCompletionDeps,
+) =>
+  createSafeRootHandler(config, async function* (ctx) {
     const {
       getWorkspaceAccess,
       orgAIConfig,
@@ -287,6 +318,7 @@ const getSuggestedPrompts = createSafeRootHandler(
       return Result.err(
         new HandlerError({
           status: 404,
+          code: "not_found",
           message: "Chat thread not found",
         }),
       );
@@ -387,27 +419,31 @@ const getSuggestedPrompts = createSafeRootHandler(
           });
 
           try {
-            const prompts = await generateSuggestedPrompts(checked.transcript, {
-              userId: modelAdmission.userId,
-              dataClass: "customer",
-              orgAIConfig: checked.orgAIConfig,
-              managedAIResidency: checked.managedAIResidency,
-              organizationId: checked.organizationId,
-              admission: modelAdmission,
-              analytics: aiAnalytics,
-              caching: resolveCaching({
-                promptCachingEnabled: checked.promptCachingEnabled,
-                task: "short-text",
-                scopeKey: checked.threadId,
-              }),
-              tenantWorkspaceIds: checked.workspaceId
-                ? [checked.workspaceId]
-                : [],
-              serviceTier: "standard",
-              abortSignal: actionSignal,
-              deadlineMs: 15_000,
-            });
-            return Result.ok({ prompts });
+            const suggested = await generateSuggestedPrompts(
+              checked.transcript,
+              {
+                userId: modelAdmission.userId,
+                dataClass: "customer",
+                orgAIConfig: checked.orgAIConfig,
+                managedAIResidency: checked.managedAIResidency,
+                organizationId: checked.organizationId,
+                admission: modelAdmission,
+                analytics: aiAnalytics,
+                caching: resolveCaching({
+                  promptCachingEnabled: checked.promptCachingEnabled,
+                  task: "short-text",
+                  scopeKey: checked.threadId,
+                }),
+                tenantWorkspaceIds: checked.workspaceId
+                  ? [checked.workspaceId]
+                  : [],
+                serviceTier: "standard",
+                abortSignal: actionSignal,
+                deadlineMs: 15_000,
+              },
+              completionDeps(checked.safeDb),
+            );
+            return Result.ok<SuggestedPromptsResult>(suggested);
           } catch (error) {
             aiAnalytics.captureError(error);
             if (isUnanticipatedAIFailure(error)) {
@@ -433,7 +469,6 @@ const getSuggestedPrompts = createSafeRootHandler(
         });
       });
     });
-  },
-);
+  });
 
-export default getSuggestedPrompts;
+export default createGetSuggestedPrompts();

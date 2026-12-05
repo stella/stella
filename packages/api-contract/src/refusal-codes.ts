@@ -280,6 +280,7 @@ export type StructuralApiRefusalCode =
   | "billing_code_referenced"
   | "billing_currency_mismatch"
   | "chat_limit_reminder_unavailable"
+  | "chat_prompt_required"
   | "chronology_too_large"
   | "claim_changed_during_recheck"
   | "claim_not_found"
