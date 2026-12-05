@@ -1136,6 +1136,10 @@ const sharedRuleMetadataRows = (
       and(
         eq(caseLawDecisions.sourceId, sourceId),
         isNull(caseLawDecisions.redactedAt),
+        eq(
+          caseLawDecisions.corpusMirrorStatus,
+          CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+        ),
         olderSharedTextRule("metadata-only"),
       ),
     )
@@ -1168,6 +1172,10 @@ const advanceSharedRuleMetadata = async (
         eq(caseLawDecisions.id, row.id),
         eq(caseLawDecisions.sourceId, source.id),
         isNull(caseLawDecisions.redactedAt),
+        eq(
+          caseLawDecisions.corpusMirrorStatus,
+          CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+        ),
         olderSharedTextRule("metadata-only"),
       ),
     )

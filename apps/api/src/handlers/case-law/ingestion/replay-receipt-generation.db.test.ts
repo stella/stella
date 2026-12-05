@@ -39,6 +39,7 @@ CREATE TABLE case_law_decisions (
   parsed_source_hash_version integer,
   parsed_source_raw_s3_key text,
   parsed_input_state text,
+  shared_text_rule_epoch integer NOT NULL DEFAULT 0,
   redacted_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now(),
   corpus_mirror_status text NOT NULL DEFAULT 'settled'
@@ -49,6 +50,7 @@ CREATE TABLE case_law_replay_batches (
   first_decision_id uuid NOT NULL,
   source_raw_s3_key text,
   parser_version_to integer NOT NULL,
+  shared_text_rule_epoch integer NOT NULL DEFAULT 0,
   status text NOT NULL,
   outcome text,
   applied integer NOT NULL DEFAULT 0,
@@ -60,6 +62,7 @@ CREATE TABLE case_law_replay_blocked (
   source_raw_s3_key text,
   parser_version_from integer,
   parser_version_to integer NOT NULL,
+  shared_text_rule_epoch integer NOT NULL DEFAULT 0,
   outcome text NOT NULL,
   reason text,
   detail text,

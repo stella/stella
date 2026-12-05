@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
+import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import {
   CITATION_SCOPE_METADATA_KEY,
   preserveCitationScopeEnvelope,
@@ -281,6 +282,7 @@ export const lostRowWriteStatus = async (
       redactedAt: true,
       sourceId: true,
       sourceObservationOrder: true,
+      sharedTextRuleEpoch: true,
     },
   });
   if (winner !== undefined && winner.sourceId !== sourceId) {
@@ -292,6 +294,9 @@ export const lostRowWriteStatus = async (
   if (winner?.redactedAt) {
     await sweepRawWriteLostToErasureTx(tx, { rawWrites, id, sourceId });
     return DECISION_ROW_WRITE_STATUS.WINNER_REDACTED;
+  }
+  if (winner && winner.sharedTextRuleEpoch > SHARED_TEXT_RULE_CURRENT_EPOCH) {
+    return DECISION_ROW_WRITE_STATUS.WINNER_SETTLED;
   }
   if (payloadFenced && observationStillOwns(winner, observationOrder)) {
     return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
@@ -563,6 +568,8 @@ export const describeRowUpdateTx = async (
     // Observation orders are per source: only the owner's own order can
     // fence its row.
     eq(caseLawDecisions.sourceId, write.sourceId),
+    // A previous deployment cannot replace content proved by a newer rule.
+    lte(caseLawDecisions.sharedTextRuleEpoch, SHARED_TEXT_RULE_CURRENT_EPOCH),
     write.inputProvenance.type === "stored"
       ? and(
           eq(

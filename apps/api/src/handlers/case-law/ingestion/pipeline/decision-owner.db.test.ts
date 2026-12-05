@@ -17,6 +17,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
@@ -355,6 +356,48 @@ const resolutionOf = async (
       }),
   );
 };
+
+test("an older shared rule cannot replace content proved by a newer epoch", async () => {
+  const { id: sourceId } = await createSource("shared-rule-fence");
+  const sourceDocumentId = `rule-fence-${sourceId}`;
+  const input = observation({ sourceDocumentId });
+  expect((await store({ sourceId, input, order: HOST_ORDER })).status).toBe(
+    PROCESS_DECISION_STATUS.COMPLETE,
+  );
+  const before = await onlyRow(sourceId);
+  const sourceRawS3Key = "case-law/raw/shared-rule-fence";
+  const newerEpoch = SHARED_TEXT_RULE_CURRENT_EPOCH + 1;
+  await db
+    .update(caseLawDecisions)
+    .set({ sourceRawS3Key, sharedTextRuleEpoch: newerEpoch })
+    .where(eq(caseLawDecisions.id, before.id));
+
+  const olderOutput = observation({
+    sourceDocumentId,
+    text: "Older rule output",
+  });
+  const result = await processStoredDecision(
+    {
+      sourceId,
+      input: { ...olderOutput, rawHash: input.rawHash },
+      decisionId: before.id,
+      sourceRawS3Key,
+      scopedDb,
+      corpus,
+      observedAt: new Date("2026-11-02T11:00:00Z"),
+      observationOrder: BigInt(HOST_ORDER + 1),
+    },
+    async () => sourceContractForAdapter("cz-ns"),
+  );
+  expect(result.unwrap()).toMatchObject({
+    status: PROCESS_DECISION_STATUS.COMPLETE,
+    inserted: false,
+  });
+  const after = await onlyRow(sourceId);
+  expect(after.fulltext).toBe(before.fulltext);
+  expect(after.sourceObservationOrder).toBe(before.sourceObservationOrder);
+  expect(after.sharedTextRuleEpoch).toBe(newerEpoch);
+});
 
 describe("an observation reaching another source's decision", () => {
   test("leaves the decision as its source wrote it and parks the observation", async () => {
