@@ -22,6 +22,7 @@ import {
 } from "@/api/db/schema";
 import type { RlsDatabase } from "@/api/db/scoped";
 import type { RootDatabase, Transaction } from "@/api/db/types";
+import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { createSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { DOCUMENT_DESCRIPTION_LIMITS } from "@/api/lib/document-understanding/description-layer";
@@ -39,6 +40,7 @@ import {
 } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
@@ -214,6 +216,7 @@ const dependenciesWith = (
 ): DescriptionRunDependencies => ({
   createAdmitter: admittedAs(ids.orgA, ids.userA1),
   describe: desktopAnswer().describe,
+  loadAISettings: loadOrgAISettings,
   recordDescription: recordDocumentDescription,
   rlsDatabase: asTestRaw<RlsDatabase<Transaction>>(testDb),
   ...overrides,
@@ -421,21 +424,8 @@ describe("a description run", () => {
     expect((await storedDescription("A"))?.state).toBe("missing");
   });
 
-  test("needs a member who asked and may still read the file", async () => {
+  test("needs the member who asked to read the file still", async () => {
     const answer = desktopAnswer();
-    const run = { ...runOf("A"), requestedBy: null };
-    expect(
-      (
-        await executeDescriptionRun({
-          database: rootDb(),
-          dependencies: dependenciesWith({
-            describe: answer.describe,
-          }),
-          run,
-          source: sourceOf(runOf("A"), "lease.pdf"),
-        })
-      ).unwrap("The description run settles"),
-    ).toEqual({ type: "no_actor" });
     // A member of the other organization cannot have this file described.
     expect(
       (
@@ -449,6 +439,42 @@ describe("a description run", () => {
         })
       ).unwrap("The description run settles"),
     ).toEqual({ type: "no_actor" });
+    expect(answer.asked).toHaveLength(0);
+  });
+
+  test("describes a prefetched file with no acting member, metered as a matter member", async () => {
+    const answer = desktopAnswer();
+    const run = { ...runOf("A"), requestedBy: null };
+    expect(
+      (
+        await executeDescriptionRun({
+          database: rootDb(),
+          dependencies: dependenciesWith({ describe: answer.describe }),
+          run,
+          source: sourceOf(runOf("A"), "lease.pdf"),
+        })
+      ).unwrap("The description run settles"),
+    ).toEqual({ type: "described" });
+    const [asked] = answer.asked;
+    // The owner sees no acting member, so it answers from the cloud.
+    expect(asked?.admission.userId).toBeNull();
+    // The matter's member it is metered as, as the deadline scout picks one.
+    expect(asked?.userId).toBe(ids.userA1);
+  });
+
+  test("makes no model call when the organization's AI settings refuse it", async () => {
+    const answer = desktopAnswer();
+    expect(
+      await describeAs("A", {
+        describe: answer.describe,
+        loadAISettings: async () =>
+          await Promise.resolve(
+            Result.err(
+              new HandlerError({ status: 403, message: "AI is turned off" }),
+            ),
+          ),
+      }),
+    ).toEqual({ type: "ai_unavailable" });
     expect(answer.asked).toHaveLength(0);
   });
 

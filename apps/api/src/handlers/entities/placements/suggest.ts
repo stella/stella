@@ -1,11 +1,11 @@
 import { Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { agentInputNormalizationMetadata } from "@stll/agent-input";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { entities } from "@/api/db/schema";
+import { entities, fields } from "@/api/db/schema";
 import { resolveCaching } from "@/api/lib/ai-config";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
@@ -24,12 +24,14 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import {
   awaitDocumentDescriptions,
   ensureDocumentUnderstanding,
 } from "@/api/lib/document-understanding/ensure";
 import { readDocumentDescriptions } from "@/api/lib/document-understanding/read-record";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { requestDocumentDescriptionRunsAsOwner } from "@/api/lib/search/process-extraction";
@@ -135,6 +137,8 @@ type OrganizeSuggestionsHandlerProps = {
 type EntitySummaryContext = {
   entityId: SafeId<"entity">;
   entityVersionId: SafeId<"entityVersion">;
+  /** The file field of the version the entry's file is in, the one processing reads. */
+  fileFieldId: SafeId<"field"> | null;
   originalName: string;
   /** The file's description, or null when it is judged by its name only. */
   summary: string | null;
@@ -654,6 +658,40 @@ const loadSummaryContexts = async ({
         ),
       );
 
+    const versionIds = rows.flatMap((row) =>
+      row.currentVersionId === null ? [] : [row.currentVersionId],
+    );
+    // The first file field of each version: the file processing reads.
+    const read =
+      versionIds.length === 0
+        ? null
+        : await readBounded(
+            tx
+              .select({
+                id: fields.id,
+                entityVersionId: fields.entityVersionId,
+              })
+              .from(fields)
+              .where(
+                and(
+                  eq(fields.workspaceId, workspaceId),
+                  inArray(fields.entityVersionId, versionIds),
+                  sql`${fields.content}->>'type' = 'file'`,
+                ),
+              )
+              .orderBy(asc(fields.id)),
+            // At most one field per property of each version.
+            versionIds.length * LIMITS.propertiesCount,
+          );
+    // A read past its bound gives every entry its name alone.
+    const fileFields = read?.type === "complete" ? read.rows : [];
+    const fileFieldByVersion = new Map<string, SafeId<"field">>();
+    for (const field of fileFields) {
+      if (!fileFieldByVersion.has(field.entityVersionId)) {
+        fileFieldByVersion.set(field.entityVersionId, field.id);
+      }
+    }
+
     return rows.flatMap((row): EntitySummaryContext[] => {
       const originalName = originalNameByEntityId.get(row.entityId);
       return originalName && row.currentVersionId
@@ -661,6 +699,7 @@ const loadSummaryContexts = async ({
             {
               entityId: row.entityId,
               entityVersionId: row.currentVersionId,
+              fileFieldId: fileFieldByVersion.get(row.currentVersionId) ?? null,
               originalName,
               summary: null,
             },
@@ -722,16 +761,30 @@ const describeContexts = async ({
         timeoutMs: PLACEMENT_DESCRIPTION_WAIT_MS,
         signal,
       });
-      const summaryByVersion = new Map(
+      // Keyed by version and file field: an entry takes the description of
+      // its own file, never a sibling field's.
+      const fileKey = (versionId: string, fieldId: string) =>
+        `${versionId}:${fieldId}`;
+      const summaryByFile = new Map(
         records.flatMap((record) =>
           record.description.state === "ready" &&
           record.description.content.summary.length > 0
-            ? [[record.entityVersionId, record.description.content.summary]]
+            ? [
+                [
+                  fileKey(record.entityVersionId, record.fieldId),
+                  record.description.content.summary,
+                ],
+              ]
             : [],
         ),
       );
       for (const context of contexts) {
-        context.summary = summaryByVersion.get(context.entityVersionId) ?? null;
+        context.summary =
+          context.fileFieldId === null
+            ? null
+            : (summaryByFile.get(
+                fileKey(context.entityVersionId, context.fileFieldId),
+              ) ?? null);
       }
     },
     catch: (cause: unknown) =>

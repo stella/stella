@@ -5,13 +5,19 @@
  * action, the cloud otherwise). It never reads the source file.
  */
 import { panic, Result, TaggedError } from "better-result";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
 import type { PermissionInput } from "@stll/permissions";
 
+import { member as organizationMembers } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import type { documentProcessingRuns } from "@/api/db/schema";
-import { documentTypes } from "@/api/db/schema";
+import {
+  documentTypes,
+  entities,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
 import type { RlsDatabase } from "@/api/db/scoped";
 import type { RootDatabase, Transaction } from "@/api/db/types";
 import { resolveCaching } from "@/api/lib/ai-config";
@@ -134,6 +140,7 @@ const describeThroughOwner = async (
 
 export type DescriptionRunDependencies = {
   createAdmitter: typeof createModelActionAdmitter;
+  loadAISettings: typeof loadOrgAISettings;
   describe: typeof describeThroughOwner;
   recordDescription: typeof recordDocumentDescription;
   /** The row-security database the member's handles run on; the API's own by default. */
@@ -142,6 +149,7 @@ export type DescriptionRunDependencies = {
 
 const DEFAULT_DEPENDENCIES: DescriptionRunDependencies = {
   createAdmitter: createModelActionAdmitter,
+  loadAISettings: loadOrgAISettings,
   describe: describeThroughOwner,
   recordDescription: recordDocumentDescription,
 };
@@ -173,6 +181,48 @@ const readDocumentTypes = async (
       read satisfies never;
       return panic("Unknown bounded read outcome");
   }
+};
+
+/**
+ * The member a prefetched description is metered as, as the deadline scout
+ * picks one: the member who created the file, else the matter's lead, else
+ * the matter's earliest member; null when the matter has no member left.
+ */
+const resolveMeteringMember = async (
+  database: Pick<RootDatabase, "select">,
+  run: DescriptionRun,
+): Promise<SafeId<"user"> | null> => {
+  const candidates = await database
+    .select({ userId: workspaceMembers.userId })
+    .from(workspaceMembers)
+    .innerJoin(
+      organizationMembers,
+      and(
+        eq(organizationMembers.organizationId, run.organizationId),
+        eq(organizationMembers.userId, workspaceMembers.userId),
+      ),
+    )
+    .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+    .innerJoin(
+      entities,
+      and(
+        eq(entities.id, run.entityId),
+        eq(entities.workspaceId, workspaces.id),
+      ),
+    )
+    .where(eq(workspaceMembers.workspaceId, run.workspaceId))
+    .orderBy(
+      sql`CASE
+        WHEN ${workspaceMembers.userId} = ${entities.createdBy} THEN 0
+        WHEN ${workspaceMembers.userId} = ${workspaces.leadUserId} THEN 1
+        ELSE 2
+      END`,
+      asc(workspaceMembers.createdAt),
+      asc(workspaceMembers.id),
+    )
+    .limit(1);
+  const metered = candidates.at(0);
+  return metered ? brandPersistedUserId(metered.userId) : null;
 };
 
 /** A file with no stored text: described as unread, with no model call. */
@@ -218,10 +268,17 @@ export const executeDescriptionRun = async ({
   if (record?.description.state === "ready") {
     return Result.ok({ type: "current" });
   }
-  if (run.requestedBy === null) {
+  // A member who asked is the acting member; a prefetched description has
+  // none, so the owner answers it from the cloud, and the matter member who
+  // owns the file most closely is the one it is metered as.
+  const actingMember = run.requestedBy !== null;
+  const userId =
+    run.requestedBy === null
+      ? await resolveMeteringMember(database, run)
+      : brandPersistedUserId(run.requestedBy);
+  if (userId === null) {
     return Result.ok({ type: "no_actor" });
   }
-  const userId = brandPersistedUserId(run.requestedBy);
   const member = { organizationId: run.organizationId, userId };
   const pinned = { ...member, workspaceIds: [run.workspaceId] };
   const inputDb = createRootMembershipScopedDb(
@@ -236,7 +293,7 @@ export const executeDescriptionRun = async ({
       workspaceId: run.workspaceId,
       permissions: DESCRIPTION_PERMISSIONS,
     }))
-      ? await loadOrgAISettings(tx, member)
+      ? await dependencies.loadAISettings(tx, member)
       : null,
   );
   if (settings === null) {
@@ -302,11 +359,12 @@ export const executeDescriptionRun = async ({
     async ({ admission }) =>
       await dependencies.describe(
         {
-          userId: admission.userId,
+          userId,
           dataClass: "customer",
           task: "chat",
           organizationId: run.organizationId,
-          admission,
+          // With no acting member, the owner sends the action to the cloud.
+          admission: actingMember ? admission : { ...admission, userId: null },
           tenantWorkspaceIds: [run.workspaceId],
           orgAIConfig,
           managedAIResidency,
