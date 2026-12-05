@@ -3,7 +3,7 @@ import { SaxesParser } from "saxes";
 
 import type { SbirkaDownload } from "./types.js";
 
-export const PDF_CONTENT_TYPE = "application/pdf";
+const PDF_CONTENT_TYPE = "application/pdf";
 const XHTML_CONTENT_TYPE = "application/xhtml+xml";
 const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 const XML_CHUNK_BYTES = 64 * 1024;

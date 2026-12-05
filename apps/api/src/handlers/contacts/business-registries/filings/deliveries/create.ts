@@ -69,6 +69,11 @@ const createBusinessRegistryFilingDelivery = createSafeRootHandler(
       consumesServices: true,
     },
     access: "read",
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Stores one new expiring file delivery owned by the caller; no shared record changes.",
+    },
     // The register's pages, the attachment download, the scan and the
     // store run in one request; the CLI waits for all of them.
     requestTimeoutMs: 120_000,

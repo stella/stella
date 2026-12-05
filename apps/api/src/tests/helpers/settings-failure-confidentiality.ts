@@ -280,6 +280,7 @@ const assertReturnedAllowlist = (returned: unknown): void => {
       expect(domainKeys(returned)).toEqual(
         [
           "_tag",
+          "attachments",
           "claim",
           "clause",
           "code",
