@@ -36,12 +36,18 @@ export type DocumentStructureSource =
 export const DOCUMENT_STRUCTURE_VERSION = 1;
 
 /**
+ * Bump when the description's prompt or shape changes; descriptions built by
+ * an older version are rebuilt lazily when a consumer asks for them again.
+ */
+export const DOCUMENT_DESCRIPTION_VERSION = 1;
+
+/**
  * The current builder version of each layer; null while the layer has no
  * builder. A stored layer built by a lower version is stale.
  */
 const DOCUMENT_UNDERSTANDING_LAYER_VERSIONS = {
   structure: DOCUMENT_STRUCTURE_VERSION,
-  description: null,
+  description: DOCUMENT_DESCRIPTION_VERSION,
   facts: null,
 } as const satisfies Record<DocumentUnderstandingLayer, number | null>;
 

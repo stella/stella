@@ -17,7 +17,7 @@
   "apps/api/src/handlers/clauses/rewrite.ts": 1,
   "apps/api/src/handlers/contacts/extract-procuracao.ts": 1,
   "apps/api/src/handlers/document-reviews/reference-positions.ts": 2,
-  "apps/api/src/handlers/entities/placements/suggest.ts": 2,
+  "apps/api/src/handlers/entities/placements/suggest.ts": 1,
   "apps/api/src/handlers/playbooks/derive-ask.ts": 1,
   "apps/api/src/handlers/search/ai.ts": 2,
   "apps/api/src/handlers/skills/drafts/generate.ts": 1,

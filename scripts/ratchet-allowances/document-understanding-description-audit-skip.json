@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "The description runs and the description layer are worker bookkeeping derived from a file the audited upload already stored; the member's own request is audited by its caller, and the rows are deleted with the entity version."
+}
