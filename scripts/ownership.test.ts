@@ -1404,7 +1404,7 @@ describe("organization opaque slug alphabet ownership", () => {
 });
 
 describe("stored decision read-in-full ownership", () => {
-  test("allows the trimmed-text whitespace in the owner and rejects it elsewhere", async () => {
+  test("allows the trimmed-text whitespace in the owner and rejects it elsewhere, in any order", async () => {
     const door = OWNERSHIP.find(
       ({ id }) => id === "stored-decision-read-in-full",
     );
@@ -1414,7 +1414,11 @@ describe("stored decision read-in-full ownership", () => {
       );
     }
     const whitespace = String.fromCodePoint(0x16_80, 0x20_00, 0x20_01, 0x20_02);
-    const source = `const trimmed = sql\`btrim(\${fulltext}, ' ${whitespace}') <> ''\`;`;
+    const reordered = [...whitespace].toReversed().join("");
+    const source = [
+      `const trimmed = sql\`btrim(\${fulltext}, ' ${whitespace}') <> ''\`;`,
+      `const reorderedTrim = sql\`btrim(\${fulltext}, '${reordered} ') <> ''\`;`,
+    ].join("\n");
     const ruleOptionsForRoot = () => ({ entries: [door] });
 
     expect(
@@ -1429,7 +1433,7 @@ describe("stored decision read-in-full ownership", () => {
           "apps/api/src/handlers/case-law/ingestion/pipeline/document-canary.ts",
         ruleOptionsForRoot,
       }),
-    ).toEqual([1]);
+    ).toEqual([1, 2]);
   });
 });
 
