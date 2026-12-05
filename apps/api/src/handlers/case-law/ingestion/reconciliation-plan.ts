@@ -70,6 +70,8 @@ export const SLICE_WALK_REASON = {
   BACKLOG: "backlog",
   /** Its last walk failed and the retry has come due. */
   RETRY: "retry",
+  /** A crawl validated the same complete listing after the last failure. */
+  CRAWL_RECOVERY: "crawl-recovery",
   /** Never surveyed at all; the sweep works backward through history. */
   SWEEP: "sweep",
   /** Settled long ago; walked again to prove the ledger still describes it. */
