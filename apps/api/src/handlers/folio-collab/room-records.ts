@@ -1,0 +1,110 @@
+import { Result } from "better-result";
+import * as v from "valibot";
+
+import type { Middleware } from "@/api/http/route";
+import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
+import {
+  appendFolioCollabRoomRecords,
+  FOLIO_COLLAB_RECORDS_MAX_BATCH,
+  FOLIO_COLLAB_RECORDS_MAX_INTEGER,
+  FOLIO_COLLAB_RECORDS_MAX_REQUEST_BYTES,
+  readFolioCollabRecordsSeed,
+  takeOverFolioCollabRoom,
+} from "@/api/lib/folio-collab-room-records";
+import { resolveFolioCollabServiceRoom } from "@/api/lib/folio-collab-service-room";
+import {
+  actionSizeErrorResponse,
+  boundActionRequest,
+} from "@/api/lib/rate-limit/action-size-limits";
+
+import { verifyFolioCollabServiceCaller } from "./service-credentials";
+
+const roomId = resourceIdSchema("folioCollabRoom");
+const roomRecordsConfig = {
+  effect: "write",
+  contract: "patch",
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  mcp: { type: "internal", reason: "session_token_exchange" },
+} as const;
+
+export const boundFolioCollabRecordsRequest: Middleware = async (
+  ctx,
+  inner,
+) => {
+  const bounded = await boundActionRequest(
+    ctx.request,
+    FOLIO_COLLAB_RECORDS_MAX_REQUEST_BYTES,
+  );
+  return bounded.isErr()
+    ? actionSizeErrorResponse(bounded.error)
+    : await inner({ ...ctx, request: bounded.value.request });
+};
+
+export const takeOverFolioCollabRoomHandler = createSafeTokenHandler(
+  {
+    ...roomRecordsConfig,
+    contentDelivery: {
+      type: "none",
+      reason:
+        "Returns the revision-zero protocol base to the authorized collaboration service.",
+    },
+    body: v.strictObject({ roomId }),
+  },
+  verifyFolioCollabServiceCaller,
+  async function* ({ body }) {
+    const value = yield* Result.await(
+      resolveFolioCollabServiceRoom(body.roomId),
+    );
+    const taken = await takeOverFolioCollabRoom(value);
+    if (taken.isErr()) {
+      return Result.err(taken.error);
+    }
+    const { term, records, seedKey } = taken.value;
+    // The transaction has committed before object I/O. If the read fails,
+    // a fresh takeover is required and the issued term is never reused.
+    const seed = yield* Result.await(readFolioCollabRecordsSeed(seedKey));
+    return Result.ok({
+      term,
+      records,
+      seedDocxBase64: Buffer.from(seed.bytes).toBase64(),
+    });
+  },
+);
+
+export const appendFolioCollabRoomRecordsHandler = createSafeTokenHandler(
+  {
+    ...roomRecordsConfig,
+    contentDelivery: {
+      type: "none",
+      reason:
+        "Appends collaboration protocol records without delivering stored file bytes.",
+    },
+    body: v.strictObject({
+      roomId,
+      term: v.pipe(
+        v.number(),
+        v.integer(),
+        v.minValue(0),
+        v.maxValue(FOLIO_COLLAB_RECORDS_MAX_INTEGER),
+      ),
+      fromSeq: v.pipe(
+        v.number(),
+        v.integer(),
+        v.minValue(0),
+        v.maxValue(FOLIO_COLLAB_RECORDS_MAX_INTEGER),
+      ),
+      records: v.pipe(
+        v.array(v.unknown()),
+        v.maxLength(FOLIO_COLLAB_RECORDS_MAX_BATCH),
+      ),
+    }),
+  },
+  verifyFolioCollabServiceCaller,
+  async function* ({ body }) {
+    const value = yield* Result.await(
+      resolveFolioCollabServiceRoom(body.roomId),
+    );
+    return await appendFolioCollabRoomRecords({ ...body, value });
+  },
+);

@@ -9,6 +9,12 @@ export const FOLIO_COLLAB_FLUSH_RESPONSE_TYPE = "snapshot-flush-response";
 export const FOLIO_COLLAB_REDIS_RETRY_CLOSE_CODE = 4503;
 export const FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE = 4504;
 
+export const FOLIO_COLLAB_RECORD_REFUSAL = {
+  invalidRecord: "invalidRecord",
+  seqConflict: "seqConflict",
+  staleTerm: "staleTerm",
+} as const;
+
 export const FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME = {
   loaded: "loaded",
   rematerializeFromDocx: "rematerialize-from-docx",
