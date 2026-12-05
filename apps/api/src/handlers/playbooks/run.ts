@@ -9,7 +9,10 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
-import { openPlaybookRun } from "@/api/lib/document-review/open-playbook-run";
+import {
+  openPlaybookRun,
+  playbookRunUse,
+} from "@/api/lib/document-review/open-playbook-run";
 import type { OpenPlaybookRunResult } from "@/api/lib/document-review/open-playbook-run";
 import { playbookRunFailureDetails } from "@/api/lib/document-review/playbook-run-refusal";
 import {
@@ -25,6 +28,7 @@ import {
   createModelActionAdmitter,
   modelActionRefusal,
 } from "@/api/lib/rate-limit/model-action-admission";
+import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import { startWorkflow } from "@/api/lib/workflow-queue";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 
@@ -167,6 +171,17 @@ export const createRunPlaybook = (
       }
 
       const { tableRuns } = txResult;
+      // Counted once the review is dispatched: a refused or unstarted run is
+      // not a use of the playbook.
+      const recordRunUse = async () => {
+        const use = playbookRunUse(params.playbookId, tableRuns);
+        await recordLibraryUsesAfterCommit({
+          safeDb,
+          organizationId,
+          userId: user.id,
+          uses: use === null ? [] : [use],
+        });
+      };
       // Without columns the runs are the only record of the review, so covering
       // part of the matter is a refusal, not a partial success.
       if (
@@ -204,6 +219,7 @@ export const createRunPlaybook = (
               }),
           }),
         );
+        await recordRunUse();
         return Result.ok({
           runPropertyCount: 0,
           documentRunCount: tableRuns.runs.length,
@@ -248,6 +264,7 @@ export const createRunPlaybook = (
         }
       }
 
+      await recordRunUse();
       return Result.ok({
         runPropertyCount: txResult.materializedPropertyIds.length,
         documentRunCount: tableRuns.runs.length,

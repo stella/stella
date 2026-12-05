@@ -118,6 +118,7 @@
       "censusSliceMemberships": "Comptages par tranche ; une décision peut être comptée plusieurs fois.",
       "completeness": "Exhaustivité",
       "completenessHelp": "Décisions conservées par rapport au décompte de l’éditeur, à son répertoire ou à un total relevé. Les décisions répertoriées par l’éditeur que le rapprochement a relevées comme manquantes ne sont pas comptées.",
+      "councilOfEurope": "Conseil de l’Europe",
       "countryNavigation": "Accéder à un pays",
       "courtsHeading": "Par juridiction",
       "decisionYears": "Années des décisions",

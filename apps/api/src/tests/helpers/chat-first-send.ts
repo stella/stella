@@ -508,7 +508,7 @@ export const createFirstSendHarness = async ({
       call === undefined
         ? undefined
         : `${chatSafePromptText(call.systemSafe)}${call.systemUntrusted}`;
-    return { outcome, systemPrompt };
+    return { messageId: message.id, outcome, systemPrompt };
   };
 
   const setModel = async ({

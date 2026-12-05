@@ -19,6 +19,8 @@ import {
   INGESTION_STOP_KIND,
   type IngestionCycleTermination,
   type IngestionStopKind,
+  PUBLISHER_HELD_OUTCOME,
+  type PublisherHeldCycle,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -42,7 +44,9 @@ type CycleCounts = {
   holdCheckpointStopKind?: IngestionStopKind;
 };
 
-export type CycleResult = CycleCounts & IngestionCycleTermination;
+export type RecordableCycleResult = CycleCounts & IngestionCycleTermination;
+export type CycleResult =
+  RecordableCycleResult | (CycleCounts & PublisherHeldCycle);
 
 /**
  * Forward progress is durable movement through the source, not how the cycle
@@ -74,6 +78,7 @@ export const cycleMadeProgress = ({
   holdCheckpointStopKind,
   escalatedListingStopKind,
 }: CycleResult): boolean =>
+  outcome !== PUBLISHER_HELD_OUTCOME &&
   escalatedListingStopKind === undefined &&
   (pagesProcessed > 0 ||
     (outcome === CYCLE_OUTCOME.COMPLETED &&
@@ -190,15 +195,24 @@ export const CYCLE_CADENCE_DELAY_MS = {
   [CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF]: HOURLY_DELAY_MS,
 } as const satisfies Record<CycleCadence, number>;
 
-/** What a loop pass ended on: a cycle, or another task holding the source. */
-type LoopPass = { type: "cycle"; cycle: CycleResult } | { type: "lease-busy" };
+/**
+ * What a loop pass ended on: a cycle, a publisher refusal hold with the time
+ * left on it, or another task holding the source.
+ */
+export type LoopPass =
+  | { type: "cycle"; cycle: CycleResult }
+  | { type: "publisher-held"; heldForMs: number }
+  | { type: "lease-busy" };
 
 /**
  * The failure run after one pass, and the wait before the next. A failed
  * cycle that advanced no page extends the run on the shared failure ladder
  * (see {@link stepFailureRun}). A load-governor yield is our own brake: it keeps the run and waits its
  * cadence. Any other cycle ends the run and waits its earned cadence. A
- * source another task holds is retried promptly and changes neither.
+ * publisher hold is the publisher's schedule, not a failure: it keeps the run
+ * and waits until the hold lifts, at least the fast cadence and at most a
+ * caught-up day. A source another task holds is retried promptly and changes
+ * neither.
  */
 export const stepLoopWait = ({
   run,
@@ -211,6 +225,15 @@ export const stepLoopWait = ({
 }): { run: FailureRun; delayMs: number } => {
   if (pass.type === "lease-busy") {
     return { run, delayMs: FAST_DELAY_MS };
+  }
+  if (pass.type === "publisher-held") {
+    return {
+      run,
+      delayMs: Math.min(
+        CYCLE_CADENCE_DELAY_MS[CYCLE_CADENCE.CAUGHT_UP],
+        Math.max(FAST_DELAY_MS, pass.heldForMs),
+      ),
+    };
   }
   const { cycle } = pass;
   if (cycleMadeProgress(cycle)) {
@@ -317,6 +340,14 @@ export const stepCadence = (
   streaks: CadenceStreaks,
   cycle: CycleResult,
 ): CadenceStep => {
+  if (cycle.outcome === PUBLISHER_HELD_OUTCOME) {
+    return {
+      productivity: CYCLE_PRODUCTIVITY.INCONCLUSIVE,
+      streaks,
+      cadence: cadenceForStreaks(streaks),
+      unproductiveRescan: null,
+    };
+  }
   const productivity = classifyCycleProductivity(cycle);
   const next = advanceStreaks(streaks, productivity);
   return {
@@ -415,7 +446,10 @@ const updateStalledAdapter = (
 };
 
 export const cycleStopKind = (
-  cycle: Exclude<CycleResult, { outcome: typeof CYCLE_OUTCOME.PAUSED }>,
+  cycle: Exclude<
+    CycleResult,
+    { outcome: typeof CYCLE_OUTCOME.PAUSED | typeof PUBLISHER_HELD_OUTCOME }
+  >,
 ): IngestionStopKind => {
   switch (cycle.outcome) {
     case CYCLE_OUTCOME.COMPLETED:
@@ -450,6 +484,13 @@ export const stepAdapterCycleHealth = ({
   threshold,
 }: StepAdapterCycleHealthOptions) => {
   const madeProgress = cycleMadeProgress(cycle);
+  if (cycle.outcome === PUBLISHER_HELD_OUTCOME) {
+    return {
+      madeProgress,
+      stopKind: null,
+      stall: { state: stallAlert, sustained: null, capture: false },
+    };
+  }
   if (cycle.outcome === CYCLE_OUTCOME.PAUSED) {
     stalledAdapters.delete(adapterKey);
     return {

@@ -214,6 +214,7 @@ export const StatuteText = ({
   }
 
   if (fulltext) {
+    const paragraphs = buildFulltextParagraphBlocks(fulltext);
     return (
       <article
         className={cn(LEGAL_TEXT_CLASS_NAME, STATUTE_TEXT_CLASS_NAME)}
@@ -227,10 +228,10 @@ export const StatuteText = ({
           activeMatchIndex={NO_ACTIVE_MATCH}
           anchorsByPieceId={buildAnnotationAnchors(
             annotationAnchors,
-            statuteAnnotationBlocks(blocks, fulltext),
+            paragraphs,
           )}
           rangesByPieceId={NO_RANGES}
-          text={fulltext}
+          paragraphs={paragraphs}
         />
       </article>
     );

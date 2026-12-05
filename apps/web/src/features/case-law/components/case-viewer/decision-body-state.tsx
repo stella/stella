@@ -22,6 +22,7 @@ const MISSING_BODY_MESSAGE = {
   pending: "caseLaw.viewer.textPending",
   readFailed: "caseLaw.viewer.textReadFailed",
   unavailable: "caseLaw.viewer.textUnavailable",
+  emptyPayload: "caseLaw.viewer.textUnavailable",
 } as const satisfies Record<MissingBodyReason, TranslationKey>;
 
 /**

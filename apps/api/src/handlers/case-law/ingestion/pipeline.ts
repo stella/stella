@@ -28,6 +28,7 @@ import {
   type IngestionCycleTermination,
   type IngestionPipelineResult,
   type IngestionStopKind,
+  PUBLISHER_HELD_OUTCOME,
   type UnusableAnswer,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { Temporal } from "@stll/time";
@@ -76,6 +77,10 @@ import {
   writeOrderedDocumentHold,
   writeUnavailableStreaks,
 } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
+import {
+  extendPublisherRefusalHold,
+  publisherRefusalHoldUntil,
+} from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import type { SourceStoredTotalAdmission } from "@/api/handlers/case-law/ingestion/source-total-admission";
 import {
   recordSourceStoredTotalWithoutBudget,
@@ -381,6 +386,37 @@ const PAGE_SLOT = {
 
 type PageSlot = (typeof PAGE_SLOT)[keyof typeof PAGE_SLOT];
 
+/**
+ * A source declaring a publisher hold is not crawled while the hold runs. An
+ * unknown adapter is left to the crawl, which refuses it.
+ */
+const publisherHeldResult = (
+  source: PipelineInput["source"],
+): IngestionPipelineResult | undefined => {
+  const minimumHoldMs = getAdapter(source.adapterKey)?.reconciliation
+    .publisherRefusalHoldMs;
+  const heldUntilMs =
+    minimumHoldMs === undefined
+      ? undefined
+      : publisherRefusalHoldUntil(
+          source.config,
+          Temporal.Now.instant().epochMilliseconds,
+        );
+  return heldUntilMs === undefined
+    ? undefined
+    : {
+        outcome: PUBLISHER_HELD_OUTCOME,
+        heldUntilMs,
+        haltReason: null,
+        inserted: 0,
+        skipped: 0,
+        searchVectorFailures: 0,
+        s3UploadFailures: 0,
+        pagesProcessed: 0,
+        nextCursor: source.syncCursor,
+      };
+};
+
 const runScopedIngestionPipeline = async ({
   source,
   sourceLease,
@@ -402,6 +438,7 @@ const runScopedIngestionPipeline = async ({
   if (!adapter) {
     panic(`Unknown adapter: ${source.adapterKey}`);
   }
+  const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
 
   // Started here rather than passed in, so the budget the loop measures a page
   // against is the same one the abort it would get is derived from.
@@ -601,6 +638,18 @@ const runScopedIngestionPipeline = async ({
         `Page fetch failed: ${error.message}`,
         cooldownOf(error),
       );
+      if (
+        minimumHoldMs !== undefined &&
+        pageStopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+      ) {
+        await extendPublisherRefusalHold({
+          error,
+          lease: sourceLease,
+          minimumHoldMs,
+          nowMs: Temporal.Now.instant().epochMilliseconds,
+          scopedDb,
+        });
+      }
       STOP_LOGGER[pageStopKind](
         "case_law.ingestion.adapter_halted",
         sanitizeErrorAttributesForOutput({
@@ -1237,6 +1286,7 @@ const runScopedIngestionPipeline = async ({
 
   let terminalHoldPage: ObservedPage | undefined;
   while (pagesProcessed < maxPages) {
+    // db-await-in-loop: the source lease orders each publisher response and its observation before the next page
     const observedPage = await fetchNextObservedPage();
     if (observedPage.type === "halt") {
       haltReason = observedPage.reason;
@@ -1359,5 +1409,7 @@ export const runIngestionPipeline = async (
 ): Promise<IngestionPipelineResult> =>
   await withExceptionScope(
     { type: "ingestion", adapterKey: input.source.adapterKey },
-    async () => await runScopedIngestionPipeline(input),
+    async () =>
+      publisherHeldResult(input.source) ??
+      (await runScopedIngestionPipeline(input)),
   );

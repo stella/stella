@@ -90,6 +90,25 @@ describe("decision language identity", () => {
     }
   });
 
+  test("Council of Europe renditions share an ECLI and application numbers never group independent decisions", () => {
+    const key = (itemId: string, ecli?: string) =>
+      decisionLanguageGroupKey({
+        country: "COE",
+        sourceId: "hudoc",
+        caseNumber: "40160/12",
+        sourceDocumentId: itemId,
+        ecli,
+      });
+    const grandChamber = "ECLI:CE:ECHR:2018:0405JUD004016012";
+    expect(key("001-181821", grandChamber)).toBe(
+      key("001-182297", grandChamber),
+    );
+    expect(key("001-181821")).not.toBe(key("001-182297"));
+    expect(key("001-181821", grandChamber)).not.toBe(
+      key("001-167114", "ECLI:CE:ECHR:2016:1011JUD004016012"),
+    );
+  });
+
   test("refuses a decision of such a jurisdiction without its document identity", () => {
     const decision = plainTextIngestionResult({
       caseNumber: "347 U.S. 483",

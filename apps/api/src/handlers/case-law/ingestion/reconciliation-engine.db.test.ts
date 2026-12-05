@@ -29,10 +29,14 @@ import type {
   SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
+import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
+import { ZipArchive } from "@stll/docx-core/zip";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createSha256 } from "@stll/sha256/node";
-import { DAY_IN_MS } from "@stll/time";
+import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
@@ -48,14 +52,18 @@ import {
 } from "@/api/db/schema";
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
+import { HUDOC_RAW_PART } from "@/api/handlers/case-law/ingestion/adapters/coe-echr-record";
 import { recordSliceWalkFailure } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
+import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   MAX_SLICE_INGEST_BUDGET,
   RECONCILIATION_INGEST_BUDGET_MS,
   runReconciliationWorkUnit,
+  textlessHeldRecheckSelection,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   RECONCILIATION_FAILED_SLICE_RETRY_MS,
@@ -80,14 +88,20 @@ import {
 } from "@/api/lib/corpus-ingestion-checkpoint";
 import { addUtcDays, toUtcDateString } from "@/api/lib/dates";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
-import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  acquireCaseLawSourceIngestionLease,
+  withCaseLawSourceIngestionLease,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
-import { createIngestionRoleScopedDb } from "@/api/tests/pglite-test-db";
+import {
+  createIngestionRoleScopedDb,
+  createTestPglite,
+} from "@/api/tests/pglite-test-db";
 
 const testFetchState = createTestFetch();
 
@@ -104,8 +118,6 @@ const testFetchState = createTestFetch();
 
 const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
   drizzle({ client, relations: { ...relations, ...authRelationsPart } });
-
-const { createTestPglite } = await import("@/api/tests/pglite-test-db");
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
@@ -521,6 +533,120 @@ const runUnit = async (
   sourceId: SafeId<"caseLawSource">,
   reconciliation: SourceReconciliation = stubReconciliation,
 ) => await runUnitWith({ sourceId, reconciliation });
+
+test("the HUDOC crawl observes a reconciliation refusal hold before contacting the publisher", async () => {
+  const heldUntilMs = NOW.getTime() + DAY_IN_MS;
+  const sourceId = await seedSource({
+    reconciliationPublisherRefusedUntil: heldUntilMs,
+  });
+  await db
+    .update(caseLawSources)
+    .set({ adapterKey: ADAPTER_KEYS.COE_ECHR })
+    .where(eq(caseLawSources.id, sourceId));
+
+  const fetch = mock(async () => new Response(null, { status: 403 }));
+  testFetchState.set(asFetchMock(fetch));
+  const ingestionScopedDb = createIngestionRoleScopedDb(db);
+  try {
+    const outcome = await withCaseLawSourceIngestionLease(
+      { scopedDb: ingestionScopedDb, sourceId },
+      async (sourceLease) =>
+        await runIngestionPipeline({
+          source: sourceLease.source,
+          sourceLease,
+          scopedDb: ingestionScopedDb,
+          acquireStoredTotalAdmission: async () => "held",
+        }),
+    );
+    expect(outcome).toMatchObject({
+      outcome: "held",
+      heldUntilMs,
+      pagesProcessed: 0,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    testFetchState.restore();
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
+});
+
+test.each([
+  [0, 0],
+  [0, 10],
+  [20, 10],
+])(
+  "publisher refusal checkpoints completed work (stored %i, publisher %i days)",
+  async (storedDays, requestedDays) => {
+    const sourceId = await seedSource();
+    await seedWalkableSlice(sourceId);
+    const first = hudocListing("001-181820");
+    const refused = hudocListing("001-181821");
+    const last = hudocListing("001-181822");
+    const deadlineKey = "reconciliationPublisherRefusedUntil";
+    const refusal = await publisherSourceRefusalError({
+      adapterKey: ADAPTER_KEYS.COE_ECHR,
+      message: "Publisher stopped the reconciliation request",
+      retryAfter: String((requestedDays * DAY_IN_MS) / 1000),
+    });
+    expect(refusal.stopKind).toBe(INGESTION_STOP_KIND.PUBLISHER_REFUSAL);
+    const attempted: unknown[] = [];
+    const policy = { publisherRefusalHoldMs: 7 * DAY_IN_MS };
+    const reconciliation: SourceReconciliation = {
+      ...hudocReviewWalk([first, refused, last]),
+      ...policy,
+      buildDecision: async (payload) => {
+        attempted.push(payload);
+        if (payload === refused) {
+          await db
+            .update(caseLawSources)
+            .set({
+              config: { [deadlineKey]: addUtcDays(NOW, storedDays).getTime() },
+            })
+            .where(eq(caseLawSources.id, sourceId));
+          throw refusal;
+        }
+        return { type: "built", decision: plainDecision(first.columns.itemid) };
+      },
+    };
+    const outcome = await runUnit(sourceId, reconciliation);
+    expect(attempted).toEqual([first, refused]);
+    expect(outcome).toMatchObject({
+      type: "worked",
+      summary: { written: 1, deferred: 2, parked: 0 },
+    });
+    expect(await ledgerRow(sourceId, OWED_SLICE)).toMatchObject({
+      reported: 3,
+      collected: 1,
+    });
+    const source = (
+      await db
+        .select({ config: caseLawSources.config })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, sourceId))
+    ).at(0);
+    const expectedUntil = addUtcDays(
+      NOW,
+      Math.max(7, storedDays, requestedDays),
+    );
+    expect(source?.config).toMatchObject({
+      [deadlineKey]: expectedUntil.getTime(),
+    });
+    expect(
+      await runUnitWith({
+        sourceId,
+        reconciliation,
+        now: () => new Date(expectedUntil.getTime() - 1),
+      }),
+    ).toEqual({ type: "idle" });
+    expect(attempted).toEqual([first, refused]);
+    expect(
+      await db
+        .select({ id: caseLawReconciliationItems.identityKey })
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+    ).toEqual([]);
+  },
+);
 
 test("a settled slice is touched out of the window so the one behind it is reached", async () => {
   const sourceId = await seedSource();
@@ -2011,8 +2137,13 @@ test("a slice the publisher will not list is recorded, and the sweep moves past 
   await seedFreshTip(sourceId);
   const refused = day(-TIP_WINDOW_DAYS);
   const behind = stepDay(refused, -1);
+  let clockReads = 0;
   const options = {
     sourceId,
+    now: () => {
+      clockReads += 1;
+      return NOW;
+    },
     reconciliation: refusingSlice(refused),
     sliceRetries: new Map(),
   };
@@ -2022,6 +2153,9 @@ test("a slice the publisher will not list is recorded, and the sweep moves past 
     (error: unknown) => error,
   );
   expect(rejection).toBeInstanceOf(AdapterFetchError);
+  // The legacy walk samples time at unit start, at its first listing request
+  // (the listing's observation time) and when scheduling its retry.
+  expect(clockReads).toBe(3);
   expect(await ledgerRow(sourceId, refused)).toEqual({
     reported: null,
     collected: null,
@@ -2515,16 +2649,36 @@ test.each(
   async (key, reconciliation) => {
     const sourceId = await seedSource();
     const identityKey = `document:${key}-malformed-fixture`;
+    const invalidPayload = "invalid retained listing payload";
     await seedItem(sourceId, identityKey, {
       status: RECONCILIATION_ITEM_STATUS.PARKED,
       attempts: 8,
       nextAttemptAt: new Date(NOW.getTime() - 1),
-      payload: "invalid retained listing payload",
+      payload: invalidPayload,
     });
-    expect(
-      await reconciliation.buildDecision("invalid retained listing payload"),
-    ).toEqual({ type: "unkeyable" });
-    const outcome = await runUnit(sourceId, reconciliation);
+    expect(await reconciliation.buildDecision(invalidPayload)).toEqual({
+      type: "unkeyable",
+    });
+    const outcome = await runUnit(
+      sourceId,
+      key === ADAPTER_KEYS.COE_ECHR
+        ? {
+            ...reconciliation,
+            listSlicePage: async () => ({
+              items: [
+                {
+                  identity: {
+                    type: "document",
+                    sourceDocumentId: `${key}-malformed-fixture`,
+                  },
+                  payload: invalidPayload,
+                },
+              ],
+              totalPages: 1,
+            }),
+          }
+        : reconciliation,
+    );
     expect(outcome).toMatchObject({
       type: "worked",
       summary: { unit: "parked-retries", terminal: 1, parked: 0 },
@@ -3147,6 +3301,757 @@ const plainDecision = (sourceDocumentId: string): IngestionResult =>
     rawHash: sourceDocumentId.padEnd(64, "0").slice(0, 64),
     documentAst: EMPTY_AST,
   });
+
+const hudocListing = (itemid: string) => ({
+  columns: {
+    itemid,
+    kpdate: "2018-04-05",
+    languageisocode: "ENG",
+    doctype: "HEJUD",
+    docname: "PUBLISHED TITLE",
+  },
+});
+
+const hudocReviewWalk = (
+  rows: readonly ReturnType<typeof hudocListing>[],
+): SourceReconciliation => {
+  const {
+    heldRequiresDetail,
+    heldWithoutDocument,
+    storedListingRevisionKey,
+    revisionOf,
+  } = coeEchrAdapter.reconciliation;
+  return {
+    ...stubReconciliation,
+    heldRequiresDetail,
+    heldWithoutDocument,
+    storedListingRevisionKey,
+    revisionOf,
+    listSlicePage: async () =>
+      await Promise.resolve({
+        items: rows.map((payload) => ({
+          identity: {
+            type: "document",
+            sourceDocumentId: payload.columns.itemid,
+          },
+          payload,
+        })),
+        totalPages: 1,
+      }),
+  };
+};
+
+test.each(["fails", "changes"])(
+  "parked HUDOC items back off across retry batches when their slice verification %s",
+  async (verification) => {
+    const sourceId = await seedSource();
+    await seedFreshTip(sourceId);
+    const nextSlice = stepDay(OWED_SLICE, 1);
+    const healthy = hudocListing("001-181900");
+    const failed = Array.from({ length: 26 }, (_, index) =>
+      hudocListing(`001-${181_821 + index}`),
+    );
+    const futureAt = addUtcDays(NOW, 1);
+    const item = (
+      payload: ReturnType<typeof hudocListing>,
+      nextAttemptAt: Date,
+    ) => ({
+      id: createSafeId<"caseLawReconciliationItem">(),
+      sourceId,
+      slice: OWED_SLICE,
+      identityKey: `document:${payload.columns.itemid}`,
+      payload,
+      attempts: 2,
+      nextAttemptAt,
+    });
+    await db
+      .insert(caseLawReconciliationItems)
+      .values([
+        ...failed.map((payload) => item(payload, new Date(NOW.getTime() - 2))),
+        item(hudocListing("001-181899"), futureAt),
+        { ...item(healthy, new Date(NOW.getTime() - 1)), slice: nextSlice },
+      ]);
+
+    const other = hudocReviewWalk([healthy]);
+    const broken = hudocReviewWalk(failed);
+    const badListing = mock(broken.listSlicePage)
+      .mockImplementationOnce(broken.listSlicePage)
+      .mockImplementationOnce(async ({ slice }) => {
+        if (verification === "fails") {
+          throw new AdapterFetchError({
+            message: "Listing unavailable",
+            adapterKey: "engine-fixture",
+            cursor: slice,
+          });
+        }
+        return { items: [], totalPages: 1 };
+      });
+    const reconciliation = {
+      ...other,
+      listSlicePage: async (options: ReconciliationSlicePageOptions) =>
+        await (options.slice === OWED_SLICE
+          ? badListing(options)
+          : other.listSlicePage(options)),
+    };
+
+    expect(await rejectionOf(runUnit(sourceId, reconciliation))).toBeInstanceOf(
+      AdapterFetchError,
+    );
+    expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries", keyable: 1 },
+    });
+    expect(badListing).toHaveBeenCalledTimes(2);
+    expect(builds).toEqual([healthy]);
+
+    const rows = await db
+      .select({
+        attempts: caseLawReconciliationItems.attempts,
+        nextAttemptAt: caseLawReconciliationItems.nextAttemptAt,
+      })
+      .from(caseLawReconciliationItems)
+      .where(
+        and(
+          eq(caseLawReconciliationItems.sourceId, sourceId),
+          eq(caseLawReconciliationItems.slice, OWED_SLICE),
+        ),
+      )
+      .orderBy(caseLawReconciliationItems.nextAttemptAt);
+    expect(rows).toEqual([
+      ...failed.map(() => ({
+        attempts: 2,
+        nextAttemptAt: new Date(NOW.getTime() + 60 * 60_000),
+      })),
+      { attempts: 2, nextAttemptAt: futureAt },
+    ]);
+  },
+);
+
+test("a parked HUDOC retry gets a document budget after slow verification", async () => {
+  const sourceId = await seedSource();
+  await seedFreshTip(sourceId);
+  const row = hudocListing("001-181821");
+  await seedItem(sourceId, `document:${row.columns.itemid}`, {
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: new Date(NOW.getTime() - 1),
+    payload: row,
+  });
+  const walk = hudocReviewWalk([row]);
+  const clock = publisherPacedClock(RECONCILIATION_INGEST_BUDGET_MS + 1);
+  const listSlicePage = mock(walk.listSlicePage).mockImplementationOnce(
+    async (options) => {
+      clock.age();
+      return await walk.listSlicePage(options);
+    },
+  );
+  expect(
+    await runUnitWith({
+      sourceId,
+      now: clock.now,
+      reconciliation: { ...walk, listSlicePage },
+    }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 1, deferred: 0 },
+  });
+  expect(listSlicePage).toHaveBeenCalledTimes(2);
+  expect(builds).toEqual([row]);
+});
+
+test("parked HUDOC retries pause once for each build and skip pauses for held or withdrawn items", async () => {
+  const sourceId = await seedSource();
+  await seedFreshTip(sourceId);
+  const first = hudocListing("001-181821");
+  const held = hudocListing("001-181822");
+  const withdrawn = hudocListing("001-181823");
+  const last = hudocListing("001-181824");
+  const due = [first, held, withdrawn, last];
+  await seedDecision({
+    sourceId,
+    sourceDocumentId: held.columns.itemid,
+    caseNumber: held.columns.itemid,
+    fulltext: "Published judgment",
+    isListingOnly: false,
+    stated: { hudoc: held.columns },
+  });
+  await db.insert(caseLawReconciliationItems).values(
+    due.map((payload, index) => ({
+      id: createSafeId<"caseLawReconciliationItem">(),
+      sourceId,
+      slice: OWED_SLICE,
+      identityKey: `document:${payload.columns.itemid}`,
+      payload,
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      attempts: 1,
+      nextAttemptAt: new Date(NOW.getTime() - due.length + index),
+    })),
+  );
+
+  const walk = hudocReviewWalk([first, held, last]);
+  const fetchDelayMs = RECONCILIATION_INGEST_BUDGET_MS / 3;
+  const clock = publisherPacedClock(fetchDelayMs);
+  const pacing: unknown[] = [];
+  const outcome = await runReconciliationWorkUnit({
+    adapterKey: "engine-fixture",
+    sourceId,
+    reparseStoredRaw: undefined,
+    scopedDb,
+    now: clock.now,
+    sliceRetries: new Map(),
+    fetchDelayMs,
+    sleep: async (ms) => {
+      if (ms === fetchDelayMs) {
+        pacing.push(ms);
+        clock.age();
+      }
+      await Promise.resolve();
+    },
+    reconciliation: {
+      ...walk,
+      buildDecision: async (payload, signal) => {
+        pacing.push(payload);
+        return await walk.buildDecision(payload, signal);
+      },
+    },
+  });
+  expect(pacing).toEqual([fetchDelayMs, first, fetchDelayMs, last]);
+  expect(outcome).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 2, heldBefore: 1, deferred: 0 },
+  });
+});
+
+test("a parked HUDOC retry keeps its lease through both listing passes", async () => {
+  const sourceId = await seedSource();
+  await seedFreshTip(sourceId);
+  const row = hudocListing("001-181821");
+  await seedItem(sourceId, `document:${row.columns.itemid}`, {
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: new Date(NOW.getTime() - 1),
+    payload: row,
+  });
+  const walk = hudocReviewWalk([row]);
+  const pagesPerPass = 8;
+  const pageMinutes = 4;
+  // The lease clock and its heartbeat timers advance with each page, as 16
+  // bounded requests would, without a real wait.
+  let nowMs = Temporal.Now.instant().epochMilliseconds;
+  const clock = spyOn(Temporal.Now, "instant").mockImplementation(() =>
+    Temporal.Instant.fromEpochMilliseconds(nowMs),
+  );
+  const timers = new Set<{ at: number; wake: () => void }>();
+  const waitForLeaseTimer = async (ms: number, signal: AbortSignal) => {
+    const tick = Promise.withResolvers<undefined>();
+    const timer = {
+      at: nowMs + ms,
+      wake: () => {
+        signal.removeEventListener("abort", timer.wake);
+        timers.delete(timer);
+        tick.resolve(undefined);
+      },
+    };
+    timers.add(timer);
+    signal.addEventListener("abort", timer.wake, { once: true });
+    await tick.promise;
+  };
+  const listSlicePage = mock(
+    async (options: ReconciliationSlicePageOptions) => {
+      nowMs += pageMinutes * 60_000;
+      // The stored lease ages by the same span, so only a renewal keeps it.
+      await db
+        .update(caseLawSources)
+        .set({
+          ingestionLeaseExpiresAt: sql`${caseLawSources.ingestionLeaseExpiresAt} - make_interval(mins => ${pageMinutes})`,
+        })
+        .where(eq(caseLawSources.id, sourceId));
+      for (const timer of timers) {
+        if (nowMs >= timer.at) {
+          timer.wake();
+        }
+      }
+      // Let a woken heartbeat renew before the next request.
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      const listingPage = await walk.listSlicePage(options);
+      return {
+        items: options.page === 0 ? listingPage.items : [],
+        totalPages: pagesPerPass,
+      };
+    },
+  );
+  try {
+    expect(
+      await runReconciliationWorkUnit({
+        adapterKey: "engine-fixture",
+        sourceId,
+        reconciliation: { ...walk, listSlicePage },
+        reparseStoredRaw: undefined,
+        scopedDb,
+        now: () => NOW,
+        fetchDelayMs: 0,
+        sleep: async () => {
+          await Promise.resolve();
+        },
+        sliceRetries: new Map(),
+        waitForLeaseTimer,
+      }),
+    ).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries", parked: 1, deferred: 0 },
+    });
+  } finally {
+    clock.mockRestore();
+  }
+  expect(listSlicePage).toHaveBeenCalledTimes(2 * pagesPerPass);
+  expect(builds).toEqual([row]);
+});
+
+test("a parked HUDOC retry verifies one distinct slice per unit", async () => {
+  const sourceId = await seedSource();
+  await seedFreshTip(sourceId);
+  const nextSlice = stepDay(OWED_SLICE, 1);
+  const first = hudocListing("001-181821");
+  const other = hudocListing("001-181823");
+  const last = hudocListing("001-181825");
+  const due = [
+    { payload: first, slice: OWED_SLICE },
+    { payload: other, slice: nextSlice },
+    { payload: last, slice: OWED_SLICE },
+  ];
+  await db.insert(caseLawReconciliationItems).values(
+    due.map(({ payload, slice }, index) => ({
+      id: createSafeId<"caseLawReconciliationItem">(),
+      sourceId,
+      slice,
+      identityKey: `document:${payload.columns.itemid}`,
+      payload,
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      attempts: 1,
+      nextAttemptAt: new Date(NOW.getTime() - due.length + index),
+    })),
+  );
+
+  const oldest = hudocReviewWalk([first, last]);
+  const next = hudocReviewWalk([other]);
+  const listSlicePage = mock(
+    async (options: ReconciliationSlicePageOptions) =>
+      await (options.slice === OWED_SLICE ? oldest : next).listSlicePage(
+        options,
+      ),
+  );
+  const walk = { ...oldest, listSlicePage };
+  expect(await runUnit(sourceId, walk)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 2, deferred: 1 },
+  });
+  expect(listSlicePage.mock.calls.map(([{ slice }]) => slice)).toEqual([
+    OWED_SLICE,
+    OWED_SLICE,
+  ]);
+  expect(builds).toEqual([first, last]);
+
+  expect(await runUnit(sourceId, walk)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 1, deferred: 0 },
+  });
+  expect(listSlicePage.mock.calls.map(([{ slice }]) => slice)).toEqual([
+    OWED_SLICE,
+    OWED_SLICE,
+    nextSlice,
+    nextSlice,
+  ]);
+  expect(builds).toEqual([first, last, other]);
+});
+
+test("a due HUDOC retry rechecks the listing before it can replace a held correction", async () => {
+  const sourceId = await seedSource();
+  await seedFreshTip(sourceId);
+  const current = hudocListing("001-181821");
+  const sourceDocumentId = current.columns.itemid;
+  const stale = { columns: { ...current.columns, docname: "EARLIER TITLE" } };
+  await seedDecision({
+    sourceId,
+    sourceDocumentId,
+    caseNumber: sourceDocumentId,
+    fulltext: "Published judgment",
+    isListingOnly: false,
+    stated: { hudoc: current.columns },
+  });
+  await seedItem(sourceId, `document:${sourceDocumentId}`, {
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: new Date(NOW.getTime() - 1),
+    payload: stale,
+  });
+  const walk = hudocReviewWalk([current]);
+  const listSlicePage = mock(walk.listSlicePage);
+  await runUnit(sourceId, { ...walk, listSlicePage });
+  expect(listSlicePage).toHaveBeenCalled();
+  expect(builds).toEqual([]);
+  const rows = await db
+    .select({ metadata: caseLawDecisions.metadata })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.sourceId, sourceId));
+  expect(rows).toMatchObject([{ metadata: { hudoc: current.columns } }]);
+  expect(
+    await db
+      .select({ key: caseLawReconciliationItems.identityKey })
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+  ).toEqual([]);
+});
+
+test.each(["held", "unheld"])(
+  "a due HUDOC retry with a %s row builds from the verification pass",
+  async (state) => {
+    const sourceId = await seedSource();
+    await seedFreshTip(sourceId);
+    const verified = hudocListing("001-181821");
+    const sourceDocumentId = verified.columns.itemid;
+    const stale = {
+      columns: { ...verified.columns, docname: "EARLIER TITLE" },
+    };
+    const first = {
+      columns: { ...verified.columns, docname: "INTERIM TITLE" },
+    };
+    const isHeld = state === "held";
+    await seedDecision({
+      sourceId,
+      sourceDocumentId,
+      caseNumber: sourceDocumentId,
+      ...(isHeld ? { fulltext: "Published judgment" } : {}),
+      isListingOnly: !isHeld,
+      stated: { hudoc: isHeld ? stale.columns : first.columns },
+    });
+    await seedItem(sourceId, `document:${sourceDocumentId}`, {
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      attempts: 1,
+      nextAttemptAt: new Date(NOW.getTime() - 1),
+      payload: stale,
+    });
+    const firstWalk = hudocReviewWalk([first]);
+    const finalWalk = hudocReviewWalk([verified]);
+    const listSlicePage = mock(firstWalk.listSlicePage)
+      .mockImplementationOnce(firstWalk.listSlicePage)
+      .mockImplementationOnce(finalWalk.listSlicePage);
+    await runUnit(sourceId, { ...firstWalk, listSlicePage });
+    expect(builds).toEqual([verified]);
+    expect(listSlicePage).toHaveBeenCalledTimes(2);
+    const pending = await db
+      .select({ payload: caseLawReconciliationItems.payload })
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+    expect(pending).toEqual([{ payload: verified }]);
+  },
+);
+
+test("a revised HUDOC listing with absent text parks without credit and leaves the next repair slot available", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const revised = hudocListing("001-181821");
+  const next = hudocListing("001-181822");
+  const sourceDocumentId = revised.columns.itemid;
+  await seedDecision({
+    sourceId,
+    sourceDocumentId,
+    caseNumber: sourceDocumentId,
+    fulltext: "Published judgment",
+    isListingOnly: false,
+    stated: { hudoc: { ...revised.columns, docname: "EARLIER TITLE" } },
+  });
+  const walk = hudocReviewWalk([revised, next]);
+  const reconciliation: SourceReconciliation = {
+    ...walk,
+    buildDecision: async (payload, signal) =>
+      await (payload === revised
+        ? coeEchrAdapter.reconciliation.buildDecision(payload, signal)
+        : walk.buildDecision(payload, signal)),
+  };
+  testFetchState.set(
+    asFetchMock(async () => new Response(null, { status: 404 })),
+  );
+  const first = await runUnitWith({
+    sourceId,
+    reconciliation,
+    sliceIngestBudget: 1,
+  }).finally(() => testFetchState.restore());
+  expect(first).toMatchObject({
+    type: "worked",
+    summary: { written: 0, parked: 1 },
+  });
+  await db
+    .update(caseLawCoverageSlices)
+    .set({ checkedAt: addUtcDays(NOW, -2) })
+    .where(
+      and(
+        eq(caseLawCoverageSlices.sourceId, sourceId),
+        eq(caseLawCoverageSlices.slice, OWED_SLICE),
+      ),
+    );
+  await runUnitWith({ sourceId, reconciliation, sliceIngestBudget: 1 });
+  expect(builds).toEqual([next]);
+});
+
+test("HUDOC reconciliation rebuilds a corrected held listing and leaves an unchanged judgment alone", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const changed = hudocListing("001-181821");
+  const unchanged = hudocListing("001-181822");
+  await seedDecision({
+    sourceId,
+    caseNumber: "40160/12",
+    sourceDocumentId: changed.columns.itemid,
+    fulltext: "Published judgment",
+    isListingOnly: false,
+    stated: { hudoc: { ...changed.columns, docname: "EARLIER TITLE" } },
+  });
+  await seedDecision({
+    sourceId,
+    caseNumber: "40161/12",
+    sourceDocumentId: unchanged.columns.itemid,
+    fulltext: "Published judgment",
+    isListingOnly: false,
+    stated: { hudoc: unchanged.columns },
+  });
+  const reconciliation = coeEchrAdapter.reconciliation;
+  await runUnit(sourceId, {
+    ...stubReconciliation,
+    ...reconciliation,
+    firstSlice: stubReconciliation.firstSlice,
+    sliceOf: stubReconciliation.sliceOf,
+    nextSlice: stubReconciliation.nextSlice,
+    previousSlice: stubReconciliation.previousSlice,
+    tipWindowDays: stubReconciliation.tipWindowDays,
+    listSlicePage: async () =>
+      await Promise.resolve({
+        items: [changed, unchanged].map((payload) => ({
+          identity: {
+            type: "document",
+            sourceDocumentId: payload.columns.itemid,
+          },
+          payload,
+        })),
+        totalPages: 1,
+      }),
+    buildDecision: stubReconciliation.buildDecision,
+  });
+  expect(builds).toEqual([changed]);
+});
+
+test("a confirmed HUDOC document absence does not spend the next slice's repair budget", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const absent = hudocListing("001-181821");
+  const available = hudocListing("001-181822");
+  await seedDecision({
+    sourceId,
+    caseNumber: "40160/12",
+    sourceDocumentId: absent.columns.itemid,
+    isListingOnly: true,
+    stated: { hudoc: absent.columns, hudocTextState: "document-absent" },
+  });
+  const reconciliation = coeEchrAdapter.reconciliation;
+  await runUnitWith({
+    sourceId,
+    sliceIngestBudget: 1,
+    reconciliation: {
+      ...stubReconciliation,
+      heldRequiresDetail: reconciliation.heldRequiresDetail,
+      heldWithoutDocument: reconciliation.heldWithoutDocument,
+      listSlicePage: async () =>
+        await Promise.resolve({
+          items: [absent, available].map((payload) => ({
+            identity: {
+              type: "document",
+              sourceDocumentId: payload.columns.itemid,
+            },
+            payload,
+          })),
+          totalPages: 1,
+        }),
+    },
+  });
+  expect(builds).toEqual([available]);
+});
+
+/** A well-formed ZIP the HUDOC conversion route accepts, without a Word body. */
+const unreadableHudocDocx = async () => {
+  const archive = new ZipArchive();
+  archive.set("unrelated.xml", new TextEncoder().encode("<root/>"));
+  return await archive.generate();
+};
+
+test("a HUDOC document the parser rejects is stored for replay and stays due for a recheck", async () => {
+  const fake = startFakeS3();
+  const sourceId = await seedSource();
+  const row = hudocListing("001-181821");
+  const docx = await unreadableHudocDocx();
+  const recheck = coeEchrAdapter.reconciliation.textlessHeldRecheck;
+  try {
+    await seedWalkableSlice(sourceId);
+    testFetchState.set(asFetchMock(async () => new Response(docx)));
+    const outcome = await runUnit(sourceId, {
+      ...hudocReviewWalk([row]),
+      buildDecision: coeEchrAdapter.reconciliation.buildDecision,
+    }).finally(() => testFetchState.restore());
+    expect(outcome).toMatchObject({
+      type: "worked",
+      summary: { written: 1, parked: 0 },
+    });
+    const stored = (
+      await db
+        .select({
+          fulltext: caseLawDecisions.fulltext,
+          metadata: caseLawDecisions.metadata,
+          sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+          updatedAt: caseLawDecisions.updatedAt,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId))
+    ).at(0);
+    expect(stored).toMatchObject({
+      fulltext: null,
+      metadata: { hudocTextState: "document-unreadable" },
+    });
+    const storedObject = (key: string | null | undefined) =>
+      [...fake.objects.entries()]
+        .find(
+          ([path]) =>
+            key !== null && key !== undefined && path.endsWith(`/${key}`),
+        )
+        ?.at(1);
+    const envelope = storedObject(stored?.sourceRawS3Key);
+    if (envelope === undefined || typeof envelope === "string") {
+      panic("Expected the stored HUDOC envelope");
+    }
+    const document = decodeSourceRawEnvelopeObjects(
+      new TextDecoder().decode(envelope.bytes),
+    )[HUDOC_RAW_PART.DOCUMENT];
+    expect(document).toMatchObject({
+      sha256: createSha256().update(docx).digest("hex"),
+      byteLength: docx.byteLength,
+    });
+    expect({ value: storedObject(document?.location) }).toHaveProperty(
+      "value.bytes",
+      docx,
+    );
+    expect(
+      await db
+        .select({ id: caseLawReconciliationItems.identityKey })
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+    ).toEqual([]);
+    const updatedAt =
+      stored?.updatedAt ?? panic("Expected the stored HUDOC row");
+    const dueBefore = async (before: Date) =>
+      await scopedDb(
+        async (tx) =>
+          await textlessHeldRecheckSelection({
+            tx,
+            sourceId,
+            recheck,
+            before,
+            limit: 1,
+          }),
+      );
+    expect(await dueBefore(updatedAt)).toEqual([]);
+    expect(await dueBefore(new Date(updatedAt.getTime() + 1))).toHaveLength(1);
+  } finally {
+    fake.stop();
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
+});
+
+test("an unreadable HUDOC document never replaces a stored readable judgment", async () => {
+  const fake = startFakeS3();
+  const sourceId = await seedSource();
+  const revised = hudocListing("001-181821");
+  const docx = await unreadableHudocDocx();
+  try {
+    await seedWalkableSlice(sourceId);
+    await seedDecision({
+      sourceId,
+      sourceDocumentId: revised.columns.itemid,
+      caseNumber: revised.columns.itemid,
+      fulltext: "Published judgment",
+      isListingOnly: false,
+      stated: { hudoc: { ...revised.columns, docname: "EARLIER TITLE" } },
+    });
+    let requests = 0;
+    testFetchState.set(
+      asFetchMock(async () => {
+        requests++;
+        return new Response(docx);
+      }),
+    );
+    await runUnit(sourceId, {
+      ...hudocReviewWalk([revised]),
+      buildDecision: coeEchrAdapter.reconciliation.buildDecision,
+    }).finally(() => testFetchState.restore());
+    expect(requests).toBe(1);
+    const stored = (
+      await db
+        .select({
+          fulltext: caseLawDecisions.fulltext,
+          metadata: caseLawDecisions.metadata,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId))
+    ).at(0);
+    expect(stored?.fulltext).toBe("Published judgment");
+    expect(stored?.metadata).not.toHaveProperty("hudocTextState");
+  } finally {
+    fake.stop();
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
+});
+
+test("a matching HUDOC document absence resolves a due item without fetching it again", async () => {
+  const sourceId = await seedSource();
+  await seedFreshTip(sourceId);
+  const absent = hudocListing("001-181821");
+  const sourceDocumentId = absent.columns.itemid;
+  await seedDecision({
+    sourceId,
+    caseNumber: "40160/12",
+    sourceDocumentId,
+    isListingOnly: true,
+    stated: { hudoc: absent.columns, hudocTextState: "document-absent" },
+  });
+  await seedItem(sourceId, `document:${sourceDocumentId}`, {
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: new Date(NOW.getTime() - 1),
+    payload: absent,
+  });
+  const {
+    heldRequiresDetail,
+    heldWithoutDocument,
+    storedListingRevisionKey,
+    revisionOf,
+  } = coeEchrAdapter.reconciliation;
+  const outcome = await runUnit(sourceId, {
+    ...hudocReviewWalk([absent]),
+    heldRequiresDetail,
+    heldWithoutDocument,
+    storedListingRevisionKey,
+    revisionOf,
+  });
+  expect(outcome).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
+  expect(builds).toEqual([]);
+  expect(
+    await db
+      .select({ id: caseLawReconciliationItems.identityKey })
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+  ).toEqual([]);
+});
 
 test("a held row stating a recheck value is asked for again, and what its page adds is written beside it", async () => {
   // The competition authority attaches the court rulings on a decision's

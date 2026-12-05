@@ -663,6 +663,8 @@
     "openSource": "Otwórz źródło oryginalne",
     "retry": "Spróbuj ponownie",
     "share": "Udostępnij",
+    "textPending": "Tekst orzeczenia jest wciąż pobierany",
+    "textReadFailed": "Nie udało się wczytać tekstu orzeczenia",
     "textUnavailable": "Do tego orzeczenia nie ma dostępnego tekstu",
     "title": "Orzecznictwo"
   },

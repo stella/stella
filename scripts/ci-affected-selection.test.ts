@@ -109,6 +109,7 @@ const assertEnumeration = (table: CheckInputs) => {
   expect([...table.keys()].toSorted()).toEqual(
     [...oracleInputs.keys()].toSorted(),
   );
+  const mismatches: string[] = [];
   for (const [name, { directory }] of graph.packages) {
     const file = `${directory}/src/__affected_probe__.ts`;
     const owners = derivedOwners(file);
@@ -127,9 +128,12 @@ const assertEnumeration = (table: CheckInputs) => {
             new Bun.Glob(pattern).match(file),
           ),
       );
-      expect(selected.has(check), `${name} -> ${check}`).toBe(expected);
+      if (selected.has(check) !== expected) {
+        mismatches.push(`${name} -> ${check}`);
+      }
     }
   }
+  expect(mismatches).toEqual([]);
 };
 
 test("every workspace change selects exactly the checks reachable through declared inputs", () => {
