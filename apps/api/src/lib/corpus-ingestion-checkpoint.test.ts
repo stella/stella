@@ -29,7 +29,15 @@ import {
   legislationSources,
   relations,
 } from "@/api/db/schema";
+import {
+  CZ_UOHS_SYNTHETIC_LISTING,
+  czUohsSyntheticPdf,
+} from "@/api/handlers/case-law/ingestion/adapters/__fixtures__/cz-uohs.synthetic";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
+import {
+  CZ_UOHS_PAGE_SIZE,
+  czUohsAdapter,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 import { encodePlUokikCursor } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -45,10 +53,15 @@ import {
 } from "@/api/lib/corpus-ingestion-checkpoint";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
 } from "@/api/tests/pglite-test-db";
+
+const testFetchState = createTestFetch();
 
 let client: Awaited<ReturnType<typeof createTestPglite>> | undefined;
 let db: ReturnType<typeof drizzle>;
@@ -360,6 +373,91 @@ describe("advanceCorpusIngestionCheckpoint", () => {
 });
 
 describe("case-law source ingestion lease", () => {
+  test("a cached ÚOHS continuation records document contact without a complete listing checkpoint", async () => {
+    const record = CZ_UOHS_SYNTHETIC_LISTING.rozhodnutí[0];
+    if (record === undefined) {
+      throw new Error("The ÚOHS export fixture needs a record");
+    }
+    const listing = Array.from(
+      { length: CZ_UOHS_PAGE_SIZE + 1 },
+      (_, index) => ({
+        ...record,
+        iri: record.iri.replace(
+          "detail-90001.html",
+          () => `detail-${90_001 + index}.html`,
+        ),
+        dokument: index === CZ_UOHS_PAGE_SIZE ? record.dokument : [],
+      }),
+    );
+    let listingReads = 0;
+    let documentReads = 0;
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.endsWith("/opendata/rozhodnuti.jsonld")) {
+          listingReads += 1;
+          return Response.json({ rozhodnutí: listing });
+        }
+        documentReads += 1;
+        return new Response(czUohsSyntheticPdf());
+      }),
+    );
+
+    const primed = (
+      await czUohsAdapter.fetchPage(null, {}, undefined)
+    ).unwrap();
+    expect(primed.decisions).toHaveLength(CZ_UOHS_PAGE_SIZE);
+    const sourceId = createSafeId<"caseLawSource">();
+    await db.insert(caseLawSources).values({
+      id: sourceId,
+      adapterKey: ADAPTER_KEYS.CZ_UOHS,
+      name: "Cached listing checkpoint source",
+      syncCursor: primed.nextCursor,
+    });
+    const lease = await acquireCaseLawSourceIngestionLease({
+      scopedDb,
+      sourceId,
+    });
+    if (lease === null) {
+      throw new Error(
+        "The cached listing checkpoint fixture must hold the ingestion lease",
+      );
+    }
+    const fakeS3 = startFakeS3();
+    try {
+      const cycle = await runIngestionPipeline({
+        acquireStoredTotalAdmission: async () => "held",
+        maxPages: 1,
+        scopedDb,
+        source: lease.source,
+        sourceLease: lease,
+      });
+      expect(cycle).toMatchObject({ inserted: 1, pagesProcessed: 1 });
+      expect(listingReads).toBe(1);
+      expect(documentReads).toBe(1);
+      const checkpoint = (
+        await db
+          .select({
+            cursor: caseLawSources.syncCursor,
+            listingAt: caseLawSources.lastCompleteListingAt,
+            lastSyncAt: caseLawSources.lastSyncAt,
+          })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, sourceId))
+          .limit(1)
+      ).at(0);
+      expect(checkpoint).toEqual({
+        cursor: cycle.nextCursor,
+        listingAt: null,
+        lastSyncAt: expect.any(Date),
+      });
+      expect(checkpoint?.cursor).not.toBe(primed.nextCursor);
+    } finally {
+      fakeS3.stop();
+      await lease.release();
+    }
+  });
+
   test("admits one fetch owner and reloads the cursor after handoff", async () => {
     await db
       .update(caseLawSources)

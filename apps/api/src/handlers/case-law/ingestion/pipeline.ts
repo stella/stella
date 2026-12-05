@@ -349,10 +349,17 @@ const publisherAnsweredCount = ({ publisherRequest }: SyncPage): number =>
   publisherRequest === PUBLISHER_REQUEST.ANSWERED ? 1 : 0;
 
 /** Whether a run heard from the publisher, from the pages it answered. */
-const publisherCheckOf = (answeredPages: number): PublisherCheck =>
-  answeredPages > 0
-    ? PUBLISHER_CHECK.ANSWERED
-    : PUBLISHER_CHECK.NOT_ASKED_OR_FAILED;
+const publisherCheckOf = (
+  answeredPages: number,
+  completeListingObserved: boolean,
+): PublisherCheck => {
+  if (answeredPages === 0) {
+    return PUBLISHER_CHECK.NOT_ASKED_OR_FAILED;
+  }
+  return completeListingObserved
+    ? PUBLISHER_CHECK.COMPLETE_LISTING
+    : PUBLISHER_CHECK.ANSWERED;
+};
 
 const PAGE_SLOT = {
   HELD: "held",
@@ -411,6 +418,7 @@ const runScopedIngestionPipeline = async ({
   > = {};
   /** Pages the publisher answered a request for, whatever they held. */
   let publisherAnsweredPages = 0;
+  let completeListingObserved = false;
   /** Track recent cursors to detect parking (stagnation or ping-pong). */
   const recentCursors = new Set<string | null>();
   let haltReason: string | null = null;
@@ -1125,6 +1133,7 @@ const runScopedIngestionPipeline = async ({
     // overlapping; this durable token orders the resulting database writes.
     checkpointObservationOrder = observationOrder;
     publisherAnsweredPages += publisherAnsweredCount(page);
+    completeListingObserved ||= page.completeListingObserved === true;
     const observedAt = new Date();
 
     // Released before the next page fetch so external API calls don't hold
@@ -1238,7 +1247,12 @@ const runScopedIngestionPipeline = async ({
       id: source.id,
       leaseToken: sourceLease.leaseToken,
       observationOrder: checkpointObservationOrder,
-      publisherCheck: publisherCheckOf(publisherAnsweredPages),
+      publisherCheck: publisherCheckOf(
+        publisherAnsweredPages,
+        completeListingObserved &&
+          adapter.reconciliation.wholeSource?.crawlRecovery ===
+            "same-complete-listing",
+      ),
       type: CORPUS_SOURCE_TYPE.CASE_LAW,
     },
   });

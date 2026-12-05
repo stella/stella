@@ -715,6 +715,8 @@ export type SyncPage = {
    * source's `last_sync_at`, which coverage reads as how current it is.
    */
   publisherRequest: PublisherRequest;
+  /** This page validated a fresh copy of the complete whole-source listing. */
+  completeListingObserved?: true | undefined;
 };
 
 /** What a page says about asking the publisher. */
@@ -1378,6 +1380,12 @@ export type SourceSliceWalk = {
 export type WholeSourceSlice = {
   readonly slice: string;
   readonly ingestBudget: number;
+  /**
+   * This slice reads the same complete listing the crawl can attest in a
+   * committed checkpoint. A fresh attestation can make a failed slice
+   * eligible before its retry day is up.
+   */
+  readonly crawlRecovery?: "same-complete-listing";
   /** Document requests the slice's walks may make in one UTC day. */
   readonly dailyDocumentRequests: number;
   /**

@@ -1070,6 +1070,61 @@ const selectWholeSourceLedger = async (
   };
 };
 
+/** A committed crawl on this source saw the failed slice's entire listing. */
+const hasWholeSourceCrawlRecovery = async ({
+  scopedDb,
+  sourceId,
+  wholeSource,
+  sliceRetries,
+  at,
+}: {
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  wholeSource: WholeSourceSlice;
+  sliceRetries: SliceRetrySchedule;
+  at: Date;
+}): Promise<boolean> => {
+  const retryAt = sliceRetries.get(wholeSource.slice);
+  const rows = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({
+          observedAt: caseLawSources.lastCompleteListingAt,
+          requestDay: caseLawCoverageSlices.documentRequestDay,
+          requests: caseLawCoverageSlices.documentRequests,
+        })
+        .from(caseLawCoverageSlices)
+        .innerJoin(
+          caseLawSources,
+          eq(caseLawSources.id, caseLawCoverageSlices.sourceId),
+        )
+        .where(
+          and(
+            eq(caseLawCoverageSlices.sourceId, sourceId),
+            eq(caseLawCoverageSlices.slice, wholeSource.slice),
+            isNotNull(caseLawCoverageSlices.walkError),
+            sql`${caseLawSources.lastCompleteListingAt} > ${caseLawCoverageSlices.checkedAt}::timestamptz`,
+          ),
+        )
+        .limit(1),
+  );
+  const proof = rows.at(0);
+  // If failure bookkeeping did not commit, still require evidence newer
+  // than the failure this worker remembers on its millisecond clock.
+  return (
+    proof !== undefined &&
+    proof.observedAt !== null &&
+    documentRequestsLeft({
+      ceiling: wholeSource.dailyDocumentRequests,
+      day: utcDayOf(at),
+      spentDay: proof.requestDay,
+      spent: proof.requests,
+    }) > 0 &&
+    (retryAt === undefined ||
+      proof.observedAt.getTime() > retryAt - RECONCILIATION_SLICE_RETRY_MS)
+  );
+};
+
 type SelectStaleShortSlicesOptions = {
   sourceId: SafeId<"caseLawSource">;
   staleBefore: Date;
@@ -2832,7 +2887,22 @@ const executeReconciliationUnit = async ({
               signal,
             }),
           });
-        case "slice":
+        case "slice": {
+          // Other workers can settle or fail the slice between planning and
+          // taking the lease. The same checkpoint cannot answer both turns.
+          if (
+            unit.reason === SLICE_WALK_REASON.CRAWL_RECOVERY &&
+            (reconciliation.wholeSource?.slice !== unit.slice ||
+              !(await hasWholeSourceCrawlRecovery({
+                scopedDb: lease.fencedDb,
+                sourceId,
+                wholeSource: reconciliation.wholeSource,
+                sliceRetries,
+                at: now(),
+              })))
+          ) {
+            return Result.ok({ type: "idle" });
+          }
           return await executeSliceUnit({
             publisherScope,
             adapterKey,
@@ -2856,6 +2926,7 @@ const executeReconciliationUnit = async ({
             publicationListingMs,
             sliceRetries,
           });
+        }
         default: {
           unit satisfies never;
           return panic(
@@ -3002,6 +3073,7 @@ const planLegacyReconciliationUnit = async ({
   sourceId,
   heldSlices,
   signal,
+  sliceRetries,
 }: {
   reconciliation: SourceReconciliation;
   startedAt: Date;
@@ -3009,6 +3081,7 @@ const planLegacyReconciliationUnit = async ({
   sourceId: SafeId<"caseLawSource">;
   heldSlices: string[];
   signal: AbortSignal | undefined;
+  sliceRetries: SliceRetrySchedule;
 }) => {
   const tipSlices = tipWindowSlices(reconciliation, startedAt);
   const staleBefore = new Date(
@@ -3137,6 +3210,28 @@ const planLegacyReconciliationUnit = async ({
     failedRetryAfterMs: RECONCILIATION_FAILED_SLICE_RETRY_MS,
   });
 
+  const wholeSource = reconciliation.wholeSource;
+  if (
+    unit.type === "idle" &&
+    wholeSource?.crawlRecovery === "same-complete-listing" &&
+    spentWholeSourceSlice === undefined &&
+    (await hasWholeSourceCrawlRecovery({
+      scopedDb,
+      sourceId,
+      wholeSource,
+      sliceRetries,
+      at: startedAt,
+    }))
+  ) {
+    return {
+      unit: {
+        type: "slice",
+        slice: wholeSource.slice,
+        reason: SLICE_WALK_REASON.CRAWL_RECOVERY,
+      } satisfies ReconciliationWorkUnit,
+      spentWholeSourceSlice,
+    };
+  }
   return { unit, spentWholeSourceSlice };
 };
 
@@ -3228,6 +3323,7 @@ export const runReconciliationWorkUnit = async ({
         sourceId,
         heldSlices,
         signal,
+        sliceRetries,
       });
   if (plan === null || isSignalAborted(signal)) {
     return { type: "aborted" };

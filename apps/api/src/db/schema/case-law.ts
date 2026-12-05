@@ -446,6 +446,8 @@ export const caseLawSources = p.pgTable(
     /** Weekly publisher-removal checkpoint; null begins the next bounded cycle. */
     removalCheckpoint: jsonb("removal_checkpoint").$type<RemovalCheckpoint>(),
     lastSyncAt: timestamptz("last_sync_at"),
+    /** A committed crawl checkpoint that validated the complete listing. */
+    lastCompleteListingAt: timestamptz("last_complete_listing_at"),
     /**
      * The publisher snapshot day the source's last completed bulk import
      * read. Null for a crawl adapter and for an import that has not finished

@@ -236,17 +236,17 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 112,
+    line: 113,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 154,
+    line: 158,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 187,
+    line: 191,
     kind: "pending",
   },
   {
