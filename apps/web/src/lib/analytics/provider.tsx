@@ -5,7 +5,7 @@ import { shouldEnablePostHog } from "@stll/analytics-config";
 import { env } from "@/env";
 import { createDeferredAnalytics } from "@/lib/analytics/deferred-analytics";
 import type {
-  CaptureContext,
+  CallSnapshot,
   LoadedAnalytics,
   PageSnapshot,
 } from "@/lib/analytics/deferred-analytics";
@@ -67,7 +67,7 @@ const noopLoadedAnalytics: LoadedAnalytics = {
 
 // Copies the fields: `location` is live, and a queued call must keep the page
 // it was made on.
-const readPageContext = (location: PageSnapshot): CaptureContext => ({
+const readPageSnapshot = (location: PageSnapshot): CallSnapshot => ({
   timestamp: new Date(),
   page: {
     href: location.href,
@@ -120,7 +120,7 @@ export const createAnalyticsValue = (
     },
     fallback: noopLoadedAnalytics,
     errorEvents: browser,
-    readContext: () => readPageContext(browser.location),
+    readSnapshot: () => readPageSnapshot(browser.location),
   });
   // `load` marks the end of the startup downloads; the idle callback then
   // waits out hydration's scheduler work, which leaves no idle period.

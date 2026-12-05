@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { PostHog } from "posthog-js/dist/module.slim";
 
 import { createDeferredAnalytics } from "@/lib/analytics/deferred-analytics";
@@ -12,6 +12,7 @@ import type { Analytics } from "@/lib/analytics/types";
 type Delivery =
   | { type: "page"; path: string }
   | { type: "identify"; id: string }
+  | { type: "reset" }
   | { type: "route-error"; status: string }
   | { type: "uncaught"; error: unknown }
   | { type: "overflow"; dropped: number }
@@ -45,6 +46,9 @@ const recordingSdk = (
         identifyUser: ({ id }) => {
           deliveries.push({ type: "identify", id });
         },
+        reset: () => {
+          deliveries.push({ type: "reset" });
+        },
         captureRouteErrorLifecycle: async ({ status }) => {
           deliveries.push({ type: "route-error", status });
           await Promise.resolve();
@@ -63,6 +67,15 @@ const recordingSdk = (
 };
 
 const ORIGIN = "https://app.example.test";
+
+// Every facade listens on its own error target until it loads; disposing them
+// keeps one test's listeners out of the next.
+const created: { dispose: () => void }[] = [];
+afterEach(() => {
+  for (const deferred of created.splice(0)) {
+    deferred.dispose();
+  }
+});
 
 type Harness = {
   deferred: ReturnType<typeof createDeferredAnalytics>;
@@ -96,7 +109,7 @@ const harness = (queueLimit?: number): Harness => {
         reported.push(error);
       },
     }),
-    readContext: () => ({
+    readSnapshot: () => ({
       timestamp: new Date(current.timestamp),
       page: {
         href: `${ORIGIN}${current.pathname}`,
@@ -106,6 +119,7 @@ const harness = (queueLimit?: number): Harness => {
     }),
     ...(queueLimit === undefined ? {} : { queueLimit }),
   });
+  created.push(deferred);
   // The facade settles in the continuation after the module promise.
   const flush = async () => {
     for (let turn = 0; turn < 5; turn += 1) {
@@ -169,7 +183,7 @@ describe("deferred analytics", () => {
     ]);
   });
 
-  test("replays each call with the page and time it was made at", async () => {
+  test("replays each call with the page and time it was made at, and leaves later calls' time to the SDK", async () => {
     const { deferred, finishLoad, navigate } = harness();
     const sdk = recordingSdk();
 
@@ -180,20 +194,26 @@ describe("deferred analytics", () => {
     navigate("/settings", 9000);
     deferred.start();
     await finishLoad(() => sdk);
+    deferred.analytics.capturePageViewed({ path: "/settings" });
 
     expect(
-      sdk.pageContexts.map(({ path, context }) => ({
+      sdk.pageContexts.map(({ path, context: { page, time } }) => ({
         path,
-        pathname: context.page.pathname,
-        timestamp: context.timestamp.getTime(),
+        pathname: page.pathname,
+        time,
       })),
     ).toEqual([
       {
         path: "/workspaces/$workspaceId",
         pathname: "/workspaces/ws_a",
-        timestamp: 1000,
+        time: { type: "replayed", timestamp: new Date(1000) },
       },
-      { path: "/law/$country", pathname: "/law/cz", timestamp: 2000 },
+      {
+        path: "/law/$country",
+        pathname: "/law/cz",
+        time: { type: "replayed", timestamp: new Date(2000) },
+      },
+      { path: "/settings", pathname: "/settings", time: { type: "live" } },
     ]);
   });
 
@@ -270,7 +290,58 @@ describe("deferred analytics", () => {
     expect(sdk.deliveries.length).toBeLessThan(burst);
   });
 
-  test("applies the latest identity before the replay, whatever the queue dropped", async () => {
+  test("replays identity calls in their place among the captures", async () => {
+    const { deferred, finishLoad } = harness();
+    const sdk = recordingSdk();
+
+    deferred.analytics.capturePageViewed({ path: "/signed-in" });
+    deferred.analytics.reset();
+    deferred.analytics.capturePageViewed({ path: "/signed-out" });
+    deferred.start();
+    await finishLoad(() => sdk);
+
+    expect(sdk.deliveries).toEqual([
+      { type: "page", path: "/signed-in" },
+      { type: "reset" },
+      { type: "page", path: "/signed-out" },
+    ]);
+  });
+
+  test("keeps an identify that overflow would evict, ahead of the captures it retains", async () => {
+    const { deferred, fallback, finishLoad } = harness(3);
+    let user: string | undefined;
+    const attributed: { path: string; user: string | undefined }[] = [];
+    const sdk = recordingSdk({
+      identifyUser: ({ id }) => {
+        user = id;
+      },
+      capturePageViewed: ({ path }) => {
+        attributed.push({ path, user });
+      },
+    });
+
+    deferred.analytics.identifyUser({
+      id: "user-1",
+      activeOrganizationId: "org-1",
+    });
+    for (const path of ["/1", "/2", "/3", "/4", "/5"]) {
+      deferred.analytics.capturePageViewed({ path });
+    }
+    deferred.start();
+    await finishLoad(() => sdk);
+
+    expect(fallback.deliveries).toEqual([
+      { type: "page", path: "/1" },
+      { type: "page", path: "/2" },
+    ]);
+    expect(attributed).toEqual([
+      { path: "/3", user: "user-1" },
+      { path: "/4", user: "user-1" },
+      { path: "/5", user: "user-1" },
+    ]);
+  });
+
+  test("keeps the latest identity state when overflow evicts several identity calls", async () => {
     const { deferred, finishLoad } = harness(3);
     let user: string | undefined;
     const identityCalls: string[] = [];
@@ -474,5 +545,19 @@ describe("deferred analytics", () => {
     deferred.start();
 
     expect(loads()).toBe(1);
+  });
+
+  test("stops observing unhandled errors once disposed", async () => {
+    const { deferred, errorEvents, finishLoad } = harness();
+    const sdk = recordingSdk();
+    const observed = new TypeError("observed");
+
+    errorEvents.dispatchEvent(uncaughtErrorEvent(observed));
+    deferred.dispose();
+    errorEvents.dispatchEvent(uncaughtErrorEvent(new TypeError("ignored")));
+    deferred.start();
+    await finishLoad(() => sdk);
+
+    expect(sdk.deliveries).toEqual([{ type: "uncaught", error: observed }]);
   });
 });

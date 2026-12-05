@@ -50,7 +50,7 @@ const createAnalytics = () => {
     host: "https://posthog.test",
     key: "phc_test",
   }).at({
-    timestamp: new Date(0),
+    time: { type: "live" },
     page: {
       href: "https://app.example.test/contacts",
       origin: "https://app.example.test",
@@ -124,16 +124,12 @@ test("a contact creation network failure is signaled and shown", async () => {
 
   expect(captureException).not.toHaveBeenCalled();
   expect(capture).toHaveBeenCalledTimes(1);
-  expect(capture).toHaveBeenCalledWith(
-    "client_transient",
-    {
-      $current_url: "https://app.example.test/contacts",
-      $pathname: "/contacts",
-      query_owner: "useCreateContact:failure",
-      transport_kind: "network",
-    },
-    { timestamp: new Date(0) },
-  );
+  expect(capture).toHaveBeenCalledWith("client_transient", {
+    $current_url: "https://app.example.test/contacts",
+    $pathname: "/contacts",
+    query_owner: "useCreateContact:failure",
+    transport_kind: "network",
+  });
   expect(addToast).toHaveBeenCalledTimes(1);
 });
 
@@ -152,7 +148,6 @@ test("a contact creation HTTP 500 is captured and shown", async () => {
   expect(captureException).toHaveBeenCalledTimes(1);
   expect(capture).not.toHaveBeenCalledWith(
     "client_transient",
-    expect.anything(),
     expect.anything(),
   );
   expect(addToast).toHaveBeenCalledTimes(1);

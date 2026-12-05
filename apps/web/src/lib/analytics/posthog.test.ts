@@ -154,9 +154,22 @@ const BROWSER_RUNTIME = { type: "browser" } as const;
 
 const PAGE_ORIGIN = "https://app.example.test";
 
-const contextAt = (pathname: string, timestamp = 0): CaptureContext => ({
-  timestamp: new Date(timestamp),
-  page: { href: `${PAGE_ORIGIN}${pathname}`, origin: PAGE_ORIGIN, pathname },
+const pageAt = (pathname: string) => ({
+  href: `${PAGE_ORIGIN}${pathname}`,
+  origin: PAGE_ORIGIN,
+  pathname,
+});
+
+// A call made while the SDK is ready.
+const contextAt = (pathname: string): CaptureContext => ({
+  page: pageAt(pathname),
+  time: { type: "live" },
+});
+
+// A call queued before the SDK loaded, replayed with the time it was made at.
+const replayedAt = (pathname: string, timestamp: number): CaptureContext => ({
+  page: pageAt(pathname),
+  time: { type: "replayed", timestamp: new Date(timestamp) },
 });
 
 const TEST_CONTEXT = contextAt("/chat");
@@ -165,8 +178,7 @@ const CONTEXT_PROPERTIES = {
   $current_url: `${PAGE_ORIGIN}/chat`,
   $pathname: "/chat",
 };
-const CONTEXT_OPTIONS = { timestamp: new Date(0) };
-const CONTEXT_EXCEPTION_PROPERTIES = { ...CONTEXT_PROPERTIES, captured_at: 0 };
+const CONTEXT_EXCEPTION_PROPERTIES = CONTEXT_PROPERTIES;
 
 describe("PostHog browser analytics adapter", () => {
   beforeEach(() => {
@@ -230,7 +242,6 @@ describe("PostHog browser analytics adapter", () => {
     expect(captureMock).toHaveBeenCalledWith(
       WEB_ANALYTICS_EVENTS.pageHangSuspected,
       { ...CONTEXT_PROPERTIES, ...diagnostic },
-      CONTEXT_OPTIONS,
     );
     const result = initOptions?.before_send({
       event: WEB_ANALYTICS_EVENTS.pageHangSuspected,
@@ -323,7 +334,6 @@ describe("PostHog browser analytics adapter", () => {
     expect(captureMock).toHaveBeenCalledWith(
       WEB_ANALYTICS_EVENTS.longAnimationFrame,
       { ...CONTEXT_PROPERTIES, ...diagnostic },
-      CONTEXT_OPTIONS,
     );
     const event = {
       event: WEB_ANALYTICS_EVENTS.longAnimationFrame,
@@ -466,7 +476,6 @@ describe("PostHog browser analytics adapter", () => {
           source: "generated",
           surface: "chat-thread",
         },
-        CONTEXT_OPTIONS,
       );
     } finally {
       posthogMock.__loaded = false;
@@ -513,7 +522,6 @@ describe("PostHog browser analytics adapter", () => {
     expect(captureMock).toHaveBeenCalledWith(
       WEB_ANALYTICS_EVENTS.queueOverflow,
       { ...CONTEXT_PROPERTIES, dropped: 3 },
-      CONTEXT_OPTIONS,
     );
     expect(
       initOptions?.before_send({
@@ -1205,7 +1213,6 @@ describe("PostHog browser analytics adapter", () => {
         reason: "work-unresolved",
         count: 3,
       },
-      CONTEXT_OPTIONS,
     );
     expect(captureExceptionMock).not.toHaveBeenCalled();
   });
@@ -1230,7 +1237,6 @@ describe("PostHog browser analytics adapter", () => {
         durationBucketMs: 750,
         surface: "case-law",
       },
-      CONTEXT_OPTIONS,
     );
     expect(
       initOptions?.before_send({
@@ -1286,15 +1292,11 @@ describe("PostHog browser analytics adapter", () => {
 
     expect(captureExceptionMock).not.toHaveBeenCalled();
     expect(captureMock).toHaveBeenCalledTimes(1);
-    expect(captureMock).toHaveBeenLastCalledWith(
-      "client_transient",
-      {
-        ...CONTEXT_PROPERTIES,
-        query_owner: "desktop-presence:query",
-        transport_kind: transportKind,
-      },
-      CONTEXT_OPTIONS,
-    );
+    expect(captureMock).toHaveBeenLastCalledWith("client_transient", {
+      ...CONTEXT_PROPERTIES,
+      query_owner: "desktop-presence:query",
+      transport_kind: transportKind,
+    });
   };
 
   test("captureError records a network API transport failure as one transient signal", () => {
@@ -1326,15 +1328,11 @@ describe("PostHog browser analytics adapter", () => {
       });
 
       expect(captureExceptionMock).not.toHaveBeenCalled();
-      expect(captureMock).toHaveBeenLastCalledWith(
-        "client_transient",
-        {
-          ...CONTEXT_PROPERTIES,
-          query_owner: "auth.role:query",
-          transport_kind: "network",
-        },
-        CONTEXT_OPTIONS,
-      );
+      expect(captureMock).toHaveBeenLastCalledWith("client_transient", {
+        ...CONTEXT_PROPERTIES,
+        query_owner: "auth.role:query",
+        transport_kind: "network",
+      });
     },
   );
 
@@ -1369,15 +1367,11 @@ describe("PostHog browser analytics adapter", () => {
       );
 
       expect(captureExceptionMock).not.toHaveBeenCalled();
-      expect(captureMock).toHaveBeenLastCalledWith(
-        "client_transient",
-        {
-          ...CONTEXT_PROPERTIES,
-          query_owner: "feature:query",
-          transport_kind: transportKind,
-        },
-        CONTEXT_OPTIONS,
-      );
+      expect(captureMock).toHaveBeenLastCalledWith("client_transient", {
+        ...CONTEXT_PROPERTIES,
+        query_owner: "feature:query",
+        transport_kind: transportKind,
+      });
     },
   );
 
@@ -1421,15 +1415,11 @@ describe("PostHog browser analytics adapter", () => {
     );
 
     expect(captureExceptionMock).not.toHaveBeenCalled();
-    expect(captureMock).toHaveBeenLastCalledWith(
-      "client_transient",
-      {
-        ...CONTEXT_PROPERTIES,
-        query_owner: "auth.role:query",
-        transport_kind: "timeout",
-      },
-      CONTEXT_OPTIONS,
-    );
+    expect(captureMock).toHaveBeenLastCalledWith("client_transient", {
+      ...CONTEXT_PROPERTIES,
+      query_owner: "auth.role:query",
+      transport_kind: "timeout",
+    });
   });
 
   test.each([
@@ -1456,15 +1446,11 @@ describe("PostHog browser analytics adapter", () => {
       });
 
       expect(captureExceptionMock).not.toHaveBeenCalled();
-      expect(captureMock).toHaveBeenLastCalledWith(
-        "client_transient",
-        {
-          ...CONTEXT_PROPERTIES,
-          query_owner: "reportUserVisibleError:failure",
-          transport_kind: transportKind,
-        },
-        CONTEXT_OPTIONS,
-      );
+      expect(captureMock).toHaveBeenLastCalledWith("client_transient", {
+        ...CONTEXT_PROPERTIES,
+        query_owner: "reportUserVisibleError:failure",
+        transport_kind: transportKind,
+      });
     },
   );
 
@@ -2461,7 +2447,6 @@ describe("PostHog browser analytics adapter", () => {
         route_template: "/law/$country/cases/$court/$slug",
         status: "recurred",
       },
-      CONTEXT_OPTIONS,
     );
 
     expect(
@@ -2860,19 +2845,18 @@ describe("PostHog browser analytics adapter", () => {
     // The route template overrides the SDK's own URL properties so resolved
     // resource ids never reach analytics, while web analytics still
     // aggregates by page.
-    expect(captureMock).toHaveBeenCalledWith(
-      WEB_ANALYTICS_EVENTS.pageViewed,
-      {
-        $current_url: "https://app.example.test/workspaces/$workspaceId",
-        $pathname: "/workspaces/$workspaceId",
-        path: "/workspaces/$workspaceId",
-      },
-      CONTEXT_OPTIONS,
-    );
+    expect(captureMock).toHaveBeenCalledWith(WEB_ANALYTICS_EVENTS.pageViewed, {
+      $current_url: "https://app.example.test/workspaces/$workspaceId",
+      $pathname: "/workspaces/$workspaceId",
+      path: "/workspaces/$workspaceId",
+    });
   });
 
-  test("page views replayed after a navigation keep their own path, template and time", async () => {
-    let current = contextAt("/workspaces/ws_a", 1000);
+  test("page views replayed after a navigation keep their own path, template and time; later calls leave the time to the SDK", async () => {
+    let current = {
+      page: pageAt("/workspaces/ws_a"),
+      timestamp: new Date(1000),
+    };
     const sdkModule = Promise.withResolvers<() => LoadedAnalytics>();
     const deferred = createDeferredAnalytics({
       loadSdk: async () => sdkModule.promise,
@@ -2887,13 +2871,13 @@ describe("PostHog browser analytics adapter", () => {
       errorEvents: Object.assign(new EventTarget(), {
         reportError: () => undefined,
       }),
-      readContext: () => current,
+      readSnapshot: () => current,
     });
 
     deferred.analytics.capturePageViewed({ path: "/workspaces/$workspaceId" });
-    current = contextAt("/law/cz", 2000);
+    current = { page: pageAt("/law/cz"), timestamp: new Date(2000) };
     deferred.analytics.capturePageViewed({ path: "/law/$country" });
-    current = contextAt("/settings", 9000);
+    current = { page: pageAt("/settings"), timestamp: new Date(9000) };
     deferred.start();
     sdkModule.resolve(() =>
       createPostHogAnalytics({ host: "https://posthog.test", key: "phc_test" }),
@@ -2901,6 +2885,8 @@ describe("PostHog browser analytics adapter", () => {
     for (let turn = 0; turn < 5; turn += 1) {
       await Promise.resolve();
     }
+    deferred.analytics.capturePageViewed({ path: "/settings" });
+    deferred.dispose();
 
     expect(captureMock.mock.calls).toEqual([
       [
@@ -2920,6 +2906,14 @@ describe("PostHog browser analytics adapter", () => {
           path: "/law/$country",
         },
         { timestamp: new Date(2000) },
+      ],
+      [
+        WEB_ANALYTICS_EVENTS.pageViewed,
+        {
+          $current_url: `${PAGE_ORIGIN}/settings`,
+          $pathname: "/settings",
+          path: "/settings",
+        },
       ],
     ]);
 
@@ -2953,28 +2947,62 @@ describe("PostHog browser analytics adapter", () => {
     expect(leaving("/law/cz")).toBe("/law/$country");
   });
 
-  test("an exception keeps the time it was captured at, not the time it was sent", () => {
-    const { analytics } = createPostHogAnalytics({
+  test("a replayed exception keeps the time it was captured at; a live one keeps the SDK's", () => {
+    const loaded = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    }).at(contextAt("/chat", 1234));
-
-    analytics.captureError(new TypeError("queued"), {
-      fingerprintKey: "capture-time:test",
-      scope: { type: "handler", handlerId: "capture-time:test" },
     });
-    const properties = captureExceptionMock.mock.calls.at(-1)?.[1];
-    const sent = initOptions?.before_send({
-      event: WEB_ANALYTICS_EVENTS.exception,
-      timestamp: new Date(9000),
-      properties: {
-        ...properties,
-        $exception_list: [{ type: "TypeError", value: "queued" }],
-      },
-    });
+    const sentAt = (captureContext: CaptureContext) => {
+      loaded
+        .at(captureContext)
+        .analytics.captureError(new TypeError("captured"), {
+          fingerprintKey: "capture-time:test",
+          scope: { type: "handler", handlerId: "capture-time:test" },
+        });
+      const properties = captureExceptionMock.mock.calls.at(-1)?.[1];
+      return initOptions?.before_send({
+        event: WEB_ANALYTICS_EVENTS.exception,
+        timestamp: new Date(9000),
+        properties: {
+          ...properties,
+          $exception_list: [{ type: "TypeError", value: "captured" }],
+        },
+      });
+    };
 
-    expect(sent?.timestamp).toEqual(new Date(1234));
-    expect(sent?.properties).not.toHaveProperty("captured_at");
+    const replayed = sentAt(replayedAt("/chat", 1234));
+    expect(replayed?.timestamp).toEqual(new Date(1234));
+    expect(replayed?.properties).not.toHaveProperty("captured_at");
+
+    const live = sentAt(contextAt("/chat"));
+    expect(captureExceptionMock.mock.calls.at(-1)?.[1]).not.toHaveProperty(
+      "captured_at",
+    );
+    expect(live?.timestamp).toEqual(new Date(9000));
+  });
+
+  test("only a replayed capture passes an explicit timestamp to the SDK", () => {
+    const loaded = createPostHogAnalytics({
+      host: "https://posthog.test",
+      key: "phc_test",
+    });
+    const shown = {
+      count: 1,
+      source: "generated",
+      surface: "chat-thread",
+    } as const;
+
+    loaded.at(contextAt("/chat")).analytics.captureFollowupShown(shown);
+    loaded.at(replayedAt("/chat", 1234)).analytics.captureFollowupShown(shown);
+
+    expect(captureMock.mock.calls).toEqual([
+      [WEB_ANALYTICS_EVENTS.followupShown, { ...CONTEXT_PROPERTIES, ...shown }],
+      [
+        WEB_ANALYTICS_EVENTS.followupShown,
+        { ...CONTEXT_PROPERTIES, ...shown },
+        { timestamp: new Date(1234) },
+      ],
+    ]);
   });
 
   const newAdapter = () =>

@@ -875,27 +875,51 @@ const pageProperties = ({ page }: CaptureContext) => ({
   $pathname: page.pathname,
 });
 
+// Only a replayed call passes its time: an explicit timestamp marks the event
+// `$event_time_override_provided`, which turns off the SDK's clock-skew
+// correction, so a live call leaves the time to the SDK.
 const captureAt = (
   captureContext: CaptureContext,
   event: WebAnalyticsEvent,
   properties: Record<string, unknown>,
 ) => {
-  posthog.capture(
-    event,
-    { ...pageProperties(captureContext), ...properties },
-    { timestamp: captureContext.timestamp },
-  );
+  const withPage = { ...pageProperties(captureContext), ...properties };
+  const { time } = captureContext;
+  switch (time.type) {
+    case "live":
+      posthog.capture(event, withPage);
+      return;
+    case "replayed":
+      posthog.capture(event, withPage, { timestamp: time.timestamp });
+      return;
+    default: {
+      time satisfies never;
+      panic(`Unhandled capture time: ${String(time)}`);
+    }
+  }
 };
 
-// `captureException` takes no capture options, so the time an error was
-// captured rides as a property that `before_send` moves onto the event; the
-// exception sanitizer rebuilds the properties without it.
+// `captureException` takes no capture options, so the time a replayed error
+// was captured rides as a property that `before_send` moves onto the event;
+// the exception sanitizer rebuilds the properties without it.
 const CAPTURED_AT_PROPERTY = "captured_at";
 
-const exceptionContextProperties = (captureContext: CaptureContext) => ({
-  ...pageProperties(captureContext),
-  [CAPTURED_AT_PROPERTY]: captureContext.timestamp.getTime(),
-});
+const exceptionContextProperties = (captureContext: CaptureContext) => {
+  const { time } = captureContext;
+  switch (time.type) {
+    case "live":
+      return pageProperties(captureContext);
+    case "replayed":
+      return {
+        ...pageProperties(captureContext),
+        [CAPTURED_AT_PROPERTY]: time.timestamp.getTime(),
+      };
+    default: {
+      time satisfies never;
+      return panic(`Unhandled capture time: ${String(time)}`);
+    }
+  }
+};
 
 const withCaptureTime = (event: CaptureResult): CaptureResult => {
   const capturedAt: unknown = event.properties[CAPTURED_AT_PROPERTY];
