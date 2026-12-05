@@ -21,6 +21,16 @@ export const oracleTextToken = (text: string): [string, number] => [
   text.length,
 ];
 
+/**
+ * The synthetic matrix replays in fixed slices, one worker process per slice.
+ * Cells are dealt in adjacent pairs so each slice receives the same mix of
+ * rendered and redacted coordinates.
+ */
+export const BODY_ORACLE_SHARD_COUNT = 4;
+export const BODY_ORACLE_SHARD_ENV = "BODY_ORACLE_SHARD";
+export const bodyOracleShardOf = (cellIndex: number): number =>
+  Math.floor(cellIndex / 2) % BODY_ORACLE_SHARD_COUNT;
+
 export const oracleResultDirectory = (pid: number): string =>
   path.resolve(
     import.meta.dir,

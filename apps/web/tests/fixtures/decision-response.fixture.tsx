@@ -20,7 +20,7 @@ import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { renderReaderFixture } from "../../../../packages/decision-reader/tests/reader-adapters";
-import { selectionAnchorsFrom } from "../../src/components/legal-reader/annotations/selection-anchor";
+import { anchorOwnersOf } from "./anchor-owners";
 
 const field = v.variant("type", [
   v.object({ type: v.literal(TEXT_FIELD_TYPE.PRESENT), text: v.string() }),
@@ -132,25 +132,7 @@ const views = rendered.map((view) => {
   document.body.append(root);
   const selection =
     document.getSelection() ?? panic("Missing reader selection");
-  const range = document.createRange();
-  range.selectNodeContents(root);
-  selection.addRange(range);
-  const quotes = new Map(
-    selectionAnchorsFrom(selection, root).map(({ blockAnchorId, quote }) => [
-      blockAnchorId,
-      quote,
-    ]),
-  );
-  const owners = [...root.querySelectorAll<HTMLElement>("[data-anchor]")].map(
-    (element) => {
-      const anchorId = element.dataset["anchor"] ?? "";
-      return {
-        anchorId,
-        id: element.getAttribute("id"),
-        text: quotes.get(anchorId) ?? "",
-      };
-    },
-  );
+  const owners = anchorOwnersOf(root, selection);
   selection.removeAllRanges();
   root.remove();
   return { ...view, owners };

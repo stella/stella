@@ -51,6 +51,12 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   // planner's module-scope check does not see the test-state `setEnv` call.
   "src/handlers/case-law/decisions/body-resolution.db.test.ts",
   "src/handlers/case-law/decisions/collection-body.db.test.ts",
+  // Each slice of the body-resolution matrix replays its cells in a worker
+  // process of its own; batching slices together would sum their wall time.
+  "src/handlers/case-law/decisions/body-resolution-oracle-0.db.test.ts",
+  "src/handlers/case-law/decisions/body-resolution-oracle-1.db.test.ts",
+  "src/handlers/case-law/decisions/body-resolution-oracle-2.db.test.ts",
+  "src/handlers/case-law/decisions/body-resolution-oracle-3.db.test.ts",
   // Owns the CIMD transport module and the AS JWKS fetch for the whole process.
   "src/lib/oauth-cimd-private-key-jwt.db.test.ts",
 ]);

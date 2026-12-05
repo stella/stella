@@ -16,6 +16,9 @@ import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-rea
 
 import { readFullOutputReference } from "./body-resolution-full-reference";
 import {
+  BODY_ORACLE_SHARD_COUNT,
+  BODY_ORACLE_SHARD_ENV,
+  bodyOracleShardOf,
   canonicalOracleJson,
   oracleResultDirectory,
 } from "./body-resolution-oracle-snapshot";
@@ -655,22 +658,60 @@ const retainCellCollection = async (
   }
 };
 
+const cellDerivedInputs = (cell: Cell) => {
+  const schemaConstrained =
+    cell.redacted &&
+    (cell.host !== "none" || cell.plaintext === "present" || cell.pointers);
+  const normalizationKey = JSON.stringify({
+    host: cell.redacted ? "erased" : cell.host,
+    plaintext: cell.redacted ? "erased" : cell.plaintext,
+    collection: cell.collection,
+    pointers: cell.redacted ? false : cell.pointers,
+    deferred: cell.deferred,
+    redacted: cell.redacted,
+    noDocumentUrl: cell.noDocumentUrl ?? false,
+    metadataHeadnotes: cell.redacted
+      ? false
+      : (cell.metadataHeadnotes ?? false),
+    ...(cell.family === "identity"
+      ? {
+          identity: cell.identity ?? null,
+          publisherRoles: cell.publisherRoles ?? null,
+          publisherField: cell.publisherField ?? null,
+          sections: sectionsOf(cell),
+        }
+      : {}),
+    ...(cell.generatedCollision === undefined
+      ? {}
+      : { generatedCollision: cell.generatedCollision }),
+    fetched:
+      !cell.redacted && cell.deferred
+        ? (cell.fetched ?? defaultFetched())
+        : null,
+  });
+  return { schemaConstrained, normalizationKey };
+};
+
+const withdrawSource = async (
+  sourceId: ReturnType<typeof toSafeId<"caseLawSource">>,
+) => {
+  await db
+    .update(caseLawSources)
+    .set({
+      descriptor: {
+        license: "restricted",
+        attribution: null,
+        allowsRedistribution: false,
+        allowsDerivedAi: false,
+      },
+    })
+    .where(eq(caseLawSources.id, sourceId));
+};
+
 const createCell = async (cell: Cell) => {
   const id = toSafeId<"caseLawDecision">(uuid(identityIndex++));
   const sourceId = cell.deferred ? sourceIds.deferred : sourceIds.inline;
-  const withdraw = async () => {
-    await db
-      .update(caseLawSources)
-      .set({
-        descriptor: {
-          license: "restricted",
-          attribution: null,
-          allowsRedistribution: false,
-          allowsDerivedAi: false,
-        },
-      })
-      .where(eq(caseLawSources.id, sourceId));
-  };
+  const withdraw = async () => await withdrawSource(sourceId);
   if (cell.withdrawal === "before-read") {
     await withdraw();
   }
@@ -728,9 +769,7 @@ const createCell = async (cell: Cell) => {
   await retainCellCollection(cell, id, sourceId, sourceDocumentId);
   // The actual schema forbids a redacted row retaining body/hash. Execute
   // the legitimate post-redaction public-gate control rather than bypass it.
-  const schemaConstrained =
-    cell.redacted &&
-    (cell.host !== "none" || cell.plaintext === "present" || cell.pointers);
+  const { schemaConstrained, normalizationKey } = cellDerivedInputs(cell);
   if (cell.redacted) {
     await db
       .update(caseLawDecisions)
@@ -759,33 +798,6 @@ const createCell = async (cell: Cell) => {
         normalizedS3Key: null,
       }
     : pointers;
-  const normalizationKey = JSON.stringify({
-    host: cell.redacted ? "erased" : cell.host,
-    plaintext: cell.redacted ? "erased" : cell.plaintext,
-    collection: cell.collection,
-    pointers: cell.redacted ? false : cell.pointers,
-    deferred: cell.deferred,
-    redacted: cell.redacted,
-    noDocumentUrl: cell.noDocumentUrl ?? false,
-    metadataHeadnotes: cell.redacted
-      ? false
-      : (cell.metadataHeadnotes ?? false),
-    ...(cell.family === "identity"
-      ? {
-          identity: cell.identity ?? null,
-          publisherRoles: cell.publisherRoles ?? null,
-          publisherField: cell.publisherField ?? null,
-          sections: sectionsOf(cell),
-        }
-      : {}),
-    ...(cell.generatedCollision === undefined
-      ? {}
-      : { generatedCollision: cell.generatedCollision }),
-    fetched:
-      !cell.redacted && cell.deferred
-        ? (cell.fetched ?? defaultFetched())
-        : null,
-  });
   let pgTextReads = 0;
   const readPublic = async <T>(
     read: (tx: CaseLawPublicReadTransaction) => Promise<T>,
@@ -1217,6 +1229,7 @@ const runPath = async (
 };
 
 export type BodyResolutionOracleRow = {
+  index: number;
   coordinates: Cell;
   actualCorpusMode: typeof corpusStorageMode;
   preference: Awaited<ReturnType<typeof createCell>>["preference"];
@@ -1355,8 +1368,28 @@ test("current real resolver and hydration gate over the synthetic matrix", async
   cells.push(
     ...BODY_RESOLUTION_REVIEW_CASES.map(({ key, ...cell }) => named(key, cell)),
   );
+  const shard = Number(process.env[BODY_ORACLE_SHARD_ENV]);
+  expect(Number.isInteger(shard) && shard >= 0).toBe(true);
+  expect(shard).toBeLessThan(BODY_ORACLE_SHARD_COUNT);
+  // A withdrawal persists for every later read of its source, so a slice
+  // replays the ones that precede its first cell.
+  const firstCell = cells.findIndex(
+    (_cell, cellIndex) => bodyOracleShardOf(cellIndex) === shard,
+  );
+  for (const earlier of cells.slice(0, firstCell)) {
+    if (earlier.withdrawal !== undefined) {
+      await withdrawSource(
+        earlier.deferred ? sourceIds.deferred : sourceIds.inline,
+      );
+    }
+  }
   const rows: BodyResolutionOracleRow[] = [];
   for (const [cellIndex, cell] of cells.entries()) {
+    if (bodyOracleShardOf(cellIndex) !== shard) {
+      continue;
+    }
+    // Identities follow the cell's coordinate, not the slice's position.
+    identityIndex = 1000 + cellIndex;
     const adapterKey = cell.deferred ? "sk-courts" : "cz-ns";
     const eligibility = {
       adapterKey,
@@ -1376,6 +1409,7 @@ test("current real resolver and hydration gate over the synthetic matrix", async
       expect(result.objectRequests).toHaveLength(0);
     }
     rows.push({
+      index: cellIndex,
       coordinates: cell,
       actualCorpusMode: corpusStorageMode,
       preference: data.preference,
@@ -1395,6 +1429,13 @@ test("current real resolver and hydration gate over the synthetic matrix", async
       {
         inputReset:
           "Fresh Bun process, fresh PGLite database, fresh fake objects and all module caches; deterministic identical IDs, timestamps and payloads",
+        shard,
+        // Every slice reports the whole coordinate list, so each can check the
+        // pinned fingerprints and matrix counts without the other slices' rows.
+        coordinates: cells.map((cell) => ({
+          cell,
+          ...cellDerivedInputs(cell),
+        })),
         rows,
       },
       null,
@@ -1402,5 +1443,8 @@ test("current real resolver and hydration gate over the synthetic matrix", async
     ),
   );
   process.stdout.write(`ORACLE_CURRENT CELLS ${rows.length} MATRIX 216\n`);
-  expect(rows).toHaveLength(cells.length);
+  expect(rows).toHaveLength(
+    cells.filter((_cell, cellIndex) => bodyOracleShardOf(cellIndex) === shard)
+      .length,
+  );
 }, 210_000);
