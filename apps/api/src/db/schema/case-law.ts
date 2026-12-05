@@ -484,7 +484,7 @@ export const caseLawSources = p.pgTable(
      * is public bookkeeping and kept apart from the sync cursor.
      */
     importSnapshotDate: p.date("import_snapshot_date"),
-    /** Verified completion receipt for this source's one-shot identifier pass. */
+    /** Verified completion record for this source's one-shot identifier pass. */
     decisionIdentifierBackfillVersion: p.varchar(
       "decision_identifier_backfill_version",
       { length: 32 },

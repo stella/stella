@@ -1,10 +1,8 @@
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 
-import {
-  canonicalUsReporterCitation,
-  readsUsReporterCitations,
-} from "@stll/api-contract/us-reporter-citation";
+import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
+import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
 import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type {
@@ -37,7 +35,7 @@ import {
 } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import {
   decisionIdentifiersFromStoredMetadata,
-  decisionIdentifierTypeOfCitation,
+  extractContextualCitationIdentities,
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
@@ -60,6 +58,7 @@ import {
   primaryDecisionIdentifier,
   primaryReferenceTypeFromStored,
 } from "@/api/lib/legal-search/decision-primary-reference";
+import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -73,6 +72,10 @@ type BackfillVersion =
 // Identifier projections bind JSON recordsets. Verification binds at most
 // one decision ID per page row, independent of how many identifiers it holds.
 const MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE = 500;
+const LEGACY_CITATION_CONTEXT_BYTES = Math.floor(
+  LIMITS.caseLawDecisionSectionCacheMaxHeapBytes /
+    MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE,
+);
 const DEFAULT_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE =
   MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE;
 const MAX_DECISION_IDENTIFIER_BACKFILL_RESTARTS = 3;
@@ -390,10 +393,27 @@ type CitationRow = {
   citationText: string;
   citingDecisionId: string;
   citingJurisdiction: string;
+  language: string;
+  sectionIndex: number | null;
+  sections: ReturnType<typeof readCitationSections>;
   citedCourtCountry: string | null;
   citationKey: string | null;
   identifierType: string | null;
   normalizedIdentifierValue: string | null;
+};
+
+const readCitationSections = (sections: unknown) => {
+  if (!Array.isArray(sections)) {
+    return [];
+  }
+  const parsed = sections.map((section) =>
+    isRecord(section) &&
+    typeof section["text"] === "string" &&
+    typeof section["index"] === "number"
+      ? { index: section["index"], text: section["text"] }
+      : null,
+  );
+  return parsed.every((section) => section !== null) ? parsed : [];
 };
 
 const readCitationRows = (result: unknown): CitationRow[] =>
@@ -403,6 +423,8 @@ const readCitationRows = (result: unknown): CitationRow[] =>
     typeof row["citationText"] === "string" &&
     typeof row["citingDecisionId"] === "string" &&
     typeof row["citingJurisdiction"] === "string" &&
+    typeof row["language"] === "string" &&
+    (row["sectionIndex"] === null || typeof row["sectionIndex"] === "number") &&
     (row["citedCourtCountry"] === null ||
       typeof row["citedCourtCountry"] === "string") &&
     (row["citationKey"] === null || typeof row["citationKey"] === "string") &&
@@ -416,6 +438,9 @@ const readCitationRows = (result: unknown): CitationRow[] =>
             citationText: row["citationText"],
             citingDecisionId: row["citingDecisionId"],
             citingJurisdiction: row["citingJurisdiction"],
+            language: row["language"],
+            sectionIndex: row["sectionIndex"],
+            sections: readCitationSections(row["sections"]),
             citedCourtCountry: row["citedCourtCountry"],
             citationKey: row["citationKey"],
             identifierType: row["identifierType"],
@@ -518,6 +543,12 @@ const citationRowsSql = ({
   return sql`
     SELECT citation.id::text AS id, citation.citation_text AS "citationText",
            decision.id::text AS "citingDecisionId", decision.country AS "citingJurisdiction",
+           decision.language, citation.section_index AS "sectionIndex",
+           CASE WHEN (citation.identifier_type IS NULL
+                      OR citation.identifier_type = ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}
+                      OR citation.normalized_identifier_value IS NULL)
+                 AND octet_length(decision.sections::text) <= ${LEGACY_CITATION_CONTEXT_BYTES}
+                THEN decision.sections END AS sections,
            citation.cited_court_country AS "citedCourtCountry",
            citation.citation_key AS "citationKey",
            citation.identifier_type AS "identifierType",
@@ -903,30 +934,94 @@ const projectDecisionPage = async (
   };
 };
 
-const citationProjection = (row: CitationRow) => {
-  const { citationText, citedCourtCountry, citingJurisdiction } = row;
-  const reporterCitation = readsUsReporterCitations(
-    citedCourtCountry ?? citingJurisdiction,
-  )
-    ? canonicalUsReporterCitation(citationText)
-    : null;
-  const type =
-    reporterCitation === null
-      ? decisionIdentifierTypeOfCitation(citationText)
-      : DECISION_IDENTIFIER_TYPES.REPORTER_CITATION;
-  const identity = citationReferenceIdentity({
-    citationText,
-    identifierType: type,
-    identifierValue: reporterCitation ?? citationText,
-    citedCourtCountry,
-    citingJurisdiction,
-  });
-  return {
-    type,
-    normalizedValue: identity.normalizedValue,
-    citationKey: identity.usesUsDocketKey
-      ? identity.citationKey
-      : row.citationKey,
+const citationProjectionOfPage = () => {
+  const contextualCitations = new Map<
+    string,
+    ReturnType<typeof extractContextualCitationIdentities>
+  >();
+  return (row: CitationRow) => {
+    const { citationText, citedCourtCountry, citingJurisdiction } = row;
+    const jurisdiction = citedCourtCountry ?? citingJurisdiction;
+    const storedType = Object.values(DECISION_IDENTIFIER_TYPES).find(
+      (type) => type === row.identifierType,
+    );
+    let citations = contextualCitations.get(row.citingDecisionId);
+    if (citations === undefined && row.sections.length > 0) {
+      citations = extractContextualCitationIdentities(row.sections, {
+        country: citingJurisdiction,
+        language: row.language,
+      });
+      contextualCitations.set(row.citingDecisionId, citations);
+    }
+    const matches = citations?.filter(
+      (citation) =>
+        citation.citationText === citationText &&
+        (row.sectionIndex === null ||
+          row.sectionIndex === citation.sectionIndex),
+    );
+    const actual = matches?.length === 1 ? matches.at(0) : undefined;
+    const retypesHistoricalDocket =
+      storedType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
+      (actual?.identifierType === DECISION_IDENTIFIER_TYPES.ECLI ||
+        actual?.identifierType ===
+          DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER ||
+        actual?.identifierType ===
+          DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER);
+    if (
+      actual !== undefined &&
+      (storedType === undefined ||
+        row.normalizedIdentifierValue === null ||
+        retypesHistoricalDocket)
+    ) {
+      return {
+        type: actual.identifierType,
+        ...citationReferenceIdentity({ ...actual, citingJurisdiction }),
+      };
+    }
+
+    const hasUsDocketShape =
+      readsUsReporterCitations(jurisdiction) &&
+      DECISION_DOCKET_GRAMMARS.USA.parse(citationText) !== null;
+    if (storedType !== undefined && row.normalizedIdentifierValue !== null) {
+      // Keep a complete extraction when the stored body cannot establish
+      // that the previous pass mistook a contextual identity for a docket.
+      const identity = citationReferenceIdentity({
+        citationText,
+        identifierType: storedType,
+        identifierValue: citationText,
+        citedCourtCountry,
+        citingJurisdiction,
+      });
+      return {
+        type: storedType,
+        normalizedValue:
+          identity.usesUsDocketKey && hasUsDocketShape
+            ? identity.normalizedValue
+            : row.normalizedIdentifierValue,
+        citationKey:
+          identity.usesUsDocketKey && !hasUsDocketShape
+            ? row.citationKey
+            : identity.citationKey,
+      };
+    }
+
+    // Historical USA graph entries can use their recognized docket directly.
+    // The printed anchor alone cannot supply an extractor type or ECLI pin.
+    const rekeyLegacyUsDocket = storedType === undefined && hasUsDocketShape;
+    const citationKey = rekeyLegacyUsDocket
+      ? citationReferenceIdentity({
+          citationText,
+          identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          identifierValue: citationText,
+          citedCourtCountry,
+          citingJurisdiction,
+        }).citationKey
+      : row.citationKey;
+    return {
+      type: row.identifierType,
+      normalizedValue: row.normalizedIdentifierValue,
+      citationKey,
+    };
   };
 };
 
@@ -955,6 +1050,7 @@ const projectCitationPage = async (
       citationsScanned: checkpoint.citationsScanned,
     };
   }
+  const citationProjection = citationProjectionOfPage();
   const projected = JSON.stringify(
     rows.map((row) => {
       const { type, normalizedValue, citationKey } = citationProjection(row);
@@ -1137,8 +1233,9 @@ const decisionMismatchCount = async (
   }).length;
 };
 
-const citationMismatchCount = (rows: readonly CitationRow[]): number =>
-  rows.filter((row) => {
+const citationMismatchCount = (rows: readonly CitationRow[]): number => {
+  const citationProjection = citationProjectionOfPage();
+  return rows.filter((row) => {
     const expected = citationProjection(row);
     return (
       row.identifierType !== expected.type ||
@@ -1146,6 +1243,7 @@ const citationMismatchCount = (rows: readonly CitationRow[]): number =>
       row.citationKey !== expected.citationKey
     );
   }).length;
+};
 
 type RetryPageResult = {
   status: "retry";

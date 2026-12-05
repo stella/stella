@@ -3581,9 +3581,9 @@
   },
   {
     "file": "apps/api/src/scripts/backfill-citation-keys.ts",
-    "fingerprint": "f60d34cadf241689187c23d1ebf6d827627487da041239c252cf07b6a8b5cc7f",
+    "fingerprint": "2b498614ddb6db248e9149edd3d750ac485e4956e44b8c277f1fbf5298e497f3",
     "count": 1,
-    "reason": "for update in apps/api/src/scripts/backfill-citation-keys.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The existing decision refill retains its transaction and row lock. Its query now names the decision table and missing keys directly.",
     "holder": "owner"
   },
   {

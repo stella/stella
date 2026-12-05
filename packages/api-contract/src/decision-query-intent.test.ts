@@ -409,6 +409,7 @@ describe("the hits that are the named decision", () => {
     "November-5",
     "b747",
     "b747-8",
+    "PA28-181",
     "r134a",
     "B782431",
   ])("the USA scope keeps prose %j as text", (text) => {
@@ -423,7 +424,7 @@ describe("the hits that are the named decision", () => {
   test.each([
     "No. B782431",
     "Case No. C86-4217",
-    "C86-4217",
+    "P84-637-915",
     "No.21-123",
     "No.1",
   ])("the USA scope reads a state number %j as a docket", (text) => {

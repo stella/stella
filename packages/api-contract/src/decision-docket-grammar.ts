@@ -904,9 +904,9 @@ const USA_DOCKET_FORMS = [
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
   },
   {
-    // Court-prefixed dockets carry a two-digit year and a serial of at least
-    // three digits, sometimes followed by another three-digit segment.
-    pattern: /^(?<number>[a-z]{1,2}\d{2}-\d{3,}(?:-\d{3})?)$/iu,
+    // The bare court-prefixed form carries a two-digit year, a serial of at
+    // least three digits, and a second three-digit segment.
+    pattern: /^(?<number>[a-z]{1,2}\d{2}-\d{3,}-\d{3})$/iu,
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
   },
   {

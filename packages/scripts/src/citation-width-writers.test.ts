@@ -70,15 +70,7 @@ const declarations: Record<string, Declaration> = {
     { disposition: "null", reason: "absorbed rows clear their citation key" },
   "src/scripts/backfill-citation-keys.ts:step:sql:1": {
     disposition: "bounded",
-    reason: "values derive from bounded decisionDocketColumns or citationKeyOf",
-  },
-  "src/scripts/backfill-citation-keys.ts:step:sql:2": {
-    disposition: "bounded",
-    reason: "values derive from bounded decisionDocketColumns or citationKeyOf",
-  },
-  "src/scripts/backfill-citation-keys.ts:step:sql:3": {
-    disposition: "bounded",
-    reason: "values derive from bounded decisionDocketColumns or citationKeyOf",
+    reason: "missing decision keys derive from decisionDocketColumns",
   },
   "src/scripts/apply-reviewed-citation-labels-plan.ts:upsertReviewsStatement:sql:1":
     {
@@ -440,6 +432,65 @@ const producerText = (source: string, name: string): string => {
   return result;
 };
 
+const rawCitationKeys = [
+  "citationKeyOf",
+  "bareCitationKey",
+  "caseNumberKeyIn",
+  "boundedCitationKey",
+];
+
+const rawCitationKeyProblems = (input: ReadonlyMap<string, string>) => {
+  const problems = new Set<string>();
+  for (const [file, text] of input) {
+    if (!rawCitationKeys.some((name) => text.includes(name))) {
+      continue;
+    }
+    const source = parseSource(file, text);
+    const aliases = new Map(rawCitationKeys.map((name) => [name, name]));
+    for (const statement of source.program.body) {
+      if (statement.type !== "ImportDeclaration") {
+        continue;
+      }
+      for (const binding of statement.specifiers) {
+        if (binding.type !== "ImportSpecifier") {
+          continue;
+        }
+        const imported = propertyName(binding.imported);
+        if (imported !== null && rawCitationKeys.includes(imported)) {
+          aliases.set(binding.local.name, imported);
+        }
+      }
+    }
+    const writesKeys = discoverWriters(file, text).length > 0;
+    walk(source.program, (node, ancestors) => {
+      if (ancestors.some(({ type }) => type === "ImportDeclaration")) {
+        return;
+      }
+      let name: string | null = null;
+      if (node.type === "Identifier") {
+        name = node.name;
+      } else if (node.type === "MemberExpression" && node.computed) {
+        name = propertyName(node.property, true);
+      }
+      const rawKey = name === null ? undefined : aliases.get(name);
+      if (rawKey === undefined || (rawKey !== "citationKeyOf" && !writesKeys)) {
+        return;
+      }
+      const owner = ownerOf(ancestors);
+      const isCanonicalOwner =
+        rawKey === "citationKeyOf" &&
+        ((file === "src/handlers/case-law/ingestion/citation-extractor.ts" &&
+          (owner === "citationKeyOf" || owner === "decisionCitationKeyOf")) ||
+          (file === "src/handlers/case-law/citations/decision-references.ts" &&
+            owner === "citationReferenceIdentity"));
+      if (!isCanonicalOwner) {
+        problems.add(`${file}:${owner}:${rawKey}`);
+      }
+    });
+  }
+  return [...problems];
+};
+
 const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   const problems: string[] = [];
   const requireProducer = (
@@ -459,6 +510,16 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
     "src/handlers/case-law/ingestion/citation-extractor.ts",
     "citationKeyOf",
     [/boundedCitationKey\(caseNumberKeyIn\(docketJurisdiction,\s*text\)\)/u],
+  );
+  requireProducer(
+    "src/handlers/case-law/citations/decision-references.ts",
+    "citationReferenceIdentity",
+    [/citationKeyOf\(citationText, docketJurisdiction\)/u],
+  );
+  requireProducer(
+    "src/handlers/case-law/citations/decision-references.ts",
+    "deriveDecisionReferences",
+    [/const \{ citationKey, normalizedValue \} = citationReferenceIdentity\(/u],
   );
   requireProducer(
     "src/handlers/case-law/ingestion/citation-extractor.ts",
@@ -501,18 +562,17 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   requireProducer(`${pipeline}decision-plan.ts`, "planDecisionProjection", [
     /decisionDocketColumns\(/u,
   ]);
-  requireProducer("src/scripts/backfill-citation-keys.ts", "backfillTable", [
-    /key:\s*citationKeyOf\(row\["text"\]\)/u,
-    /const next = decisionKeysToWrite\(/u,
-    /key:\s*next\.citationKey/u,
-  ]);
+  requireProducer(
+    "src/scripts/backfill-citation-keys.ts",
+    "readKeyedDecision",
+    [/const next = decisionKeysToWrite\(/u, /key:\s*next\.citationKey/u],
+  );
   requireProducer(
     "src/scripts/backfill-citation-keys-plan.ts",
     "decisionKeysToWrite",
     [
       /const derived = decisionDocketColumns\(/u,
       /citationKey:\s*row\.storedCitationKey\s*\?\?\s*derived\.citationKey/u,
-      /citationKey:\s*derived\.citationKey/u,
     ],
   );
   requireProducer(
@@ -535,17 +595,29 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   }
   requireProducer(
     "src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
+    "citationProjectionOfPage",
+    [
+      /const identity = citationReferenceIdentity\(/u,
+      /\.\.\.citationReferenceIdentity\(\{ \.\.\.actual, citingJurisdiction \}\)/u,
+    ],
+  );
+  requireProducer(
+    "src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
     "projectCitationPage",
     [
+      /const citationProjection = citationProjectionOfPage\(\)/u,
+      /const \{ type, normalizedValue, citationKey \} = citationProjection\(row\)/u,
       /const checked = assertCitationStorageField\(\s*"normalizedIdentifier",\s*normalizedValue\s*,?\s*\)/u,
       /if \(checked\.isErr\(\)\) \{\s*abortTransaction\(checked\.error\)/u,
       /normalized_value:\s*checked\.value/u,
+      /citation_key:\s*citationKey/u,
     ],
   );
   return problems;
 };
 
 test("registered writers keep the checked values in their production path", () => {
+  expect(rawCitationKeyProblems(sources)).toEqual([]);
   expect(producerProblems(sources)).toEqual([]);
   expect(boundedPayloadProblems(writers)).toEqual([]);
   for (const writer of writers) {
@@ -568,6 +640,29 @@ test("registered writers keep the checked values in their production path", () =
       );
     }
   }
+});
+
+test("raw citation keys cannot reach another writer through an alias or helper", () => {
+  const extractor = "@/api/handlers/case-law/ingestion/citation-extractor";
+  const writer = "src/scripts/new-citation-writer.ts";
+  const escaped = "src/scripts/new-citation-key-helper.ts";
+  expect(
+    rawCitationKeyProblems(
+      new Map([
+        [
+          writer,
+          `import { bareCitationKey as rawKey } from "${extractor}"; const key = rawKey(text); db.update(caseLawCitations).set({citationKey: key});`,
+        ],
+        [
+          escaped,
+          `import { citationKeyOf as rawKey } from "${extractor}"; export const key = rawKey(text);`,
+        ],
+      ]),
+    ),
+  ).toEqual([
+    `${writer}:module:bareCitationKey`,
+    `${escaped}:module:citationKeyOf`,
+  ]);
 });
 
 test("a producer bypass cannot hide behind a registered writer", () => {

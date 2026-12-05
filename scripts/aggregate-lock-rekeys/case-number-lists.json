@@ -34,5 +34,11 @@
     "from": "bfd2a0c0b04f98deff8ecb1f83f25e21706d045b283cfdd3facfe03a8601d967",
     "to": "01460773eb1f4bd6d251a4c6646ae17be9f03dccf9e3bebd32ed5d9495f27e70",
     "reason": "The projection subject identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one."
+  },
+  {
+    "file": "apps/api/src/scripts/backfill-citation-keys.ts",
+    "from": "f60d34cadf241689187c23d1ebf6d827627487da041239c252cf07b6a8b5cc7f",
+    "to": "2b498614ddb6db248e9149edd3d750ac485e4956e44b8c277f1fbf5298e497f3",
+    "reason": "The existing decision refill retains its transaction and row lock. Its query now names the decision table and missing keys directly."
   }
 ]

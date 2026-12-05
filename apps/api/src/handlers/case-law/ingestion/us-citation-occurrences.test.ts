@@ -86,6 +86,40 @@ const extract = (
   return result.value;
 };
 
+test("US extraction reads the same contextual EU and authority identifiers", () => {
+  const block = paragraph(
+    "p1",
+    "Cases C‑411/10 and C‑493/10, EU:C:2011:865. Case AT.99991. ÚOHS ÚOHS-R0901/2026/VZ.",
+  );
+  const reads = extract([block]);
+  const czech = extractDecisionCitations({
+    country: "CZE",
+    language: "en",
+    sections: [{ index: 0, text: block.plainText }],
+  });
+  const targets = new Set(["C‑493/10", "AT.99991", "ÚOHS-R0901/2026/VZ"]);
+  const identities = (citations: ExtractedCitation[]) =>
+    citations
+      .filter(({ citationText }) => targets.has(citationText))
+      .map(
+        ({ citationText, identifierType, identifierValue }) =>
+          `${citationText}|${identifierType}|${identifierValue}`,
+      )
+      .toSorted();
+  expect(identities(reads.citations)).toEqual([
+    "AT.99991|commission-case-number|AT.99991",
+    "C‑493/10|ecli|EU:C:2011:865",
+    "ÚOHS-R0901/2026/VZ|authority-decision-number|ÚOHS-R0901/2026/VZ",
+  ]);
+  if (Result.isError(czech)) {
+    throw czech.error;
+  }
+  expect(identities(reads.citations)).toEqual(
+    identities(czech.value.citations),
+  );
+  expect(reads.occurrences).toEqual([]);
+});
+
 const textOf = (blocks: readonly Block[], occurrence: UsCitationOccurrence) => {
   const block = blocks.find(({ id }) => id === occurrence.blockId);
   return block?.type === "paragraph"
