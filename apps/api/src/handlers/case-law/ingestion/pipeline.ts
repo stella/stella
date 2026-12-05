@@ -20,6 +20,8 @@ import {
   ORDERED_DOCUMENT_HOLD_KEY,
   type OrderedDocumentHoldState,
   orderedDocumentHoldState,
+  type PublisherPartAbsence,
+  publisherPartHoldKey,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import type { DocumentStageObserver } from "@stll/legal-atlas/document-fetch-diagnostics";
@@ -346,10 +348,11 @@ const cursorAfterPage = (
     ? (page.orderedDocumentHold?.resumeCursor ?? page.nextCursor)
     : page.nextCursor;
 
-/**
- * What a page asks the database to write: its decisions, supplements and
- * unread items.
- */
+const appendCanarySkips = (
+  removed: readonly string[],
+  previous: readonly string[] = [],
+): string[] => [...previous, ...removed];
+
 const pageResolvedDocumentHold = (
   page: SyncPage,
   held: OrderedDocumentHoldState,
@@ -794,6 +797,7 @@ const runScopedIngestionPipeline = async ({
     recovery?: {
       held: OrderedDocumentHoldState;
       proof: "stored-canary" | "held-part";
+      absence?: PublisherPartAbsence;
     },
   ): Promise<string | null> => {
     if (
@@ -806,18 +810,34 @@ const runScopedIngestionPipeline = async ({
     if (nextHold === null && orderedHold === undefined) {
       return null;
     }
+    const current = orderedHold;
+    const same =
+      current !== undefined &&
+      current.documentId === nextHold?.documentId &&
+      current.canaryPart === nextHold?.canaryPart &&
+      current.origin === nextHold?.origin;
+    const state =
+      nextHold?.canaryPart !== undefined
+        ? {
+            ...nextHold,
+            partWaitKey: same
+              ? publisherPartHoldKey(current)
+              : `${sourceLease.leaseToken}|${nextHold.documentId}|${nextHold.canaryPart}`,
+          }
+        : nextHold;
     await sourceLease.beforeDatabaseMark();
     const result = await scopedDb(async (tx) => {
       const changed = await writeOrderedDocumentHold({
         scopedDb: async (run) => await run(tx),
         sourceId: source.id,
         leaseToken: sourceLease.leaseToken,
-        state: nextHold,
+        state,
       });
       const releasedHold = recovery?.held;
       if (
         changed &&
-        recovery?.proof === "stored-canary" &&
+        (recovery?.proof === "stored-canary" ||
+          recovery?.absence !== undefined) &&
         releasedHold !== undefined &&
         releasedHold.canaryPart !== undefined
       ) {
@@ -831,7 +851,11 @@ const runScopedIngestionPipeline = async ({
             sourceId: source.id,
             identityKey,
             part: releasedHold.canaryPart,
+            partProbeRevision: releasedHold.partProbeRevision,
             now: new Date(),
+            ...(recovery.absence === undefined
+              ? {}
+              : { absence: recovery.absence }),
           });
           return { changed, terminal };
         }
@@ -845,7 +869,7 @@ const runScopedIngestionPipeline = async ({
     if (result.terminal !== undefined) {
       reportReconciliationItemTerminal(result.terminal);
     }
-    orderedHold = nextHold ?? undefined;
+    orderedHold = state ?? undefined;
     return null;
   };
 
@@ -854,6 +878,7 @@ const runScopedIngestionPipeline = async ({
   ): Promise<DocumentCanaryOutcome> => {
     const timeout = AbortSignal.timeout(pageTimeout);
     return await readDocumentCanary({
+      adapterKey: adapter.key,
       scopedDb,
       sourceId: source.id,
       leaseToken: sourceLease.leaseToken,
@@ -904,14 +929,16 @@ const runScopedIngestionPipeline = async ({
     return {
       ...hold,
       canaryAttempted:
-        canary.type === "served" || canary.type === "unavailable",
+        hold.canaryPart === undefined ||
+        canary.type === "served" ||
+        canary.type === "unavailable",
       ...(canary.removedIds.length === 0
         ? {}
         : {
-            removedCanaryIds: [
-              ...(hold.removedCanaryIds ?? []),
-              ...canary.removedIds,
-            ],
+            removedCanaryIds: appendCanarySkips(
+              canary.removedIds,
+              hold.removedCanaryIds,
+            ),
           }),
     };
   };
@@ -944,6 +971,7 @@ const runScopedIngestionPipeline = async ({
       ? await sourceLease.beforeRemoteEffect(
           async () =>
             await probeHeldCanaryPart({
+              adapterKey: adapter.key,
               scopedDb,
               sourceId: source.id,
               state: held,
@@ -968,20 +996,27 @@ const runScopedIngestionPipeline = async ({
       direct?.type === "refused" && direct.error !== undefined
         ? cooldownOf(direct.error)
         : undefined;
+    const absence = direct?.type === "absent" ? direct.evidence : undefined;
     const failure =
-      canary.type === "served" || direct?.type === "served"
+      canary.type === "served" ||
+      direct?.type === "served" ||
+      absence !== undefined
         ? await persistDocumentHold(null, {
             held,
             // A read of R itself proves recovery, but cannot distinguish an
             // isolated failure of R from a wider outage.
-            proof: direct?.type === "served" ? "held-part" : "stored-canary",
+            proof:
+              direct?.type === "served" || absence !== undefined
+                ? "held-part"
+                : "stored-canary",
+            ...(absence === undefined ? {} : { absence }),
           })
         : await persistDocumentHold({
             ...next,
             ...(noEligibleCanary
               ? { recoveryProbe: "held-part" as const }
               : {}),
-            ...(direct === undefined
+            ...(direct === undefined || direct.type === "absent"
               ? {}
               : { recoveryProbeOutcome: direct.type }),
             ...(directCooldown === undefined
@@ -998,7 +1033,9 @@ const runScopedIngestionPipeline = async ({
     observedAt: Date,
     isolatedPart?: CanaryPublisherPart,
   ): Promise<string | null> => {
-    const deferredParts = page.deferredParts ?? [];
+    if (page.deferredParts === undefined) {
+      return null;
+    }
     const heldDocumentId = page.orderedDocumentHold?.state.documentId;
     const heldIdentity =
       heldDocumentId === undefined
@@ -1007,24 +1044,17 @@ const runScopedIngestionPipeline = async ({
             type: "document",
             sourceDocumentId: heldDocumentId,
           });
-    for (const part of deferredParts) {
-      // The held variant, when present, ends the ordered page. Only its
-      // part gets the proof from this page's canary.
-      // db-await-in-loop: The ordered page advances only after each deferred identity is durable.
-      if (
-        !(await partRetries.record(
-          part,
-          observedAt,
-          part.identityKey === heldIdentity ? isolatedPart : undefined,
-        ))
-      ) {
-        termination = failedCycleTermination(
-          INGESTION_STOP_KIND.INTERNAL_ERROR,
-        );
-        return "Deferred part retry could not be recorded; cursor held for retry";
-      }
+    const recorded = await partRetries.recordPage({
+      parts: page.deferredParts,
+      observedAt,
+      heldIdentity,
+      isolatedPart,
+    });
+    if (recorded) {
+      return null;
     }
-    return null;
+    termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
+    return "Deferred part retry could not be recorded; cursor held for retry";
   };
 
   const settleOrderedDocumentHold = async ({

@@ -37,6 +37,7 @@ import { panic } from "better-result";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { parseFormex } from "@stll/case-law-parsers/eu-ecj-formex";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -55,7 +56,9 @@ import {
   type PortalPair,
   portalStem,
 } from "@/api/handlers/case-law/ingestion/parsers/__fixtures__/eu-ecj/corpus";
+import { withPublisherPartSourceKey } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
+import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import { encodeGzipJson } from "@/api/lib/gzip-json";
 
 import {
@@ -611,7 +614,7 @@ const recordSeedFixture = async (): Promise<void> => {
   );
 };
 
-if (import.meta.main) {
+const recordFixtures = async () => {
   const parserOnly = process.argv.includes("--parser-only");
   const seedOnly = process.argv.includes("--seed-only");
   const noticeOnly = process.argv.includes("--notice-only");
@@ -643,4 +646,13 @@ if (import.meta.main) {
     await recordSeedFixture();
   }
   log("done");
+};
+
+if (import.meta.main) {
+  const { ingestionDb } = await openCaseLawReadOnlySession();
+  await withPublisherPartSourceKey(
+    ingestionDb,
+    ADAPTER_KEYS.EU_ECJ,
+    recordFixtures,
+  );
 }

@@ -63,6 +63,7 @@ import {
   type CanaryPublisherPart,
   heldDocumentFailureState,
   orderedDocumentHoldState,
+  publisherPartHoldKey,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sanitizeQueryErrorText } from "@stll/errors";
@@ -178,7 +179,10 @@ import {
   storedObservationHasDetail,
   storedObservationIsListingOnly,
 } from "@/api/lib/legal-search/partial-observation-sql";
-import { fingerprintReconciliationPayload } from "@/api/lib/legal-search/reconciliation-payload";
+import {
+  fingerprintReconciliationPayload,
+  reconciliationRevisionFingerprint,
+} from "@/api/lib/legal-search/reconciliation-payload";
 import {
   closeLegacyAnnualItems,
   countTerminalReconciliationItemsBySlice,
@@ -1608,6 +1612,7 @@ const parkListedItem = async (
     retryKind: "pending-part" | "unsettled-part";
     isolatedPart?: CanaryPublisherPart | null | undefined;
     unsettledPart?: CanaryPublisherPart | undefined;
+    waitingOnPartHold?: string | undefined;
   },
 ): Promise<void> => {
   if (failureDisposition === "hold") {
@@ -1632,20 +1637,22 @@ const parkListedItem = async (
 };
 
 const persistReconciliationPartHold = async (
-  { item, lease, sourceId }: IngestItemOptions,
+  { item, lease, reconciliation, sourceId }: IngestItemOptions,
   pending: PendingReconciliationPart,
-): Promise<boolean> => {
+): Promise<string | null | undefined> => {
   if (item.identity.type !== "document") {
-    return true;
+    return undefined;
   }
   const config = await selectSourceConfig(lease.fencedDb, sourceId);
-  if (
-    isRecord(config) &&
-    orderedDocumentHoldState(config)?.canaryPart !== undefined
-  ) {
-    // The active marker owns its deadline until recovery. This item still
-    // parks as unread, but does not replace the first held surface.
-    return true;
+  const existing = isRecord(config)
+    ? orderedDocumentHoldState(config)
+    : undefined;
+  if (existing !== undefined && existing.canaryPart !== undefined) {
+    // The active marker owns its deadline until recovery. Another surface
+    // remains eligible for its own retry schedule.
+    return existing.canaryPart === pending.part
+      ? publisherPartHoldKey(existing)
+      : undefined;
   }
   const state = heldDocumentFailureState({
     prior: undefined,
@@ -1655,20 +1662,27 @@ const persistReconciliationPartHold = async (
     error: pending.failure,
   });
   if (state === undefined) {
-    return true;
+    return undefined;
   }
   await lease.beforeDatabaseMark();
-  return await writeOrderedDocumentHold({
+  const partWaitKey = `${lease.leaseToken}|${state.documentId}|${pending.part}`;
+  const written = await writeOrderedDocumentHold({
     scopedDb: lease.fencedDb,
     sourceId,
     leaseToken: lease.leaseToken,
     state: {
       ...state,
+      partWaitKey,
+      partProbeRevision: reconciliationRevisionFingerprint(
+        reconciliation,
+        item.payload,
+      ),
       ...(pending.probeTarget === undefined
         ? {}
         : { partProbeTarget: pending.probeTarget }),
     },
   });
+  return written ? partWaitKey : null;
 };
 
 const planPendingPart = async (
@@ -1678,6 +1692,7 @@ const planPendingPart = async (
   retryKind: "pending-part" | "unsettled-part";
   isolatedPart: CanaryPublisherPart | null | undefined;
   unsettledPart?: CanaryPublisherPart;
+  waitingOnPartHold?: string | undefined;
 } | null> => {
   const isolatedPart =
     pending?.part === options.isolatedPart ? options.isolatedPart : undefined;
@@ -1686,6 +1701,7 @@ const planPendingPart = async (
       retryKind: "unsettled-part",
       isolatedPart,
       unsettledPart: pending.part,
+      waitingOnPartHold: pending.failure.holdKey,
     };
   }
   if (
@@ -1695,13 +1711,18 @@ const planPendingPart = async (
   ) {
     return { retryKind: "pending-part", isolatedPart };
   }
-  return (await persistReconciliationPartHold(options, pending))
-    ? {
+  const waitingOnPartHold = await persistReconciliationPartHold(
+    options,
+    pending,
+  );
+  return waitingOnPartHold === null
+    ? null
+    : {
         retryKind: "unsettled-part",
         isolatedPart: null,
         unsettledPart: pending.part,
-      }
-    : null;
+        waitingOnPartHold,
+      };
 };
 
 const failListedItem = async (options: IngestItemOptions, error: unknown) => {

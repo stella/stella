@@ -29,7 +29,12 @@ export {
   MAX_DOCUMENT_CANARY_SKIPS,
   ORDERED_DOCUMENT_HOLD_KEY,
   orderedDocumentHoldState,
+  publisherPartHoldKey,
   type OrderedDocumentHoldState,
+} from "./ordered-document-hold-state";
+export type {
+  PartProbeTarget,
+  PublisherPartAbsence,
 } from "./ordered-document-hold-state";
 export { type HeldDocumentMarker } from "./read-outcome";
 

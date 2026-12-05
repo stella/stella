@@ -990,6 +990,10 @@ const partCanaryIndexes = (t: {
     .index("case_law_decisions_formex_canary_idx")
     .on(t.sourceId, t.createdAt, t.id)
     .where(sql`${t.sourceRawPartPresence} ->> 'formex' = 'present'`),
+  p
+    .index("case_law_decisions_unknown_canary_idx")
+    .on(t.sourceId, t.createdAt, t.id)
+    .where(isNull(t.sourceRawPartPresence)),
 ];
 
 export const caseLawDecisions = p.pgTable(
@@ -2776,6 +2780,7 @@ export const caseLawReconciliationItems = p.pgTable(
       .notNull(),
     attempts: p.integer().default(0).notNull(),
     nextAttemptAt: timestamptz("next_attempt_at"),
+    waitingOnPartHold: p.text("waiting_on_part_hold"),
     /** Error tags only; a raw message may carry more than an operator asked for. */
     lastError: p.text("last_error"),
     firstSeenAt: timestamptz("first_seen_at").defaultNow().notNull(),

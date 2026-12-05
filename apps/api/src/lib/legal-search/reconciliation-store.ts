@@ -19,10 +19,12 @@ import {
   eq,
   gt,
   inArray,
+  isNull,
   like,
   lt,
   lte,
   ne,
+  or,
   sql,
   type SQLWrapper,
 } from "drizzle-orm";
@@ -35,7 +37,11 @@ import type {
   ReconciliationBuildOutcome,
   SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import type { CanaryPublisherPart } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import {
+  type CanaryPublisherPart,
+  ORDERED_DOCUMENT_HOLD_KEY,
+  type PublisherPartAbsence,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "@stll/case-law-ingestion-core/read-outcome";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { DAY_IN_MS } from "@stll/time";
@@ -106,12 +112,12 @@ const HOUR_IN_MS = 60 * 60 * 1000;
 const ANNUAL_SLICE_RETIRED = "annual-slice-retired" as const;
 const RETIRED_ANNUAL_SLICE_PREFIX = "retired-annual:";
 const LEGACY_ANNUAL_SLICE_PATTERN = "^[0-9]{4}$";
-const ANNUAL_RETIREMENT_TRANSITIONS = defineScopedTransitions({
+const RECONCILIATION_TERMINAL_TRANSITIONS = defineScopedTransitions({
   table: caseLawReconciliationItems,
   key: "id",
   scope: [],
   stateColumn: "status",
-  edges: { parked: ["terminal"], terminal: ["terminal"] },
+  edges: { parked: ["parked", "terminal"], terminal: ["terminal"] },
   initial: ["parked"],
 });
 
@@ -159,7 +165,7 @@ export const closeLegacyAnnualItems = async (
     }
     await transitionScopedCount({
       tx,
-      spec: ANNUAL_RETIREMENT_TRANSITIONS,
+      spec: RECONCILIATION_TERMINAL_TRANSITIONS,
       where: sql`${legacyAnnualItems(sourceId)} AND ${inArray(
         caseLawReconciliationItems.id,
         items.map(({ id }) => id),
@@ -232,7 +238,29 @@ export const RECONCILIATION_PART_RETRY = {
   NOTICE_ISOLATED: "notice-unavailable-after-canary",
   FORMEX_ISOLATED: "formex-unavailable-after-canary",
   EXHAUSTED: "part-retry-exhausted",
+  NOTICE_NOT_PUBLISHED_404: "notice-not-published:404",
+  NOTICE_NOT_PUBLISHED_410: "notice-not-published:410",
+  FORMEX_GONE: "formex-gone",
+  FORMEX_NOT_LOCATED: "formex-not-located",
 } as const;
+
+const partAbsenceTag = (absence: PublisherPartAbsence) => {
+  if (absence.part === "notice") {
+    return absence.status === 404
+      ? RECONCILIATION_PART_RETRY.NOTICE_NOT_PUBLISHED_404
+      : RECONCILIATION_PART_RETRY.NOTICE_NOT_PUBLISHED_410;
+  }
+  return absence.evidence === "gone"
+    ? RECONCILIATION_PART_RETRY.FORMEX_GONE
+    : RECONCILIATION_PART_RETRY.FORMEX_NOT_LOCATED;
+};
+
+const definitivePartAbsences = new Set<string>([
+  RECONCILIATION_PART_RETRY.NOTICE_NOT_PUBLISHED_404,
+  RECONCILIATION_PART_RETRY.NOTICE_NOT_PUBLISHED_410,
+  RECONCILIATION_PART_RETRY.FORMEX_GONE,
+  RECONCILIATION_PART_RETRY.FORMEX_NOT_LOCATED,
+]);
 
 const PART_RETRY_ISOLATION_TAG = {
   notice: RECONCILIATION_PART_RETRY.NOTICE_ISOLATED,
@@ -330,6 +358,7 @@ export type ParkReconciliationItemInput = ReconciliationLease &
     freshListing?: true;
     isolatedPart?: CanaryPublisherPart | null | undefined;
     unsettledPart?: CanaryPublisherPart | undefined;
+    waitingOnPartHold?: string | undefined;
     now: Date;
     listingObservedAt?: Date | undefined;
   };
@@ -345,7 +374,12 @@ export type ReconciliationMutationOutcome = {
 
 type ParkedAttemptOptions = Pick<
   ParkReconciliationItemInput,
-  "now" | "errorTag" | "retryKind" | "isolatedPart" | "unsettledPart"
+  | "now"
+  | "errorTag"
+  | "retryKind"
+  | "isolatedPart"
+  | "unsettledPart"
+  | "waitingOnPartHold"
 > & {
   previous: { attempts: number; lastError: string | null } | undefined;
 };
@@ -371,12 +405,32 @@ const hasAttemptsForHeldPart = (
   return lastPart === undefined || lastPart === heldPart;
 };
 
+const partAttemptDate = ({
+  becameTerminal,
+  waitingOnPartHold,
+  attempts,
+  now,
+}: {
+  becameTerminal: boolean;
+  waitingOnPartHold: string | undefined;
+  attempts: number;
+  now: Date;
+}): Date | null => {
+  if (becameTerminal) {
+    return null;
+  }
+  return waitingOnPartHold === undefined
+    ? reconciliationSchedule({ attempts: Math.max(1, attempts), now })
+    : now;
+};
+
 const planParkedAttempt = ({
   previous,
   errorTag,
   retryKind,
   isolatedPart,
   unsettledPart,
+  waitingOnPartHold,
   now,
 }: ParkedAttemptOptions) => {
   const alreadyOwnsPart = isActiveReconciliationPartRetry(
@@ -398,9 +452,12 @@ const planParkedAttempt = ({
   const status = becameTerminal
     ? RECONCILIATION_ITEM_STATUS.TERMINAL
     : RECONCILIATION_ITEM_STATUS.PARKED;
-  const nextAttemptAt = becameTerminal
-    ? null
-    : reconciliationSchedule({ attempts: Math.max(1, attempts), now });
+  const nextAttemptAt = partAttemptDate({
+    becameTerminal,
+    waitingOnPartHold,
+    attempts,
+    now,
+  });
   const carriedPending =
     isolatedPart !== null &&
     previous?.lastError === RECONCILIATION_PART_RETRY.PENDING;
@@ -438,6 +495,39 @@ const mayReplaceParkedRevision = ({
   return current === undefined || current === null || observed >= current;
 };
 
+const writeReconciliationPartEvidence = async (
+  tx: Transaction,
+  {
+    sourceId,
+    identityKey,
+    terminal,
+    ...evidence
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    identityKey: string;
+    terminal?: boolean;
+    lastError: string;
+    attempts?: number | undefined;
+    nextAttemptAt?: Date | null | undefined;
+    waitingOnPartHold?: string | null | undefined;
+  },
+): Promise<void> => {
+  const plan = replayWrite(caseLawReconciliationItems, evidence);
+  const identity = sql`${caseLawReconciliationItems.sourceId} = ${sourceId}
+    AND ${caseLawReconciliationItems.identityKey} = ${identityKey}`;
+  await transitionScopedCount({
+    tx,
+    spec: RECONCILIATION_TERMINAL_TRANSITIONS,
+    where: sql`${plan.setWhere} AND ${identity}`,
+    options:
+      terminal === true
+        ? { from: ["parked"], to: "terminal", set: plan.set }
+        : { from: ["parked"], to: "parked", set: plan.set },
+    // Publisher evidence is recorded under the source lease without a user actor.
+    recordTransitionAuditEvent: () => undefined,
+  });
+};
+
 /** A passing same-surface canary proves the preceding failure was isolated to this row. */
 export const recordReconciliationCanaryProofTx = async ({
   tx,
@@ -445,12 +535,16 @@ export const recordReconciliationCanaryProofTx = async ({
   identityKey,
   part,
   now,
+  absence,
+  partProbeRevision,
 }: {
   tx: Transaction;
   sourceId: SafeId<"caseLawSource">;
   identityKey: string;
   part: CanaryPublisherPart;
   now: Date;
+  absence?: PublisherPartAbsence;
+  partProbeRevision?: string | undefined;
 }): Promise<
   Parameters<typeof reportReconciliationItemTerminal>[0] | undefined
 > => {
@@ -465,14 +559,40 @@ export const recordReconciliationCanaryProofTx = async ({
     item?.status !== RECONCILIATION_ITEM_STATUS.PARKED ||
     item.lastError === null
   ) {
-    return;
+    return undefined;
+  }
+  // A probe to the held address can release the surface, but only the
+  // revision that held it can receive the probe's row-level evidence.
+  if (
+    partProbeRevision !== undefined &&
+    item.payloadHash !== partProbeRevision
+  ) {
+    return undefined;
+  }
+  if (absence !== undefined) {
+    if (
+      absence.part === part &&
+      isActiveReconciliationPartRetry(item.lastError) &&
+      (partProbeRevision !== undefined ||
+        item.lastError !== RECONCILIATION_PART_RETRY.PENDING)
+    ) {
+      await writeReconciliationPartEvidence(tx, {
+        sourceId,
+        identityKey,
+        lastError: partAbsenceTag(absence),
+        terminal: true,
+        nextAttemptAt: null,
+        waitingOnPartHold: null,
+      });
+    }
+    return undefined;
   }
   const proof = provenPartFailures.get(item.lastError);
   if (
     item.lastError !== RECONCILIATION_PART_RETRY.HELD &&
     proof?.part !== part
   ) {
-    return;
+    return undefined;
   }
   const cycles = (proof?.cycles ?? 0) + 1;
   const attempt =
@@ -485,23 +605,18 @@ export const recordReconciliationCanaryProofTx = async ({
           isolatedPart: part,
           now,
         });
-  const plan = replayWrite(caseLawReconciliationItems, {
+  await writeReconciliationPartEvidence(tx, {
+    sourceId,
+    identityKey,
     lastError: attempt?.lastError ?? provenPartFailureTag(part, cycles),
     attempts: attempt?.attempts,
-    status: attempt?.status,
-    nextAttemptAt: attempt?.nextAttemptAt,
+    terminal: attempt?.becameTerminal === true,
+    nextAttemptAt:
+      item.waitingOnPartHold !== null && attempt?.becameTerminal !== true
+        ? now
+        : attempt?.nextAttemptAt,
+    waitingOnPartHold: item.waitingOnPartHold === null ? undefined : null,
   });
-  // audit: skip — ingestion bookkeeping for public source data
-  await tx
-    .update(caseLawReconciliationItems)
-    .set(plan.set)
-    .where(
-      and(
-        plan.setWhere,
-        eq(caseLawReconciliationItems.sourceId, sourceId),
-        eq(caseLawReconciliationItems.identityKey, identityKey),
-      ),
-    );
   return attempt?.becameTerminal === true
     ? {
         sourceId,
@@ -537,6 +652,7 @@ export const parkReconciliationItem = async (
     retryKind,
     isolatedPart,
     unsettledPart,
+    waitingOnPartHold,
     freshListing,
     now,
     listingObservedAt,
@@ -591,6 +707,7 @@ export const parkReconciliationItem = async (
         (sameRevision &&
           (previousTerminal ||
             (freshListing &&
+              waitingOnPartHold === undefined &&
               existing.lastError !== RECONCILIATION_PART_RETRY.HELD &&
               isActiveReconciliationPartRetry(existing.lastError)))))
     ) {
@@ -609,6 +726,7 @@ export const parkReconciliationItem = async (
         retryKind,
         isolatedPart,
         unsettledPart,
+        waitingOnPartHold,
         now,
       });
 
@@ -622,6 +740,7 @@ export const parkReconciliationItem = async (
       status,
       attempts,
       nextAttemptAt,
+      waitingOnPartHold: waitingOnPartHold ?? null,
       lastError,
       lastAttemptAt: now,
       listingObservedAt:
@@ -642,6 +761,7 @@ export const parkReconciliationItem = async (
         status,
         attempts,
         nextAttemptAt,
+        waitingOnPartHold: waitingOnPartHold ?? null,
         lastError,
         lastAttemptAt: now,
         listingObservedAt,
@@ -942,6 +1062,7 @@ export const deferParkedSliceRetries = async (
             plan.setWhere,
             eq(caseLawReconciliationItems.sourceId, sourceId),
             eq(caseLawReconciliationItems.slice, slice),
+            isNull(caseLawReconciliationItems.waitingOnPartHold),
             eq(
               caseLawReconciliationItems.status,
               RECONCILIATION_ITEM_STATUS.PARKED,
@@ -977,6 +1098,25 @@ export type SelectDueReconciliationItemsInput = {
   /** A slice whose items may not be fetched now; they stay due. */
   exceptSlice?: string | undefined;
   publicationOnly?: boolean | undefined;
+};
+
+// A waiter is already due by timestamp. The source's exact hold owns its
+// eligibility, so releasing that hold wakes the queue without a bulk write.
+const notWaitingOnActivePartHold = (sourceId: SafeId<"caseLawSource">) => {
+  const marker = sql`(${caseLawSources.config} -> ${ORDERED_DOCUMENT_HOLD_KEY}::text)`;
+  const activeKey = sql`(
+    select coalesce(
+      ${marker} ->> 'partWaitKey',
+      concat(coalesce(${marker} ->> 'origin', 'crawl'), '|',
+        ${marker} ->> 'canaryPart', '|', ${marker} ->> 'documentId')
+    )
+    from ${caseLawSources}
+    where ${caseLawSources.id} = ${sourceId} and ${marker} ->> 'canaryPart' is not null
+  )`;
+  return or(
+    isNull(caseLawReconciliationItems.waitingOnPartHold),
+    sql`${caseLawReconciliationItems.waitingOnPartHold} is distinct from ${activeKey}`,
+  );
 };
 
 /** Parked items whose next attempt has come due, oldest due first. */
@@ -1018,6 +1158,7 @@ export const selectDueReconciliationItems = async (
             ),
             // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- both sides are millisecond-precision JS Dates this module wrote and reads; a retry due within a microsecond of the cutoff simply comes due on the next turn
             lte(caseLawReconciliationItems.nextAttemptAt, now),
+            notWaitingOnActivePartHold(sourceId),
             exceptSlice === undefined
               ? undefined
               : ne(caseLawReconciliationItems.slice, exceptSlice),
@@ -1195,15 +1336,15 @@ export const refreshTrackedReconciliationItems = async (
         ) {
           const deferredPart =
             isActiveReconciliationPartRetry(row.lastError) ||
-            row.lastError === RECONCILIATION_PART_RETRY.EXHAUSTED;
+            row.lastError === RECONCILIATION_PART_RETRY.EXHAUSTED ||
+            (row.lastError !== null &&
+              definitivePartAbsences.has(row.lastError));
           const revived =
             changed &&
             (row.status !== RECONCILIATION_ITEM_STATUS.TERMINAL ||
               row.revivalCount < RECONCILIATION_MAX_REVIVALS);
           const restartPart = deferredPart && revived;
-          const reschedule =
-            revived ||
-            (rehomed && row.status !== RECONCILIATION_ITEM_STATUS.TERMINAL);
+          const reschedule = revived || (rehomed && !deferredPart);
           if (reschedule) {
             refreshed.push(row.identityKey);
           }

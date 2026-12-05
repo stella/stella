@@ -67,61 +67,91 @@ export const crawlPartRetryOwner = ({
   sourceLease: CaseLawSourceIngestionLease;
   revisionOf: SourceReconciliation["revisionOf"];
   revisionCompatibility: SourceReconciliation["revisionCompatibility"];
-}) => ({
-  refresh: async (
-    items: readonly CrawlPartRetryListing[],
-    includeSourceHeldParts: boolean,
-  ) => {
-    await sourceLease.beforeDatabaseMark();
-    const listedAt = new Date();
-    const refreshed = await refreshTrackedReconciliationItems(scopedDb, {
-      sourceId,
-      leaseToken: sourceLease.leaseToken,
-      revisionOf,
-      revisionCompatibility,
-      now: listedAt,
-      listingObservedAt: listedAt,
-      items,
-      onlyDeferredParts: true,
-      includeSourceHeldParts,
-    });
-    if (refreshed.outcome === "revision-conflict") {
-      return await Promise.reject(refreshed.error);
-    }
-    if (refreshed.outcome === "superseded") {
-      return await Promise.reject(
-        new ConcurrentModificationError({
-          message: "Source lease lost while refreshing deferred parts",
-        }),
-      );
-    }
-    return refreshed.trackedIdentityKeys;
-  },
-  record: async (
-    { countsAttempt, ...item }: CrawlDeferredPart,
-    observedAt: Date,
-    isolatedPart?: CanaryPublisherPart,
-  ) => {
-    await sourceLease.beforeDatabaseMark();
-    const parked = await parkReconciliationItem(scopedDb, {
-      ...item,
-      sourceId,
-      leaseToken: sourceLease.leaseToken,
-      revisionOf,
-      revisionCompatibility,
-      now: observedAt,
-      listingObservedAt: observedAt,
-      errorTag: RECONCILIATION_PART_RETRY.PENDING,
-      retryKind:
-        countsAttempt || isolatedPart !== undefined
-          ? "pending-part"
-          : "unsettled-part",
+}) => {
+  const owner = {
+    refresh: async (
+      items: readonly CrawlPartRetryListing[],
+      includeSourceHeldParts: boolean,
+    ) => {
+      await sourceLease.beforeDatabaseMark();
+      const listedAt = new Date();
+      const refreshed = await refreshTrackedReconciliationItems(scopedDb, {
+        sourceId,
+        leaseToken: sourceLease.leaseToken,
+        revisionOf,
+        revisionCompatibility,
+        now: listedAt,
+        listingObservedAt: listedAt,
+        items,
+        onlyDeferredParts: true,
+        includeSourceHeldParts,
+      });
+      if (refreshed.outcome === "revision-conflict") {
+        return await Promise.reject(refreshed.error);
+      }
+      if (refreshed.outcome === "superseded") {
+        return await Promise.reject(
+          new ConcurrentModificationError({
+            message: "Source lease lost while refreshing deferred parts",
+          }),
+        );
+      }
+      return refreshed.trackedIdentityKeys;
+    },
+    record: async (
+      { countsAttempt, ...item }: CrawlDeferredPart,
+      observedAt: Date,
+      isolatedPart?: CanaryPublisherPart,
+    ) => {
+      const parked = await parkReconciliationItem(scopedDb, {
+        ...item,
+        sourceId,
+        leaseToken: sourceLease.leaseToken,
+        revisionOf,
+        revisionCompatibility,
+        now: observedAt,
+        listingObservedAt: observedAt,
+        errorTag: RECONCILIATION_PART_RETRY.PENDING,
+        retryKind:
+          countsAttempt || isolatedPart !== undefined
+            ? "pending-part"
+            : "unsettled-part",
+        isolatedPart,
+        freshListing: true,
+      });
+      return parked.outcome !== "lease-lost";
+    },
+  };
+  return {
+    refresh: owner.refresh,
+    recordPage: async ({
+      parts,
+      observedAt,
+      heldIdentity,
       isolatedPart,
-      freshListing: true,
-    });
-    return parked.outcome !== "lease-lost";
-  },
-});
+    }: {
+      parts: readonly CrawlDeferredPart[];
+      observedAt: Date;
+      heldIdentity: string | null;
+      isolatedPart: CanaryPublisherPart | undefined;
+    }) => {
+      await sourceLease.beforeDatabaseMark();
+      let recorded = Promise.resolve(true);
+      for (const part of parts) {
+        recorded = recorded.then(
+          async (previous) =>
+            previous &&
+            (await owner.record(
+              part,
+              observedAt,
+              part.identityKey === heldIdentity ? isolatedPart : undefined,
+            )),
+        );
+      }
+      return await recorded;
+    },
+  };
+};
 
 /** The `case_law_sources.config` key that holds the counts. */
 export const UNAVAILABLE_ITEMS_CONFIG_KEY = "unavailableItems";

@@ -1385,7 +1385,8 @@ describe("the export as the office serves it", () => {
     expect(cached.completeListingCount).toBeUndefined();
     expect(requested).toEqual([
       "https://uohs.gov.cz/opendata/rozhodnuti.jsonld",
-      record.dokument.at(0)?.url,
+      record.dokument.at(0)?.url ??
+        panic("Expected the recorded document address"),
     ]);
   });
 

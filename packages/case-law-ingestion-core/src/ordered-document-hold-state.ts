@@ -11,6 +11,10 @@ export const MAX_DOCUMENT_CANARY_SKIPS = 32;
 const CANARY_PUBLISHER_PARTS = ["notice", "formex"] as const;
 export type CanaryPublisherPart = (typeof CANARY_PUBLISHER_PARTS)[number];
 
+export type PublisherPartAbsence =
+  | { part: "notice"; status: 404 | 410 }
+  | { part: "formex"; evidence: "gone" | "not-located" };
+
 const partProbeTarget = v.variant("type", [
   v.object({
     type: v.literal("notice"),
@@ -31,6 +35,8 @@ const holdState = v.object({
   marker: heldDocumentMarker,
   canaryAttempted: v.optional(v.boolean()),
   nextCanaryAt: v.optional(v.string()),
+  partWaitKey: v.optional(v.string()),
+  partProbeRevision: v.optional(v.string()),
   partProbeTarget: v.optional(partProbeTarget),
   recoveryProbe: v.optional(v.literal("held-part")),
   recoveryProbeOutcome: v.optional(
@@ -54,3 +60,7 @@ export const orderedDocumentHoldState = (
   const parsed = v.safeParse(holdState, config?.[ORDERED_DOCUMENT_HOLD_KEY]);
   return parsed.success ? parsed.output : undefined;
 };
+
+export const publisherPartHoldKey = (state: OrderedDocumentHoldState): string =>
+  state.partWaitKey ??
+  `${state.origin ?? "crawl"}|${state.canaryPart ?? ""}|${state.documentId}`;

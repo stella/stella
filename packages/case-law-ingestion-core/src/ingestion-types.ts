@@ -680,6 +680,7 @@ export type CrawlPartRetryListing = {
 
 export type CrawlDeferredPart = CrawlPartRetryListing & {
   countsAttempt: boolean;
+  waitingOnPartHold?: string;
 };
 
 export type RefreshCrawlPartRetries = (

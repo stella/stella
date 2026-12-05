@@ -7,6 +7,7 @@ import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-e
 import {
   type CanaryPublisherPart,
   orderedDocumentHoldState,
+  publisherPartHoldKey,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -18,16 +19,31 @@ type PartProbe = { part: CanaryPublisherPart; documentId: string };
 
 type PartSource = {
   db: ScopedDb;
-  id: SafeId<"caseLawSource">;
   probe?: PartProbe & { used: boolean };
-};
+} & ({ id: SafeId<"caseLawSource"> } | { adapterKey: string });
 
 const sourceScope = new AsyncLocalStorage<PartSource>();
 class PublisherPartDeferredError extends AdapterFetchError {
   override name = "PublisherPartDeferredError";
+  readonly holdKey: string;
+
+  constructor(
+    options: ConstructorParameters<typeof AdapterFetchError>[0],
+    holdKey: string,
+  ) {
+    super(options);
+    this.holdKey = holdKey;
+  }
 }
 
-export const isHeldPublisherPartDeferral = (failure: unknown): boolean =>
+export const publisherPartDeferralKey = (
+  failure: unknown,
+): string | undefined =>
+  failure instanceof PublisherPartDeferredError ? failure.holdKey : undefined;
+
+export const isHeldPublisherPartDeferral = (
+  failure: unknown,
+): failure is PublisherPartDeferredError =>
   failure instanceof PublisherPartDeferredError;
 
 /** Use the caller's corpus and, for writers, its source-lease-fenced handle. */
@@ -36,6 +52,13 @@ export const withPublisherPartSource = <T>(
   id: SafeId<"caseLawSource">,
   operation: () => T,
 ): T => sourceScope.run({ db, id }, operation);
+
+/** Standalone recording binds the read-only handle acquired by its command. */
+export const withPublisherPartSourceKey = <T>(
+  db: ScopedDb,
+  adapterKey: string,
+  operation: () => T,
+): T => sourceScope.run({ db, adapterKey }, operation);
 
 /** One permit for the same surface, after the pipeline reserves its probe window. */
 export const withPublisherPartProbe = <T>(
@@ -62,36 +85,44 @@ export const sendPublisherPart = async <T>(
   ) {
     return await send();
   }
-  const db =
-    source?.db ??
-    (await import("@/api/lib/case-law-ingestion-db")).getCaseLawIngestionDb();
-  const rows = await db(
+  if (source === undefined) {
+    return Result.err(
+      new AdapterFetchError({
+        message: "Publisher part read requires a bound source",
+        adapterKey,
+        cursor: null,
+      }),
+    );
+  }
+  const predicate =
+    "id" in source
+      ? eq(caseLawSources.id, source.id)
+      : eq(caseLawSources.adapterKey, source.adapterKey);
+  const rows = await source.db(
     async (tx) =>
       await tx
         .select({ config: caseLawSources.config })
         .from(caseLawSources)
-        .where(
-          source === undefined
-            ? eq(caseLawSources.adapterKey, adapterKey)
-            : eq(caseLawSources.id, source.id),
-        )
+        .where(predicate)
         .limit(1),
   );
-  if (
-    orderedDocumentHoldState(rows.at(0)?.config ?? null)?.canaryPart !== part
-  ) {
+  const hold = orderedDocumentHoldState(rows.at(0)?.config ?? null);
+  if (hold === undefined || hold.canaryPart !== part) {
     return await send();
   }
-  const probe = source?.probe;
+  const probe = source.probe;
   if (probe?.part === part && probe.documentId === documentId && !probe.used) {
     probe.used = true;
     return await send();
   }
   return Result.err(
-    new PublisherPartDeferredError({
-      message: `Publisher ${part} read deferred during a source hold`,
-      adapterKey,
-      cursor: null,
-    }),
+    new PublisherPartDeferredError(
+      {
+        message: `Publisher ${part} read deferred during a source hold`,
+        adapterKey,
+        cursor: null,
+      },
+      publisherPartHoldKey(hold),
+    ),
   );
 };

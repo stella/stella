@@ -3043,6 +3043,7 @@ export const lockCaseLawReconciliationItem = async ({
         slice: items.slice,
         revivalCount: items.revivalCount,
         lastError: items.lastError,
+        waitingOnPartHold: items.waitingOnPartHold,
         payload: sql<unknown>`CASE WHEN ${items.payloadHash} IS NULL OR NOT starts_with(${items.payloadHash}, ${currentHashPrefix}) THEN ${items.payload} ELSE NULL END`,
         payloadHash: items.payloadHash,
         listingObservedAt: items.listingObservedAt,

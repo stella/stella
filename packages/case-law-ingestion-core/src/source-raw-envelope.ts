@@ -19,10 +19,22 @@ export type SourceRawParts = Readonly<Record<string, string>>;
 
 type PartPresence = "present" | "absent" | "not-applicable";
 
+export type HistoricalPartSkipReason =
+  "ineligible" | "object-missing" | "no-raw";
+
 export type SourceRawPartPresence = {
   notice: PartPresence;
   formex: PartPresence;
+  historicalSkip?: HistoricalPartSkipReason;
 };
+
+export const skippedHistoricalPartPresence = (
+  historicalSkip: HistoricalPartSkipReason,
+): SourceRawPartPresence => ({
+  notice: "not-applicable",
+  formex: "not-applicable",
+  historicalSkip,
+});
 
 /** Project the bytes owned by the raw artifact without interpreting document content. */
 export const sourceRawPartPresence = (

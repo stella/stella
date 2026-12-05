@@ -13,7 +13,10 @@ import {
   readDecisionsByCelex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { withPublisherPartSource } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
+import {
+  isHeldPublisherPartDeferral,
+  withPublisherPartSource,
+} from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -430,6 +433,7 @@ const runCelexRefresh = async ({
     missingVariants: 0,
   };
   const failedCelex: string[] = [];
+  let deferredCelex = 0;
   let lastVisited: string | null = null;
   let consecutiveFailures = 0;
   let haltReason: string | null = null;
@@ -500,6 +504,12 @@ const runCelexRefresh = async ({
           }
         }
       } catch (error) {
+        if (isHeldPublisherPartDeferral(error)) {
+          deferredCelex += 1;
+          console.error(`${celex}: deferred while a publisher part is held`);
+          await Bun.sleep(delayMs);
+          continue;
+        }
         celexFailed = true;
         printError(`${celex}: failed`, error);
       }
@@ -522,6 +532,7 @@ const runCelexRefresh = async ({
 
   console.log("--- outcomes ---");
   console.log(`celex visited:     ${counts.visited} of ${plan.length}`);
+  console.log(`celex deferred:    ${deferredCelex}`);
   console.log(`variants listed:   ${counts.variantsExpected}`);
   console.log(`variants fetched:  ${counts.variantsFetched}`);
   console.log(`written:           ${counts.complete}`);

@@ -417,6 +417,7 @@ const NOT_DESCRIBED_COLUMNS = {
   sourceRaw: true,
   sourceRawS3Key: true,
   sourceRawContentType: true,
+  sourceRawPartPresence: false,
   sourceUrl: false,
   documentUrl: false,
   sourceDocumentId: false,

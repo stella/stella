@@ -70,6 +70,7 @@ import { resetCzNssSessionForTests } from "@/api/handlers/case-law/ingestion/ada
 import {
   type EcjSparqlBinding,
   euEcjAdapter,
+  readEcjNoticeCapture,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { readPlKioListing } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
 import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
@@ -81,6 +82,10 @@ import {
   selectDocumentCanary,
 } from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
 import { parkIngestionFailureTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import {
+  isHeldPublisherPartDeferral,
+  withPublisherPartSourceKey,
+} from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { publisherRefusalHoldUntil } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
@@ -104,10 +109,15 @@ import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-
 import { heldDecisionAttachmentForAdapter } from "@/api/lib/legal-search/held-decision-attachment";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
-import { fingerprintReconciliationPayload } from "@/api/lib/legal-search/reconciliation-payload";
+import {
+  fingerprintReconciliationPayload,
+  reconciliationRevisionFingerprint,
+} from "@/api/lib/legal-search/reconciliation-payload";
 import {
   countReconciliationItems,
   RECONCILIATION_PART_RETRY,
+  refreshTrackedReconciliationItems,
+  selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
 import {
   AT_FINDOK_MANIFEST,
@@ -433,6 +443,7 @@ test("canary selection prefers proved presence and stamps historical absence onc
   try {
     const probe = async (removedCanaryIds: string[]) =>
       await readDocumentCanary({
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
         scopedDb,
         sourceId,
         leaseToken: sourceLease.leaseToken,
@@ -504,13 +515,60 @@ test("canary selection prefers proved presence and stamps historical absence onc
       removedIds: [],
       historicalPartAbsences: [],
     });
+    const skipReasons = ["ineligible", "object-missing", "no-raw"] as const;
+    for (const reason of skipReasons) {
+      const documentId = `historical-${reason}`;
+      await insertCanary({
+        sourceId,
+        documentId,
+        payload: { id: documentId },
+        createdAt: new Date("2023-12-05"),
+        ...(reason === "ineligible" ? { fulltext: "  " } : {}),
+      });
+      const id =
+        (await decisionRow(sourceId, documentId))?.id ??
+        panic("Expected the historical candidate");
+      if (reason !== "ineligible") {
+        await db
+          .update(caseLawDecisions)
+          .set({
+            sourceRaw: null,
+            sourceRawS3Key:
+              reason === "object-missing" ? `missing/${id}` : null,
+          })
+          .where(eq(caseLawDecisions.id, id));
+      }
+      expect(await probe([knownId])).toEqual({
+        type: "removal-limit",
+        removedIds: [id],
+        historicalPartAbsences: [],
+      });
+      expect(
+        (await decisionRow(sourceId, documentId))?.sourceRawPartPresence,
+      ).toEqual({
+        notice: "not-applicable",
+        formex: "not-applicable",
+        historicalSkip: reason,
+      });
+    }
+    expect(await probe([knownId])).toEqual({
+      type: "none",
+      removedIds: [],
+      historicalPartAbsences: [],
+    });
     expect(asks).toEqual([{ id: known }]);
   } finally {
     await sourceLease.release();
   }
 });
 
-test.each(["recorded target", "legacy identity"] as const)(
+test.each([
+  "recorded target",
+  "legacy identity",
+  "withdrawn",
+  "changed Formex revision",
+  "refused",
+] as const)(
   "an exhausted reconciliation hold probes its oldest held part once with %s",
   withLogicalPublisherWaits(async (address) => {
     const now = new Date("2023-12-07T12:00:00Z");
@@ -518,6 +576,26 @@ test.each(["recorded target", "legacy identity"] as const)(
     const binding = EU_ECJ_BINDING;
     const documentId = `${binding.celex.value}:en`;
     const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ, "2023-12-07");
+    const changedFormex = address === "changed Formex revision";
+    const oldFormexUri = `${binding.manifestation.value}.1`;
+    const newFormexUri = `${binding.manifestation.value}.2`;
+    const payload = {
+      celex: binding.celex.value,
+      language: "EN",
+      manifestations: [{ type: "fmx4", uri: oldFormexUri }],
+    };
+    const reconciliation = euEcjAdapter.reconciliation;
+    const partProbeRevision = reconciliationRevisionFingerprint(
+      reconciliation,
+      payload,
+    );
+    const partProbeTarget = changedFormex
+      ? { type: "formex", manifestationUri: oldFormexUri }
+      : {
+          type: "notice",
+          celex: binding.celex.value,
+          languageUri: binding.language.value,
+        };
     await db
       .update(caseLawSources)
       .set({
@@ -525,16 +603,10 @@ test.each(["recorded target", "legacy identity"] as const)(
           [ORDERED_DOCUMENT_HOLD_KEY]: {
             origin: "reconciliation",
             documentId,
-            canaryPart: "notice",
+            canaryPart: changedFormex ? "formex" : "notice",
             ...(address === "legacy identity"
               ? {}
-              : {
-                  partProbeTarget: {
-                    type: "notice",
-                    celex: binding.celex.value,
-                    languageUri: binding.language.value,
-                  },
-                }),
+              : { partProbeTarget, partProbeRevision }),
             marker: {
               type: "document-held",
               scope: "document",
@@ -556,14 +628,54 @@ test.each(["recorded target", "legacy identity"] as const)(
       sourceId,
       identityKey: `document:${documentId}`,
       slice: "2023",
-      payload: { celex: binding.celex.value, language: "EN" },
+      payload,
+      payloadHash: partProbeRevision,
       attempts: 0,
       lastError: RECONCILIATION_PART_RETRY.HELD,
       nextAttemptAt: now,
     };
     await db.insert(caseLawReconciliationItems).values(pending);
+    const publishedSlice = "0000pub:2023-12-07";
+    const preferredPayload = changedFormex
+      ? { ...payload, manifestations: [{ type: "fmx4", uri: newFormexUri }] }
+      : payload;
+    if (address === "withdrawn" || changedFormex) {
+      const lease =
+        (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+        panic("Expected the fixture lease");
+      try {
+        expect(
+          await refreshTrackedReconciliationItems(scopedDb, {
+            sourceId,
+            leaseToken: lease.leaseToken,
+            revisionOf: reconciliation.revisionOf,
+            revisionCompatibility: reconciliation.revisionCompatibility,
+            items: [
+              {
+                identityKey: pending.identityKey,
+                slice: publishedSlice,
+                payload: preferredPayload,
+              },
+            ],
+            now,
+            listingObservedAt: now,
+            onlyDeferredParts: true,
+            includeSourceHeldParts: true,
+          }),
+        ).toMatchObject({ outcome: "refreshed" });
+      } finally {
+        await lease.release();
+      }
+    }
     const notice = await fixtureText("eu-ecj-notice-en.xml.gz");
     const requests: string[] = [];
+    const other = {
+      ...binding,
+      celex: { ...binding.celex, value: "62022CJ0129" },
+      ecli: { ...binding.ecli, value: "ECLI:EU:C:2023:952" },
+      date: { ...binding.date, value: "2023-12-07" },
+    };
+    let nextCycle = false;
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request) => {
         const { pathname } = new URL(
@@ -571,20 +683,109 @@ test.each(["recorded target", "legacy identity"] as const)(
         );
         if (pathname.endsWith("/sparql")) {
           requests.push("listing");
-          return Response.json({ results: { bindings: [] } });
+          return Response.json({
+            results: { bindings: nextCycle ? [other] : [] },
+          });
+        }
+        if (nextCycle && pathname.endsWith("/DOC_1")) {
+          requests.push("other Formex");
+          return new Response(
+            await fixtureText(
+              `eu-ecj/${binding.celex.value}.en.fmx.xml.gz`,
+              "parsers",
+            ),
+            { headers: { "Content-Type": "application/xml" } },
+          );
+        }
+        if (nextCycle && pathname.includes("/resource/cellar/")) {
+          requests.push("other primary");
+          return new Response(
+            await fixtureText(
+              `eu-ecj/${binding.celex.value}.en.html.gz`,
+              "parsers",
+            ),
+            { headers: { "Content-Type": "application/xhtml+xml" } },
+          );
+        }
+        if (nextCycle) {
+          expect(pathname).toBe(`/resource/celex/${other.celex.value}`);
+          requests.push("other notice");
+          const xml = notice
+            .replaceAll(binding.celex.value, () => other.celex.value)
+            .replaceAll(binding.ecli.value, () => other.ecli.value);
+          return new Response(xml, {
+            headers: { "Content-Type": "application/xml" },
+          });
+        }
+        if (changedFormex) {
+          expect(pathname).toBe(`${new URL(oldFormexUri).pathname}/DOC_1`);
+          requests.push("old Formex");
+          return new Response(null, { status: 410 });
         }
         expect(pathname).toBe(`/resource/celex/${binding.celex.value}`);
         requests.push("held notice");
+        if (address === "withdrawn") {
+          return new Response(null, { status: 410 });
+        }
+        if (address === "refused") {
+          return new Response(null, {
+            status: 429,
+            headers: { "Retry-After": "60" },
+          });
+        }
         return new Response(notice, {
           headers: { "Content-Type": "application/xml" },
         });
       }),
     );
+    if (address === "withdrawn") {
+      const capture = await withPublisherPartSourceKey(
+        scopedDb,
+        ADAPTER_KEYS.EU_ECJ,
+        async () =>
+          await readEcjNoticeCapture(
+            binding.celex.value,
+            "ENG",
+            new AbortController().signal,
+          ),
+      );
+      expect(
+        capture.isErr() && isHeldPublisherPartDeferral(capture.error),
+      ).toBe(true);
+      expect(requests).toEqual([]);
+    }
+    if (address === "refused") {
+      expect(await runSourceCycle(sourceId)).toMatchObject({
+        nextCursor: "2023-12-07",
+      });
+      expect(requests.splice(0)).toEqual(["held notice", "listing"]);
+      const marker = orderedDocumentHoldState(
+        (await sourceState(sourceId)).config,
+      );
+      expect(marker).toMatchObject({
+        origin: "reconciliation",
+        recoveryProbe: "held-part",
+        recoveryProbeOutcome: "refused",
+        nextCanaryAt: new Date(now.getTime() + 6 * 3_600_000).toISOString(),
+      });
+      setSystemTime(now.getTime() + 3_600_000);
+      expect(await runSourceCycle(sourceId)).toMatchObject({
+        outcome: "completed",
+      });
+      expect(requests.splice(0)).toEqual(["listing"]);
+      expect(
+        orderedDocumentHoldState((await sourceState(sourceId)).config),
+      ).toEqual(marker);
+      return;
+    }
     expect(await runSourceCycle(sourceId)).toMatchObject({
       outcome: "completed",
       nextCursor: "2023-12-07",
     });
-    expect(requests).toEqual(["held notice", "listing"]);
+    expect(requests).toEqual([
+      changedFormex ? "old Formex" : "held notice",
+      "listing",
+    ]);
     expect(
       orderedDocumentHoldState((await sourceState(sourceId)).config),
     ).toBeUndefined();
@@ -592,6 +793,57 @@ test.each(["recorded target", "legacy identity"] as const)(
       .select()
       .from(caseLawReconciliationItems)
       .where(eq(caseLawReconciliationItems.id, pending.id));
+    if (changedFormex) {
+      expect(retry).toMatchObject({
+        slice: publishedSlice,
+        payload: preferredPayload,
+        attempts: 0,
+        status: "parked",
+        lastError: RECONCILIATION_PART_RETRY.PENDING,
+      });
+      expect(
+        await selectDueReconciliationItems(scopedDb, {
+          sourceId,
+          now,
+          limit: 1,
+        }),
+      ).toEqual([
+        {
+          id: pending.id,
+          slice: publishedSlice,
+          identityKey: pending.identityKey,
+          payload: preferredPayload,
+          payloadHash: reconciliationRevisionFingerprint(
+            reconciliation,
+            preferredPayload,
+          ),
+          attempts: 0,
+          lastError: RECONCILIATION_PART_RETRY.PENDING,
+        },
+      ]);
+      return;
+    }
+    if (address === "withdrawn") {
+      expect(retry).toMatchObject({
+        slice: publishedSlice,
+        attempts: 0,
+        nextAttemptAt: null,
+        status: "terminal",
+        lastError: RECONCILIATION_PART_RETRY.NOTICE_NOT_PUBLISHED_410,
+      });
+      nextCycle = true;
+      requests.length = 0;
+      expect(await runSourceCycle(sourceId)).toMatchObject({
+        outcome: "completed",
+      });
+      expect(requests).toEqual([
+        "listing",
+        "other primary",
+        "other notice",
+        "other Formex",
+      ]);
+      return;
+    }
     expect(retry).toMatchObject({
       attempts: pending.attempts,
       lastError: pending.lastError,
@@ -2208,21 +2460,20 @@ describe("a listed item whose read stays unavailable", () => {
           canaryAttempted: true,
           nextCanaryAt: new Date(canaryDue).toISOString(),
         });
+        // Independent month scans may continue. Only drain those listing
+        // requests before checking the exact traffic to the held identities.
+        const rowRequests = () =>
+          requests.splice(0).filter((request) => request !== "month listing");
         phase = "reconciliation";
-        const heldRetries = [
-          "identity retry",
-          "manifestation",
-          "identity retry",
-          "manifestation",
-        ];
         for (const hours of [1, 4]) {
           const later = new Date(observedAt.getTime() + hours * 3_600_000);
           setSystemTime(later);
-          expect((await reconcile(later)).type).toBe("worked");
-          expect(requests.splice(0)).toEqual(heldRetries);
+          await reconcile(later);
+          expect(rowRequests()).toEqual([]);
           expect(await queued()).toMatchObject({
             status: "parked",
             attempts: 0,
+            waitingOnPartHold: expect.any(String),
           });
         }
         phase = "next-date";
@@ -2248,8 +2499,8 @@ describe("a listed item whose read stays unavailable", () => {
           terminal: 0,
         });
         phase = "reconciliation";
-        expect((await reconcile(new Date(canaryDue - 1))).type).toBe("worked");
-        expect(requests.splice(0)).toEqual(heldRetries);
+        await reconcile(new Date(canaryDue - 1));
+        expect(rowRequests()).toEqual([]);
         phase = "next-date";
         publishDuringHold = false;
         reconciliationRecovered = true;
@@ -2270,10 +2521,8 @@ describe("a listed item whose read stays unavailable", () => {
         ).toBeUndefined();
         expect((await sourceState(sourceId)).cursor).toBe(publicationDate);
         phase = "reconciliation";
-        const resumedAt = new Date(observedAt.getTime() + 9 * 3_600_000);
-        setSystemTime(resumedAt);
-        expect((await reconcile(resumedAt)).type).toBe("worked");
-        expect(requests.splice(0)).toEqual([
+        expect((await reconcile(new Date(canaryDue))).type).toBe("worked");
+        expect(rowRequests()).toEqual([
           "identity retry",
           "manifestation",
           "notice",

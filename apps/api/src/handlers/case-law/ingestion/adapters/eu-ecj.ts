@@ -116,6 +116,7 @@ import {
 import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
+import { sourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import type { ParseEcjDecisionInput } from "@stll/case-law-parsers/eu-ecj";
 import {
   ecjConverterVersion,
@@ -161,8 +162,13 @@ import {
 } from "@/api/handlers/case-law/ingestion/parsers/eu-ecj-formex-parts";
 import {
   isHeldPublisherPartDeferral,
+  publisherPartDeferralKey,
   sendPublisherPart,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
+import {
+  type PublisherPartRead,
+  registerPublisherPartRecovery,
+} from "@/api/handlers/case-law/ingestion/pipeline/publisher-part-recovery";
 import { captureError } from "@/api/lib/analytics/capture";
 import { DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY } from "@/api/lib/case-law/decision-language";
 import {
@@ -3049,21 +3055,51 @@ export const readEcjFormexCapture = async (uri: string, signal: AbortSignal) =>
       : undefined,
   );
 
+const noticePartRead = (
+  notice: EcjNoticeRead | undefined,
+): PublisherPartRead => {
+  if (notice?.type === "present") {
+    return { type: "served" };
+  }
+  return notice?.type === "not-published"
+    ? { type: "absent", evidence: { part: "notice", status: notice.status } }
+    : { type: "unavailable" };
+};
+
+const formexPartRead = (
+  formex: EcjFormexRead | undefined,
+  noticeOmitsFormex = false,
+): PublisherPartRead => {
+  if (formex?.type === "fetched") {
+    return { type: "served" };
+  }
+  if (
+    formex?.type === "gone" ||
+    (formex?.type === "not-located" && noticeOmitsFormex)
+  ) {
+    return {
+      type: "absent",
+      evidence: { part: "formex", evidence: formex.type },
+    };
+  }
+  return { type: "unavailable" };
+};
+
 /**
  * A recovery turn asks the held surface at the recorded address, without
  * listing, reading the primary again, or retrying within the turn.
  */
-export const probeEcjHeldPart = async (
+const probeEcjHeldPart = async (
   target: NonNullable<PendingReconciliationPart["probeTarget"]>,
   documentId: string,
   signal: AbortSignal,
-): Promise<Result<boolean, AdapterFetchError>> => {
+): Promise<Result<PublisherPartRead, AdapterFetchError>> => {
   if (target.type === "notice") {
     if (
       !isValidCelex(target.celex) ||
       toEcjLanguage(target.languageUri) === undefined
     ) {
-      return Result.ok(false);
+      return Result.ok({ type: "unavailable" });
     }
     const read = await readNotice({
       celex: target.celex,
@@ -3071,14 +3107,14 @@ export const probeEcjHeldPart = async (
       signal,
       singleRequest: true,
     });
-    return read.map((value) => value.type === "present");
+    return read.map(noticePartRead);
   }
   const read = await readFormex(
     [{ type: FORMEX_MANIFESTATION_TYPE, uri: target.manifestationUri }],
     signal,
     { singleRequest: true, documentId },
   );
-  return read.map((value) => value.type === "fetched");
+  return read.map((value) => formexPartRead(value));
 };
 
 const CELLAR_NOTICE_LANGUAGE = {
@@ -3109,7 +3145,7 @@ const CELLAR_NOTICE_LANGUAGE = {
 } satisfies Record<EcjLanguage, string>;
 
 /** Older holds saved only the variant identity. A notice needs no catalogue lookup. */
-export const ecjLegacyNoticeProbeTarget = (
+const ecjLegacyNoticeProbeTarget = (
   documentId: string,
 ): PendingReconciliationPart["probeTarget"] => {
   const [celex, storedLanguage, extra] = documentId.split(":");
@@ -3128,7 +3164,7 @@ export const ecjLegacyNoticeProbeTarget = (
       };
 };
 
-export const ecjHeldPartTargetFromRaw = (
+const ecjHeldPartTargetFromRaw = (
   part: PendingReconciliationPart["part"],
   raw: string,
 ): PendingReconciliationPart["probeTarget"] => {
@@ -3155,6 +3191,14 @@ export const ecjHeldPartTargetFromRaw = (
     ? { type: part, celex: row.celex.value, languageUri: row.language.value }
     : undefined;
 };
+
+registerPublisherPartRecovery(ADAPTER_KEYS.EU_ECJ, {
+  probe: probeEcjHeldPart,
+  targetFromRaw: ecjHeldPartTargetFromRaw,
+  legacyTarget: (part, documentId) =>
+    part === "notice" ? ecjLegacyNoticeProbeTarget(documentId) : undefined,
+  evaluatePresence: sourceRawPartPresence,
+});
 
 export const readEcjFormexArchive = async (
   bytes: ArrayBuffer,
@@ -3234,14 +3278,12 @@ const recordEcjPartResolution = (
   if (partRead === undefined) {
     return;
   }
-  partRead.resolvedNotice =
-    notice?.type === "present" || notice?.type === "not-published";
+  partRead.resolvedNotice = noticePartRead(notice).type !== "unavailable";
+  const noticeOmitsFormex =
+    manifestations?.some(({ type }) => type === FORMEX_MANIFESTATION_TYPE) ===
+    false;
   partRead.resolvedFormex =
-    formex?.type === "fetched" ||
-    formex?.type === "gone" ||
-    (formex?.type === "not-located" &&
-      manifestations?.some(({ type }) => type === FORMEX_MANIFESTATION_TYPE) ===
-        false);
+    formexPartRead(formex, noticeOmitsFormex).type !== "unavailable";
 };
 
 const buildLiveDecision = async (
@@ -4692,7 +4734,14 @@ const crawlEcjVariants = async ({
       resolved,
     });
     if (unproved !== undefined) {
-      deferredParts.push({ ...variant.retryListing, countsAttempt: false });
+      const waitingOnPartHold = publisherPartDeferralKey(
+        partRead.pending?.failure,
+      );
+      deferredParts.push({
+        ...variant.retryListing,
+        countsAttempt: false,
+        ...(waitingOnPartHold === undefined ? {} : { waitingOnPartHold }),
+      });
       return {
         ...crawled(false),
         orderedHold: { hold: unproved, variantKey: variant.key },
@@ -4702,7 +4751,12 @@ const crawlEcjVariants = async ({
     if (pending !== undefined) {
       const { countsAttempt, outcome, failure: error, part } = pending;
       const listing = ecjDeferredVariantListing(variant);
-      deferredParts.push({ ...variant.retryListing, countsAttempt });
+      const waitingOnPartHold = publisherPartDeferralKey(error);
+      deferredParts.push({
+        ...variant.retryListing,
+        countsAttempt,
+        ...(waitingOnPartHold === undefined ? {} : { waitingOnPartHold }),
+      });
       if (build?.type === "built" && build.value !== undefined) {
         decisions.push(build.value);
       }

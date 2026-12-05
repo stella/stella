@@ -47,17 +47,20 @@ const parityOutputOf = ({
   return { fulltext, sections, documentAst, parserVersion };
 };
 
-const PARITY_FIXTURES = {
+const PARITY_FIXTURES: Record<
+  ParserParityEntry["adapterKey"],
+  (
+    documentUrl: URL,
+    identity?: ParserParityEntry["identity"],
+  ) => EnrolledAdapterFixture
+> = {
   [ADAPTER_KEYS.EU_ECJ]: (documentUrl: URL) => euEcjFixture({ documentUrl }),
   [ADAPTER_KEYS.HU_BHGY]: huBhgyFixture,
   [ADAPTER_KEYS.UK_FCL]: ukFclFixture,
   [ADAPTER_KEYS.PL_NSA]: plNsaFixture,
   [ADAPTER_KEYS.PL_UODO]: plUodoFixture,
   [ADAPTER_KEYS.SK_US]: skUsFixture,
-} as const satisfies Record<
-  ParserParityEntry["adapterKey"],
-  (documentUrl: URL) => EnrolledAdapterFixture
->;
+};
 
 export const buildCaseLawFixture = async (fixture: EnrolledAdapterFixture) =>
   await guardParser(fixture.buildDecision)();
