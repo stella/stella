@@ -15,7 +15,7 @@ import {
   loadLatestSkillRevision,
   lockSkillForAnchor,
 } from "@/api/lib/agent-skills/revisions";
-import { resolveCaching } from "@/api/lib/ai-config";
+import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
@@ -136,6 +136,122 @@ type AppliedComment = {
 };
 
 /**
+ * The skill's latest revision and the comments to apply to it: those the
+ * caller named, or every open comment on that revision. Locks the skill's
+ * anchor for the batch.
+ */
+const loadCommentSource = async (
+  tx: Parameters<typeof loadVisibleSkill>[0],
+  {
+    skillId,
+    organizationId,
+    commentIds,
+  }: {
+    skillId: SafeId<"agentSkill">;
+    organizationId: SafeId<"organization">;
+    commentIds: readonly SafeId<"agentSkillComment">[] | undefined;
+  },
+) => {
+  const skill = await loadVisibleSkill(tx, {
+    skillId,
+    organizationId,
+  });
+
+  const editableOrigin = requireEditableSkillOrigin(skill.origin);
+  if (Result.isError(editableOrigin)) {
+    throw editableOrigin.error;
+  }
+
+  await lockSkillForAnchor(tx, skillId);
+
+  const revision = await loadLatestSkillRevision(tx, {
+    skillId,
+
+    organizationId,
+  });
+  if (!revision) {
+    panic("agent skill has no revision");
+  }
+
+  const scoped = and(
+    eq(agentSkillComments.skillId, skillId),
+    eq(agentSkillComments.organizationId, organizationId),
+  );
+  const comments = await tx
+    .select({
+      id: agentSkillComments.id,
+      rangeStart: agentSkillComments.rangeStart,
+      rangeEnd: agentSkillComments.rangeEnd,
+      anchorText: agentSkillComments.anchorText,
+      body: agentSkillComments.body,
+    })
+    .from(agentSkillComments)
+    .where(
+      commentIds
+        ? and(scoped, inArray(agentSkillComments.id, commentIds))
+        : and(
+            scoped,
+            eq(agentSkillComments.revisionId, revision.id),
+            isNull(agentSkillComments.proposalId),
+            isNull(agentSkillComments.resolvedAt),
+          ),
+    )
+    .orderBy(asc(agentSkillComments.createdAt), asc(agentSkillComments.id))
+    .limit(COMMENTS_MAX);
+
+  // An id the caller named but cannot see (another skill, another org)
+  // must not be silently dropped from the batch it asked for.
+  if (commentIds && comments.length !== new Set(commentIds).size) {
+    throw new HandlerError({
+      status: 404,
+      code: "not_found",
+      message: "Comment not found",
+    });
+  }
+  if (comments.length === 0) {
+    throw new HandlerError({
+      status: 400,
+      code: "skill_proposal_comments_required",
+      message: "No comments to apply",
+    });
+  }
+
+  return { comments, revision };
+};
+
+/** Applying comments' usage metering and analytics, billed at the flex tier. */
+const applyCommentsAnalytics = ({
+  organizationId,
+  safeDb,
+  userId,
+  orgAIConfig,
+  modelTier,
+}: {
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+  userId: SafeId<"user">;
+  orgAIConfig: OrgAIConfig | null;
+  modelTier: ReturnType<typeof configuredModelAdmission>["modelTier"];
+}) =>
+  createTanStackAIAnalyticsCallbacks({
+    dataClass: "customer",
+    usageMetering: {
+      actionType: "chat",
+      organizationId,
+      safeDb,
+      serviceTier: "flex",
+      userId,
+      workspaceId: null,
+    },
+    feature: "skills.apply_comments",
+    modelTask: "short-text",
+    orgAIConfig,
+    modelTier,
+    properties: { organization_id: organizationId },
+    traceId: Bun.randomUUIDv7(),
+  });
+
+/**
  * The handler, with where its completion runs supplied: the running service
  * passes `customerCompletionDeps`; a proof passes a fake computer.
  */
@@ -174,97 +290,23 @@ export const createCreateProposalFromComments = (
       });
 
       const source = yield* Result.await(
-        abortableTx(safeDb, async (tx) => {
-          const skill = await loadVisibleSkill(tx, {
-            skillId: params.skillId,
-            organizationId: session.activeOrganizationId,
-          });
-
-          const editableOrigin = requireEditableSkillOrigin(skill.origin);
-          if (Result.isError(editableOrigin)) {
-            throw editableOrigin.error;
-          }
-
-          await lockSkillForAnchor(tx, params.skillId);
-
-          const revision = await loadLatestSkillRevision(tx, {
-            skillId: params.skillId,
-
-            organizationId: session.activeOrganizationId,
-          });
-          if (!revision) {
-            panic("agent skill has no revision");
-          }
-
-          const scoped = and(
-            eq(agentSkillComments.skillId, params.skillId),
-            eq(agentSkillComments.organizationId, session.activeOrganizationId),
-          );
-          const comments = await tx
-            .select({
-              id: agentSkillComments.id,
-              rangeStart: agentSkillComments.rangeStart,
-              rangeEnd: agentSkillComments.rangeEnd,
-              anchorText: agentSkillComments.anchorText,
-              body: agentSkillComments.body,
-            })
-            .from(agentSkillComments)
-            .where(
-              body.commentIds
-                ? and(scoped, inArray(agentSkillComments.id, body.commentIds))
-                : and(
-                    scoped,
-                    eq(agentSkillComments.revisionId, revision.id),
-                    isNull(agentSkillComments.proposalId),
-                    isNull(agentSkillComments.resolvedAt),
-                  ),
-            )
-            .orderBy(
-              asc(agentSkillComments.createdAt),
-              asc(agentSkillComments.id),
-            )
-            .limit(COMMENTS_MAX);
-
-          // An id the caller named but cannot see (another skill, another org)
-          // must not be silently dropped from the batch it asked for.
-          if (
-            body.commentIds &&
-            comments.length !== new Set(body.commentIds).size
-          ) {
-            throw new HandlerError({
-              status: 404,
-              code: "not_found",
-              message: "Comment not found",
-            });
-          }
-          if (comments.length === 0) {
-            throw new HandlerError({
-              status: 400,
-              code: "skill_proposal_comments_required",
-              message: "No comments to apply",
-            });
-          }
-
-          return { comments, revision };
-        }),
+        abortableTx(
+          safeDb,
+          async (tx) =>
+            await loadCommentSource(tx, {
+              skillId: params.skillId,
+              organizationId: session.activeOrganizationId,
+              commentIds: body.commentIds,
+            }),
+        ),
       );
 
-      const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-        dataClass: "customer",
-        usageMetering: {
-          actionType: "chat",
-          organizationId: session.activeOrganizationId,
-          safeDb,
-          serviceTier: "flex",
-          userId: user.id,
-          workspaceId: null,
-        },
-        feature: "skills.apply_comments",
-        modelTask: "short-text",
+      const aiAnalytics = applyCommentsAnalytics({
+        organizationId: session.activeOrganizationId,
+        safeDb,
+        userId: user.id,
         orgAIConfig,
         modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-        properties: { organization_id: session.activeOrganizationId },
-        traceId: Bun.randomUUIDv7(),
       });
 
       const generation = await Result.tryPromise({
