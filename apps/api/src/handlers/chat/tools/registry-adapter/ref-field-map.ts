@@ -1,6 +1,10 @@
 import type { GenericSchema, InferInput } from "valibot";
 
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
+import {
+  MCP_LIST_IDS_INPUT,
+  mcpDeprecatedSingleReadFor,
+} from "@stll/api-contract/mcp-deprecated-aliases";
 
 import {
   LEGAL_RESOLVE_PROJECTION,
@@ -106,6 +110,25 @@ export type RegistryWriteToolName = WriteToolDefinition["name"];
  * top-level parameter name, or a nested path such as `positions[].sources[]`.
  */
 export type InputRefParam = { kind: RegistryRefKind; param: string };
+
+/**
+ * The input refs a call to `toolName` is resolved through: the declared ones,
+ * plus a list tool's earlier id input, which holds a ref of the kind its
+ * `ids` holds. Dehydrating a live call and hydrating a replayed one both read
+ * this, so a call made through the earlier input resolves in both directions.
+ */
+export const callInputRefs = (
+  toolName: string,
+  inputRefs: readonly InputRefParam[],
+): readonly InputRefParam[] => {
+  const earlierId = mcpDeprecatedSingleReadFor(toolName)?.old;
+  const idsRef = inputRefs.find(
+    ({ param }) => param === `${MCP_LIST_IDS_INPUT}[]`,
+  );
+  return earlierId === undefined || idsRef === undefined
+    ? inputRefs
+    : [...inputRefs, { kind: idsRef.kind, param: earlierId }];
+};
 
 /**
  * The ref-mediation contract of one chat-projected tool: the input refs to
