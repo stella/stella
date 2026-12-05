@@ -2,10 +2,11 @@ import { panic } from "better-result";
 
 /**
  * Code that reads an environment key from `process.env` each time it runs,
- * so a test's write still reaches it. A `source` or `dependency` reader is
- * the function `symbol` in `file` (relative to `apps/api` or to the package),
- * checked in its source. An `observed` reader builds the key's name at run
- * time or is the runtime itself, so its test watches the read take effect.
+ * so a test's write still reaches it. A `source` or `dependency` reader is the
+ * exported function `symbol` of `file` (relative to `apps/api` or to the
+ * installed package); `env-write-guard.test.ts` writes two values and calls it
+ * after each. An `observed` reader is the runtime or a client the test drives
+ * as production does.
  */
 type EnvironmentReader =
   | { readonly type: "source"; readonly file: string; readonly symbol: string }
@@ -28,6 +29,11 @@ const replayTick = {
   file: "src/env-replay.ts",
   symbol: "readReplayTickEnvironment",
 } as const;
+const seedIds = {
+  type: "source",
+  file: "scripts/seed-utils.ts",
+  symbol: "seedId",
+} as const;
 const BUSINESS_REGISTRY_DISPATCH = "src/lib/business-registries/dispatch.ts";
 const RUNTIME_WORKER_PATH = "src/lib/runtime-worker-path.ts";
 
@@ -38,12 +44,14 @@ const RUNTIME_WORKER_PATH = "src/lib/runtime-worker-path.ts";
  * on unchanged; `env-write-guard.test.ts` checks every cited reader.
  */
 export const WRITABLE_ENVIRONMENT_KEYS = {
-  // @aws-sdk/client-bedrock-runtime: BedrockRuntimeClient resolves its
-  // endpoint per request through @smithy/core getEndpointUrlConfig.
+  // @aws-sdk/client-bedrock-runtime: a BedrockRuntimeClient reads it at its
+  // first request and keeps that endpoint. The Bedrock adapter builds its
+  // client on its first request, and model resolution builds an adapter per
+  // call, so a write before a turn's model is resolved reaches that turn.
   AWS_ENDPOINT_URL_BEDROCK_RUNTIME: {
     type: "observed",
     reader:
-      "@aws-sdk/client-bedrock-runtime BedrockRuntimeClient request endpoint",
+      "@aws-sdk/client-bedrock-runtime BedrockRuntimeClient first request",
   },
   // src/env-eu-completion.ts:readEuCompletionTickEnvironment
   CASE_LAW_EU_COMPLETION_ENABLED: euCompletionTick,
@@ -78,13 +86,14 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
     file: BUSINESS_REGISTRY_DISPATCH,
     symbol: "requireDenueApiToken",
   },
-  // @tanstack/ai-openrouter@1.1.2 dist/esm/client/http.js:send
+  // @tanstack/ai-openrouter@1.1.2 dist/esm/client/http.js:createCaller, whose
+  // caller picks its debug logger on every request
   OPENROUTER_DEBUG: {
     type: "dependency",
     package: "@tanstack/ai-openrouter",
     version: "1.1.2",
     file: "dist/esm/client/http.js",
-    symbol: "send",
+    symbol: "createCaller",
   },
   // src/lib/version.ts:resolveStamp
   RAILWAY_GIT_COMMIT_SHA: {
@@ -98,6 +107,9 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
     file: "src/env-soft-law.ts",
     symbol: "readSoftLawFullTextPermittedSources",
   },
+  // scripts/seed-utils.ts:seedId
+  STELLA_SEED_ID_NAMESPACE: seedIds,
+  STELLA_SEED_ORG_ID: seedIds,
   // src/lib/runtime-worker-path.ts:runtimeOcrPdfFontPath
   STELLA_OCR_PDF_FONT_PATH: {
     type: "source",

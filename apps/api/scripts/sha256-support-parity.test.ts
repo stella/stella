@@ -6,6 +6,7 @@ import path from "node:path";
 import { compareCodeUnit } from "@stll/collation";
 import { createSha256, sha256Hex as nodeSha256Hex } from "@stll/sha256/node";
 import { stableStringify } from "@stll/stable-stringify";
+import { createTestState } from "@stll/test-state";
 
 import {
   nativeImageSourceRevision,
@@ -20,6 +21,8 @@ import { selectMatterNames } from "./seed-firm-knowledge.logic";
 import { seedFileIdentity, seedId, seedMemberId } from "./seed-utils";
 import { snapshotDigest, snapshotKey } from "./test-db-snapshot-cache";
 
+const state = createTestState({ file: import.meta.path, config: {} });
+
 const TEXT_INPUTS = [
   "",
   "ordinary",
@@ -31,31 +34,16 @@ const TEXT_INPUTS = [
 
 for (const text of TEXT_INPUTS) {
   test(`seed identities preserve Node hash bytes and UUID layout: ${JSON.stringify(text)}`, () => {
-    const previousNamespace = Bun.env["STELLA_SEED_ID_NAMESPACE"];
-    const previousOrgId = Bun.env["STELLA_SEED_ORG_ID"];
-    try {
-      delete Bun.env["STELLA_SEED_ORG_ID"];
-      for (const namespace of ["", "parita-Článek"]) {
-        Bun.env["STELLA_SEED_ID_NAMESPACE"] = namespace;
-        const hex = nodeSha256Hex(
-          namespace ? `${namespace}:${text}` : text,
-        ).slice(0, 32);
-        const raw = `${hex.slice(0, 12)}5${hex.slice(13, 16)}8${hex.slice(17)}`;
-        expect(String(seedId(text))).toBe(
-          `${raw.slice(0, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}-${raw.slice(16, 20)}-${raw.slice(20, 32)}`,
-        );
-      }
-    } finally {
-      if (previousNamespace === undefined) {
-        delete Bun.env["STELLA_SEED_ID_NAMESPACE"];
-      } else {
-        Bun.env["STELLA_SEED_ID_NAMESPACE"] = previousNamespace;
-      }
-      if (previousOrgId === undefined) {
-        delete Bun.env["STELLA_SEED_ORG_ID"];
-      } else {
-        Bun.env["STELLA_SEED_ORG_ID"] = previousOrgId;
-      }
+    state.deleteEnv("STELLA_SEED_ORG_ID");
+    for (const namespace of ["", "parita-Článek"]) {
+      state.setEnv("STELLA_SEED_ID_NAMESPACE", namespace);
+      const hex = nodeSha256Hex(
+        namespace ? `${namespace}:${text}` : text,
+      ).slice(0, 32);
+      const raw = `${hex.slice(0, 12)}5${hex.slice(13, 16)}8${hex.slice(17)}`;
+      expect(String(seedId(text))).toBe(
+        `${raw.slice(0, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}-${raw.slice(16, 20)}-${raw.slice(20, 32)}`,
+      );
     }
   });
 
