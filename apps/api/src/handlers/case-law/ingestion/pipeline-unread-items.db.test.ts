@@ -591,6 +591,11 @@ describe("a listed item whose read stays unavailable", () => {
   const unusableDetail = (recorded: string) =>
     recorded.replaceAll("details-metrics", "details-withheld");
   const UNAVAILABLE_DOCUMENT = "<h1>Przerwa techniczna</h1>";
+  /** The unusable-answer verdict a failed cycle carries, if any. */
+  const verdictOf = (
+    cycleResult: Awaited<ReturnType<typeof runSourceCycle>>,
+  ) =>
+    "unusableAnswer" in cycleResult ? cycleResult.unusableAnswer : undefined;
 
   test.each([
     { read: "an unusable detail page", unusable: true },
@@ -614,7 +619,7 @@ describe("a listed item whose read stays unavailable", () => {
       expect(hold?.marker.answerClassification).toBe(
         unusable ? "unusable" : undefined,
       );
-      expect(isUnusableAnswer(held.unusableAnswer)).toBe(unusable);
+      expect(isUnusableAnswer(verdictOf(held))).toBe(unusable);
     },
   );
 
@@ -643,7 +648,7 @@ describe("a listed item whose read stays unavailable", () => {
         expect(held).toMatchObject({ nextCursor: cursor, outcome: "failed" });
         // The held document itself was only unavailable; the canary is read
         // on the third cycle, and only its answer can be unusable.
-        expect(isUnusableAnswer(held.unusableAnswer)).toBe(
+        expect(isUnusableAnswer(verdictOf(held))).toBe(
           unusable && attempt === 3,
         );
       }
