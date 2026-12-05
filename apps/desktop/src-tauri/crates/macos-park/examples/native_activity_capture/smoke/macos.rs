@@ -7,7 +7,10 @@ use std::{
 
 use objc2_app_kit::NSWorkspace;
 use objc2_core_foundation::CGPoint;
-use objc2_core_graphics::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton};
+use objc2_core_graphics::{
+  CGEvent, CGEventSource, CGEventSourceStateID, CGEventTapLocation, CGEventType,
+  CGMouseButton, CGPreflightPostEventAccess,
+};
 
 use super::{Fixture, wait_for};
 
@@ -141,15 +144,38 @@ fn window_centre(target: Target) -> Option<CGPoint> {
   })
 }
 
+/// Left mouse presses the session has seen: a count, read without permission.
+fn mouse_downs() -> u32 {
+  CGEventSource::counter_for_event_type(
+    CGEventSourceStateID::CombinedSessionState,
+    CGEventType::LeftMouseDown,
+  )
+}
+
 /// A real left click through the HID event tap. macOS 14+ refuses an app's
 /// own activation request without user input, so the switch takes input.
 fn click(point: CGPoint) -> Result<(), String> {
-  for kind in [CGEventType::LeftMouseDown, CGEventType::LeftMouseUp] {
+  for kind in [
+    CGEventType::MouseMoved,
+    CGEventType::LeftMouseDown,
+    CGEventType::LeftMouseUp,
+  ] {
     let event = CGEvent::new_mouse_event(None, kind, point, CGMouseButton::Left)
       .ok_or("macOS prerequisite missing: CoreGraphics did not create a mouse event")?;
     CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
   }
   Ok(())
+}
+
+/// Whether the session took the posted click: event access, the press
+/// count since before the click and where the cursor is now.
+fn input_state(downs_before: u32) -> String {
+  let cursor = CGEvent::new(None).map(|event| CGEvent::location(Some(&event)));
+  format!(
+    "post-event access {}, left presses {downs_before} -> {}, cursor {cursor:?}",
+    CGPreflightPostEventAccess(),
+    mouse_downs(),
+  )
 }
 
 impl Fixture {
@@ -168,6 +194,7 @@ impl Fixture {
         self.target.pid,
         frontmost(),
       );
+      let mut downs_before = None;
       if previous.is_some() && !is_foreground(self.target) {
         let Some(point) = wait_for(ATTEMPT_WAIT, || window_centre(self.target)) else {
           refused = "CGWindowList listed no on-screen window for the target fixture";
@@ -177,6 +204,7 @@ impl Fixture {
           "macOS click target for fixture PID {}: ({:.0}, {:.0})",
           self.target.pid, point.x, point.y
         );
+        downs_before = Some(mouse_downs());
         click(point)?;
       }
       let mut was_frontmost = false;
@@ -204,6 +232,9 @@ impl Fixture {
         self.target.pid,
         frontmost(),
       );
+      if let Some(downs_before) = downs_before {
+        println!("macOS click input: {}", input_state(downs_before));
+      }
       if confirmed {
         return Ok(());
       }
