@@ -18,7 +18,7 @@ import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
 // The register is read on demand only; the deployment keeps to one request a
 // second and 300 a day. One organization takes at most 100 of them a day, so
 // no single tenant can spend the shared allowance for everyone.
-export const ERU_REQUEST_SPACING_MS = 1000;
+const ERU_REQUEST_SPACING_MS = 1000;
 export const ERU_MAX_REQUESTS_PER_DAY = 300;
 export const ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY = 100;
 // A request leaves when its reservation's reply arrives plus the slot's wait,
