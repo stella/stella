@@ -1849,6 +1849,8 @@ const listSliceForReconciliation = async ({
     cause: PUBLICATION_LISTING_TIMEOUT,
   });
   let listingObservedAt: Date | undefined;
+  /** When the latest page answered: after the last, when the listing ended. */
+  let listingAnsweredAt: Date | undefined;
   const listing = Result.flatten(
     await Result.tryPromise({
       try: async () =>
@@ -1869,9 +1871,11 @@ const listSliceForReconciliation = async ({
               listingEndsAt !== undefined && listingObservedAt === undefined;
             listingObservedAt ??= requestAt;
             const page = await reconciliation.listSlicePage(options);
+            const answeredAt = now();
+            listingAnsweredAt = answeredAt;
             if (
               listingEndsAt !== undefined &&
-              now().getTime() >= listingEndsAt
+              answeredAt.getTime() >= listingEndsAt
             ) {
               stopListing.abort(timeoutError);
             }
@@ -1911,12 +1915,13 @@ const listSliceForReconciliation = async ({
   if (Result.isError(listing)) {
     return Result.err(listing.error);
   }
-  if (listingObservedAt === undefined) {
-    return panic("A verified listing must have requested its first page");
+  if (listingObservedAt === undefined || listingAnsweredAt === undefined) {
+    return panic("A verified listing must have read its first page");
   }
   return Result.ok({
     listing: listing.value,
     listingObservedAt,
+    listedAt: listingAnsweredAt,
     proofObservedAt:
       listingEndsAt === undefined ? undefined : listingObservedAt,
   });
@@ -2087,8 +2092,7 @@ const walkSlice = async ({
   }
   // The listing is the read of the publisher: its total is dated by when the
   // listing finished, not by when the walk's ingestion behind it did.
-  const listedAt = now();
-  const { listing, listingObservedAt, proofObservedAt } = proof.value;
+  const { listing, listingObservedAt, listedAt, proofObservedAt } = proof.value;
   const { keyed } = listing;
   summary.listed = listing.listed;
   summary.unidentifiable = listing.unidentifiable;

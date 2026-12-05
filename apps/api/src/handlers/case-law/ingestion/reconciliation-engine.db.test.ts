@@ -647,11 +647,12 @@ test("a walk of the slice that lists the whole source records its total", async 
 });
 
 test("a walk dates the whole source's total by when its listing finished", async () => {
-  // The clock moves on once the listing is in: the total carries the first
-  // reading after it, not one taken after the walk's ingestion behind it.
-  let listingDone = false;
-  const listedAt = new Date(NOW.getTime() + 60_000);
-  let listingDated = false;
+  // Every clock reading is a second after the one before. The total carries
+  // the first reading after the last listing page answered, not one the walk
+  // takes later, after the listing.
+  let readings = 0;
+  let readingsAtLastPage: number | undefined;
+  let listedAt: Date | undefined;
   const sourceId = await seedSource();
   await runReconciliationWorkUnit({
     adapterKey: `reconciliation-${sourceId}`,
@@ -660,7 +661,7 @@ test("a walk dates the whole source's total by when its listing finished", async
       ...stubReconciliation,
       listSlicePage: async (options) => {
         const page = await stubReconciliation.listSlicePage(options);
-        listingDone = true;
+        readingsAtLastPage = readings;
         return page;
       },
       wholeSource: {
@@ -673,14 +674,12 @@ test("a walk dates the whole source's total by when its listing finished", async
     reparseStoredRaw: undefined,
     scopedDb,
     now: () => {
-      if (!listingDone) {
-        return NOW;
+      readings += 1;
+      const at = new Date(NOW.getTime() + readings * 1000);
+      if (readingsAtLastPage === readings - 1) {
+        listedAt = at;
       }
-      if (!listingDated) {
-        listingDated = true;
-        return listedAt;
-      }
-      return new Date(NOW.getTime() + 120_000);
+      return at;
     },
     fetchDelayMs: 0,
     sleep: async () => {
@@ -695,6 +694,10 @@ test("a walk dates the whole source's total by when its listing finished", async
     })
     .from(caseLawSources)
     .where(eq(caseLawSources.id, sourceId));
+  // The walk read the clock again after the listing, so a later date was
+  // there to take.
+  expect(listedAt).toBeDefined();
+  expect(readings).toBeGreaterThan((readingsAtLastPage ?? readings) + 1);
   expect(row).toEqual({ asOf: listedAt, readAt: listedAt });
 });
 
