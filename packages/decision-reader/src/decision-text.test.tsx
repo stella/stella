@@ -1440,6 +1440,50 @@ test("a margin card's ranges are the cited words of its paragraph", () => {
   ]);
 });
 
+const HUDOC_DECISION_URL = "https://hudoc.echr.coe.int/eng?i=001-181821";
+
+test.each([
+  {
+    adapterKey: "coe-echr",
+    sourceAttributionUrl: HUDOC_DECISION_URL,
+    label: "© ECHR-CEDH",
+  },
+  {
+    adapterKey: "coe-echr",
+    sourceAttributionUrl: "https://www.echr.coe.int/documents/181821",
+    label: "© ECHR-CEDH",
+  },
+  {
+    adapterKey: "cz-nss",
+    sourceAttributionUrl: HUDOC_DECISION_URL,
+    label: "hudoc.echr.coe.int",
+  },
+])(
+  "the attribution footer uses the declared source $adapterKey with $sourceAttributionUrl",
+  ({ adapterKey, sourceAttributionUrl, label }) => {
+    const placements = prepareDecisionTextPlacements({
+      adapters: fakeReaderAdapters,
+      blocks: ast.blocks,
+      annotationAnchors: [],
+      statuteCitationAnchors: [],
+      unresolvedCitationAnchors: [],
+      citationAnchors: [],
+      provisionAnchors: [],
+    });
+    const markup = renderReaderFixture(
+      <DecisionText
+        decision={{ ...decision, source: { adapterKey }, sourceAttributionUrl }}
+        decisionId={decision.id}
+        isHydrated
+        placements={placements}
+      />,
+    );
+    const footer = markup.slice(markup.indexOf("<footer"));
+    expect(footer).toContain(`href="${sourceAttributionUrl}"`);
+    expect(footer).toContain(`>${label}</`);
+  },
+);
+
 test("collection body attribution names its publisher and retrieval date outside quoted text", () => {
   const publication = {
     extent: "unclassified",

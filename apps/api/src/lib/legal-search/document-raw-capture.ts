@@ -4,12 +4,18 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 /** The envelope locations that keep fetched document responses, before parsing. */
-type DocumentRawCapture =
+type EnvelopeDocumentCapture =
   | {
-      readonly type: "inline";
       readonly parts: readonly [string, ...string[]];
       readonly objectPrefixes: readonly string[];
     }
+  | {
+      readonly parts: readonly [];
+      readonly objectPrefixes: readonly [string, ...string[]];
+    };
+
+type DocumentRawCapture =
+  | ({ readonly type: "inline" } & EnvelopeDocumentCapture)
   | {
       readonly type: "deferred";
       readonly owner: "sk-document-backfill";
@@ -95,6 +101,11 @@ export const DOCUMENT_RAW_CAPTURE = {
     type: "inline",
     parts: ["document", "formex"],
     objectPrefixes: [],
+  },
+  [ADAPTER_KEYS.COE_ECHR]: {
+    type: "inline",
+    parts: [],
+    objectPrefixes: ["document"],
   },
   [ADAPTER_KEYS.HU_BHGY]: document,
   [ADAPTER_KEYS.UK_FCL]: document,

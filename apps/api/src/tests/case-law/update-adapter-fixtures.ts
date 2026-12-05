@@ -1,3 +1,6 @@
+import { Result } from "better-result";
+
+import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { SyncPage } from "@stll/case-law-ingestion-core/ingestion-types";
 import { printError } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
@@ -18,10 +21,12 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
  */
 import { Temporal } from "@stll/time";
 
+import { readIngestionAdapterActivation } from "@/api/env-ingestion";
 import {
   listAdapterKeys,
   loadAdapterByKey,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
+import { runStandalonePublisherProbe } from "@/api/handlers/case-law/ingestion/standalone-publisher-probe";
 import { encodeGzipJson } from "@/api/lib/gzip-json";
 import {
   formatProvenance,
@@ -85,6 +90,7 @@ const writeFixture = async (
 
 const updateAdapter = async (
   adapterKey: string,
+  activation = readIngestionAdapterActivation(),
 ): Promise<{ filename: string; count: number } | { error: unknown }> => {
   try {
     const adapter = await loadAdapterByKey(adapterKey);
@@ -92,14 +98,29 @@ const updateAdapter = async (
     if (!adapter) {
       return { error: `Unknown adapter: ${adapterKey}` };
     }
+    if (isOptInAdapterInactive(adapterKey, activation)) {
+      return { error: `Adapter is inactive: ${adapterKey}` };
+    }
     // Generous budget: adapters that rate-limit per-decision detail
     // fetches (cz-us) need several minutes for a full first page, and a
     // truncated capture weakens the fixture-based parser coverage.
-    const result = await adapter.fetchPage(
-      null,
-      {},
-      AbortSignal.timeout(600_000),
-    );
+    const fetchTimeoutMs = 600_000;
+    const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
+    const result =
+      minimumHoldMs === undefined
+        ? await adapter.fetchPage(null, {}, AbortSignal.timeout(fetchTimeoutMs))
+        : Result.flatten(
+            await runStandalonePublisherProbe({
+              adapterKey,
+              minimumHoldMs,
+              probe: async () =>
+                await adapter.fetchPage(
+                  null,
+                  {},
+                  AbortSignal.timeout(fetchTimeoutMs),
+                ),
+            }),
+          );
 
     if (result.isErr()) {
       return {
@@ -137,6 +158,16 @@ const updateAdapter = async (
   }
 };
 
+export const fixtureRefreshKeys = (
+  target: string | undefined,
+  activation = readIngestionAdapterActivation(),
+) =>
+  listAdapterKeys().filter(
+    (key) =>
+      (target === undefined || key === target) &&
+      !isOptInAdapterInactive(key, activation),
+  );
+
 // CLI entry point
 if (import.meta.main) {
   await runScriptWithErrorOutput(async () => {
@@ -144,7 +175,8 @@ if (import.meta.main) {
     const adapterFlag = args.indexOf("--adapter");
     const rawTarget = adapterFlag !== -1 ? args[adapterFlag + 1] : undefined;
 
-    const allKeys = listAdapterKeys();
+    const activation = readIngestionAdapterActivation();
+    const allKeys = fixtureRefreshKeys(undefined, activation);
 
     if (adapterFlag !== -1 && !rawTarget) {
       writeStderrLine("--adapter requires a value");
@@ -153,16 +185,16 @@ if (import.meta.main) {
     }
 
     const targetAdapter = rawTarget;
-    const keysToUpdate = targetAdapter
-      ? allKeys.filter((k) => k === targetAdapter)
-      : allKeys;
+    const keysToUpdate = fixtureRefreshKeys(targetAdapter, activation);
 
     if (keysToUpdate.length === 0) {
-      writeStderrLine(
-        targetAdapter
-          ? `Unknown adapter: ${targetAdapter}`
-          : "No adapters registered",
-      );
+      if (targetAdapter === undefined) {
+        writeStderrLine("No adapters registered");
+      } else if (isOptInAdapterInactive(targetAdapter, activation)) {
+        writeStderrLine(`No active adapter: ${targetAdapter}`);
+      } else {
+        writeStderrLine(`Unknown adapter: ${targetAdapter}`);
+      }
       writeStderrLine(`Available: ${allKeys.join(", ")}`);
       process.exit(1);
     }
@@ -175,7 +207,7 @@ if (import.meta.main) {
     let failures = 0;
     for (const [i, key] of keysToUpdate.entries()) {
       process.stdout.write(`  ${key}... `);
-      const result = await updateAdapter(key);
+      const result = await updateAdapter(key, activation);
 
       if ("error" in result) {
         printError("Fixture update failed", {

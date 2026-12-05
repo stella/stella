@@ -113,10 +113,11 @@ type DecisionTypeFacetBucket = Omit<SearchFacetBucket, "value"> & {
  */
 export const foldStatedDecisionTypeBuckets = (
   buckets: readonly SearchFacetBucket[],
+  country?: string,
 ): DecisionTypeFacetBucket[] => {
   const counts = new Map<DecisionTypeKind, number>();
   for (const { value, count } of buckets) {
-    const kind = decisionTypeKind(value);
+    const kind = decisionTypeKind(value, country);
     counts.set(kind, (counts.get(kind) ?? 0) + count);
   }
   return [...counts]

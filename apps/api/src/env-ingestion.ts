@@ -1,11 +1,16 @@
 // parser-output-unchanged: reads only the ingestion user agent override; parsed records do not depend on it.
 import * as v from "valibot";
 
+import { readAdapterActivation } from "@stll/case-law-ingestion-core/adapter-manifest";
+
 import { envBaseServerSchema } from "@/api/env-base-schema";
 
 const ingestionEnvironmentSchema = v.object({
   INGESTION_USER_AGENT: envBaseServerSchema.INGESTION_USER_AGENT,
 });
+
+export const readIngestionAdapterActivation = () =>
+  readAdapterActivation(Bun.env);
 
 /**
  * Reads the ingestion user-agent override without validating the whole API

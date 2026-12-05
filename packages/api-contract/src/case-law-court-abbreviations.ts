@@ -58,6 +58,7 @@ type EcliCourtCodes = {
  * says so.
  */
 const ECLI_COURT_CODES = {
+  CE: { exact: { ECHR: ECLI_COURT_REGISTRY.CE.ECHR.shortCode }, families: [] },
   CZ: {
     exact: { NS: "NS", NSS: "NSS", US: "ÚS" },
     families: [
@@ -103,6 +104,7 @@ const ECLI_COURT_CODES = {
  * to derive from a name that an ECLI did not already answer.
  */
 export const COURT_NAME_REGISTRY = {
+  COE: [],
   AUT: [
     { pattern: /verfassungsgerichtshof|^vfgh$/iu, shortCode: "VfGH" },
     { pattern: /verwaltungsgerichtshof|^vwgh$/iu, shortCode: "VwGH" },
@@ -297,6 +299,7 @@ const registeredCourtNames = new Map<string, ReadonlyMap<string, string>>(
 );
 
 const ECLI_JURISDICTION_BY_COUNTRY = {
+  COE: "CE",
   CZE: "CZ",
   SVK: "SK",
   EU: "EU",
