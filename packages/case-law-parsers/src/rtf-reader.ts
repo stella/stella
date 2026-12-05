@@ -1717,6 +1717,10 @@ export function* rtfResidueEvidenceIn(
       cursor = literal.end;
       continue;
     }
+    const groupStart = text.startsWith("{\\", cursor) ? cursor : null;
+    if (groupStart !== null) {
+      cursor += 1;
+    }
     if (text.charAt(cursor) !== "\\") {
       cursor += 1;
       continue;
@@ -1726,28 +1730,25 @@ export function* rtfResidueEvidenceIn(
       cursor += 1;
       continue;
     }
-    if (token.syntax === "valid" && text.charAt(cursor - 1) === "{") {
-      if (token.type === "word" && token.word === "rtf") {
-        yield {
-          index: cursor - 1,
-          matched: text.slice(cursor - 1, tokenEnd(text, token)),
-        };
-        cursor = token.next;
-        continue;
-      }
-      const destination =
+    if (groupStart !== null) {
+      const groupWord =
         token.type === "symbol" &&
         token.symbol === "*" &&
         text.charAt(token.next) === "\\"
           ? readRtfToken(text, token.next)
-          : null;
-      if (destination?.type === "word" && destination.syntax === "valid") {
-        yield {
-          index: cursor - 1,
-          matched: text.slice(cursor - 1, tokenEnd(text, destination)),
-        };
-        cursor = destination.next;
-        continue;
+          : token;
+      if (
+        groupWord?.type === "word" &&
+        groupWord.syntax === "valid" &&
+        (token.type === "symbol" || groupWord.word === "rtf")
+      ) {
+        const end = tokenEnd(text, groupWord);
+        // An underscore can join the word to a literal identifier.
+        if (text.charAt(end) !== "_") {
+          yield { index: groupStart, matched: text.slice(groupStart, end) };
+          cursor = groupWord.next;
+          continue;
+        }
       }
     }
     if (!isKnownControlWord(token)) {

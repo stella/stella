@@ -83,6 +83,8 @@ describe("plain text preserves publisher wording without presentation syntax", (
     ["ta\\modify the order", "ta\\modify the order"],
     ["\\par one \\par two", "\\par one \\par two"],
     ["HKEY Software\\Vendor\\App", "HKEY Software\\Vendor\\App"],
+    ["{\\rtf1_label}", "{\\rtf1_label}"],
+    ["{\\*\\generator_label}", "{\\*\\generator_label}"],
     ["суд \\vas решил", "суд \\vas решил"],
     ["το δικαστήριο \\i αποφάσισε", "το δικαστήριο \\i αποφάσισε"],
     ["法院\\par判决", "法院\\par判决"],

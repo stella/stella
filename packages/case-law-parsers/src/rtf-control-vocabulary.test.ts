@@ -98,6 +98,7 @@ test("unknown and malformed control words do not chain", () => {
 
 test.each([
   { text: String.raw`{\rtf1\ansi court}`, matched: String.raw`{\rtf1` },
+  { text: String.raw`{{\rtf1 court}}`, matched: String.raw`{\rtf1` },
   { text: String.raw`{\rtf court}`, matched: String.raw`{\rtf` },
   { text: "Odůvodnění {\\*\\blipuid 5f2a}", matched: String.raw`{\*\blipuid` },
   {
@@ -128,6 +129,11 @@ test.each([
   String.raw`\pard\~\plain`,
   String.raw`\yith\vas\noise`,
   String.raw`Software\Vendor\App`,
+  String.raw`\{\rtf1 court}`,
+  String.raw`\{\*\generator court}`,
+  String.raw`{\rtf_label}`,
+  String.raw`{\rtf1_label}`,
+  String.raw`{\*\generator_label}`,
   // Bun prints non-ASCII in a raw template as \u escapes, so these are plain strings.
   "суд \\vas решил \\par дело",
   "το δικαστήριο \\i αποφάσισε",

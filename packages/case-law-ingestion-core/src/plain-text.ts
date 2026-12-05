@@ -3,7 +3,7 @@
 // parser-output-unchanged: registers typed failure fingerprint fields without changing parsed values or rejection outcomes.
 // parser-output-unchanged: typed URL values pass through; plain strings are projected as before
 // parser-output-unchanged: Rejecting non-finite runtime numbers leaves publisher JSON metadata unchanged.
-// parser-output-unchanged: text admitted before converts identically; only a lone backslashed word or control symbol, refused before, is now kept as published.
+// parser-output-unchanged: previously admitted text converts identically; newly admitted literal backslash sequences are kept as published.
 import { Result, TaggedError } from "better-result";
 import { decodeHTMLStrict } from "entities";
 import * as v from "valibot";
