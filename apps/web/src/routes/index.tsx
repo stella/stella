@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
+import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { useMountEffect } from "@stll/ui/effects";
 
 import { detached } from "@/lib/detached";
@@ -15,7 +16,10 @@ import { redirectRouteComponent } from "@/routes/-route-pending-view";
 // servers that leave the root to the browser.
 export const Route = createFileRoute("/")({
   staticData: { appFrame: APP_FRAME_SCOPE.none },
-  component: redirectRouteComponent({ navigator: RootNavigator, to: "/chat" }),
+  component: redirectRouteComponent({
+    navigator: RootNavigator,
+    to: WEB_ROOT_SIGNED_IN_PATH,
+  }),
 });
 
 // Dispatch from a mounted component instead of throwing redirect from
@@ -57,7 +61,10 @@ function RootNavigator() {
           return;
         }
 
-        detached(navigate({ to: "/chat", replace: true }), "root.navigate");
+        detached(
+          navigate({ to: WEB_ROOT_SIGNED_IN_PATH, replace: true }),
+          "root.navigate",
+        );
       })(),
       "root.load-auth-context",
     );

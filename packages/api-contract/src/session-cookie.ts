@@ -7,7 +7,8 @@
 /** better-auth prepends this to every cookie name when `useSecureCookies` is on. */
 const SECURE_COOKIE_PREFIX = "__Secure-";
 
-const SESSION_COOKIE_SUFFIX = ".session_token";
+/** better-auth names the session cookie `<prefix>.session_token`. */
+export const SESSION_COOKIE_SUFFIX = ".session_token";
 
 export type AuthCookiePolicy = {
   cookiePrefix: string;
