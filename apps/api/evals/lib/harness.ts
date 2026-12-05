@@ -15,6 +15,7 @@ import type { JsonValue } from "@/api/lib/json-value";
 
 import type { JudgeVerdict } from "./judge";
 import type { JudgeAsk, JudgeCriterionId } from "./judge-criteria";
+import { usdPriceFor } from "./run-cost";
 
 export const EVAL_OUTCOME = {
   pass: "pass",
@@ -160,7 +161,24 @@ type EvalRunOptions<TFlag extends string> = {
   scenarioFilter: string | null;
   /** The `--judge-model` value; null when it was left out. */
   judgeModel: string | null;
+  /** Null when the run has no spending limit. */
+  maxUsd: number | null;
   flags: EvalFlagValues<TFlag>;
+};
+
+/** How to price one run of a model from its reported tokens, in USD; null
+ *  when the model has no known rate. */
+export type EvalRunPricer = (
+  modelId: string,
+) => ((usage: TokenUsage) => number) | null;
+
+export type EvalSpend = {
+  maxUsd: number;
+  spentUsd: number;
+  /** Runs that reported no tokens, so `spentUsd` leaves their cost out. */
+  unpricedRuns: number;
+  /** Runs not started: the limit was reached, or a run could not be priced. */
+  skippedRuns: number;
 };
 
 export class EvalUsageError extends TaggedError("EvalUsageError")<{
@@ -175,6 +193,7 @@ type RunEvalArgs<
 > = {
   definition: EvalDefinition<TModel, TScenario, TDetail, TFlag>;
   options: EvalRunOptions<TFlag>;
+  priceFor: EvalRunPricer;
   log: (line: string) => void;
 };
 
@@ -374,12 +393,63 @@ const prepareRuns = <
   });
 };
 
+type RunPrice = (usage: TokenUsage) => number;
+
+/** Prices every model a capped run calls, the judge included, or names the
+ *  first one the catalog has no rate for. */
+const priceModels = (
+  modelIds: readonly string[],
+  priceFor: EvalRunPricer,
+): Result<Map<string, RunPrice>, EvalUsageError> => {
+  const prices = new Map<string, RunPrice>();
+  for (const modelId of modelIds) {
+    const price = priceFor(modelId);
+    if (price === null) {
+      return Result.err(
+        new EvalUsageError({
+          message: `--max-usd cannot price ${modelId}: the model catalog has no rate for it`,
+        }),
+      );
+    }
+    prices.set(modelId, price);
+  }
+  return Result.ok(prices);
+};
+
+/** The cost of one finished run, its judge calls included; null when a part
+ *  of it reported no tokens. */
+const runCostUsd = <TDetail extends JsonValue>(
+  record: EvalRunRecord<TDetail>,
+  testedPrice: RunPrice,
+  judgePrice: RunPrice | undefined,
+): number | null => {
+  if (record.usage === null) {
+    return null;
+  }
+  const judge = record.judge;
+  if (judge === undefined || judge.calls.length === 0) {
+    return testedPrice(record.usage);
+  }
+  if (judge.usage === null || judgePrice === undefined) {
+    return null;
+  }
+  return testedPrice(record.usage) + judgePrice(judge.usage);
+};
+
 type EvalRunOutput<TDetail extends JsonValue> = {
   runs: EvalRunRecord<TDetail>[];
   /** Null for an eval that declares no judge. */
   judgeModelId: string | null;
+  /** Null when the run had no spending limit. */
+  spend: EvalSpend | null;
 };
 
+/**
+ * With a spending limit, the cost so far is checked before each run, so the
+ * total can pass the limit by the cost of one run. A run's cost includes its
+ * judge calls. A run that reported no tokens has an unknown cost, so no run
+ * starts after it.
+ */
 export const runEval = async <
   TModel,
   TScenario extends { id: string },
@@ -388,6 +458,7 @@ export const runEval = async <
 >({
   definition,
   options,
+  priceFor,
   log,
 }: RunEvalArgs<TModel, TScenario, TDetail, TFlag>): Promise<
   Result<EvalRunOutput<TDetail>, EvalUsageError>
@@ -407,47 +478,97 @@ export const runEval = async <
   }
   const { runOne, judgeModelId } = prepared.value;
   const targets = await definition.resolveModels(options.models);
+  const { maxUsd } = options;
+  let prices = new Map<string, RunPrice>();
+  if (maxUsd !== null) {
+    const priced = priceModels(
+      [
+        ...targets.flatMap((target) =>
+          target.type === "resolved" ? [target.id] : [],
+        ),
+        ...(judgeModelId === null ? [] : [judgeModelId]),
+      ],
+      priceFor,
+    );
+    if (Result.isError(priced)) {
+      return Result.err(priced.error);
+    }
+    prices = priced.value;
+  }
+  const judgePrice =
+    judgeModelId === null ? undefined : prices.get(judgeModelId);
+  const planned = targets.flatMap((target) =>
+    scenarios.flatMap((scenario) =>
+      Array.from({ length: options.runs }, (_, index) => ({
+        target,
+        scenario,
+        repeat: index + 1,
+      })),
+    ),
+  );
   const records: EvalRunRecord<TDetail>[] = [];
-  for (const target of targets) {
-    for (const scenario of scenarios) {
-      for (let repeat = 1; repeat <= options.runs; repeat += 1) {
-        log(`${target.id} · ${scenario.id} · run ${String(repeat)}`);
-        const identity = {
-          evalId: definition.id,
+  let spentUsd = 0;
+  let unpricedRuns = 0;
+  for (const { target, scenario, repeat } of planned) {
+    if (maxUsd !== null && (spentUsd >= maxUsd || unpricedRuns > 0)) {
+      break;
+    }
+    log(`${target.id} · ${scenario.id} · run ${String(repeat)}`);
+    const identity = {
+      evalId: definition.id,
+      modelId: target.id,
+      scenarioId: scenario.id,
+      repeat,
+    };
+    switch (target.type) {
+      case "resolution-error":
+        records.push({
+          ...identity,
+          outcome: EVAL_OUTCOME.error,
+          issues: [target.message],
+          latencyMs: 0,
+          usage: null,
+          detail: null,
+        });
+        break;
+      case "resolved": {
+        const record = await runOne(identity, {
+          model: target.model,
           modelId: target.id,
-          scenarioId: scenario.id,
+          scenario,
           repeat,
-        };
-        switch (target.type) {
-          case "resolution-error":
-            records.push({
-              ...identity,
-              outcome: EVAL_OUTCOME.error,
-              issues: [target.message],
-              latencyMs: 0,
-              usage: null,
-              detail: null,
-            });
-            break;
-          case "resolved":
-            records.push(
-              await runOne(identity, {
-                model: target.model,
-                modelId: target.id,
-                scenario,
-                repeat,
-                flags: options.flags,
-              }),
-            );
-            break;
-          default:
-            target satisfies never;
-            panic(`Unhandled model target: ${String(target)}`);
+          flags: options.flags,
+        });
+        records.push(record);
+        const price = prices.get(target.id);
+        if (price !== undefined) {
+          const cost = runCostUsd(record, price, judgePrice);
+          if (cost === null) {
+            unpricedRuns += 1;
+          } else {
+            spentUsd += cost;
+          }
         }
+        break;
       }
+      default:
+        target satisfies never;
+        panic(`Unhandled model target: ${String(target)}`);
     }
   }
-  return Result.ok({ runs: records, judgeModelId });
+  return Result.ok({
+    runs: records,
+    judgeModelId,
+    spend:
+      maxUsd === null
+        ? null
+        : {
+            maxUsd,
+            spentUsd,
+            unpricedRuns,
+            skippedRuns: planned.length - records.length,
+          },
+  });
 };
 
 // The per-category token breakdowns a provider may add are not carried back:
@@ -685,6 +806,26 @@ export const renderEvalReport = <TDetail extends JsonValue>(
   return lines.join("\n");
 };
 
+export const renderEvalSpend = ({
+  maxUsd,
+  spentUsd,
+  unpricedRuns,
+  skippedRuns,
+}: EvalSpend): string =>
+  [
+    `spent $${spentUsd.toFixed(4)} of --max-usd ${String(maxUsd)}`,
+    ...(unpricedRuns === 0
+      ? []
+      : [
+          `${String(unpricedRuns)} run(s) reported no tokens and are not in that total`,
+        ]),
+    ...(skippedRuns === 0
+      ? []
+      : [
+          `${unpricedRuns === 0 ? "limit reached" : "stopped at the unpriced run"}, ${String(skippedRuns)} run(s) skipped`,
+        ]),
+  ].join("; ");
+
 // Every run is a paid request; keep a typo from turning into a bill.
 const MAX_RUNS = 20;
 
@@ -695,7 +836,14 @@ export type EvalCliOptions<TFlag extends string> = {
   | { type: "rescore"; path: string; scenarioFilter: string | null }
 );
 
-const SHARED_FLAGS = ["models", "runs", "scenario", "json", "rescore"] as const;
+const SHARED_FLAGS = [
+  "models",
+  "runs",
+  "scenario",
+  "json",
+  "rescore",
+  "max-usd",
+] as const;
 /** Reserved for every eval, accepted only by one that declares `judge`. */
 const JUDGE_MODEL_FLAG = "judge-model";
 
@@ -745,9 +893,8 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
   const jsonPath = value("json") ?? null;
   const rescorePath = value("rescore");
   if (rescorePath !== undefined) {
-    const refused = ["models", "runs", ...judgeFlags, ...flags].filter(
-      (flag) => value(flag) !== undefined,
-    );
+    const runOnly = ["models", "runs", "max-usd", ...judgeFlags, ...flags];
+    const refused = runOnly.filter((flag) => value(flag) !== undefined);
     return refused.length === 0
       ? Result.ok({
           type: "rescore",
@@ -771,6 +918,15 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
       }),
     );
   }
+  const maxUsdGiven = value("max-usd");
+  const maxUsd = maxUsdGiven === undefined ? null : Number(maxUsdGiven);
+  if (maxUsd !== null && !(Number.isFinite(maxUsd) && maxUsd > 0)) {
+    return Result.err(
+      new EvalUsageError({
+        message: `--max-usd takes a positive number of US dollars, got "${String(maxUsdGiven)}"`,
+      }),
+    );
+  }
   const modelSpecs =
     models === undefined
       ? defaultModels
@@ -788,6 +944,7 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
     models: modelSpecs,
     runs: runCount,
     scenarioFilter,
+    maxUsd,
     jsonPath,
     judgeModel: value(JUDGE_MODEL_FLAG) ?? null,
     flags: new Map(flags.map((flag) => [flag, value(flag) ?? null])),
@@ -891,8 +1048,8 @@ export const writeAndFlush = async (
  * prints the Markdown report, and writes the full record when `--json` is
  * given; with `--rescore` it scores a recorded file again and calls no
  * model. Only the report goes to stdout; anything a library logs goes to
- * stderr. Exits non-zero when a run could not be scored, so a run that
- * measured nothing does not read as a result.
+ * stderr. Exits non-zero when a run could not be scored or `--max-usd`
+ * skipped one, so a run that measured nothing does not read as a result.
  */
 export const runEvalCli = async <
   TModel,
@@ -912,10 +1069,10 @@ export const runEvalCli = async <
     };
     switch (options.type) {
       case "run": {
-        const { runs, judgeModelId } = yield* Result.await(
-          runEval({ definition, options, log }),
+        const { runs, judgeModelId, spend } = yield* Result.await(
+          runEval({ definition, options, priceFor: usdPriceFor, log }),
         );
-        return Result.ok({ options, runs, judgeModelId });
+        return Result.ok({ options, runs, judgeModelId, spend });
       }
       case "rescore": {
         const recorded = yield* Result.await(readRecordedEval(options.path));
@@ -927,7 +1084,7 @@ export const runEvalCli = async <
             log,
           }),
         );
-        return Result.ok({ options, runs, judgeModelId: null });
+        return Result.ok({ options, runs, judgeModelId: null, spend: null });
       }
       default:
         options satisfies never;
@@ -939,10 +1096,10 @@ export const runEvalCli = async <
     process.exitCode = 2;
     return;
   }
-  const { options, runs, judgeModelId } = outcome.value;
+  const { options, runs, judgeModelId, spend } = outcome.value;
   const written = await writeAndFlush(
     process.stdout,
-    `${renderEvalReport(definition, runs, judgeModelId)}\n`,
+    `${renderEvalReport(definition, runs, judgeModelId)}\n${spend === null ? "" : `\n${renderEvalSpend(spend)}\n`}`,
   );
   if (Result.isError(written)) {
     process.stderr.write(`${written.error.message}\n`);
@@ -959,6 +1116,7 @@ export const runEvalCli = async <
           startedAt,
           ...(judgeModelId === null ? {} : { judgeModel: judgeModelId }),
           summary,
+          spend,
           runs,
         },
         null,
@@ -966,7 +1124,10 @@ export const runEvalCli = async <
       ),
     );
   }
-  if (summary.some((model) => model.errors > 0)) {
+  if (
+    summary.some((model) => model.errors > 0) ||
+    (spend !== null && spend.skippedRuns > 0)
+  ) {
     process.exitCode = 1;
   }
 };

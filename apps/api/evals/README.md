@@ -78,6 +78,19 @@ apart from the tested model's `usage`; the file names the judge model in
 `judgeModel`, and the report's summary line names it with the number of
 calls. `--rescore` asks no judge.
 
+`--max-usd n` sets a spending limit for a run, and is worth setting for any
+run on an expensive model. The harness prices each finished run from its
+reported tokens at the catalog rate and checks the total before the next run.
+Once the total reaches the limit it skips the remaining runs, still writes
+the report and the JSON for the runs that finished, and exits non-zero. The
+total can pass the limit by the cost of one run. A run that reported no
+tokens cannot be priced, so the harness stops there too: the report names it
+and the remaining runs are skipped. A model the catalog has no rate for is
+refused before any run starts. For an eval that asks the judge, a run's cost
+includes its judge calls at the judge model's rate, and a judge model the
+catalog has no rate for is refused the same way. The price is an estimate,
+since a run's calls are priced as one request.
+
 A scenario is data, and scoring is code in the eval: a scenario holds only
 values JSON can hold (a pattern is its source and flags, not a `RegExp`), and
 the eval's `run` function decides what they mean. The compiler holds `detail`
