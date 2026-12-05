@@ -3,6 +3,19 @@ import { afterAll, afterEach, beforeAll, beforeEach } from "bun:test";
 
 const activeFiles = new Set<string>();
 
+// One per process, from the preload that knows which modules parse
+// `process.env` once: a fixture write after such a parse never reaches the
+// parsed configuration, so the check panics instead of letting it pass.
+let envWriteCheck: ((key: string) => void) | undefined;
+
+/** Checks every fixture write to `process.env` before it is made. */
+export const guardEnvWrites = (check: (key: string) => void) => {
+  if (envWriteCheck !== undefined) {
+    panic("Register one environment write guard per process");
+  }
+  envWriteCheck = check;
+};
+
 type TestStateOptions<Config extends object> = {
   file: string;
   config: Config;
@@ -106,6 +119,7 @@ export const createTestState = <Config extends object>({
     });
   };
   const setEnv = (key: string, value: string) => {
+    envWriteCheck?.(key);
     captureEnv(key);
     process.env[key] = value;
   };
@@ -185,11 +199,13 @@ export const createTestState = <Config extends object>({
     setEnv,
     setEnvIfAbsent: (key: string, value: string) => {
       assertOpen();
+      envWriteCheck?.(key);
       if (process.env[key] === undefined) {
         setEnv(key, value);
       }
     },
     deleteEnv: (key: string) => {
+      envWriteCheck?.(key);
       captureEnv(key);
       if (!Reflect.deleteProperty(process.env, key)) {
         panic(`Could not delete test environment key ${key}`);
