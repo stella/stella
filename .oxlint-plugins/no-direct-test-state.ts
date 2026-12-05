@@ -58,6 +58,8 @@ const API_TEST_PRELOAD_FILES = apiTestPreloadFiles();
 const ENVIRONMENT_HOSTS = new Set(["process", "Bun"]);
 const ENVIRONMENT_HOST_MODULES = new Set(["node:process", "process", "bun"]);
 
+type Provenance = "state" | "copy";
+
 type BindingSource = {
   expression: unknown;
   /** Property names from `expression` to the binding; null for an array slot. */
@@ -166,32 +168,15 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
   };
 
   /**
-   * Whether the binding sources take state, or an `env` read off an
-   * environment host, as their value.
+   * What a value is to the test-state check: the shared state itself (the
+   * parsed configuration, `process.env`, or any value read out of them), a
+   * shallow copy of it (an object rest), whose own top-level keys are its own
+   * while its values stay shared, or neither (null).
    */
-  const fromState = (
-    { expression, keys }: BindingSource,
-    seen: Set<Variable>,
-  ): boolean =>
-    isState(expression, new Set(seen)) ||
-    (keys.at(0) === "env" && isEnvironmentHost(expression));
-
-  /** A variable bound to an object-rest copy of state: its values are shared. */
-  const copiesState = (input: unknown, seen: Set<Variable>) => {
-    const node = unwrapExpression(input);
-    const variable = variableOf(node);
-    return (
-      variable !== null &&
-      !seen.has(variable) &&
-      sourcesOf(variable).some(
-        (source) =>
-          source.binding === "copy" &&
-          fromState(source, new Set([...seen, variable])),
-      )
-    );
-  };
-
-  const isState = (input: unknown, seen = new Set<Variable>()): boolean => {
+  const provenanceOf = (
+    input: unknown,
+    seen = new Set<Variable>(),
+  ): Provenance | null => {
     const node = unwrapExpression(input);
     const binding = resolveImport(context, node);
     if (
@@ -199,29 +184,44 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
       (binding.moduleId === CONFIG_MODULE ||
         ENVIRONMENT_HOST_MODULES.has(binding.moduleId))
     ) {
-      return true;
+      return "state";
     }
     if (node?.type === "MemberExpression") {
-      return (
-        (memberPropertyName(node) === "env" &&
-          isEnvironmentHost(node.object)) ||
-        isState(node.object, new Set(seen)) ||
-        copiesState(node.object, seen)
-      );
+      if (
+        memberPropertyName(node) === "env" &&
+        isEnvironmentHost(node.object)
+      ) {
+        return "state";
+      }
+      // A property of the state, or of a copy of it, is a shared value.
+      return provenanceOf(node.object, new Set(seen)) === null ? null : "state";
     }
     if (!isIdentifierReference(node)) {
-      return false;
+      return null;
     }
     const variable = variableOf(node);
     if (variable === null || seen.has(variable)) {
-      return false;
+      return null;
     }
     seen.add(variable);
-    // A copy is a new object: writing its own keys leaves the state alone.
-    return sourcesOf(variable).some(
-      (source) => source.binding === "alias" && fromState(source, seen),
+    const found = sourcesOf(variable).map(
+      ({ expression, keys, binding: bound }) => {
+        const read =
+          keys.at(0) === "env" && isEnvironmentHost(expression)
+            ? "state"
+            : provenanceOf(expression, new Set(seen));
+        // The value at `keys` is the source itself, or a value read out of it.
+        const value = keys.length === 0 || read === null ? read : "state";
+        return value !== null && bound === "copy" ? "copy" : value;
+      },
     );
+    if (found.includes("state")) {
+      return "state";
+    }
+    return found.includes("copy") ? "copy" : null;
   };
+
+  const isState = (input: unknown) => provenanceOf(input) === "state";
 
   return { isEnvironmentHost, isGlobal, isState, variableOf };
 };

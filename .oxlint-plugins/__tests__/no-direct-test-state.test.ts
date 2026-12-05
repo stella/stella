@@ -141,9 +141,17 @@ describe(RULE, () => {
           'const alias = process.env;\nalias.A = "x";',
           'const { ...host } = process;\nhost.env.A = "x";',
           'import { env } from "@/api/env";\nconst { ...settings } = env;\nsettings.KILL_SWITCHES.chat = true;\nsettings.AI_PROVIDER = "openai";',
+          "const settingsAlias = settings;",
+          "settingsAlias.KILL_SWITCHES.chat = true;",
+          'settingsAlias.AI_PROVIDER = "openai";',
+          "const { KILL_SWITCHES } = settings;",
+          "KILL_SWITCHES.chat = true;",
+          "const { ...copyOfCopy } = settings;",
+          'copyOfCopy.AI_PROVIDER = "openai";',
+          "copyOfCopy.KILL_SWITCHES.chat = true;",
         ].join("\n"),
       ),
-    ).toEqual([6, 8, 11]);
+    ).toEqual([6, 8, 11, 14, 17, 20]);
   });
 
   test("does not exempt a test just because it shares the owner name", async () => {
