@@ -206,7 +206,7 @@ export type ProviderAttempt = {
 
 /** A send prepared for one run: `dispatch` marks each call its run makes to
  *  the provider adapter, and the first opens the send. */
-export type ProviderSend = {
+type ProviderSend = {
   readonly attempt: ProviderAttempt;
   readonly dispatch: () => void;
 };
