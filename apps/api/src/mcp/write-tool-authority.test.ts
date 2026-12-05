@@ -818,6 +818,9 @@ describe("a tool name read at run time", () => {
         ),
       });
       expect(raw.isError).toBe(true);
+      expect(payloadOf(raw)).toMatchObject({
+        error: { code: "unknown_tool", message: `Unknown tool: ${name}` },
+      });
       expect(
         await handleMcpToolCall({
           args: {},
@@ -827,4 +830,20 @@ describe("a tool name read at run time", () => {
       ).toEqual(raw);
     },
   );
+
+  test("an unknown name sent over HTTP is answered as an unknown tool", async () => {
+    const result = await callMcpToolOverHttp({
+      args: {},
+      context: mcpContextFor("owner"),
+      mode: "default",
+      toolName: uncheckedMcpToolName(
+        "no_such_tool",
+        "an unknown name, which the server reads from the request",
+      ),
+    });
+    expect(result.isError).toBe(true);
+    expect(payloadOf(result)).toMatchObject({
+      error: { code: "unknown_tool", message: "Unknown tool: no_such_tool" },
+    });
+  });
 });

@@ -752,6 +752,10 @@ const ALL_STATIC_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
 
 /** An argument no tool declares: dispatch stops at input validation, after the gate. */
 const GATE_PROBE_ARGUMENT = "role_matrix_gate_probe";
+/** The whole input a gate probe sends: the one key no tool declares. */
+const GATE_PROBE_ARGS: { readonly [GATE_PROBE_ARGUMENT]: true } = {
+  [GATE_PROBE_ARGUMENT]: true,
+};
 
 type CallOutcome = "permission_denied" | "past_permission_gate";
 
@@ -770,23 +774,21 @@ const errorCodeOf = (result: CallToolResult): string | null => {
  * dispatch stopped. The direct dispatch entry point must answer the same.
  */
 const callOutcome = async ({
-  args,
   mode,
   role,
   tool,
 }: {
-  args: Record<string, unknown>;
   mode: McpMode;
   role: MemberRole;
   tool: string;
 }): Promise<{ outcome: CallOutcome; code: string | null }> => {
   const call = {
-    args,
+    args: GATE_PROBE_ARGS,
     context: mcpContextFor(role),
     mode,
     toolName: uncheckedMcpToolName(
       tool,
-      "probes each tool by name, with arguments a case picks, to read where dispatch stops",
+      "sends only the gate-probe key role_matrix_gate_probe, which no schema declares, to read where dispatch stops",
     ),
   };
   const code = errorCodeOf(await callMcpToolOverHttp(call));
@@ -980,7 +982,6 @@ describe("model-visible write tool role matrix", () => {
         offered: offeredOn(role, mode).has(tool),
       }).toEqual({ tool, role, mode, offered: expected });
       const { outcome } = await callOutcome({
-        args: { [GATE_PROBE_ARGUMENT]: true },
         mode,
         role,
         tool,
@@ -1207,7 +1208,6 @@ describe("CLI and MCP write tool parity", () => {
         }
         // db-await-in-loop: no database; dispatch stops at the gate or input check.
         const { code, outcome } = await callOutcome({
-          args: { [GATE_PROBE_ARGUMENT]: true },
           mode: "advanced",
           role,
           tool: leaf.toolName,
@@ -1296,12 +1296,12 @@ describe("static feature tool enrolment boundary", () => {
           offered: enrolled,
         });
         const call = {
-          args: { [GATE_PROBE_ARGUMENT]: true },
+          args: GATE_PROBE_ARGS,
           context: principal,
           mode,
           toolName: uncheckedMcpToolName(
             definition.name,
-            "sends the gate-probe key no schema declares, so the gate or validation answers",
+            "sends only the gate-probe key role_matrix_gate_probe, which no schema declares, so the gate or validation answers",
           ),
         };
         const expected = enrolled ? "validation_error" : "unknown_tool";
@@ -1360,12 +1360,12 @@ describe("static feature tool enrolment boundary", () => {
           const context = mcpContextFor(role);
           const principal = enrolled ? context : unenrolledMcpContextFor(role);
           const call = {
-            args: { [GATE_PROBE_ARGUMENT]: true },
+            args: GATE_PROBE_ARGS,
             context: principal,
             mode,
             toolName: uncheckedMcpToolName(
               definition.name,
-              "sends the gate-probe key no schema declares, so the gate or validation answers",
+              "sends only the gate-probe key role_matrix_gate_probe, which no schema declares, so the gate or validation answers",
             ),
           };
           expect(errorCodeOf(await handleMcpToolCall(call))).toBe(
