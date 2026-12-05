@@ -172,6 +172,8 @@ type PipelineInput = {
   /** Revalidate the caller's grant before each bounded decision batch. */
   acquireBatchAdmission?: () => Promise<"granted" | "paused">;
   corpus?: CaseLawCorpusDependencies;
+  /** Reads stored raw payloads kept out of their rows; replaced in tests. */
+  readStoredRaw?: typeof readStoredRawFromS3;
 };
 
 const databaseTimeoutHaltReason = (error: TimeoutError): string =>
@@ -326,9 +328,9 @@ const canaryHoldReason = ({
   }
   if (
     canary?.type === "unavailable" &&
-    canary.reason === "stored-text-unreadable"
+    canary.reason === "stored-copy-unreadable"
   ) {
-    return "stored canary text unreadable";
+    return `stored canary ${canary.copy} unreadable`;
   }
   return fallback;
 };
@@ -410,6 +412,7 @@ const runScopedIngestionPipeline = async ({
   dbSlot,
   acquireBatchAdmission,
   corpus = CASE_LAW_CORPUS_DEPENDENCIES,
+  readStoredRaw = readStoredRawFromS3,
 }: PipelineInput): Promise<IngestionPipelineResult> => {
   const resolveSourceContract = createSourceContractResolver(scopedDb);
   const adapter = getAdapter(source.adapterKey);
@@ -742,6 +745,7 @@ const runScopedIngestionPipeline = async ({
           ? timeout
           : AbortSignal.any([deadline.signal, timeout]),
       cycleSignal: deadline?.signal,
+      readStoredRaw,
     });
   };
 
@@ -814,9 +818,9 @@ const runScopedIngestionPipeline = async ({
         : undefined;
     if (
       canary?.type === "unavailable" &&
-      canary.reason === "stored-text-unreadable"
+      canary.reason === "stored-copy-unreadable"
     ) {
-      // The corpus copy failed, not the publisher: no answer was read.
+      // A stored copy failed, not the publisher: no answer was read.
       termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
     } else {
       termination =
@@ -987,7 +991,7 @@ const runScopedIngestionPipeline = async ({
                 observedAt: new Date(),
                 nextObservationOrder,
                 reparseStoredRaw,
-                readStoredRaw: readStoredRawFromS3,
+                readStoredRaw,
                 corpus,
                 polarityRules,
               },

@@ -17,6 +17,7 @@ import {
   encodeSourceRawEnvelope,
   PUBLISHER_REQUEST,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  StoredRawReadError,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   IngestionResult,
@@ -118,6 +119,31 @@ const transferred: EncodedPack[] = [];
 const unreadablePacks = new Set<string>();
 /** Runs before each corpus read, where a lost lease or an ending cycle lands. */
 let beforePackRead: (() => Promise<void>) | undefined;
+/** Reads stored raw payloads kept out of their rows, where a test sets one. */
+let storedRawReader:
+  Parameters<typeof runIngestionPipeline>[0]["readStoredRaw"] | undefined;
+
+/**
+ * Collects the stored-copy failure records at either severity, since the
+ * failure owner, not the call site, decides which one a failure gets.
+ */
+const watchStoredCopyFailures = () => {
+  const warn = spyOn(logger, "warn");
+  const error = spyOn(logger, "error");
+  return {
+    records: () =>
+      [...warn.mock.calls, ...error.mock.calls]
+        .filter(
+          ([event]) =>
+            event === "case_law.ingestion.canary_stored_copy_unreadable",
+        )
+        .map(([, attributes]) => attributes),
+    restore: () => {
+      warn.mockRestore();
+      error.mockRestore();
+    },
+  };
+};
 
 const corpus: CaseLawCorpusDependencies = {
   mode: "canonical",
@@ -317,6 +343,9 @@ const runSourceCycle = async (
       ...(maxDecisions === undefined ? {} : { maxDecisions }),
       ...(dbSlot === undefined ? {} : { dbSlot }),
       ...(cycleBudget === undefined ? {} : { cycle: cycleBudget }),
+      ...(storedRawReader === undefined
+        ? {}
+        : { readStoredRaw: storedRawReader }),
       corpus,
     });
   } finally {
@@ -871,7 +900,7 @@ describe("a listed item whose read stays unavailable", () => {
     // The full text cannot be read back this cycle: the canary is
     // unavailable, and the full row stays out of the skip set.
     unreadablePacks.add(textPackOf(full));
-    const warn = spyOn(logger, "warn");
+    const failures = watchStoredCopyFailures();
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const held = await runSourceCycle(sourceId);
@@ -884,15 +913,16 @@ describe("a listed item whose read stays unavailable", () => {
           expect(held.haltReason).toContain("stored canary text unreadable");
         }
       }
-      expect(warn).toHaveBeenCalledWith(
-        "case_law.ingestion.canary_stored_text_unreadable",
-        expect.objectContaining({
-          decisionId: full.id,
-          errorType: "CorpusPayloadUnavailableError",
-        }),
+      const records = failures.records();
+      expect(records).toEqual([
+        expect.objectContaining({ decisionId: full.id, phase: "text" }),
+      ]);
+      // The record names the store's error class, not only the read's.
+      expect(JSON.stringify(records)).toContain(
+        "CorpusPayloadUnavailableError",
       );
     } finally {
-      warn.mockRestore();
+      failures.restore();
       unreadablePacks.clear();
     }
     expect(seen).toEqual([
@@ -1123,7 +1153,7 @@ describe("a listed item whose read stays unavailable", () => {
         .set({ ingestionLeaseToken: createSafeId<"caseLawSource">() })
         .where(eq(caseLawSources.id, sourceId));
     };
-    const warn = spyOn(logger, "warn");
+    const failures = watchStoredCopyFailures();
     try {
       const stopped = await runSourceCycle(sourceId).then(
         () => undefined,
@@ -1131,12 +1161,9 @@ describe("a listed item whose read stays unavailable", () => {
       );
       expect(stopped).toBeInstanceOf(ConcurrentModificationError);
       // Nothing calls the stored text unreadable: it was never judged.
-      expect(warn).not.toHaveBeenCalledWith(
-        "case_law.ingestion.canary_stored_text_unreadable",
-        expect.anything(),
-      );
+      expect(failures.records()).toEqual([]);
     } finally {
-      warn.mockRestore();
+      failures.restore();
       beforePackRead = undefined;
       await db
         .update(caseLawSources)
@@ -1314,6 +1341,98 @@ describe("a listed item whose read stays unavailable", () => {
           unusable && attempt === 3,
         );
       }
+    },
+  );
+
+  test.each([
+    { ending: "the store fails", cycleEnds: false },
+    { ending: "the cycle's deadline passes", cycleEnds: true },
+  ])(
+    "a KIO canary whose stored listing is unreadable because $ending carries no verdict",
+    async ({ cycleEnds }) => {
+      resetPublisherGateFixtures();
+      const cursor = "2025-09:0+0";
+      const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+      // The held document answers unusably on every cycle.
+      const rows = await kioPublisher(
+        (_id, recorded) => unusableDetail(recorded),
+        () => UNAVAILABLE_DOCUMENT,
+      );
+      const canaryId = await insertCanary({
+        sourceId,
+        documentId: "30317",
+        payload: rows[9],
+        createdAt: new Date("2025-09-03"),
+      });
+      // The canary's listing is kept in the raw store, out of its row.
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRaw: null, sourceRawS3Key: `raw/${canaryId}` })
+        .where(eq(caseLawDecisions.id, canaryId));
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        expect(
+          isUnusableAnswer(verdictOf(await runSourceCycle(sourceId))),
+        ).toBe(true);
+      }
+
+      const ending = new AbortController();
+      storedRawReader = async (key) => {
+        if (cycleEnds) {
+          ending.abort();
+        }
+        return await Promise.resolve(
+          Result.err(
+            new StoredRawReadError({
+              message: "Stored payload read failed",
+              key,
+              cause: new Error("The store did not answer"),
+              permanent: false,
+            }),
+          ),
+        );
+      };
+      const failures = watchStoredCopyFailures();
+      try {
+        const third = await runSourceCycle(sourceId, undefined, undefined, {
+          budgetMs: 600_000,
+          abortEarlyOn: [ending.signal],
+        });
+        // No answer was read on this cycle, so no verdict is carried.
+        expect(isUnusableAnswer(verdictOf(third))).toBe(false);
+        expect(third).toMatchObject(
+          cycleEnds
+            ? {
+                haltReason: CYCLE_HALT_REASON.TIMEOUT,
+                stopKind: INGESTION_STOP_KIND.DEADLINE,
+              }
+            : {
+                nextCursor: cursor,
+                outcome: "failed",
+                stopKind: INGESTION_STOP_KIND.INTERNAL_ERROR,
+              },
+        );
+        if (!cycleEnds) {
+          expect(third.haltReason).toContain(
+            "stored canary listing unreadable",
+          );
+        }
+        expect(failures.records()).toEqual(
+          cycleEnds
+            ? []
+            : [
+                expect.objectContaining({
+                  decisionId: canaryId,
+                  phase: "listing",
+                }),
+              ],
+        );
+      } finally {
+        failures.restore();
+        storedRawReader = undefined;
+      }
+      expect(await holdOf(sourceId)).toMatchObject({
+        canaryAttempted: !cycleEnds,
+      });
     },
   );
 

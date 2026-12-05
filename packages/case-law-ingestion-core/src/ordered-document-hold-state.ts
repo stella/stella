@@ -48,7 +48,7 @@ const holdState = v.pipe(
     ),
   }),
   v.transform(({ removedCanaryIds = [], ...state }) => {
-    const skipped = state.skippedCanaries ?? [];
+    const { skippedCanaries: skipped = [] } = state;
     const carried = removedCanaryIds
       .filter((id) => !skipped.some((skip) => skip.id === id))
       .map((id): DocumentCanarySkip => ({ id, reason: "removed" }));

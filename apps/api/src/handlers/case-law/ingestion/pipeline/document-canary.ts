@@ -14,14 +14,13 @@ import {
   MAX_DOCUMENT_CANARY_SKIPS,
   type OrderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
-import { MAX_REJECTION_CAUSE_DEPTH } from "@stll/errors/rejection-cause";
 
 import type { Transaction } from "@/api/db/root";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import { readServedDecisionText } from "@/api/handlers/case-law/decisions/served-text";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
-import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
+import type { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   storedDecisionReadInFullFor,
@@ -31,10 +30,10 @@ import {
   AdapterFetchError,
   ConcurrentModificationError,
 } from "@/api/lib/errors/tagged-errors";
-import { errorSystemFields, errorTag } from "@/api/lib/errors/utils";
 import { readCorpusText } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
-import { logger } from "@/api/lib/observability/logger";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { isRecord } from "@/api/lib/type-guards";
 
 const MAX_CANARY_SKIPS_PER_CYCLE = 3;
@@ -85,11 +84,22 @@ export const selectDocumentCanary = (
     );
 };
 
+/** Which of the candidate's stored copies a read needed. */
+export type StoredCanaryCopy = "listing" | "text";
+
 type CanaryUnavailable =
   /** The publisher did not serve the candidate this cycle. */
   | { type: "unavailable"; reason: "publisher"; error?: AdapterFetchError }
-  /** The candidate's stored text could not be read back this cycle. */
-  | { type: "unavailable"; reason: "stored-text-unreadable"; error: unknown };
+  /**
+   * A stored copy of the candidate could not be read back this cycle: the
+   * corpus store failed, and the publisher was never asked.
+   */
+  | {
+      type: "unavailable";
+      reason: "stored-copy-unreadable";
+      copy: StoredCanaryCopy;
+      error: unknown;
+    };
 
 type CanaryRead =
   | { type: "served" }
@@ -116,6 +126,8 @@ type ReadCanaryOptions = CanaryOptions & {
   /** The cycle's deadline alone, which ends the cycle rather than the read. */
   cycleSignal: AbortSignal | undefined;
   withRemoteEffect: <T>(effect: () => Promise<T>) => Promise<T>;
+  /** Reads a candidate's stored listing when it is kept out of the row. */
+  readStoredRaw: typeof readStoredRawFromS3;
 };
 
 type CanaryCandidate = Awaited<ReturnType<typeof selectDocumentCanary>>[number];
@@ -137,16 +149,36 @@ const cycleStopOf = (
   return cycleSignal?.aborted === true ? { type: "cycle-ended" } : undefined;
 };
 
-const innermostCause = (error: unknown): unknown => {
-  let current = error;
-  for (let depth = 0; depth < MAX_REJECTION_CAUSE_DEPTH; depth += 1) {
-    const cause: unknown = isRecord(current) ? current["cause"] : undefined;
-    if (cause === undefined || cause === null || cause === current) {
-      return current;
-    }
-    current = cause;
+/** A stored copy of the canary read back with an error, cause chain kept. */
+const STORED_COPY_UNREADABLE_SINK = failureSink({
+  event: "case_law.ingestion.canary_stored_copy_unreadable",
+  expected: [],
+});
+
+/**
+ * A stored copy of the candidate that could not be read back: the cycle's
+ * stop if it stopped, else the store's own failure, observed with its cause.
+ */
+const storedCopyUnreadable = ({
+  candidate,
+  copy,
+  error,
+  cycleSignal,
+}: {
+  candidate: CanaryCandidate;
+  copy: StoredCanaryCopy;
+  error: unknown;
+  cycleSignal: AbortSignal | undefined;
+}): CanaryRead => {
+  const stop = cycleStopOf(error, cycleSignal);
+  if (stop !== undefined) {
+    return stop;
   }
-  return current;
+  observeFailure(error, {
+    sink: STORED_COPY_UNREADABLE_SINK,
+    ctx: { decisionId: candidate.id, phase: copy },
+  });
+  return { type: "unavailable", reason: "stored-copy-unreadable", copy, error };
 };
 
 /**
@@ -199,18 +231,12 @@ const readStoredText = async ({
     catch: (cause) => cause,
   });
   if (read.status === "error") {
-    const { error } = read;
-    const stop = cycleStopOf(error, cycleSignal);
-    if (stop !== undefined) {
-      return stop;
-    }
-    logger.warn("case_law.ingestion.canary_stored_text_unreadable", {
-      decisionId: candidate.id,
-      errorType: errorTag(error).slice(0, 128),
-      causeType: errorTag(innermostCause(error)).slice(0, 128),
-      ...errorSystemFields(error),
+    return storedCopyUnreadable({
+      candidate,
+      copy: "text",
+      error: read.error,
+      cycleSignal,
     });
-    return { type: "unavailable", reason: "stored-text-unreadable", error };
   }
   return hasDocumentText(read.value)
     ? undefined
@@ -224,9 +250,14 @@ const readCandidate = async ({
   signal,
   cycleSignal,
   withRemoteEffect,
+  readStoredRaw,
 }: Pick<
   ReadCanaryOptions,
-  "buildDecision" | "signal" | "cycleSignal" | "withRemoteEffect"
+  | "buildDecision"
+  | "signal"
+  | "cycleSignal"
+  | "withRemoteEffect"
+  | "readStoredRaw"
 > & {
   identityOfStoredListing: NonNullable<
     SourceReconciliation["identityOfStoredListing"]
@@ -238,10 +269,15 @@ const readCandidate = async ({
   const storedRawKey = candidate.sourceRawS3Key;
   if (raw === null && storedRawKey !== null) {
     const read = await withRemoteEffect(
-      async () => await readStoredRawFromS3(storedRawKey, undefined, signal),
+      async () => await readStoredRaw(storedRawKey, undefined, signal),
     );
     if (read.status === "error") {
-      return { type: "unavailable", reason: "publisher" };
+      return storedCopyUnreadable({
+        candidate,
+        copy: "listing",
+        error: read.error,
+        cycleSignal,
+      });
     }
     const bytes = read.value;
     if (bytes === null) {
@@ -313,7 +349,7 @@ export const readDocumentCanary = async ({
   ...readOptions
 }: ReadCanaryOptions): Promise<DocumentCanaryOutcome> => {
   const skipped: DocumentCanarySkip[] = [];
-  const prior = state.skippedCanaries ?? [];
+  const { skippedCanaries: prior = [] } = state;
   if (identityOfStoredListing === undefined) {
     return { type: "none", retained: prior, skipped };
   }
