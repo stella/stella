@@ -360,10 +360,17 @@ const publisherAnsweredCount = ({ publisherRequest }: SyncPage): number =>
   publisherRequest === PUBLISHER_REQUEST.ANSWERED ? 1 : 0;
 
 /** Whether a run heard from the publisher, from the pages it answered. */
-const publisherCheckOf = (answeredPages: number): PublisherCheck =>
-  answeredPages > 0
-    ? PUBLISHER_CHECK.ANSWERED
-    : PUBLISHER_CHECK.NOT_ASKED_OR_FAILED;
+const publisherCheckOf = (
+  answeredPages: number,
+  completeListingObserved: boolean,
+): PublisherCheck => {
+  if (answeredPages === 0) {
+    return PUBLISHER_CHECK.NOT_ASKED_OR_FAILED;
+  }
+  return completeListingObserved
+    ? PUBLISHER_CHECK.COMPLETE_LISTING
+    : PUBLISHER_CHECK.ANSWERED;
+};
 
 const PAGE_SLOT = {
   HELD: "held",
@@ -407,7 +414,10 @@ const runScopedIngestionPipeline = async ({
     config: source.config,
   });
   let orderedHold = orderedDocumentHoldState(source.config);
-  const progress: { escalatedListingStopKind?: IngestionStopKind } = {};
+  const progress: {
+    escalatedListingStopKind?: IngestionStopKind;
+    completeListingObserved: boolean;
+  } = { completeListingObserved: false };
   let inserted = 0;
   let skipped = 0;
   let searchVectorFailures = 0;
@@ -1213,6 +1223,9 @@ const runScopedIngestionPipeline = async ({
         applyHoldCheckpoint(page.holdCheckpoint, page.nextCursor);
         return false;
       }
+      const { completeListingCount = 0 } = page;
+      progress.completeListingObserved ||=
+        Number.isSafeInteger(completeListingCount) && completeListingCount > 0;
       cursor = cursorAfterPage(page, canary);
       return true;
     } finally {
@@ -1267,7 +1280,12 @@ const runScopedIngestionPipeline = async ({
       id: source.id,
       leaseToken: sourceLease.leaseToken,
       observationOrder: checkpointObservationOrder,
-      publisherCheck: publisherCheckOf(publisherAnsweredPages),
+      publisherCheck: publisherCheckOf(
+        publisherAnsweredPages,
+        progress.completeListingObserved &&
+          adapter.reconciliation.wholeSource?.crawlRecovery ===
+            "same-complete-listing",
+      ),
       type: CORPUS_SOURCE_TYPE.CASE_LAW,
     },
   });

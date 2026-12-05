@@ -26,6 +26,7 @@ const defaultCaseLawSourceRow = () =>
     enabled: true,
     syncCursor: "cursor-1",
     lastSyncAt: null,
+    lastCompleteListingAt: null,
     importSnapshotDate: null,
     observationOrder: 0n,
     checkpointObservationOrder: 0n,
