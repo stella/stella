@@ -28,6 +28,7 @@ import {
   libraryUsageItems,
   organizationSettings,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -419,6 +420,26 @@ const isClosedMonth = ({
 }: IsClosedMonthOptions): boolean =>
   Temporal.PlainDate.compare(lockedThrough, todayFor(zone, now)) < 0;
 
+/** Whether an upload or repair OCR run of the organization is still running. */
+const hasRunningAutomaticOcr = async (
+  tx: Pick<Transaction, "select">,
+  organizationId: SafeId<"organization">,
+): Promise<boolean> => {
+  const running = await tx
+    .select({ id: documentProcessingRuns.id })
+    .from(documentProcessingRuns)
+    .where(
+      and(
+        eq(documentProcessingRuns.organizationId, organizationId),
+        eq(documentProcessingRuns.kind, "ocr"),
+        eq(documentProcessingRuns.status, "running"),
+        inArray(documentProcessingRuns.requestSource, ["upload", "repair"]),
+      ),
+    )
+    .limit(1);
+  return running.length > 0;
+};
+
 // Shared org-settings update logic reused by the HTTP handler and the
 // `update_organization_settings` MCP tool, so both emit the identical audit event and
 // enforce the matter-pattern/padding pairing and pattern validation. Only the
@@ -618,25 +639,11 @@ export const updateOrganizationSettingsHandler = async function* ({
               now: new Date(),
             });
 
-      if (body.documentProcessingMode === DOCUMENT_PROCESSING_MODE.OFF) {
-        const runningAutomaticOcrRuns = await tx
-          .select({ id: documentProcessingRuns.id })
-          .from(documentProcessingRuns)
-          .where(
-            and(
-              eq(documentProcessingRuns.organizationId, organizationId),
-              eq(documentProcessingRuns.kind, "ocr"),
-              eq(documentProcessingRuns.status, "running"),
-              inArray(documentProcessingRuns.requestSource, [
-                "upload",
-                "repair",
-              ]),
-            ),
-          )
-          .limit(1);
-        if (runningAutomaticOcrRuns.at(0)) {
-          return { type: "automatic_ocr_running" } as const;
-        }
+      if (
+        body.documentProcessingMode === DOCUMENT_PROCESSING_MODE.OFF &&
+        (await hasRunningAutomaticOcr(tx, organizationId))
+      ) {
+        return { type: "automatic_ocr_running" } as const;
       }
 
       // Insert path needs schema defaults for any required column
