@@ -7,6 +7,7 @@ import {
   FulltextFallback,
   HEADING_CLASS,
 } from "@stll/decision-reader/document-ast-text";
+import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
 import type { HeadingLevel } from "@stll/legal-ast/document-ast";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 
@@ -191,7 +192,9 @@ describe("fallback legal text anchors", () => {
           ],
         },
         rangesByPieceId: {},
-        text: "First paragraph.\n\nSecond paragraph.",
+        paragraphs: buildFulltextParagraphBlocks(
+          "First paragraph.\n\nSecond paragraph.",
+        ),
       }),
     );
 

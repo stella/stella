@@ -1500,11 +1500,15 @@ export type SourceRecapture = {
 export type SourceReconciliation = SourceSliceWalk & {
   /** Present where rows stored without a listing can be upgraded from it. */
   recapture?: SourceRecapture | undefined;
+  /** Minimum source-wide pause after a publisher refusal, shared with the crawl. */
+  publisherRefusalHoldMs?: number | undefined;
   /**
    * Per-record content/identity signal, excluding listing coordinates and corpus-wide revisions.
    * Classify each new payload field as content/identity (include it) or traversal/repair metadata (exclude it).
    */
   revisionOf: (payload: unknown) => unknown;
+  /** Metadata field storing the last successful `revisionOf` for a document identity. */
+  storedListingRevisionKey?: string | undefined;
   /**
    * Whether a stored row counts as held only when it carries the document,
    * and not when it carries the listing metadata alone.

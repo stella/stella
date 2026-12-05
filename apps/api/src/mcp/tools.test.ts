@@ -8821,6 +8821,7 @@ describe("OpenAI-compatible MCP tools", () => {
           PUBLIC_COUNTRY_CAPABILITIES[country].caseLaw !== "admitted",
       );
       expect(uncovered).toContain("AUT");
+      expect(uncovered).toContain("COE");
       for (const country of uncovered) {
         const result = await call({ country });
         expect(result.isError).not.toBe(true);

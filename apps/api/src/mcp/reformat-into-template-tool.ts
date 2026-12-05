@@ -56,6 +56,11 @@ import {
 } from "@/api/lib/sanitize-filename";
 import type { TemplatePlanEngine } from "@/api/lib/templates/house-style/folio-contract";
 import { folioTemplatePlanEngine } from "@/api/lib/templates/house-style/folio-engine";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+  templateUse,
+} from "@/api/lib/templates/library-usage/record";
 import { recordTemplateUse } from "@/api/lib/templates/record-use";
 import {
   CHANGES_NOT_KEEPABLE_REASON,
@@ -578,6 +583,17 @@ const saveReformattedDocument = async ({
           entityId: persisted.entityId,
           entityVersionId: persisted.entityVersionId,
         },
+      });
+      await recordLibraryUses({
+        tx,
+        organizationId: context.organizationId,
+        userId: context.userId,
+        uses: [
+          templateUse(
+            templateId,
+            libraryUseOperationKey("entity-version", persisted.entityVersionId),
+          ),
+        ],
       });
     },
   });

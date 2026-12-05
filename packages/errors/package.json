@@ -7,6 +7,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./concurrent-modification-error": "./src/concurrent-modification-error.ts",
     "./script-error": "./src/script-error.ts",
     "./fingerprint-fields": "./src/fingerprint-fields.ts",
     "./exception-context": "./src/exception-context.ts",

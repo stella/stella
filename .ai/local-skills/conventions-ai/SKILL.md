@@ -94,7 +94,9 @@ fix at one layer is incomplete if another layer can discard the same state.
 ## Evals
 
 A new eval registers with the shared harness (`apps/api/evals/lib/harness.ts`)
-instead of writing its own command line, loop, or report. See
+instead of writing its own command line, loop, or report. Score with code
+first; use the harness judge only to confirm that a text says one specific
+thing, through a criterion that has cases in every locale. See
 `apps/api/evals/README.md`. [review]
 
 ## Review checklist

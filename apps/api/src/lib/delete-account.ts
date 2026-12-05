@@ -19,6 +19,7 @@ import {
   deleteDesktopEditSessionsAndHandoffs,
   deleteDesktopRunners,
   deleteFileComparisonUploads,
+  deleteLibraryUsage,
   deletePdfSigningSessions,
   deletePendingUploads,
   deletePersonalAiMemories,
@@ -392,6 +393,7 @@ export const verifyAndDeleteUser = async (
           await deletePushDevices(tx, currentUserId);
           await deleteDesktopRunners(tx, currentUserId);
           await deletePersonalRecords(tx, currentUserId);
+          await deleteLibraryUsage(tx, currentUserId);
 
           await recordAccountDeletionRequest({
             tx,

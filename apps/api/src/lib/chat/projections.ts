@@ -12,6 +12,7 @@ import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import type { DoctrineTreatment } from "@stll/api-contract/case-law-doctrine";
 import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction-warnings";
 import {
+  DECISION_BODY_UNAVAILABLE_REASON,
   DECISION_TEXT_FIELD,
   DECISION_TEXT_SOURCE,
   DECISION_TEXT_WITHHELD_REASON,
@@ -1970,6 +1971,7 @@ const caseLawDecisionProjection = v.strictObject({
   // metadata and citations below are all there is to read.
   textWithheldReason: v.optional(v.string()),
   textUnavailableReason: v.optional(v.string()),
+  bodyUnavailableReason: v.optional(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
 });
 
 /**

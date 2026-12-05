@@ -161,6 +161,7 @@ const nssPrerequisite = (request: PageRequest): Response | undefined => {
   return undefined;
 };
 
+const hudocListing = endpoint(/^\/app\/query\/results\?/u);
 const kioList = endpoint(/\/Home\/GetResults$/u);
 const kioDetail = endpoint(/\/Home\/Details\//u);
 const kioAttachment = endpoint(/\/Home\/ContentHtml\//u);
@@ -219,6 +220,7 @@ const tkZero = () =>
   publisherHtml(
     '<table><tbody id="wyszukiwanie:dataTable_data"><tr class="ui-datatable-empty-message"><td>Brak wyników</td></tr></tbody></table>',
   );
+const hudocZero = zeroJson({ resultcount: 0, results: [] });
 const nssZero = () =>
   publisherHtml("<h6>Počet nalezených záznamů: 0</h6><table></table>");
 const findokZero = () =>
@@ -462,6 +464,8 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   },
   formexCase("xml", "application/xml"),
   formexCase("zip", "application/zip"),
+  crawl("coe-echr", hudocListing, zeroPage(hudocZero)),
+  reconciliation("coe-echr", hudocListing, zeroPage(hudocZero, emptyListing)),
 ];
 
 const expectPageFailure = (
@@ -1010,6 +1014,8 @@ afterEach(() => {
 const INVALID_JSON_PATHS = new Set<PagePath>([
   "at-findok/crawl",
   "at-findok/reconciliation",
+  "coe-echr/crawl",
+  "coe-echr/reconciliation",
   "cz-ns/crawl",
   "cz-regional/crawl",
   "cz-regional/document",

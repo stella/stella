@@ -15,6 +15,7 @@ import { normalizeUnicode } from "@stll/text-normalize";
 
 import { caseLawCorpusQueryFields } from "@/api/lib/legal-search/corpus-index-read-contract";
 import {
+  caseLawCorpusFilterClauses,
   caseLawCorpusQuery,
   CORPUS_QUERY_LEAF_BUDGET,
   corpusDecisionTypeClause,
@@ -341,6 +342,48 @@ test("a type filter names every stored spelling of its kind, so an abbreviation 
 
   // A value no kind claims is matched as stated.
   expect(corpusDecisionTypeClause("jiné")).toBe('document_type:"jiné"');
+});
+
+test("French corpus type keys apply only to HUDOC jurisdiction", () => {
+  for (const [kind, spelling] of Object.entries({
+    judgment: "arrêt",
+    decision: "décision",
+  })) {
+    const literal = `document_type:${quoteCorpusValue(spelling)}`;
+    for (const requested of [kind, "other"]) {
+      expect(corpusDecisionTypeClause(requested, "CZE")).not.toContain(literal);
+      expect(corpusDecisionTypeClause(requested, "COE")).toContain(literal);
+      const global = caseLawCorpusFilterClauses({
+        documentType: requested,
+      }).join(" AND ");
+      const hudocScope = global.indexOf('(jurisdiction:"COE" AND (');
+      expect(hudocScope).toBeGreaterThan(0);
+      expect(global.slice(0, hudocScope)).not.toContain(literal);
+      expect(global.slice(hudocScope)).toContain(literal);
+    }
+    expect(corpusDecisionTypeClause(spelling, "CZE")).toBe(literal);
+  }
+});
+
+test("the filter jurisdiction keeps Czech rows with French type spellings in the base bucket", () => {
+  for (const [kind, spelling] of Object.entries({
+    judgment: "arrêt",
+    decision: "décision",
+  })) {
+    for (const documentType of [kind, "other"]) {
+      const query = caseLawCorpusQuery({
+        text: "náhrada",
+        jurisdiction: "COE",
+        filters: { jurisdiction: "CZE", documentType },
+      });
+      expect(query).toBe(
+        `("náhrada") AND jurisdiction:"CZE" AND ${corpusDecisionTypeClause(documentType)}`,
+      );
+      expect(query).not.toContain(
+        `document_type:${quoteCorpusValue(spelling)}`,
+      );
+    }
+  }
 });
 
 test("a court filter carries its partitions beside the exact court clause, never alone", () => {

@@ -6,11 +6,11 @@ import * as v from "valibot";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import { parseCaseLawDecisionPath } from "@stll/api-contract/case-law-decision-route";
 import {
-  CASE_LAW_JURISDICTIONS,
-  type CaseLawJurisdiction,
-  isCaseLawJurisdiction,
-} from "@stll/api-contract/case-law-jurisdictions";
-import { searchHistoryEntryMatch } from "@stll/api-contract/search-history-identity";
+  isSearchHistoryCountry,
+  SEARCH_HISTORY_COUNTRIES,
+  type SearchHistoryCountry,
+  searchHistoryEntryMatch,
+} from "@stll/api-contract/search-history-identity";
 import { parseStatutePath } from "@stll/api-contract/statute-route";
 import { sha256Hex } from "@stll/sha256/bun";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -94,11 +94,7 @@ const statuteDocumentIdentitySchema = v.strictObject({
 
 // Enum derives its choices without assigning a default to an omitted filter.
 export const searchHistoryCountrySchema = v.pipe(
-  v.enum(
-    Object.fromEntries(
-      CASE_LAW_JURISDICTIONS.map((country) => [country, country] as const),
-    ),
-  ),
+  v.picklist(SEARCH_HISTORY_COUNTRIES),
   v.description(
     "The jurisdiction the law pages were scoped to, as its corpus code (CZE, POL, EU).",
   ),
@@ -207,10 +203,10 @@ const statutePayloadSchema = v.object({
 const collapseWhitespace = (value: string) =>
   normalizeUnicode(value, "NFC").trim().replaceAll(/\s+/gu, " ");
 
-/** The jurisdiction a law page path names, when it names a declared one. */
-const pathCountry = (segment: string): CaseLawJurisdiction | null => {
+/** The jurisdiction a law page path names, when search history supports it. */
+const pathCountry = (segment: string): SearchHistoryCountry | null => {
   const code = segment.toUpperCase();
-  return isCaseLawJurisdiction(code) ? code : null;
+  return isSearchHistoryCountry(code) ? code : null;
 };
 
 /**
@@ -226,7 +222,7 @@ export const canonicalSearchHistoryEntry = (
   entry: SearchHistoryEntryInput,
 ): {
   entry: SearchHistoryEntryInput;
-  country: CaseLawJurisdiction | null;
+  country: SearchHistoryCountry | null;
   match: string;
 } | null => {
   switch (entry.kind) {
@@ -309,7 +305,7 @@ export type SearchHistoryUse = {
 
 type PreparedUse = {
   kind: SearchHistoryEntryInput["kind"];
-  country: CaseLawJurisdiction | null;
+  country: SearchHistoryCountry | null;
   /** When the latest use that named a jurisdiction happened. */
   countryUsedAt: Date | null;
   lookupKey: string;
@@ -522,7 +518,7 @@ const COUNTRY_IDENTITY_DOMAIN = "search-history-country:v1";
 
 /** Scoped read identities derive from the same opaque base kept by all writers. */
 const countryReadLookupKey = (
-  country: CaseLawJurisdiction,
+  country: SearchHistoryCountry,
   baseLookupKey: string,
 ) =>
   sha256Hex(`${COUNTRY_IDENTITY_DOMAIN}\u0000${country}\u0000${baseLookupKey}`);
