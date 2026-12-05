@@ -144,7 +144,10 @@ const olderMessagesPageSchema = v.object({
 });
 
 /** A page before the latest, as the thread shows it. */
-type OlderChatMessagesPage = Pick<ChatMessagesPage, "entries" | "olderCursor">;
+type OlderChatMessagesPage = Pick<
+  ChatMessagesPage,
+  "authorship" | "entries" | "olderCursor"
+>;
 
 /**
  * A message as the thread shows it: its text, an answer's texts and the
@@ -571,5 +574,6 @@ export const readOlderChatMessages = async ({
         page.authorship,
       ),
       olderCursor: page.olderCursor,
+      authorship: page.authorship,
     });
   });

@@ -1,4 +1,4 @@
-import { Suspense, use, useState } from "react";
+import { useState } from "react";
 
 import { Result } from "better-result";
 import { useRouter, useSegments } from "expo-router";
@@ -8,9 +8,13 @@ import { useTranslations } from "use-intl";
 import {
   canLeaveThread,
   type ChatThreadSeat,
+  threadPersonName,
 } from "@stll/api-contract/chat-thread-seat";
 import { CHAT_THREAD_SHARING } from "@stll/api-contract/chat-thread-shares";
-import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
+import type {
+  ChatThreadAccess,
+  ChatThreadPerson,
+} from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
@@ -25,7 +29,6 @@ import {
   changeChatThreadShares,
   sharedChatRefusalOf,
 } from "@/state/chat-thread-shares";
-import type { MemberCandidate } from "@/state/matters";
 import { useUiColors } from "@/theme";
 
 type ThreadScope = {
@@ -165,35 +168,21 @@ const LeaveButton = ({ matterId, source, threadId }: ThreadScope) => {
  */
 export const SharedChatContextNotice = ({
   seat,
-  senders,
-  source,
+  self,
 }: {
   seat: ChatThreadSeat;
-  senders: Promise<readonly MemberCandidate[] | null> | undefined;
-  source: AccessTokenSource;
+  /** The member as the chat names them, once known. */
+  self: ChatThreadPerson | undefined;
 }) => (
-  // Until the members are read, the line says only what answers leave out.
-  <Suspense fallback={<ContextNoticeLine sendsAs={null} />}>
-    <NamedContextNotice seat={seat} senders={senders} source={source} />
-  </Suspense>
+  // A co-worker's messages go in as them, so the line names whom.
+  <ContextNoticeLine
+    sendsAs={
+      seat.type === "cowork" && self !== undefined
+        ? threadPersonName(self)
+        : null
+    }
+  />
 );
-
-/** A co-worker's messages go in as them, so the line names whom. */
-const NamedContextNotice = ({
-  seat,
-  senders,
-  source,
-}: {
-  seat: ChatThreadSeat;
-  senders: Promise<readonly MemberCandidate[] | null> | undefined;
-  source: AccessTokenSource;
-}) => {
-  const members =
-    seat.type === "cowork" && senders !== undefined ? use(senders) : null;
-  const self = source.session()?.userId;
-  const sendsAs = members?.find(({ userId }) => userId === self)?.name ?? null;
-  return <ContextNoticeLine sendsAs={sendsAs} />;
-};
 
 const ContextNoticeLine = ({ sendsAs }: { sendsAs: string | null }) => {
   const t = useTranslations("chat.share");

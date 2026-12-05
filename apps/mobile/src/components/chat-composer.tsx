@@ -89,6 +89,7 @@ export const ChatComposer = ({
   onSend,
   onSteer,
   onStop,
+  placeholder,
   sendError,
   shareId,
   steerRefusal,
@@ -117,6 +118,8 @@ export const ChatComposer = ({
    */
   onSteer: ((draft: ChatDraft, onRefused: () => void) => boolean) | undefined;
   onStop: () => void;
+  /** What the empty box asks for, where it is not the usual question to stella. */
+  placeholder?: string | undefined;
   /** Why the last message was not sent, if it was not. */
   sendError: SendRefusal | undefined;
   /** Why the agent did not take the last steered message, if it did not. */
@@ -125,6 +128,7 @@ export const ChatComposer = ({
   shareId: string | undefined;
 }) => {
   const t = useTranslations("chat");
+  const prompt = placeholder ?? t("composerPlaceholder");
   const [draft, setDraft] = useState(dictated ?? "");
   useImperativeHandle(handle, () => ({
     handBack: (text: string) => {
@@ -344,10 +348,10 @@ export const ChatComposer = ({
         text={
           dictation.phase === "idle" ? (
             <Textarea
-              accessibilityLabel={t("composerPlaceholder")}
+              accessibilityLabel={prompt}
               appearance="composer"
               {...field.inputProps}
-              placeholder={t("composerPlaceholder")}
+              placeholder={prompt}
               value={draft}
             />
           ) : (

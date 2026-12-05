@@ -19,6 +19,7 @@ import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
+import type { MemberCandidate } from "@/state/matters";
 
 /** A person a shared thread names: a member with their face, or one who left. */
 const chatThreadPersonSchema = v.variant("type", [
@@ -56,6 +57,66 @@ export const chatThreadAuthorshipSchema = v.variant("type", [
     ),
   }),
 ]) satisfies v.GenericSchema<unknown, ChatThreadAuthorship>;
+
+/**
+ * Everyone a shared chat has named so far: its owner and the author of each
+ * message its pages named, kept across reads, a later read winning.
+ */
+export const namedPeople = (
+  known: ReadonlyMap<string, ChatThreadPerson>,
+  authorship: ChatThreadAuthorship,
+): ReadonlyMap<string, ChatThreadPerson> => {
+  if (authorship.type === "private") {
+    return known;
+  }
+  const people = new Map(known);
+  for (const person of [
+    authorship.owner,
+    ...authorship.authors.map(({ author }) => author),
+  ]) {
+    people.set(person.id, person);
+  }
+  return people;
+};
+
+/**
+ * Who a user id is in a shared chat: a member as the organization lists
+ * them, else as the chat's pages named them, else, once the organization's
+ * list is read and does not hold them, someone who left. Unknown while
+ * neither says, as for a co-worker who has not written yet when the
+ * organization's list cannot be read.
+ */
+export const chatThreadPersonOf = ({
+  members,
+  named,
+  userId,
+}: {
+  /** The organization's members; null when unreadable, undefined unread. */
+  readonly members: readonly MemberCandidate[] | null | undefined;
+  readonly named: ReadonlyMap<string, ChatThreadPerson>;
+  readonly userId: string;
+}): ChatThreadPerson | undefined => {
+  const person = named.get(userId);
+  // A page read after the list may say they left since.
+  if (person?.type === "former_member") {
+    return person;
+  }
+  const member = members?.find((candidate) => candidate.userId === userId);
+  if (member !== undefined) {
+    return {
+      type: "member",
+      id: member.userId,
+      name: member.name,
+      image: member.image ?? null,
+    };
+  }
+  if (person !== undefined) {
+    return person;
+  }
+  return Array.isArray(members)
+    ? { type: "former_member", id: userId }
+    : undefined;
+};
 
 /** A thread of the reader's own, shared with no one: how a new chat starts. */
 export const OWN_PRIVATE_ACCESS: ChatThreadAccess = {

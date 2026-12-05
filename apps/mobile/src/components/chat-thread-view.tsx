@@ -18,6 +18,7 @@ import type {
   ChatThreadSeat,
   QueuedMessageRights,
 } from "@stll/api-contract/chat-thread-seat";
+import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 import { Loader } from "@stll/ui/loader";
 import { StellaMark } from "@stll/ui/stella-mark";
 import { Text } from "@stll/ui/text";
@@ -75,7 +76,6 @@ import {
 import type { PendingAnswer, PendingInput } from "@/state/chat-pending-input";
 import { answerEntry } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
-import type { MemberCandidate } from "@/state/matters";
 import { useAppColors } from "@/theme";
 
 const EMPTY_PAGE: ChatMessagesPage = {
@@ -226,6 +226,18 @@ const pausedEntryOf = (
     : entries.find(({ id }) => id === pending.messageId);
 
 /**
+ * The question this phone just sent, named as the member in a shared chat,
+ * as the web names a message on its way; the stored page names it next.
+ */
+const namedOwn = (
+  entry: ChatEntry,
+  self: ChatThreadPerson | undefined,
+): ChatEntry =>
+  self === undefined || entry.role !== "user" || entry.author !== undefined
+    ? entry
+    : { ...entry, author: self };
+
+/**
  * Under the newest stored message: the turn answering now, what its run on
  * the person's computer asks, and what a paused turn waits for, answered
  * right there when the turn is the member's own.
@@ -235,11 +247,14 @@ const ThreadEnd = ({
   inputNotice,
   onAnswer,
   pending,
+  self,
   source,
   threadId,
   turn,
 }: {
   answerable: boolean;
+  /** In a shared chat, the member, who the question they just sent names. */
+  self: ChatThreadPerson | undefined;
   inputNotice: InputNotice | undefined;
   onAnswer: (reply: PendingAnswer) => void;
   pending: PendingInput | null;
@@ -251,7 +266,7 @@ const ThreadEnd = ({
   return (
     <View style={styles.live}>
       {live === null ? null : (
-        <LiveTurnView accepted={turn.accepted} turn={live} />
+        <LiveTurnView accepted={turn.accepted} self={self} turn={live} />
       )}
       {live?.answer.status === "streaming" ? (
         <LocalRunRequestCard
@@ -303,8 +318,25 @@ const ThreadMessages = ({
   const t = useTranslations("chat");
   const colors = useAppColors();
   const { end } = useSession();
+  const {
+    access,
+    actsOn,
+    queuedRightsOf,
+    read: readSeat,
+    readOlder,
+    seat,
+    personOf,
+    self,
+    shared,
+  } = useThreadSeat({ firstPage, source });
   const { cursor, entries, loadOlder, older, setEntries, showLatest } =
-    useLoadedMessages({ firstPage, matterId, source, threadId });
+    useLoadedMessages({
+      firstPage,
+      matterId,
+      onOlder: readOlder,
+      source,
+      threadId,
+    });
   const [anonymized, setAnonymized] = useState(firstPage.usedAnonymization);
   const [localRunTarget, setLocalRunTarget] = useState(
     firstPage.localRunTarget,
@@ -313,15 +345,6 @@ const ThreadMessages = ({
   const [retry, setRetry] = useState(firstPage.retry);
   const [inputNotice, setInputNotice] = useState<InputNotice>();
   const composer = useRef<ChatComposerHandle>(null);
-  const {
-    access,
-    actsOn,
-    queuedRightsOf,
-    read: readSeat,
-    seat,
-    senders,
-    shared,
-  } = useThreadSeat({ firstPage, source });
   const turn = useChatTurn({
     activeTurnId: firstPage.activeTurnId,
     activeTurnSteering: firstPage.activeTurnSteering,
@@ -554,6 +577,7 @@ const ThreadMessages = ({
             inputNotice={inputNotice}
             onAnswer={answer}
             pending={pending}
+            self={self}
             source={source}
             threadId={threadId}
             turn={turn}
@@ -591,7 +615,8 @@ const ThreadMessages = ({
         onSentByServer={followServerTurn}
         queuedRightsOf={queuedRightsOf}
         seat={seat}
-        senders={senders}
+        personOf={personOf}
+        self={self}
         shared={shared}
         source={source}
         steerOffered={steerOffered}
@@ -618,7 +643,8 @@ const ThreadBottom = ({
   onSentByServer,
   queuedRightsOf,
   seat,
-  senders,
+  personOf,
+  self,
   shared,
   source,
   steerOffered,
@@ -634,7 +660,8 @@ const ThreadBottom = ({
   onSentByServer: () => void;
   queuedRightsOf: (senderUserId: string) => QueuedMessageRights;
   seat: ChatThreadSeat;
-  senders: Promise<readonly MemberCandidate[] | null> | undefined;
+  personOf: ((userId: string) => ChatThreadPerson | undefined) | undefined;
+  self: ChatThreadPerson | undefined;
   shared: boolean;
   source: AccessTokenSource;
   steerOffered: boolean;
@@ -643,6 +670,7 @@ const ThreadBottom = ({
   waiting: boolean;
 }) => {
   const t = useTranslations("chat");
+  const tShare = useTranslations("chat.share");
   const markFailureNotice =
     markFailure === null ? null : (
       <View style={styles.markFailure}>
@@ -670,13 +698,7 @@ const ThreadBottom = ({
       {editForm}
       <View style={editForm === null ? undefined : styles.hidden}>
         {markFailureNotice}
-        {shared ? (
-          <SharedChatContextNotice
-            seat={seat}
-            senders={senders}
-            source={source}
-          />
-        ) : null}
+        {shared ? <SharedChatContextNotice seat={seat} self={self} /> : null}
         {scopeLockedFor(seat, turn.sendError) ? (
           <ContinueInOwnChatButton
             matterId={matterId}
@@ -690,7 +712,7 @@ const ThreadBottom = ({
           }}
           onSentByServer={onSentByServer}
           rightsOf={queuedRightsOf}
-          senders={shared ? senders : undefined}
+          senderOf={personOf}
           source={source}
           steerQueued={turn.steerQueued}
           thread={queueThreadOf({ busy: turn.busy, steerOffered, waiting })}
@@ -705,6 +727,10 @@ const ThreadBottom = ({
           onSend={onSend}
           onSteer={steerOffered ? turn.steer : undefined}
           onStop={turn.stop}
+          // A co-worker writes to everyone in the chat, not to stella alone.
+          placeholder={
+            seat.type === "cowork" ? tShare("coworkPlaceholder") : undefined
+          }
           sendError={turn.sendError}
           shareId={undefined}
           steerRefusal={turn.steerRefusal}
@@ -724,11 +750,14 @@ const ThreadBottom = ({
 const useLoadedMessages = ({
   firstPage,
   matterId,
+  onOlder,
   source,
   threadId,
 }: {
   firstPage: ChatMessagesPage;
   matterId: string | undefined;
+  /** Hears who each older page names. */
+  onOlder: (authorship: ChatMessagesPage["authorship"]) => void;
   source: AccessTokenSource;
   threadId: string;
 }) => {
@@ -763,6 +792,7 @@ const useLoadedMessages = ({
     });
     if (Result.isOk(page)) {
       setEntries((loaded) => prependOlderPage(loaded, page.value.entries));
+      onOlder(page.value.authorship);
       setCursor(page.value.olderCursor);
       setOlder("idle");
       return;
@@ -894,9 +924,11 @@ const sendStateOf = ({
  */
 const LiveTurnView = ({
   accepted,
+  self,
   turn,
 }: {
   accepted: boolean;
+  self: ChatThreadPerson | undefined;
   turn: LiveTurn;
 }) => {
   const colors = useAppColors();
@@ -926,7 +958,10 @@ const LiveTurnView = ({
   return (
     <View style={styles.live}>
       {turn.question === undefined ? null : (
-        <ChatMessage entry={turn.question} uploading={uploading} />
+        <ChatMessage
+          entry={namedOwn(turn.question, self)}
+          uploading={uploading}
+        />
       )}
       {/* A run that retries before it writes anything still says so. */}
       {answer.blocks.length === 0 &&

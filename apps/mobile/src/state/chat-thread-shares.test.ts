@@ -19,8 +19,10 @@ import {
   changeChatThreadShares,
   chatThreadAccessSchema,
   chatThreadAuthorshipSchema,
+  chatThreadPersonOf,
   type ChatThreadShareChange,
   continueInOwnChat,
+  namedPeople,
   readChatThreadShares,
   sharedChatRefusalOf,
 } from "./chat-thread-shares";
@@ -262,5 +264,80 @@ describe("a shared chat's refusals", () => {
       matters: [],
     });
     expect(sendRefusal(refused(undefined), false)).toBe("failed");
+  });
+});
+
+describe("who a shared chat names", () => {
+  const petra = {
+    type: "member",
+    id: "user-2",
+    name: "Petra Harbrook",
+    image: null,
+  } as const;
+  const named = namedPeople(new Map(), {
+    type: "shared",
+    owner: petra,
+    authors: [
+      { messageId: "m1", author: { type: "former_member", id: "user-9" } },
+    ],
+  });
+
+  test("names a member as the organization lists them first", () => {
+    expect(
+      chatThreadPersonOf({
+        members: [
+          {
+            userId: "user-2",
+            name: "Petra Harbrook-Nová",
+            email: "petra@example.com",
+            image: null,
+          },
+        ],
+        named,
+        userId: "user-2",
+      }),
+    ).toEqual({
+      type: "member",
+      id: "user-2",
+      name: "Petra Harbrook-Nová",
+      image: null,
+    });
+  });
+
+  test("falls back on the chat's own pages when the organization's list cannot be read", () => {
+    expect(
+      chatThreadPersonOf({ members: null, named, userId: "user-2" }),
+    ).toEqual(petra);
+    expect(
+      chatThreadPersonOf({ members: null, named, userId: "user-3" }),
+    ).toBeUndefined();
+  });
+
+  test("takes someone the read list does not hold for someone who left", () => {
+    expect(
+      chatThreadPersonOf({ members: [], named, userId: "user-3" }),
+    ).toEqual({ type: "former_member", id: "user-3" });
+  });
+
+  test("believes a page that says someone left over the list read before it", () => {
+    expect(
+      chatThreadPersonOf({
+        members: [
+          {
+            userId: "user-9",
+            name: "Jana Svobodová",
+            email: "jana@example.com",
+            image: null,
+          },
+        ],
+        named,
+        userId: "user-9",
+      }),
+    ).toEqual({ type: "former_member", id: "user-9" });
+  });
+
+  test("keeps everyone earlier pages named, a private read adding no one", () => {
+    expect(namedPeople(named, { type: "private" })).toBe(named);
+    expect([...named.keys()].toSorted()).toEqual(["user-2", "user-9"]);
   });
 });

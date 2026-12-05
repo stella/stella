@@ -9,8 +9,10 @@ import {
   CHAT_THREAD_PARTICIPANT_ROLES,
   type ChatThreadParticipantRole,
 } from "@stll/api-contract/chat-thread-shares";
+import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
+import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
@@ -100,6 +102,7 @@ const LoadedShares = ({
       : members;
   });
   const [writing, setWriting] = useState(false);
+  const [query, setQuery] = useState("");
   const saving = writing || reloading;
   const [refusal, setRefusal] = useState<string>();
 
@@ -197,6 +200,16 @@ const LoadedShares = ({
             {t("shareWithMatter")}
           </Button>
         )}
+        <Input
+          accessibilityLabel={t("searchMembers")}
+          autoCapitalize="none"
+          autoCorrect={false}
+          maxLength={SEARCH_QUERY_MAX_LENGTH}
+          onChangeText={setQuery}
+          placeholder={t("searchMembers")}
+          type="search"
+          value={query}
+        />
         <Suspense fallback={<Loader />}>
           <MemberChooser
             chosen={new Set()}
@@ -208,6 +221,7 @@ const LoadedShares = ({
                 add(candidate);
               }
             }}
+            query={query}
             self={self}
             source={source}
           />

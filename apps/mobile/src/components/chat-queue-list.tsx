@@ -32,7 +32,6 @@ import {
   steerableQueuedText,
 } from "@/state/chat-queue";
 import { sharedChatRefusalOf } from "@/state/chat-thread-shares";
-import type { MemberCandidate } from "@/state/matters";
 
 /** What the thread is doing, as Send now on a queued message reads it. */
 export type QueueThreadState =
@@ -65,33 +64,11 @@ type ChatQueueListProps = {
   /** What the member may do with a message, by who queued it. */
   readonly rightsOf: (senderUserId: string) => QueuedMessageRights;
   /**
-   * In a shared chat, the organization's members, who name each message's
-   * sender (null when they could not be read); absent in a chat no one else
-   * reads, where every message is the member's own.
+   * In a shared chat, who queued a message, when the phone knows; absent in
+   * a chat no one else reads, where every message is the member's own.
    */
-  readonly senders?: Promise<readonly MemberCandidate[] | null> | undefined;
-};
-
-/**
- * Who queued a message, as the organization names them: a member, or one
- * who has left; unknown when the members could not be read.
- */
-const senderOf = (
-  members: readonly MemberCandidate[] | null,
-  senderUserId: string,
-): ChatThreadPerson | undefined => {
-  if (members === null) {
-    return undefined;
-  }
-  const member = members.find(({ userId }) => userId === senderUserId);
-  return member === undefined
-    ? { type: "former_member", id: senderUserId }
-    : {
-        type: "member",
-        id: member.userId,
-        name: member.name,
-        image: member.image ?? null,
-      };
+  readonly senderOf?:
+    ((senderUserId: string) => ChatThreadPerson | undefined) | undefined;
 };
 
 /**
@@ -153,7 +130,7 @@ const LoadedQueue = ({
   onEdit,
   onSentByServer,
   rightsOf,
-  senders,
+  senderOf,
   source,
   steerQueued,
   thread,
@@ -165,7 +142,6 @@ const LoadedQueue = ({
   const { end } = useSession();
   const changed = useChanged();
   const { result } = use(load);
-  const members = senders === undefined ? undefined : use(senders);
   const queue = Result.isOk(result) ? result.value : null;
   const ids = queue === null ? "" : queue.items.map(({ id }) => id).join(" ");
 
@@ -410,11 +386,7 @@ const LoadedQueue = ({
           }
           on={{ edit, move, remove, sendNow }}
           rights={rightsOf(item.senderUserId)}
-          sender={
-            members === undefined
-              ? undefined
-              : senderOf(members, item.senderUserId)
-          }
+          sender={senderOf?.(item.senderUserId)}
           onPress={() => {
             setOpened((shown) => (shown === item.id ? null : item.id));
           }}

@@ -20,6 +20,7 @@ import {
   type ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
+import { useMountEffect } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 
 import { useOpenThread } from "@/components/open-thread";
@@ -27,7 +28,11 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import type { SendRefusal } from "@/state/chat-attachments";
 import type { ChatEntry, ChatMessagesPage } from "@/state/chat-messages";
-import { continueInOwnChat } from "@/state/chat-thread-shares";
+import {
+  chatThreadPersonOf,
+  continueInOwnChat,
+  namedPeople,
+} from "@/state/chat-thread-shares";
 import { listMemberCandidates } from "@/state/matters";
 import type { MemberCandidate } from "@/state/matters";
 
@@ -52,33 +57,60 @@ export const useThreadSeat = ({
   /** What the member may do with a message someone queued. */
   readonly queuedRightsOf: (senderUserId: string) => QueuedMessageRights;
   /**
-   * In a shared chat, the organization's members, read once, who name the
-   * queue's senders; undefined while no one else reads the chat.
+   * Who a user id is in this chat, as far as the phone knows (the
+   * organization's members, read once the chat is shared, and everyone the
+   * chat's pages named); undefined while no one else reads the chat.
    */
-  readonly senders: Promise<readonly MemberCandidate[] | null> | undefined;
+  readonly personOf:
+    ((userId: string) => ChatThreadPerson | undefined) | undefined;
+  /** The signed-in member as this chat names them, once known. */
+  readonly self: ChatThreadPerson | undefined;
   readonly read: (
     page: Pick<ChatMessagesPage, "access" | "authorship">,
   ) => void;
+  /** Learns who an older page names; the seat itself stays as it was. */
+  readonly readOlder: (authorship: ChatMessagesPage["authorship"]) => void;
 } => {
   const [{ access, authorship }, setPage] = useState({
     access: firstPage.access,
     authorship: firstPage.authorship,
   });
-  const readSenders = async () => {
-    const members = await listMemberCandidates({ fetch, source });
-    // Without them, the queue just names no one.
-    return Result.isOk(members) ? members.value : null;
+  const [named, setNamed] = useState(() =>
+    namedPeople(new Map(), firstPage.authorship),
+  );
+  // The organization's members: undefined until read, null when the member
+  // may not read them (the chat's own pages name its people then).
+  const [members, setMembers] = useState<
+    readonly MemberCandidate[] | null | undefined
+  >();
+  const membersAsked = useRef(false);
+  const readMembers = () => {
+    if (membersAsked.current) {
+      return;
+    }
+    membersAsked.current = true;
+    void (async () => {
+      const read = await listMemberCandidates({ fetch, source });
+      setMembers(Result.isOk(read) ? read.value : null);
+    })();
   };
-  const [senders, setSenders] = useState<
-    Promise<readonly MemberCandidate[] | null> | undefined
-  >(firstPage.authorship.type === "shared" ? readSenders : undefined);
+  useMountEffect(() => {
+    if (firstPage.authorship.type === "shared") {
+      readMembers();
+    }
+  });
   // A session another transition owns names no one, so no turn is theirs.
   const viewerUserId = source.session()?.userId ?? "";
   const seat = threadSeatOf(access);
+  const shared = authorship.type === "shared";
+  const personOf = (userId: string) =>
+    chatThreadPersonOf({ members, named, userId });
   return {
     access,
     seat,
-    shared: authorship.type === "shared",
+    shared,
+    personOf: shared ? personOf : undefined,
+    self: shared && viewerUserId !== "" ? personOf(viewerUserId) : undefined,
     queuedRightsOf: (senderUserId) =>
       queuedMessageRights({ seat, senderUserId, viewerUserId }),
     // A viewer acts on no turn, not even one they sent before their share
@@ -90,11 +122,14 @@ export const useThreadSeat = ({
         authorOf: entry?.author ?? null,
         viewerUserId,
       }),
-    senders,
+    readOlder: (older) => {
+      setNamed((known) => namedPeople(known, older));
+    },
     read: (page) => {
       setPage({ access: page.access, authorship: page.authorship });
-      if (page.authorship.type === "shared" && senders === undefined) {
-        setSenders(readSenders());
+      setNamed((known) => namedPeople(known, page.authorship));
+      if (page.authorship.type === "shared") {
+        readMembers();
       }
     },
   };
