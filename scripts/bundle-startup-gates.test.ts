@@ -560,11 +560,7 @@ describe("message catalogs at startup", () => {
   });
 
   test("an eager catalog fails the run and shows in the summary", () => {
-    const evaluation = evaluateStartup(
-      catalogs,
-      { initial: 0, pending: 0 },
-      "rebaseline",
-    );
+    const evaluation = evaluate(catalogs, { initial: 0, pending: 0 });
 
     expect(evaluation.failures.map((f) => f.title)).toEqual([
       "Message catalog at startup: src/i18n/langs/en.json",
@@ -585,9 +581,7 @@ describe("message catalogs at startup", () => {
       [chunk("lazy-b.js", { "src/i18n/langs/cs.json": 90_000 })],
     );
 
-    expect(
-      evaluateStartup(shell, { initial: 0, pending: 0 }, "rebaseline").failures,
-    ).toEqual([]);
+    expect(evaluate(shell, { initial: 0, pending: 0 }).failures).toEqual([]);
   });
 });
 
