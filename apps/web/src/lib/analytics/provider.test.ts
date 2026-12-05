@@ -16,7 +16,9 @@ type PageHarness = {
   environment: AnalyticsEnvironment;
   /** Times the SDK module was requested. */
   sdkLoads: () => number;
-  sdkPageViews: string[];
+  sdkPageViews: { path: string; pathname: string }[];
+  // The page the browser is on; navigating changes it in place, like `location`.
+  location: { href: string; origin: string; pathname: string };
   /** Resolves when the SDK has been initialised. */
   sdkInitialised: Promise<undefined>;
   idleCallbacks: IdleRequestCallback[];
@@ -29,27 +31,36 @@ const page = (posthogKey: string, inBrowser = true): PageHarness => {
     readyState: "loading",
   };
   const idleCallbacks: IdleRequestCallback[] = [];
-  const sdkPageViews: string[] = [];
+  const sdkPageViews: PageHarness["sdkPageViews"] = [];
+  const location = {
+    href: "https://app.example.test/chat/thread-1",
+    origin: "https://app.example.test",
+    pathname: "/chat/thread-1",
+  };
   const initialised = Promise.withResolvers<undefined>();
   let sdkLoads = 0;
   const sdk = (): LoadedAnalytics => {
     initialised.resolve(undefined);
     return {
-      analytics: {
-        ...noopAnalytics,
-        capturePageViewed: ({ path }) => {
-          sdkPageViews.push(path);
+      at: ({ page: { pathname } }) => ({
+        analytics: {
+          ...noopAnalytics,
+          capturePageViewed: ({ path }) => {
+            sdkPageViews.push({ path, pathname });
+          },
         },
-      },
-      captureUncaughtError: () => undefined,
-      captureQueueOverflow: () => undefined,
+        captureUncaughtError: () => undefined,
+        captureQueueOverflow: () => undefined,
+      }),
       readSessionId: () => "session-from-sdk",
     };
   };
   const browser = {
     document,
+    location,
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
+    reportError: () => undefined,
     requestIdleCallback: (callback: IdleRequestCallback) => {
       idleCallbacks.push(callback);
       return idleCallbacks.length;
@@ -76,6 +87,7 @@ const page = (posthogKey: string, inBrowser = true): PageHarness => {
     },
     sdkLoads: () => sdkLoads,
     sdkPageViews,
+    location,
     sdkInitialised: initialised.promise,
     idleCallbacks,
     finishLoading: () => {
@@ -115,18 +127,21 @@ describe("createAnalyticsValue", () => {
     expect(sdkLoads()).toBe(0);
   });
 
-  test("loads the SDK after the page load and an idle period, then replays", async () => {
+  test("loads the SDK after the page load and an idle period, then replays on the page each call was made on", async () => {
     const {
       environment,
       finishLoading,
       idleCallbacks,
+      location,
       sdkInitialised,
       sdkLoads,
       sdkPageViews,
     } = page("phc_project");
 
-    const value = createAnalyticsValue(["/chat"], environment);
-    value.analytics.capturePageViewed({ path: "/chat" });
+    const value = createAnalyticsValue(["/chat/$threadId"], environment);
+    value.analytics.capturePageViewed({ path: "/chat/$threadId" });
+    location.href = "https://app.example.test/law";
+    location.pathname = "/law";
     expect(getAnalytics()).toBe(value.analytics);
     expect(idleCallbacks).toEqual([]);
 
@@ -139,7 +154,9 @@ describe("createAnalyticsValue", () => {
     await sdkInitialised;
 
     expect(sdkLoads()).toBe(1);
-    expect(sdkPageViews).toEqual(["/chat"]);
+    expect(sdkPageViews).toEqual([
+      { path: "/chat/$threadId", pathname: "/chat/thread-1" },
+    ]);
     expect(getAnalyticsSessionId()).toBe("session-from-sdk");
   });
 });

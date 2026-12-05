@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { PostHog } from "posthog-js/dist/module.slim";
 
 import { createDeferredAnalytics } from "@/lib/analytics/deferred-analytics";
-import type { LoadedAnalytics } from "@/lib/analytics/deferred-analytics";
+import type {
+  CaptureContext,
+  LoadedAnalytics,
+} from "@/lib/analytics/deferred-analytics";
 import { noopAnalytics } from "@/lib/analytics/noop";
 import type { Analytics } from "@/lib/analytics/types";
 
@@ -13,47 +17,62 @@ type Delivery =
   | { type: "overflow"; dropped: number }
   | { type: "error"; error: unknown };
 
-type RecordingSdk = LoadedAnalytics & { deliveries: Delivery[] };
+type RecordingSdk = LoadedAnalytics & {
+  deliveries: Delivery[];
+  /** Each page view with the context the facade handed over for it. */
+  pageContexts: { path: string; context: CaptureContext }[];
+};
 
 const recordingSdk = (
   overrides: Partial<Analytics> = {},
   sessionId = "session-1",
 ): RecordingSdk => {
   const deliveries: Delivery[] = [];
+  const pageContexts: RecordingSdk["pageContexts"] = [];
   return {
     deliveries,
-    analytics: {
-      ...noopAnalytics,
-      captureError: (error) => {
-        deliveries.push({ type: "error", error });
+    pageContexts,
+    at: (context) => ({
+      analytics: {
+        ...noopAnalytics,
+        captureError: (error) => {
+          deliveries.push({ type: "error", error });
+        },
+        capturePageViewed: ({ path }) => {
+          deliveries.push({ type: "page", path });
+          pageContexts.push({ path, context });
+        },
+        identifyUser: ({ id }) => {
+          deliveries.push({ type: "identify", id });
+        },
+        captureRouteErrorLifecycle: async ({ status }) => {
+          deliveries.push({ type: "route-error", status });
+          await Promise.resolve();
+        },
+        ...overrides,
       },
-      capturePageViewed: ({ path }) => {
-        deliveries.push({ type: "page", path });
+      captureUncaughtError: (error) => {
+        deliveries.push({ type: "uncaught", error });
       },
-      identifyUser: ({ id }) => {
-        deliveries.push({ type: "identify", id });
+      captureQueueOverflow: (dropped) => {
+        deliveries.push({ type: "overflow", dropped });
       },
-      captureRouteErrorLifecycle: async ({ status }) => {
-        deliveries.push({ type: "route-error", status });
-        await Promise.resolve();
-      },
-      ...overrides,
-    },
-    captureUncaughtError: (error) => {
-      deliveries.push({ type: "uncaught", error });
-    },
-    captureQueueOverflow: (dropped) => {
-      deliveries.push({ type: "overflow", dropped });
-    },
+    }),
     readSessionId: () => sessionId,
   };
 };
 
+const ORIGIN = "https://app.example.test";
+
 type Harness = {
   deferred: ReturnType<typeof createDeferredAnalytics>;
   errorEvents: EventTarget;
+  /** Errors the facade reported instead of raising. */
+  reported: unknown[];
   fallback: RecordingSdk;
   loads: () => number;
+  /** Moves the page and the clock, as a navigation does. */
+  navigate: (pathname: string, timestamp: number) => void;
   /** Resolves the SDK module fetch; `initialise` runs when the facade calls it. */
   finishLoad: (initialise: () => LoadedAnalytics) => Promise<void>;
   failLoad: (error: unknown) => Promise<void>;
@@ -61,16 +80,30 @@ type Harness = {
 
 const harness = (queueLimit?: number): Harness => {
   const errorEvents = new EventTarget();
+  const reported: unknown[] = [];
   const fallback = recordingSdk({}, "never");
   const module = Promise.withResolvers<() => LoadedAnalytics>();
   let loads = 0;
+  let current = { pathname: "/", timestamp: 0 };
   const deferred = createDeferredAnalytics({
     loadSdk: async () => {
       loads += 1;
       return module.promise;
     },
     fallback,
-    errorEvents,
+    errorEvents: Object.assign(errorEvents, {
+      reportError: (error: unknown) => {
+        reported.push(error);
+      },
+    }),
+    readContext: () => ({
+      timestamp: new Date(current.timestamp),
+      page: {
+        href: `${ORIGIN}${current.pathname}`,
+        origin: ORIGIN,
+        pathname: current.pathname,
+      },
+    }),
     ...(queueLimit === undefined ? {} : { queueLimit }),
   });
   // The facade settles in the continuation after the module promise.
@@ -82,8 +115,12 @@ const harness = (queueLimit?: number): Harness => {
   return {
     deferred,
     errorEvents,
+    reported,
     fallback,
     loads: () => loads,
+    navigate: (pathname, timestamp) => {
+      current = { pathname, timestamp };
+    },
     finishLoad: async (initialise) => {
       module.resolve(initialise);
       await flush();
@@ -118,10 +155,6 @@ describe("deferred analytics", () => {
     const sdk = recordingSdk();
 
     deferred.analytics.capturePageViewed({ path: "/chat" });
-    deferred.analytics.identifyUser({
-      id: "user-1",
-      activeOrganizationId: "org-1",
-    });
     deferred.start();
     deferred.analytics.capturePageViewed({ path: "/law" });
     expect(sdk.deliveries).toEqual([]);
@@ -131,9 +164,36 @@ describe("deferred analytics", () => {
 
     expect(sdk.deliveries).toEqual([
       { type: "page", path: "/chat" },
-      { type: "identify", id: "user-1" },
       { type: "page", path: "/law" },
       { type: "page", path: "/settings" },
+    ]);
+  });
+
+  test("replays each call with the page and time it was made at", async () => {
+    const { deferred, finishLoad, navigate } = harness();
+    const sdk = recordingSdk();
+
+    navigate("/workspaces/ws_a", 1000);
+    deferred.analytics.capturePageViewed({ path: "/workspaces/$workspaceId" });
+    navigate("/law/cz", 2000);
+    deferred.analytics.capturePageViewed({ path: "/law/$country" });
+    navigate("/settings", 9000);
+    deferred.start();
+    await finishLoad(() => sdk);
+
+    expect(
+      sdk.pageContexts.map(({ path, context }) => ({
+        path,
+        pathname: context.page.pathname,
+        timestamp: context.timestamp.getTime(),
+      })),
+    ).toEqual([
+      {
+        path: "/workspaces/$workspaceId",
+        pathname: "/workspaces/ws_a",
+        timestamp: 1000,
+      },
+      { path: "/law/$country", pathname: "/law/cz", timestamp: 2000 },
     ]);
   });
 
@@ -184,6 +244,76 @@ describe("deferred analytics", () => {
     ]);
   });
 
+  test("replays a full queue within the SDK's client rate-limit burst", async () => {
+    // The SDK's own limiter, as configured by default: replaying more events
+    // in one task than its burst allows would drop the excess silently.
+    const burst = new PostHog().rateLimiter.captureEventsBurstLimit;
+    const { deferred, finishLoad } = harness();
+    const sdk = recordingSdk();
+
+    deferred.analytics.identifyUser({
+      id: "user-1",
+      activeOrganizationId: "org-1",
+    });
+    for (let index = 0; index < burst * 2; index += 1) {
+      deferred.analytics.capturePageViewed({ path: `/${index}` });
+    }
+    deferred.start();
+    await finishLoad(() => sdk);
+
+    expect(sdk.deliveries.filter(({ type }) => type === "overflow")).toEqual([
+      { type: "overflow", dropped: expect.any(Number) },
+    ]);
+    // Every delivery is one event: the replayed calls, the identity, and the
+    // overflow report together leave room in the burst for what the SDK
+    // captures as it starts.
+    expect(sdk.deliveries.length).toBeLessThan(burst);
+  });
+
+  test("applies the latest identity before the replay, whatever the queue dropped", async () => {
+    const { deferred, finishLoad } = harness(3);
+    let user: string | undefined;
+    const identityCalls: string[] = [];
+    const attributed: { path: string; user: string | undefined }[] = [];
+    const sdk = recordingSdk({
+      identifyUser: ({ id }) => {
+        identityCalls.push(`identify:${id}`);
+        user = id;
+      },
+      reset: () => {
+        identityCalls.push("reset");
+        user = undefined;
+      },
+      capturePageViewed: ({ path }) => {
+        attributed.push({ path, user });
+      },
+    });
+
+    deferred.analytics.identifyUser({
+      id: "user-0",
+      activeOrganizationId: "org-1",
+    });
+    deferred.analytics.reset({ onlyIfIdentified: true });
+    deferred.analytics.identifyUser({
+      id: "user-1",
+      activeOrganizationId: "org-1",
+    });
+    for (const path of ["/1", "/2", "/3", "/4", "/5"]) {
+      deferred.analytics.capturePageViewed({ path });
+    }
+    deferred.start();
+    await finishLoad(() => sdk);
+
+    // The sign-out ahead of the latest sign-in is kept; the earlier sign-in
+    // it superseded is not.
+    expect(identityCalls).toEqual(["reset", "identify:user-1"]);
+    expect(attributed).toEqual([
+      { path: "/3", user: "user-1" },
+      { path: "/4", user: "user-1" },
+      { path: "/5", user: "user-1" },
+    ]);
+  });
+
   test("settles a queued route error capture when the replayed call settles", async () => {
     const { deferred, finishLoad } = harness();
     const sent = Promise.withResolvers<undefined>();
@@ -208,6 +338,24 @@ describe("deferred analytics", () => {
     sent.resolve(undefined);
     await capture;
     expect(settled).toBe(true);
+  });
+
+  test("settles a queued route error capture whose target throws, and reports the throw", async () => {
+    const { deferred, finishLoad, reported } = harness();
+    const thrown = new Error("capture threw");
+    const sdk = recordingSdk({
+      captureRouteErrorLifecycle: () => {
+        throw thrown;
+      },
+    });
+    const capture = deferred.analytics.captureRouteErrorLifecycle(
+      routeErrorProperties("retry_started"),
+    );
+    deferred.start();
+    await finishLoad(() => sdk);
+    // Settles: a rejection would throw here and a hang would time out.
+    await capture;
+    expect(reported).toEqual([thrown]);
   });
 
   test("settles a dropped route error capture through the fallback", async () => {

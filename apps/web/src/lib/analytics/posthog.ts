@@ -10,6 +10,7 @@ import {
 } from "posthog-js/dist/extension-bundles";
 import { posthog } from "posthog-js/dist/module.slim";
 import type {
+  BeforeSendFn,
   CaptureResult,
   ResetOptions,
   SupportedWebVitalsMetrics,
@@ -25,7 +26,11 @@ import { MAX_EXCEPTION_CAUSE_DEPTH } from "@stll/errors/exception-cause-chain";
 
 import { env } from "@/env";
 import { sanitizeHandoffUrl } from "@/lib/account/handoff-url";
-import type { LoadedAnalytics } from "@/lib/analytics/deferred-analytics";
+import type {
+  CaptureContext,
+  ContextualAnalytics,
+  LoadedAnalytics,
+} from "@/lib/analytics/deferred-analytics";
 import { normalizeTelemetryErrorTypeName } from "@/lib/analytics/error-diagnostics";
 import { isErrorReference } from "@/lib/analytics/error-reference";
 import {
@@ -704,10 +709,21 @@ const isExternalReferrer = (value: unknown, host: unknown): boolean => {
   }
 };
 
+// The last page view sent, by its event id. The SDK names the previous page
+// view by id and by the live pathname at the time it was captured; a page view
+// replayed after a navigation would carry the wrong pathname, so the id is
+// what attributes `$prev_pageview_pathname`.
+type SentPageView = { id: string; template: string };
+
+type SdkUrlContextOptions = {
+  history: RouteTemplateHistory;
+  urlSource: SdkUrlSource;
+  lastPageView: SentPageView | undefined;
+};
+
 const sanitizeSdkUrlContext = (
   event: CaptureResult,
-  history: RouteTemplateHistory,
-  urlSource: SdkUrlSource,
+  { history, urlSource, lastPageView }: SdkUrlContextOptions,
 ): CaptureResult => {
   const properties: Record<string, unknown> = { ...event.properties };
   // `document.title` can carry document or matter names.
@@ -721,13 +737,10 @@ const sanitizeSdkUrlContext = (
       properties["$pathname"] = current.pathname;
     }
   }
-  const previousPath = properties["$prev_pageview_pathname"];
   delete properties["$prev_pageview_pathname"];
-  if (typeof previousPath === "string") {
-    const template = history.get(previousPath);
-    if (template !== undefined) {
-      properties["$prev_pageview_pathname"] = template;
-    }
+  const previousId: unknown = properties["$prev_pageview_id"];
+  if (typeof previousId === "string" && previousId === lastPageView?.id) {
+    properties["$prev_pageview_pathname"] = lastPageView.template;
   }
   const entry = templateUrl(history, properties["$session_entry_url"]);
   delete properties["$session_entry_url"];
@@ -855,58 +868,97 @@ const transportFailureKind = (error: unknown): APIError["transportKind"] => {
   return undefined;
 };
 
-const captureError: Analytics["captureError"] = (
-  error,
-  { fingerprintKey, scope, context },
+// A call's context replaces what the SDK would stamp from the live location,
+// which a queued call replays on another page from.
+const pageProperties = ({ page }: CaptureContext) => ({
+  $current_url: page.href,
+  $pathname: page.pathname,
+});
+
+const captureAt = (
+  captureContext: CaptureContext,
+  event: WebAnalyticsEvent,
+  properties: Record<string, unknown>,
 ) => {
-  // Transport failures have no HTTP response and describe client connectivity,
-  // not an application exception. Keep the fixed query owner and kind only:
-  // neither a resolved URL nor request/user content belongs in this signal.
-  const transportKind = transportFailureKind(error);
-  if (transportKind !== undefined) {
-    posthog.capture(WEB_ANALYTICS_EVENTS.clientTransient, {
-      query_owner: fingerprintKey,
-      transport_kind: transportKind,
-    });
-    return;
-  }
-  // A cancelled request is expected control flow, not an operational failure.
-  if (isCancellation(error)) {
-    return;
-  }
-  // A mistyped or expired code is the form's to answer, wherever it is captured:
-  // the status and code the tracker keeps cannot tell this 400 from a defect.
-  if (isTypedCodeRefusal(error)) {
-    return;
-  }
-  // Cheap guards before the SDK call: a stray `captureError(null)`
-  // or `captureError(undefined)` would otherwise reach PostHog as
-  // `Error: "undefined"` noise that the `before_send` filter then
-  // has to clean up.
-  if (
-    error === null ||
-    error === undefined ||
-    error instanceof CancelledError
-  ) {
-    return;
-  }
-  logDevError(error, devErrorContext(context));
-  const identity = capturedExceptionIdentity(error);
-  captureRedactedException(error, (redacted) => {
-    posthog.captureException(redacted, {
-      exception_key: fingerprintKey,
-      exception_scope: fingerprintExceptionScope(scope),
-      exception_error_types: identity.types,
-      exception_fields: identity.fields,
-      ...(identity.status === "read_failed"
-        ? { exception_identity_status: identity.status }
-        : {}),
-      ...errorContextProperties(context),
-      ...telemetryAreaProperty(error),
-      ...apiErrorTelemetryProperties(error),
-    });
-  });
+  posthog.capture(
+    event,
+    { ...pageProperties(captureContext), ...properties },
+    { timestamp: captureContext.timestamp },
+  );
 };
+
+// `captureException` takes no capture options, so the time an error was
+// captured rides as a property that `before_send` moves onto the event; the
+// exception sanitizer rebuilds the properties without it.
+const CAPTURED_AT_PROPERTY = "captured_at";
+
+const exceptionContextProperties = (captureContext: CaptureContext) => ({
+  ...pageProperties(captureContext),
+  [CAPTURED_AT_PROPERTY]: captureContext.timestamp.getTime(),
+});
+
+const withCaptureTime = (event: CaptureResult): CaptureResult => {
+  const capturedAt: unknown = event.properties[CAPTURED_AT_PROPERTY];
+  return typeof capturedAt === "number"
+    ? { ...event, timestamp: new Date(capturedAt) }
+    : event;
+};
+
+const captureErrorAt =
+  (captureContext: CaptureContext): Analytics["captureError"] =>
+  (error, { fingerprintKey, scope, context }) => {
+    // Transport failures have no HTTP response and describe client
+    // connectivity, not an application exception. Keep the fixed query owner
+    // and kind only: neither a resolved URL nor request/user content belongs
+    // in this signal.
+    const transportKind = transportFailureKind(error);
+    if (transportKind !== undefined) {
+      captureAt(captureContext, WEB_ANALYTICS_EVENTS.clientTransient, {
+        query_owner: fingerprintKey,
+        transport_kind: transportKind,
+      });
+      return;
+    }
+    // A cancelled request is expected control flow, not an operational
+    // failure.
+    if (isCancellation(error)) {
+      return;
+    }
+    // A mistyped or expired code is the form's to answer, wherever it is
+    // captured: the status and code the tracker keeps cannot tell this 400
+    // from a defect.
+    if (isTypedCodeRefusal(error)) {
+      return;
+    }
+    // Cheap guards before the SDK call: a stray `captureError(null)`
+    // or `captureError(undefined)` would otherwise reach PostHog as
+    // `Error: "undefined"` noise that the `before_send` filter then
+    // has to clean up.
+    if (
+      error === null ||
+      error === undefined ||
+      error instanceof CancelledError
+    ) {
+      return;
+    }
+    logDevError(error, devErrorContext(context));
+    const identity = capturedExceptionIdentity(error);
+    captureRedactedException(error, (redacted) => {
+      posthog.captureException(redacted, {
+        ...exceptionContextProperties(captureContext),
+        exception_key: fingerprintKey,
+        exception_scope: fingerprintExceptionScope(scope),
+        exception_error_types: identity.types,
+        exception_fields: identity.fields,
+        ...(identity.status === "read_failed"
+          ? { exception_identity_status: identity.status }
+          : {}),
+        ...errorContextProperties(context),
+        ...telemetryAreaProperty(error),
+        ...apiErrorTelemetryProperties(error),
+      });
+    });
+  };
 
 /**
  * Initialize PostHog and return an Analytics adapter.
@@ -930,7 +982,7 @@ type CreatePostHogAnalyticsOptions = {
 
 // Events whose properties are already typed for PostHog go straight to the
 // SDK; keeping them out of the factory keeps its body to the stateful parts.
-const forwardedCaptures: Pick<
+type ForwardedCaptures = Pick<
   Analytics,
   | "capturePageHangSuspected"
   | "captureLongAnimationFrame"
@@ -943,40 +995,154 @@ const forwardedCaptures: Pick<
   | "captureFollowupShown"
   | "captureFollowupSelected"
   | "captureKeyActionTiming"
-> = {
+>;
+
+const forwardedCapturesAt = (
+  captureContext: CaptureContext,
+): ForwardedCaptures => ({
   capturePageHangSuspected: (properties) => {
-    posthog.capture(WEB_ANALYTICS_EVENTS.pageHangSuspected, properties);
+    captureAt(
+      captureContext,
+      WEB_ANALYTICS_EVENTS.pageHangSuspected,
+      properties,
+    );
   },
   captureLongAnimationFrame: (properties) => {
-    posthog.capture(WEB_ANALYTICS_EVENTS.longAnimationFrame, properties);
+    captureAt(
+      captureContext,
+      WEB_ANALYTICS_EVENTS.longAnimationFrame,
+      properties,
+    );
   },
   captureGuideStepSkipped: (properties) => {
-    posthog.capture(WEB_ANALYTICS_EVENTS.guideStepSkipped, properties);
+    captureAt(
+      captureContext,
+      WEB_ANALYTICS_EVENTS.guideStepSkipped,
+      properties,
+    );
   },
   captureFeedbackDialogOpened: (properties) => {
-    posthog.capture(WEB_ANALYTICS_EVENTS.feedbackDialogOpened, properties);
+    captureAt(
+      captureContext,
+      WEB_ANALYTICS_EVENTS.feedbackDialogOpened,
+      properties,
+    );
   },
   captureFeedbackReportSubmitted: (properties) => {
-    posthog.capture(WEB_ANALYTICS_EVENTS.feedbackReportSubmitted, properties);
+    captureAt(
+      captureContext,
+      WEB_ANALYTICS_EVENTS.feedbackReportSubmitted,
+      properties,
+    );
   },
   captureProvisionPlacementGaps: (properties) => {
-    posthog.capture(WEB_ANALYTICS_EVENTS.provisionPlacementGaps, properties);
+    captureAt(
+      captureContext,
+      WEB_ANALYTICS_EVENTS.provisionPlacementGaps,
+      properties,
+    );
   },
   captureCaseLawAnalysisTiming: (properties) => {
-    posthog.capture(WEB_ANALYTICS_EVENTS.caseLawAnalysisTiming, properties);
+    captureAt(
+      captureContext,
+      WEB_ANALYTICS_EVENTS.caseLawAnalysisTiming,
+      properties,
+    );
   },
   captureInspectorRestoreRecovered: (properties) => {
-    posthog.capture(WEB_ANALYTICS_EVENTS.inspectorRestoreRecovered, properties);
+    captureAt(
+      captureContext,
+      WEB_ANALYTICS_EVENTS.inspectorRestoreRecovered,
+      properties,
+    );
   },
   captureFollowupShown: (properties) => {
-    posthog.capture(WEB_ANALYTICS_EVENTS.followupShown, properties);
+    captureAt(captureContext, WEB_ANALYTICS_EVENTS.followupShown, properties);
   },
   captureFollowupSelected: (properties) => {
-    posthog.capture(WEB_ANALYTICS_EVENTS.followupSelected, properties);
+    captureAt(
+      captureContext,
+      WEB_ANALYTICS_EVENTS.followupSelected,
+      properties,
+    );
   },
   captureKeyActionTiming: (properties) => {
-    posthog.capture(WEB_ANALYTICS_EVENTS.keyActionTimed, properties);
+    captureAt(captureContext, WEB_ANALYTICS_EVENTS.keyActionTimed, properties);
   },
+});
+
+type BeforeSendOptions = {
+  history: RouteTemplateHistory;
+  routeTemplates: readonly string[];
+  localDebugEnabled: boolean;
+};
+
+const createBeforeSend = ({
+  history,
+  routeTemplates,
+  localDebugEnabled,
+}: BeforeSendOptions): BeforeSendFn => {
+  let lastPageView: SentPageView | undefined;
+  return (event) => {
+    if (import.meta.env.DEV && !localDebugEnabled) {
+      return null;
+    }
+    if (!isWebAnalyticsEvent(event.event)) {
+      return null;
+    }
+    switch (event.event) {
+      case WEB_ANALYTICS_EVENTS.exception:
+        return isNoiseException(event)
+          ? null
+          : sanitizeExceptionEvent(withCaptureTime(event), history);
+      case WEB_ANALYTICS_EVENTS.routeErrorRecovery:
+        return routeErrorLifecycleSanitizer?.(event) ?? null;
+      case WEB_ANALYTICS_EVENTS.pageHangSuspected:
+      case WEB_ANALYTICS_EVENTS.longAnimationFrame:
+        return sanitizeHangDiagnosticEvent({
+          event,
+          appUrl: env.VITE_PUBLIC_APP_URL,
+          routeTemplates,
+        });
+      case WEB_ANALYTICS_EVENTS.webVitals:
+        return sanitizeWebVitalsEvent(event, history);
+      case WEB_ANALYTICS_EVENTS.pageViewed: {
+        const sanitized = sanitizeSdkUrlContext(event, {
+          history,
+          urlSource: "route-template",
+          lastPageView,
+        });
+        const template: unknown = sanitized.properties["$pathname"];
+        lastPageView =
+          typeof template === "string"
+            ? { id: event.uuid, template }
+            : undefined;
+        return sanitized;
+      }
+      case WEB_ANALYTICS_EVENTS.pageLeft:
+      case WEB_ANALYTICS_EVENTS.identify:
+      case WEB_ANALYTICS_EVENTS.guideStepSkipped:
+      case WEB_ANALYTICS_EVENTS.feedbackDialogOpened:
+      case WEB_ANALYTICS_EVENTS.feedbackReportSubmitted:
+      case WEB_ANALYTICS_EVENTS.provisionPlacementGaps:
+      case WEB_ANALYTICS_EVENTS.caseLawAnalysisTiming:
+      case WEB_ANALYTICS_EVENTS.inspectorRestoreRecovered:
+      case WEB_ANALYTICS_EVENTS.followupShown:
+      case WEB_ANALYTICS_EVENTS.followupSelected:
+      case WEB_ANALYTICS_EVENTS.keyActionTimed:
+      case WEB_ANALYTICS_EVENTS.clientTransient:
+      case WEB_ANALYTICS_EVENTS.queueOverflow:
+        return sanitizeSdkUrlContext(event, {
+          history,
+          urlSource: "resolved",
+          lastPageView,
+        });
+      default: {
+        event.event satisfies never;
+        return panic(`Unhandled event: ${String(event.event)}`);
+      }
+    }
+  };
 };
 
 export const createPostHogAnalytics = ({
@@ -1028,59 +1194,11 @@ export const createPostHogAnalytics = ({
       // duration from; the default ties it to `capture_pageview`, which stays
       // off because page views are captured manually with route templates.
       capture_pageleave: true,
-      before_send: (event) => {
-        if (import.meta.env.DEV && !localDebugEnabled) {
-          return null;
-        }
-        if (!isWebAnalyticsEvent(event.event)) {
-          return null;
-        }
-        switch (event.event) {
-          case WEB_ANALYTICS_EVENTS.exception:
-            return isNoiseException(event)
-              ? null
-              : sanitizeExceptionEvent(event, routeTemplateHistory);
-          case WEB_ANALYTICS_EVENTS.routeErrorRecovery:
-            return routeErrorLifecycleSanitizer?.(event) ?? null;
-          case WEB_ANALYTICS_EVENTS.pageHangSuspected:
-          case WEB_ANALYTICS_EVENTS.longAnimationFrame:
-            return sanitizeHangDiagnosticEvent({
-              event,
-              appUrl: env.VITE_PUBLIC_APP_URL,
-              routeTemplates,
-            });
-          case WEB_ANALYTICS_EVENTS.webVitals:
-            return sanitizeWebVitalsEvent(event, routeTemplateHistory);
-          case WEB_ANALYTICS_EVENTS.pageViewed:
-            return sanitizeSdkUrlContext(
-              event,
-              routeTemplateHistory,
-              "route-template",
-            );
-          case WEB_ANALYTICS_EVENTS.pageLeft:
-          case WEB_ANALYTICS_EVENTS.identify:
-          case WEB_ANALYTICS_EVENTS.guideStepSkipped:
-          case WEB_ANALYTICS_EVENTS.feedbackDialogOpened:
-          case WEB_ANALYTICS_EVENTS.feedbackReportSubmitted:
-          case WEB_ANALYTICS_EVENTS.provisionPlacementGaps:
-          case WEB_ANALYTICS_EVENTS.caseLawAnalysisTiming:
-          case WEB_ANALYTICS_EVENTS.inspectorRestoreRecovered:
-          case WEB_ANALYTICS_EVENTS.followupShown:
-          case WEB_ANALYTICS_EVENTS.followupSelected:
-          case WEB_ANALYTICS_EVENTS.keyActionTimed:
-          case WEB_ANALYTICS_EVENTS.clientTransient:
-          case WEB_ANALYTICS_EVENTS.queueOverflow:
-            return sanitizeSdkUrlContext(
-              event,
-              routeTemplateHistory,
-              "resolved",
-            );
-          default: {
-            event.event satisfies never;
-            return panic(`Unhandled event: ${String(event.event)}`);
-          }
-        }
-      },
+      before_send: createBeforeSend({
+        history: routeTemplateHistory,
+        routeTemplates,
+        localDebugEnabled,
+      }),
     });
   }
 
@@ -1125,54 +1243,7 @@ export const createPostHogAnalytics = ({
     posthog.identify(userId);
   };
 
-  const analytics: Analytics = {
-    captureError,
-    capturePageViewed: ({ path }) => {
-      // `path` is the matched route template (`/workspaces/$workspaceId`),
-      // never a resolved URL. Overriding the SDK's own `$current_url` and
-      // `$pathname` with the template keeps resource ids out of analytics
-      // while letting web analytics aggregate by page. DOM types claim
-      // `location` always exists, but during SSR it does not; the `in` check
-      // is the runtime truth the types cannot express.
-      const hasLocation = "location" in globalThis;
-      if (hasLocation) {
-        recordRouteTemplate(
-          routeTemplateHistory,
-          globalThis.location.pathname,
-          path,
-        );
-      }
-      posthog.capture(WEB_ANALYTICS_EVENTS.pageViewed, {
-        ...(hasLocation
-          ? { $current_url: `${globalThis.location.origin}${path}` }
-          : {}),
-        $pathname: path,
-        path,
-      });
-    },
-    ...forwardedCaptures,
-    captureRouteErrorLifecycle: async (properties) =>
-      import("@/lib/analytics/posthog-route-error")
-        .then((module) => {
-          routeErrorLifecycleSanitizer =
-            module.sanitizeRouteErrorLifecycleEvent;
-          return module.captureRouteErrorLifecycle(posthog, properties);
-        })
-        .catch((error: unknown) => {
-          analytics.captureError(error, {
-            fingerprintKey:
-              "createPostHogAnalytics.captureRouteErrorLifecycle:failure",
-            scope: {
-              type: "handler",
-              handlerId:
-                "createPostHogAnalytics.captureRouteErrorLifecycle:failure",
-            },
-            context: {
-              operation: "posthog.route-error-lifecycle",
-              type: "detached",
-            },
-          });
-        }),
+  const identityCalls: Pick<Analytics, "identifyUser" | "reset"> = {
     identifyUser: (user) => {
       const distinctId = posthog.get_distinct_id();
 
@@ -1202,20 +1273,80 @@ export const createPostHogAnalytics = ({
     },
   };
 
+  const at = (captureContext: CaptureContext): ContextualAnalytics => {
+    const captureError = captureErrorAt(captureContext);
+    return {
+      analytics: {
+        captureError,
+        capturePageViewed: ({ path }) => {
+          // `path` is the matched route template (`/workspaces/$workspaceId`),
+          // never a resolved URL. Overriding the SDK's own `$current_url` and
+          // `$pathname` with the template keeps resource ids out of analytics
+          // while letting web analytics aggregate by page. The resolved path
+          // is the one the call was made on, so a page view replayed after a
+          // navigation still maps its own path.
+          recordRouteTemplate(
+            routeTemplateHistory,
+            captureContext.page.pathname,
+            path,
+          );
+          captureAt(captureContext, WEB_ANALYTICS_EVENTS.pageViewed, {
+            $current_url: `${captureContext.page.origin}${path}`,
+            $pathname: path,
+            path,
+          });
+        },
+        ...forwardedCapturesAt(captureContext),
+        captureRouteErrorLifecycle: async (properties) =>
+          import("@/lib/analytics/posthog-route-error")
+            .then((module) => {
+              routeErrorLifecycleSanitizer =
+                module.sanitizeRouteErrorLifecycleEvent;
+              return captureAt(
+                captureContext,
+                WEB_ANALYTICS_EVENTS.routeErrorRecovery,
+                module.routeErrorLifecycleEventProperties(properties),
+              );
+            })
+            .catch((error: unknown) => {
+              captureError(error, {
+                fingerprintKey:
+                  "createPostHogAnalytics.captureRouteErrorLifecycle:failure",
+                scope: {
+                  type: "handler",
+                  handlerId:
+                    "createPostHogAnalytics.captureRouteErrorLifecycle:failure",
+                },
+                context: {
+                  operation: "posthog.route-error-lifecycle",
+                  type: "detached",
+                },
+              });
+            }),
+        ...identityCalls,
+      },
+      // The raw error, as the SDK's own autocapture sends it: `before_send`
+      // applies the noise filters to its message before the sanitizer blanks
+      // it, and with no declared owner the key comes from first-party frames.
+      captureUncaughtError: (error) => {
+        if (error === null || error === undefined) {
+          return;
+        }
+        posthog.captureException(
+          error,
+          exceptionContextProperties(captureContext),
+        );
+      },
+      captureQueueOverflow: (dropped) => {
+        captureAt(captureContext, WEB_ANALYTICS_EVENTS.queueOverflow, {
+          dropped,
+        });
+      },
+    };
+  };
+
   return {
-    analytics,
-    // The raw error, as the SDK's own autocapture sends it: `before_send`
-    // applies the noise filters to its message before the sanitizer blanks
-    // it, and with no declared owner the key comes from first-party frames.
-    captureUncaughtError: (error) => {
-      if (error === null || error === undefined) {
-        return;
-      }
-      posthog.captureException(error);
-    },
-    captureQueueOverflow: (dropped) => {
-      posthog.capture(WEB_ANALYTICS_EVENTS.queueOverflow, { dropped });
-    },
+    at,
     readSessionId: () => posthog.get_session_id() || undefined,
   };
 };

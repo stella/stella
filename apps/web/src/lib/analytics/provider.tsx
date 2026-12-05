@@ -4,7 +4,11 @@ import { shouldEnablePostHog } from "@stll/analytics-config";
 
 import { env } from "@/env";
 import { createDeferredAnalytics } from "@/lib/analytics/deferred-analytics";
-import type { LoadedAnalytics } from "@/lib/analytics/deferred-analytics";
+import type {
+  CaptureContext,
+  LoadedAnalytics,
+  PageSnapshot,
+} from "@/lib/analytics/deferred-analytics";
 import { noopAnalytics } from "@/lib/analytics/noop";
 import type { createPostHogAnalytics } from "@/lib/analytics/posthog";
 import type { Analytics } from "@/lib/analytics/types";
@@ -26,9 +30,12 @@ export type AnalyticsValue = {
 
 type AnalyticsBrowser = Pick<
   Window,
-  "addEventListener" | "removeEventListener"
+  "addEventListener" | "removeEventListener" | "reportError"
 > &
-  IdleScheduler & { document: Pick<Document, "readyState"> };
+  IdleScheduler & {
+    document: Pick<Document, "readyState">;
+    location: PageSnapshot;
+  };
 
 /** Where analytics runs and how it reaches the SDK. */
 type AnalyticsEnvironment = {
@@ -50,11 +57,24 @@ type AnalyticsEnvironment = {
 const SDK_LOAD_IDLE_TIMEOUT_MS = 5000;
 
 const noopLoadedAnalytics: LoadedAnalytics = {
-  analytics: noopAnalytics,
-  captureUncaughtError: () => undefined,
-  captureQueueOverflow: () => undefined,
+  at: () => ({
+    analytics: noopAnalytics,
+    captureUncaughtError: () => undefined,
+    captureQueueOverflow: () => undefined,
+  }),
   readSessionId: () => undefined,
 };
+
+// Copies the fields: `location` is live, and a queued call must keep the page
+// it was made on.
+const readPageContext = (location: PageSnapshot): CaptureContext => ({
+  timestamp: new Date(),
+  page: {
+    href: location.href,
+    origin: location.origin,
+    pathname: location.pathname,
+  },
+});
 
 const pageEnvironment = (): AnalyticsEnvironment => ({
   posthog: {
@@ -100,6 +120,7 @@ export const createAnalyticsValue = (
     },
     fallback: noopLoadedAnalytics,
     errorEvents: browser,
+    readContext: () => readPageContext(browser.location),
   });
   // `load` marks the end of the startup downloads; the idle callback then
   // waits out hydration's scheduler work, which leaves no idle period.
