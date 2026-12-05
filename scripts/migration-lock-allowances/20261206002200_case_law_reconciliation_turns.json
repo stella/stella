@@ -1,0 +1,8 @@
+{
+  "add-column": "The lease marker is a nullable boolean without a default. Adding it to case_law_sources rewrites no rows.",
+  "create-table": "The new tables are empty and foreign key creation scans no data. Locks on referenced relations use the one-second timeout.",
+  "row-level-security": "The migration enables RLS before any new table has a row or reader.",
+  "create-policy": "The migration creates policies while the new tables are empty.",
+  "create-index": "The new tables have no rows when the migration creates the expiry and request-day indexes.",
+  "create-table-references": "Foreign keys reference case_law_sources and a new walk table. The relations created here are empty, and lock acquisition is bounded to one second."
+}

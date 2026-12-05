@@ -57,12 +57,11 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import {
-  RECONCILIATION_INGEST_BUDGET_MS,
-  RECONCILIATION_LISTING_WORST_CASE_MS,
-  RECONCILIATION_UNIT_SETTLE_MS,
+  expireReconciliationContinuations,
   runReconciliationWorkUnit,
   type SliceRetrySchedule,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
+import { createReconciliationTurnHealth } from "@/api/handlers/case-law/ingestion/reconciliation-turn";
 import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
@@ -339,13 +338,6 @@ const SEARCH_INDEX_HARD_DEADLINE_MS = Math.max(
     (LEGAL_ATLAS_RUNNER_ENV.dbBackfillTransactionTimeoutMs +
       BACKFILL_DEADLINE_TRANSACTION_GRACE_MS),
 );
-// Process backstop for the turn supervisor itself, after its deadline and
-// bounded cancellation grace have both had time to run.
-const RECONCILIATION_HARD_BACKSTOP_MS =
-  RECONCILIATION_LISTING_WORST_CASE_MS +
-  RECONCILIATION_INGEST_BUDGET_MS +
-  RECONCILIATION_UNIT_SETTLE_MS +
-  2 * SOURCE_LEASE_RENEWAL_TIMEOUT_MS;
 type Semaphore = {
   acquire: (signal?: AbortSignal) => Promise<void>;
   release: () => void;
@@ -462,7 +454,11 @@ const alertHealth = createIngestionAlertHealth({
   sourceUnavailableAfterMs: SOURCE_UNAVAILABLE_AFTER_MS,
 });
 
+const reconciliationHealth = createReconciliationTurnHealth();
 const writeHeartbeat = () => {
+  if (!reconciliationHealth.healthy()) {
+    return;
+  }
   void Bun.write(
     HEARTBEAT_PATH,
     Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
@@ -1543,6 +1539,14 @@ export const runCaseLawIngest = async (
     }
     const fetchDelayMs = LEGAL_ATLAS_RUNNER_ENV.reconciliationFetchDelayMs;
     const reconcilable: ReconciliationSource[] = [];
+    let nextExpirySweep = 0;
+    const expire = async () => {
+      const at = new Date();
+      if (at.getTime() >= nextExpirySweep) {
+        nextExpirySweep = at.getTime() + SOURCE_LEASE_RENEWAL_TIMEOUT_MS;
+        await expireReconciliationContinuations(backfillDb, at);
+      }
+    };
     for (const { adapterKey, name } of SOURCES) {
       const adapter = getAdapter(adapterKey);
       const reconciliation = adapter?.reconciliation;
@@ -1559,33 +1563,44 @@ export const runCaseLawIngest = async (
       reconcilable.push({
         adapterKey,
         runWorkUnit: async () => {
-          const outcome = await runWithHardDeadline(
-            "case-law-reconciliation",
-            RECONCILIATION_HARD_BACKSTOP_MS,
-            async () =>
-              await runReconciliationWorkUnit({
-                adapterKey,
-                sourceId: source.id,
+          const sleep = async (ms: number) => {
+            await Bun.sleep(ms);
+          };
+          const outcome = await runReconciliationWorkUnit({
+            adapterKey,
+            sourceId: source.id,
+            reconciliation,
+            reparseStoredRaw: adapter?.reparseStoredRaw,
+            scopedDb: backfillDb,
+            now: () => new Date(),
+            fetchDelayMs,
+            sleep,
+            sliceRetries,
+            signal: drainController.signal,
+            databaseWindowMs:
+              LEGAL_ATLAS_RUNNER_ENV.dbBackfillTransactionTimeoutMs +
+              BACKFILL_DEADLINE_TRANSACTION_GRACE_MS,
+            admitTurn: async ({ signal, run }) => {
+              await expire();
+              return await run({
                 reconciliation,
-                reparseStoredRaw: adapter?.reparseStoredRaw,
-                scopedDb: backfillDb,
-                now: () => new Date(),
-                fetchDelayMs,
-                sleep: async (ms) => {
-                  await Bun.sleep(ms);
-                },
-                sliceRetries,
-                signal: drainController.signal,
-              }),
-          );
+                signal: AbortSignal.any([signal, drainController.signal]),
+                sleep,
+              });
+            },
+            onAbandonedTurn: reconciliationHealth.record,
+          });
           switch (outcome.type) {
             case "worked":
+            case "yielded":
               return {
                 turn: RECONCILIATION_TURN.WORKED,
                 counts: outcome.summary,
               };
             case "leased":
               return { turn: RECONCILIATION_TURN.LEASED };
+            case "crawl-held":
+              return { turn: RECONCILIATION_TURN.CRAWL_HELD };
             case "idle":
               return { turn: RECONCILIATION_TURN.IDLE };
             case "misconfigured":
@@ -1597,7 +1612,13 @@ export const runCaseLawIngest = async (
                     leaseRenewalUnconfirmed:
                       outcome.cause.reason === "unconfirmed",
                   }
-                : { turn: RECONCILIATION_TURN.ABORTED };
+                : {
+                    turn: RECONCILIATION_TURN.ABORTED,
+                    retrySource:
+                      (outcome.cause?.type === "phase-wedge" ||
+                        outcome.cause?.type === "turn-deadline") &&
+                      outcome.cause.unit !== "slice",
+                  };
             default: {
               outcome satisfies never;
               return panic(
@@ -1625,7 +1646,7 @@ export const runCaseLawIngest = async (
           `[reconciliation] case_law.reconciliation.swept ` +
             `worked=${summary.worked} ` +
             `idle=${summary.idle} ` +
-            `leased=${summary.leased} ` +
+            `leased=${summary.leased} crawlHeld=${summary.crawlHeld} ` +
             `leaseLost=${summary.leaseLost} ` +
             `misconfigured=${summary.misconfigured} ` +
             `listed=${summary.listed} ` +

@@ -326,7 +326,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 80,
+    line: 82,
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
@@ -335,7 +335,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 148,
+    line: 151,
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
@@ -344,7 +344,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 212,
+    line: 216,
     kind: "pending",
   },
   {

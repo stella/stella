@@ -23,6 +23,7 @@ import {
   lt,
   lte,
   ne,
+  notInArray,
   sql,
 } from "drizzle-orm";
 
@@ -634,6 +635,8 @@ export type SelectDueReconciliationItemsInput = {
   limit: number;
   /** A slice whose items may not be fetched now; they stay due. */
   exceptSlice?: string | undefined;
+  heldSlices?: readonly string[] | undefined;
+  onlySlice?: string | undefined;
   publicationOnly?: boolean | undefined;
 };
 
@@ -645,6 +648,8 @@ export const selectDueReconciliationItems = async (
     now,
     limit,
     exceptSlice,
+    heldSlices,
+    onlySlice,
     publicationOnly,
   }: SelectDueReconciliationItemsInput,
 ): Promise<ParkedReconciliationItem[]> =>
@@ -678,6 +683,12 @@ export const selectDueReconciliationItems = async (
             exceptSlice === undefined
               ? undefined
               : ne(caseLawReconciliationItems.slice, exceptSlice),
+            heldSlices === undefined || heldSlices.length === 0
+              ? undefined
+              : notInArray(caseLawReconciliationItems.slice, [...heldSlices]),
+            onlySlice === undefined
+              ? undefined
+              : eq(caseLawReconciliationItems.slice, onlySlice),
           ),
         )
         .orderBy(caseLawReconciliationItems.nextAttemptAt)

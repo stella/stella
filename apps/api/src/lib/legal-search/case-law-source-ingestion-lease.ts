@@ -6,10 +6,10 @@ import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
+import { setSharedTransactionLifetime } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
-import { chargeWholeSourceDocumentRequests } from "@/api/lib/case-law/whole-source-request-ledger";
 import { lockCaseLawSourceIngestionLease } from "@/api/lib/db/aggregate-lock";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -49,6 +49,7 @@ type AcquireCaseLawSourceIngestionLeaseOptions = {
   /** Absolute turn ceiling. Renewals may extend ownership only up to it. */
   deadlineAtMs?: number | undefined;
   claimSignal?: AbortSignal | undefined;
+  reconciliation?: boolean | undefined;
 };
 
 const nextLeaseExpiry = (deadlineAtMs = Infinity): Date =>
@@ -71,6 +72,7 @@ export const acquireCaseLawSourceIngestionLease = async ({
   releaseDb = scopedDb,
   deadlineAtMs,
   claimSignal,
+  reconciliation,
 }: AcquireCaseLawSourceIngestionLeaseOptions): Promise<CaseLawSourceIngestionLease | null> => {
   const leaseToken = createSafeId<"caseLawSourceIngestionLease">();
   const source = await scopedDb(async (tx) => {
@@ -83,6 +85,7 @@ export const acquireCaseLawSourceIngestionLease = async ({
           ingestionLeaseExpiresAt: nextLeaseExpiry(deadlineAtMs),
           ingestionLeaseToken: leaseToken,
           ingestionLeasePurpose: purpose,
+          ingestionLeaseReconciliation: reconciliation ?? null,
           decisionMergeEpoch: sql`${caseLawSources.decisionMergeEpoch} + ${DECISION_MERGE_EPOCH_ADVANCE[purpose]}`,
           updatedAt: sql`${caseLawSources.updatedAt}`,
         })
@@ -151,6 +154,7 @@ export const acquireCaseLawSourceIngestionLease = async ({
             ingestionLeaseExpiresAt: null,
             ingestionLeaseToken: null,
             ingestionLeasePurpose: "ingestion",
+            ingestionLeaseReconciliation: null,
             updatedAt: sql`${caseLawSources.updatedAt}`,
           })
           .where(
@@ -248,7 +252,13 @@ export type WaitForSourceLeaseTimer = (
 type RenewingSourceLeaseOptions = AcquireCaseLawSourceIngestionLeaseOptions & {
   signal: AbortSignal | undefined;
   /** Local turn cancellation invalidates even the settlement-only write path. */
-  turn?: { signal: AbortSignal; assertTime: () => void } | undefined;
+  turn?:
+    | {
+        signal: AbortSignal;
+        assertTime: () => void;
+        trackCancelledWork?: ((completion: Promise<void>) => void) | undefined;
+      }
+    | undefined;
   waitForTimer: WaitForSourceLeaseTimer | undefined;
 };
 
@@ -258,12 +268,6 @@ export type RenewingCaseLawSourceIngestionLease = Pick<
 > & {
   beforePublisherRequest: () => Promise<void>;
   fencedDb: ScopedDb;
-  /** Charge the new UTC day for requests already made across midnight. */
-  chargeDocumentRequests: (request: {
-    cost: number;
-    day: string;
-    slice: string;
-  }) => Promise<void>;
 };
 
 type RenewingSourceLease = {
@@ -289,16 +293,23 @@ const fencedSourceLeaseDb =
     leaseToken,
     assertActive,
     onRejected,
+    limitLifetime,
   }: {
     scopedDb: ScopedDb;
     sourceId: SafeId<"caseLawSource">;
     leaseToken: SafeId<"caseLawSourceIngestionLease">;
     assertActive: () => void;
     onRejected: () => void;
+    limitLifetime: boolean;
   }): ScopedDb =>
   async (write) =>
     await scopedDb(async (tx) => {
       assertActive();
+      if (limitLifetime) {
+        // A stopped JS callback can leave the session idle in a transaction.
+        // Keep the database fence inside the same window as cancellation grace.
+        await setSharedTransactionLifetime(tx, SOURCE_LEASE_RENEWAL_TIMEOUT_MS);
+      }
       if (
         !(await lockCaseLawSourceIngestionLease({ tx, sourceId, leaseToken }))
       ) {
@@ -312,9 +323,10 @@ const fencedSourceLeaseDb =
 
 const runCancellableLeaseWork = async <T>(
   work: () => Promise<T>,
-  turnSignal: AbortSignal | undefined,
+  turn: RenewingSourceLeaseOptions["turn"],
   dispose: () => Promise<void>,
 ): Promise<Result<T, unknown>> => {
+  const turnSignal = turn?.signal;
   const working = Result.tryPromise({ try: work, catch: (error) => error });
   const interrupt = new AbortController();
   try {
@@ -335,7 +347,11 @@ const runCancellableLeaseWork = async <T>(
         signal: interrupt.signal,
       });
     });
-    return await Promise.race([working, cancelled]);
+    const result = await Promise.race([working, cancelled]);
+    if (turnSignal.aborted) {
+      turn?.trackCancelledWork?.(working.then(() => undefined));
+    }
+    return result;
   } finally {
     interrupt.abort();
     await dispose();
@@ -513,17 +529,12 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
           writeSignal.throwIfAborted();
         },
         onRejected: () => lose("rejected"),
+        limitLifetime: turn !== undefined,
       });
-    const settlementDb = fenceWrites(writeOwnership);
     const lease: RenewingCaseLawSourceIngestionLease = {
       beforeDatabaseMark,
       beforePublisherRequest,
       fencedDb: fenceWrites(signal),
-      chargeDocumentRequests: async (request) =>
-        await chargeWholeSourceDocumentRequests(settlementDb, {
-          ...request,
-          sourceId: options.sourceId,
-        }),
       leaseToken: claimed.leaseToken,
       source: claimed.source,
     };
@@ -541,7 +552,7 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
         completed = true;
         return value;
       },
-      turnSignal,
+      turn,
       async () => {
         stop.abort();
         await renewing;

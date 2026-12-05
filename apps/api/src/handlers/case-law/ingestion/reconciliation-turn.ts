@@ -18,7 +18,17 @@ const TURN_TIMER_FAILURE = failureSink({
 });
 
 type ReconciliationPhase =
-  "planning" | "acquiring-lease" | "listing" | "applying" | "settling";
+  | "admission"
+  | "planning"
+  | "acquiring-lease"
+  | "lease-renewal"
+  | "listing"
+  | "applying"
+  | "reservation"
+  | "building"
+  | "decision-write"
+  | "marking"
+  | "settling";
 
 export type ReconciliationTurnStop = {
   type: "turn-deadline" | "phase-wedge";
@@ -26,6 +36,7 @@ export type ReconciliationTurnStop = {
   sourceId: SafeId<"caseLawSource">;
   phase: ReconciliationPhase;
   slice: string | null;
+  unit: string | null;
 };
 
 type TurnCounts = {
@@ -38,20 +49,102 @@ type TurnCounts = {
 
 export type ReconciliationTurn = {
   signal: AbortSignal;
+  workEndsAtMs: number;
+  deadlineAtMs: number;
+  databaseWindowMs: number;
   assertTime: () => void;
   select: (unit: {
     type: string;
     slice: string | null;
     walkReason: string | null;
-    budgetMs: number;
     recordBudget: number | null;
-  }) => number;
+  }) => void;
+  activeSlice: (slice: string) => void;
+  trackCancelledWork: (completion: Promise<void>) => void;
   enter: (phase: ReconciliationPhase, progressWindowMs: number) => void;
   progress: (unit?: "page" | "item") => void;
   counts: (summary: TurnCounts) => void;
 };
 
+const loggedTurnCounts = (counts: TurnCounts | undefined) => ({
+  listed: counts?.listed ?? 0,
+  held: counts?.heldBefore ?? 0,
+  missing: counts === undefined ? 0 : counts.keyable - counts.heldBefore,
+  built: counts?.built ?? 0,
+  written: counts?.written ?? 0,
+});
+
 type TurnOutcome = { type: string; cause?: { type: string } };
+
+type TurnStopHandler = (
+  cause: ReconciliationTurnStop,
+  signal: AbortSignal,
+) => Promise<void>;
+type AbandonedTurnHandler = (completion: Promise<void>) => void;
+
+const waitForTurnCancellationGrace = async ({
+  running,
+  cause,
+  graceSignal,
+  cancelledWork,
+  waitForTimer,
+  onStop,
+  onAbandoned,
+}: {
+  running: Promise<TurnOutcome>;
+  cause: ReconciliationTurnStop;
+  graceSignal: AbortSignal;
+  cancelledWork: ReadonlySet<Promise<void>>;
+  waitForTimer: WaitForSourceLeaseTimer;
+  onStop: TurnStopHandler | undefined;
+  onAbandoned: AbandonedTurnHandler | undefined;
+}): Promise<void> => {
+  const completion = running
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .then(async () => {
+      if (!graceSignal.aborted) {
+        await onStop?.(cause, graceSignal);
+      }
+      await Promise.all(cancelledWork);
+      return undefined;
+    });
+  const abandoned = await Promise.race([
+    completion.then(() => false),
+    waitForTimer(SOURCE_LEASE_RENEWAL_TIMEOUT_MS, graceSignal).then(() => true),
+  ]);
+  if (abandoned) {
+    onAbandoned?.(completion);
+  }
+};
+
+const reconciliationTurnResult = <T>(
+  running: Promise<T>,
+  cancellation: Promise<ReconciliationTurnStop>,
+) =>
+  Promise.race([
+    running.then((value) => ({ type: "finished" as const, value })),
+    cancellation.then((cause) => ({
+      type: "cancelled" as const,
+      cause,
+    })),
+  ]);
+
+type BoundedTurnOptions<T> = {
+  adapterKey: string;
+  sourceId: SafeId<"caseLawSource">;
+  nowMs?: (() => number) | undefined;
+  workWindowMs: number;
+  settlementWindowMs: number;
+  databaseWindowMs: number;
+  planningWindowMs: number;
+  waitForTimer?: WaitForSourceLeaseTimer | undefined;
+  work: (turn: ReconciliationTurn) => Promise<T>;
+  onAbandoned?: AbandonedTurnHandler | undefined;
+  onStop?: TurnStopHandler | undefined;
+};
 
 /**
  * The deadline never moves with progress. The watchdog does, and follows the
@@ -60,19 +153,20 @@ type TurnOutcome = { type: string; cause?: { type: string } };
 export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
   adapterKey,
   sourceId,
+  nowMs = () => Temporal.Now.instant().epochMilliseconds,
+  workWindowMs,
+  settlementWindowMs,
+  databaseWindowMs,
   planningWindowMs,
   waitForTimer = async (ms, signal) => {
     await sleep(ms, { signal });
   },
   work,
-}: {
-  adapterKey: string;
-  sourceId: SafeId<"caseLawSource">;
-  planningWindowMs: number;
-  waitForTimer?: WaitForSourceLeaseTimer | undefined;
-  work: (turn: ReconciliationTurn) => Promise<T>;
-}): Promise<T | { type: "aborted"; cause: ReconciliationTurnStop }> => {
-  const nowMs = () => Temporal.Now.instant().epochMilliseconds;
+  onAbandoned,
+  onStop,
+}: BoundedTurnOptions<T>): Promise<
+  T | { type: "aborted"; cause: ReconciliationTurnStop }
+> => {
   const startedAtMs = nowMs();
   const cancelled = new AbortController();
   const finished = new AbortController();
@@ -90,8 +184,10 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
   let outcome = "failed";
   let stopCause: ReconciliationTurnStop | undefined;
   let stopKind: string | undefined;
-  let deadlineAtMs = Infinity;
+  const workEndsAtMs = startedAtMs + workWindowMs;
+  const deadlineAtMs = workEndsAtMs + settlementWindowMs;
   const cancellation = Promise.withResolvers<ReconciliationTurnStop>();
+  const cancelledWork = new Set<Promise<void>>();
   const source = { adapterKey, sourceId };
   const fields = () => ({
     ...source,
@@ -102,11 +198,7 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
     pages,
     items,
     recordBudget,
-    listed: counts?.listed ?? 0,
-    held: counts?.heldBefore ?? 0,
-    missing: counts === undefined ? 0 : counts.keyable - counts.heldBefore,
-    built: counts?.built ?? 0,
-    written: counts?.written ?? 0,
+    ...loggedTurnCounts(counts),
     durationMs: nowMs() - startedAtMs,
     sinceProgressMs: nowMs() - lastProgressAtMs,
   });
@@ -114,7 +206,7 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
     if (finished.signal.aborted) {
       return;
     }
-    const cause = { ...source, type, phase, slice };
+    const cause = { ...source, type, phase, slice, unit: unitType };
     stopCause = cause;
     cancelled.abort(cause);
     finished.abort();
@@ -173,6 +265,9 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
   };
   const turn: ReconciliationTurn = {
     signal: cancelled.signal,
+    workEndsAtMs,
+    deadlineAtMs,
+    databaseWindowMs,
     assertTime: () => {
       if (nowMs() >= deadlineAtMs) {
         stop("turn-deadline");
@@ -184,16 +279,12 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
       slice = unit.slice;
       walkReason = unit.walkReason;
       recordBudget = unit.recordBudget;
-      deadlineAtMs = startedAtMs + unit.budgetMs;
-      const remainingMs = deadlineAtMs - nowMs();
-      if (remainingMs <= 0) {
-        stop("turn-deadline");
-      } else {
-        after(remainingMs, finished.signal, () => {
-          stop("turn-deadline");
-        });
-      }
-      return deadlineAtMs;
+    },
+    activeSlice: (active) => {
+      slice = active;
+    },
+    trackCancelledWork: (completion) => {
+      cancelledWork.add(completion);
     },
     enter,
     progress: (kind) => {
@@ -213,17 +304,17 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
   };
 
   logger.info("case_law.reconciliation.turn_started", source);
+  after(workWindowMs + settlementWindowMs, finished.signal, () => {
+    stop("turn-deadline");
+  });
   enter("planning", planningWindowMs);
   reportProgress();
   const running = work(turn);
   try {
-    const result = await Promise.race([
-      running.then((value) => ({ type: "finished" as const, value })),
-      cancellation.promise.then((cause) => ({
-        type: "cancelled" as const,
-        cause,
-      })),
-    ]);
+    const result = await reconciliationTurnResult(
+      running,
+      cancellation.promise,
+    );
     if (result.type === "finished" && stopCause === undefined) {
       outcome = result.value.type;
       stopKind = result.value.cause?.type;
@@ -232,15 +323,17 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
     outcome = "aborted";
     // Both write fences close before we let a stuck await outlive its turn.
     // Give the old owner the ordinary renewal window to roll back and release.
-    await Promise.race([
-      running.then(
-        () => undefined,
-        () => undefined,
-      ),
-      waitForTimer(SOURCE_LEASE_RENEWAL_TIMEOUT_MS, grace.signal),
-    ]);
     const cause =
       result.type === "cancelled" ? result.cause : await cancellation.promise;
+    await waitForTurnCancellationGrace({
+      running,
+      cause,
+      graceSignal: grace.signal,
+      cancelledWork,
+      waitForTimer,
+      onStop,
+      onAbandoned,
+    });
     return { type: "aborted", cause };
   } finally {
     finished.abort();
@@ -251,4 +344,29 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
       stopKind: stopCause?.type ?? stopKind ?? outcome,
     });
   }
+};
+
+/** More than one surviving supervised turn is a process-health failure. */
+export const createReconciliationTurnHealth = () => {
+  const abandoned = new Set<Promise<void>>();
+  let healthy = true;
+  return {
+    healthy: () => healthy,
+    record: (completion: Promise<void>) => {
+      abandoned.add(completion);
+      if (healthy && abandoned.size > 1) {
+        healthy = false;
+        logger.error("case_law.reconciliation.process_unhealthy", {
+          abandoned: abandoned.size,
+        });
+      }
+      detached(async () => {
+        try {
+          await completion;
+        } finally {
+          abandoned.delete(completion);
+        }
+      }, "reconciliation.abandoned-turn");
+    },
+  };
 };

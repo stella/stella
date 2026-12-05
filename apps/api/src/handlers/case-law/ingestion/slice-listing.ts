@@ -10,6 +10,7 @@ import { Err, Ok, Result } from "better-result";
 import type {
   CensusListingIdentity,
   ReconciliationListingItem,
+  ReconciliationSlicePage,
   SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -73,6 +74,22 @@ export const SLICE_LISTING_PROOF = {
 type SliceListingProof =
   (typeof SLICE_LISTING_PROOF)[keyof typeof SLICE_LISTING_PROOF];
 
+export type SliceListingPass = "listing" | "verification";
+
+/** Durable pages are private to the work unit and cannot establish coverage on their own. */
+export type SliceListingCheckpoint = {
+  readPage: (
+    pass: SliceListingPass,
+    page: number,
+  ) => Promise<SlicePage | undefined>;
+  savePage: (input: {
+    pass: SliceListingPass;
+    page: number;
+    response: SlicePage;
+  }) => Promise<void>;
+  beforePage: () => void;
+};
+
 type ListReconciliationSliceOptions = {
   adapterKey: string;
   proof: SliceListingProof;
@@ -90,23 +107,85 @@ type ListReconciliationSliceOptions = {
   pageLimit?: number | undefined;
   sleep: (ms: number) => Promise<void>;
   signal?: AbortSignal | undefined;
+  checkpoint?: SliceListingCheckpoint | undefined;
 };
 
-type SlicePage = Awaited<ReturnType<SourceReconciliation["listSlicePage"]>>;
+type SlicePage = ReconciliationSlicePage;
+
+const validateListedPage = ({
+  adapterKey,
+  slice,
+  listed,
+  pageLimit,
+  totalPages,
+  publisherCount,
+  isCheckpointed,
+}: Pick<
+  ListReconciliationSliceOptions,
+  "adapterKey" | "slice" | "pageLimit"
+> & {
+  listed: SlicePage;
+  totalPages: number | undefined;
+  publisherCount: number | undefined;
+  isCheckpointed: boolean;
+}): Result<void, AdapterFetchError> => {
+  if (
+    isCheckpointed &&
+    (!Number.isSafeInteger(listed.totalPages) ||
+      listed.totalPages < 0 ||
+      (totalPages !== undefined && totalPages !== listed.totalPages) ||
+      (listed.totalPages === 0 && listed.items.length > 0))
+  ) {
+    return Result.err(
+      new AdapterFetchError({
+        message: "Slice listing stated an invalid or changing page total",
+        adapterKey,
+        cursor: slice,
+      }),
+    );
+  }
+  if (pageLimit !== undefined && listed.totalPages > pageLimit) {
+    return Result.err(
+      new AdapterFetchError({
+        message: `Whole-source listing exceeded its ${pageLimit}-page declaration`,
+        adapterKey,
+        cursor: slice,
+      }),
+    );
+  }
+  if (
+    listed.publisherCount !== undefined &&
+    (!Number.isSafeInteger(listed.publisherCount) ||
+      listed.publisherCount < 0 ||
+      (publisherCount !== undefined &&
+        publisherCount !== listed.publisherCount))
+  ) {
+    return Result.err(
+      new AdapterFetchError({
+        message: "Slice listing stated an invalid or changing publisher count",
+        adapterKey,
+        cursor: slice,
+      }),
+    );
+  }
+  return Result.ok(undefined);
+};
 
 /** One pass over every page of a slice, keyed as the ingest keys it. */
-const listSlicePass = async ({
-  adapterKey,
-  listSlicePage,
-  pageDelayMs,
-  pageLimit,
-  pageTimeoutMs,
-  slice,
-  sleep,
-  signal,
-}: ListReconciliationSliceOptions): Promise<
-  Result<ListedSlice, AdapterFetchError>
-> => {
+const listSlicePass = async (
+  pass: SliceListingPass,
+  {
+    adapterKey,
+    listSlicePage,
+    pageDelayMs,
+    pageLimit,
+    pageTimeoutMs,
+    slice,
+    sleep,
+    signal,
+    checkpoint,
+  }: ListReconciliationSliceOptions,
+): Promise<Result<ListedSlice, AdapterFetchError>> => {
   const listing: ListedSlice = {
     keyed: new Map(),
     censusIdentities: [],
@@ -115,51 +194,49 @@ const listSlicePass = async ({
     duplicate: 0,
     pages: 0,
   };
+  let totalPages: number | undefined;
   for (let page = 0; ; page += 1) {
     signal?.throwIfAborted();
-    if (page > 0) {
+    const saved = await checkpoint?.readPage(pass, page);
+    if (saved === undefined && page > 0) {
       await abortableSleep(sleep, pageDelayMs, signal);
       signal?.throwIfAborted();
     }
-    const timeoutSignal = AbortSignal.timeout(pageTimeoutMs);
-    const response = await listSlicePage({
-      slice,
-      page,
-      signal:
-        signal === undefined
-          ? timeoutSignal
-          : AbortSignal.any([signal, timeoutSignal]),
-    });
+    if (saved === undefined) {
+      checkpoint?.beforePage();
+    }
+    const response =
+      saved ??
+      (await listSlicePage({
+        slice,
+        page,
+        signal:
+          signal === undefined
+            ? AbortSignal.timeout(pageTimeoutMs)
+            : AbortSignal.any([signal, AbortSignal.timeout(pageTimeoutMs)]),
+      }));
     if (response instanceof Err) {
       return Result.err(response.error);
     }
     const listed = response instanceof Ok ? response.value : response;
-    if (pageLimit !== undefined && listed.totalPages > pageLimit) {
-      return Result.err(
-        new AdapterFetchError({
-          message: `Whole-source listing exceeded its ${pageLimit}-page declaration`,
-          adapterKey,
-          cursor: slice,
-        }),
-      );
+    const valid = validateListedPage({
+      adapterKey,
+      slice,
+      listed,
+      pageLimit,
+      totalPages,
+      publisherCount: listing.publisherCount,
+      isCheckpointed: checkpoint !== undefined,
+    });
+    if (valid.isErr()) {
+      return Result.err(valid.error);
     }
+    totalPages = listed.totalPages;
     if (listed.publisherCount !== undefined) {
-      if (
-        !Number.isSafeInteger(listed.publisherCount) ||
-        listed.publisherCount < 0 ||
-        (listing.publisherCount !== undefined &&
-          listing.publisherCount !== listed.publisherCount)
-      ) {
-        return Result.err(
-          new AdapterFetchError({
-            message:
-              "Slice listing stated an invalid or changing publisher count",
-            adapterKey,
-            cursor: slice,
-          }),
-        );
-      }
       listing.publisherCount = listed.publisherCount;
+    }
+    if (saved === undefined) {
+      await checkpoint?.savePage({ pass, page, response: listed });
     }
     listing.pages += 1;
     listing.listed += listed.items.length;
@@ -193,9 +270,6 @@ const listSlicePass = async ({
         }),
       );
     }
-    // No clock here on purpose: a listing has nowhere to resume from, so
-    // cutting one off on time would make a slowly-listing slice unlistable
-    // rather than merely slow.
   }
 };
 
@@ -203,13 +277,23 @@ const sameCensusEvidence = (
   first: readonly CensusListingIdentity[],
   second: readonly CensusListingIdentity[],
 ): boolean => {
-  const keys = (entries: readonly CensusListingIdentity[]) =>
-    new Set(
-      entries.map(censusListingEvidenceKey).filter((key) => key !== null),
-    );
-  const left = keys(first);
-  const right = keys(second);
-  return left.size === right.size && [...left].every((key) => right.has(key));
+  if (first.length !== second.length) {
+    return false;
+  }
+  const counts = new Map<string | null, number>();
+  for (const entry of first) {
+    const key = censusListingEvidenceKey(entry);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  for (const entry of second) {
+    const key = censusListingEvidenceKey(entry);
+    const remaining = counts.get(key) ?? 0;
+    if (remaining === 0) {
+      return false;
+    }
+    counts.set(key, remaining - 1);
+  }
+  return true;
 };
 
 const sameIdentities = (first: ListedSlice, second: ListedSlice): boolean =>
@@ -242,7 +326,7 @@ const sameIdentities = (first: ListedSlice, second: ListedSlice): boolean =>
 export const listReconciliationSlice = async (
   options: ListReconciliationSliceOptions,
 ): Promise<Result<ListedSlice, AdapterFetchError>> => {
-  const first = await listSlicePass(options);
+  const first = await listSlicePass("listing", options);
   if (
     Result.isError(first) ||
     (first.value.listed === 0 && first.value.pages === 1) ||
@@ -252,7 +336,7 @@ export const listReconciliationSlice = async (
   }
   const { adapterKey, pageDelayMs, slice, sleep, signal } = options;
   await abortableSleep(sleep, pageDelayMs, signal);
-  const verification = await listSlicePass(options);
+  const verification = await listSlicePass("verification", options);
   if (Result.isError(verification)) {
     return verification;
   }

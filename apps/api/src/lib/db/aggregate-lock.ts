@@ -46,6 +46,7 @@ import {
   billingArrangements,
   billingCodes,
   caseLawDecisionIdentifiers,
+  caseLawReconciliationWalks,
   caseLawReplayBatches,
   caseLawSources,
   chatThreads,
@@ -3990,6 +3991,49 @@ export const lockCaseLawSourceIngestionLease = async ({
     .limit(1);
   return owned.length > 0;
 };
+
+/** A stopped turn can settle its bookkeeping once the source has no owner. */
+export const lockUnleasedCaseLawSourceForReconciliation = async (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource">,
+): Promise<boolean> => {
+  const rows = await tx
+    .select({ id: caseLawSources.id })
+    .from(caseLawSources)
+    .where(
+      and(
+        eq(caseLawSources.id, sourceId),
+        isNull(caseLawSources.ingestionLeaseToken),
+      ),
+    )
+    .limit(1)
+    .for("update", { skipLocked: true });
+  return rows.length === 1;
+};
+
+/** Select one expired continuation while excluding a live source owner. */
+export const lockExpiredCaseLawReconciliationWalk = async (
+  tx: Transaction,
+  cutoff: Date,
+) =>
+  (
+    await tx
+      .select({ id: caseLawReconciliationWalks.id })
+      .from(caseLawReconciliationWalks)
+      .innerJoin(
+        caseLawSources,
+        eq(caseLawSources.id, caseLawReconciliationWalks.sourceId),
+      )
+      .where(
+        and(
+          sql`${caseLawReconciliationWalks.expiresAt} <= ${cutoff.toISOString()}::timestamptz`,
+          sql`(${caseLawSources.ingestionLeaseToken} IS NULL OR ${caseLawSources.ingestionLeaseExpiresAt} <= now())`,
+        ),
+      )
+      .orderBy(caseLawReconciliationWalks.expiresAt)
+      .limit(1)
+      .for("update", { of: caseLawSources, skipLocked: true })
+  ).at(0)?.id;
 
 /** Fence snapshot writers before removal discards their inputs. */
 export const lockCaseLawRemovalSnapshots = async (

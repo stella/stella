@@ -33,6 +33,7 @@ const defaultCaseLawSourceRow = () =>
     removalCheckpoint: null,
     ingestionLeaseToken: null,
     ingestionLeaseExpiresAt: null,
+    ingestionLeaseReconciliation: null,
     ingestionLeasePurpose: "ingestion",
     decisionMergeEpoch: 0n,
     redistributionEpoch: 1,
