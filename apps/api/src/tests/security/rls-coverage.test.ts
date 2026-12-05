@@ -917,7 +917,15 @@ describe("policy coverage", () => {
       const tablePolicies = policies.filter((p) => p.table_name === table);
       const cmds = new Set(tablePolicies.map((p) => p.command));
       if (SELECT_ONLY.has(table)) {
-        expect(cmds).toEqual(new Set(["r"]));
+        // A restrictive policy only narrows access, so the permissive set
+        // alone decides which commands the application role may run.
+        expect(
+          new Set(
+            tablePolicies
+              .filter((policy) => policy.permissive)
+              .map((policy) => policy.command),
+          ),
+        ).toEqual(new Set(["r"]));
       } else if (INSERT_ONLY.has(table)) {
         expect(cmds).toEqual(new Set(["a"]));
       } else {
@@ -1191,7 +1199,15 @@ describe("policy coverage", () => {
       const tablePolicies = policies.filter((p) => p.table_name === table);
       const cmds = new Set(tablePolicies.map((p) => p.command));
       if (SELECT_ONLY.has(table)) {
-        expect(cmds).toEqual(new Set(["r"]));
+        // A restrictive policy only narrows access, so the permissive set
+        // alone decides which commands the application role may run.
+        expect(
+          new Set(
+            tablePolicies
+              .filter((policy) => policy.permissive)
+              .map((policy) => policy.command),
+          ),
+        ).toEqual(new Set(["r"]));
       } else if (INSERT_ONLY.has(table)) {
         expect(cmds).toEqual(new Set(["a"]));
       } else {

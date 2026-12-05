@@ -5,6 +5,7 @@ import type {
 import { DESKTOP_HANDOFF_FAILURE_REASONS } from "@stll/api-contract/desktop-handoff";
 import type { DocumentTranslationSourceLanguageCode } from "@stll/api-contract/document-translation";
 
+import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
 import { DESKTOP_EDIT_FILE_TYPES } from "@/api/lib/desktop-edit-file-types";
 import {
   FOLIO_COLLAB_CHECKPOINT_MAX_BYTES,
@@ -954,6 +955,7 @@ const folioCollabRecordsOwner = sql`current_user = (SELECT pg_catalog.pg_get_use
 export const folioCollabRoomRecords = p.pgTable(
   "folio_collab_room_records",
   {
+    ...entityFeatureGateColumns(),
     roomId: safeUuid<"folioCollabRoom">("room_id").notNull(),
     workspaceId: safeWorkspaceId("workspace_id").notNull(),
     /** Position in the record log, including lease records. */
@@ -964,6 +966,7 @@ export const folioCollabRoomRecords = p.pgTable(
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
+    ...entityFeatureGateChecks(table),
     p.primaryKey({
       name: "folio_collab_room_records_pkey",
       columns: [table.roomId, table.seq],
@@ -977,6 +980,12 @@ export const folioCollabRoomRecords = p.pgTable(
       .onDelete("cascade"),
     p.check("folio_collab_room_records_seq_check", sql`${table.seq} >= 0`),
     p.check("folio_collab_room_records_term_check", sql`${table.term} > 0`),
+    ...entityFeaturePolicies(
+      table,
+      new Map([
+        [table.roomId, { kind: "owned-by-parent", parent: folioCollabRooms }],
+      ]),
+    ),
     p.pgPolicy("folio_collab_room_records_owner", {
       for: "all",
       to: "public",

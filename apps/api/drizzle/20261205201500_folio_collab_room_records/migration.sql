@@ -4,6 +4,7 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 ALTER TABLE "folio_collab_rooms" ADD COLUMN "authority_term" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 
 CREATE TABLE "folio_collab_room_records" (
+  "entity_feature_gate" text DEFAULT 'pending' NOT NULL,
   "room_id" uuid NOT NULL,
   "workspace_id" uuid NOT NULL,
   "seq" integer NOT NULL,
