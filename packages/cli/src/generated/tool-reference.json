@@ -1000,7 +1000,7 @@
   {
     "access": "read",
     "command": ["capability", "contacts", "business-registries-filings-list"],
-    "description": "List a Czech company's Collection of Deeds (Sbírka listin) by IČO in q, optionally filtered by filing type and year; continue with cursor and the same filters. Fetch a listed filing's original file with contacts.business-registries.filings.deliveries.create.",
+    "description": "List a Czech company's Collection of Deeds (Sbírka listin) by IČO in query, optionally filtered by filing type and year; continue with cursor and the same filters. Fetch a listed filing's original file with contacts.business-registries.filings.deliveries.create.",
     "name": "capability:contacts.business-registries.filings.list",
     "title": "contacts.business-registries.filings.list"
   },
