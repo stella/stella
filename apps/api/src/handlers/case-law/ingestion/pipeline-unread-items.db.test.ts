@@ -43,6 +43,7 @@ import {
   caseLawDecisions,
   caseLawHeldDecisionAttachments,
   caseLawIngestionFailureEvidence,
+  caseLawReconciliationItems,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
@@ -62,7 +63,10 @@ import {
   czNsSbirkaAdapter,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { resetCzNssSessionForTests } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
-import { euEcjAdapter } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import {
+  type EcjSparqlBinding,
+  euEcjAdapter,
+} from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { readPlKioListing } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
 import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
@@ -90,6 +94,10 @@ import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-
 import { heldDecisionAttachmentForAdapter } from "@/api/lib/legal-search/held-decision-attachment";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
+import {
+  countReconciliationItems,
+  RECONCILIATION_PART_RETRY,
+} from "@/api/lib/legal-search/reconciliation-store";
 import {
   AT_FINDOK_MANIFEST,
   atRisListingItem,
@@ -721,136 +729,300 @@ describe("a listed item whose read stays unavailable", () => {
     },
   );
 
-  test("a repeatedly refused EU notice leaves the crawl date and is retried in reconciliation", async () => {
-    resetPublisherGateFixtures();
-    setSystemTime(new Date("2023-12-07T12:00:00Z"));
-    const binding = EU_ECJ_BINDING;
-    const nextDay = "2023-12-06";
-    const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ, binding.date.value);
-    const documentId = `${binding.celex.value}:en`;
-    const fullDocument = await fixtureText(
-      `eu-ecj/${binding.celex.value}.en.html.gz`,
-      "parsers",
-    );
-    let phase: "initial" | "next-date" | "reconciliation" = "initial";
-    const requests: string[] = [];
-    testFetchState.set(
-      asFetchMock(async (input: string | URL | Request, init?: RequestInit) => {
-        const { pathname } = new URL(
-          input instanceof Request ? input.url : input,
+  test.each([
+    "refusal",
+    "standard stand-in",
+    "reconciliation discovery",
+  ] as const)(
+    "an EU notice %s defers the listed variant under a bounded revision retry",
+    async (noticeFault) => {
+      resetPublisherGateFixtures();
+      const observedAt = new Date("2023-12-07T12:00:00Z");
+      setSystemTime(observedAt);
+      let binding: EcjSparqlBinding = EU_ECJ_BINDING;
+      const nextDay = "2023-12-06";
+      const sourceId = await crawlSource(
+        ADAPTER_KEYS.EU_ECJ,
+        binding.date.value,
+      );
+      const documentId = `${binding.celex.value}:en`;
+      const fullDocument = await fixtureText(
+        `eu-ecj/${binding.celex.value}.en.html.gz`,
+        "parsers",
+      );
+      let phase: "initial" | "next-date" | "reconciliation" =
+        noticeFault === "reconciliation discovery"
+          ? "reconciliation"
+          : "initial";
+      let missingBinding = false;
+      const requests: string[] = [];
+      let noticeRequests = 0;
+      testFetchState.set(
+        asFetchMock(
+          async (input: string | URL | Request, init?: RequestInit) => {
+            const { pathname } = new URL(
+              input instanceof Request ? input.url : input,
+            );
+            if (pathname.endsWith("/sparql")) {
+              const query =
+                new URLSearchParams(
+                  typeof init?.body === "string" ? init.body : "",
+                ).get("query") ?? "";
+              const targeted = query.includes("VALUES ?celex");
+              const reconciliationSurface = targeted
+                ? "identity retry"
+                : "month listing";
+              requests.push(
+                phase === "reconciliation" ? reconciliationSurface : "listing",
+              );
+              const emptyPage =
+                (targeted && missingBinding) ||
+                phase === "next-date" ||
+                (phase === "reconciliation" &&
+                  !targeted &&
+                  !query.includes('"2023-12-01"'));
+              return Response.json({
+                results: { bindings: emptyPage ? [] : [binding] },
+              });
+            }
+            if (pathname.includes("/resource/celex/")) {
+              requests.push("notice");
+              noticeRequests += 1;
+              if (noticeFault === "standard stand-in") {
+                return new Response(
+                  "<html><body><h1>Przerwa techniczna</h1></body></html>",
+                  {
+                    headers: { "Content-Type": "text/html" },
+                  },
+                );
+              }
+              return new Response(null, {
+                status: 403,
+                headers: { "Retry-After": "60" },
+              });
+            }
+            if (pathname.includes("/resource/cellar/")) {
+              requests.push("manifestation");
+              return new Response(
+                noticeFault !== "reconciliation discovery"
+                  ? `<html><body><!--${" ".repeat(150)}--></body></html>`
+                  : fullDocument,
+                { headers: { "Content-Type": "application/xhtml+xml" } },
+              );
+            }
+            return panic(`Unexpected EU fixture request ${pathname}`);
+          },
+        ),
+      );
+      const run = async () =>
+        runSourceCycle(sourceId, undefined, undefined, {
+          ...corpus,
+          mode: "off",
+        });
+      const queued = async () =>
+        (
+          await db
+            .select()
+            .from(caseLawReconciliationItems)
+            .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+        ).at(0) ?? panic("Expected the retained part retry");
+      const reconcile = async (now: Date) =>
+        await runReconciliationWorkUnit({
+          adapterKey: ADAPTER_KEYS.EU_ECJ,
+          sourceId,
+          reconciliation: euEcjAdapter.reconciliation,
+          reparseStoredRaw: euEcjAdapter.reparseStoredRaw,
+          scopedDb,
+          now: () => now,
+          fetchDelayMs: 0,
+          sleep: async () => {},
+          sliceRetries: new Map(),
+        });
+      if (noticeFault === "reconciliation discovery") {
+        expect(await decisionRow(sourceId, documentId)).toBeUndefined();
+        expect((await reconcile(observedAt)).type).toBe("worked");
+        const sent = requests.splice(0);
+        expect(sent.slice(-3)).toEqual([
+          "identity retry",
+          "manifestation",
+          "notice",
+        ]);
+        const primary =
+          (await decisionRow(sourceId, documentId)) ??
+          panic("Expected reconciliation to retain the usable primary");
+        expect(primary.fulltext).toBeString();
+        expect(primary.fulltext?.length).toBeGreaterThan(0);
+        expect(primary.metadata).toMatchObject({
+          _stellaPartialObservation: { detail: "secondary-pending" },
+        });
+        expect(await queued()).toMatchObject({
+          status: "parked",
+          attempts: 1,
+          lastError: RECONCILIATION_PART_RETRY.PENDING,
+        });
+        const due =
+          (await queued()).nextAttemptAt ??
+          panic("Expected the second attempt to be scheduled");
+        setSystemTime(due);
+        missingBinding = true;
+        expect((await reconcile(due)).type).toBe("worked");
+        expect(requests.splice(0)).toEqual(["identity retry"]);
+        expect(await readPublisherCooldown("cellar-eu")).toBeNull();
+        expect(await queued()).toMatchObject({
+          status: "parked",
+          attempts: 2,
+          lastError: RECONCILIATION_PART_RETRY.PENDING,
+        });
+        const finalDue =
+          (await queued()).nextAttemptAt ??
+          panic("Expected the third attempt to be scheduled");
+        setSystemTime(finalDue);
+        missingBinding = false;
+        expect((await reconcile(finalDue)).type).toBe("worked");
+        expect(requests.splice(0)).toEqual([
+          "identity retry",
+          "manifestation",
+          "notice",
+        ]);
+        expect(await queued()).toMatchObject({
+          status: "terminal",
+          attempts: 3,
+          lastError: RECONCILIATION_PART_RETRY.EXHAUSTED,
+        });
+        expect((await decisionRow(sourceId, documentId))?.fulltext).toBe(
+          primary.fulltext,
         );
-        if (pathname.endsWith("/sparql")) {
-          const query =
-            new URLSearchParams(
-              typeof init?.body === "string" ? init.body : "",
-            ).get("query") ?? "";
-          const targeted = query.includes("VALUES ?celex");
-          const reconciliationSurface = targeted
-            ? "identity retry"
-            : "month listing";
-          requests.push(
-            phase === "reconciliation" ? reconciliationSurface : "listing",
-          );
-          const emptyPage =
-            phase === "next-date" ||
-            (phase === "reconciliation" &&
-              !targeted &&
-              !query.includes('"2023-12-01"'));
-          return Response.json({
-            results: { bindings: emptyPage ? [] : [binding] },
-          });
-        }
-        if (pathname.includes("/resource/celex/")) {
-          requests.push("notice");
-          return new Response(null, {
-            status: 403,
-            headers: { "Retry-After": "60" },
-          });
-        }
-        if (pathname.includes("/resource/cellar/")) {
-          requests.push("manifestation");
-          return new Response(
-            phase === "initial"
-              ? `<html><body><!--${" ".repeat(150)}--></body></html>`
-              : fullDocument,
-            { headers: { "Content-Type": "application/xhtml+xml" } },
-          );
-        }
-        return panic(`Unexpected EU fixture request ${pathname}`);
-      }),
-    );
-    const run = async () =>
-      runSourceCycle(sourceId, undefined, undefined, {
-        ...corpus,
-        mode: "off",
+        return;
+      }
+      expect(await run()).toMatchObject({
+        outcome: "completed",
+        nextCursor: nextDay,
       });
-    expect(await run()).toMatchObject({
-      outcome: "completed",
-      nextCursor: nextDay,
-    });
-    expect(requests.splice(0)).toEqual(["listing", "manifestation", "notice"]);
-    const initial =
-      (await decisionRow(sourceId, documentId)) ??
-      panic("Expected the deferred EU listing");
-    expect(initial.fulltext).toBeNull();
-    expect(initial.metadata?.[READ_OUTCOME_METADATA_KEY]).toMatchObject({
-      scope: "part",
-      type: "unavailable",
-      cause: { kind: "status", status: 403 },
-    });
-    const cooldown =
-      (await readPublisherCooldown("cellar-eu")) ??
-      panic("Expected the refused notice to park the gate");
-    phase = "next-date";
-    setSystemTime(cooldown - 1);
-    expect(await run()).toMatchObject({
-      outcome: "failed",
-      stopKind: "publisher_refusal",
-      nextCursor: nextDay,
-    });
-    expect(requests).toEqual([]);
-    setSystemTime(cooldown);
-    expect(await run()).toMatchObject({
-      outcome: "completed",
-      nextCursor: "2023-12-07",
-    });
-    expect(requests.splice(0)).toEqual(["listing"]);
+      expect(requests.splice(0)).toEqual([
+        "listing",
+        "manifestation",
+        "notice",
+      ]);
+      const initial =
+        (await decisionRow(sourceId, documentId)) ??
+        panic("Expected the deferred EU listing");
+      expect(initial.fulltext).toBeNull();
+      expect(initial.metadata?.[READ_OUTCOME_METADATA_KEY]).toMatchObject({
+        scope: "part",
+        type: "unavailable",
+        consecutiveCycles: 1,
+      });
+      expect(await queued()).toMatchObject({
+        status: "parked",
+        attempts: 1,
+        lastError: RECONCILIATION_PART_RETRY.PENDING,
+      });
+      const cooldown = await readPublisherCooldown("cellar-eu");
+      if (noticeFault === "standard stand-in") {
+        expect(cooldown).toBeNull();
+        expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
+          parked: 1,
+          terminal: 0,
+        });
+        return;
+      }
+      if (cooldown === null) {
+        panic("Expected the refused notice to park the gate");
+      }
+      phase = "next-date";
+      setSystemTime(cooldown - 1);
+      expect(await run()).toMatchObject({
+        outcome: "failed",
+        stopKind: "publisher_refusal",
+        nextCursor: nextDay,
+      });
+      expect(requests).toEqual([]);
+      setSystemTime(cooldown);
+      expect(await run()).toMatchObject({
+        outcome: "completed",
+        nextCursor: "2023-12-07",
+      });
+      expect(requests.splice(0)).toEqual(["listing"]);
 
-    phase = "reconciliation";
-    const retry = await runReconciliationWorkUnit({
-      adapterKey: ADAPTER_KEYS.EU_ECJ,
-      sourceId,
-      reconciliation: euEcjAdapter.reconciliation,
-      reparseStoredRaw: euEcjAdapter.reparseStoredRaw,
-      scopedDb,
-      now: () => new Date(cooldown),
-      fetchDelayMs: 0,
-      sleep: async () => {},
-      sliceRetries: new Map(),
-    });
-    expect(retry.type).toBe("worked");
-    expect(requests).toEqual([
-      ...Array.from({ length: 24 }, () => "month listing"),
-      "identity retry",
-      "manifestation",
-      "notice",
-    ]);
-    const triedAgain =
-      (await decisionRow(sourceId, documentId)) ??
-      panic("Expected the held EU listing after retry");
-    expect(triedAgain.sourceObservationHash).not.toBe(
-      initial.sourceObservationHash,
-    );
-    expect(triedAgain).toEqual({
-      ...initial,
-      sourceObservationHash: triedAgain.sourceObservationHash,
-      sourceObservationOrder: 3n,
-      sourceObservedAt: new Date(cooldown),
-    });
-    expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(cooldown);
-  });
+      phase = "reconciliation";
+      for (
+        let attempt = 2;
+        attempt <= UNAVAILABLE_CYCLES_BEFORE_MARKING;
+        attempt += 1
+      ) {
+        const due =
+          (await queued()).nextAttemptAt ??
+          panic("Expected a retry deadline before exhaustion");
+        setSystemTime(due);
+        const retry = await reconcile(due);
+        expect(retry.type).toBe("worked");
+        const sent = requests.splice(0);
+        expect(sent.slice(-3)).toEqual([
+          "identity retry",
+          "manifestation",
+          "notice",
+        ]);
+        expect(sent.filter((surface) => surface === "notice")).toHaveLength(1);
+        expect((await queued()).attempts).toBe(attempt);
+        expect(await readPublisherCooldown("cellar-eu")).toBe(
+          due.getTime() + 60_000,
+        );
+      }
+      expect(await queued()).toMatchObject({
+        status: "terminal",
+        attempts: 3,
+        nextAttemptAt: null,
+        lastError: RECONCILIATION_PART_RETRY.EXHAUSTED,
+      });
+      expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
+        parked: 0,
+        terminal: 1,
+      });
+      expect(await decisionRow(sourceId, documentId)).toStrictEqual(initial);
+      expect(noticeRequests).toBe(3);
 
-  test.each(["reconciliation", "unchanged crawl"] as const)(
+      const retryDeadline =
+        (await readPublisherCooldown("cellar-eu")) ??
+        panic("Expected the last actual refusal cooldown");
+      setSystemTime(retryDeadline);
+      phase = "initial";
+      const relist = async () => {
+        await db
+          .update(caseLawSources)
+          .set({ syncCursor: binding.date.value })
+          .where(eq(caseLawSources.id, sourceId));
+        expect(await run()).toMatchObject({
+          outcome: "completed",
+          nextCursor: nextDay,
+        });
+        expect(requests.splice(0)).toEqual(["listing"]);
+        expect(await readPublisherCooldown("cellar-eu")).toBeNull();
+      };
+      await relist();
+      expect(await queued()).toMatchObject({
+        status: "terminal",
+        attempts: 3,
+        nextAttemptAt: null,
+      });
+      binding = {
+        ...binding,
+        manifestation: {
+          ...binding.manifestation,
+          value: `${binding.manifestation.value}.1`,
+        },
+      };
+      await relist();
+      expect(await queued()).toMatchObject({
+        status: "parked",
+        attempts: 0,
+        nextAttemptAt: new Date(retryDeadline),
+        lastError: RECONCILIATION_PART_RETRY.PENDING,
+      });
+      expect(noticeRequests).toBe(3);
+    },
+  );
+
+  test.each(["reconciliation", "unchanged decision"] as const)(
     "a refused EU notice parks an identity with an unstated court until recovery by %s",
     async (recovery) => {
       resetPublisherGateFixtures();
@@ -875,7 +1047,7 @@ describe("a listed item whose read stays unavailable", () => {
       const notice = (await fixtureText("eu-ecj-notice-en.xml.gz"))
         .replaceAll(recorded.celex.value, () => binding.celex.value)
         .replaceAll(recorded.ecli.value, () => binding.ecli.value);
-      let noticeAvailable = recovery === "unchanged crawl";
+      let noticeAvailable = recovery === "unchanged decision";
       let reconciling = false;
       const requests: string[] = [];
       testFetchState.set(
@@ -944,7 +1116,7 @@ describe("a listed item whose read stays unavailable", () => {
           .set({ syncCursor: binding.date.value })
           .where(eq(caseLawSources.id, sourceId));
       const cleanRequests = ["listing", "manifestation", "notice", "formex"];
-      if (recovery === "unchanged crawl") {
+      if (recovery === "unchanged decision") {
         expect((await run()).outcome).toBe("completed");
         expect(requests.splice(0)).toEqual(cleanRequests);
         await revisitDate();
@@ -967,32 +1139,23 @@ describe("a listed item whose read stays unavailable", () => {
       ]);
       expect(parked[0]?.payload).toContain(binding.celex.value);
       expect(parked[0]?.payload).toContain(binding.manifestation.value);
-      const cooldown =
-        (await readPublisherCooldown("cellar-eu")) ??
-        panic("Expected the notice cooldown");
-      setSystemTime(cooldown);
+      const due =
+        (
+          await db
+            .select({ next: caseLawReconciliationItems.nextAttemptAt })
+            .from(caseLawReconciliationItems)
+            .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+        ).at(0)?.next ?? panic("Expected the retained notice retry");
+      setSystemTime(due);
       noticeAvailable = true;
-      if (recovery === "unchanged crawl") {
-        const unread = parked.at(0) ?? panic("Expected the retained listing");
-        const unrelated = {
-          ...unread,
-          errorType: INGESTION_PARK_KIND.FOREIGN_OWNER,
-        };
+      const unread = parked.at(0) ?? panic("Expected the retained listing");
+      const unrelated = {
+        ...unread,
+        errorType: INGESTION_PARK_KIND.FOREIGN_OWNER,
+      };
+      if (recovery === "unchanged decision") {
         await db.insert(caseLawIngestionFailureEvidence).values(unrelated);
-        await revisitDate();
-        expect((await run()).outcome).toBe("completed");
-        expect(requests).toEqual(cleanRequests);
-        const existing =
-          before ?? panic("Expected the previously written decision");
-        expect(await decisionRow(sourceId, documentId)).toStrictEqual({
-          ...existing,
-          sourceObservationOrder: 3n,
-          sourceObservedAt: new Date(cooldown),
-        });
-        expect(await evidence()).toEqual([unrelated]);
-        return;
       }
-      expect(before).toBeUndefined();
       reconciling = true;
       const retry = await runReconciliationWorkUnit({
         adapterKey: ADAPTER_KEYS.EU_ECJ,
@@ -1000,19 +1163,30 @@ describe("a listed item whose read stays unavailable", () => {
         reconciliation: euEcjAdapter.reconciliation,
         reparseStoredRaw: euEcjAdapter.reparseStoredRaw,
         scopedDb,
-        now: () => new Date(cooldown),
+        now: () => due,
         fetchDelayMs: 0,
         sleep: async () => {},
         sliceRetries: new Map(),
       });
       expect(retry.type).toBe("worked");
-      expect(requests).toEqual([
-        ...Array.from({ length: 24 }, () => "listing"),
+      expect(requests.slice(-4)).toEqual([
         "identity retry",
         "manifestation",
         "notice",
         "formex",
       ]);
+      if (recovery === "unchanged decision") {
+        const existing =
+          before ?? panic("Expected the previously written decision");
+        expect(await decisionRow(sourceId, documentId)).toStrictEqual({
+          ...existing,
+          sourceObservationOrder: 3n,
+          sourceObservedAt: due,
+        });
+        expect(await evidence()).toEqual([unrelated]);
+        return;
+      }
+      expect(before).toBeUndefined();
       const completed = await decisionRow(sourceId, documentId);
       expect(completed?.court).toBe("Court of Justice");
       expect(completed?.fulltext).toBeTruthy();
@@ -1293,12 +1467,16 @@ describe("a listed item whose read stays unavailable", () => {
     { key: ADAPTER_KEYS.CZ_ISIR, recovery: "host attachment" },
     { key: ADAPTER_KEYS.CZ_NS_SBIRKA, recovery: "own row" },
     { key: ADAPTER_KEYS.CZ_NS_SBIRKA, recovery: "heading-only own row" },
+    { key: ADAPTER_KEYS.CZ_ISIR, recovery: "identical reread" },
+    { key: ADAPTER_KEYS.CZ_NS_SBIRKA, recovery: "identical reread" },
   ] as const)(
     "$key reconciles a repeated unread detail as $recovery",
     async ({ key, recovery }) => {
       resetPublisherGateFixtures();
       const writesOwnRow =
-        recovery === "own row" || recovery === "heading-only own row";
+        recovery === "own row" ||
+        recovery === "heading-only own row" ||
+        recovery === "identical reread";
       const isIsir = key === ADAPTER_KEYS.CZ_ISIR;
       const isCollection = key === ADAPTER_KEYS.CZ_NS_SBIRKA;
       const adapter = {
@@ -1394,12 +1572,30 @@ describe("a listed item whose read stays unavailable", () => {
           pacing.mockRestore();
         }
       };
+      const initialCursor = isIsir ? CZ_ISIR_FIXTURE_CURSOR : null;
+      const rewind = async () =>
+        await db
+          .update(caseLawSources)
+          .set({ syncCursor: initialCursor })
+          .where(eq(caseLawSources.id, sourceId));
+      if (recovery === "identical reread") {
+        recovered = true;
+        expect((await run()).outcome).toBe("completed");
+        details.length = 0;
+        await rewind();
+        recovered = false;
+      }
       const first = await run();
       const target =
         details[recovery === "host attachment" ? 1 : 0] ??
         panic("Expected a detail request");
       expect(first.outcome).toBe("failed");
-      expect(await decisionRow(sourceId, target)).toBeUndefined();
+      const existing = await decisionRow(sourceId, target);
+      if (recovery === "identical reread") {
+        expect(existing?.fulltext).toBeTruthy();
+      } else {
+        expect(existing).toBeUndefined();
+      }
       for (
         let attempt = 1;
         attempt < UNAVAILABLE_CYCLES_BEFORE_MARKING;
@@ -1447,12 +1643,14 @@ describe("a listed item whose read stays unavailable", () => {
           OBSERVATION_DETAIL.LISTING_ONLY,
         );
       } else {
-        expect(stored).toBeUndefined();
+        expect(stored).toEqual(existing);
         expect(await evidence(target)).toEqual([
           { kind: INGESTION_PARK_KIND.UNREAD_DETAIL },
         ]);
         expect(await census()).toMatchObject({
-          unreadDetail: { count: unreadBefore },
+          unreadDetail: {
+            count: recovery === "identical reread" ? 0 : unreadBefore,
+          },
         });
       }
       expect(adapter.reconciliation.heldRequiresDetail).toBe(true);
@@ -1502,6 +1700,26 @@ describe("a listed item whose read stays unavailable", () => {
         expect(prior.isOk()).toBe(true);
       }
       details.length = 0;
+      if (recovery === "identical reread") {
+        const before =
+          stored ?? panic("Expected the own decision before the reread");
+        await rewind();
+        expect((await run()).outcome).toBe("completed");
+        expect(details).toContain(target);
+        const after =
+          (await decisionRow(sourceId, target)) ??
+          panic("Expected the reread decision");
+        expect(after).toStrictEqual({
+          ...before,
+          sourceObservationOrder:
+            BigInt(UNAVAILABLE_CYCLES_BEFORE_MARKING) + 2n,
+          sourceObservedAt: after.sourceObservedAt,
+        });
+        expect(await evidence(target)).toEqual([
+          { kind: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT },
+        ]);
+        return;
+      }
       const result = await runReconciliationWorkUnit({
         adapterKey: key,
         sourceId,

@@ -1,5 +1,5 @@
 import { type InferOk, panic, Result, TaggedError } from "better-result";
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { TransformStream } from "node:stream/web";
 
 import { withPublisherRequestRateLimit } from "@stll/case-law-adapters/publisher-policy";
@@ -36,6 +36,10 @@ import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestio
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { printedDecisionJudgesForStorage } from "@/api/handlers/case-law/judges/decision-judges";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import {
+  lockCaseLawCompletionDecision,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
@@ -66,6 +70,7 @@ import {
   protectEcjLegacyDocument,
 } from "./eu-completion-protection";
 import {
+  completionPartOwnedTx,
   CompletionPayloadTooLarge,
   euCompletionDecisionNotWithdrawn,
 } from "./eu-completion-store";
@@ -105,22 +110,17 @@ const legacyOperation = async <T>(operation: () => Promise<T>) =>
 
 const loadDecisionTx = async (tx: Transaction, receipt: EuCompletionReceipt) =>
   await Result.gen(async function* () {
-    const row = (yield* Result.await(
+    const row = yield* Result.await(
       legacyOperation(
         async () =>
-          await tx
-            .select()
-            .from(caseLawDecisions)
-            .where(
-              and(
-                eq(caseLawDecisions.id, receipt.decisionId),
-                eq(caseLawDecisions.sourceId, receipt.sourceId),
-              ),
-            )
-            .for("update")
-            .limit(1),
+          await lockCaseLawCompletionDecision({
+            tx,
+            decisions: caseLawDecisions,
+            decisionId: receipt.decisionId,
+            sourceId: receipt.sourceId,
+          }),
       ),
-    )).at(0);
+    );
     if (row === undefined || row.redactedAt !== null) {
       return Result.err(
         new CompletionReviewRequired({
@@ -1112,12 +1112,22 @@ const executeCompletionRow = async (
     const loaded = yield* Result.await(
       legacyOperation(
         async () =>
-          await rootDb.transaction(
-            async (tx) => await loadDecisionTx(tx, receipt),
+          await withAggregateTransaction(rootDb, async (tx) =>
+            (await completionPartOwnedTx(tx, receipt.decisionId))
+              ? Result.ok(null)
+              : await loadDecisionTx(tx, receipt),
           ),
       ),
     );
     const snapshot = yield* loaded;
+    if (snapshot === null) {
+      yield* Result.await(
+        legacyOperation(async () => await store.releaseBenign(receipt.id)),
+      );
+      return Result.ok({
+        type: "superseded-by-crawl",
+      } satisfies EuCompletionRowOutcome);
+    }
     const { row, judges } = snapshot;
     const fingerprint = ecjCompletionFingerprint({ existing: row, judges });
     if (

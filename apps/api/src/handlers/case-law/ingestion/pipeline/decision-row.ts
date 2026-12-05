@@ -42,7 +42,11 @@ import {
   lostRowWriteStatus,
   readDocumentlessPayloadStateTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
-import { clearUnreadDetailEvidenceTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import {
+  clearUnreadDetailEvidenceTx,
+  supersedableUnreadDetailTx,
+  type UnreadDetailFence,
+} from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
   matchHostDecisionsTx,
   persistOwnCollectionPartTx,
@@ -182,31 +186,6 @@ const insertDecisionRowTx = async (
     panic("Failed to insert decision: no row returned");
   }
   return decisionRow.id;
-};
-
-const clearSupersededUnreadDetailTx = async (
-  tx: Transaction,
-  write: DecisionRowWrite,
-): Promise<void> => {
-  const {
-    result,
-    heldDecisionCheck,
-    ecjUnreadDetailIdentities,
-    observationOrder,
-    sourceId,
-  } = write;
-  if (
-    (heldDecisionCheck !== undefined ||
-      ecjUnreadDetailIdentities !== undefined) &&
-    result.isListingOnly !== true &&
-    result.sourceDocumentId !== undefined
-  ) {
-    await clearUnreadDetailEvidenceTx(tx, {
-      sourceId,
-      sourceDocumentId: result.sourceDocumentId,
-      observationOrder,
-    });
-  }
 };
 
 /**
@@ -362,13 +341,37 @@ const lockFallbackWinnerTx = async (
 
 const lockRowParkIdentitiesTx = async (
   tx: Transaction,
-  write: DecisionRowWrite,
-) => {
+  {
+    sourceId,
+    result,
+    observationOrder,
+    heldDecisionCheck,
+    unreadDetailIdentities,
+    existing,
+  }: DecisionRowWrite,
+): Promise<UnreadDetailFence | null> => {
+  const sourceDocumentId = result.sourceDocumentId;
+  const fence =
+    sourceDocumentId === undefined || result.isListingOnly === true
+      ? null
+      : { sourceId, sourceDocumentId, observationOrder };
   const identities =
-    write.heldDecisionCheck?.observation.sourceIdentityCandidates ??
-    write.ecjUnreadDetailIdentities;
+    heldDecisionCheck?.observation.sourceIdentityCandidates ??
+    (existing === undefined && fence !== null
+      ? (unreadDetailIdentities ?? [fence.sourceDocumentId])
+      : undefined);
   if (identities !== undefined) {
-    await lockSourceIdentitiesTx(tx, write.sourceId, identities);
+    await lockSourceIdentitiesTx(tx, sourceId, identities);
+  }
+  return fence;
+};
+
+const clearOwnedUnreadDetail = async (
+  tx: Transaction,
+  fence: UnreadDetailFence | null,
+) => {
+  if (fence !== null && (await supersedableUnreadDetailTx(tx, fence))) {
+    await clearUnreadDetailEvidenceTx(tx, fence);
   }
 };
 
@@ -392,7 +395,7 @@ const writeDecisionRow = async (
       plan: { payloadColumns, replacedBlockAnchors, storedPayloadUnchanged },
       inputProvenance,
     } = write;
-    await lockRowParkIdentitiesTx(tx, write);
+    const unread = await lockRowParkIdentitiesTx(tx, write);
     const fallbackWinner = await lockFallbackWinnerTx(tx, write);
     if (fallbackWinner.type === "moved") {
       return DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED;
@@ -536,7 +539,7 @@ const writeDecisionRow = async (
         projectionLock,
       });
       if (status === DECISION_ROW_WRITE_STATUS.APPLIED) {
-        await clearSupersededUnreadDetailTx(tx, write);
+        await clearOwnedUnreadDetail(tx, unread);
       }
       return status;
     }
@@ -571,7 +574,7 @@ const writeDecisionRow = async (
       .insert(caseLawDecisionIdentifiers)
       .values(insertedIdentifierRows(insertedId, write.plan.identifierRows));
     await persistOwnCollectionPartTx(tx, write, scopedDb);
-    await clearSupersededUnreadDetailTx(tx, write);
+    await clearOwnedUnreadDetail(tx, unread);
     return await finishInsertedRowTx(tx, write, insertedId, projectionLock);
   });
 

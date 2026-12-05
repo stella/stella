@@ -9,12 +9,12 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
-import {
-  type ExistingDecision,
-  lockSourceIdentitiesTx,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
-import { clearUnreadDetailEvidenceTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import {
+  clearUnreadDetailEvidenceTx,
+  supersedableUnreadDetailTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -283,15 +283,19 @@ const advanceUnchangedObservationWatermark = async ({
   observationOrder,
   sourceFingerprintVersion,
   datePolicyBasis,
-  ecjUnreadDetailIdentities,
 }: WatermarkOptions &
-  Pick<DecisionRowWrite, "datePolicyBasis" | "ecjUnreadDetailIdentities"> & {
+  Pick<DecisionRowWrite, "datePolicyBasis"> & {
     sourceFingerprintVersion: number;
   }) =>
   await scopedDb(async (tx) => {
-    if (ecjUnreadDetailIdentities !== undefined) {
-      await lockSourceIdentitiesTx(tx, sourceId, ecjUnreadDetailIdentities);
-    }
+    const fence =
+      result.sourceDocumentId !== undefined && result.isListingOnly !== true
+        ? {
+            sourceId,
+            sourceDocumentId: result.sourceDocumentId,
+            observationOrder,
+          }
+        : null;
     const projectionActive = await lockActiveCorpusProjectionSourceTx(tx, {
       family: "case_law",
       entityId: existing.id,
@@ -344,16 +348,10 @@ const advanceUnchangedObservationWatermark = async ({
     if (advanced === undefined) {
       return undefined;
     }
-    if (
-      ecjUnreadDetailIdentities !== undefined &&
-      result.sourceDocumentId !== undefined &&
-      result.isListingOnly !== true
-    ) {
-      await clearUnreadDetailEvidenceTx(tx, {
-        sourceId,
-        sourceDocumentId: result.sourceDocumentId,
-        observationOrder,
-      });
+    // The watermark update holds the same row lock as the evidence writer.
+    // Read committed now sees any park that committed while the update waited.
+    if (fence !== null && (await supersedableUnreadDetailTx(tx, fence))) {
+      await clearUnreadDetailEvidenceTx(tx, fence);
     }
     if (projectionActive !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
@@ -433,7 +431,7 @@ const watermarkMissOutcome = async ({
 
 type ResolveExistingDecisionPolicyOptions = Pick<
   DecisionRowWrite,
-  "datePolicyBasis" | "ecjUnreadDetailIdentities"
+  "datePolicyBasis"
 > & {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
@@ -470,7 +468,6 @@ export const resolveExistingDecisionPolicy = async ({
   sourceFingerprintVersion,
   sourceFingerprintFromStoredRaw,
   datePolicyBasis,
-  ecjUnreadDetailIdentities,
 }: ResolveExistingDecisionPolicyOptions): Promise<AttemptStep | null> => {
   if (
     preservesExistingDetail &&
@@ -579,7 +576,6 @@ export const resolveExistingDecisionPolicy = async ({
       observedAt,
       observationOrder,
       sourceFingerprintVersion,
-      ecjUnreadDetailIdentities,
       ...(datePolicyBasis === undefined ? {} : { datePolicyBasis }),
     });
     if (!watermarkAdvanced) {

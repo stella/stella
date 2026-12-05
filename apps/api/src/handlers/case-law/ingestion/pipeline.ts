@@ -70,6 +70,7 @@ import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import {
+  crawlPartRetryOwner,
   loadUnavailableStreaks,
   planUnreadItems,
   sameStreaks,
@@ -396,6 +397,13 @@ const runScopedIngestionPipeline = async ({
     panic(`Unknown adapter: ${source.adapterKey}`);
   }
 
+  const partRetries = crawlPartRetryOwner({
+    scopedDb,
+    sourceId: source.id,
+    sourceLease,
+    revisionOf: adapter.reconciliation.revisionOf,
+  });
+
   // Started here rather than passed in, so the budget the loop measures a page
   // against is the same one the abort it would get is derived from.
   const deadline = cycle === undefined ? undefined : startCycleDeadline(cycle);
@@ -485,7 +493,10 @@ const runScopedIngestionPipeline = async ({
                 fetchCursor,
                 source.config ?? {},
                 pageSignal,
-                onDocumentObservation,
+                {
+                  onDocumentObservation,
+                  refreshPartRetries: partRetries.refresh,
+                },
               ),
             catch: (cause) => ({
               error: new AdapterFetchError({
@@ -1129,6 +1140,13 @@ const runScopedIngestionPipeline = async ({
       if (cleared !== null) {
         return cleared;
       }
+    }
+    if (
+      page.deferredPart !== undefined &&
+      !(await partRetries.record(page.deferredPart, observation.observedAt))
+    ) {
+      termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
+      return "Deferred part retry could not be recorded; cursor held for retry";
     }
     return await settlePageUnreadItems({
       unreadItems: page.unreadItems,

@@ -812,12 +812,19 @@ describe("source-declared date observations", () => {
       )
       .returning({ id: caseLawDecisions.id })
       .toSQL();
+    const evidenceQueries: string[] = [];
     const updates: { sql: string; params: unknown[] }[] = [];
     const recorded = drizzle({
       client,
       relations: { ...relations, ...authRelationsPart },
       logger: {
         logQuery(query, params) {
+          if (
+            query.includes("case_law_ingestion_failure_evidence") ||
+            query.includes("pg_advisory_xact_lock")
+          ) {
+            evidenceQueries.push(query);
+          }
           if (query.startsWith("update ")) {
             updates.push({ sql: query, params });
           }
@@ -844,6 +851,9 @@ describe("source-declared date observations", () => {
       searchVectorFailed: false,
     });
     expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);
+    expect(evidenceQueries).toEqual([
+      expect.stringMatching(/^select .*case_law_ingestion_failure_evidence/iu),
+    ]);
   });
 
   const dateContract = async () => sourceContractForAdapter("hu-bhgy");

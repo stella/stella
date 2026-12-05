@@ -39,6 +39,7 @@ import type {
 } from "@/api/db/online-migration-connection";
 import type {
   caseLawDecisions,
+  caseLawReconciliationItems,
   InvoiceStatus,
   legislationSources,
 } from "@/api/db/schema";
@@ -2954,6 +2955,29 @@ export const lockCaseLawDecisionRows = async ({
   `);
 };
 
+/** Lock the source's decision before completion reads its stored payload. */
+export const lockCaseLawCompletionDecision = async ({
+  tx,
+  decisions,
+  decisionId,
+  sourceId,
+}: {
+  tx: Pick<Transaction, "select">;
+  decisions: typeof caseLawDecisions;
+  decisionId: SafeId<"caseLawDecision">;
+  sourceId: SafeId<"caseLawSource">;
+}) =>
+  (
+    await tx
+      .select()
+      .from(decisions)
+      .where(
+        and(eq(decisions.id, decisionId), eq(decisions.sourceId, sourceId)),
+      )
+      .for("update")
+      .limit(1)
+  ).at(0);
+
 type CaseLawDecisionSnapshotOptions = {
   tx: Pick<Transaction, "select">;
   /** The base table, passed in so this owner names no case-law relation itself. */
@@ -2985,6 +3009,81 @@ export const lockCaseLawDecisionSnapshot = async ({
     .where(eq(decisions.id, decisionId))
     .for("update")
     .limit(1);
+/** Lock the exact retry item before recording its next attempt. */
+export const lockCaseLawReconciliationItem = async ({
+  tx,
+  items,
+  sourceId,
+  identityKey,
+}: {
+  tx: Pick<Transaction, "select">;
+  items: typeof caseLawReconciliationItems;
+  sourceId: SafeId<"caseLawSource">;
+  identityKey: string;
+}) =>
+  (
+    await tx
+      .select({
+        attempts: items.attempts,
+        status: items.status,
+        lastError: items.lastError,
+        payload: sql<unknown>`CASE WHEN ${items.payloadHash} IS NULL THEN ${items.payload} ELSE NULL END`,
+        payloadHash: items.payloadHash,
+      })
+      .from(items)
+      .where(
+        and(eq(items.sourceId, sourceId), eq(items.identityKey, identityKey)),
+      )
+      .for("update")
+      .limit(1)
+  ).at(0);
+
+/** Lock one source's tracked listing revisions before comparing or reviving them. */
+export const lockCaseLawReconciliationListings = async ({
+  tx,
+  items,
+  sourceId,
+  incoming,
+  eligibleErrors,
+}: {
+  tx: Pick<Transaction, "select">;
+  items: typeof caseLawReconciliationItems;
+  sourceId: SafeId<"caseLawSource">;
+  incoming: readonly { identityKey: string; payload: unknown }[];
+  eligibleErrors?: readonly string[];
+}) =>
+  await tx
+    .select({
+      id: items.id,
+      identityKey: items.identityKey,
+      slice: items.slice,
+      status: items.status,
+      lastError: items.lastError,
+      revivalCount: items.revivalCount,
+      payloadHash: items.payloadHash,
+      rawPayloadChanged: sql<boolean>`${items.payload} IS DISTINCT FROM incoming.payload`,
+      payload: sql<unknown>`CASE WHEN ${items.payloadHash} IS NULL THEN ${items.payload} ELSE NULL END`,
+    })
+    .from(items)
+    .innerJoin(
+      sql`jsonb_to_recordset(${JSON.stringify(incoming)}::text::jsonb) AS incoming("identityKey" text, payload jsonb)`,
+      sql`${items.identityKey} = incoming."identityKey"`,
+    )
+    .where(
+      and(
+        eq(items.sourceId, sourceId),
+        eligibleErrors === undefined
+          ? undefined
+          : inArray(items.lastError, eligibleErrors),
+        inArray(
+          items.identityKey,
+          incoming.map(({ identityKey }) => identityKey),
+        ),
+      ),
+    )
+    .for("update", { of: items })
+    .limit(incoming.length);
+
 /** Hold every summary endpoint in one ordered batch before checking revisions. */
 export const lockLegislationVersionRows = async (
   tx: Transaction,

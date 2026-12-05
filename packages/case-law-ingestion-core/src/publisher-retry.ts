@@ -147,6 +147,8 @@ export type PublisherFetchInit = FetchWithTimeoutInit & {
     | {
         signal: AbortSignal;
         stopSending: () => void;
+        /** A failed gate operation can end both queued and in-flight work. */
+        onReservationFailure: (cause: unknown) => void;
       }
     | undefined;
 };
@@ -190,6 +192,21 @@ export {
 const PUBLISHER_MAX_ATTEMPTS = 6;
 const PUBLISHER_RETRY_STATUSES = new Set([408, 502, 503, 504]);
 
+const reservePublisherDispatch = async (
+  gateId: PublisherGateId,
+  signal: AbortSignal | undefined,
+  fence: PublisherFetchInit["dispatchFence"],
+) => {
+  const result = await Result.tryPromise({
+    try: async () => await reservePublisherGateSlot(gateId, signal),
+    catch: (cause) => cause,
+  });
+  if (result.isErr() && signal?.aborted !== true) {
+    fence?.onReservationFailure(result.error);
+  }
+  return result;
+};
+
 const fetchPublisherRequest = async (
   url: string | URL,
   init: PublisherFetchInit,
@@ -210,6 +227,8 @@ const fetchPublisherRequest = async (
       : AbortSignal.any([requestInit.signal, dispatchFence.signal]);
   const gateId = publisherGate ?? ADAPTER_PUBLISHER_GATES[adapterKey];
   const controls = publisherRunControls(gateId);
+  const reserve = async () =>
+    await reservePublisherDispatch(gateId, gateSignal, dispatchFence);
   const request = async (
     target: string | URL,
     requestOptions: FetchWithTimeoutInit,
@@ -230,7 +249,10 @@ const fetchPublisherRequest = async (
     });
   };
   if (controls === undefined) {
-    await reservePublisherGateSlot(gateId, gateSignal);
+    const reservation = await reserve();
+    if (reservation.isErr()) {
+      throw reservation.error;
+    }
     return await request(url, requestInit);
   }
   const fetchTarget = async (
@@ -241,12 +263,7 @@ const fetchPublisherRequest = async (
       yield* Result.await(controls.check());
       const target = yield* publisherTarget(adapterKey, requestedTarget);
       yield* Result.await(controls.chargeRequest());
-      yield* Result.await(
-        Result.tryPromise({
-          try: async () => await reservePublisherGateSlot(gateId, gateSignal),
-          catch: (error) => error,
-        }),
-      );
+      yield* Result.await(reserve());
       yield* controls.checkBeforeSend();
       const fetched = await Result.tryPromise({
         try: async () =>

@@ -2208,9 +2208,9 @@ const atRisDocumentUrl = (
 /** The listing item, carrying a value at every field path the profile names. */
 export const atRisListingItem = (
   adapter: AtRisFixtureAdapter,
+  documentId: string = AT_RIS_DOCUMENT_ID[adapter],
 ): Record<string, unknown> => {
   const { application, branch } = AT_RIS_APPLICATIONS[adapter];
-  const documentId = AT_RIS_DOCUMENT_ID[adapter];
   const metadata: Record<string, unknown> = {};
   atPath(metadata, ["Technisch", "ID"], documentId);
   atPath(metadata, ["Technisch", "Applikation"], application);

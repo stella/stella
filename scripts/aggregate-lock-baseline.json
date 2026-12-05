@@ -699,19 +699,6 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts",
-    "fingerprint": "39837a6af872f2346b5e9809e4e6b904299d974082cea960ed95180b42e14031",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts",
-    "fingerprint": "64f7491576f28d077dfdef93605a7bce2a31e47a9bc7e211458c518ac41c6aba",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts",
     "fingerprint": "a89aafda741fb3e229e972007ea4b58246c269d8abee7a87ca703e4213c9ef29",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -2839,20 +2826,6 @@
   {
     "file": "apps/api/src/lib/legal-search/reconciliation-store.ts",
     "fingerprint": "3dfb8a4fc67b3efb280e3b06022ca942b5246e91a17b9912030020e2d735ec0b",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/reconciliation-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/reconciliation-store.ts",
-    "fingerprint": "4443538937fc6d300354bf363630884b77480bf7a370a339dc60c2c221f45810",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/reconciliation-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/reconciliation-store.ts",
-    "fingerprint": "5cd543f6bbcece35c7345572eb17d7d4c814d6f0d4b0120ac98a8224b8cb9da7",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/reconciliation-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "stella_ingestion"

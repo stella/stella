@@ -3,6 +3,7 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -59,6 +60,7 @@ import {
   transitionLifecycle,
   transitionLifecycleBatch,
 } from "@/api/lib/db/transitions";
+import { reconciliationOwnsPart } from "@/api/lib/legal-search/reconciliation-store";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
@@ -887,6 +889,31 @@ type CompletionPageOptions = {
   after: string | null;
   limit: number;
 };
+const partOwnerAtDecision = (tx: Transaction, decisionId: SQLWrapper) =>
+  tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        eq(caseLawDecisions.id, decisionId),
+        exists(
+          reconciliationOwnsPart(
+            tx,
+            caseLawDecisions.sourceId,
+            caseLawDecisions.sourceDocumentId,
+          ),
+        ),
+      ),
+    );
+
+/** Recheck under the source ingestion lease before any remote request. */
+export const completionPartOwnedTx = async (
+  tx: Transaction,
+  decisionId: string,
+): Promise<boolean> =>
+  (await partOwnerAtDecision(tx, sql`${decisionId}::uuid`).limit(1)).length !==
+  0;
+
 // Bound candidate work before examining durable receipts. A fully completed
 // source advances one cheap page per tick instead of rescanning its corpus.
 export const buildEuCompletionPageQuery = (
@@ -899,6 +926,7 @@ export const buildEuCompletionPageQuery = (
       sourceHash: caseLawDecisions.sourceHash,
       sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
       redactedAt: caseLawDecisions.redactedAt,
+      sourceDocumentId: caseLawDecisions.sourceDocumentId,
     })
     .from(caseLawDecisions)
     .where(
@@ -926,6 +954,9 @@ export const buildEuCompletionPageQuery = (
       eligible: sql<boolean>`${and(
         isNull(candidates.redactedAt),
         euCompletionDecisionNotWithdrawn(candidates.id),
+        notExists(
+          reconciliationOwnsPart(tx, sourceId, candidates.sourceDocumentId),
+        ),
         notExists(
           tx
             .select({ id: euCompletionReceipts.id })
@@ -1150,6 +1181,8 @@ const createReservationOperations = ({ transaction, now }: StoreContext) => {
             eq(euCompletionReceipts.mode, mode),
             eq(euCompletionReceipts.parserVersion, parserVersion),
             inArray(euCompletionReceipts.status, [...ACTIVE, "failed"]),
+            sql`CASE WHEN ${euCompletionReceipts.writtenAt} IS NOT NULL THEN true
+              ELSE ${notExists(partOwnerAtDecision(tx, euCompletionReceipts.decisionId))} END`,
             sql`(${euCompletionReceipts.status} <> 'publisher-refused' OR ${euCompletionReceipts.completedAt} IS NULL)`,
             or(
               isNull(euCompletionReceipts.retryAt),

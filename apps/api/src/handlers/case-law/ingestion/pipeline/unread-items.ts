@@ -22,8 +22,10 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  type CrawlPartRetryListing,
   type IngestionResult,
   type PageUnreadListedItem,
+  type SourceReconciliation,
   withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
@@ -41,7 +43,65 @@ import {
   storedReadUnavailable,
   UNAVAILABLE_CYCLES_BEFORE_MARKING,
 } from "@/api/lib/errors/read-outcome";
+import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
+import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  parkReconciliationItem,
+  RECONCILIATION_PART_RETRY,
+  refreshTrackedReconciliationItems,
+} from "@/api/lib/legal-search/reconciliation-store";
 import { logger } from "@/api/lib/observability/logger";
+
+export const crawlPartRetryOwner = ({
+  scopedDb,
+  sourceId,
+  sourceLease,
+  revisionOf,
+}: {
+  scopedDb: IngestionScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  sourceLease: CaseLawSourceIngestionLease;
+  revisionOf: SourceReconciliation["revisionOf"];
+}) => ({
+  refresh: async (items: readonly CrawlPartRetryListing[]) => {
+    await sourceLease.beforeDatabaseMark();
+    const listedAt = new Date();
+    const refreshed = await refreshTrackedReconciliationItems(scopedDb, {
+      sourceId,
+      leaseToken: sourceLease.leaseToken,
+      revisionOf,
+      now: listedAt,
+      listingObservedAt: listedAt,
+      items,
+      onlyDeferredParts: true,
+    });
+    if (refreshed.outcome === "revision-conflict") {
+      return await Promise.reject(refreshed.error);
+    }
+    if (refreshed.outcome === "superseded") {
+      return await Promise.reject(
+        new ConcurrentModificationError({
+          message: "Source lease lost while refreshing deferred parts",
+        }),
+      );
+    }
+    return refreshed.trackedIdentityKeys;
+  },
+  record: async (item: CrawlPartRetryListing, observedAt: Date) => {
+    await sourceLease.beforeDatabaseMark();
+    const parked = await parkReconciliationItem(scopedDb, {
+      ...item,
+      sourceId,
+      leaseToken: sourceLease.leaseToken,
+      revisionOf,
+      now: observedAt,
+      listingObservedAt: observedAt,
+      errorTag: RECONCILIATION_PART_RETRY.PENDING,
+      retryKind: "initial-pending-part",
+    });
+    return parked.outcome === "recorded";
+  },
+});
 
 /** The `case_law_sources.config` key that holds the counts. */
 export const UNAVAILABLE_ITEMS_CONFIG_KEY = "unavailableItems";

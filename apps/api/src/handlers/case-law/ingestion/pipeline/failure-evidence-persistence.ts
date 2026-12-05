@@ -72,47 +72,60 @@ type FailureEvidenceIdentity = {
   sourceDocumentId: string;
 };
 
+const evidenceTable = caseLawIngestionFailureEvidence;
+const evidenceAtIdentity = ({
+  sourceId,
+  sourceDocumentId,
+}: FailureEvidenceIdentity) =>
+  sql`${eq(evidenceTable.sourceId, sourceId)} AND ${eq(evidenceTable.sourceDocumentId, sourceDocumentId)}`;
+
+const deleteEvidenceTx = async (
+  tx: Transaction,
+  predicate: ReturnType<typeof evidenceAtIdentity>,
+): Promise<void> => {
+  // audit: skip — ingestion lifecycle for retained publisher inputs
+  await tx.delete(evidenceTable).where(predicate);
+};
+
 /** Clear retained inputs after canonical attachment or a host's withdrawal. */
 export const clearIngestionFailureEvidenceTx = async (
   tx: Transaction,
-  { sourceId, sourceDocumentId }: FailureEvidenceIdentity,
-  unreadThrough?: bigint,
-): Promise<void> => {
-  const evidence = caseLawIngestionFailureEvidence;
-  const unreadOnly =
-    unreadThrough === undefined
-      ? undefined
-      : and(
-          eq(evidence.errorType, INGESTION_PARK_KIND.UNREAD_DETAIL),
-          lte(evidence.observationOrder, unreadThrough),
-        );
-  // audit: skip — ingestion lifecycle for retained publisher inputs
-  await tx
-    .delete(evidence)
-    .where(
-      and(
-        eq(evidence.sourceId, sourceId),
-        eq(evidence.sourceDocumentId, sourceDocumentId),
-        unreadOnly,
-      ),
-    );
+  identity: FailureEvidenceIdentity,
+): Promise<void> => await deleteEvidenceTx(tx, evidenceAtIdentity(identity));
+
+export type UnreadDetailFence = FailureEvidenceIdentity & {
+  observationOrder: bigint;
+};
+
+const unreadDetailAtIdentity = (fence: UnreadDetailFence) =>
+  sql`${evidenceAtIdentity(fence)} AND ${eq(evidenceTable.errorType, INGESTION_PARK_KIND.UNREAD_DETAIL)} AND ${lte(evidenceTable.observationOrder, fence.observationOrder)}`;
+
+/** Find only evidence this complete observation can supersede. */
+export const supersedableUnreadDetailTx = async (
+  tx: Transaction,
+  fence: UnreadDetailFence,
+): Promise<boolean> => {
+  const matching = await tx
+    .select({ identity: evidenceTable.recordIdentity })
+    .from(evidenceTable)
+    .where(unreadDetailAtIdentity(fence))
+    .limit(1);
+  return matching.length > 0;
 };
 
 /** Clear only the unread listing superseded by a complete decision write. */
 export const clearUnreadDetailEvidenceTx = async (
   tx: Transaction,
-  {
-    observationOrder,
-    ...identity
-  }: FailureEvidenceIdentity & { observationOrder: bigint },
-): Promise<void> =>
-  await clearIngestionFailureEvidenceTx(tx, identity, observationOrder);
+  fence: UnreadDetailFence,
+): Promise<void> => await deleteEvidenceTx(tx, unreadDetailAtIdentity(fence));
 
 /** A takedown serializes with the same decision lock before dropping evidence. */
 const protectFailureEvidenceTx = async (
   tx: Transaction,
   row: FailureEvidenceRow,
-): Promise<Result<FailureEvidenceRow, IngestionFailureEvidenceError>> => {
+): Promise<
+  Result<FailureEvidenceRow | null, IngestionFailureEvidenceError>
+> => {
   if (row.sourceDocumentId === undefined || row.sourceDocumentId === null) {
     return Result.ok(row);
   }
@@ -177,6 +190,19 @@ const protectFailureEvidenceTx = async (
           reason: "owner-unavailable",
         }),
       );
+    }
+    if (
+      row.errorType === INGESTION_PARK_KIND.UNREAD_DETAIL &&
+      row.observationOrder !== undefined &&
+      row.observationOrder !== null &&
+      (await unreadDetailWasSupersededTx(
+        tx,
+        row.sourceId,
+        row.sourceDocumentId,
+        row.observationOrder,
+      ))
+    ) {
+      return Result.ok(null);
     }
     return Result.ok(row);
   }
@@ -337,7 +363,7 @@ export const writeIngestionFailureRowsTx = async (
     const protectedRow = await protectFailureEvidenceTx(tx, row);
     if (Result.isError(protectedRow)) {
       refusals.push(protectedRow.error);
-    } else {
+    } else if (protectedRow.value !== null) {
       protectedRows.push(protectedRow.value);
     }
   }
@@ -393,7 +419,6 @@ const unreadDetailWasSupersededTx = async (
   sourceDocumentId: string,
   order: bigint,
 ): Promise<boolean> => {
-  await lockSourceIdentitiesTx(tx, sourceId, [sourceDocumentId]);
   const own = await tx
     .select({ id: caseLawDecisions.id })
     .from(caseLawDecisions)
@@ -441,15 +466,9 @@ export const parkIngestionFailureTx = async (
 ): Promise<Result<void, IngestionFailureEvidenceError>> => {
   if (
     errorType === INGESTION_PARK_KIND.UNREAD_DETAIL &&
-    input.sourceDocumentId !== undefined &&
-    (await unreadDetailWasSupersededTx(
-      tx,
-      sourceId,
-      input.sourceDocumentId,
-      observation.order,
-    ))
+    input.sourceDocumentId !== undefined
   ) {
-    return Result.ok(undefined);
+    await lockSourceIdentitiesTx(tx, sourceId, [input.sourceDocumentId]);
   }
   const captured = captureFailureEvidence({
     record: { type: "decision", decision: input },

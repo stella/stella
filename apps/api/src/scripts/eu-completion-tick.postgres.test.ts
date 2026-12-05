@@ -9,6 +9,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   encodeSourceRawEnvelope,
+  listingIdentityKey,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { parseFormexBibliography } from "@stll/case-law-parsers/eu-ecj-formex-bibliography";
@@ -25,6 +26,7 @@ import {
   caseLawDecisionJudges,
   caseLawDecisions,
   caseLawIndexJobs,
+  caseLawReconciliationItems,
   caseLawSources,
   databaseBackfillStates,
   euCompletionApprovals,
@@ -50,6 +52,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { zstdCompressAsync } from "@/api/lib/compression";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { RECONCILIATION_PART_RETRY } from "@/api/lib/legal-search/reconciliation-store";
 import { isUsableStaticCredential } from "@/api/lib/s3/credentials";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -1293,6 +1296,75 @@ if (!databaseUrl || !enabled) {
       });
     }, 30_000);
 
+    // timeout: Runs the supervised scheduler and its receipt selection against PostgreSQL.
+    test.each(["fresh", "queued"] as const)(
+      "scheduled completion leaves a %s receipt to the exhausted reconciliation retry",
+      async (stage) => {
+        await withSource(async (sourceId) => {
+          const storage = startCompletionFixtureStorage();
+          try {
+            const { row, receipt } = await fetchedApprovedFixture(sourceId, {
+              pendingPart: "notice",
+              receiptStage: "pending",
+            });
+            if (stage === "fresh") {
+              await db
+                .delete(euCompletionReceipts)
+                .where(eq(euCompletionReceipts.id, receipt.id));
+            }
+            const identityKey =
+              listingIdentityKey({
+                type: "document",
+                sourceDocumentId:
+                  row.sourceDocumentId ?? panic("Expected publisher identity"),
+              }) ?? panic("Expected a keyable publisher identity");
+            await db.insert(caseLawReconciliationItems).values({
+              id: createSafeId<"caseLawReconciliationItem">(),
+              sourceId,
+              slice: "2023",
+              identityKey,
+              payload: { celex: EU_ECJ_BINDING.celex.value, language: "en" },
+              status: "terminal",
+              attempts: 3,
+              lastError: RECONCILIATION_PART_RETRY.EXHAUSTED,
+            });
+            const gate = fixtureGate();
+            await withPublisher({
+              respond: async () =>
+                panic("Exhausted retry must own the publisher read"),
+              run: async (sent) => {
+                const report = await withPublisherGateFixture(
+                  gate.dependencies,
+                  async () =>
+                    await runEuCompletionTickFixture(
+                      AbortSignal.timeout(20_000),
+                      healthyCompletionFixture,
+                    ),
+                );
+                expect(report).toMatchObject({ attempted: 0, requests: 0 });
+                expect(sent).toEqual([]);
+                const applyReceipts = await db
+                  .select()
+                  .from(euCompletionReceipts)
+                  .where(
+                    and(
+                      eq(euCompletionReceipts.sourceId, sourceId),
+                      eq(euCompletionReceipts.mode, "apply"),
+                    ),
+                  );
+                expect(applyReceipts).toEqual(
+                  stage === "fresh" ? [] : [receipt],
+                );
+              },
+            });
+          } finally {
+            storage.stop();
+          }
+        });
+      },
+      30_000,
+    );
+
     // timeout: Applies a supervised completion cycle through PostgreSQL.
     test("a pending notice with a new read failure remains retryable", async () => {
       await withSource(async (sourceId) => {
@@ -1300,7 +1372,10 @@ if (!databaseUrl || !enabled) {
         try {
           const { row, receipt, store } = await fetchedApprovedFixture(
             sourceId,
-            { pendingPart: "notice", receiptStage: "pending" },
+            {
+              pendingPart: "notice",
+              receiptStage: "pending",
+            },
           );
           const gate = fixtureGate();
           await withPublisher({

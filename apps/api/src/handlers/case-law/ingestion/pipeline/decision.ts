@@ -581,11 +581,6 @@ const prepareAttemptRawOptions = (
   scopedDb,
 });
 
-const unreadEvidenceWrite = (key: string, observed: ObservedDecision) =>
-  key === ADAPTER_KEYS.EU_ECJ
-    ? { ecjUnreadDetailIdentities: observed.sourceIdentityCandidates }
-    : {};
-
 /**
  * One pass over a decision: resolve its identity, settle what an existing
  * row makes of it, store its raw payload, plan and write its row, then queue
@@ -663,11 +658,9 @@ const runDecisionAttempt = async (
     return Result.ok(archiveOutcome);
   }
 
-  const unreadEvidence = unreadEvidenceWrite(adapterKey, prepared.observation);
   const existingPolicyOutcome = await resolveExistingDecisionPolicy({
     ...rawOptions,
     ...prepared.datePolicyWrite,
-    ...unreadEvidence,
     shape: prepared.shape,
     observedAt,
     observationOrder,
@@ -751,7 +744,7 @@ const runDecisionAttempt = async (
         persistedSourceDocumentId: identity.persistedSourceDocumentId,
         ecliIdentity: identity.ecliIdentity,
         persistedDecisionDate: prepared.observation.persistedDecisionDate,
-        ...unreadEvidence,
+        unreadDetailIdentities: prepared.observation.sourceIdentityCandidates,
         ...prepared.datePolicyWrite,
         storageIdentity: prepared.observation.storageIdentity,
         sourceId,

@@ -31,6 +31,8 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { rehydrateMetadataUrls } from "@stll/case-law-ingestion-core/metadata-urls";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
+import { settledWithin } from "@stll/test-kit";
+import { Temporal } from "@stll/time";
 
 import {
   assembleSkCourtsDecision,
@@ -53,8 +55,10 @@ import {
 } from "@/api/lib/errors/read-outcome";
 import { readGzipJson } from "@/api/lib/gzip-json";
 import { withPublisherGateFixture } from "@/api/lib/rate-limit/publisher-request-gate";
+import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { deferredSkDocumentRawFixture } from "@/api/tests/helpers/sk-document-raw-storage";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
@@ -1133,6 +1137,89 @@ describe("Slovak detail prefetch dispatch", () => {
     expect(page.decisions).toHaveLength(13);
   });
 
+  test("a malformed reservation cancels and settles queued and sent details", async () => {
+    const queued = Promise.withResolvers<undefined>();
+    const sent = Promise.withResolvers<undefined>();
+    let reservations = 0;
+    let sends = 0;
+    let pendingReads = 0;
+    let pendingGateWaits = 0;
+    const waitForAbort = async (abort: AbortSignal) => {
+      abort.throwIfAborted();
+      const stopped = Promise.withResolvers<never>();
+      abort.addEventListener("abort", () => stopped.reject(abort.reason), {
+        once: true,
+      });
+      return await stopped.promise;
+    };
+    testFetchState.set(
+      asFetchMock(async (input, init) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        if (url.searchParams.has("page")) {
+          return listingResponse();
+        }
+        const abort =
+          init?.signal ??
+          panic("Expected the in-flight detail to be cancellable");
+        sends += 1;
+        pendingReads += 1;
+        if (sends === 8) {
+          sent.resolve(undefined);
+        }
+        try {
+          return await waitForAbort(abort);
+        } finally {
+          pendingReads -= 1;
+        }
+      }),
+    );
+    const batch = withPublisherGateFixture(
+      {
+        redis: () => ({
+          send: async () => {
+            reservations += 1;
+            if (reservations === 10) {
+              return [1, Temporal.Now.instant().epochMilliseconds + 1];
+            }
+            if (reservations === 11) {
+              await Promise.all([sent.promise, queued.promise]);
+              return "invalid reservation";
+            }
+            return 0;
+          },
+        }),
+        sleep: async (duration, signal) => {
+          if (duration === 0) {
+            return;
+          }
+          const abort =
+            signal ?? panic("Expected the queued detail to be cancellable");
+          pendingGateWaits += 1;
+          queued.resolve(undefined);
+          try {
+            await waitForAbort(abort);
+          } finally {
+            pendingGateWaits -= 1;
+          }
+        },
+      },
+      async () => await skCourtsAdapter.fetchPage("backfill:0", {}),
+    );
+    const page = await settledWithin(batch, {
+      description: "malformed reservation settles the entire detail batch",
+    });
+    expect(page.isErr() && page.error).toMatchObject({
+      stopKind: "adapter_error",
+      cause: expect.any(LimiterStoreUnavailableError),
+    });
+    expect(reservations).toBe(11);
+    expect(sends).toBe(8);
+    expect(pendingReads).toBe(0);
+    expect(pendingGateWaits).toBe(0);
+  });
+
   test.each(["HTTP 429", "checked refusal"] as const)(
     "%s stops detail sends waiting at the gate and lets already dispatched reads settle",
     async (kind) => {
@@ -1178,16 +1265,19 @@ describe("Slovak detail prefetch dispatch", () => {
         }),
       );
 
+      const now = () => Temporal.Now.instant().epochMilliseconds;
+      const cooldown = publisherGateRedisFixture(now);
       const pending = withPublisherGateFixture(
         {
           redis: () => ({
-            send: (_command, args) => {
+            send: (command, args) => {
               // Non-reservation commands operate on the cooldown key only.
               if (args.at(1) === "1") {
-                return 0;
+                return cooldown.redis.send(command, args);
               }
               reservations += 1;
-              return reservations === 11 ? 1 : 0;
+              // A shared booking returns its delay and reserved timestamp.
+              return reservations === 11 ? [1, now() + 1] : 0;
             },
           }),
           sleep: async (duration, signal) => {
@@ -1212,9 +1302,18 @@ describe("Slovak detail prefetch dispatch", () => {
         },
         async () => await skCourtsAdapter.fetchPage("backfill:0", {}),
       );
-      await gateStopped.promise;
-      finishDispatched.resolve(undefined);
-      const page = await pending;
+      try {
+        await settledWithin(gateStopped.promise, {
+          description: "queued dispatch cancelled by the refusal",
+        });
+      } finally {
+        gateWaiting.resolve(undefined);
+        firstWaveDispatched.resolve(undefined);
+        finishDispatched.resolve(undefined);
+      }
+      const page = await settledWithin(pending, {
+        description: "the dispatched detail reads drain",
+      });
 
       expect(page.isErr() ? page.error.stopKind : null).toBe(
         INGESTION_STOP_KIND.PUBLISHER_REFUSAL,

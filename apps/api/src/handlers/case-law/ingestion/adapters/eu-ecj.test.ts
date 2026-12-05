@@ -1366,8 +1366,23 @@ describe("euEcjAdapter.reconciliation.listSlicePage", () => {
       page.items.map(({ identity }) => listingIdentityKey(identity)),
     ).toEqual(["document:62021CJ0128:en", "document:62021CJ0128:fr"]);
     expect(page.items.map(({ payload }) => payload)).toEqual([
-      { celex: "62021CJ0128", language: "EN" },
-      { celex: "62021CJ0128", language: "FR" },
+      {
+        celex: "62021CJ0128",
+        language: "EN",
+        ecli: enBinding.ecli.value,
+        date: enBinding.date.value,
+        manifestations: [
+          enBinding.manifestation.value,
+          republishedEn.manifestation.value,
+        ].toSorted(),
+      },
+      {
+        celex: "62021CJ0128",
+        language: "FR",
+        ecli: frBinding.ecli.value,
+        date: frBinding.date.value,
+        manifestations: [frBinding.manifestation.value],
+      },
     ]);
   });
 
@@ -1449,8 +1464,20 @@ describe("euEcjAdapter.reconciliation.listSlicePage", () => {
     });
 
     expect(page.items.map(({ payload }) => payload)).toEqual([
-      { celex: "62021CJ0128", language: "EN" },
-      { celex: "62021CO0128", language: "EN" },
+      {
+        celex: "62021CJ0128",
+        language: "EN",
+        ecli: enBinding.ecli.value,
+        date: enBinding.date.value,
+        manifestations: [enBinding.manifestation.value],
+      },
+      {
+        celex: "62021CO0128",
+        language: "EN",
+        ecli: orderBinding.ecli.value,
+        date: orderBinding.date.value,
+        manifestations: [orderBinding.manifestation.value],
+      },
     ]);
     expect(
       page.items.map(({ identity }) => listingIdentityKey(identity)),

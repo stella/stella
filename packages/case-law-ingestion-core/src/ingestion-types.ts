@@ -1,3 +1,4 @@
+// parser-output-unchanged: Part-retry routing and the shared document identity prefix preserve the accepted decision projection and identity string.
 // parser-output-unchanged: Preserve the accepted document projection and existing read-outcome hash while replaying held listing metadata.
 import { panic, Result, TaggedError } from "better-result";
 
@@ -667,6 +668,21 @@ export type OrderedDocumentHold = {
   resumeCursor?: string;
 };
 
+export type CrawlPartRetryListing = {
+  readonly identityKey: string;
+  readonly slice: string;
+  readonly payload: unknown;
+};
+
+export type RefreshCrawlPartRetries = (
+  listing: readonly CrawlPartRetryListing[],
+) => Promise<ReadonlySet<string>>;
+
+export type SourcePageCallbacks = {
+  onDocumentObservation?: DocumentStageObserver | undefined;
+  refreshPartRetries?: RefreshCrawlPartRetries | undefined;
+};
+
 export type SyncPage = {
   decisions: IngestionResult[];
   /**
@@ -685,6 +701,8 @@ export type SyncPage = {
    * adapter, decides what each costs the page: see {@link UnreadListedItem}.
    */
   unreadItems?: readonly PageUnreadListedItem[] | undefined;
+  /** One failed part whose revision the reconciliation retry owner tracks. */
+  deferredPart?: CrawlPartRetryListing;
   /** Position before the unread row once the prefix has been applied. */
   unreadItemsHoldCursor?: string | undefined;
   /** One held listing position awaiting a complete document or a canary read. */
@@ -1194,8 +1212,10 @@ export type ListingIdentity =
  */
 const LISTING_IDENTITY_KEY_MAX_LENGTH = 320;
 
+export const LISTING_DOCUMENT_IDENTITY_KEY_PREFIX = "document:";
+
 const IDENTITY_KEY_PREFIX = {
-  DOCUMENT: "document:",
+  DOCUMENT: LISTING_DOCUMENT_IDENTITY_KEY_PREFIX,
   CASE_NUMBER: "case-number:",
 } as const;
 
@@ -1316,6 +1336,7 @@ export type ReconciliationBuildOutcome =
       decision: IngestionResult;
       /** The listed record still exists, but the publisher withdrew its document. */
       permanentlyUnavailable?: true;
+      pendingPart?: StoredReadUnavailable;
       /**
        * Rows of their own the publisher states on the same page (the court
        * rulings attached to a decision), written after the decision.
@@ -1324,7 +1345,11 @@ export type ReconciliationBuildOutcome =
     }
   | { type: "built-supplement"; supplement: DecisionSupplement }
   | { type: "unkeyable" }
-  | { type: "detail-unavailable"; permanentlyUnavailable?: true };
+  | {
+      type: "detail-unavailable";
+      permanentlyUnavailable?: true;
+      pendingPart?: StoredReadUnavailable;
+    };
 
 /**
  * How a source's history divides into addressable slices.
@@ -1956,7 +1981,7 @@ export type SourceAdapter = {
     cursor: string | null,
     config: Record<string, unknown>,
     signal?: AbortSignal,
-    onDocumentObservation?: DocumentStageObserver,
+    callbacks?: SourcePageCallbacks | DocumentStageObserver,
   ) => Promise<Result<SyncPage, AdapterFetchError>>;
   /** Minimum ms between requests to respect rate limits. */
   minRequestIntervalMs: number;
@@ -2124,6 +2149,52 @@ const inspectBuiltPublisherRecords = async (
   }
 };
 
+const observePublisherAdapterPage =
+  (
+    adapter: Pick<SourceAdapter, "key" | "fetchPage">,
+    observeDocumentStage: SourceAdapter["observeDocumentStage"],
+    inspectRecord: (record: IngestionResult) => Promise<void>,
+  ): SourceAdapter["fetchPage"] =>
+  async (cursor, config, signal, pageCallbacks) => {
+    const callbacks: SourcePageCallbacks | undefined =
+      typeof pageCallbacks === "function"
+        ? { onDocumentObservation: pageCallbacks }
+        : pageCallbacks;
+    return await observeDocumentStage({
+      fetchPage: async () => {
+        const fetched = await Result.tryPromise({
+          try: async () =>
+            await adapter.fetchPage(cursor, config, signal, {
+              refreshPartRetries: callbacks?.refreshPartRetries,
+            }),
+          catch: (cause) => thrownPageFailure(adapter.key, cursor, cause),
+        });
+        const page = fetched.andThen((outcome) => outcome);
+        if (Result.isError(page)) {
+          return page;
+        }
+        for (const decision of page.value.decisions) {
+          await inspectRecord(decision);
+        }
+        if (page.value.supplements !== undefined) {
+          for (const supplement of page.value.supplements) {
+            await inspectRecord(supplement.document);
+          }
+        }
+        if (page.value.orderedDocumentHold !== undefined) {
+          await inspectRecord(page.value.orderedDocumentHold.listing);
+        }
+        if (page.value.unreadItems !== undefined) {
+          for (const unread of page.value.unreadItems) {
+            await inspectRecord(unread.listing);
+          }
+        }
+        return page;
+      },
+      observe: callbacks?.onDocumentObservation,
+    });
+  };
+
 /** Build an adapter from the source facts declared for its registry key. */
 export const defineSourceAdapter = <
   const TKey extends AdapterKey,
@@ -2203,37 +2274,11 @@ export const defineSourceAdapter = <
             }
             return outcome;
           }),
-    fetchPage: async (cursor, config, signal, onDocumentObservation) =>
-      await observeDocumentStage({
-        fetchPage: async () => {
-          const fetched = await Result.tryPromise({
-            try: async () => await adapter.fetchPage(cursor, config, signal),
-            catch: (cause) => thrownPageFailure(adapter.key, cursor, cause),
-          });
-          const page = fetched.andThen((outcome) => outcome);
-          if (Result.isError(page)) {
-            return page;
-          }
-          for (const decision of page.value.decisions) {
-            await inspectRecord(decision);
-          }
-          if (page.value.supplements !== undefined) {
-            for (const supplement of page.value.supplements) {
-              await inspectRecord(supplement.document);
-            }
-          }
-          if (page.value.orderedDocumentHold !== undefined) {
-            await inspectRecord(page.value.orderedDocumentHold.listing);
-          }
-          if (page.value.unreadItems !== undefined) {
-            for (const unread of page.value.unreadItems) {
-              await inspectRecord(unread.listing);
-            }
-          }
-          return page;
-        },
-        observe: onDocumentObservation,
-      }),
+    fetchPage: observePublisherAdapterPage(
+      adapter,
+      observeDocumentStage,
+      inspectRecord,
+    ),
   } satisfies ScopedCallbacks<SourceAdapter>;
   const {
     reparseStoredRaw: scopedReparseStoredRaw,

@@ -770,6 +770,7 @@ export const createSkCourtsDetailReader = (
 type ReadPageDetailsOptions = {
   items: readonly unknown[];
   readDetail: SkCourtsDetailReader;
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -782,16 +783,26 @@ type ReadPageDetailsOptions = {
 const readPageDetails = async ({
   items,
   readDetail,
+  signal,
 }: ReadPageDetailsOptions): Promise<void> => {
   const dispatch = new AbortController();
-  const dispatchFence = {
-    signal: dispatch.signal,
-    stopSending: () => dispatch.abort(),
-  };
+  const active = new AbortController();
+  const readSignal =
+    signal === undefined
+      ? active.signal
+      : AbortSignal.any([signal, active.signal]);
   let stopped: Error | undefined;
   const stop = (error: unknown) => {
     stopped ??= thrownReadError(error);
-    dispatchFence.stopSending();
+    dispatch.abort();
+  };
+  const dispatchFence: DetailDispatchFence = {
+    signal: dispatch.signal,
+    stopSending: () => dispatch.abort(),
+    onReservationFailure: (error) => {
+      stop(error);
+      active.abort(stopped);
+    },
   };
   // Workers drain dispatched reads while the fence closes queued sends.
   await mapWithConcurrency({
@@ -805,7 +816,7 @@ const readPageDetails = async ({
         return;
       }
       const fetched = await Result.tryPromise({
-        try: async () => await readDetail(item, undefined, dispatchFence),
+        try: async () => await readDetail(item, readSignal, dispatchFence),
         catch: (error) => error,
       });
       if (fetched.isErr()) {
@@ -1824,7 +1835,7 @@ const collectFrontierPage = async (
       return record;
     }
   }
-  await readPageDetails({ items: listed, readDetail });
+  await readPageDetails({ items: listed, readDetail, signal });
   const built = await mapWithConcurrency({
     items: listed,
     limit: ITEM_CONCURRENCY,
@@ -2536,6 +2547,7 @@ export const skCourtsAdapter = defineSourceAdapter({
       const page = await createBackfillPage(
         createSkCourtRegistryReader(signal),
         createSkCourtsDetailReader(signal),
+        signal,
       )(cursor, config, signal);
       // The walk names its successor and nothing else, so the handover
       // cursor it writes states no day. Give it one here rather than
@@ -2576,6 +2588,7 @@ export const skCourtsAdapter = defineSourceAdapter({
 const createBackfillPage = (
   readCourt: SkCourtRegistryReader,
   readDetail: SkCourtsDetailReader,
+  pageSignal?: AbortSignal,
 ) =>
   createPagePaginatedFetch<SkApiResponse>({
     adapterKey: ADAPTER_KEYS.SK_COURTS,
@@ -2619,6 +2632,7 @@ const createBackfillPage = (
       await readPageDetails({
         items: arrayOrEmpty(json.rozhodnutieList),
         readDetail,
+        signal: pageSignal,
       });
       return Result.ok(undefined);
     },

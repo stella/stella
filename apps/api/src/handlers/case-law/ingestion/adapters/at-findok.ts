@@ -1711,23 +1711,27 @@ const buildFindokPageItems = async ({
 const findokListingRevision = (payload: unknown) => {
   const listing = parseListingPayload(payload);
   if (listing === undefined) {
-    return null;
+    if (!isRecord(payload) || !isRecord(payload["item"])) {
+      return null;
+    }
+    const collection = payload["collection"];
+    const dokumentId = payload["item"]["dokumentId"];
+    return (collection === "bfg" || collection === "ufs") &&
+      typeof dokumentId === "string" &&
+      isPersistableSourceDocumentId(dokumentId)
+      ? { collection, content: { dokumentId } }
+      : null;
   }
   const { item } = listing;
   if (item.type === "quarantine") {
     return {
       collection: listing.collection,
-      content: {
-        type: item.type,
-        dokumentId: item.dokumentId,
-        reason: item.reason,
-      },
+      content: item.raw,
     };
   }
   return {
     collection: listing.collection,
     content: {
-      type: item.type,
       appdat: item.appdat,
       behoerde: item.behoerde,
       dokumentId: item.dokumentId,

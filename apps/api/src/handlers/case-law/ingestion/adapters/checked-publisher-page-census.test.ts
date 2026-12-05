@@ -31,7 +31,6 @@ import {
   czNsSbirkaFixture,
   czNssFixture,
   czRegionalFixture,
-  czUsFixture,
   EU_ECJ_BINDING,
   euEcjFixture,
   huBhgyFixture,
@@ -104,7 +103,6 @@ type PageCase = CheckedPageFixture & {
   zero: ValidZero | "no-zero";
   expectOutcome?: (value: unknown, fault: PublisherPageFault) => void;
   requests?: (fault: PublisherPageFault) => number;
-  standIn?: PublisherPageFault;
 };
 
 const adapter = (key: AdapterKey) =>
@@ -1492,7 +1490,220 @@ const [
   recordedCensusHtml("__fixtures__/cz-nss-publisher-field-excerpt.html"),
 ]);
 
+const [
+  saosCrawlBody,
+  kisCrawlBody,
+  snCrawlBody,
+  ncourtCrawlBody,
+  uodoCrawlBody,
+  uokikCrawlBody,
+  fclCrawlBody,
+] = await Promise.all([
+  recordedCensusHtml("__fixtures__/pl-courts-dump-day.json.gz"),
+  recordedCensusHtml("__fixtures__/pl-kis-listing-01-ind-2008.json"),
+  recordedCensusHtml("__fixtures__/pl-sn-listing-2016-06-22.json"),
+  recordedCensusHtml("__fixtures__/pl-ncourt-listing-day.xml"),
+  recordedCensusHtml("__fixtures__/pl-uodo-listing-2023.json.gz"),
+  recordedCensusHtml("__fixtures__/pl-uokik-view-2011.json.gz"),
+  recordedCensusHtml("__fixtures__/uk-fcl.atom.xml"),
+]);
+
+const oneJsonRow = (body: string, key: string) => {
+  const parsed: unknown = JSON.parse(body);
+  return isRecord(parsed)
+    ? { ...parsed, [key]: capturedRows(parsed, key).slice(0, 1) }
+    : panic(`Expected a recorded ${key} envelope`);
+};
+
+const uodoRows: unknown = JSON.parse(uodoCrawlBody);
+const uodoDecision = Array.isArray(uodoRows)
+  ? uodoRows.find(
+      (row: unknown) =>
+        isRecord(row) &&
+        row["refid"] === "urn:ndoc:gov:pl:uodo:2022:dkn_5131_45",
+    )
+  : undefined;
+if (uodoDecision === undefined) {
+  panic("Expected the recorded privacy decision listing");
+}
+const snEnvelope: unknown = JSON.parse(snCrawlBody);
+const snAnswer = capturedRows(snEnvelope, "data").at(0);
+const plNcourtEntry =
+  /<judgement>[\s\S]+?<\/judgement>/u.exec(ncourtCrawlBody)?.[0] ??
+  panic("Expected a recorded common-court listing entry");
+const plUokikEntry =
+  capturedRows(JSON.parse(uokikCrawlBody), "viewentry").find(
+    (row) =>
+      isRecord(row) && row["@unid"] === "2520D55B0F17A317C1257EC6007B9773",
+  ) ?? panic("Expected the recorded competition decision listing");
+
+const nalusCapture = await recordedCensusRecord(
+  "__fixtures__/cz-us-page.json.gz",
+);
+const nalusDecision = capturedRows(nalusCapture["page"], "decisions").at(0);
+const nalusRaw: unknown =
+  isRecord(nalusDecision) && typeof nalusDecision["sourceRaw"] === "string"
+    ? JSON.parse(nalusDecision["sourceRaw"])
+    : undefined;
+const nalusListingRow =
+  isRecord(nalusRaw) && typeof nalusRaw["listingHtml"] === "string"
+    ? nalusRaw["listingHtml"]
+    : panic("Expected the recorded NALUS listing row");
+const [nalusCard, nalusAbstract] = await Promise.all([
+  recordedCensusHtml("__fixtures__/cz-us-record-card.html.gz"),
+  recordedCensusHtml("__fixtures__/cz-us-abstract-i-us-549-2000.html.gz"),
+]);
+const nalusSearchForm = `<form><input id="__VIEWSTATE" value="view-state" />
+  <input id="__VIEWSTATEGENERATOR" value="generator" />
+  <input id="__EVENTVALIDATION" value="validation" />
+  <select name="ctl00$MainContent$resultsPageSize" id="ctl00_MainContent_resultsPageSize">
+  <option selected value="20">20</option><option value="80">80</option></select></form>`;
+
+const nalusPrerequisite = ({
+  url,
+  method,
+}: PageRequest): Response | undefined => {
+  if (url.pathname === "/Search/Search.aspx") {
+    return method === "POST"
+      ? new Response(null, {
+          status: 302,
+          headers: { Location: "/Search/Results.aspx" },
+        })
+      : new Response(nalusSearchForm, {
+          headers: { "Set-Cookie": "ASP.NET_SessionId=test-session; Path=/" },
+        });
+  }
+  if (url.pathname === "/Search/Results.aspx") {
+    return publisherHtml(
+      `<html><body>Výsledky 1 - 1 z celkem 1<table>${nalusListingRow}</table></body></html>`,
+    );
+  }
+  if (url.pathname === "/Search/ResultDetail.aspx") {
+    return publisherHtml(nalusCard);
+  }
+  if (url.pathname === "/Search/GetAbstract.aspx") {
+    return publisherHtml(nalusAbstract);
+  }
+  return undefined;
+};
+
+const risFixtureId = (row: unknown): string => {
+  const data = isRecord(row) ? row["Data"] : undefined;
+  const metadata = isRecord(data) ? data["Metadaten"] : undefined;
+  const technical = isRecord(metadata) ? metadata["Technisch"] : undefined;
+  return isRecord(technical) && typeof technical["ID"] === "string"
+    ? technical["ID"]
+    : panic("Expected the RIS fixture identity");
+};
+
 const listingOnlyCrawlFixtures: readonly PageCase[] = [
+  {
+    // TST supplies the record and document in one response. A stand-in
+    // cannot reach its record-level quarantine builder.
+    ...crawl(
+      "br-tst",
+      endpoint(/\/rest\/pesquisa-textual\/\d+\/\d+$/u),
+      "no-zero",
+    ),
+    path: "br-tst/document",
+    expectOutcome: expectPageFailure,
+  },
+  {
+    ...crawl("pl-courts", endpoint(/\/api\/judgments\/\d+$/u), "no-zero"),
+    path: "pl-courts/document",
+    prerequisite: (request) =>
+      saosDump(request)
+        ? Response.json(oneJsonRow(saosCrawlBody, "items"))
+        : undefined,
+  },
+  {
+    ...crawl(
+      "pl-kis",
+      endpoint(/\/informacje\/\d+$/u),
+      "no-zero",
+      "sweep|999999|2008-03|0",
+    ),
+    path: "pl-kis/detail",
+    prerequisite: (request) =>
+      endpoint(/\/wyszukiwarka\/informacje\//u)(request)
+        ? Response.json({
+            ...oneJsonRow(kisCrawlBody, "results"),
+            totalHits: 1,
+          })
+        : undefined,
+  },
+  {
+    ...crawl("pl-ncourt", endpoint(/\/judgement\/details\?/u), "no-zero"),
+    path: "pl-ncourt/detail",
+    prerequisite: (request) =>
+      endpoint(/\/ncourt-api\/judgements\?/u)(request)
+        ? new Response(
+            `<judgements total="1" results="1" offset="0" limit="10">${plNcourtEntry}</judgements>`,
+            { headers: { "content-type": "text/xml" } },
+          )
+        : undefined,
+  },
+  {
+    ...crawl("pl-nsa", shardRange, "no-zero"),
+    path: "pl-nsa/crawl",
+    prerequisite: shardLocator,
+  },
+  {
+    ...crawl(
+      "pl-sn",
+      ({ url }) => url.searchParams.get("task") === "detailsOrzeczenie",
+      "no-zero",
+      "2016-06:0",
+    ),
+    path: "pl-sn/detail",
+    prerequisite: (request) =>
+      snSearch(request)
+        ? Response.json({
+            success: true,
+            data: [
+              {
+                success: true,
+                data: capturedRows(snAnswer, "data").slice(0, 1),
+              },
+            ],
+          })
+        : undefined,
+  },
+  {
+    ...crawl("pl-uodo", endpoint(/\/api\/documents\/events\//u), "no-zero"),
+    path: "pl-uodo/detail",
+    prerequisite: (request) =>
+      endpoint(/\/api\/documents\/search\/PublicDocument/u)(request)
+        ? Response.json([uodoDecision])
+        : undefined,
+  },
+  {
+    ...crawl("pl-uokik", endpoint(/\?OpenDocument&act=Decyzja$/u), "no-zero"),
+    path: "pl-uokik/detail",
+    expectOutcome: expectPageFailure,
+    prerequisite: (request) =>
+      uokikView(request)
+        ? Response.json({
+            "@toplevelentries": "1",
+            viewentry: [
+              { ...plUokikEntry, "@position": "1", "@siblings": "1" },
+            ],
+          })
+        : undefined,
+  },
+  {
+    // The local Atom envelope is synthetic. It establishes the crawl's
+    // response to this document fault without certifying a publisher answer.
+    ...crawl("uk-fcl", endpoint(/\/data\.xml$/u), "no-zero"),
+    path: "uk-fcl/document",
+    prerequisite: (request) =>
+      endpoint(/\/atom\.xml\?/u)(request)
+        ? new Response(fclCrawlBody, {
+            headers: { "content-type": "application/atom+xml" },
+          })
+        : undefined,
+  },
+
   {
     ...crawl(
       "br-tjdft",
@@ -1642,7 +1853,6 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       EU_ECJ_BINDING.date.value,
     ),
     path: "eu-ecj/branch-notice",
-    standIn: "challenge-header",
     prerequisite: (request) => {
       if (cellarSearch(request)) {
         return Response.json({ results: { bindings: [EU_ECJ_BINDING] } });
@@ -1669,22 +1879,49 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
           })
         : undefined,
     requests: () => 2,
+    expectOutcome: (value) =>
+      expect(value).toMatchObject({
+        unreadItems: [
+          { listing: { isListingOnly: true, sourceDocumentId: "65350048" } },
+          { listing: { isListingOnly: true, sourceDocumentId: "81161847" } },
+        ],
+      }),
   },
-  ...APPROVED_RIS_KEYS.map((key): PageCase => ({
-    ...crawl(key, endpoint(/\/Dokumente\/.*\.xml$/u), "no-zero"),
-    path: `${key}/document`,
-    prerequisite: ({ url }) =>
-      url.pathname === "/ris/api/v2.6/Judikatur"
-        ? Response.json({
-            OgdSearchResult: {
-              OgdDocumentResults: {
-                Hits: { "@pageNumber": "1", "@pageSize": "100", "#text": "1" },
-                OgdDocumentReference: [atRisListingItem(key)],
+  ...APPROVED_RIS_KEYS.map((key): PageCase => {
+    const first = atRisListingItem(key);
+    const firstId = risFixtureId(first);
+    const secondId = `${firstId.slice(0, -1)}1`;
+    return {
+      ...crawl(key, endpoint(/\/Dokumente\/.*\.xml$/u), "no-zero"),
+      path: `${key}/document`,
+      prerequisite: ({ url }) =>
+        url.pathname === "/ris/api/v2.6/Judikatur"
+          ? Response.json({
+              OgdSearchResult: {
+                OgdDocumentResults: {
+                  Hits: {
+                    "@pageNumber": "1",
+                    "@pageSize": "100",
+                    "#text": "2",
+                  },
+                  OgdDocumentReference: [
+                    first,
+                    atRisListingItem(key, secondId),
+                  ],
+                },
               },
-            },
-          })
-        : undefined,
-  })),
+            })
+          : undefined,
+      requests: () => 2,
+      expectOutcome: (value) =>
+        expect(value).toMatchObject({
+          unreadItems: [
+            { listing: { isListingOnly: true, sourceDocumentId: firstId } },
+            { listing: { isListingOnly: true, sourceDocumentId: secondId } },
+          ],
+        }),
+    };
+  }),
   {
     ...crawl("cz-ns-sbirka", endpoint(/\/sbirka\/18598\/$/u), "no-zero"),
     path: "cz-ns-sbirka/document",
@@ -1696,11 +1933,16 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
           )
         : undefined),
   },
-  enrolledPage(
-    "cz-us/document",
-    endpoint(/\/Search\/GetText\.aspx/u),
-    czUsFixture().buildDecision,
-  ),
+  {
+    ...crawl(
+      "cz-us",
+      endpoint(/\/Search\/GetText\.aspx/u),
+      "no-zero",
+      "search:historical:2026-06-10:1993:collect:0:0:-",
+    ),
+    path: "cz-us/document",
+    prerequisite: nalusPrerequisite,
+  },
   {
     ...crawl("at-findok", endpoint(/\.zip$/u), "no-zero"),
     path: "at-findok/document",
@@ -1714,9 +1956,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
 const standInCasesBySource = new Map(
   listAdapters().map(({ key }) => [
     key,
-    [...CHECKED_PUBLISHER_PAGES, ...listingOnlyCrawlFixtures].filter(
-      ({ path }) => path.startsWith(`${key}/`),
-    ),
+    listingOnlyCrawlFixtures.filter(({ path }) => path.startsWith(`${key}/`)),
   ]),
 );
 test("the listing-only census declares and drives every registered adapter", () => {
@@ -1739,13 +1979,16 @@ for (const [key, fixtures] of standInCasesBySource) {
       resetCzNssSessionForTests();
       const { hits, unexpected, value } = await runCheckedPageFixture(
         fixture,
-        fixture.standIn ?? "unavailable",
+        "unavailable",
       );
       expect(
         unexpected.map(({ url }) => url.pathname),
         fixture.path,
       ).toEqual([]);
-      expect(hits.length, fixture.path).toBeGreaterThan(0);
+      expect(hits, fixture.path).toHaveLength(
+        fixture.requests?.("unavailable") ?? 1,
+      );
+      fixture.expectOutcome?.(value, "unavailable");
       if (mayStoreListingOnly(value)) {
         listingOnly.push(fixture.path);
       }
