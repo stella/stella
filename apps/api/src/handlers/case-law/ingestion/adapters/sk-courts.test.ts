@@ -1095,7 +1095,7 @@ describe("Slovak detail prefetch dispatch", () => {
     Response.json({ rozhodnutieList: listing, numFound: listing.length });
   const detailResponse = (url: URL) =>
     Response.json({
-      ecli: `ECLI:SK:OSBA1:2020:1.C.${url.pathname.split("-").at(-1)}.2020`,
+      ecli: `ECLI:SK:OSBA1:2020:1.C.${url.pathname.split("-").at(-1) ?? ""}.2020`,
     });
 
   test("prefetches ten at once and sends one detail request per listing row", async () => {
@@ -1105,7 +1105,7 @@ describe("Slovak detail prefetch dispatch", () => {
     let peak = 0;
     let lists = 0;
     testFetchState.set(
-      asFetchMock(async (input) => {
+      asFetchMock(async (input: string | URL | Request) => {
         const url = new URL(
           input instanceof Request ? input.url : String(input),
         );

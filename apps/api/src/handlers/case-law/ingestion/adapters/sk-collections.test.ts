@@ -389,7 +389,7 @@ describe("publisher collection enrichment", () => {
       const refusalUrl =
         surface === "robots" ? robotsUrl(issue.url) : issue.url;
       testFetchState.set(
-        asFetchMock(async (input) => {
+        asFetchMock(async (input: string | URL | Request) => {
           const url = input instanceof Request ? input.url : String(input);
           requested.push(url);
           if (url === refusalUrl) {
@@ -432,7 +432,7 @@ describe("publisher collection enrichment", () => {
           const until = await readPublisherCooldown(gate);
           expect(until).toBeGreaterThan(now);
           if (until === null) {
-            return expect.unreachable();
+            expect.unreachable();
           }
           expect(refused.isErr() ? refused.error : null).toMatchObject({
             issueUrl: issue.url,

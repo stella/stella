@@ -7,7 +7,14 @@ import { Result } from "better-result";
  * pairing is the point: a row is one expression, and the tests below are what
  * hold the notice to being read per expression rather than per work.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { Param, SQL } from "drizzle-orm";
 
 import {
@@ -52,6 +59,7 @@ import {
   buildListingQuery,
   ecjRawParts,
   euEcjAdapter,
+  fetchDecisionsByCelex,
   fetchNotice,
   readEcjFormexArchive,
   refreshEcjStoredFormex,
@@ -181,6 +189,7 @@ describe("notice publication outcomes", () => {
     Bun.sleep = async () => {};
   });
   afterEach(() => {
+    setSystemTime();
     testFetchState.restore();
     Bun.sleep = originalSleep;
   });
@@ -265,25 +274,39 @@ describe("notice publication outcomes", () => {
     });
   }
 
-  test.each([400, 405, 422])(
-    "HTTP %s leaves a terminal notice marker",
+  test.each([400, 401, 403, 405, 422])(
+    "HTTP %s makes the notice's disposition explicit",
     async (status) => {
-      expect((await readNotice(status)).unwrap()).toEqual({
-        type: "refused",
-        status,
-      });
+      const read = await readNotice(status);
+      if (status === 401 || status === 403) {
+        expect(read.isErr() ? read.error : undefined).toBeInstanceOf(
+          PublisherRateLimitRefusalError,
+        );
+        expect(read.isErr() ? read.error : undefined).toMatchObject({
+          status,
+          stopKind: "publisher_refusal",
+        });
+        expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(
+          Temporal.Now.instant().epochMilliseconds,
+        );
+      } else {
+        expect(read.unwrap()).toEqual({ type: "refused", status });
+      }
     },
   );
 
-  test.each([400, 405, 422])(
-    "a terminal notice marker %s retains the row and a later publication changes its hash",
+  test.each([400, 401, 403, 405, 422])(
+    "an unavailable notice %s retains the row and a later publication changes its hash",
     async (status) => {
+      const pending = status === 401 || status === 403;
       let noticeStatus: number = status;
+      let noticeRequests = 0;
       testFetchState.set(
         asFetchMock(
           async (input: string | URL | Request, init?: RequestInit) => {
             const url = input instanceof Request ? input.url : String(input);
             if (url.includes("/resource/celex/")) {
+              noticeRequests++;
               return new Response(noticeStatus === 200 ? noticeEn : null, {
                 status: noticeStatus,
               });
@@ -304,7 +327,19 @@ describe("notice publication outcomes", () => {
       expect(refused?.judges).toBeUndefined();
       expect(
         decodeSourceRawEnvelope(refused?.sourceRaw ?? "")?.["notice-state"],
-      ).toBe(`notice:refused:${status}`);
+      ).toBe(pending ? "notice:pending" : `notice:refused:${status}`);
+      expect(noticeRequests).toBe(1);
+      if (pending) {
+        expect(refused?.metadata["readOutcome"]).toMatchObject({
+          type: "unavailable",
+          scope: "part",
+          cause: { kind: "status", status },
+        });
+        expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(
+          Temporal.Now.instant().epochMilliseconds,
+        );
+        resetPublisherGateFixtures();
+      }
       noticeStatus = 404;
       const absent = await buildDecision(binding, AbortSignal.timeout(5000));
       expect(refused?.rawHash).not.toBe(absent?.rawHash);
@@ -319,7 +354,9 @@ describe("notice publication outcomes", () => {
       expect(replayed.type).toBe("parsed");
       if (replayed.type === "parsed") {
         expect(replayed.result.rawHash).toBe(refused.rawHash);
-        expect(replayed.result.observationDetail).toBe("secondary-refused");
+        expect(replayed.result.observationDetail).toBe(
+          pending ? "secondary-pending" : "secondary-refused",
+        );
       }
     },
   );
@@ -348,7 +385,7 @@ describe("notice publication outcomes", () => {
         }),
       );
       const initial = buildDecision(binding, AbortSignal.timeout(5000));
-      if ([401, 403, 429].includes(status)) {
+      if (status === 429) {
         const outcome = await Result.tryPromise({
           try: async () => initial,
           catch: (error) => error,
@@ -364,9 +401,20 @@ describe("notice publication outcomes", () => {
         const incompleteParts = decodeSourceRawEnvelope(
           incomplete?.sourceRaw ?? "",
         );
-        if ([408, 500, 503].includes(status)) {
+        if ([401, 403, 408, 500, 503].includes(status)) {
           expect(incompleteParts?.["formex-state"]).toBe("formex:pending");
           expect(incomplete?.observationDetail).toBe("secondary-pending");
+          expect(incomplete?.metadata["readOutcome"]).toMatchObject({
+            type: "unavailable",
+            scope: "part",
+            cause: { kind: "status", status },
+          });
+          if (status === 401 || status === 403) {
+            expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(
+              Temporal.Now.instant().epochMilliseconds,
+            );
+            resetPublisherGateFixtures();
+          }
         } else {
           expect(incompleteParts?.["formex-state"]).toBe(
             status === 400 ? "formex:refused:400" : "formex:gone",
@@ -402,6 +450,165 @@ describe("notice publication outcomes", () => {
           expect(gone?.rawHash).not.toBe(incomplete.rawHash);
         }
       }
+    },
+  );
+
+  test.each(
+    [
+      { part: "notice", status: 401 },
+      { part: "notice", status: 403 },
+      { part: "formex", status: 401 },
+      { part: "formex", status: 403 },
+    ].flatMap((fault) =>
+      (["crawl", "CELEX lookup"] as const).map((walk) => ({ ...fault, walk })),
+    ),
+  )(
+    "$walk keeps a decision pending after HTTP $status on its $part and stops its suffix",
+    async ({ part, status, walk }) => {
+      const second = {
+        ...binding,
+        language: {
+          ...binding.language,
+          value: binding.language.value.replace("ENG", "FRA"),
+        },
+        manifestation: {
+          ...binding.manifestation,
+          value: binding.manifestation.value.replace(".05", ".06"),
+        },
+      };
+      const requests: string[] = [];
+      testFetchState.set(
+        asFetchMock(async (input) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (url.includes("sparql")) {
+            requests.push("listing");
+            return Response.json({ results: { bindings: [binding, second] } });
+          }
+          if (url.includes("/resource/celex/")) {
+            requests.push("notice");
+            return part === "notice"
+              ? new Response(null, { status, headers: { "Retry-After": "60" } })
+              : new Response(noticeEn, {
+                  headers: { "Content-Type": "application/xml" },
+                });
+          }
+          if (url.endsWith("/DOC_1")) {
+            requests.push("formex");
+            return new Response(null, {
+              status,
+              headers: { "Retry-After": "60" },
+            });
+          }
+          requests.push("document");
+          return new Response(documentEn, {
+            headers: { "Content-Type": "application/xhtml+xml" },
+          });
+        }),
+      );
+      const now = Temporal.Now.instant().epochMilliseconds;
+      const cursor = binding.date.value.slice(0, 10);
+      const page =
+        walk === "crawl"
+          ? (await euEcjAdapter.fetchPage(cursor, {})).unwrap()
+          : undefined;
+      const decisions =
+        page?.decisions ??
+        (await fetchDecisionsByCelex({
+          celexNumbers: [CELEX],
+          signal: new AbortController().signal,
+        }));
+      const decision = decisions.at(0);
+      expect(decisions).toHaveLength(1);
+      if (page !== undefined) {
+        expect(page.publisherRequest).toBe(PUBLISHER_REQUEST.ANSWERED);
+        expect(page.nextCursor).toContain(cursor);
+        expect(page.nextCursor).not.toBe(cursor);
+      }
+      expect(decision?.sourceDocumentId).toBe(`${CELEX}:en`);
+      expect(decision?.observationDetail).toBe("secondary-pending");
+      expect(decision?.metadata["readOutcome"]).toMatchObject({
+        type: "unavailable",
+        scope: "part",
+        cause: { kind: "status", status },
+      });
+      expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThanOrEqual(
+        now + 60_000,
+      );
+      expect(requests).toEqual([
+        "listing",
+        "document",
+        "notice",
+        ...(part === "formex" ? ["formex"] : []),
+      ]);
+    },
+  );
+
+  test.each(["crawl", "crawl from recent window", "CELEX lookup"] as const)(
+    "%s stops after a live notice refusal even when its manifestation assembles no decision",
+    async (walk) => {
+      const fallback = {
+        ...binding,
+        manifestation: {
+          ...binding.manifestation,
+          value: binding.manifestation.value.replace(".05", ".06"),
+        },
+      };
+      const next = {
+        ...fallback,
+        language: {
+          ...binding.language,
+          value: binding.language.value.replace("ENG", "FRA"),
+        },
+      };
+      const requested: string[] = [];
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (url.includes("sparql")) {
+            requested.push("listing");
+            return Response.json({
+              results: { bindings: [binding, fallback, next] },
+            });
+          }
+          if (url.includes("/resource/celex/")) {
+            requested.push("notice");
+            return new Response(null, {
+              status: 403,
+              headers: { "Retry-After": "60" },
+            });
+          }
+          requested.push("manifestation");
+          return new Response(
+            `<html><body><!--${" ".repeat(150)}--></body></html>`,
+            {
+              headers: { "Content-Type": "application/xhtml+xml" },
+            },
+          );
+        }),
+      );
+      const cursor = binding.date.value.slice(0, 10);
+      if (walk === "crawl from recent window") {
+        // The recent window starts seven days before this fixture clock.
+        setSystemTime(new Date("2023-12-12T12:00:00Z"));
+      }
+      const page =
+        walk === "CELEX lookup"
+          ? undefined
+          : (
+              await euEcjAdapter.fetchPage(walk === "crawl" ? cursor : null, {})
+            ).unwrap();
+      const decisions =
+        page?.decisions ??
+        (await fetchDecisionsByCelex({
+          celexNumbers: [CELEX],
+          signal: new AbortController().signal,
+        }));
+      expect(decisions).toEqual([]);
+      if (page !== undefined) {
+        expect(page.nextCursor).toBe(cursor);
+      }
+      expect(requested).toEqual(["listing", "manifestation", "notice"]);
+      expect(await readPublisherCooldown("cellar-eu")).not.toBeNull();
     },
   );
 

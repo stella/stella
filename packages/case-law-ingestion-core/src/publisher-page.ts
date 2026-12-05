@@ -102,6 +102,7 @@ type PublisherPageContext = {
 };
 
 type PageEvidenceDetails = {
+  cause?: Error | undefined;
   message?: string | undefined;
   httpStatus?: number | undefined;
 };
@@ -125,6 +126,7 @@ type PageInspectionFailure =
   PublisherPageEvidence | (PageEvidenceDetails & { type: ValidatorFailure });
 
 type PublisherPageFailureOptions = PublisherPageContext & {
+  cause?: Error | undefined;
   reason: PublisherPageReason;
   message?: string | undefined;
   httpStatus?: number | undefined;
@@ -160,6 +162,7 @@ export class PublisherPageError extends AdapterFetchError {
       message,
       httpStatus,
       diagnostic,
+      cause,
       failure,
       cooldownUntil,
     }: PublisherPageFailureOptions,
@@ -179,7 +182,7 @@ export class PublisherPageError extends AdapterFetchError {
       message: message ?? `Publisher page rejected: ${reason}`,
       ...(failedStatus === undefined ? {} : { httpStatus: failedStatus }),
       ...(retryAfter === undefined ? {} : { retryAfter }),
-      ...(failure === undefined ? {} : { cause: failure }),
+      ...((failure ?? cause) === undefined ? {} : { cause: failure ?? cause }),
       [OWNER_STOP_KIND]: PUBLISHER_PAGE_STOP_KIND[classification],
     });
     this.reason = reason;
@@ -675,12 +678,13 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
       return refusal(challenge);
     }
   }
-  const { message, httpStatus } = inspected.error;
+  const { message, httpStatus, cause } = inspected.error;
   return Result.err(
     pageFailure({
       ...context,
       reason: inspectedFailureReason(inspected.error, body),
       message,
+      cause,
       diagnostic:
         inspected.error.type === "expected-content-invalid"
           ? inspected.error.diagnostic

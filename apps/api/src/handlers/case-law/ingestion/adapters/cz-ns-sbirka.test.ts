@@ -585,6 +585,76 @@ describe("the sitemap walk", () => {
     ).toEqual(["101"]);
   });
 
+  test("one unreadable entry leaves the others readable, including a heading without a table", async () => {
+    const served = stubSite({
+      sitemaps: [sitemapXml(entries(100, 3))],
+      detail: (postId) => {
+        if (postId === "100") {
+          return new Response(
+            "<html><body>Temporarily unavailable</body></html>",
+          );
+        }
+        // A unit fixture for the base parser's heading-only acceptance.
+        return new Response(
+          postId === "101"
+            ? "<h1>Rozhodnutí Nejvyššího soudu ze dne 01.01.2004, sp. zn. Ts 1/2003</h1>"
+            : czNsSbirkaRecordedPage("9586"),
+        );
+      },
+    });
+    const page = (await czNsSbirkaFetchPage(null)).unwrap();
+    expect(page.unreadItems).toMatchObject([
+      {
+        listing: { sourceDocumentId: "100", isListingOnly: true },
+        outcome: { type: "unavailable" },
+      },
+    ]);
+    expect(
+      page.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
+    ).toEqual(["101", "102"]);
+    expect(detailRequests(served)).toHaveLength(3);
+  });
+
+  test.each(["verified challenge header", "document refusal"] as const)(
+    "reconciles an entry with %s without requesting its suffix",
+    async (response) => {
+      const served = stubSite({
+        sitemaps: [sitemapXml(entries(100, 2))],
+        detail: () =>
+          response === "verified challenge header"
+            ? new Response(null, { headers: { "cf-mitigated": "challenge" } })
+            : new Response(null, { status: 403 }),
+      });
+      const page = (await czNsSbirkaFetchPage(null)).unwrap();
+      expect(page.decisions).toEqual([]);
+      expect(page.itemBuildFailures).toEqual({
+        type: "item_build_failed",
+        count: 0,
+      });
+      expect(page.unreadItems).toMatchObject([
+        {
+          listing: { sourceDocumentId: "100", isListingOnly: true },
+          outcome:
+            response === "verified challenge header"
+              ? {
+                  type: "unavailable",
+                  cause: {
+                    kind: "thrown",
+                    error: { stopKind: "publisher_refusal" },
+                  },
+                }
+              : { type: "refused", scope: "document", status: 403 },
+        },
+      ]);
+      expect(detailRequests(served).map(({ url }) => url)).toEqual([
+        czNsSbirkaEntryUrl("100"),
+      ]);
+      expect(JSON.parse(page.nextCursor ?? "")).toMatchObject({
+        after: { postId: "100" },
+      });
+    },
+  );
+
   test("a page that could not be read fails the cycle, cursor untouched", async () => {
     const served = stubSite({
       sitemaps: [sitemapXml(entries(100, 3))],

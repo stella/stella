@@ -19,12 +19,15 @@ import { panic, Result, TaggedError } from "better-result";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   checkPublisherPageRefusalHeader,
-  PublisherPageError,
   readPublisherBytesPage,
+  readPublisherTextPage,
   settleCheckedPublisherPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
-import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
+import {
+  releaseRejectedPublisherBody,
+  unreadPublisherError,
+} from "@stll/case-law-adapters/publisher-read";
 import { requireCheckedPublisherPage } from "@stll/case-law-adapters/retry";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
@@ -71,7 +74,6 @@ import {
   parseFindokHeadnoteXml,
 } from "@stll/case-law-parsers/at-findok";
 import { AST_CONTENT_LOST } from "@stll/case-law-parsers/validate-ast";
-import { classifyFailure } from "@stll/errors";
 import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
@@ -918,11 +920,45 @@ const buildDecision = async ({
     );
   }
   const response = outcome.value;
-  const compressed =
-    response.body === null
-      ? new Uint8Array()
-      : await readStreamBounded(response.body, MAX_ARCHIVE_BYTES);
   const context = { adapterKey: ADAPTER_KEYS.AT_FINDOK, cursor };
+  const pageEvidence = {
+    ...context,
+    headers: response.headers,
+    httpStatus: response.status,
+    refusalScope: "document",
+  } as const;
+  const header = checkPublisherPageRefusalHeader(pageEvidence);
+  if (header.isErr()) {
+    await releaseRejectedPublisherBody(response);
+    return requireCheckedPublisherPage(
+      await settleCheckedPublisherPage(
+        Result.err(header.error),
+        context,
+        signal,
+      ),
+    );
+  }
+  const captured = await Result.tryPromise({
+    try: async () =>
+      response.body === null
+        ? new Uint8Array()
+        : await readStreamBounded(response.body, MAX_ARCHIVE_BYTES),
+    catch: (cause) => cause,
+  });
+  signal?.throwIfAborted();
+  if (captured.isErr()) {
+    return await Promise.reject(
+      unreadPublisherError({
+        outcome: {
+          type: "unavailable",
+          cause: { kind: "thrown", error: captured.error },
+        },
+        ...context,
+        message: "Findok archive could not be read",
+      }),
+    );
+  }
+  const compressed = captured.value;
   const validatedPage = await settleCheckedPublisherPage(
     validatePublisherPage({
       body: compressed,
@@ -939,35 +975,59 @@ const buildDecision = async ({
   if (validatedPage.isErr()) {
     throw validatedPage.error;
   }
-  const archive = await loadDocxArchive(compressed, {
-    maxEntries: 20,
-    maxEntryBytes: MAX_XML_BYTES,
-    maxTotalBytes: MAX_XML_BYTES,
+  const artifact = await Result.tryPromise({
+    try: async () => {
+      const archive = await loadDocxArchive(compressed, {
+        maxEntries: 20,
+        maxEntryBytes: MAX_XML_BYTES,
+        maxTotalBytes: MAX_XML_BYTES,
+      });
+      return {
+        xml: await archive.readEntryString(
+          `Gesamt/${item.stammNr}.Entscheidungstext.xml`,
+        ),
+        headnoteXml: await archive.readEntryString(
+          `Gesamt/${item.stammNr}.Rechtssaetze.xml`,
+        ),
+      };
+    },
+    catch: (cause) => cause,
   });
-  const entryPath = `Gesamt/${item.stammNr}.Entscheidungstext.xml`;
-  const xml = await archive.readEntryString(entryPath);
-  if (xml === null) {
-    const invalidArchive = readPublisherBytesPage({
-      body: compressed,
-      headers: response.headers,
-      httpStatus: response.status,
-      adapterKey: ADAPTER_KEYS.AT_FINDOK,
-      cursor,
-      refusalScope: "document",
-      isEmpty: () => false,
-      inspect: () => Result.err({ type: "expected-content-invalid" }),
-    });
-    if (invalidArchive.isErr()) {
-      return await Promise.reject(invalidArchive.error);
-    }
-    return panic("Findok archive validation accepted an absent decision entry");
+  signal?.throwIfAborted();
+  if (artifact.isErr() && !(artifact.error instanceof DocxArchiveError)) {
+    return await Promise.reject(
+      artifact.error instanceof Error
+        ? artifact.error
+        : new Error("Findok archive could not be opened", {
+            cause: artifact.error,
+          }),
+    );
   }
+  if (artifact.isErr() || artifact.value.xml === null) {
+    return requireCheckedPublisherPage(
+      await settleCheckedPublisherPage(
+        readPublisherBytesPage<never>({
+          body: compressed,
+          ...pageEvidence,
+          isEmpty: () => false,
+          inspect: () =>
+            Result.err({
+              type: "expected-content-invalid",
+              cause:
+                artifact.isErr() && artifact.error instanceof Error
+                  ? artifact.error
+                  : undefined,
+            }),
+        }),
+        context,
+        signal,
+      ),
+    );
+  }
+  const { xml, headnoteXml } = artifact.value;
   const validatedXml = validatePublisherPage({
     body: xml,
-    adapterKey: ADAPTER_KEYS.AT_FINDOK,
-    cursor,
-    httpStatus: response.status,
-    refusalScope: "document",
+    ...pageEvidence,
     isEmpty: () => false,
     expectation: {
       kind: "xml",
@@ -977,19 +1037,33 @@ const buildDecision = async ({
     },
   });
   if (validatedXml.isErr()) {
-    throw validatedXml.error;
+    return requireCheckedPublisherPage(
+      await settleCheckedPublisherPage(
+        Result.err(validatedXml.error),
+        context,
+        signal,
+      ),
+    );
   }
-  // The same archive carries the decision's headnotes as a second entry. It
-  // is already paid for by the request above, and its element names are not
-  // the ones the decision text uses, which is why reading it is a step of its
-  // own rather than a second call to the same parser.
-  const headnoteXml = await archive.readEntryString(
-    `Gesamt/${item.stammNr}.Rechtssaetze.xml`,
-  );
-  return assembleAtFindokDecision(payload, {
+  const decision = assembleAtFindokDecision(payload, {
     documentXml: xml,
     headnoteXml: headnoteXml ?? undefined,
   });
+  return requireCheckedPublisherPage(
+    await settleCheckedPublisherPage(
+      readPublisherTextPage({
+        body: xml,
+        ...pageEvidence,
+        isEmpty: () => false,
+        inspect: () =>
+          decision.metadata["detailStatus"] === "detail-xml-unparseable"
+            ? Result.err({ type: "expected-content-invalid" })
+            : Result.ok(decision),
+      }),
+      context,
+      signal,
+    ),
+  );
 };
 
 /** The archive entries this service serves for one decision. */
@@ -1587,43 +1661,19 @@ const buildFindokPageItems = async ({
         signal?.throwIfAborted();
         if (attempt.isErr()) {
           const error = attempt.error;
-          if (
-            error instanceof AdapterFetchError &&
-            !(
-              error instanceof PublisherPageError &&
-              error.classification === "unusable"
-            )
-          ) {
+          if (error instanceof AdapterFetchError) {
             return Result.err(error);
           }
-          if (
-            !(error instanceof PublisherPageError) &&
-            !(error instanceof DocxArchiveError) &&
-            !(error instanceof FindokResponseError)
-          ) {
-            throw error;
-          }
-          getIngestionDiagnosticsSink().observeFailure(
-            classifyFailure(error, "upstream_unavailable"),
-            {
-              event: "case_law.ingestion.item_build_failed",
-              ctx: {
-                adapterKey: ADAPTER_KEYS.AT_FINDOK,
-                documentId: item.dokumentId,
-              },
-            },
+          return await Promise.reject(
+            error instanceof Error
+              ? error
+              : new Error("Findok decision build failed", { cause: error }),
           );
-          return Result.ok({
-            decision: buildListingOnly(payload, "item_build_failed"),
-            failed: true,
-          });
         }
         const decision = attempt.value;
         return Result.ok({
           decision,
-          failed:
-            decision.metadata["detailStatus"] === "detail-xml-unparseable" ||
-            item.type === "quarantine",
+          failed: item.type === "quarantine",
         });
       },
     });

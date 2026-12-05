@@ -204,7 +204,10 @@ const requestFeed = async (url: string, signal?: AbortSignal) =>
     (feed) => {
       const listed = readUkFclFeed(feed, PER_PAGE);
       return listed.isErr()
-        ? Result.err(atomEvidence(feed, listed.error.message))
+        ? Result.err({
+            ...atomEvidence(feed, listed.error.message),
+            cause: listed.error,
+          })
         : Result.ok({ ...listed.value, feed });
     },
     (listed) => listed.entries.length === 0,
@@ -665,10 +668,13 @@ export const ukFclAdapter = defineSourceAdapter({
       (raw) => {
         const $ = xml(raw);
         const total = $("opensearch\\:totalResults");
-        const count = parseIntegerToken(total.text().trim(), {
-          sign: "unsigned",
-          min: 0,
-        });
+        const count = parseIntegerToken(
+          (total.prop("textContent") ?? "").trim(),
+          {
+            sign: "unsigned",
+            min: 0,
+          },
+        );
         return total.length === 1 && count.isOk()
           ? Result.ok(count.value)
           : Result.err(atomEvidence(raw, "Publisher total unavailable"));

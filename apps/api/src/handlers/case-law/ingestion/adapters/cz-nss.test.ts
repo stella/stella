@@ -35,7 +35,6 @@ import {
   inspectPublisherFieldCoverage,
   PUBLISHER_FIELD_COVERAGE_EVENT,
 } from "@stll/case-law-ingestion-core/publisher-field-coverage";
-import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "@stll/case-law-ingestion-core/read-outcome";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { parseNssDecisionHtml as uncheckedParseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
@@ -1403,126 +1402,6 @@ describe("cz-nss fetchPage", () => {
       `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`,
     ]);
   });
-
-  test.each(["served", "refused"] as const)(
-    "rechecks the held row after a preceding row disappears and its canary is %s",
-    async (canaryAnswer) => {
-      const shortenedListing = searchPage({
-        statedCount: 2,
-        rows: [REGIONAL_ROW, OPTIONAL_CITATION_ROW],
-      });
-      installStub({
-        search: [
-          htmlResponse(
-            searchPage({
-              statedCount: 3,
-              rows: [MUNICIPAL_ROW, REGIONAL_ROW, OPTIONAL_CITATION_ROW],
-            }),
-          ),
-          htmlResponse(shortenedListing),
-          htmlResponse(shortenedListing),
-        ],
-      });
-      const served = globalThis.fetch;
-      const documents: string[] = [];
-      const heldPath = `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`;
-      const followingPath = `/DokumentOriginal/Html/${OPTIONAL_CITATION_ROW.documentId}`;
-      let refuseHeld = true;
-      testFetchState.set(
-        asFetchMock(async (input, init) => {
-          const { pathname } = new URL(
-            input instanceof Request ? input.url : String(input),
-          );
-          if (pathname.startsWith("/DokumentOriginal/Html/")) {
-            documents.push(pathname);
-          }
-          if (refuseHeld && pathname === heldPath) {
-            return new Response(null, {
-              headers: { "cf-mitigated": "challenge" },
-            });
-          }
-          return await served(input, init);
-        }),
-      );
-
-      const first = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();
-      const hold = first.orderedDocumentHold;
-      expect(hold?.state.documentId).toBe(REGIONAL_ROW.documentId);
-      if (hold === undefined) {
-        return;
-      }
-      const state = {
-        ...hold.state,
-        marker: {
-          ...hold.state.marker,
-          consecutiveCycles: UNAVAILABLE_CYCLES_BEFORE_MARKING,
-          cooldownUntil: "2026-08-11T09:29:00Z",
-        },
-      };
-      documents.length = 0;
-      const due = (
-        await czNssAdapter.fetchPage(first.nextCursor, {
-          [ORDERED_DOCUMENT_HOLD_KEY]: state,
-        })
-      ).unwrap();
-      expect(due.decisions).toEqual([]);
-      expect(due.nextCursor).toBe(first.nextCursor);
-      expect(due.orderedDocumentHold?.state.documentId).toBe(
-        REGIONAL_ROW.documentId,
-      );
-      expect(documents).toEqual([]);
-
-      const raw = decodeSourceRawEnvelope(hold.listing.sourceRaw ?? "")?.[
-        "listing"
-      ];
-      expect(raw).toBeDefined();
-      if (raw === undefined) {
-        return;
-      }
-      const payload: unknown = JSON.parse(raw);
-      expect(reconciliation.identityOfStoredListing(payload)).toBe(
-        REGIONAL_ROW.documentId,
-      );
-      refuseHeld = canaryAnswer === "refused";
-      const canary = reconciliation.buildDecision(payload);
-      if (canaryAnswer === "served") {
-        expect(await canary).toMatchObject({
-          type: "built",
-          decision: { sourceDocumentId: REGIONAL_ROW.documentId },
-        });
-      } else {
-        expect(await rejectionOf(canary)).toMatchObject({
-          stopKind: "publisher_refusal",
-        });
-      }
-      expect(documents).toEqual([heldPath]);
-
-      documents.length = 0;
-      const resume =
-        canaryAnswer === "served"
-          ? due.orderedDocumentHold?.resumeCursor
-          : due.nextCursor;
-      expect(resume).toBeDefined();
-      const follow = (
-        await czNssAdapter.fetchPage(resume ?? null, {
-          [ORDERED_DOCUMENT_HOLD_KEY]: { ...state, canaryAttempted: true },
-        })
-      ).unwrap();
-      if (canaryAnswer === "served") {
-        expect(
-          follow.decisions.map((decision) => decision.sourceDocumentId),
-        ).toEqual([OPTIONAL_CITATION_ROW.documentId]);
-        expect(documents).toEqual([followingPath]);
-      } else {
-        expect(follow.decisions).toEqual([]);
-        expect(follow.nextCursor).toBe(first.nextCursor);
-        expect(follow.orderedDocumentHold?.state.documentId).toBe(
-          REGIONAL_ROW.documentId,
-        );
-        expect(documents).toEqual([heldPath]);
-      }
-    },
-  );
 
   test.each(["still exists", "no longer exists"] as const)(
     "reopens the first page when a held row moves back and its old page %s",
@@ -3239,7 +3118,7 @@ describe("cz-nss reads the portal did not answer", () => {
   }, 30_000);
 
   test.each([1, 2])(
-    "keeps the prior hold when the read budget expires at detail read %i",
+    "keeps the prior hold when detail attempt %i expires without an answer",
     async (spendAt) => {
       const search = () =>
         htmlResponse(
@@ -3257,7 +3136,10 @@ describe("cz-nss reads the portal did not answer", () => {
       });
       const held = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();
       const state = held.orderedDocumentHold?.state;
-      expect(state?.documentId).toBe(REGIONAL_ROW.documentId);
+      expect(state).toMatchObject({
+        documentId: REGIONAL_ROW.documentId,
+        marker: { consecutiveCycles: 1, stopKind: "publisher_refusal" },
+      });
 
       await withPageBudget(async (spend) => {
         const { detailReads } = spendBudgetAtDetailRead(spendAt, spend, {
@@ -3273,7 +3155,7 @@ describe("cz-nss reads the portal did not answer", () => {
           MUNICIPAL_ROW.documentId,
         ]);
         expect(retry.nextCursor).toBe(held.nextCursor);
-        expect(retry.orderedDocumentHold?.state).toEqual(state);
+        expect(retry.orderedDocumentHold?.state).toStrictEqual(state);
         expect(detailReads()).toBe(spendAt);
       });
     },

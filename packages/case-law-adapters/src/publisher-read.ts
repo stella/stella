@@ -311,10 +311,14 @@ type CheckedDocumentRead<T> = {
 export const releaseRejectedPublisherBody = async (response: Response) => {
   const { body } = response;
   if (body !== null) {
-    await Result.tryPromise({
+    const released = await Result.tryPromise({
       try: async () => await body.cancel(),
       catch: (cause) => cause,
     });
+    if (released.isErr()) {
+      // The response can already have been released by the transport.
+      return;
+    }
   }
 };
 

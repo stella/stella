@@ -1768,7 +1768,7 @@ describe("sk-us buildDecision", () => {
     expect(reconciliation.heldRequiresDetail).toBe(true);
   });
 
-  test("the portal's document-unavailable page states no document", async () => {
+  test("a 200 that is not a PDF is no document either", async () => {
     mockFetch({ search: [], download: { type: "not-a-pdf" } });
 
     // The portal answers a missing document with an error page under a 200.
@@ -2060,7 +2060,7 @@ describe("sk-us crawl and reconciliation dispose of a missing document different
 
   test.each([
     ["404", { type: "status", status: 404 }],
-    ["the portal's document-unavailable page", { type: "not-a-pdf" }],
+    ["a 200 that is not a PDF", { type: "not-a-pdf" }],
   ] as const)(
     "a document file the court states it does not serve (%s) keeps a listing-only row",
     async (_label, download) => {

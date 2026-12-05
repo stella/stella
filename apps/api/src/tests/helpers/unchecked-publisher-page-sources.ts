@@ -72,6 +72,92 @@ const controlContext = (node: ts.Node) => {
   return { directlyReturned, branches };
 };
 
+const BODY_METHODS = new Set([
+  "arrayBuffer",
+  "blob",
+  "bytes",
+  "formData",
+  "json",
+  "text",
+]);
+const STREAM_METHODS = new Set(["getReader", "pipeThrough", "pipeTo", "tee"]);
+
+const accessedMethod = (expression: ts.Expression) => {
+  if (ts.isPropertyAccessExpression(expression)) {
+    return { name: expression.name.text, receiver: expression.expression };
+  }
+  if (
+    ts.isElementAccessExpression(expression) &&
+    ts.isStringLiteral(expression.argumentExpression)
+  ) {
+    return {
+      name: expression.argumentExpression.text,
+      receiver: expression.expression,
+    };
+  }
+  return undefined;
+};
+
+const isLocalArchiveEntry = (
+  call: ts.CallExpression,
+  receiver: ts.Expression,
+): boolean => {
+  if (!ts.isIdentifier(receiver)) {
+    return false;
+  }
+  let parent = call.parent;
+  while (
+    ts.isAwaitExpression(parent) ||
+    ts.isArrayLiteralExpression(parent) ||
+    ts.isAsExpression(parent)
+  ) {
+    parent = parent.parent;
+  }
+  if (!ts.isArrowFunction(parent) || !ts.isCallExpression(parent.parent)) {
+    return false;
+  }
+  const entry = parent.parameters[0]?.name;
+  const map = accessedMethod(parent.parent.expression);
+  return (
+    entry !== undefined &&
+    ts.isIdentifier(entry) &&
+    entry.text === receiver.text &&
+    map?.name === "map" &&
+    ts.isCallExpression(map.receiver) &&
+    accessedMethod(map.receiver.expression)?.name === "entries"
+  );
+};
+
+const isBodyConsumption = (
+  method: string,
+  receiver: ts.Expression,
+  call: ts.CallExpression,
+): boolean => {
+  if (method === "bytes" && isLocalArchiveEntry(call, receiver)) {
+    return false;
+  }
+  if (
+    method === "arrayBuffer" &&
+    ts.isCallExpression(receiver) &&
+    accessedMethod(receiver.expression)?.name === "slice"
+  ) {
+    // A Response has no slice method. This is a slice of a local dataset file.
+    return false;
+  }
+  if (
+    STREAM_METHODS.has(method) &&
+    ts.isCallExpression(receiver) &&
+    ts.isPropertyAccessExpression(receiver.expression) &&
+    ts.isNewExpression(receiver.expression.expression) &&
+    ts.isIdentifier(receiver.expression.expression.expression) &&
+    receiver.expression.expression.expression.text === "Blob"
+  ) {
+    // The compressed bytes have already been captured at the transport edge.
+    return false;
+  }
+  return BODY_METHODS.has(method) || STREAM_METHODS.has(method);
+};
+
 /** A named, syntactic call site, independent of source lines and formatting. */
 export const inspectPublisherModule = (
   file: string,
@@ -158,6 +244,20 @@ export const inspectPublisherModule = (
         });
       }
     }
+    if (
+      ts.isForOfStatement(node) &&
+      node.awaitModifier !== undefined &&
+      accessedMethod(node.expression)?.name === "body"
+    ) {
+      rawReads.push({
+        scope,
+        functionScope,
+        callee: node.expression.getText(source),
+        start: node.getStart(source),
+        end: node.getEnd(),
+        ...controlContext(node),
+      });
+    }
     if (ts.isCallExpression(node)) {
       const { expression } = node;
       const callee = expression.getText(source);
@@ -170,16 +270,12 @@ export const inspectPublisherModule = (
         ...controlContext(node),
       };
       calls.push(call);
+      const method = accessedMethod(expression);
       if (
         rawNames.has(callee) ||
-        (ts.isPropertyAccessExpression(expression) &&
-          (RAW_READERS.has(expression.name.text) ||
-            (/^(?:arrayBuffer|blob|bytes|formData|json|text)$/u.test(
-              expression.name.text,
-            ) &&
-              /(?:^|\W)(?:response|reply|res|fetch)(?:$|\W)/iu.test(
-                expression.expression.getText(source),
-              ))))
+        (method !== undefined &&
+          (RAW_READERS.has(method.name) ||
+            isBodyConsumption(method.name, method.receiver, node)))
       ) {
         rawReads.push(call);
       }

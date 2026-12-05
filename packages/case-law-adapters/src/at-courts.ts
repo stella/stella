@@ -48,6 +48,7 @@ import type {
   ReconciliationSlicePage,
   ReconciliationSlicePageOptions,
   SourceAdapter,
+  UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
@@ -89,6 +90,7 @@ import {
 import { buildPlainTextItem } from "./item-build";
 import {
   inspectPublisherJson,
+  PublisherPageError,
   readPublisherTextPage,
   settleCheckedPublisherPage,
 } from "./publisher-page";
@@ -1070,13 +1072,13 @@ const buildListingOnly = ({
   source,
   rawDetail,
   readOutcome,
-}: BuildListingOnlyOptions): IngestionResult => {
+}: BuildListingOnlyOptions): UnreadListedItem["listing"] => {
   const { sourceDocumentId, sourceDocumentIdRepairAliases } = identity;
   const data = readDecisionMetadata(source, item);
   const caseNumber = data.caseNumber ?? `RIS ${sourceDocumentId}`;
   const court = data.court ?? `RIS ${source.application}`;
   const raw = storedRaw({ item, documentXml: rawDetail });
-  return plainTextIngestionResult(
+  const listing = plainTextIngestionResult(
     {
       sourceDocumentId,
       sourceDocumentIdRepairAliases,
@@ -1120,6 +1122,7 @@ const buildListingOnly = ({
     },
     AT_RIS_METADATA_URL_SCHEMA,
   );
+  return { ...listing, sourceDocumentId, isListingOnly: true };
 };
 
 type BuildDecisionOptions = {
@@ -1128,6 +1131,7 @@ type BuildDecisionOptions = {
   item: RisListingItem;
   source: AtRisSourceDefinition;
   signal?: AbortSignal | undefined;
+  unreadItems?: UnreadListedItem[] | undefined;
 };
 
 const buildDecision = async ({
@@ -1136,6 +1140,7 @@ const buildDecision = async ({
   item,
   source,
   signal,
+  unreadItems,
 }: BuildDecisionOptions): Promise<IngestionResult> => {
   const identity = identityOf(source, item);
   const { sourceDocumentId } = identity;
@@ -1201,6 +1206,21 @@ const buildDecision = async ({
         readOutcome: outcome,
       });
     case "unavailable":
+      if (
+        unreadItems !== undefined &&
+        outcome.cause.kind === "thrown" &&
+        outcome.cause.error instanceof PublisherPageError &&
+        outcome.cause.error.classification !== "refusal"
+      ) {
+        const listing = buildListingOnly({
+          identity,
+          item,
+          reason: "detail-not-fetched",
+          source,
+        });
+        unreadItems.push({ listing, outcome });
+        return listing;
+      }
       throw unreadPublisherError({
         outcome,
         message: "RIS detail request failed",
@@ -1623,7 +1643,7 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
 
     reconciliation: {
       // Decision metadata and document references describe the item, without search result coordinates.
-      heldRequiresDetail: false,
+      heldRequiresDetail: true,
       revisionOf: (payload) =>
         isRecord(payload)
           ? {
@@ -1782,10 +1802,12 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
           }
 
           const decisions: IngestionResult[] = [];
+          const unreadItems: UnreadListedItem[] = [];
           let refused = 0;
           for (const item of page.items.filter(
             (candidate) => !isExcludedItem(source, candidate),
           )) {
+            const before = unreadItems.length;
             const outcome = await buildPlainTextItem({
               adapterKey: source.key,
 
@@ -1798,9 +1820,13 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
                   item,
                   signal,
                   source,
+                  unreadItems,
                 }),
             });
             signal?.throwIfAborted();
+            if (unreadItems.length > before) {
+              continue;
+            }
             switch (outcome.type) {
               case "built":
                 decisions.push(outcome.value);
@@ -1818,10 +1844,13 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
             type: "item_build_failed",
             count: refused,
           } as const;
-          const collected = state.collected + decisions.length;
+          const collected =
+            state.collected + decisions.length + unreadItems.length;
+          const unread = unreadItems.length === 0 ? {} : { unreadItems };
           if (state.page < totalPages) {
             return {
               decisions,
+              ...unread,
               itemBuildFailures,
               publisherRequest: PUBLISHER_REQUEST.ANSWERED,
               nextCursor: encodeCursor({
@@ -1844,6 +1873,7 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
           }
           return {
             decisions,
+            ...unread,
             itemBuildFailures,
             publisherRequest: PUBLISHER_REQUEST.ANSWERED,
             nextCursor: encodeCursor({

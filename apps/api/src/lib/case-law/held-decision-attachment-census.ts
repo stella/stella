@@ -1,4 +1,14 @@
-import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Subquery } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -8,9 +18,11 @@ import {
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawHeldDecisionAttachments,
+  caseLawIngestionFailureEvidence,
   caseLawSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { INGESTION_PARK_KIND } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import { ecliKeysMatchSql } from "@/api/lib/case-law/case-number-match-key";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
@@ -31,6 +43,8 @@ const HELD_DECISION_ATTACHMENT_CENSUS_SAMPLE = 20;
 
 export type HeldDecisionAttachmentCensus = {
   adapterKey: string;
+  /** Listed identities still held as unread-detail evidence. */
+  unreadDetail: { count: number };
   /**
    * Attached records whose host decision is gone or redacted: an erasure or
    * a merge that did not park them. Should be 0.
@@ -103,15 +117,66 @@ const declaredAttachments = (): Declared[] =>
     ([key, declaration]) => [key, declaration] as const,
   );
 
+const unreadDetailCount = async (
+  tx: Transaction,
+  sourceIds: ReturnType<typeof sourcesForAdapter>,
+): Promise<number> => {
+  const evidence = caseLawIngestionFailureEvidence;
+  const attachments = caseLawHeldDecisionAttachments;
+  const rows = tx
+    .selectDistinct({
+      sourceId: evidence.sourceId,
+      sourceDocumentId: evidence.sourceDocumentId,
+    })
+    .from(evidence)
+    .where(
+      and(
+        inArray(evidence.sourceId, sourceIds),
+        isNotNull(evidence.sourceDocumentId),
+        eq(evidence.errorType, INGESTION_PARK_KIND.UNREAD_DETAIL),
+        sql`${evidence.payload}::text::jsonb -> 'record' ->> 'type' = 'decision'`,
+        notExists(
+          tx
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(
+              and(
+                eq(caseLawDecisions.sourceId, evidence.sourceId),
+                eq(
+                  caseLawDecisions.sourceDocumentId,
+                  evidence.sourceDocumentId,
+                ),
+              ),
+            ),
+        ),
+        notExists(
+          tx
+            .select({ id: attachments.sourceDocumentId })
+            .from(attachments)
+            .where(
+              and(
+                eq(attachments.sourceId, evidence.sourceId),
+                eq(attachments.sourceDocumentId, evidence.sourceDocumentId),
+              ),
+            ),
+        ),
+      ),
+    );
+  return await countRows(tx, rows.as("unread_detail"));
+};
+
+const sourcesForAdapter = (tx: Transaction, adapterKey: string) =>
+  tx
+    .select({ id: caseLawSources.id })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.adapterKey, adapterKey));
+
 /** One declaring source's census. */
 const censusOf = async (
   tx: Transaction,
   [adapterKey, declaration]: Declared,
 ): Promise<HeldDecisionAttachmentCensus> => {
-  const sourceIds = tx
-    .select({ id: caseLawSources.id })
-    .from(caseLawSources)
-    .where(eq(caseLawSources.adapterKey, adapterKey));
+  const sourceIds = sourcesForAdapter(tx, adapterKey);
   const hostSourceIds = tx
     .select({ id: caseLawSources.id })
     .from(caseLawSources)
@@ -230,6 +295,7 @@ const censusOf = async (
   };
   return {
     adapterKey,
+    unreadDetail: { count: await unreadDetailCount(tx, sourceIds) },
     hostVanished: { count: vanishedCount, sample: vanishedSample },
     ownRowsMatchingHost: {
       count: duplicateCount,

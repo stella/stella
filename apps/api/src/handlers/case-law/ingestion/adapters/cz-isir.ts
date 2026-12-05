@@ -1241,7 +1241,7 @@ export const czIsirAdapter = defineSourceAdapter({
   // The register states how many actions it holds, not how many decisions.
   getTotalCount: async () => await Promise.resolve(NO_COUNT),
   reconciliation: {
-    heldRequiresDetail: false,
+    heldRequiresDetail: true,
     revisionOf: (payload) =>
       isStoredAction(payload)
         ? { documentId: payload.documentId, eventType: payload.eventType }

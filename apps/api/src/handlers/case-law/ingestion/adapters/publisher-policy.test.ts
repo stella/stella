@@ -69,9 +69,10 @@ describe("the shared publisher gate", () => {
     expect(commands).toHaveLength(3);
     for (const args of commands) {
       expect(args.slice(1)).toEqual([
-        "2",
+        "3",
         "case-law:publisher-gate:ris-bka",
         "{case-law:publisher-gate:ris-bka}:cooldown",
+        "{case-law:publisher-gate:ris-bka}:dispatch",
         "5000",
       ]);
     }
@@ -353,19 +354,25 @@ describe("a run-scoped publisher rate limit", () => {
     let now = 0;
     let nextSlot = 0;
     let cooldownUntil = 0;
+    let dispatchAt = 0;
     const reservations: string[][] = [];
     const dependencies = {
       redis: () => ({
         send: (_command: string, args: string[]) => {
-          if (args.length === 5) {
-            const intervalMs = Number(args.at(-1));
-            const slot = Math.max(now, nextSlot, cooldownUntil);
-            if (slot > now) {
-              return slot - now;
+          if (args.at(1) === "3") {
+            const intervalMs = Number(args.at(5));
+            const nextAdmission = Math.max(cooldownUntil, dispatchAt);
+            if (args.at(-1) === "recheck" && nextAdmission <= now) {
+              dispatchAt = now + intervalMs;
+              return 0;
             }
+            const slot = Math.max(now, nextSlot, nextAdmission);
             reservations.push(args);
             nextSlot = slot + intervalMs;
-            return 0;
+            if (slot === now) {
+              dispatchAt = now + intervalMs;
+            }
+            return slot - now;
           }
           if (args.length === 4) {
             cooldownUntil = Math.max(cooldownUntil, now + Number(args.at(-1)));
@@ -436,7 +443,7 @@ describe("a run-scoped publisher rate limit", () => {
     ]);
     const reservations = clock.reservations;
     expect(reservations).toHaveLength(5);
-    expect(reservations.map((args) => args.at(-1))).toEqual([
+    expect(reservations.map((args) => args.at(5))).toEqual([
       "1000",
       "1000",
       "1000",
@@ -508,7 +515,7 @@ describe("a run-scoped publisher rate limit", () => {
     expect(cooldownUntil.second.status).toBe(200);
     expect(requestTimes).toEqual([5000, 6000]);
     expect(clock.reservations.at(0)?.slice(2, 4)).toEqual([key, cooldownKey]);
-    expect(clock.reservations.map((args) => args.at(-1))).toEqual([
+    expect(clock.reservations.map((args) => args.at(5))).toEqual([
       "1000",
       "1000",
     ]);
@@ -533,6 +540,7 @@ describe("a run-scoped publisher rate limit", () => {
 test("crawl and completion share one EU request per second", async () => {
   let now = 0;
   const nextByKey = new Map<string, number>();
+  const dispatchByKey = new Map<string, number>();
   const keys: string[] = [];
   const dependencies = {
     redis: () => ({
@@ -545,11 +553,17 @@ test("crawl and completion share one EU request per second", async () => {
           return expect.unreachable();
         }
         keys.push(key);
-        const slot = Math.max(now, nextByKey.get(key) ?? 0);
-        if (slot > now) {
-          return slot - now;
+        const dispatchAt = dispatchByKey.get(key) ?? now;
+        const interval = Number(args.at(5));
+        if (args.at(-1) === "recheck" && dispatchAt <= now) {
+          dispatchByKey.set(key, now + interval);
+          return 0;
         }
-        nextByKey.set(key, slot + Number(args.at(-1)));
+        const slot = Math.max(now, nextByKey.get(key) ?? now, dispatchAt);
+        nextByKey.set(key, slot + interval);
+        if (slot === now) {
+          dispatchByKey.set(key, now + interval);
+        }
         return slot - now;
       },
     }),

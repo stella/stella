@@ -1,5 +1,15 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, inArray, isNotNull, lt, max, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  lte,
+  max,
+  sql,
+} from "drizzle-orm";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { declareFingerprintFields } from "@stll/errors";
@@ -16,6 +26,7 @@ import {
   caseLawIngestionFailures,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { lockSourceIdentitiesTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import {
   captureFailureEvidence,
   encodeIngestionFailureEvidence,
@@ -44,6 +55,8 @@ export class IngestionFailureEvidenceError extends TaggedError(
 export const INGESTION_PARK_KIND = {
   /** A declared record's publisher identity names no consistent host. */
   HELD_IDENTITY_CONFLICT: "held-identity-conflict",
+  /** The listing identifies the record, but its unread detail names the court. */
+  UNREAD_DETAIL: "unread-detail",
   /**
    * An observation whose identity a republication link points at another
    * source's decision. No automatic consumer: an operator resolves it, for
@@ -80,6 +93,35 @@ export const clearIngestionFailureEvidenceTx = async (
       and(
         eq(caseLawIngestionFailureEvidence.sourceId, sourceId),
         eq(caseLawIngestionFailureEvidence.sourceDocumentId, sourceDocumentId),
+      ),
+    );
+};
+
+/** Clear the unread listing superseded by a complete decision write. */
+export const clearUnreadDetailEvidenceTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    sourceDocumentId,
+    observationOrder,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    sourceDocumentId: string;
+    observationOrder: bigint;
+  },
+): Promise<void> => {
+  // audit: skip — a complete ingestion observation replaces its own unread listing evidence
+  await tx
+    .delete(caseLawIngestionFailureEvidence)
+    .where(
+      and(
+        eq(caseLawIngestionFailureEvidence.sourceId, sourceId),
+        eq(caseLawIngestionFailureEvidence.sourceDocumentId, sourceDocumentId),
+        eq(
+          caseLawIngestionFailureEvidence.errorType,
+          INGESTION_PARK_KIND.UNREAD_DETAIL,
+        ),
+        lte(caseLawIngestionFailureEvidence.observationOrder, observationOrder),
       ),
     );
 };
@@ -363,6 +405,42 @@ type ParkIngestionFailureOptions = {
   evidenceRetention?: FailureEvidenceRetention;
 };
 
+const unreadDetailWasSupersededTx = async (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource">,
+  sourceDocumentId: string,
+  order: bigint,
+): Promise<boolean> => {
+  await lockSourceIdentitiesTx(tx, sourceId, [sourceDocumentId]);
+  const own = await tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        eq(caseLawDecisions.sourceId, sourceId),
+        eq(caseLawDecisions.sourceDocumentId, sourceDocumentId),
+        gte(caseLawDecisions.sourceObservationOrder, order),
+      ),
+    )
+    .limit(1);
+  if (own.length > 0) {
+    return true;
+  }
+  const attached = await tx
+    .select({ id: caseLawHeldDecisionAttachments.hostDecisionId })
+    .from(caseLawHeldDecisionAttachments)
+    .where(
+      and(
+        eq(caseLawHeldDecisionAttachments.sourceId, sourceId),
+        eq(caseLawHeldDecisionAttachments.sourceDocumentId, sourceDocumentId),
+        isNotNull(caseLawHeldDecisionAttachments.hostDecisionId),
+        gte(caseLawHeldDecisionAttachments.observationOrder, order),
+      ),
+    )
+    .limit(1);
+  return attached.length > 0;
+};
+
 /**
  * Certify a review park once its exact input and diagnostics are durable.
  * Refusals may retain diagnostic metadata while leaving the item unsettled.
@@ -379,6 +457,18 @@ export const parkIngestionFailureTx = async (
     evidenceRetention = FAILURE_EVIDENCE_RETENTION.EVERY_PAYLOAD,
   }: ParkIngestionFailureOptions,
 ): Promise<Result<void, IngestionFailureEvidenceError>> => {
+  if (
+    errorType === INGESTION_PARK_KIND.UNREAD_DETAIL &&
+    input.sourceDocumentId !== undefined &&
+    (await unreadDetailWasSupersededTx(
+      tx,
+      sourceId,
+      input.sourceDocumentId,
+      observation.order,
+    ))
+  ) {
+    return Result.ok(undefined);
+  }
   const captured = captureFailureEvidence({
     record: { type: "decision", decision: input },
     observation,

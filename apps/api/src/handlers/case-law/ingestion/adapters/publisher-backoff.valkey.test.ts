@@ -9,6 +9,7 @@ import {
   retryPublisherRequest,
 } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { waitFor } from "@stll/test-kit";
 
 import { createRedisClient } from "@/api/lib/redis-client";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -43,7 +44,7 @@ const withStore = async (run: (store: PublisherStore) => Promise<void>) => {
   const first = createRedisClient({ storeClass: "cache" });
   const second = createRedisClient({ storeClass: "cache" });
   const slot = `publisher-backoff-test:${Bun.randomUUIDv7()}`;
-  const { key, cooldownKey } = publisherGateKeys(slot);
+  const { key, cooldownKey, dispatchKey } = publisherGateKeys(slot);
   try {
     await Promise.all([first.connect(), second.connect()]);
     await run({
@@ -66,7 +67,7 @@ const withStore = async (run: (store: PublisherStore) => Promise<void>) => {
   } finally {
     try {
       if (first.connected) {
-        await first.send("DEL", [key, cooldownKey]);
+        await first.send("DEL", [key, cooldownKey, dispatchKey]);
       }
     } finally {
       first.close();
@@ -84,6 +85,20 @@ const redisNow = async (client: PublisherStore["first"]) => {
     Number(clock.at(0)) * 1000 + Math.floor(Number(clock.at(1)) / 1000);
   expect(Number.isFinite(now)).toBe(true);
   return now;
+};
+
+const waitForValkeyTime = async (
+  client: PublisherStore["first"],
+  deadline: number,
+  signal?: AbortSignal,
+) => {
+  await waitFor(
+    async () => {
+      signal?.throwIfAborted();
+      return (await redisNow(client)) >= deadline ? true : undefined;
+    },
+    { description: "the publisher reservation reaches its Redis deadline" },
+  );
 };
 
 const positiveTtl = async (client: PublisherStore["first"], key: string) => {
@@ -153,6 +168,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           intervalMs: COOLDOWN_MS,
           sleep: async (wait) => {
             waits.push(wait);
+            await waitForValkeyTime(second, (await redisNow(second)) + wait);
           },
         })();
         expect(waits.at(0)).toBeGreaterThan(0);
@@ -429,42 +445,125 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       });
     });
 
-    test("a sleeping reservation rechecks a cooldown announced by another client", async () => {
-      await withStore(async ({ first, second, cooldownKey, gate }) => {
-        const firstGate = gate({ client: first, intervalMs: 500 });
-        await firstGate();
-        const initialSleep = Promise.withResolvers<number>();
-        const recheckedSleep = Promise.withResolvers<number>();
-        const waits: number[] = [];
-        let admitted = false;
-        const reservation = gate({
-          client: second,
-          intervalMs: 500,
-          sleep: async (durationMs, signal) => {
-            waits.push(durationMs);
-            if (waits.length === 1) {
-              initialSleep.resolve(durationMs);
-            } else if (waits.length === 2) {
-              recheckedSleep.resolve(durationMs);
+    test.each([false, true])(
+      "a sleeping reservation honours its slot and rechecks a concurrent cooldown (%s)",
+      async (refusal) => {
+        await withStore(async ({ first, second, key, gate }) => {
+          const intervalMs = 500;
+          const firstGate = gate({ client: first, intervalMs });
+          await firstGate();
+          const originalSlot = Number(await first.send("GET", [key]));
+          const sleeping = Promise.withResolvers<number>();
+          const recheckedSleep = Promise.withResolvers<number>();
+          const allowWake = Promise.withResolvers<undefined>();
+          const waits: number[] = [];
+          const replies: unknown[] = [];
+          let admitted = false;
+          const reservation = gate({
+            client: {
+              send: async (command, args) => {
+                const reply = await second.send(command, args);
+                replies.push(reply);
+                return reply;
+              },
+            },
+            intervalMs,
+            sleep: async (durationMs, signal) => {
+              waits.push(durationMs);
+              if (waits.length === 1) {
+                sleeping.resolve(durationMs);
+                await allowWake.promise;
+              } else if (waits.length === 2) {
+                recheckedSleep.resolve(durationMs);
+              }
+              await abortableSleep(durationMs, signal);
+            },
+          })().then(async () => {
+            admitted = true;
+            return await redisNow(second);
+          });
+          try {
+            expect(await sleeping.promise).toBeGreaterThan(0);
+            expect(replies).toEqual(waits);
+            const bookedTail = Number(await first.send("GET", [key]));
+            expect(bookedTail).toBe(originalSlot + intervalMs);
+            const deadline = refusal
+              ? await firstGate.defer(COOLDOWN_MS)
+              : null;
+            allowWake.resolve(undefined);
+
+            if (deadline === null) {
+              expect(refusal).toBe(false);
+              expect(await reservation).toBeGreaterThanOrEqual(originalSlot);
+              expect(replies).toEqual([waits[0], 0]);
+              expect(Number(await first.send("GET", [key]))).toBe(bookedTail);
+              return;
             }
-            await abortableSleep(durationMs, signal);
-          },
-        })().then(async () => {
-          admitted = true;
-          return await redisNow(second);
+
+            // Before the new deadline the recheck books a later slot and
+            // leaves the caller asleep. A missing recheck races to admission.
+            const extraWait = await Promise.race([
+              recheckedSleep.promise,
+              reservation,
+            ]);
+            expect(admitted).toBe(false);
+            expect(extraWait).toBeGreaterThan(0);
+            expect(replies).toEqual([waits[0], extraWait]);
+            expect(Number(await first.send("GET", [key]))).toBe(
+              Math.max(bookedTail, deadline) + intervalMs,
+            );
+            expect(await reservation).toBeGreaterThanOrEqual(deadline);
+            expect(replies).toEqual([waits[0], extraWait, 0]);
+          } finally {
+            allowWake.resolve(undefined);
+            await reservation;
+          }
+        });
+      },
+    );
+
+    test("overdue shared reservations stay paced when two workers wake together", async () => {
+      await withStore(async ({ first, second, key, gate }) => {
+        const intervalMs = 400;
+        await gate({ client: first, intervalMs: intervalMs * 3 })();
+        const release = Promise.withResolvers<undefined>();
+        const sleepers = [first, second].map((client) => {
+          const reserved = Promise.withResolvers<number>();
+          const waits: number[] = [];
+          const pending = gate({
+            client,
+            intervalMs,
+            sleep: async (durationMs, signal) => {
+              waits.push(durationMs);
+              if (waits.length === 1) {
+                reserved.resolve(durationMs);
+                await release.promise;
+              } else {
+                await waitForValkeyTime(
+                  client,
+                  (await redisNow(client)) + durationMs,
+                  signal,
+                );
+              }
+            },
+          })();
+          return { waits, reserved: reserved.promise, pending };
         });
         try {
-          expect(await initialSleep.promise).toBeGreaterThan(0);
-          await firstGate.defer(COOLDOWN_MS);
-          const deadline = Number(await first.send("GET", [cooldownKey]));
-          // A missing recheck completes the reservation instead of entering
-          // another sleep, so the race fails promptly on that mutation.
-          await Promise.race([recheckedSleep.promise, reservation]);
-          expect(admitted).toBe(false);
-          expect(waits.at(1)).toBeGreaterThan(0);
-          expect(await reservation).toBeGreaterThanOrEqual(deadline);
+          const waits = await Promise.all(
+            sleepers.map(({ reserved }) => reserved),
+          );
+          expect(Math.min(...waits)).toBeGreaterThan(0);
+          const bookedTail = Number(await first.send("GET", [key]));
+          await waitForValkeyTime(first, bookedTail - intervalMs);
+          release.resolve(undefined);
+          await Promise.all(sleepers.map(({ pending }) => pending));
+          expect(
+            sleepers.map(({ waits: times }) => times.length).toSorted(),
+          ).toEqual([1, 2]);
         } finally {
-          await reservation;
+          release.resolve(undefined);
+          await Promise.all(sleepers.map(({ pending }) => pending));
         }
       });
     });

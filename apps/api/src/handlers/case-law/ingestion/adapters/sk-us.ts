@@ -142,7 +142,7 @@ import { classifyFailure } from "@stll/errors";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
-import { decodeDeclared, decodeUtf8 } from "@stll/mojibake/declared-charset";
+import { decodeDeclared } from "@stll/mojibake/declared-charset";
 import { sha256Hex } from "@stll/sha256/bun";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { Temporal } from "@stll/time";
@@ -408,12 +408,6 @@ const isPdf = (bytes: Uint8Array): boolean =>
   bytes.length >= PDF_SIGNATURE_BYTES.length &&
   PDF_SIGNATURE_BYTES.every((byte, index) => bytes[index] === byte);
 
-const isDocumentUnavailablePage = (bytes: Uint8Array): boolean =>
-  bytes.length <= 1024 &&
-  /^\s*<html>\s*<body>\s*Dokument nie je dostupný\s*<\/body>\s*<\/html>\s*$/iu.test(
-    decodeUtf8(bytes),
-  );
-
 /** What one read of a decision's PDF established. */
 type SkUsPdfRead =
   | { type: "pdf"; bytes: Uint8Array }
@@ -487,7 +481,7 @@ const fetchPdfBytes = async (
       signal,
       refusalScope: "document",
       inspect: (body) =>
-        isPdf(body) || isDocumentUnavailablePage(body)
+        isPdf(body)
           ? Result.ok(body)
           : Result.err({ type: "expected-content-missing" }),
     },
@@ -528,14 +522,20 @@ const fetchPdfBytes = async (
       const { cause } = read;
       if (
         cause.kind === "thrown" &&
-        cause.error instanceof PublisherPageError &&
-        cause.error.reason === "too-small" &&
-        cause.error.responseStatus !== undefined
+        cause.error instanceof PublisherPageError
       ) {
-        return unavailable({
-          kind: "empty-body",
-          status: cause.error.responseStatus,
-        });
+        if (cause.error.reason === "unexpected-format") {
+          return { type: "not-served", evidence: "not-a-pdf" };
+        }
+        if (
+          cause.error.reason === "too-small" &&
+          cause.error.responseStatus !== undefined
+        ) {
+          return unavailable({
+            kind: "empty-body",
+            status: cause.error.responseStatus,
+          });
+        }
       }
       return unavailable(read.cause);
     }

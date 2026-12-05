@@ -84,26 +84,48 @@ const PUBLISHER_GATE_TIMEOUT_LABEL = {
   "mv-cz": "mv-cz publisher gate reservation",
 } as const satisfies Record<PublisherGateId, string>;
 
+// A delayed sleeper can miss its reserved time. Track actual admissions on
+// the same Redis clock so two overdue sleepers cannot send together.
+const DISPATCH_SLOT_SCRIPT = `
+local function nextDispatchAt(now)
+  return KEYS[3] and tonumber(redis.call("GET", KEYS[3])) or now
+end
+local function markDispatch(now, interval)
+  if KEYS[3] then
+    redis.call("PSETEX", KEYS[3], interval, tostring(now + interval))
+  end
+end
+`;
+
 const TRY_RESERVE_SLOT_SCRIPT = `
+${DISPATCH_SLOT_SCRIPT}
 local clock = redis.call("TIME")
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 local reserved = tonumber(redis.call("GET", KEYS[1])) or now
 local cooldown = KEYS[2] and tonumber(redis.call("GET", KEYS[2])) or now
-if math.max(reserved, cooldown) > now then return 0 end
+if math.max(reserved, cooldown, nextDispatchAt(now)) > now then return 0 end
 local interval = tonumber(ARGV[1])
 redis.call("PSETEX", KEYS[1], interval * 2, tostring(now + interval))
+markDispatch(now, interval)
 return 1
 `;
 
 const RESERVE_SLOT_SCRIPT = `
+${DISPATCH_SLOT_SCRIPT}
 local clock = redis.call("TIME")
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 local reserved = tonumber(redis.call("GET", KEYS[1])) or now
 local cooldown = KEYS[2] and tonumber(redis.call("GET", KEYS[2])) or now
-local slot = math.max(now, reserved, cooldown or now)
-if KEYS[2] and slot > now then return slot - now end
-local next = slot + tonumber(ARGV[1])
-redis.call("PSETEX", KEYS[1], next - now + tonumber(ARGV[1]), tostring(next))
+local dispatchAt = nextDispatchAt(now)
+local interval = tonumber(ARGV[1])
+if ARGV[2] and math.max(cooldown, dispatchAt) <= now then
+  markDispatch(now, interval)
+  return 0
+end
+local slot = math.max(now, reserved, cooldown, dispatchAt)
+local next = slot + interval
+redis.call("PSETEX", KEYS[1], next - now + interval, tostring(next))
+if slot == now then markDispatch(now, interval) end
 return slot - now
 `;
 
@@ -131,7 +153,11 @@ export const publisherGateKeys = (slot: string) => {
   // Preserve deployed gate keys so rolling workers share pacing. Redis hashes
   // an unbraced key in full; bracing that full key colocates the cooldown.
   // coordinationKey prefixes its hash tag, so it cannot preserve this format.
-  return { key, cooldownKey: `{${key}}:cooldown` };
+  return {
+    key,
+    cooldownKey: `{${key}}:cooldown`,
+    dispatchKey: `{${key}}:dispatch`,
+  };
 };
 
 const fixtureDependencies =
@@ -191,6 +217,7 @@ const defaultDependencies = (
   let generation = publisherGateFixtureGeneration();
   let localNextRequestAt = 0;
   let localCooldownUntil = 0;
+  let localNextDispatchAt = 0;
   let localClockFloor = 0;
   const localRedis: PublisherGateClient = {
     send: (_command, args) => {
@@ -198,6 +225,7 @@ const defaultDependencies = (
         generation = publisherGateFixtureGeneration();
         localNextRequestAt = 0;
         localCooldownUntil = 0;
+        localNextDispatchAt = 0;
         localClockFloor = 0;
       }
       const now = Math.max(
@@ -218,19 +246,32 @@ const defaultDependencies = (
         );
         return localCooldownUntil;
       }
-      const cooldownUntil = cooldown === "shared" ? localCooldownUntil : 0;
+      const nextAdmission =
+        cooldown === "shared"
+          ? Math.max(localCooldownUntil, localNextDispatchAt)
+          : now;
+      const slot = Math.max(now, localNextRequestAt, nextAdmission);
+      const markDispatch = () => {
+        if (cooldown === "shared") {
+          localNextDispatchAt = now + intervalMs;
+        }
+      };
       if (args[0] === TRY_RESERVE_SLOT_SCRIPT) {
-        if (Math.max(localNextRequestAt, cooldownUntil) > now) {
+        if (slot > now) {
           return 0;
         }
         localNextRequestAt = now + intervalMs;
+        markDispatch();
         return 1;
       }
-      const slot = Math.max(now, localNextRequestAt, cooldownUntil);
-      if (cooldown === "shared" && slot > now) {
-        return slot - now;
+      if (args.at(-1) === "recheck" && nextAdmission <= now) {
+        markDispatch();
+        return 0;
       }
       localNextRequestAt = slot + intervalMs;
+      if (slot === now) {
+        markDispatch();
+      }
       return slot - now;
     },
   };
@@ -292,7 +333,8 @@ export const createPublisherRequestSlot = (
   }: PublisherRequestGateConfig,
   dependencies = defaultDependencies(intervalMs, cooldown),
 ) => {
-  const { key, cooldownKey } = publisherGateKeys(slot);
+  const { key, cooldownKey, dispatchKey } = publisherGateKeys(slot);
+  const keys = cooldown === "shared" ? [key, cooldownKey, dispatchKey] : [key];
   type CommandWaitOptions = {
     signal?: AbortSignal | undefined;
     replies?: readonly number[];
@@ -387,28 +429,31 @@ export const createPublisherRequestSlot = (
     return result.value;
   };
   const reserve = async (signal?: AbortSignal) => {
-    const keys = cooldown === "shared" ? [key, cooldownKey] : [key];
-    while (true) {
-      const waitMs = await commandWait(
-        [RESERVE_SLOT_SCRIPT, String(keys.length), ...keys, String(intervalMs)],
-        { signal },
-      );
-      await (fixtureDependencies.getStore() ?? dependencies).sleep(
-        waitMs,
-        signal,
-      );
-      if (cooldown !== "shared" || waitMs === 0) {
-        return;
+    const args = [
+      RESERVE_SLOT_SCRIPT,
+      String(keys.length),
+      ...keys,
+      String(intervalMs),
+    ];
+    const { sleep } = fixtureDependencies.getStore() ?? dependencies;
+    let waitMs = await commandWait(args, { signal });
+    await sleep(waitMs, signal);
+    if (cooldown !== "shared") {
+      return;
+    }
+    while (waitMs > 0) {
+      // Keep the reserved slot if we can send now. A cooldown or another
+      // sleeper's late dispatch makes this command book a distinct later slot.
+      waitMs = await commandWait([...args, "recheck"], { signal });
+      if (waitMs > 0) {
+        await sleep(waitMs, signal);
       }
-      // A shared gate only grants ready slots. Check the current cooldown and
-      // reserve atomically after waking, since another worker may have deferred it.
     }
   };
   const tryReserve = async ({
     signal,
     mode,
   }: Pick<CommandWaitOptions, "signal" | "mode"> = {}): Promise<boolean> => {
-    const keys = cooldown === "shared" ? [key, cooldownKey] : [key];
     const reply = await commandWait(
       [
         TRY_RESERVE_SLOT_SCRIPT,

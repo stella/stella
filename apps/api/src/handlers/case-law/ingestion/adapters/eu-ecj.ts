@@ -42,6 +42,7 @@ import {
   readGatedResponse,
   readPageResponseText,
   readPublisher,
+  unavailablePublisherStatus,
   unreadPublisherError,
   type UnreadPublisherOutcome,
 } from "@stll/case-law-adapters/publisher-read";
@@ -1422,22 +1423,29 @@ const groupEcjVariants = (
       ),
   );
 
+type EcjPartRead = { cooldownStarted: boolean };
+
 type BuildPendingVariantOptions = {
   bindings: readonly SparqlResult[];
   signal: AbortSignal;
+  partRead: EcjPartRead;
 };
 
 // A variant yields its accepted manifestation, or its last rejected raw.
 const buildPendingVariant = async ({
   bindings,
   signal,
+  partRead,
 }: BuildPendingVariantOptions): Promise<IngestionResult | undefined> => {
   let lastFailure: IngestionResult | undefined;
   for (const binding of bindings) {
     if (signal.aborted) {
       break;
     }
-    const decision = await buildDecision(binding, signal);
+    const decision = await buildLiveDecision(binding, signal, partRead);
+    if (partRead.cooldownStarted) {
+      return decision;
+    }
     if (decision === undefined) {
       continue;
     }
@@ -1490,15 +1498,19 @@ export const fetchDecisionsByCelex = async ({
     const lang = toEcjLanguage(language.value);
     return lang !== undefined && (!languages || languages.includes(lang));
   });
+  const partRead = { cooldownStarted: false };
   for (const variantBindings of groupEcjVariants(selectedBindings)) {
     const decision = await buildPendingVariant({
       bindings: variantBindings,
       signal,
+      partRead,
     });
-    if (!decision) {
-      continue;
+    if (decision !== undefined) {
+      decisions.push(decision);
     }
-    decisions.push(decision);
+    if (partRead.cooldownStarted) {
+      break;
+    }
   }
   return decisions;
 };
@@ -2928,12 +2940,20 @@ export const readEcjFormexArchive = async (
   return encodeEcjFormexArchive(entries);
 };
 
+const isEcjAuthenticationStatus = (status: number): boolean =>
+  status === 401 || status === 403;
+
+const isRetryableEcjPartRefusal = (error: unknown): boolean =>
+  error instanceof PublisherRateLimitRefusalError &&
+  isEcjAuthenticationStatus(error.status);
+
 const pendingEcjPartOutcome = (error: unknown) =>
   storedReadUnavailable({
     cause:
-      error instanceof AdapterFetchError && error.httpStatus !== undefined
+      unavailablePublisherStatus(error) ??
+      (error instanceof AdapterFetchError && error.httpStatus !== undefined
         ? { kind: "status", status: error.httpStatus }
-        : { kind: "thrown" },
+        : { kind: "thrown" }),
     scope: "part",
     consecutiveCycles: 1,
   });
@@ -2943,12 +2963,13 @@ const pendingEcjPartOutcome = (error: unknown) =>
  * variant's XHTML manifestation, the notice and the structured rendition of
  * the same expression, and keep each under the part name it is stored as.
  *
- * Exported so fixture recording goes through the same path the crawl
- * does; a fixture that drifts from adapter output is worse than none.
+ * Record a live part cooldown before attempting local assembly, which can
+ * yield no decision even after a publisher answered.
  */
-export const buildDecision = async (
+const buildLiveDecision = async (
   binding: SparqlResult,
   signal: AbortSignal,
+  partRead?: EcjPartRead,
 ): Promise<IngestionResult | undefined> => {
   const celex = binding.celex.value;
   const ecli = binding.ecli.value;
@@ -2993,8 +3014,14 @@ export const buildDecision = async (
       });
       signal.throwIfAborted();
       const noticeResult = noticeAttempt.andThen((result) => result);
+      const noticeCooldown =
+        noticeResult.isErr() && isRetryableEcjPartRefusal(noticeResult.error);
+      if (noticeCooldown && partRead !== undefined) {
+        partRead.cooldownStarted = true;
+      }
       if (
         noticeResult.isErr() &&
+        !noticeCooldown &&
         (!(noticeResult.error instanceof PublisherPageError) ||
           noticeResult.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL)
       ) {
@@ -3016,10 +3043,17 @@ export const buildDecision = async (
                 catch: (cause) => cause,
               })
             ).andThen((result) => result);
+      const formexCooldown =
+        formexRead?.status === "error" &&
+        isRetryableEcjPartRefusal(formexRead.error);
+      if (formexCooldown && partRead !== undefined) {
+        partRead.cooldownStarted = true;
+      }
       if (
         formexRead?.status === "error" &&
         formexRead.error instanceof AdapterFetchError &&
-        formexRead.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+        formexRead.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
+        !formexCooldown
       ) {
         return Result.err(formexRead.error);
       }
@@ -3115,6 +3149,13 @@ export const buildDecision = async (
     metadata: {},
   });
 };
+
+/** The shared binding reader for fixture recording and single-decision clients. */
+export const buildDecision = async (
+  binding: SparqlResult,
+  signal: AbortSignal,
+): Promise<IngestionResult | undefined> =>
+  await buildLiveDecision(binding, signal);
 
 // -- Date helpers --
 
@@ -4099,6 +4140,8 @@ type EcjCrawledVariants =
       settledThrough: string | undefined;
       /** Whether every variant handed in was settled. */
       complete: boolean;
+      /** A part read recorded a publisher cooldown during this walk. */
+      cooldownStarted: boolean;
     }
   /** A failure no variant carries, which stops the page where it is seen. */
   | { type: "failed"; error: unknown };
@@ -4135,6 +4178,7 @@ const crawlEcjVariants = async ({
   const collectedUnread: UnreadListedItem[] = [];
   let itemBuildFailures = 0;
   let settledThrough: string | undefined;
+  const partRead = { cooldownStarted: false };
   const crawled = (
     complete: boolean,
     extraUnread: UnreadListedItem[] = [],
@@ -4145,6 +4189,7 @@ const crawlEcjVariants = async ({
     itemBuildFailures,
     settledThrough,
     complete,
+    cooldownStarted: partRead.cooldownStarted,
   });
   for (const variant of variants) {
     if (signal.aborted) {
@@ -4159,7 +4204,11 @@ const crawlEcjVariants = async ({
           // readers parse that shape. SAFETY: Map.groupBy groups are non-empty.
           rawListing: JSON.stringify(variant.bindings[0]),
           build: async () =>
-            await buildPendingVariant({ bindings: variant.bindings, signal }),
+            await buildPendingVariant({
+              bindings: variant.bindings,
+              signal,
+              partRead,
+            }),
         }),
       catch: (cause) => cause,
     });
@@ -4181,10 +4230,10 @@ const crawlEcjVariants = async ({
       if (
         built.type === "built" &&
         built.value === undefined &&
-        budgetSpent(signal)
+        (budgetSpent(signal) || partRead.cooldownStarted)
       ) {
-        // A build the budget cut short can come back empty without having
-        // tried every manifestation, which is not the variant yielding nothing.
+        // A budget or cooldown can cut the build short before it tries every
+        // manifestation. Leave that variant for the next walk.
         return crawled(false);
       }
       if (built.type === "item_build_failed") {
@@ -4194,6 +4243,9 @@ const crawlEcjVariants = async ({
         decisions.push(built.value);
       }
       settledThrough = variant.key;
+      if (partRead.cooldownStarted) {
+        return crawled(variant === variants.at(-1));
+      }
     }
   }
   return crawled(true);
@@ -4268,6 +4320,9 @@ const crawlEcjPage = async ({
 
   if (!crawled.complete || variants.length < pending.length) {
     if (crawled.settledThrough === undefined) {
+      if (crawled.cooldownStarted) {
+        return { type: "page", page: { ...page, nextCursor: cursor ?? date } };
+      }
       // Nothing on this page settled, so there is no progress to keep and the
       // page fails where it stopped.
       return {

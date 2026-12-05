@@ -24,7 +24,10 @@ import {
   createCaseLawDecisionSlugCandidate,
 } from "@/api/handlers/case-law/decisions/slug";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
-import { findFallbackDecisionTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import {
+  findFallbackDecisionTx,
+  lockSourceIdentitiesTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
   announceDecisionIdentifiers,
@@ -39,6 +42,7 @@ import {
   lostRowWriteStatus,
   readDocumentlessPayloadStateTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
+import { clearUnreadDetailEvidenceTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
   matchHostDecisionsTx,
   persistOwnCollectionPartTx,
@@ -60,6 +64,7 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -178,6 +183,24 @@ const insertDecisionRowTx = async (
     panic("Failed to insert decision: no row returned");
   }
   return decisionRow.id;
+};
+
+const clearSupersededUnreadDetailTx = async (
+  tx: Transaction,
+  write: DecisionRowWrite,
+): Promise<void> => {
+  const { result, heldDecisionCheck, observationOrder, sourceId } = write;
+  if (
+    heldDecisionCheck !== undefined &&
+    result.isListingOnly !== true &&
+    result.sourceDocumentId !== undefined
+  ) {
+    await clearUnreadDetailEvidenceTx(tx, {
+      sourceId,
+      sourceDocumentId: result.sourceDocumentId,
+      observationOrder,
+    });
+  }
 };
 
 /**
@@ -351,6 +374,14 @@ const writeDecisionRow = async (
       plan: { payloadColumns, replacedBlockAnchors, storedPayloadUnchanged },
       inputProvenance,
     } = write;
+    if (
+      write.heldDecisionCheck !== undefined &&
+      write.result.sourceDocumentId !== undefined
+    ) {
+      await lockSourceIdentitiesTx(tx, sourceId, [
+        write.result.sourceDocumentId,
+      ]);
+    }
     const fallbackWinner = await lockFallbackWinnerTx(tx, write);
     if (fallbackWinner.type === "moved") {
       return DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED;
@@ -398,12 +429,13 @@ const writeDecisionRow = async (
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
       }
       // A stale date basis takes the same path as an update that matched no row.
+      const rowReplay = replayWrite(caseLawDecisions, set);
       const updated = staleDatePolicyBasis
         ? []
         : await tx
             .update(caseLawDecisions)
-            .set(set)
-            .where(where)
+            .set(rowReplay.set)
+            .where(and(where, rowReplay.setWhere))
             .returning({ id: caseLawDecisions.id });
 
       if (updated.length > 0 && composition !== null) {
@@ -466,13 +498,20 @@ const writeDecisionRow = async (
           });
         }
         if (payloadState.differs) {
+          const payloadReplay = replayWrite(caseLawDecisions, payloadColumns, {
+            modifiedAt: {
+              column: caseLawDecisions.updatedAt,
+              value: new Date(),
+            },
+          });
           await tx
             .update(caseLawDecisions)
-            .set({ ...payloadColumns, updatedAt: new Date() })
+            .set(payloadReplay.set)
             .where(
               and(
                 eq(caseLawDecisions.id, existing.id),
                 eq(caseLawDecisions.sourceId, sourceId),
+                payloadReplay.setWhere,
               ),
             );
         }
@@ -486,13 +525,17 @@ const writeDecisionRow = async (
         await writeDecisionJudges(tx, write, existing.id);
       }
 
-      return await finishRefreshedRowTx({
+      const status = await finishRefreshedRowTx({
         tx,
         write,
         existing,
         replacedState,
         projectionLock,
       });
+      if (status === DECISION_ROW_WRITE_STATUS.APPLIED) {
+        await clearSupersededUnreadDetailTx(tx, write);
+      }
+      return status;
     }
 
     if (inputProvenance.type !== "observation") {
@@ -525,6 +568,7 @@ const writeDecisionRow = async (
       .insert(caseLawDecisionIdentifiers)
       .values(insertedIdentifierRows(insertedId, write.plan.identifierRows));
     await persistOwnCollectionPartTx(tx, write, scopedDb);
+    await clearSupersededUnreadDetailTx(tx, write);
     return await finishInsertedRowTx(tx, write, insertedId, projectionLock);
   });
 

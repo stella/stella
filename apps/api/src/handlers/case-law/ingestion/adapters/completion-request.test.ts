@@ -22,6 +22,7 @@ afterEach(() => {
 const target = "https://publications.europa.eu/completion-fixture";
 const fixture = (failCooldown = false) => {
   let clock = 0;
+  let dispatchAt = 0;
   let slot = 0;
   let cooldown = 0;
   let charges = 0;
@@ -40,8 +41,17 @@ const fixture = (failCooldown = false) => {
           }
           return Math.max(0, cooldown - clock);
         }
-        const wait = Math.max(clock, slot, cooldown) - clock;
-        slot = clock + wait + Number(args.at(-1));
+        const interval = Number(args.at(5));
+        const nextAdmission = Math.max(cooldown, dispatchAt);
+        if (args.at(-1) === "recheck" && nextAdmission <= clock) {
+          dispatchAt = clock + interval;
+          return 0;
+        }
+        const wait = Math.max(clock, slot, nextAdmission) - clock;
+        slot = clock + wait + interval;
+        if (wait === 0) {
+          dispatchAt = clock + interval;
+        }
         return wait;
       },
     }),

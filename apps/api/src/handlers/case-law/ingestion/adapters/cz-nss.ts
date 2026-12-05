@@ -3841,10 +3841,15 @@ const collectNssRows = async ({
         if (built.isOk()) {
           return built.value;
         }
+        // An expired attempt without an answer gives no new evidence about the hold.
         if (readBudgetSpent() && !(built.error instanceof PlainTextError)) {
           return budgetSpent;
         }
-        return await Promise.reject(built.error);
+        return await Promise.reject(
+          built.error instanceof Error
+            ? built.error
+            : new Error("NSS document read failed", { cause: built.error }),
+        );
       },
     });
     const built = attempted.value;

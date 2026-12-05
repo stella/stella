@@ -15,6 +15,7 @@ import {
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { createTestClock } from "@stll/test-kit";
 
 import {
   buildListingQuery,
@@ -35,8 +36,10 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 import { SHELL_STEM } from "../parsers/__fixtures__/eu-ecj/corpus";
 import sparqlFixture from "./__fixtures__/eu-ecj-sparql.json";
+import { resetPublisherGateFixtures } from "./publisher-request-gate";
 
 const testFetchState = createTestFetch();
+beforeEach(resetPublisherGateFixtures);
 
 const fulltextHtml = await Bun.file(
   new URL("__fixtures__/eu-ecj-fulltext-en.html", import.meta.url),
@@ -260,8 +263,9 @@ describe("euEcjAdapter.fetchPage", () => {
   });
 
   test.each([400, 401, 403, 408, 429, 500])(
-    "a branch notice HTTP %s holds the page only when retryable",
+    "a branch notice HTTP %s keeps its own read outcome",
     async (status) => {
+      const requestStartedAt = createTestClock().now();
       let noticeRequests = 0;
       testFetchState.set(
         asFetchMock(
@@ -292,17 +296,30 @@ describe("euEcjAdapter.fetchPage", () => {
 
       const result = await ecjAdapter.fetchPage("2024-01-18", {});
       expect(noticeRequests).toBeGreaterThanOrEqual(1);
-      if (status === 400) {
+      if (status === 400 || status === 401 || status === 403) {
         expect(result.isOk()).toBe(true);
         if (!result.isOk()) {
           throw new TypeError("Expected a completed page after notice refusal");
         }
+        expect(noticeRequests).toBe(1);
         expect(result.value.decisions).toHaveLength(1);
         expect(result.value.nextCursor).toBe("2024-01-19");
-        expect(result.value.decisions.at(0)?.judges).toBeUndefined();
+        const decision = result.value.decisions.at(0);
+        expect(decision?.judges).toBeUndefined();
+        if (status === 401 || status === 403) {
+          expect(decision?.observationDetail).toBe("secondary-pending");
+          expect(decision?.metadata["readOutcome"]).toMatchObject({
+            type: "unavailable",
+            scope: "part",
+            cause: { kind: "status", status },
+          });
+          expect(
+            await readPublisherCooldown("cellar-eu"),
+          ).toBeGreaterThanOrEqual(requestStartedAt + 60_000);
+        }
         return;
       }
-      if ([401, 403, 429].includes(status)) {
+      if (status === 429) {
         expect(noticeRequests).toBe(1);
         expect(result.isErr()).toBe(true);
         if (!result.isErr()) {

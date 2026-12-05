@@ -76,23 +76,35 @@ const createGateClock = () => {
         values.set(key, until);
         return duration === undefined ? Math.max(0, until - now) : until;
       }
-      const cooldownKey = keyCount === 2 ? args.at(3) : undefined;
-      const slot = Math.max(
-        now,
-        values.get(key) ?? now,
+      const cooldownKey = keyCount === 3 ? args.at(3) : undefined;
+      const dispatchKey = keyCount === 3 ? args.at(4) : undefined;
+      const interval = Number(args.at(2 + keyCount));
+      const nextAdmission = Math.max(
         cooldownKey === undefined ? now : (values.get(cooldownKey) ?? now),
+        dispatchKey === undefined ? now : (values.get(dispatchKey) ?? now),
       );
-      if (args.at(0)?.includes("if math.max(reserved, cooldown) > now")) {
+      const slot = Math.max(now, values.get(key) ?? now, nextAdmission);
+      const markDispatch = () => {
+        if (dispatchKey !== undefined) {
+          values.set(dispatchKey, now + interval);
+        }
+      };
+      if (args.at(0)?.includes("return 1")) {
         if (slot > now) {
           return 0;
         }
-        values.set(key, now + Number(args.at(2 + keyCount)));
+        values.set(key, now + interval);
+        markDispatch();
         return 1;
       }
-      if (cooldownKey !== undefined && slot > now) {
-        return slot - now;
+      if (args.at(-1) === "recheck" && nextAdmission <= now) {
+        markDispatch();
+        return 0;
       }
-      values.set(key, slot + Number(args.at(2 + keyCount)));
+      values.set(key, slot + interval);
+      if (slot === now) {
+        markDispatch();
+      }
       return slot - now;
     },
   };
@@ -112,6 +124,7 @@ const createGateClock = () => {
     dependencies,
     sleeps,
     commands,
+    now: () => now,
     advanceTo: (time: number) => {
       now = time;
       for (const sleeper of waiting.splice(0)) {
@@ -204,10 +217,11 @@ describe("a publisher cooldown shared across workers", () => {
   test.each(Object.keys(PUBLISHER_GATES))(
     "%s preserves its deployed gate key and colocates its cooldown",
     (publisher) => {
-      const { key, cooldownKey } = publisherGateKeys(publisher);
+      const { key, cooldownKey, dispatchKey } = publisherGateKeys(publisher);
       expect(key).toBe(`case-law:publisher-gate:${publisher}`);
       expect(cooldownKey).toBe(`{${key}}:cooldown`);
       expect(redisKeySlot(cooldownKey)).toBe(redisKeySlot(key));
+      expect(redisKeySlot(dispatchKey)).toBe(redisKeySlot(key));
     },
   );
 
@@ -315,7 +329,7 @@ describe("a publisher cooldown shared across workers", () => {
     expect(clock.commands).toHaveLength(5);
   });
 
-  test("a waiting request without a cooldown uses one additional atomic reservation", async () => {
+  test("a waiting request without a cooldown uses one additional atomic recheck", async () => {
     const clock = createGateClock();
     const first = createPublisherRequestSlot(CONFIG, clock.dependencies);
     const second = createPublisherRequestSlot(CONFIG, clock.dependencies);
@@ -327,6 +341,57 @@ describe("a publisher cooldown shared across workers", () => {
     clock.advanceTo(500);
     await queued;
     expect(clock.commands).toHaveLength(3);
+  });
+
+  test("ten workers reserve distinct shared slots and only sleepers recheck", async () => {
+    const clock = createGateClock();
+    const sends: number[] = [];
+    const workers = Array.from({ length: 10 }, async () => {
+      await createPublisherRequestSlot(CONFIG, clock.dependencies)();
+      sends.push(clock.now());
+    });
+    await settleMicrotasks();
+    expect(clock.commands).toHaveLength(10);
+    expect(clock.sleeps).toEqual(
+      Array.from({ length: 10 }, (_, index) => index * CONFIG.intervalMs),
+    );
+    expect(sends).toEqual([0]);
+    for (let index = 1; index < 10; index += 1) {
+      const time = index * CONFIG.intervalMs;
+      clock.advanceTo(time - 1);
+      await settleMicrotasks();
+      expect(sends).toHaveLength(index);
+      expect(clock.commands).toHaveLength(9 + index);
+      clock.advanceTo(time);
+      await settleMicrotasks();
+      expect(sends).toHaveLength(index + 1);
+      expect(clock.commands).toHaveLength(10 + index);
+    }
+    await Promise.all(workers);
+    expect(sends).toEqual(clock.sleeps);
+  });
+
+  test("overdue shared reservations rebook instead of dispatching together", async () => {
+    const clock = createGateClock();
+    const sends: number[] = [];
+    const workers = Array.from({ length: 10 }, async () => {
+      await createPublisherRequestSlot(CONFIG, clock.dependencies)();
+      sends.push(clock.now());
+    });
+    await settleMicrotasks();
+    expect(clock.commands).toHaveLength(10);
+    const late = 9 * CONFIG.intervalMs;
+    clock.advanceTo(late);
+    await settleMicrotasks();
+    expect(sends).toEqual([0, late]);
+    expect(clock.commands).toHaveLength(19);
+    for (let index = 1; index <= 8; index += 1) {
+      clock.advanceTo(late + index * CONFIG.intervalMs);
+      await settleMicrotasks();
+      expect(sends).toHaveLength(index + 2);
+      expect(clock.commands).toHaveLength(19 + index);
+    }
+    await Promise.all(workers);
   });
 
   test("a publisher cooldown leaves another publisher's gate open", async () => {

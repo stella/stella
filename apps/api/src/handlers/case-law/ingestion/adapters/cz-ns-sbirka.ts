@@ -35,8 +35,8 @@
  *
  * Detail pages are read one at a time at the publisher's gate (one request a
  * second). A page the publisher no longer serves (404, 410) is skipped; a
- * refused one is counted; one that could not be read halts the cycle with the
- * cursor where it was, as a 429 does by itself.
+ * refused one is counted. An unrecognized detail is rechecked as an unread
+ * entry. A failed transport or a source-wide refusal holds the cycle.
  *
  * Reconciliation. The collection archive lists entries by collection year
  * (`/year-collection/rok-1971/`), the interwar Vážný volumes under one term of
@@ -63,6 +63,7 @@ import {
 } from "@stll/api-contract/decision-docket-grammar";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
+  PublisherPageError,
   readPublisherTextPage,
   settleCheckedPublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
@@ -114,6 +115,7 @@ import type {
   StoredRawReparseInput,
   StoredRawReparseOutcome,
   SyncPage,
+  UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
@@ -785,6 +787,35 @@ const readListing = async <TListing>(
   }
 };
 
+const collectionListingOnly = (postId: string): UnreadListedItem["listing"] => {
+  const sourceRaw = encodeSourceRawEnvelope({
+    [RAW_PART.LISTING]: listingRowOf(postId),
+  });
+  const url = czNsSbirkaEntryUrl(postId);
+  return {
+    ...plainTextIngestionResult({
+      caseNumber: postId,
+      caseNumberIsPlaceholder: true,
+      sourceDocumentId: postId,
+      court: "",
+      country: MANIFEST.country,
+      language: "cs",
+      isListingOnly: true,
+      sourceUrl: url,
+      documentUrl: url,
+      textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+      metadata: checkedDecisionMetadata({}),
+      rawHash: sourceFingerprint({ sourceRaw }),
+      parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS_SBIRKA],
+      documentAst: EMPTY_AST,
+      sourceRaw,
+      sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    }),
+    sourceDocumentId: postId,
+    isListingOnly: true,
+  };
+};
+
 /** What reading one entry's detail page established. */
 export type CzNsSbirkaEntryRead =
   | { type: "built"; decision: IngestionResult }
@@ -798,9 +829,8 @@ export type CzNsSbirkaEntryRead =
   | { type: "unread"; read: UnreadPublisherOutcome };
 
 /**
- * Read and build one entry. A page that could not be read is an error: the
- * crawl and the reconciliation each stop rather than store or skip an entry
- * nobody has seen.
+ * Read and build one entry. An unrecognized detail stays unread for this
+ * entry, and a failed transport retains the original error.
  */
 export const readCzNsSbirkaEntry = async (
   postId: string,
@@ -821,11 +851,15 @@ export const readCzNsSbirkaEntry = async (
       signal,
       refusalScope: "document",
       cursor,
-      inspect: (body) =>
-        load(body)("table.content-table").length > 0 &&
-        readCzNsSbirkaPage(body).title !== undefined
+      inspect: (body) => {
+        const page = readCzNsSbirkaPage(body);
+        const signIn =
+          page.fields.size === 0 &&
+          load(body)('form input[type="password"]').length > 0;
+        return page.title !== undefined && !signIn
           ? Result.ok(body)
-          : Result.err({ type: "expected-content-missing" }),
+          : Result.err({ type: "expected-content-missing" });
+      },
     },
   );
   switch (read.type) {
@@ -855,6 +889,12 @@ export const readCzNsSbirkaEntry = async (
     case "refused":
       return Result.ok({ type: "unread", read });
     case "unavailable":
+      if (
+        read.cause.kind === "thrown" &&
+        read.cause.error instanceof PublisherPageError
+      ) {
+        return Result.ok({ type: "unread", read });
+      }
       return Result.err(
         unreadPublisherError({
           outcome: read,
@@ -1132,11 +1172,33 @@ const crawlPage = async (
   const { position, sitemapUrl, pending } = listed.value;
   const batch = pending.slice(0, CZ_NS_SBIRKA_PAGE_SIZE);
   const decisions: IngestionResult[] = [];
+  const unreadItems: UnreadListedItem[] = [];
   let failed = 0;
+  let last: CzNsSbirkaSitemapEntry | undefined;
   for (const entry of batch) {
+    last = entry;
     const read = await readCzNsSbirkaEntry(entry.postId, cursorText, signal);
     if (Result.isError(read)) {
       return Result.err(read.error);
+    }
+    if (read.value.type === "unread") {
+      const outcome = read.value.read;
+      if (outcome.type === "absent") {
+        continue;
+      }
+      unreadItems.push({
+        listing: collectionListingOnly(entry.postId),
+        outcome,
+      });
+      if (
+        outcome.type === "refused" ||
+        (outcome.cause.kind === "thrown" &&
+          outcome.cause.error instanceof PublisherPageError &&
+          outcome.cause.error.classification === "refusal")
+      ) {
+        break;
+      }
+      continue;
     }
     switch (read.value.type) {
       case "built":
@@ -1157,22 +1219,6 @@ const crawlPage = async (
           },
         );
         break;
-      case "unread":
-        // A withdrawn entry (listed, then 404 or 410) has nothing to store,
-        // and the next sitemap read no longer lists it. A refusal of this
-        // one page is counted; the reconciliation's walk meets it again.
-        if (read.value.read.type === "refused") {
-          failed += 1;
-          getIngestionDiagnosticsSink().warn(
-            "case_law.ingestion.cz_ns_sbirka_entry_unbuilt",
-            {
-              adapterKey: KEY,
-              sourceDocumentId: entry.postId,
-              outcome: read.value.read.type,
-            },
-          );
-        }
-        break;
       default:
         read.value satisfies never;
         return panic(
@@ -1180,9 +1226,9 @@ const crawlPage = async (
         );
     }
   }
-  const last = batch.at(-1);
   return Result.ok({
     decisions,
+    ...(unreadItems.length === 0 ? {} : { unreadItems }),
     itemBuildFailures: { type: "item_build_failed", count: failed },
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: encodeCzNsSbirkaCursor({
@@ -1578,7 +1624,7 @@ export const czNsSbirkaAdapter = defineSourceAdapter({
   reconciliation: {
     // The post id is the whole listing payload: an archive page states
     // nothing else the stored entry is read from.
-    heldRequiresDetail: false,
+    heldRequiresDetail: true,
     revisionOf: (payload) =>
       isListingRow(payload) ? { postId: payload.postId } : null,
     firstSlice: CZ_NS_SBIRKA_VAZNY_SLICE,

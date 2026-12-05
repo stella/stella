@@ -24,10 +24,14 @@ import {
   UNAVAILABLE_CYCLES_BEFORE_MARKING,
 } from "@/api/lib/errors/read-outcome";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { isRecord } from "@/api/lib/type-guards";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import {
+  createIngestionRoleScopedDb,
+  createTestPglite,
+} from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -50,11 +54,7 @@ const rows = [prefix, held, suffix];
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
-  scopedDb = async (callback) =>
-    await db.transaction(async (tx) => {
-      await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-      return await callback(asTestRaw(tx));
-    });
+  scopedDb = createIngestionRoleScopedDb(db);
   fakeS3 = startFakeS3();
 }, 120_000);
 
@@ -137,7 +137,7 @@ test.each(["served", "refused"] as const)(
       fixture("sk-us-decision.pdf.gz"),
     ]);
     const starts: number[] = [];
-    const downloads: string[] = [];
+    const documents: string[] = [];
     let recover = false;
     testFetchState.set(
       asFetchMock(async (input, init) => {
@@ -148,22 +148,53 @@ test.each(["served", "refused"] as const)(
           return Response.json({ codelist: {} });
         }
         if (path === "/o/v1/dms/content") {
+          const payload: unknown = JSON.parse(
+            typeof init?.body === "string" ? init.body : "{}",
+          );
+          const id = isRecord(payload) ? payload["documentId"] : undefined;
+          if (typeof id !== "string") {
+            panic("Expected an SK ÚS document request");
+          }
+          const previouslyRead = documents.includes(id);
+          documents.push(id);
+          if (
+            id === prefix.documentId &&
+            previouslyRead &&
+            canary === "refused"
+          ) {
+            return new Response(null, {
+              headers: { "cf-mitigated": "challenge" },
+            });
+          }
+          if (id === held.documentId && !recover) {
+            return new Response(
+              "<html><body>Scheduled maintenance</body></html>",
+            );
+          }
           return new Response(content, {
             headers: { "Content-Type": "application/json" },
           });
         }
         if (path === "/o/v1/dms/search") {
-          const { docType, start, searchFilter } = JSON.parse(
-            String(init?.body),
-          ) as {
-            docType: string;
-            start: number;
-            searchFilter: { filterNameValue: { fieldName: string }[] };
-          };
+          const payload: unknown = JSON.parse(
+            typeof init?.body === "string" ? init.body : "{}",
+          );
+          if (!isRecord(payload)) {
+            panic("Expected an SK ÚS listing request");
+          }
+          const { docType, start, searchFilter } = payload;
+          if (typeof start !== "number") {
+            panic("Expected an SK ÚS request with a listing offset");
+          }
+          const fields =
+            isRecord(searchFilter) &&
+            Array.isArray(searchFilter["filterNameValue"])
+              ? searchFilter["filterNameValue"].filter(isRecord)
+              : [];
           if (
             docType !== "USSR_DECISION_MK" ||
-            searchFilter.filterNameValue.some(
-              ({ fieldName }) => fieldName === "mkRSAPNumberOfFileNorm",
+            fields.some(
+              (field) => field["fieldName"] === "mkRSAPNumberOfFileNorm",
             )
           ) {
             return Response.json({ documents: [], numFound: 0 });
@@ -175,23 +206,6 @@ test.each(["served", "refused"] as const)(
           });
         }
         if (path.startsWith("/docDownload/")) {
-          const id = path.slice("/docDownload/".length);
-          const previouslyRead = downloads.includes(id);
-          downloads.push(id);
-          if (
-            id === prefix.documentId &&
-            previouslyRead &&
-            canary === "refused"
-          ) {
-            return new Response("Unavailable", {
-              headers: { "cf-mitigated": "challenge" },
-            });
-          }
-          if (id === held.documentId && !recover) {
-            return new Response(
-              "<html><body>Scheduled maintenance</body></html>",
-            );
-          }
           return new Response(pdf, {
             headers: { "Content-Type": "application/pdf" },
           });
@@ -214,7 +228,7 @@ test.each(["served", "refused"] as const)(
           });
           expect((await source())?.syncCursor).toBe("2026:1");
           expect(
-            orderedDocumentHoldState((await source())?.config),
+            orderedDocumentHoldState((await source())?.config ?? {}),
           ).toMatchObject({
             documentId: held.documentId,
             marker: { consecutiveCycles: attempt },
@@ -222,7 +236,7 @@ test.each(["served", "refused"] as const)(
         }
         expect((await stored(prefix.documentId))?.fulltext).toBeTruthy();
         expect(await stored(held.documentId)).toBeUndefined();
-        expect(downloads).toEqual([
+        expect(documents).toEqual([
           prefix.documentId,
           ...Array.from(
             { length: UNAVAILABLE_CYCLES_BEFORE_MARKING - 1 },
@@ -230,7 +244,7 @@ test.each(["served", "refused"] as const)(
           ),
         ]);
         const threshold = await run();
-        expect(downloads.slice(-2)).toEqual([
+        expect(documents.slice(-2)).toEqual([
           held.documentId,
           prefix.documentId,
         ]);
@@ -249,7 +263,7 @@ test.each(["served", "refused"] as const)(
             escalatedListingStopKind: "source_unreachable",
           });
           expect(await stored(held.documentId)).toMatchObject({
-            fulltext: expect.any(String),
+            fulltext: null,
             metadata: {
               _stellaPartialObservation: { isListingOnly: true },
               [READ_OUTCOME_METADATA_KEY]: { type: "document-held" },
@@ -263,7 +277,7 @@ test.each(["served", "refused"] as const)(
           });
           expect(await stored(held.documentId)).toBeUndefined();
           expect(
-            orderedDocumentHoldState((await source())?.config),
+            orderedDocumentHoldState((await source())?.config ?? {}),
           ).toMatchObject({
             documentId: held.documentId,
             canaryAttempted: true,
@@ -278,7 +292,7 @@ test.each(["served", "refused"] as const)(
         expect(starts.at(-1)).toBe(canary === "served" ? 2 : 1);
         expect((await stored(suffix.documentId))?.fulltext).toBeTruthy();
         expect(
-          orderedDocumentHoldState((await source())?.config),
+          orderedDocumentHoldState((await source())?.config ?? {}),
         ).toBeUndefined();
       },
     );

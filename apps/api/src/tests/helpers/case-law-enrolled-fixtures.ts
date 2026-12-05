@@ -2206,7 +2206,7 @@ const atRisDocumentUrl = (
   `https://ogd.ris.bka.gv.at/Dokumente/${application}/${documentId}/${documentId}.${extension}`;
 
 /** The listing item, carrying a value at every field path the profile names. */
-const atRisListingItem = (
+export const atRisListingItem = (
   adapter: AtRisFixtureAdapter,
 ): Record<string, unknown> => {
   const { application, branch } = AT_RIS_APPLICATIONS[adapter];
@@ -2532,15 +2532,18 @@ export const atFindokFixture = (): EnrolledAdapterFixture => ({
             await Promise.resolve();
           },
         });
-        const page = await adapter.fetchPage(null, {});
-        if (page.isErr()) {
-          return await Promise.reject(page.error);
+        const page = await adapter.reconciliation.listSlicePage({
+          slice: "2026-bfg",
+          page: 0,
+        });
+        const item = page.items.at(0);
+        if (item === undefined) {
+          panic("the at-findok fixture manifest states no row");
         }
-        const decision = page.value.decisions.at(0);
-        if (decision === undefined) {
-          return panic("the at-findok fixture manifest states no row");
-        }
-        return decision;
+        const read = await adapter.reconciliation.buildDecision(item.payload);
+        return read.type === "built"
+          ? read.decision
+          : panic("the at-findok fixture has no readable detail");
       },
     );
   },

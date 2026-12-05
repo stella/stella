@@ -15,6 +15,7 @@ import {
   createAtFindokAdapter,
   parseFindokManifest,
 } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
+import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
@@ -263,19 +264,63 @@ describe("Austrian Findok adapter", () => {
       const result = await adapter.fetchPage(null, {});
       expect(requests).toBe(2);
       const page = result.unwrap();
-      expect(page.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 1,
+      expect(page.decisions).toEqual([]);
+      expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor);
+      expect(page.orderedDocumentHold).toMatchObject({
+        listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
+        state: { documentId: DOCUMENT_ID },
       });
-      expect(page.decisions.at(0)).toMatchObject({
-        sourceDocumentId: DOCUMENT_ID,
-        isListingOnly: true,
-      });
-      expect(page.nextCursor).not.toBeNull();
     });
   }
+  it.each([
+    { name: "missing XML member", entry: "Rechtssaetze", xml: "<root/>" },
+    {
+      name: "unusable XML member",
+      entry: "Entscheidungstext",
+      xml: "<Segmente><Segment></Segmente>",
+    },
+  ])(
+    "holds an archive with a $name and records Retry-After",
+    async ({ entry, xml }) => {
+      const zip = new ZipArchive();
+      zip.set(`Gesamt/152257.${entry}.xml`, xml);
+      const artifact = await zip.generate({ compression: "store" });
+      let requests = 0;
+      const adapter = createAtFindokAdapter({
+        now: () => new Date("2026-08-12T00:00:00Z"),
+        request: async () =>
+          readOfResponse(
+            ++requests === 1
+              ? manifestResponse()
+              : new Response(artifact, { headers: { "Retry-After": "120" } }),
+          ),
+        sleep: async () => {},
+      });
+      const page = (await adapter.fetchPage(null, {})).unwrap();
+      const cooldown = await readPublisherCooldown("findok-bmf");
+      if (cooldown === null) {
+        expect.unreachable("Expected the archive's publisher cooldown");
+      }
+      expect(requests).toBe(2);
+      expect(page.decisions).toEqual([]);
+      expect(page.orderedDocumentHold).toMatchObject({
+        state: {
+          documentId: DOCUMENT_ID,
+          marker: {
+            stopKind: "publisher_refusal",
+            retryAfter: "120",
+            cooldownUntil: new Date(cooldown).toISOString(),
+          },
+        },
+      });
+    },
+  );
+
   it("holds an unavailable HTTP detail for ordered recovery", async () => {
-    const responses = [manifestResponse(), new Response(null, { status: 503 })];
+    const responses: Response[] = [
+      manifestResponse(),
+      new Response(null, { status: 503 }),
+    ];
     const adapter = createAtFindokAdapter({
       now: () => new Date("2026-08-12T00:00:00Z"),
       request: async () =>
@@ -286,14 +331,14 @@ describe("Austrian Findok adapter", () => {
     });
     const page = (await adapter.fetchPage(null, {})).unwrap();
     expect(page.decisions).toEqual([]);
-    expect(page.nextCursor).toBe(page.unreadItemsHoldCursor);
+    expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor);
     expect(page.orderedDocumentHold).toMatchObject({
       listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
       state: { documentId: DOCUMENT_ID, marker: { status: 503 } },
     });
   });
 
-  it("retains the listing when a complete archive has no decision XML", async () => {
+  it("holds an entry when a complete archive has no decision XML", async () => {
     const zip = new ZipArchive();
     zip.set("Gesamt/152257.Rechtssaetze.xml", "<root/>");
     const responses = [
@@ -309,15 +354,12 @@ describe("Austrian Findok adapter", () => {
       sleep: async () => {},
     });
     const page = (await adapter.fetchPage(null, {})).unwrap();
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
+    expect(page.decisions).toEqual([]);
+    expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor);
+    expect(page.orderedDocumentHold).toMatchObject({
+      listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
+      state: { documentId: DOCUMENT_ID },
     });
-    expect(page.decisions.at(0)).toMatchObject({
-      sourceDocumentId: DOCUMENT_ID,
-      isListingOnly: true,
-    });
-    expect(page.nextCursor).not.toBeNull();
   });
 
   it("walks the UFS to BFG successor chain in lexical order", () => {

@@ -1,5 +1,11 @@
 import { panic, Result } from "better-result";
 
+import {
+  isReadRefusal,
+  isStoredReadUnavailable,
+  READ_OUTCOME_METADATA_KEY,
+} from "@stll/case-law-ingestion-core/read-outcome";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CITATION_ARRIVAL_DRAIN_OWNER,
@@ -835,6 +841,26 @@ const parkForeignOwnedObservation = async (
   return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
 };
 
+const attachingCourtPark = (
+  input: ProcessDecisionAttemptOptions["input"],
+  error: DecisionCourtUnrecognizedError,
+) => {
+  const outcome = input.metadata[READ_OUTCOME_METADATA_KEY];
+  if (
+    input.sourceDocumentId !== undefined &&
+    input.isListingOnly === true &&
+    input.court.trim() === "" &&
+    (isStoredReadUnavailable(outcome) || isReadRefusal(outcome)) &&
+    outcome.scope === "document"
+  ) {
+    return {
+      errorType: INGESTION_PARK_KIND.UNREAD_DETAIL,
+      errorMessage: "Listed decision detail is unread",
+    };
+  }
+  return { errorType: error._tag, errorMessage: error.message };
+};
+
 /**
  * Insert a single decision and its citations into the database.
  * Skips duplicates based on sourceHash.
@@ -848,9 +874,10 @@ const processDecisionAttempt = async (
   options.signal?.throwIfAborted();
   const observed = observeDecision(options);
   if (observed.isErr()) {
+    const error = observed.error;
     if (
       options.inputProvenance.type === "observation" &&
-      observed.error instanceof DecisionCourtUnrecognizedError
+      error instanceof DecisionCourtUnrecognizedError
     ) {
       const parked = await options.scopedDb(
         async (tx) =>
@@ -861,8 +888,7 @@ const processDecisionAttempt = async (
               order: options.observationOrder,
               observedAt: options.observedAt,
             },
-            errorType: observed.error._tag,
-            errorMessage: observed.error.message,
+            ...attachingCourtPark(options.input, error),
             ...(options.recordIdentity === undefined
               ? {}
               : { recordIdentity: options.recordIdentity }),

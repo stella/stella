@@ -1076,7 +1076,9 @@ const writeAttachmentTx = async (
     sourceId,
     sourceDocumentIds: observation.exactSourceIdentityCandidates,
   });
-  await clearIngestionFailureEvidenceTx(tx, { sourceId, sourceDocumentId });
+  if (host.sourceId !== sourceId) {
+    await clearIngestionFailureEvidenceTx(tx, { sourceId, sourceDocumentId });
+  }
   return { type: "written" };
 };
 
