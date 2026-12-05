@@ -488,6 +488,7 @@
       "chatShareNotQueuedMessageSender": "Tuto zprávu zařadil do fronty někdo jiný, takže ji může změnit jen on.",
       "chatShareNotSharedWithMatter": "Tento chat už není sdílený se svým spisem.",
       "chatShareOwnerOnly": "To může udělat jen vlastník tohoto chatu.",
+      "chatShareRewriteWhileQueued": "Ve frontě tohoto chatu čekají zprávy někoho jiného. Upravte zprávu znovu, až budou odeslány nebo odebrány.",
       "chatShareScopeLocked": "Tato zpráva by do chatu přinesla spisy, které někdo z účastníků nemůže otevřít. Požádejte vlastníka, aby ho z chatu odebral, nebo pokračujte ve vlastním chatu.",
       "chatShareScopeLockedMatters": "Ne všichni v tomto chatu mohou otevřít: {matters}. Požádejte vlastníka, aby z chatu odebral ty, kdo je otevřít nemohou, nebo pokračujte ve vlastním chatu.",
       "chatShareThreadHasNoMatter": "Tento chat nepatří k žádnému spisu, proto ho nelze sdílet se spisem. Sdílejte ho s konkrétními kolegy.",

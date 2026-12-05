@@ -1,0 +1,8 @@
+{
+  "create-table": "The new chat_message_rewrites table references chat_threads and user; the SHARE ROW EXCLUSIVE locks on them are catalog changes that scan no rows, bounded by the 1s lock_timeout and held only until this short migration commits.",
+  "add-foreign-key": "The table is new and empty, so its foreign keys validate no existing rows. Each foreign key takes a SHARE ROW EXCLUSIVE lock on the referenced chat_threads or user table; the 1s lock_timeout bounds each wait and the locks are held only until this short, catalog-only migration commits.",
+  "create-index": "The indexes are built on chat_message_rewrites created empty in the same migration, before any row or reader exists, under the 1s lock_timeout.",
+  "row-level-security": "Row security is enabled and forced on the new empty table before application code can write it.",
+  "create-policy": "Policies are catalog-only additions to the new empty table and run under the migration's one-second lock timeout.",
+  "alter-policy": "ALTER POLICY on chat_messages is a catalog-only change that rewrites no rows; its ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits."
+}

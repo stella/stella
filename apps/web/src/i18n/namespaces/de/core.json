@@ -488,6 +488,7 @@
       "chatShareNotQueuedMessageSender": "Eine andere Person hat diese Nachricht eingereiht, daher kann nur sie sie ändern.",
       "chatShareNotSharedWithMatter": "Dieser Chat ist nicht mehr mit seiner Akte geteilt.",
       "chatShareOwnerOnly": "Nur die Person, der dieser Chat gehört, kann das tun.",
+      "chatShareRewriteWhileQueued": "In der Warteschlange dieses Chats warten Nachrichten einer anderen Person. Bearbeiten Sie erneut, sobald sie gesendet oder entfernt wurden.",
       "chatShareScopeLocked": "Diese Nachricht würde Akten einbeziehen, die jemand in diesem Chat nicht öffnen kann. Bitten Sie die Person, der der Chat gehört, diese Person zu entfernen, oder arbeiten Sie in Ihrem eigenen Chat weiter.",
       "chatShareScopeLockedMatters": "Nicht alle in diesem Chat können {matters} öffnen. Bitten Sie die Person, der der Chat gehört, diejenigen aus dem Chat zu entfernen, die sie nicht öffnen können, oder arbeiten Sie in Ihrem eigenen Chat weiter.",
       "chatShareThreadHasNoMatter": "Dieser Chat gehört zu keiner Akte und kann daher nicht mit einer Akte geteilt werden. Teilen Sie ihn stattdessen mit einzelnen Personen.",

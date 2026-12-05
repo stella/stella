@@ -8,6 +8,12 @@ import type {
 import { member, user as authUser } from "@/api/db/auth-schema";
 import { chatMessages } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  latestRewriteColumn,
+  latestRewriteOf,
+  readChatThreadPeopleOnTx,
+  rewriteMarkOf,
+} from "@/api/handlers/chat/thread-shares/rewrites";
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
@@ -26,9 +32,9 @@ type Identity = { id: string; name: string; image: string | null };
  * Who wrote a page of a shared thread: its owner and each message's author
  * (an answer's author is who asked), resolved through membership of the
  * thread's organization. One statement bounded by the page reads the authors
- * with their identities, and a second the owner only when they wrote none of
- * the page. Callers read it for a shared thread only, so a private thread's
- * page costs nothing.
+ * with their identities and each message's latest rewrite, and a second the
+ * owner and the editors who rewrote the page, only those who wrote none of it. Callers read it for a shared
+ * thread only, so a private thread's page costs nothing.
  */
 export const readChatThreadAuthorshipOnTx = async ({
   tx,
@@ -52,6 +58,7 @@ export const readChatThreadAuthorshipOnTx = async ({
             name: authUser.name,
             image: authUser.image,
             memberId: member.id,
+            rewrite: latestRewriteColumn(threadId),
           })
           .from(chatMessages)
           .leftJoin(authUser, eq(authUser.id, chatMessages.userId))
@@ -70,24 +77,30 @@ export const readChatThreadAuthorshipOnTx = async ({
       identities.set(row.id, { id: row.id, name: row.name, image: row.image });
     }
   }
-  if (!written.some((row) => row.authorId === ownerUserId)) {
-    const owner = (
-      await tx
-        .select({ id: authUser.id, name: authUser.name, image: authUser.image })
-        .from(authUser)
-        .innerJoin(member, memberOf)
-        .where(eq(authUser.id, ownerUserId))
-        .limit(1)
-    ).at(0);
-    if (owner !== undefined) {
-      identities.set(owner.id, owner);
-    }
-  }
+  const rewriteOf = new Map(
+    written.map((row) => [row.messageId, latestRewriteOf(row.rewrite)]),
+  );
+  // The owner and editors this page names who wrote none of it: one more
+  // statement, only when there are any.
+  const writtenBy = new Set(written.map((row) => row.authorId));
+  const unread = [
+    ownerUserId,
+    ...[...rewriteOf.values()].flatMap((rewrite) =>
+      rewrite === null || rewrite.editorId === null ? [] : [rewrite.editorId],
+    ),
+  ].filter((id) => !writtenBy.has(id));
+  const lookedUp =
+    unread.length === 0
+      ? undefined
+      : await readChatThreadPeopleOnTx({ organizationId, tx, userIds: unread });
   const personOf = (id: SafeId<"user">): ChatThreadPerson => {
     const found = identities.get(id);
-    return found === undefined
+    if (found !== undefined) {
+      return { type: "member", id, name: found.name, image: found.image };
+    }
+    return writtenBy.has(id) || lookedUp === undefined
       ? { type: "former_member", id }
-      : { type: "member", id, name: found.name, image: found.image };
+      : lookedUp(id);
   };
   const authorOf = new Map(
     written.map((row) => [row.messageId, brandPersistedUserId(row.authorId)]),
@@ -97,9 +110,17 @@ export const readChatThreadAuthorshipOnTx = async ({
     owner: personOf(ownerUserId),
     authors: messageIds.flatMap((messageId) => {
       const authorId = authorOf.get(messageId);
-      return authorId === undefined
-        ? []
-        : [{ messageId, author: personOf(authorId) }];
+      if (authorId === undefined) {
+        return [];
+      }
+      const rewrite = rewriteOf.get(messageId) ?? null;
+      return [
+        {
+          messageId,
+          author: personOf(authorId),
+          rewrite: rewrite === null ? null : rewriteMarkOf(rewrite, personOf),
+        },
+      ];
     }),
   };
 };

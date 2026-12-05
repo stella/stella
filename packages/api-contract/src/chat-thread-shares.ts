@@ -161,6 +161,12 @@ export const CHAT_THREAD_SHARE_REFUSAL_CODE = {
    * thread's owner may remove it.
    */
   notQueuedMessageSender: "chat_share_not_queued_message_sender",
+  /**
+   * Someone else's messages wait in the thread's queue, written after the
+   * history an edit or regeneration would replace. Send or remove them
+   * (theirs to edit, or the owner's to remove) first.
+   */
+  rewriteWhileQueued: "chat_share_rewrite_while_queued",
 } as const;
 
 export type ChatThreadShareRefusalCode =
@@ -176,14 +182,52 @@ export type ChatThreadPerson =
   | { type: "former_member"; id: string };
 
 /**
+ * How a message of a shared thread was rewritten: `edit`, its text was
+ * replaced and sent again; `regenerate`, it was answered again. Either way
+ * the answers that followed it were replaced.
+ */
+export const CHAT_MESSAGE_REWRITE_KIND = {
+  edit: "edit",
+  regenerate: "regenerate",
+} as const;
+
+export const CHAT_MESSAGE_REWRITE_KINDS = [
+  CHAT_MESSAGE_REWRITE_KIND.edit,
+  CHAT_MESSAGE_REWRITE_KIND.regenerate,
+] as const;
+
+export type ChatMessageRewriteKind =
+  (typeof CHAT_MESSAGE_REWRITE_KINDS)[number];
+
+/**
+ * The latest rewrite of a message in a shared thread: who rewrote it (the
+ * server records the person who sent the rewrite, never a value from a
+ * request) and when. The message keeps its author. What it said before, and
+ * the answers it had, are read with `GET .../messages/:messageId/rewrites`
+ * under `rewriteId`.
+ */
+export type ChatMessageRewriteMark = {
+  rewriteId: string;
+  kind: ChatMessageRewriteKind;
+  /** Null once the editor's account is deleted. */
+  editor: ChatThreadPerson | null;
+  editedAt: string;
+};
+
+/**
  * Who wrote a page of a thread. A thread shared with no one is `private`
  * and names no one; a shared thread names its owner and each message's
- * author (an answer's author is who asked for it), in page order.
+ * author (an answer's author is who asked for it), in page order, with the
+ * message's latest rewrite, if any.
  */
 export type ChatThreadAuthorship =
   | { type: "private" }
   | {
       type: "shared";
       owner: ChatThreadPerson;
-      authors: { messageId: string; author: ChatThreadPerson }[];
+      authors: {
+        messageId: string;
+        author: ChatThreadPerson;
+        rewrite: ChatMessageRewriteMark | null;
+      }[];
     };

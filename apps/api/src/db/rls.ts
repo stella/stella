@@ -380,9 +380,12 @@ const chatMessageUpdateCheck = sql`(
   )
 )`;
 
-// Deleting a stored message: its writer while they may still write the
-// thread, or the thread's owner, whose history edits rewrite every later
-// message whoever wrote it.
+// Deleting a stored message: the thread's owner, whose history edits rewrite
+// every later message whoever wrote it; or a writer of the thread, of their
+// own message, or of anyone's once their rewrite has kept it
+// (`chat_message_rewrites`, written in the same transaction), so a co-worker's
+// edit removes nothing it did not keep.
+// sql-perf-allow: bounded by one message row; the probes seek its thread by chat_threads_pkey, its shares by chat_thread_shares_target_key and its kept copies by chat_message_rewrites_thread_message_idx
 const chatMessageChangeCheck = sql`(
   (workspace_id IS NULL OR ${workspaceCheck}) AND
   ${chatMessageThreadScopeCheck} AND
@@ -394,10 +397,20 @@ const chatMessageChangeCheck = sql`(
           '${sql.raw(SETTING_USER_ID)}', true
         ))
         OR (
-          chat_messages.user_id = (SELECT current_setting(
-            '${sql.raw(SETTING_USER_ID)}', true
-          ))
-          AND ${chatThreadWriterCheck}
+          ${chatThreadWriterCheck}
+          AND (
+            chat_messages.user_id = (SELECT current_setting(
+              '${sql.raw(SETTING_USER_ID)}', true
+            ))
+            OR EXISTS (
+              SELECT 1 FROM chat_message_rewrites kept
+              WHERE kept.thread_id = chat_messages.thread_id
+                AND kept.message_id = chat_messages.id
+                AND kept.editor_user_id = (SELECT current_setting(
+                  '${sql.raw(SETTING_USER_ID)}', true
+                ))
+            )
+          )
         )
       )
   )
@@ -2431,6 +2444,30 @@ export const chatMessageRevisionPolicies = () => [
     for: "insert",
     to: stella,
     withCheck: chatMessageRevisionWriteCheck,
+  }),
+];
+
+/**
+ * What a rewrite in a shared thread replaced or removed: read as the
+ * thread's messages are; inserted only by a writer of the thread who names
+ * themself as the editor; never changed or deleted (rows go with their
+ * thread).
+ */
+export const chatMessageRewritePolicies = () => [
+  p.pgPolicy("chat_message_rewrite_select", {
+    for: "select",
+    to: stella,
+    using: chatDerivedThreadReadCheck(sql`chat_message_rewrites.thread_id`),
+  }),
+  p.pgPolicy("chat_message_rewrite_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: sql`(
+  chat_message_rewrites.editor_user_id = (SELECT current_setting(
+    '${sql.raw(SETTING_USER_ID)}', true
+  ))
+  AND ${chatDerivedThreadWriteCheck(sql`chat_message_rewrites.thread_id`)}
+)`,
   }),
 ];
 
