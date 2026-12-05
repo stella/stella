@@ -136,6 +136,39 @@ type AppliedComment = {
   rangeStart: number;
 };
 
+/** Why a batch of comments cannot become one proposal, or null when it can. */
+const commentBatchRefusal = (
+  read: Awaited<ReturnType<typeof readBounded<{ id: string }>>>,
+  commentIds: readonly SafeId<"agentSkillComment">[] | undefined,
+): HandlerError | null => {
+  // More open comments than one proposal applies: the member picks which,
+  // rather than the oldest being applied and the rest silently left out.
+  if (read.type === "overflow") {
+    return new HandlerError({
+      status: 400,
+      code: "skill_proposal_comments_too_many",
+      message: `This skill has more than ${COMMENTS_MAX} open comments. Select up to ${COMMENTS_MAX} to apply.`,
+    });
+  }
+  // An id the caller named but cannot see (another skill, another org)
+  // must not be silently dropped from the batch it asked for.
+  if (commentIds && read.rows.length !== new Set(commentIds).size) {
+    return new HandlerError({
+      status: 404,
+      code: "not_found",
+      message: "Comment not found",
+    });
+  }
+  if (read.rows.length === 0) {
+    return new HandlerError({
+      status: 400,
+      code: "skill_proposal_comments_required",
+      message: "No comments to apply",
+    });
+  }
+  return null;
+};
+
 /**
  * The skill's latest revision and the comments to apply to it: those the
  * caller named, or every open comment on that revision. Locks the skill's
@@ -202,33 +235,11 @@ const loadCommentSource = async (
       .$dynamic(),
     COMMENTS_MAX,
   );
-  // More open comments than one proposal applies: the member picks which,
-  // rather than the oldest being applied and the rest silently left out.
-  if (read.type === "overflow") {
-    throw new HandlerError({
-      status: 400,
-      code: "skill_proposal_comments_too_many",
-      message: `This skill has more than ${COMMENTS_MAX} open comments. Select up to ${COMMENTS_MAX} to apply.`,
-    });
+  const refusal = commentBatchRefusal(read, commentIds);
+  if (refusal !== null) {
+    throw refusal;
   }
-  const comments = read.rows;
-
-  // An id the caller named but cannot see (another skill, another org)
-  // must not be silently dropped from the batch it asked for.
-  if (commentIds && comments.length !== new Set(commentIds).size) {
-    throw new HandlerError({
-      status: 404,
-      code: "not_found",
-      message: "Comment not found",
-    });
-  }
-  if (comments.length === 0) {
-    throw new HandlerError({
-      status: 400,
-      code: "skill_proposal_comments_required",
-      message: "No comments to apply",
-    });
-  }
+  const comments = read.type === "complete" ? read.rows : [];
 
   return { comments, revision };
 };
