@@ -1,144 +1,270 @@
+import {
+  BedrockRuntimeClient,
+  ConverseCommand,
+} from "@aws-sdk/client-bedrock-runtime";
+import { panic, Result, TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
+import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
 import { createTestState } from "@stll/test-state";
 
-import { env } from "@/api/env";
-import { envBaseServerSchema } from "@/api/env-base-schema";
+import { WRITABLE_ENVIRONMENT_KEYS } from "./env-write-guard";
 
-import {
-  DEPENDENCY_READ_ENVIRONMENT_KEYS,
-  environmentOwnerThatParsed,
-  PARSED_ENVIRONMENT_OWNERS,
-  SOURCE_READ_ENVIRONMENT_KEYS,
-} from "./env-write-guard";
+const state = createTestState({ file: import.meta.path, config: {} });
+const apiRoot = path.join(import.meta.dir, "../..");
+const repoRoot = realpathSync(path.join(apiRoot, "../.."));
 
-const state = createTestState({ file: import.meta.path, config: env });
-const apiSourceRoot = path.join(import.meta.dir, "..");
-
-const environmentModules = readdirSync(apiSourceRoot).filter(
-  (name) =>
-    /^env.*\.ts$/u.test(name) &&
-    !name.endsWith(".test.ts") &&
-    !name.endsWith("-schema.ts"),
+const readers = Object.entries(WRITABLE_ENVIRONMENT_KEYS);
+const sourceReaders = readers.flatMap(([key, reader]) =>
+  reader.type === "source" ? [[key, reader] as const] : [],
+);
+const dependencyReaders = readers.flatMap(([key, reader]) =>
+  reader.type === "dependency" ? [[key, reader] as const] : [],
 );
 
-describe("environment write guard", () => {
-  test("lists exactly the environment modules that parse once as they load", () => {
-    const parsing = environmentModules.filter((name) =>
-      readFileSync(path.join(apiSourceRoot, name), "utf-8").includes(
-        "createEnv(",
+type WritableKeys = typeof WRITABLE_ENVIRONMENT_KEYS;
+type ObservedKey = {
+  [Key in keyof WritableKeys]: WritableKeys[Key]["type"] extends "observed"
+    ? Key
+    : never;
+}[keyof WritableKeys];
+
+/** Two writes in turn, and what the reader shows after each. */
+type Observation = {
+  readonly writes: readonly [string, string];
+  readonly read: () => Promise<string>;
+  readonly expected: readonly [string, string];
+};
+
+class BedrockProbeStop extends TaggedError("BedrockProbeStop")<{
+  message: string;
+}> {}
+
+/** The host a Bedrock request is sent to, stopped before it leaves. */
+const bedrockRequestHost = async () => {
+  let host = "none";
+  const client = new BedrockRuntimeClient({
+    region: "us-east-1",
+    credentials: { accessKeyId: "probe", secretAccessKey: "probe" },
+    requestHandler: {
+      handle: async ({ hostname }: { hostname: string }) => {
+        host = hostname;
+        return await Promise.reject(
+          new BedrockProbeStop({ message: "The probe sends nothing" }),
+        );
+      },
+      updateHttpClientConfig: () => undefined,
+      httpHandlerConfigs: () => ({}),
+    },
+  });
+  await Result.tryPromise(
+    async () =>
+      await client.send(
+        new ConverseCommand({ modelId: "probe", messages: [] }),
       ),
-    );
+  );
+  return host;
+};
 
-    expect(Object.keys(PARSED_ENVIRONMENT_OWNERS).toSorted()).toEqual(
-      parsing.toSorted(),
-    );
+const newYear = new Date(Date.UTC(2024, 0, 1));
+const OBSERVATIONS = {
+  AWS_ENDPOINT_URL_BEDROCK_RUNTIME: {
+    writes: ["https://first.invalid", "https://second.invalid"],
+    read: bedrockRequestHost,
+    expected: ["first.invalid", "second.invalid"],
+  },
+  TZ: {
+    writes: ["UTC", "Asia/Tokyo"],
+    read: async () =>
+      await Promise.resolve(String(newYear.getTimezoneOffset())),
+    expected: ["0", "-540"],
+  },
+} as const satisfies Record<ObservedKey, Observation>;
+
+/** The function `symbol` names in `program`, by declaration or binding. */
+const functionNamed = (program: Node, symbol: string) => {
+  let found: Node | undefined;
+  walk(program, (node) => {
+    if (found !== undefined) {
+      return "skip-children";
+    }
+    if (node.type === "FunctionDeclaration" && node.id?.name === symbol) {
+      found = node;
+    } else if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.id.name === symbol &&
+      (node.init?.type === "ArrowFunctionExpression" ||
+        node.init?.type === "FunctionExpression")
+    ) {
+      found = node.init;
+    }
+    return undefined;
   });
+  return found;
+};
 
-  test("lists each hand-picked key under the module that parses it", () => {
-    for (const module of [
-      "env-db-load-gate.ts",
-      "env-db-timeouts.ts",
-    ] as const) {
-      const source = readFileSync(path.join(apiSourceRoot, module), "utf-8");
-      const parsed = Object.keys(envBaseServerSchema).filter((key) =>
-        source.includes(`envBaseServerSchema.${key}`),
-      );
-
-      expect(PARSED_ENVIRONMENT_OWNERS[module].toSorted()).toEqual(
-        parsed.toSorted(),
-      );
+/**
+ * Whether the body of `reader` reads `key`: by property name, by a computed
+ * lookup with the key or a file-level constant holding it, or by passing the
+ * key to an environment helper. Module scope runs once, so only the function
+ * body counts.
+ */
+const readsKeyPerCall = ({
+  file,
+  symbol,
+  key,
+}: {
+  file: string;
+  symbol: string;
+  key: string;
+}) => {
+  const { program, sourceText } = parseSource(
+    file,
+    readFileSync(file, "utf-8"),
+  );
+  const holdingKey = new Set<string>();
+  walk(program, (node) => {
+    if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.init?.type === "Literal" &&
+      node.init.value === key
+    ) {
+      holdingKey.add(node.id.name);
     }
   });
-
-  // A module that reads `process.env` by name, or by a string it holds, sees
-  // a later write: those keys stay writable. Only the parse-once owners are
-  // skipped; another `env-*.ts` module may read its key on every call.
-  test("exempts exactly the parsed keys product code reads per call", async () => {
-    const parsedKeys = new Set(Object.values(PARSED_ENVIRONMENT_OWNERS).flat());
-    const liveRead = new Set<string>();
-    for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(
-      apiSourceRoot,
-    )) {
-      if (
-        /\.test\.tsx?$/u.test(file) ||
-        file.startsWith("tests/") ||
-        Object.hasOwn(PARSED_ENVIRONMENT_OWNERS, file)
-      ) {
-        continue;
+  const reader = functionNamed(program, symbol);
+  let reads = false;
+  if (reader !== undefined) {
+    walk(reader, (node) => {
+      if (node.type === "MemberExpression") {
+        const { property } = node;
+        reads ||= node.computed
+          ? (property.type === "Literal" && property.value === key) ||
+            (property.type === "Identifier" && holdingKey.has(property.name))
+          : property.type === "Identifier" && property.name === key;
+      } else if (node.type === "CallExpression") {
+        reads ||= node.arguments.some(
+          (argument) => argument.type === "Literal" && argument.value === key,
+        );
       }
-      const source = readFileSync(path.join(apiSourceRoot, file), "utf-8");
-      if (!source.includes("process.env")) {
-        continue;
-      }
-      for (const [, quoted, dotted] of source.matchAll(
-        /["'`]([A-Z0-9_]+)["'`]|process\.env\.([A-Z0-9_]+)/gu,
-      )) {
-        const key = quoted ?? dotted;
-        if (key !== undefined && parsedKeys.has(key)) {
-          liveRead.add(key);
-        }
-      }
-    }
+    });
+  }
+  return {
+    declared: reader !== undefined,
+    readsKey: reads,
+    readsProcessEnvironment: sourceText.includes("process.env"),
+  };
+};
 
-    expect(SOURCE_READ_ENVIRONMENT_KEYS.toSorted()).toEqual(
-      [...liveRead].toSorted(),
-    );
-  });
+/**
+ * The installed copy of `name`, resolved only inside this checkout: a copy
+ * found elsewhere would make the check depend on the machine.
+ */
+const installedPackageRoot = (name: string) => {
+  const candidate =
+    [
+      path.join(apiRoot, "node_modules", name),
+      path.join(repoRoot, "node_modules", name),
+    ].find((directory) => existsSync(directory)) ??
+    panic(`${name} is not installed in this checkout`);
+  const resolved = realpathSync(candidate);
+  if (!resolved.startsWith(`${repoRoot}${path.sep}`)) {
+    panic(`${name} resolves outside this checkout: ${resolved}`);
+  }
+  return resolved;
+};
 
-  test("exempts parsed keys only where the named dependency reads them", () => {
-    const parsedKeys = new Set(Object.values(PARSED_ENVIRONMENT_OWNERS).flat());
-    for (const [key, dependency] of Object.entries(
-      DEPENDENCY_READ_ENVIRONMENT_KEYS,
-    )) {
-      const packageRoot = path.dirname(
-        Bun.resolveSync(`${dependency}/package.json`, apiSourceRoot),
-      );
-      const readsKey = [
-        ...new Bun.Glob("**/*.{js,mjs}").scanSync(packageRoot),
-      ].some((file) =>
-        readFileSync(path.join(packageRoot, file), "utf-8").includes(key),
-      );
+describe("environment write guard", () => {
+  test.each(sourceReaders)(
+    "%s is read per call by the source it cites",
+    (key, reader) => {
+      const file = path.join(apiRoot, reader.file);
 
-      expect({ key, parsed: parsedKeys.has(key), readsKey }).toEqual({
-        key,
-        parsed: true,
+      expect(existsSync(file)).toBe(true);
+      expect(readsKeyPerCall({ file, symbol: reader.symbol, key })).toEqual({
+        declared: true,
         readsKey: true,
+        readsProcessEnvironment: true,
       });
-    }
+    },
+  );
+
+  test.each(dependencyReaders)(
+    "%s is read per call by the pinned dependency it cites",
+    (key, reader) => {
+      const packageRoot = installedPackageRoot(reader.package);
+      const manifest: unknown = JSON.parse(
+        readFileSync(path.join(packageRoot, "package.json"), "utf-8"),
+      );
+      const file = path.join(packageRoot, reader.file);
+
+      expect(manifest).toMatchObject({
+        name: reader.package,
+        version: reader.version,
+      });
+      expect(
+        readFileSync(path.join(repoRoot, "bun.lock"), "utf-8").includes(
+          `"${reader.package}@${reader.version}"`,
+        ),
+      ).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(readsKeyPerCall({ file, symbol: reader.symbol, key })).toEqual({
+        declared: true,
+        readsKey: true,
+        readsProcessEnvironment: true,
+      });
+    },
+  );
+
+  test.each(Object.entries(OBSERVATIONS))(
+    "%s is read per call where its test watches it",
+    async (key, { writes, read, expected }) => {
+      const seen: string[] = [];
+      for (const value of writes) {
+        state.setEnv(key, value);
+        seen.push(await read());
+      }
+
+      expect(seen).toEqual([...expected]);
+    },
+  );
+
+  test("lets a listed key through", () => {
+    state.setEnv("RAILWAY_GIT_COMMIT_SHA", "listed");
+
+    expect(process.env["RAILWAY_GIT_COMMIT_SHA"]).toBe("listed");
   });
 
-  test("names the loaded module that parsed a key, and none before it loads", () => {
-    const loaded = new Set([path.join(apiSourceRoot, "env.ts")]);
-    const isLoaded = (modulePath: string) => loaded.has(modulePath);
+  // `Bun.env` is `process.env`, so a configuration write through either
+  // reaches the same guard as `setEnv`.
+  test("refuses a write to an unlisted key through every write path", () => {
+    const refused = "AI_PROVIDER is written to process.env during a test";
 
-    expect(environmentOwnerThatParsed("AI_PROVIDER", isLoaded)).toBe("env.ts");
-    expect(
-      environmentOwnerThatParsed("DATABASE_STATEMENT_TIMEOUT_MS", isLoaded),
-    ).toBeUndefined();
-    expect(
-      environmentOwnerThatParsed("NOT_AN_ENVIRONMENT_KEY", isLoaded),
-    ).toBeUndefined();
-    expect(environmentOwnerThatParsed("AI_PROVIDER", () => false)).toBe(
-      undefined,
-    );
-  });
-
-  // This file imports the parsed environment, so the preload's guard refuses
-  // a fixture write that could no longer reach it.
-  test("refuses a fixture write to a key the loaded environment parsed", () => {
     expect(() => {
       state.setEnv("AI_PROVIDER", "openai");
-    }).toThrow(
-      "AI_PROVIDER is written to process.env after src/env.ts parsed it",
-    );
+    }).toThrow(refused);
     expect(() => {
       state.setEnvIfAbsent("AI_PROVIDER", "openai");
-    }).toThrow("after src/env.ts parsed it");
+    }).toThrow(refused);
     expect(() => {
       state.deleteEnv("AI_PROVIDER");
-    }).toThrow("after src/env.ts parsed it");
+    }).toThrow(refused);
+    for (const environment of [process.env, Bun.env]) {
+      const target = state.forConfig(environment);
+
+      expect(() => {
+        target.setConfig("AI_PROVIDER", "openai");
+      }).toThrow(refused);
+      expect(() => {
+        target.deleteConfig("AI_PROVIDER");
+      }).toThrow(refused);
+      expect(() => {
+        target.patchConfig({ AI_PROVIDER: "openai" });
+      }).toThrow(refused);
+    }
   });
 });

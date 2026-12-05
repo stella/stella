@@ -1,7 +1,7 @@
 import { guardEnvWrites } from "@stll/test-state";
 
 import { envApiServerSchema } from "../env-schema";
-import { panicOnWriteAfterParse } from "./env-write-guard";
+import { panicOnUnlistedEnvironmentWrite } from "./env-write-guard";
 import { configureTestDatabaseEnvironment } from "./test-database-environment";
 
 // Preserve configured providers while preventing inherited credentials from
@@ -114,7 +114,7 @@ process.env["GOTENBERG_URL"] ??= "http://localhost:3002";
 process.env["GOTENBERG_USERNAME"] ??= "test";
 process.env["GOTENBERG_PASSWORD"] ??= "test";
 
-// From here on, a fixture write to a key an already loaded environment module
-// parsed panics: it could change only `process.env`, never the configuration
-// the test runs on. The writes above precede every parse.
-guardEnvWrites(panicOnWriteAfterParse);
+// The writes above precede every parse. From here on a fixture write panics
+// unless its key has a per-call reader listed: otherwise it could change only
+// `process.env`, never the configuration the test runs on.
+guardEnvWrites(panicOnUnlistedEnvironmentWrite);

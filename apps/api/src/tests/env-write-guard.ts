@@ -1,117 +1,134 @@
 import { panic } from "better-result";
-import { createRequire } from "node:module";
-import path from "node:path";
-
-import { envBaseServerSchema } from "../env-base-schema";
-import { envDocumentProcessingWorkerServerSchema } from "../env-document-processing-worker-schema";
-import { envFileDerivativeWorkerServerSchema } from "../env-file-derivative-worker-schema";
-import { envPublicCorpusServerSchema } from "../env-public-corpus-schema";
-import { envApiServerSchema } from "../env-schema";
-import { converterSettingsSchema } from "../lib/files/converter-settings";
 
 /**
- * The modules that parse `process.env` once, as they load, and the keys each
- * parses. A key one of them parsed is fixed for the module's lifetime: a later
- * `process.env` write never reaches it. Modules that read `process.env` per
- * call are absent. `env-write-guard.test.ts` binds this table to the `env*.ts`
- * modules that call `createEnv`.
+ * Code that reads an environment key from `process.env` each time it runs,
+ * so a test's write still reaches it. A `source` or `dependency` reader is
+ * the function `symbol` in `file` (relative to `apps/api` or to the package),
+ * checked in its source. An `observed` reader builds the key's name at run
+ * time or is the runtime itself, so its test watches the read take effect.
  */
-export const PARSED_ENVIRONMENT_OWNERS = {
-  "env.ts": Object.keys(envApiServerSchema),
-  "env-base.ts": Object.keys(envBaseServerSchema),
-  "env-converter.ts": Object.keys(converterSettingsSchema),
-  "env-db-load-gate.ts": [
-    "DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER",
-    "DB_LOAD_GATE_EBS_SIGNAL",
-  ],
-  "env-db-timeouts.ts": [
-    "DATABASE_POOL_IDLE_TIMEOUT_S",
-    "DATABASE_STATEMENT_TIMEOUT_MS",
-  ],
-  "env-document-processing-worker.ts": Object.keys(
-    envDocumentProcessingWorkerServerSchema,
-  ),
-  "env-file-derivative-worker.ts": Object.keys(
-    envFileDerivativeWorkerServerSchema,
-  ),
-  "env-public-corpus.ts": Object.keys(envPublicCorpusServerSchema),
-} satisfies Record<string, readonly string[]>;
+type EnvironmentReader =
+  | { readonly type: "source"; readonly file: string; readonly symbol: string }
+  | {
+      readonly type: "dependency";
+      readonly package: string;
+      readonly version: string;
+      readonly file: string;
+      readonly symbol: string;
+    }
+  | { readonly type: "observed"; readonly reader: string };
 
-/**
- * Parsed keys a provider SDK also reads from `process.env` itself, by the
- * package that reads it: a fixture write reaches the SDK.
- */
-export const DEPENDENCY_READ_ENVIRONMENT_KEYS = {
-  ANTHROPIC_API_KEY: "@anthropic-ai/sdk",
-  BEDROCK_API_KEY: "@tanstack/ai-bedrock",
-  MISTRAL_API_KEY: "@tanstack/ai-mistral",
-  OPENAI_API_KEY: "openai",
+const euCompletionTick = {
+  type: "source",
+  file: "src/env-eu-completion.ts",
+  symbol: "readEuCompletionTickEnvironment",
 } as const;
+const replayTick = {
+  type: "source",
+  file: "src/env-replay.ts",
+  symbol: "readReplayTickEnvironment",
+} as const;
+const BUSINESS_REGISTRY_DISPATCH = "src/lib/business-registries/dispatch.ts";
+const RUNTIME_WORKER_PATH = "src/lib/runtime-worker-path.ts";
 
 /**
- * Keys a parsed environment owns that product code also reads from
- * `process.env` per call, so a fixture write still takes effect.
- * `env-write-guard.test.ts` derives this set from the source.
+ * The only environment keys a test may write once the preload has set the
+ * environment up, each with its per-call reader. Any other key is parsed once
+ * or not read at all, so a write would leave the configuration the test runs
+ * on unchanged; `env-write-guard.test.ts` checks every cited reader.
  */
-export const SOURCE_READ_ENVIRONMENT_KEYS = [
-  "COMPANIES_HOUSE_API_KEY",
-  "CONTENT_ENCRYPTION_KEY",
-  "DATABASE_URL",
-  "DB_LOAD_GATE_EBS_SIGNAL",
-  "DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER",
-  "DOCUMENT_OCR_MODEL_DIR",
-  "EDGAR_USER_AGENT",
-  "INEGI_DENUE_API_TOKEN",
-  "INGESTION_USER_AGENT",
-  "MICROSOFT_AUTH_CLIENT_ID",
-  "MICROSOFT_AUTH_TENANT_ID",
-  "OPENAI_API_KEY",
-  "SKIP_MIGRATION_CHECK",
-  "SMOKE_SESSION_SECRET",
-  "SOFT_LAW_FULL_TEXT_PERMITTED_SOURCES",
-  "STELLA_COMMIT_SHA",
-  "STELLA_OCR_PDF_FONT_PATH",
-  "STELLA_VERSION",
-  "STELLA_WORKER_DIR",
-  "STELLA_YARA_RULES_DIR",
-  "TEMPLATE_PACKS_CONTENT_DIR",
-];
-
-const LIVE_READ_ENVIRONMENT_KEYS: ReadonlySet<string> = new Set([
-  ...SOURCE_READ_ENVIRONMENT_KEYS,
-  ...Object.keys(DEPENDENCY_READ_ENVIRONMENT_KEYS),
-]);
-
-const apiSourceRoot = path.join(import.meta.dir, "..");
-// Bun lists every loaded module, ES modules included, in the require cache;
-// an isolated test file starts from its own registry.
-const loadedModules = createRequire(import.meta.url).cache;
-
-/** The loaded module that already parsed `key`, if any. */
-export const environmentOwnerThatParsed = (
-  key: string,
-  loaded: (modulePath: string) => boolean,
-): string | undefined =>
-  LIVE_READ_ENVIRONMENT_KEYS.has(key)
-    ? undefined
-    : Object.entries(PARSED_ENVIRONMENT_OWNERS).find(
-        ([module, keys]) =>
-          keys.includes(key) && loaded(path.join(apiSourceRoot, module)),
-      )?.[0];
+export const WRITABLE_ENVIRONMENT_KEYS = {
+  // @aws-sdk/client-bedrock-runtime: BedrockRuntimeClient resolves its
+  // endpoint per request through @smithy/core getEndpointUrlConfig.
+  AWS_ENDPOINT_URL_BEDROCK_RUNTIME: {
+    type: "observed",
+    reader:
+      "@aws-sdk/client-bedrock-runtime BedrockRuntimeClient request endpoint",
+  },
+  // src/env-eu-completion.ts:readEuCompletionTickEnvironment
+  CASE_LAW_EU_COMPLETION_ENABLED: euCompletionTick,
+  CASE_LAW_EU_COMPLETION_KILL_SWITCH: euCompletionTick,
+  CASE_LAW_EU_COMPLETION_MAX_ROWS: euCompletionTick,
+  CASE_LAW_EU_COMPLETION_MODE: euCompletionTick,
+  // src/env-parsed-input-state-backfill.ts:readParsedInputStateBackfillEnvironment
+  CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH: {
+    type: "source",
+    file: "src/env-parsed-input-state-backfill.ts",
+    symbol: "readParsedInputStateBackfillEnvironment",
+  },
+  // src/env-replay.ts:readReplayTickEnvironment
+  CASE_LAW_REPLAY_DISABLED_SOURCES: replayTick,
+  CASE_LAW_REPLAY_ENABLED: replayTick,
+  CASE_LAW_REPLAY_KILL_SWITCH: replayTick,
+  // src/lib/business-registries/dispatch.ts:requireCompaniesHouseApiKey
+  COMPANIES_HOUSE_API_KEY: {
+    type: "source",
+    file: BUSINESS_REGISTRY_DISPATCH,
+    symbol: "requireCompaniesHouseApiKey",
+  },
+  // src/lib/business-registries/dispatch.ts:requireEdgarUserAgent
+  EDGAR_USER_AGENT: {
+    type: "source",
+    file: BUSINESS_REGISTRY_DISPATCH,
+    symbol: "requireEdgarUserAgent",
+  },
+  // src/lib/business-registries/dispatch.ts:requireDenueApiToken
+  INEGI_DENUE_API_TOKEN: {
+    type: "source",
+    file: BUSINESS_REGISTRY_DISPATCH,
+    symbol: "requireDenueApiToken",
+  },
+  // @tanstack/ai-openrouter@1.1.2 dist/esm/client/http.js:send
+  OPENROUTER_DEBUG: {
+    type: "dependency",
+    package: "@tanstack/ai-openrouter",
+    version: "1.1.2",
+    file: "dist/esm/client/http.js",
+    symbol: "send",
+  },
+  // src/lib/version.ts:resolveStamp
+  RAILWAY_GIT_COMMIT_SHA: {
+    type: "source",
+    file: "src/lib/version.ts",
+    symbol: "resolveStamp",
+  },
+  // src/env-soft-law.ts:readSoftLawFullTextPermittedSources
+  SOFT_LAW_FULL_TEXT_PERMITTED_SOURCES: {
+    type: "source",
+    file: "src/env-soft-law.ts",
+    symbol: "readSoftLawFullTextPermittedSources",
+  },
+  // src/lib/runtime-worker-path.ts:runtimeOcrPdfFontPath
+  STELLA_OCR_PDF_FONT_PATH: {
+    type: "source",
+    file: RUNTIME_WORKER_PATH,
+    symbol: "runtimeOcrPdfFontPath",
+  },
+  // src/lib/runtime-worker-path.ts:runtimeWorkerDir
+  STELLA_WORKER_DIR: {
+    type: "source",
+    file: RUNTIME_WORKER_PATH,
+    symbol: "runtimeWorkerDir",
+  },
+  // src/lib/runtime-worker-path.ts:runtimeYaraRulesDir
+  STELLA_YARA_RULES_DIR: {
+    type: "source",
+    file: RUNTIME_WORKER_PATH,
+    symbol: "runtimeYaraRulesDir",
+  },
+  // Bun: assigning `process.env.TZ` resets the local time zone at once.
+  TZ: { type: "observed", reader: "Bun local-time Date methods" },
+} as const satisfies Record<string, EnvironmentReader>;
 
 /**
- * Panics on a fixture write to a key a loaded environment module already
- * parsed: the write would change `process.env` and nothing else, so the test
- * would run on whatever configuration the module parsed instead.
+ * Panics on a fixture write to an environment key with no per-call reader
+ * listed: the write would change `process.env` and nothing else, so the test
+ * would run on whatever configuration was parsed instead.
  */
-export const panicOnWriteAfterParse = (key: string) => {
-  const owner = environmentOwnerThatParsed(
-    key,
-    (modulePath) => loadedModules[modulePath] !== undefined,
-  );
-  if (owner !== undefined) {
+export const panicOnUnlistedEnvironmentWrite = (key: string) => {
+  if (!Object.hasOwn(WRITABLE_ENVIRONMENT_KEYS, key)) {
     panic(
-      `${key} is written to process.env after src/${owner} parsed it, so the write never reaches the parsed configuration. Set it on the parsed object through the test-state helper (createTestState({ file, config: env }).setConfig("${key}", value)), or set it before any module parses the environment.`,
+      `${key} is written to process.env during a test, where the write never reaches a configuration parsed from it. Set it on the parsed object through the test-state helper (createTestState({ file, config: env }).setConfig("${key}", value)), or set it in src/tests/setup-env.ts before any module parses the environment. If code reads ${key} from process.env on every call, list that reader in WRITABLE_ENVIRONMENT_KEYS (src/tests/env-write-guard.ts).`,
     );
   }
 };
