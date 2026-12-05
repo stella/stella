@@ -315,8 +315,8 @@ markup, so it reads high while the document is wrong.
 
 ### 11a. Source markup is never the court's text
 
-`markup-residue.ts` scans every block's `plainText` for shapes a court
-never writes: two RTF control words in a row or `{\*`, an HTML tag, an XML
+`markup-residue.ts` scans every block's `plainText` for source syntax.
+It uses the shared RTF evidence scanner and checks for HTML tags, XML
 prologue or CDATA, PDF object syntax, an undecoded entity, a run of 40 or
 more contiguous digits, a run of 32 or more hex characters containing a
 letter (48 without). The thresholds are measured on contiguous characters
@@ -329,9 +329,9 @@ bug (for example, reading RTF as a plain string prints a picture
 destination's control words and hex payload into the decision text), and
 the parser is what changes.
 
-CourtListener explicitly supplies a source validation policy. Its local detector
-uses recognized RTF controls, the complete HTML5 entity grammar, and contextual
-URL/hash and wallet identifiers. Its source and inline text use canonical
+CourtListener explicitly supplies a source validation policy. Its detector
+uses the shared RTF evidence scanner, the complete HTML5 entity grammar, and
+contextual URL/hash and wallet identifiers. Its source and inline text use canonical
 projection per element/block before folding whitespace. Other sources retain
 the shared detector and validator defaults. CourtListener preserves published
 escaped tags, entity literals, repeated OCR glyphs and malformed labelled
@@ -340,10 +340,11 @@ anchored `sourceDefects`. Diagnostics remain visible; real control syntax and
 varying binary payloads remain unusable.
 
 To find the decisions already stored with residue, sweep per source. Every
-pattern below is `markupResidueSweepRules()`'s, and a test holds this block
-and those rules to exact agreement. Matching is case-insensitive (`~*`), so the SQL is never narrower than the
-check. Run it against a replica, never against production writes, and re-parse the hits from `source_raw`; the SQL is a
-candidate finder, and the re-parse is what decides.
+pattern below comes from `markupResidueSweepRules()`. A test checks the SQL
+block against those patterns. The RTF candidate pattern is derived from the
+shared scanner's vocabulary. Matching is case-insensitive (`~*`) and includes
+candidates the scanner may accept as text. Run the query against a replica
+and re-parse the hits from `source_raw` to confirm the evidence.
 
 ```sql
 SELECT d.id, d.case_number, d.source_url, left(d.fulltext, 200) AS head
@@ -351,13 +352,13 @@ FROM case_law_decisions d
 WHERE d.source_id = $1
   AND d.fulltext IS NOT NULL
   AND (
-    d.fulltext ~* '(\{\\\*|\\[a-zA-Z]{1,32}-?[0-9]{0,10}[[:space:]{}]{0,4}\\[a-zA-Z]{1,32})'
-    OR d.fulltext ~* '(</?[a-zA-Z][a-zA-Z0-9-]{0,30}([[:space:]]+[a-zA-Z-]+[[:space:]]*=|[[:space:]]*/?>))'
-    OR d.fulltext ~* '(<\?xml[[:space:]?]|<!\[CDATA\[|<!DOCTYPE[[:space:]])'
-    OR d.fulltext ~* '(<<[[:space:]]*/[a-zA-Z]|\mendobj\M|\mendstream\M)'
-    OR d.fulltext ~* '&([a-zA-Z]{2,12}|#[0-9]{1,7});'
-    OR d.fulltext ~* '[0-9]{40,}'
-    OR d.fulltext ~* '[0-9a-fA-F]{32,}'
+    d.fulltext ~* E'(\\{\\\\|\\\\[Aabcdefghijklmnopqrstuvwxyz~_-]|\\\\''[[:xdigit:]]{2})'
+    OR d.fulltext ~* E'(</?[a-zA-Z][a-zA-Z0-9-]{0,30}([[:space:]]+[a-zA-Z-]+[[:space:]]*=|[[:space:]]*/?>))'
+    OR d.fulltext ~* E'(<\\?xml[[:space:]?]|<!\\[CDATA\\[|<!DOCTYPE[[:space:]])'
+    OR d.fulltext ~* E'(<<[[:space:]]*/[a-zA-Z]|\\mendobj\\M|\\mendstream\\M)'
+    OR d.fulltext ~* E'&([a-zA-Z]{2,12}|#[0-9]{1,7});'
+    OR d.fulltext ~* E'[0-9]{40,}'
+    OR d.fulltext ~* E'[0-9a-fA-F]{32,}'
   )
 ORDER BY d.created_at
 LIMIT 500;

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { decodeHTMLStrict } from "entities";
 import fc from "fast-check";
-import path from "node:path";
 
 import { parseNssDecisionHtml as uncheckedParseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import { parseRegionalDecision as uncheckedParseRegionalDecision } from "@stll/case-law-parsers/cz-regional";
@@ -285,34 +284,27 @@ const PARSER_FAMILIES: {
 // ── The documented sweep ────────────────────────────────────
 
 describe("the sweep documented in AGENTS.md", () => {
-  test("names every rule's pattern", async () => {
+  test("uses exactly the registered SQL candidate patterns", async () => {
     const doc = await Bun.file(
-      path.join(
-        import.meta.dir,
-        "..",
-        "..",
-        "..",
-        "apps",
-        "api",
-        "src",
-        "handlers",
-        "case-law",
-        "AGENTS.md",
+      new URL(
+        "../../../apps/api/src/handlers/case-law/AGENTS.md",
+        import.meta.url,
       ),
     ).text();
     const sweepStart = doc.indexOf("FROM case_law_decisions d");
     expect(sweepStart).toBeGreaterThan(0);
+    const sweepEnd = doc.indexOf("```", sweepStart);
+    expect(sweepEnd).toBeGreaterThan(sweepStart);
 
-    // A rule added to the check and not to the sweep leaves its decisions
-    // unfindable, which is the state this whole guard exists to end.
-    expect(
-      markupResidueSweepRules()
-        .filter(
-          (rule) =>
-            !doc.includes(`d.fulltext ~* '${rule.sqlPattern}'`, sweepStart),
-        )
-        .map((rule) => rule.id),
-    ).toEqual([]);
+    const patterns = Array.from(
+      doc
+        .slice(sweepStart, sweepEnd)
+        .matchAll(/d\.fulltext ~\* E'((?:[^']|'')*)'/gu),
+      ([, pattern]) => pattern,
+    );
+    expect(patterns).toEqual(
+      markupResidueSweepRules().map(({ sqlPattern }) => sqlPattern),
+    );
   });
 });
 

@@ -858,7 +858,7 @@ describe("language variant completion", () => {
           ...firstFixtureBinding,
           ecli: {
             ...firstFixtureBinding.ecli,
-            value: String.raw`\rtf1 ECLI:EU:C:2024:49`,
+            value: String.raw`{\rtf1 ECLI:EU:C:}`,
           },
         },
         { cellarLanguage: "ENG", manifestationId: rejectedId },
@@ -908,7 +908,7 @@ describe("language variant completion", () => {
         ...enBinding,
         ecli: {
           ...enBinding.ecli,
-          value: String.raw`\rtf1 ECLI:EU:C:2024:49`,
+          value: String.raw`{\rtf1 ECLI:EU:C:}`,
         },
       };
       const lastBinding = withManifestation(rejectedBinding, {

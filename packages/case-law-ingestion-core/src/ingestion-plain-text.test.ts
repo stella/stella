@@ -126,7 +126,7 @@ describe("publisher labels cross one structural text boundary", () => {
       const raw = {
         ...rawDecision,
         sourceDocumentId,
-        metadata: { label: "\\rtf1 rejected" },
+        metadata: { label: "{\\rtf1 rejected}" },
         sourceRaw: "exact raw publisher response",
         sourceRawContentType: "text/plain",
         sourceRawBytes,
@@ -161,13 +161,13 @@ describe("publisher labels cross one structural text boundary", () => {
   test("empty raw captures retain distinct content-addressed quarantine identities", () => {
     const first = plainTextIngestionResult({
       ...rawDecision,
-      metadata: { label: "\\rtf1" },
+      metadata: { label: "{\\rtf1}" },
       sourceRaw: "",
       rawHash: "first-content",
     });
     const second = plainTextIngestionResult({
       ...rawDecision,
-      metadata: { label: "\\rtf1" },
+      metadata: { label: "{\\rtf1}" },
       sourceRaw: "",
       rawHash: "second-content",
     });

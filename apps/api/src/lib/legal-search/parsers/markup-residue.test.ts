@@ -51,7 +51,6 @@ test("a lone known control word is literal; a chain of known words is residue", 
     String.raw`\a\ab finding`,
     String.raw`\ab finding`,
     String.raw`\par one \par two`,
-    String.raw`\par  \pard two spaces apart`,
   ]) {
     expect(markupResidueIn(text)).toBeUndefined();
   }
@@ -74,23 +73,43 @@ test("real RTF groups and control sequences are detected", () => {
   }
 });
 
-test("RTF control chains and signatures are detectable across parameters and separators", () => {
+test("RTF controls remain detectable across parameters and group separators", () => {
   assertProperty(
-    "RTF control chains and signatures are detectable across parameters and separators",
+    "RTF controls remain detectable across parameters and group separators",
     fc.property(
       fc.integer({ min: -32_768, max: 32_767 }),
       fc.constantFrom("", " ", "\n", "}{", " \t{}"),
       (parameter, separator) => {
-        // Chained means the next word starts where RTF ends the first one:
-        // directly, or after the one delimiting space it consumes.
-        const text = `before \\picw${parameter}${separator}\\pich32 after`;
-        expect(markupResidueIn(text)?.rule).toBe(
-          separator === "" || separator === " " ? "rtf-control" : undefined,
-        );
-        expect(markupResidueIn(`{\\rtf1 ${text}`)?.rule).toBe("rtf-control");
+        expect(
+          markupResidueIn(`before \\picw${parameter}${separator}\\pich32 after`)
+            ?.rule,
+        ).toBe("rtf-control");
       },
     ),
   );
+});
+
+test.each([
+  String.raw`the plaintiff\'92s claim under \'a7 1983`,
+  String.raw`\u8220?quoted\u8221?`,
+  String.raw`\u1055?\u1088?\u1080?`,
+  "\\u8220\n?quoted",
+  "Affirmed.\\par\n\\pard So ordered.\\par\n",
+  String.raw`{\b Held}{\i dicta}`,
+  String.raw`\picw100}{\pich32`,
+  String.raw`"{\rtf1\ansi court}"`,
+])("encoded and grouped RTF is residue: %s", (text) => {
+  expect(markupResidueIn(text)?.rule).toBe("rtf-control");
+});
+
+test.each([
+  String.raw`docs\template\header.doc`,
+  String.raw`docs\template\header`,
+  String.raw`\date\time`,
+  String.raw`\b\s`,
+  String.raw`\b\f`,
+])("literal relative paths and escape sequences stay text: %s", (text) => {
+  expect(markupResidueIn(text)).toBeUndefined();
 });
 
 test("markup entity detection shares the complete HTML5 token grammar", () => {

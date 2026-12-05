@@ -61,11 +61,13 @@ test("every known control word is literal alone and evidence when chained", () =
   }
 });
 
-test("every known control symbol is literal, alone or after a control word", () => {
+test("control symbols require lexical evidence of a glyph or a chain", () => {
   for (const symbol of CONTROL_SYMBOLS) {
     const written = symbol === "'" ? "'7a" : symbol;
-    expect(matches(`\\${written}`)).toEqual([]);
-    expect(matches(`\\pard\\${written}`)).toEqual([]);
+    expect(containsRtfResidueEvidence(`\\${written}`)).toBe(symbol === "'");
+    expect(containsRtfResidueEvidence(`\\pard\\${written}`)).toBe(
+      ["'", "~", "_", "-"].includes(symbol),
+    );
   }
 });
 
@@ -99,6 +101,11 @@ test("unknown and malformed control words do not chain", () => {
 test.each([
   { text: String.raw`{\rtf1\ansi court}`, matched: String.raw`{\rtf1` },
   { text: String.raw`{{\rtf1 court}}`, matched: String.raw`{\rtf1` },
+  { text: String.raw`{\header\b Opinion}`, matched: String.raw`\header\b` },
+  {
+    text: String.raw`C:\folder\file{\rtf1 court}`,
+    matched: String.raw`{\rtf1`,
+  },
   { text: String.raw`{\rtf court}`, matched: String.raw`{\rtf` },
   { text: "Odůvodnění {\\*\\blipuid 5f2a}", matched: String.raw`{\*\blipuid` },
   {
@@ -121,14 +128,16 @@ test.each([
 test.each([
   String.raw`the court \vas asked to ta\modify the order`,
   String.raw`District Judge \~ said \_ nothing`,
-  String.raw`court \'e8`,
   String.raw`\par court`,
   String.raw`\rtf1 court`,
   String.raw`\par one \par two`,
-  String.raw`\par  \pard`,
-  String.raw`\pard\~\plain`,
   String.raw`\yith\vas\noise`,
   String.raw`Software\Vendor\App`,
+  String.raw`docs\template\header.doc`,
+  String.raw`docs\template\header`,
+  String.raw`\date\time`,
+  String.raw`\b\s`,
+  String.raw`\b\f`,
   String.raw`\{\rtf1 court}`,
   String.raw`\{\*\generator court}`,
   String.raw`{\rtf_label}`,
@@ -149,18 +158,12 @@ test.each([
   String.raw`\\server\par\pard`,
   String.raw`(C:\b\i)`,
   String.raw`[\\server\par\pard]`,
-  String.raw`"\pard\plain"`,
-  String.raw`"{\rtf1 court}"`,
-  String.raw`'\pard\plain'`,
-  String.raw`'The court's \par\pard text'`,
-  "`\\pard\\plain`",
-  "```rtf\n{\\rtf1 \\pard\\plain\n```",
-])("complete paths and quoted/code escapes are literal: %s", (text) => {
+])("complete paths are literal: %s", (text) => {
   expect(matches(text)).toEqual([]);
 });
 
-test("literal exclusions do not consume adjacent evidence", () => {
-  const text = String.raw`"\pard\plain" C:\b\i Text\pard\plain Continued`;
+test("paths do not consume adjacent evidence", () => {
+  const text = String.raw`C:\b\i Text\pard\plain Continued`;
   expect(matches(text)).toEqual([
     { index: text.lastIndexOf("\\pard"), matched: "\\pard\\plain" },
   ]);
@@ -200,10 +203,12 @@ const courtText = fc
   .string({ unit: "grapheme", maxLength: 80 })
   .map((text) => text.replaceAll(/[\\{]/gu, ""));
 const backslashWord = fc.tuple(
-  fc.oneof(
-    fc.constantFrom(...CONTROL_WORDS),
-    fc.stringMatching(/^[a-zA-Z]{1,12}$/u),
-  ),
+  fc
+    .oneof(
+      fc.constantFrom(...CONTROL_WORDS),
+      fc.stringMatching(/^[a-zA-Z]{1,12}$/u),
+    )
+    .filter((word) => word !== "u"),
   fc.option(fc.integer({ min: -32_768, max: 32_767 }), { nil: undefined }),
 );
 

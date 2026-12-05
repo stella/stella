@@ -41,12 +41,14 @@ describe("plain text preserves publisher wording without presentation syntax", (
 
   test.each([
     "{\\rtf1\\ansi court}",
+    '"{\\rtf1\\ansi court}"',
     "{\\rtf1 court}",
     "{\\*\\generator x} court",
     "\\par\\pard court",
     "\\pard \\plain court",
     "&#92;par&#92;pard court",
     "&amp;#123;&amp;#92;rtf1 court",
+    "court \\'e8",
   ])("rejects RTF document syntax %s", (raw) => {
     const result = toPlainText(raw);
     expect(result.isErr()).toBe(true);
@@ -74,7 +76,6 @@ describe("plain text preserves publisher wording without presentation syntax", (
 
   // Invented OCR-shaped court text and paths in several scripts.
   test.each([
-    ["court \\'e8", "court \\'e8"],
     ["\\par court", "\\par court"],
     ["&#92;par court", "\\par court"],
     ["&amp;#92;rtf1 court", "\\rtf1 court"],
