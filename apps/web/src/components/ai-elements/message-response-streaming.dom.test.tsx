@@ -565,6 +565,30 @@ describe("streamed chat answers", () => {
     }
   });
 
+  test("an in-page link reaches an element a streamed answer named in an earlier block", async () => {
+    // No footnotes, so each paragraph streams as its own block.
+    const source = [
+      '<h2 id="root">Heading</h2>',
+      "Between.",
+      "Jump to [the heading](#root).",
+    ].join("\n\n");
+    for (const config of RENDERER_CONFIGS) {
+      const view = await mountAnswer(source, {
+        ...config.options,
+        isAnimating: true,
+      });
+      const fragments = [...view.root.querySelectorAll('a[href^="#"]')].map(
+        (link) => link.getAttribute("href"),
+      );
+      expect({ config: config.name, fragments }).toEqual({
+        config: config.name,
+        fragments: [`#${ANSWER_ID_PREFIX}root`],
+      });
+      expect(brokenFragments(view.root)).toEqual([]);
+      await view.unmount();
+    }
+  });
+
   test("names from raw HTML stay inside the answer and in-page links still resolve", async () => {
     const source = [
       '<h2 id="root">Heading</h2>',
