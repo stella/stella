@@ -1345,11 +1345,20 @@ describe("a listed item whose read stays unavailable", () => {
   );
 
   test.each([
-    { ending: "the store fails", cycleEnds: false },
-    { ending: "the cycle's deadline passes", cycleEnds: true },
+    { ending: "the store fails", missing: false, cycleEnds: false },
+    {
+      ending: "the cycle's deadline passes during a failed read",
+      missing: false,
+      cycleEnds: true,
+    },
+    {
+      ending: "the cycle's deadline passes during a read that finds it gone",
+      missing: true,
+      cycleEnds: true,
+    },
   ])(
-    "a KIO canary whose stored listing is unreadable because $ending carries no verdict",
-    async ({ cycleEnds }) => {
+    "a KIO canary stored-listing read where $ending carries no verdict",
+    async ({ missing, cycleEnds }) => {
       resetPublisherGateFixtures();
       const cursor = "2025-09:0+0";
       const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
@@ -1379,6 +1388,9 @@ describe("a listed item whose read stays unavailable", () => {
       storedRawReader = async (key) => {
         if (cycleEnds) {
           ending.abort();
+        }
+        if (missing) {
+          return await Promise.resolve(Result.ok(null));
         }
         return await Promise.resolve(
           Result.err(
@@ -1432,6 +1444,9 @@ describe("a listed item whose read stays unavailable", () => {
       }
       expect(await holdOf(sourceId)).toMatchObject({
         canaryAttempted: !cycleEnds,
+        // A listing the store no longer holds is a fact about its row, kept
+        // even when the cycle ended around the read.
+        skippedCanaries: missing ? [{ id: canaryId, reason: "removed" }] : [],
       });
     },
   );

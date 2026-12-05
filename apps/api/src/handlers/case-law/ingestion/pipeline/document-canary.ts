@@ -340,7 +340,23 @@ const readCandidate = async ({
     : { type: "unavailable", reason: "publisher" };
 };
 
-export const readDocumentCanary = async ({
+export const readDocumentCanary = async (
+  options: ReadCanaryOptions,
+): Promise<DocumentCanaryOutcome> => {
+  const outcome = await readCanaryOutcome(options);
+  // A cycle that ended while the canary was read judged nothing: short of a
+  // served canary, whatever the reads returned, the cycle's stop is the
+  // outcome. The skips they found are facts about their rows and are kept.
+  return outcome.type !== "served" && options.cycleSignal?.aborted === true
+    ? {
+        type: "cycle-ended",
+        retained: outcome.retained,
+        skipped: outcome.skipped,
+      }
+    : outcome;
+};
+
+const readCanaryOutcome = async ({
   scopedDb,
   corpus,
   sourceId,
