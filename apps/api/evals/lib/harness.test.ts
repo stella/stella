@@ -241,15 +241,21 @@ describe("runEval with a spending limit", () => {
     });
   });
 
-  test("a run that reported no tokens is counted as unpriced, not as free", async () => {
-    const { records, spend } = (await runWithSpend({ maxUsd: 10 })).unwrap();
+  test("no run starts after one that reported no tokens, whose cost is unknown", async () => {
+    const { records, spend } = (
+      await runWithSpend({ models: ["model-a", "model-b"], maxUsd: 10 })
+    ).unwrap();
 
-    expect(records).toHaveLength(3);
+    expect(records.map(({ scenarioId }) => scenarioId)).toEqual([
+      "passes",
+      "fails",
+      "throws",
+    ]);
     expect(spend).toEqual({
       maxUsd: 10,
       spentUsd: 2,
       unpricedRuns: 1,
-      skippedRuns: 0,
+      skippedRuns: 3,
     });
   });
 
@@ -283,16 +289,27 @@ describe("renderEvalSpend", () => {
     ).toBe("spent $0.1235 of --max-usd 5");
   });
 
-  test("names unpriced and skipped runs", () => {
+  test("names the runs the limit skipped", () => {
     expect(
       renderEvalSpend({
         maxUsd: 1,
         spentUsd: 1.2,
-        unpricedRuns: 2,
+        unpricedRuns: 0,
+        skippedRuns: 7,
+      }),
+    ).toBe("spent $1.2000 of --max-usd 1; limit reached, 7 run(s) skipped");
+  });
+
+  test("names an unpriced run and the runs skipped after it", () => {
+    expect(
+      renderEvalSpend({
+        maxUsd: 1,
+        spentUsd: 0.2,
+        unpricedRuns: 1,
         skippedRuns: 7,
       }),
     ).toBe(
-      "spent $1.2000 of --max-usd 1; 2 run(s) reported no tokens and are not in that total; limit reached, 7 run(s) skipped",
+      "spent $0.2000 of --max-usd 1; 1 run(s) reported no tokens and are not in that total; stopped at the unpriced run, 7 run(s) skipped",
     );
   });
 });

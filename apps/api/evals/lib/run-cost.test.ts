@@ -28,6 +28,16 @@ describe("usdPriceFor", () => {
     expect(cached).toBeLessThan(fresh);
   });
 
+  test("cache counts above the prompt total do not lower the price", () => {
+    const fresh = usdPriceFor(MODEL)?.(USAGE) ?? 0;
+    const contradictory = usdPriceFor(MODEL)?.({
+      ...USAGE,
+      promptTokensDetails: { cachedTokens: USAGE.promptTokens + 1 },
+    });
+
+    expect(contradictory).toBeGreaterThan(fresh);
+  });
+
   test("gives no price for a model the catalog has no rate for", () => {
     expect(usdPriceFor("openai::not-a-model")).toBeNull();
   });

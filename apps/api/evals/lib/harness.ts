@@ -135,7 +135,7 @@ export type EvalSpend = {
   spentUsd: number;
   /** Runs that reported no tokens, so `spentUsd` leaves their cost out. */
   unpricedRuns: number;
-  /** Runs skipped because the limit was reached. */
+  /** Runs not started: the limit was reached, or a run could not be priced. */
   skippedRuns: number;
 };
 
@@ -259,7 +259,8 @@ type EvalRunOutput<TDetail extends JsonValue> = {
 
 /**
  * With a spending limit, the cost so far is checked before each run, so the
- * total can pass the limit by the cost of one run.
+ * total can pass the limit by the cost of one run. A run that reported no
+ * tokens has an unknown cost, so no run starts after it.
  */
 export const runEval = async <
   TModel,
@@ -314,7 +315,7 @@ export const runEval = async <
   let spentUsd = 0;
   let unpricedRuns = 0;
   for (const { target, scenario, repeat } of planned) {
-    if (maxUsd !== null && spentUsd >= maxUsd) {
+    if (maxUsd !== null && (spentUsd >= maxUsd || unpricedRuns > 0)) {
       break;
     }
     log(`${target.id} · ${scenario.id} · run ${String(repeat)}`);
@@ -619,7 +620,9 @@ export const renderEvalSpend = ({
         ]),
     ...(skippedRuns === 0
       ? []
-      : [`limit reached, ${String(skippedRuns)} run(s) skipped`]),
+      : [
+          `${unpricedRuns === 0 ? "limit reached" : "stopped at the unpriced run"}, ${String(skippedRuns)} run(s) skipped`,
+        ]),
   ].join("; ");
 
 // Every run is a paid request; keep a typo from turning into a bill.

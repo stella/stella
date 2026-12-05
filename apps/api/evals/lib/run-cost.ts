@@ -18,14 +18,18 @@ export const usdPriceFor: EvalRunPricer = (spec) => {
   return ({ promptTokens, completionTokens, promptTokensDetails }) => {
     const cacheReadTokens = promptTokensDetails?.cachedTokens ?? 0;
     const cacheWriteTokens = promptTokensDetails?.cacheWriteTokens ?? 0;
+    const cachedTokens = cacheReadTokens + cacheWriteTokens;
     return (
       computeRawUsageMicroUnits({
         modelId,
         // `promptTokens` is the whole input, cache reads and writes included.
-        uncachedInputTokens: Math.max(
-          0,
-          promptTokens - cacheReadTokens - cacheWriteTokens,
-        ),
+        // Cache counts above it contradict that, so the whole prompt is
+        // billed as fresh input on top of them: over the limit is worse than
+        // under it.
+        uncachedInputTokens:
+          cachedTokens > promptTokens
+            ? promptTokens
+            : promptTokens - cachedTokens,
         outputTokens: completionTokens,
         cacheReadTokens,
         cacheWriteTokens,
