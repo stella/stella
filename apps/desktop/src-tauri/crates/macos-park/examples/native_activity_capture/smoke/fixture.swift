@@ -8,6 +8,7 @@ final class Fixture: NSObject, NSApplicationDelegate {
     )
     private let deadline = ProcessInfo.processInfo.systemUptime + 120
     private var wasFocused = false
+    private var pendingYield: NSRunningApplication?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window.isReleasedWhenClosed = false
@@ -46,14 +47,16 @@ final class Fixture: NSObject, NSApplicationDelegate {
                 window.close()
                 signal("closed")
             } else if command.hasPrefix("yield ") {
-                // The receipt names the refusal reason. The harness checks the
-                // focus outcome itself, so this side only reports its state.
                 if #available(macOS 14, *) {
                     if let pid = Int32(command.dropFirst(6)),
                        let target = NSRunningApplication(processIdentifier: pid) {
-                        let active = NSApp.isActive
-                        NSApp.yieldActivation(to: target)
-                        signal("yielded", "yes active=\(active)")
+                        // Only the active app can yield. A frontmost app can
+                        // be inactive, so reactivate first; the receipt waits
+                        // until the yield is real.
+                        pendingYield = target
+                        if !NSApp.isActive {
+                            activate()
+                        }
                     } else {
                         signal("yielded", "no: target is not a running application")
                     }
@@ -61,6 +64,11 @@ final class Fixture: NSObject, NSApplicationDelegate {
                     signal("yielded", "no: yieldActivation(to:) needs macOS 14")
                 }
             }
+        }
+        if #available(macOS 14, *), let target = pendingYield, NSApp.isActive {
+            pendingYield = nil
+            NSApp.yieldActivation(to: target)
+            signal("yielded", "yes")
         }
         let focused = NSApp.isActive && window.isKeyWindow
         if focused != wasFocused {

@@ -54,6 +54,12 @@ impl Launcher {
   ) -> io::Result<Child> {
     let mut launch = Command::new("open");
     launch.args(["-n", "-W"]);
+    if !first {
+      // A foreground launch while the first fixture is active can leave no
+      // app active, so nothing can yield to the new one. The active fixture
+      // hands focus over instead.
+      launch.arg("-g");
+    }
     launch
       .arg("-a")
       .arg(if first { &self.first } else { &self.second })
