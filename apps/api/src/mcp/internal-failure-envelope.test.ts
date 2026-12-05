@@ -18,10 +18,11 @@ import {
   roleForDisplay,
 } from "@/api/lib/permission-authorization";
 import type { McpErrorCode } from "@/api/mcp/error-codes";
-import type { McpToolHandler, McpToolResponse } from "@/api/mcp/tool-types";
+import type { McpToolResponse } from "@/api/mcp/tool-types";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -38,11 +39,11 @@ const createTimeEntryHandlerMock = mock();
 // Inject the backing time-entry create handler through the request context so
 // the real tool receives a chosen 4xx or 5xx Result after its authorization,
 // schema and matter-access checks. Other handlers use the in-memory DB seam.
-const { MATTER_TOOL_HANDLERS } = await import("@/api/mcp/matter-tools");
-const { BILLING_TOOL_HANDLERS } = await import("@/api/mcp/billing-tools");
-const { DOCUMENT_TOOL_HANDLERS } = await import("@/api/mcp/document-tools");
-const { KNOWLEDGE_TOOL_HANDLERS } = await import("@/api/mcp/knowledge-tools");
-const { RESEARCH_ADMIN_TOOL_HANDLERS } =
+const { MATTER_TOOL_SET } = await import("@/api/mcp/matter-tools");
+const { BILLING_TOOL_SET } = await import("@/api/mcp/billing-tools");
+const { DOCUMENT_TOOL_SET } = await import("@/api/mcp/document-tools");
+const { KNOWLEDGE_TOOL_SET } = await import("@/api/mcp/knowledge-tools");
+const { RESEARCH_ADMIN_TOOL_SET } =
   await import("@/api/mcp/research-admin-tools");
 const { internalFailureResult, MCP_INTERNAL_ERROR_HINT, serializeToolResult } =
   await import("@/api/mcp/tool-utils");
@@ -141,37 +142,72 @@ const expectInternalErrorEnvelope = (result: McpToolResponse) => {
 // `safeDb` / `Result.gen(() => handler(...))` DB call that fails. If any of
 // these regresses to `errorResult(x.error.message)` the leak assertion fails.
 const REPRESENTATIVE_DB_FAILURES: {
-  args: Record<string, unknown>;
   file: string;
-  handler: McpToolHandler;
+  call: (
+    context: AuthorizedMcpRequestContext,
+  ) => McpToolResponse | Promise<McpToolResponse>;
 }[] = [
   {
     file: "matter-tools.ts",
-    handler: MATTER_TOOL_HANDLERS.save_matter,
-    args: { name: "New matter" },
+    call: async (context) =>
+      await mcpToolHandler(
+        MATTER_TOOL_SET,
+        "save_matter",
+      )({
+        args: { name: "New matter" },
+        context,
+      }),
   },
   {
     file: "billing-tools.ts",
-    handler: BILLING_TOOL_HANDLERS.resolve_rate,
-    args: { matter_id: WORKSPACE_ID, user_id: "user_2", date: "2024-01-01" },
+    call: async (context) =>
+      await mcpToolHandler(
+        BILLING_TOOL_SET,
+        "resolve_rate",
+      )({
+        args: {
+          matter_id: WORKSPACE_ID,
+          user_id: "user_2",
+          date: "2024-01-01",
+        },
+        context,
+      }),
   },
   {
     file: "document-tools.ts",
-    handler: DOCUMENT_TOOL_HANDLERS.save_document,
-    args: { matter_id: WORKSPACE_ID, kind: "document", name: "Doc" },
+    call: async (context) =>
+      await mcpToolHandler(
+        DOCUMENT_TOOL_SET,
+        "save_document",
+      )({
+        args: { matter_id: WORKSPACE_ID, kind: "document", name: "Doc" },
+        context,
+      }),
   },
   {
     file: "knowledge-tools.ts",
-    handler: KNOWLEDGE_TOOL_HANDLERS.save_clause,
-    args: {
-      title: "Indemnity",
-      body: [{ text: "The Supplier shall indemnify the Customer." }],
-    },
+    call: async (context) =>
+      await mcpToolHandler(
+        KNOWLEDGE_TOOL_SET,
+        "save_clause",
+      )({
+        args: {
+          title: "Indemnity",
+          body: [{ text: "The Supplier shall indemnify the Customer." }],
+        },
+        context,
+      }),
   },
   {
     file: "research-admin-tools.ts",
-    handler: RESEARCH_ADMIN_TOOL_HANDLERS.add_matter_member,
-    args: { matter_id: WORKSPACE_ID, user_id: "user_2" },
+    call: async (context) =>
+      await mcpToolHandler(
+        RESEARCH_ADMIN_TOOL_SET,
+        "add_matter_member",
+      )({
+        args: { matter_id: WORKSPACE_ID, user_id: "user_2" },
+        context,
+      }),
   },
 ];
 
@@ -199,9 +235,9 @@ const capturedExceptionProperties = () =>
   capturedExceptions().map((event) => event.properties);
 
 describe("MCP tool DB failures return a structured internal_error envelope", () => {
-  for (const { args, file, handler } of REPRESENTATIVE_DB_FAILURES) {
+  for (const { call, file } of REPRESENTATIVE_DB_FAILURES) {
     test(`${file}: hides the driver message and captures the cause`, async () => {
-      const result = await handler({ args, context: createFailingDbContext() });
+      const result = await call(createFailingDbContext());
 
       expectInternalErrorEnvelope(result);
       // The real cause still reaches telemetry (captured, not surfaced), and
@@ -213,9 +249,8 @@ describe("MCP tool DB failures return a structured internal_error envelope", () 
     });
 
     test(`${file}: preserves a 4xx refusal and its metadata`, async () => {
-      const result = await handler({
-        args,
-        context: createFailingDbContext(
+      const result = await call(
+        createFailingDbContext(
           new HandlerError({
             status: 409,
             code: "version_conflict",
@@ -224,7 +259,7 @@ describe("MCP tool DB failures return a structured internal_error envelope", () 
             retryable: true,
           }),
         ),
-      });
+      );
 
       expect(JSON.parse(envelopeText(result))).toEqual({
         error: {
@@ -245,15 +280,14 @@ describe("MCP tool DB failures return a structured internal_error envelope", () 
     });
 
     test(`${file}: hides a 5xx HandlerError and captures its cause`, async () => {
-      const result = await handler({
-        args,
-        context: createFailingDbContext(
+      const result = await call(
+        createFailingDbContext(
           new HandlerError({
             status: 500,
             message: `internal boom ${DB_INTERNAL_LEAK_TOKEN}`,
           }),
         ),
-      });
+      );
 
       expectInternalErrorEnvelope(result);
       expect(capturedExceptionProperties()).toMatchObject([
@@ -478,7 +512,10 @@ describe("save_time_entry threads backing handler errors correctly", () => {
       return Result.err(new HandlerError({ status: 400, message }));
     });
 
-    const result = await BILLING_TOOL_HANDLERS.save_time_entry({
+    const result = await mcpToolHandler(
+      BILLING_TOOL_SET,
+      "save_time_entry",
+    )({
       args: TIME_ENTRY_CREATE_ARGS,
       context: createFailingDbContext(),
     });
@@ -499,7 +536,10 @@ describe("save_time_entry threads backing handler errors correctly", () => {
       );
     });
 
-    const result = await BILLING_TOOL_HANDLERS.save_time_entry({
+    const result = await mcpToolHandler(
+      BILLING_TOOL_SET,
+      "save_time_entry",
+    )({
       args: TIME_ENTRY_CREATE_ARGS,
       context: createFailingDbContext(),
     });
@@ -518,7 +558,10 @@ describe("save_time_entry threads backing handler errors correctly", () => {
       return Result.err(new HandlerError({ status: 400, message: "stop" }));
     });
 
-    await BILLING_TOOL_HANDLERS.save_time_entry({
+    await mcpToolHandler(
+      BILLING_TOOL_SET,
+      "save_time_entry",
+    )({
       args: TIME_ENTRY_CREATE_ARGS,
       context: {
         ...createFailingDbContext(),

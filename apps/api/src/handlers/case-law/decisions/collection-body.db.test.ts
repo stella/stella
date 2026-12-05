@@ -40,6 +40,7 @@ import { DECISION_READER_TOOL_SET } from "@/api/mcp/decision-reader-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
@@ -105,7 +106,10 @@ const readApi = async (id = decisionId) => {
   return read;
 };
 const blocks = async (id = decisionId) =>
-  await DECISION_READER_TOOL_SET.handlers.read_case_law_decision_blocks({
+  await mcpToolHandler(
+    DECISION_READER_TOOL_SET,
+    "read_case_law_decision_blocks",
+  )({
     args: { decision_id: id },
     context: asTestRaw<AuthorizedMcpRequestContext>({
       testDependencies: {

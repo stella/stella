@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
@@ -55,11 +56,13 @@ import { MCP_ERROR_CODES, projectMcpRefusal } from "@/api/mcp/error-codes";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import type { InternalToolStructuredError } from "@/api/mcp/tool-types";
 import { MAX_LIST_LIMIT } from "@/api/mcp/tool-utils";
+import type { McpCallToolName, McpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { admittedOAuthCredentialForTest } from "@/api/tests/helpers/admitted-oauth-credential";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
@@ -296,8 +299,14 @@ const createContext = ({
   });
 };
 
-const call = async (toolName: string, args: Record<string, unknown>) =>
-  await handleMcpToolCall({
+const call = async <
+  const TName extends McpCallToolName,
+  const TArgs extends object,
+>(
+  toolName: TName,
+  args: McpToolCall<TName, TArgs>["args"],
+) =>
+  await handleMcpToolCall<TName, TArgs>({
     mode: "advanced",
     args,
     context: createContext(),
@@ -313,16 +322,17 @@ const capabilityExecutorFor = (args: Record<string, unknown>) => {
     ? MCP_CAPABILITY_EXECUTORS.write
     : MCP_CAPABILITY_EXECUTORS[entry.access];
 };
-const handleCapabilityCall = async (
-  options: Omit<Parameters<typeof handleMcpToolCall>[0], "toolName">,
-) =>
+const handleCapabilityCall = async (options: Omit<McpToolCall, "toolName">) =>
   await handleMcpToolCall({
     mode: "advanced",
     ...options,
-    toolName: capabilityExecutorFor(options.args),
+    toolName: uncheckedMcpToolName(
+      capabilityExecutorFor(options.args),
+      "the executor name is picked at run time from the arguments' capability id, and an unknown id must still reach the write executor",
+    ),
   });
 const callCapability = async (args: Record<string, unknown>) =>
-  await call(capabilityExecutorFor(args), args);
+  await handleCapabilityCall({ args, context: createContext() });
 
 let analytics: RecordingAnalytics;
 
@@ -1657,7 +1667,7 @@ describe("list_capabilities", () => {
 
     const second = await call("list_capabilities", {
       limit: 5,
-      cursor: payload.nextCursor,
+      cursor: payload.nextCursor ?? panic("Expected a next cursor"),
     });
     const secondPayload = asTestRaw<{ items: { id: string }[] }>(
       parseToolPayload(second),
@@ -3768,10 +3778,22 @@ describe("capability executor argument shape validation", () => {
 
   test("sibling meta-tools normalize declared numbers but not ordinary strings", async () => {
     // list_capabilities shares the declared numeric normalization boundary.
-    const list = await call("list_capabilities", { limit: "5" });
+    const list = await call(
+      uncheckedMcpToolName(
+        "list_capabilities",
+        'sends limit as the string "5", which the tool normalizes',
+      ),
+      { limit: "5" },
+    );
     expect(asTestRaw<{ limit: number }>(parseToolPayload(list)).limit).toBe(5);
     // Ordinary strings remain untouched: a numeric capability id is invalid.
-    const described = await call("describe_capability", { capability: 42 });
+    const described = await call(
+      uncheckedMcpToolName(
+        "describe_capability",
+        "sends a numeric capability id, which the schema refuses",
+      ),
+      { capability: 42 },
+    );
     expect(errorEnvelope(described).code).toBe("validation_error");
   });
 
@@ -4640,17 +4662,24 @@ describe("capability executor access isolation", () => {
         }
       }
     }
-    const result = await call("invoke_capability", {
-      capability: "matters.list",
-    });
+    const result = await call(
+      uncheckedMcpToolName(
+        "invoke_capability",
+        "names the retired invoke_capability tool, which no mode serves",
+      ),
+      { capability: "matters.list" },
+    );
     expect(errorEnvelope(result).code).toBe("unknown_tool");
   });
 
   test("read executor rejects write-only confirmation arguments", async () => {
-    const result = await call(MCP_CAPABILITY_EXECUTORS.read, {
-      capability: "matters.list",
-      confirm: true,
-    });
+    const result = await call(
+      uncheckedMcpToolName(
+        MCP_CAPABILITY_EXECUTORS.read,
+        "sends confirm, which only the write executor declares",
+      ),
+      { capability: "matters.list", confirm: true },
+    );
     expect(errorEnvelope(result).code).toBe("validation_error");
   });
 });

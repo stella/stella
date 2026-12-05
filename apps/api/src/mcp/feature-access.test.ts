@@ -46,6 +46,7 @@ import {
   listMcpTools,
 } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createScopedDbMock,
@@ -276,7 +277,10 @@ describe("feature descriptor discovery and admission", () => {
       const admittedCall = await handleMcpToolCall({
         context,
         mode: "default",
-        toolName: "list_matters",
+        toolName: uncheckedMcpToolName(
+          "list_matters",
+          "sends a status the schema refuses",
+        ),
         args: { status: "unknown-status" },
       });
       expect(JSON.stringify(admittedCall)).toContain("validation_error");

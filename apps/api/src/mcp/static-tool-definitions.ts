@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import type * as v from "valibot";
 
 import type { McpDefaultResourceScope } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
@@ -103,6 +104,20 @@ export const DEFAULT_MCP_TOOL_SETS: DefaultMcpToolSets = [
 type RegisteredMcpToolDefinition =
   (typeof DEFAULT_MCP_TOOL_SETS)[number]["definitions"][number];
 
+/**
+ * What the named tool accepts, read from the input schema it advertises. Every
+ * registered tool declares that schema, so a tool without one takes nothing
+ * rather than an open record.
+ */
+export type RegisteredMcpToolInput<TName extends RegisteredMcpToolName> =
+  Extract<RegisteredMcpToolDefinition, { readonly name: TName }> extends {
+    readonly inputSchemaSource: {
+      readonly advertisedSchema: infer TSchema extends v.GenericSchema;
+    };
+  }
+    ? v.InferInput<TSchema>
+    : never;
+
 export const DEFAULT_MCP_TOOL_DEFINITIONS: readonly RegisteredMcpToolDefinition[] =
   [
     ...COMPAT_TOOL_SET.definitions,
@@ -152,7 +167,8 @@ export type AnonymizingMcpToolName = Extract<
   { anonymized: { exposure: "anonymize" } }
 >["name"];
 
-type RegisteredMcpToolName =
+/** A tool name the default registry serves. */
+export type RegisteredMcpToolName =
   (typeof DEFAULT_MCP_TOOL_SETS)[number]["definitions"][number]["name"];
 type MissingMcpToolName = Exclude<McpToolName, RegisteredMcpToolName>;
 type ExtraMcpToolName = Exclude<RegisteredMcpToolName, McpToolName>;
@@ -561,6 +577,42 @@ const MCP_TOOL_HANDLERS = {
   default: toHandlerMap(DEFAULT_MCP_TOOL_SETS),
   law: toHandlerMap(LAW_ONLY_MCP_TOOL_SETS),
 } as const;
+
+declare const UNCHECKED_MCP_TOOL_NAME: unique symbol;
+
+/**
+ * A tool name the types do not hold to a registered tool's input: a name that
+ * arrives at run time (the MCP transport), or one a test or eval takes through
+ * `uncheckedMcpToolName` with a reason. The tool's schema checks the call when
+ * it runs. Only `resolveMcpToolName` and that helper make one.
+ */
+export type UncheckedMcpToolName = string & {
+  readonly [UNCHECKED_MCP_TOOL_NAME]: "unchecked";
+};
+
+const isRegisteredMcpToolName = (name: string): name is RegisteredMcpToolName =>
+  MCP_TOOL_DEFINITION_MAPS.default.has(name);
+
+/** Marks a name as passed on unchecked; the brand is type-only. */
+const markUncheckedMcpToolName: (
+  name: string,
+) => asserts name is UncheckedMcpToolName = () => undefined;
+
+/**
+ * A name read at run time, as a name `handleMcpToolCall` takes. It returns
+ * the same string: a name the default registry serves keeps its registered
+ * type, and any other (a skill, a relayed tool, a law-only or unknown name)
+ * is passed on unchecked, so dispatch answers it exactly as before.
+ */
+export const resolveMcpToolName = (
+  name: string,
+): RegisteredMcpToolName | UncheckedMcpToolName => {
+  if (isRegisteredMcpToolName(name)) {
+    return name;
+  }
+  markUncheckedMcpToolName(name);
+  return name;
+};
 
 export const getStaticMcpToolDefinition = (
   toolName: string,

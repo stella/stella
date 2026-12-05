@@ -47,6 +47,7 @@ import {
   listMcpTools,
 } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -192,7 +193,10 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
         { length: 4 },
         async () =>
           await handleMcpToolCall({
-            toolName: "list_matters",
+            toolName: uncheckedMcpToolName(
+              "list_matters",
+              "sends query, a key the list_matters schema refuses",
+            ),
             args: { query: PRIVATE_TEXT },
             context,
           }),
@@ -272,7 +276,7 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
   });
   test("unknown client names are grouped without leaking the name", async () => {
     const result = await handleMcpToolCall({
-      toolName: PRIVATE_TEXT,
+      toolName: uncheckedMcpToolName(PRIVATE_TEXT, "names no registered tool"),
       args: { query: PRIVATE_TEXT },
       context: contextFor(),
       mode: "anonymized",
@@ -287,7 +291,10 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
 
   test("static input validation emits a tool error", async () => {
     const result = await handleMcpToolCall({
-      toolName: "list_matters",
+      toolName: uncheckedMcpToolName(
+        "list_matters",
+        "sends query, a key the list_matters schema refuses",
+      ),
       args: { query: PRIVATE_TEXT },
       context: contextFor(),
     });
@@ -375,7 +382,10 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
           : {}),
       };
       const result = await handleMcpToolCall({
-        toolName: `mcp__private-connection__${PRIVATE_TEXT}`,
+        toolName: uncheckedMcpToolName(
+          `mcp__private-connection__${PRIVATE_TEXT}`,
+          "an external MCP tool only the gateway dispatches",
+        ),
         args: { query: PRIVATE_TEXT },
         context: contextFor(),
         dependencies: {
@@ -398,7 +408,10 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
       throw new Error("fixture did not produce a gateway load error");
     }
     const result = await handleMcpToolCall({
-      toolName: `mcp__private__${PRIVATE_TEXT}`,
+      toolName: uncheckedMcpToolName(
+        `mcp__private__${PRIVATE_TEXT}`,
+        "an external MCP tool only the gateway dispatches",
+      ),
       args: {},
       context: contextFor(),
       dependencies: {
@@ -417,7 +430,10 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
     expect(
       await rejectionOf(
         handleMcpToolCall({
-          toolName: `skill__${PRIVATE_TEXT}`,
+          toolName: uncheckedMcpToolName(
+            `skill__${PRIVATE_TEXT}`,
+            "a skill tool only the gateway dispatches",
+          ),
           args: {},
           context: contextFor(),
           dependencies: {
@@ -458,7 +474,10 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
             >["result"]),
       } satisfies GatewayDispatchResult;
       const result = await handleMcpToolCall({
-        toolName: `skill__${PRIVATE_TEXT}`,
+        toolName: uncheckedMcpToolName(
+          `skill__${PRIVATE_TEXT}`,
+          "a skill tool only the gateway dispatches",
+        ),
         args: {},
         context: contextFor(),
         dependencies: { dispatchGatewayToolCall: async () => gatewayResult },

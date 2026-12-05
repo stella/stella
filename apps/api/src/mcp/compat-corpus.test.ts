@@ -26,16 +26,17 @@ import {
   readCompatStatute,
   resolveCompatCorpusCountries,
 } from "@/api/mcp/compat-corpus";
-import { LAW_COMPAT_TOOL_HANDLERS } from "@/api/mcp/compat-law-tools";
+import { LAW_COMPAT_TOOL_SET } from "@/api/mcp/compat-law-tools";
 import { encodeCompatSearchCursor } from "@/api/mcp/compat-shared";
-import { COMPAT_TOOL_HANDLERS } from "@/api/mcp/compat-tools";
+import { COMPAT_TOOL_SET } from "@/api/mcp/compat-tools";
 import type { McpMode } from "@/api/mcp/constants";
 import { finalizeToolEgress } from "@/api/mcp/egress";
-import type { McpToolHandler } from "@/api/mcp/tool-types";
+import type { McpToolResponse } from "@/api/mcp/tool-types";
 import { serializeToolResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -247,17 +248,19 @@ type CompatPayload = {
 };
 
 const run = async ({
-  args,
+  call,
   context,
-  handler,
   mode = "default",
 }: {
-  args: Record<string, unknown>;
+  // Each call names its handler and arguments through `mcpToolHandler`, so
+  // they are checked against the input that tool advertises.
+  call: (
+    context: AuthorizedMcpRequestContext,
+  ) => McpToolResponse | Promise<McpToolResponse>;
   context: AuthorizedMcpRequestContext;
-  handler: McpToolHandler;
   mode?: McpMode;
 }): Promise<CompatPayload> => {
-  const response = await handler({ args, context });
+  const response = await call(context);
   const result: CallToolResult = serializeToolResult(
     // The dispatch boundary forwards the context's anonymization seams to the
     // pipeline; this stands in for it so the suite exercises the same path.
@@ -531,9 +534,12 @@ describe("the corpus page cap split across countries", () => {
   test("a page asks each corpus for no more than its cap", async () => {
     await withCorpus(async () => {
       await run({
-        args: { query: "promlčení" },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.search,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
       });
 
       // Every country's request carries its own quota, so what the corpus was
@@ -567,9 +573,12 @@ describe("compat search reaching the public corpus", () => {
         paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
       });
       const payload = await run({
-        args: { query: "contract" },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.search,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "contract" }, context: callContext }),
       });
       expect(payload).toMatchObject({
         paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
@@ -587,9 +596,12 @@ describe("compat search reaching the public corpus", () => {
       });
 
       const payload = await run({
-        args: { query: "promlčení" },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.search,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
       });
 
       expect(payload.results?.map(({ id }) => id)).toEqual([
@@ -624,9 +636,12 @@ describe("compat search reaching the public corpus", () => {
         });
 
         const payload = await run({
-          args: { query: "promlčení" },
           context: createContext(),
-          handler: COMPAT_TOOL_HANDLERS.search,
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "search",
+            )({ args: { query: "promlčení" }, context: callContext }),
         });
 
         expect(payload.results).toEqual([
@@ -664,28 +679,41 @@ describe("compat search reaching the public corpus", () => {
   for (const surface of [
     {
       mode: "default",
-      handler: COMPAT_TOOL_HANDLERS.search,
+      search: async (callContext: AuthorizedMcpRequestContext) =>
+        await mcpToolHandler(
+          COMPAT_TOOL_SET,
+          "search",
+        )({
+          args: { query: "promlčení" },
+          context: callContext,
+        }),
       // The default surface also searches matters: the empty stub.
       searchProvider: undefined,
     },
     {
       mode: "law",
-      handler: LAW_COMPAT_TOOL_HANDLERS.search,
+      search: async (callContext: AuthorizedMcpRequestContext) =>
+        await mcpToolHandler(
+          LAW_COMPAT_TOOL_SET,
+          "search",
+        )({
+          args: { query: "promlčení" },
+          context: callContext,
+        }),
       searchProvider: forbiddenSearchProvider,
     },
   ] as const) {
     test(`an organization practising only outside the corpus still searches all of it (${surface.mode})`, async () => {
       await withCorpus(async () => {
         const payload = await run({
-          args: { query: "promlčení" },
           context: createContext({
             practiceJurisdictions: [{ countryCode: "JP", isPrimary: true }],
             ...(surface.searchProvider === undefined
               ? {}
               : { searchProvider: surface.searchProvider }),
           }),
-          handler: surface.handler,
           mode: surface.mode,
+          call: surface.search,
         });
 
         expect(payload.results?.map(({ id }) => id)).toEqual([
@@ -757,11 +785,14 @@ describe("compat search reaching the public corpus", () => {
       });
 
       const payload = await run({
-        args: { query: "promlčení", cursor },
         context: createContext({
           practiceJurisdictions: [{ countryCode: "JP", isPrimary: true }],
         }),
-        handler: COMPAT_TOOL_HANDLERS.search,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení", cursor }, context: callContext }),
       });
 
       expect(payload.error).toBeUndefined();
@@ -801,18 +832,27 @@ describe("compat search reaching the public corpus", () => {
       });
 
       const first = await run({
-        args: { query: "promlčení" },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.search,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
       });
       expect(first.nextCursor).toBeTruthy();
 
       searchDecisionsHandlerMock.mockClear();
       searchLegislationHandlerMock.mockClear();
       await run({
-        args: { query: "promlčení", cursor: first.nextCursor ?? "" },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.search,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({
+            args: { query: "promlčení", cursor: first.nextCursor ?? "" },
+            context: callContext,
+          }),
       });
 
       expect(searchProviderSearchMock.mock.calls.at(-1)?.[0]).toMatchObject({
@@ -831,9 +871,15 @@ describe("compat search reaching the public corpus", () => {
       const payload = await run({
         // Base64 of readable text: in the class this surface issues, so the
         // decoder is what refuses it rather than the made-up-cursor rule.
-        args: { query: "promlčení", cursor: "bm90LWEtY3Vyc29y" },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.search,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({
+            args: { query: "promlčení", cursor: "bm90LWEtY3Vyc29y" },
+            context: callContext,
+          }),
       });
 
       expect(payload.error?.code).toBe("validation_error");
@@ -851,7 +897,10 @@ describe("compat matter reads when the workspace check fails", () => {
         ],
         nextCursor: null,
       });
-      const response = await COMPAT_TOOL_HANDLERS.search({
+      const response = await mcpToolHandler(
+        COMPAT_TOOL_SET,
+        "search",
+      )({
         args: { query: "promlčení" },
         context: createContext({ workspaceReadFails: true }),
       });
@@ -863,7 +912,10 @@ describe("compat matter reads when the workspace check fails", () => {
   });
 
   test("compat fetch answers with the internal failure envelope", async () => {
-    const response = await COMPAT_TOOL_HANDLERS.fetch({
+    const response = await mcpToolHandler(
+      COMPAT_TOOL_SET,
+      "fetch",
+    )({
       args: { id: ENTITY_ID },
       context: createContext({ workspaceReadFails: true }),
     });
@@ -883,7 +935,10 @@ describe("compat matter reads when the content read fails", () => {
         ],
         nextCursor: null,
       });
-      const response = await COMPAT_TOOL_HANDLERS.search({
+      const response = await mcpToolHandler(
+        COMPAT_TOOL_SET,
+        "search",
+      )({
         args: { query: "promlčení" },
         context: createContext({ contentReadFails: true }),
       });
@@ -895,7 +950,10 @@ describe("compat matter reads when the content read fails", () => {
   });
 
   test("compat fetch answers with the internal failure envelope", async () => {
-    const response = await COMPAT_TOOL_HANDLERS.fetch({
+    const response = await mcpToolHandler(
+      COMPAT_TOOL_SET,
+      "fetch",
+    )({
       args: { id: ENTITY_ID },
       context: createContext({ contentReadFails: true }),
     });
@@ -910,9 +968,12 @@ describe("compat fetch reaching the public corpus", () => {
   test("a decision answers with its court, docket, text and app url", async () => {
     await withCorpus(async () => {
       const payload = await run({
-        args: { id: `decision:${DECISION_ID}` },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.fetch,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "fetch",
+          )({ args: { id: `decision:${DECISION_ID}` }, context: callContext }),
       });
 
       expect(payload.id).toBe(`decision:${DECISION_ID}`);
@@ -931,9 +992,12 @@ describe("compat fetch reaching the public corpus", () => {
   test("a statute answers with its name and current text", async () => {
     await withCorpus(async () => {
       const payload = await run({
-        args: { id: `statute:${STATUTE_ELI}` },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.fetch,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "fetch",
+          )({ args: { id: `statute:${STATUTE_ELI}` }, context: callContext }),
       });
 
       expect(payload.source_url).toBe(statuteHit.sourceUrl);
@@ -950,9 +1014,15 @@ describe("compat fetch reaching the public corpus", () => {
       { featurePublicLaw: false, localDevOpen: false },
       async () => {
         const payload = await run({
-          args: { id: `decision:${DECISION_ID}` },
           context: createContext(),
-          handler: COMPAT_TOOL_HANDLERS.fetch,
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "fetch",
+            )({
+              args: { id: `decision:${DECISION_ID}` },
+              context: callContext,
+            }),
         });
 
         expect(payload.error?.code).toBe("feature_disabled");
@@ -964,9 +1034,12 @@ describe("compat fetch reaching the public corpus", () => {
   test("a malformed id is a validation_error whose hint names search", async () => {
     await withCorpus(async () => {
       const payload = await run({
-        args: { id: "29 Cdo 1234/2020" },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.fetch,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "fetch",
+          )({ args: { id: "29 Cdo 1234/2020" }, context: callContext }),
       });
 
       expect(payload.error?.code).toBe("validation_error");
@@ -989,9 +1062,12 @@ describe("compat fetch reaching the public corpus", () => {
       });
 
       const payload = await run({
-        args: { id: `decision:${DECISION_ID}` },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.fetch,
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "fetch",
+          )({ args: { id: `decision:${DECISION_ID}` }, context: callContext }),
       });
 
       expect(payload.error?.code).toBe("permission_denied");
@@ -1008,10 +1084,16 @@ describe("the law audience reaches no matter data", () => {
       });
 
       const payload = await run({
-        args: { query: "promlčení" },
         context,
-        handler: LAW_COMPAT_TOOL_HANDLERS.search,
         mode: "law",
+        call: async (callContext) =>
+          await mcpToolHandler(
+            LAW_COMPAT_TOOL_SET,
+            "search",
+          )({
+            args: { query: "promlčení" },
+            context: callContext,
+          }),
       });
 
       expect(payload.results?.map(({ id }) => id)).toEqual([
@@ -1027,10 +1109,13 @@ describe("the law audience reaches no matter data", () => {
   test("its fetch refuses a bare document uuid at the schema", async () => {
     await withCorpus(async () => {
       const payload = await run({
-        args: { id: ENTITY_ID },
         context: createContext({ searchProvider: forbiddenSearchProvider }),
-        handler: LAW_COMPAT_TOOL_HANDLERS.fetch,
         mode: "law",
+        call: async (callContext) =>
+          await mcpToolHandler(
+            LAW_COMPAT_TOOL_SET,
+            "fetch",
+          )({ args: { id: ENTITY_ID }, context: callContext }),
       });
 
       expect(payload.error?.code).toBe("validation_error");
@@ -1042,10 +1127,13 @@ describe("the law audience reaches no matter data", () => {
   test("its fetch reads a decision without touching matter content", async () => {
     await withCorpus(async () => {
       const payload = await run({
-        args: { id: `decision:${DECISION_ID}` },
         context: createContext({ searchProvider: forbiddenSearchProvider }),
-        handler: LAW_COMPAT_TOOL_HANDLERS.fetch,
         mode: "law",
+        call: async (callContext) =>
+          await mcpToolHandler(
+            LAW_COMPAT_TOOL_SET,
+            "fetch",
+          )({ args: { id: `decision:${DECISION_ID}` }, context: callContext }),
       });
 
       expect(payload.metadata?.kind).toBe("decision");
@@ -1070,10 +1158,13 @@ describe("the anonymized audience", () => {
       });
 
       const payload = await run({
-        args: { query: "promlčení" },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.search,
         mode: "anonymized",
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
       });
 
       expect(payload.results?.at(0)?.title).toBe("[REDACTED]");
@@ -1093,10 +1184,13 @@ describe("the anonymized audience", () => {
   test("leaves a fetched decision's text unredacted", async () => {
     await withCorpus(async () => {
       const payload = await run({
-        args: { id: `decision:${DECISION_ID}` },
         context: createContext(),
-        handler: COMPAT_TOOL_HANDLERS.fetch,
         mode: "anonymized",
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "fetch",
+          )({ args: { id: `decision:${DECISION_ID}` }, context: callContext }),
       });
 
       expect(payload.text).toContain("Rozsudek");
