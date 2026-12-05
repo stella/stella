@@ -3098,8 +3098,9 @@ const retryParkedItems = async ({
       isolatedReconciliationPart(lastError),
     ]),
   );
+  const settledKeys = new Set(heldItems.map(({ identityKey }) => identityKey));
   const outstanding = candidates.filter(
-    ({ identityKey }) => !held.has(identityKey),
+    ({ identityKey }) => !settledKeys.has(identityKey),
   );
   let ingestEndsAtMs = revisionAware
     ? undefined

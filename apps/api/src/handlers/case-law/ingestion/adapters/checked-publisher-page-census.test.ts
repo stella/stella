@@ -1421,7 +1421,7 @@ const STAND_IN_LISTING_ONLY = {
   "at-vwgh": true,
   "br-tjdft": true,
   "br-tst": false,
-  "coe-echr": true,
+  "coe-echr": false,
   "cz-isir": true,
   "cz-ns": true,
   "cz-ns-sbirka": true,
@@ -1616,12 +1616,13 @@ const hudocEnglishRow =
 
 const listingOnlyCrawlFixtures: readonly PageCase[] = [
   {
-    ...crawl("coe-echr", endpoint(/^\/app\/conversion\/docx\?/u), "no-zero"),
     path: "coe-echr/document",
-    prerequisite: (request) =>
-      hudocListing(request)
-        ? Response.json({ resultcount: 1, results: [hudocEnglishRow] })
-        : undefined,
+    zero: "no-zero",
+    matches: endpoint(/^\/app\/conversion\/docx\?/u),
+    run: async () =>
+      await adapter("coe-echr").reconciliation.buildDecision(hudocEnglishRow),
+    expectOutcome: (value) =>
+      expect(value).toMatchObject({ stopKind: "source_unreachable" }),
   },
   {
     // TST supplies the record and document in one response. A stand-in
