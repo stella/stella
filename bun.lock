@@ -2150,6 +2150,7 @@
       ".": "58.1.21",
       "ws": "8.23.0",
     },
+    "@expo/metro-file-map": "58.0.6",
     "@expo/router-server": "58.0.23",
     "@expo/ui": "58.0.29",
     "@expo/ws-tunnel": {
