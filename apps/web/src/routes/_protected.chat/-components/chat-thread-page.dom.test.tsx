@@ -768,10 +768,12 @@ const sharedThread = (via: "member" | "matter") =>
         {
           messageId: QUESTION_ID,
           author: OWNER_PERSON,
+          rewrite: null,
         },
         {
           messageId: ANSWER_ID,
           author: OWNER_PERSON,
+          rewrite: null,
         },
       ],
     },
@@ -1007,8 +1009,8 @@ const turnBy = (
       type: "shared" as const,
       owner: access === "owner" ? SELF_PERSON : OWNER_PERSON,
       authors: [
-        { messageId: QUESTION_ID, author: sender },
-        { messageId: ANSWER_ID, author: sender },
+        { messageId: QUESTION_ID, author: sender, rewrite: null },
+        { messageId: ANSWER_ID, author: sender, rewrite: null },
       ],
     },
   }) satisfies ThreadResponse;

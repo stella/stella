@@ -31,6 +31,7 @@ import acceptMessageRevision from "@/api/handlers/chat/messages/revisions/accept
 import getMessageRevisions from "@/api/handlers/chat/messages/revisions/list";
 import revertMessageRevision from "@/api/handlers/chat/messages/revisions/revert";
 import proposeMessageSpanEdit from "@/api/handlers/chat/messages/revisions/span-edit";
+import getMessageRewrites from "@/api/handlers/chat/messages/rewrites/list";
 import getOlderMessages from "@/api/handlers/chat/older-messages/list";
 import cancelQueuedChatMessage from "@/api/handlers/chat/queue/cancel";
 import enqueueChatMessage from "@/api/handlers/chat/queue/enqueue";
@@ -149,6 +150,9 @@ export const chatRoute = routes(
     "/threads/:threadId/messages/:messageId/revisions": {
       POST: acceptMessageRevision,
       GET: getMessageRevisions,
+    },
+    "/threads/:threadId/messages/:messageId/rewrites": {
+      GET: getMessageRewrites,
     },
     "/threads/:threadId/messages/:messageId/revisions/:revision/revert": {
       POST: revertMessageRevision,

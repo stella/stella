@@ -488,6 +488,7 @@
       "chatShareNotQueuedMessageSender": "Outra pessoa colocou esta mensagem na fila, então só ela pode alterá-la.",
       "chatShareNotSharedWithMatter": "Este chat não está mais compartilhado com o caso dele.",
       "chatShareOwnerOnly": "Só a pessoa proprietária deste chat pode fazer isso.",
+      "chatShareRewriteWhileQueued": "Há mensagens de outra pessoa aguardando na fila deste chat. Edite novamente quando forem enviadas ou removidas.",
       "chatShareScopeLocked": "Esta mensagem traria casos que alguém neste chat não pode abrir. Peça ao proprietário para remover essa pessoa do chat ou continue no seu próprio chat.",
       "chatShareScopeLockedMatters": "Nem todos neste chat podem abrir {matters}. Peça ao proprietário para remover do chat quem não pode abri-los ou continue no seu próprio chat.",
       "chatShareThreadHasNoMatter": "Este chat não pertence a nenhum caso, então não pode ser compartilhado com um caso. Compartilhe-o com pessoas específicas.",

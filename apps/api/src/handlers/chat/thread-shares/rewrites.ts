@@ -1,0 +1,345 @@
+import { panic } from "better-result";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import * as v from "valibot";
+
+import {
+  CHAT_MESSAGE_REWRITE_KINDS,
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatMessageRewriteKind,
+  type ChatMessageRewriteMark,
+  type ChatThreadPerson,
+} from "@stll/api-contract/chat-thread-shares";
+
+import { member, user as authUser } from "@/api/db/auth-schema";
+import {
+  CHAT_MESSAGE_REWRITE_FATE,
+  chatMessageRewrites,
+  chatMessages,
+  chatQueuedMessages,
+  chatTurns,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
+import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+
+// Rewriting a shared thread's history (an edit of a message, or a
+// regeneration of its answer) keeps what it replaced and removed, with the
+// person who sent the rewrite: whoever may write the thread may rewrite
+// anyone's message, and nothing anyone wrote or was answered is lost. A
+// thread shared with no one keeps none: its owner rewrites their own history.
+
+/**
+ * What a rewrite of a shared thread by `userId` waits for: another person's
+ * unsettled turn (running, or waiting on its sender's answer, which is
+ * theirs to give), or another person's queued messages, written after the
+ * history it would replace. Takes the thread lock: the caller's reservation
+ * takes it again, after this.
+ */
+export const sharedRewriteWaitsForOnTx = async ({
+  threadId,
+  tx,
+  userId,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+  userId: SafeId<"user">;
+}): Promise<"nothing" | "others-turn" | "others-queue"> => {
+  await lockChatThreadForTurnOnTx({ threadId, tx });
+  const othersTurn = await tx
+    .select({ id: chatTurns.id })
+    .from(chatTurns)
+    .where(
+      and(
+        eq(chatTurns.threadId, threadId),
+        inArray(chatTurns.status, [...ACTIVE_CHAT_TURN_STATUSES]),
+        ne(chatTurns.userId, userId),
+      ),
+    )
+    .limit(1);
+  if (othersTurn.length > 0) {
+    return "others-turn";
+  }
+  const othersQueued = await tx
+    .select({ id: chatQueuedMessages.id })
+    .from(chatQueuedMessages)
+    .where(
+      and(
+        eq(chatQueuedMessages.threadId, threadId),
+        ne(chatQueuedMessages.userId, userId),
+      ),
+    )
+    .limit(1);
+  return othersQueued.length > 0 ? "others-queue" : "nothing";
+};
+
+/** The refusal of a rewrite while other people's messages wait in the queue. */
+export const rewriteWhileOthersQueuedError = () =>
+  new HandlerError({
+    status: 409,
+    code: CHAT_THREAD_SHARE_REFUSAL_CODE.rewriteWhileQueued,
+    message:
+      "Someone else's messages are waiting in this chat's queue. Wait until they are sent, or ask them to remove theirs, then edit again.",
+  });
+
+/**
+ * Keep the message a rewrite replaces and the messages after it that it
+ * removes, as they stand, before the rewrite changes them: one row each under
+ * one rewrite id, with `editorUserId`, the person whose send makes the
+ * rewrite. A rewrite of someone else's message is audited, naming whose.
+ * The caller holds the thread lock.
+ */
+export const keepChatMessageRewriteOnTx = async ({
+  editorUserId,
+  kind,
+  recordAuditEvent,
+  removedMessageIds,
+  replacedMessageId,
+  threadId,
+  tx,
+  workspaceId,
+}: {
+  editorUserId: SafeId<"user">;
+  kind: ChatMessageRewriteKind;
+  recordAuditEvent: AuditRecorder;
+  removedMessageIds: readonly SafeId<"chatMessage">[];
+  replacedMessageId: SafeId<"chatMessage">;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+  workspaceId: SafeId<"workspace"> | null;
+}): Promise<void> => {
+  const messageIds = [replacedMessageId, ...removedMessageIds];
+  const kept = await tx
+    .select({
+      id: chatMessages.id,
+      role: chatMessages.role,
+      userId: chatMessages.userId,
+      content: chatMessages.content,
+      createdAt: chatMessages.createdAt,
+    })
+    .from(chatMessages)
+    .where(
+      and(
+        eq(chatMessages.threadId, threadId),
+        inArray(chatMessages.id, messageIds),
+      ),
+    )
+    .limit(messageIds.length);
+  if (kept.length === 0) {
+    return;
+  }
+  const rewriteId = createSafeId<"chatMessageRewrite">();
+  await tx.insert(chatMessageRewrites).values(
+    kept.map((message) => ({
+      rewriteId,
+      threadId,
+      messageId: message.id,
+      fate:
+        message.id === replacedMessageId
+          ? CHAT_MESSAGE_REWRITE_FATE.replaced
+          : CHAT_MESSAGE_REWRITE_FATE.removed,
+      kind,
+      role: message.role,
+      authorUserId: message.userId,
+      editorUserId,
+      content: message.content,
+      messageCreatedAt: message.createdAt,
+    })),
+  );
+  const others = [
+    ...new Set(
+      kept.flatMap((message) =>
+        message.userId === editorUserId ? [] : [message.userId],
+      ),
+    ),
+  ].toSorted();
+  if (others.length > 0) {
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
+      resourceId: replacedMessageId,
+      workspaceId,
+      metadata: {
+        threadId,
+        rewriteId,
+        rewriteKind: kind,
+        rewroteMessagesOf: others,
+      },
+    });
+  }
+};
+
+/**
+ * Members of the organization by id, with their display identity; anyone
+ * who left it is a `former_member` named by id alone. One statement.
+ */
+export const readChatThreadPeopleOnTx = async ({
+  organizationId,
+  tx,
+  userIds,
+}: {
+  organizationId: SafeId<"organization">;
+  tx: Pick<Transaction, "select">;
+  userIds: readonly string[];
+}): Promise<(id: SafeId<"user">) => ChatThreadPerson> => {
+  const wanted = [...new Set(userIds)];
+  const found =
+    wanted.length === 0
+      ? []
+      : await tx
+          .select({
+            id: authUser.id,
+            name: authUser.name,
+            image: authUser.image,
+          })
+          .from(authUser)
+          .innerJoin(
+            member,
+            and(
+              eq(member.userId, authUser.id),
+              eq(member.organizationId, organizationId),
+            ),
+          )
+          .where(inArray(authUser.id, wanted))
+          .limit(wanted.length);
+  const identities = new Map(found.map((row) => [row.id, row]));
+  return (id) => {
+    const identity = identities.get(id);
+    return identity === undefined
+      ? { type: "former_member", id }
+      : { type: "member", id, name: identity.name, image: identity.image };
+  };
+};
+
+/** The latest rewrite of each message, as one JSON column per page row. */
+export const latestRewriteColumn = (threadId: SafeId<"chatThread">) =>
+  sql<unknown>`(
+    SELECT json_build_object(
+      'rewriteId', r.rewrite_id,
+      'kind', r.kind,
+      'editorId', r.editor_user_id,
+      'editedAt', r.created_at
+    )
+    FROM ${chatMessageRewrites} r
+    WHERE r.thread_id = ${threadId}
+      AND r.message_id = ${chatMessages.id}
+      AND r.fate = ${CHAT_MESSAGE_REWRITE_FATE.replaced}
+    ORDER BY r.created_at DESC, r.id DESC
+    LIMIT 1
+  )`;
+
+const latestRewriteSchema = v.nullable(
+  v.object({
+    rewriteId: v.string(),
+    kind: v.picklist(CHAT_MESSAGE_REWRITE_KINDS),
+    editorId: v.nullable(v.string()),
+    editedAt: v.string(),
+  }),
+);
+
+type LatestRewrite = {
+  rewriteId: string;
+  kind: ChatMessageRewriteKind;
+  /** Null once the editor's account is gone. */
+  editorId: SafeId<"user"> | null;
+  editedAt: string;
+};
+
+/** The latest rewrite a page row read with {@link latestRewriteColumn}. */
+export const latestRewriteOf = (value: unknown): LatestRewrite | null => {
+  const parsed = v.safeParse(latestRewriteSchema, value);
+  if (!parsed.success) {
+    return panic("Invalid chat message rewrite column");
+  }
+  const rewrite = parsed.output;
+  return rewrite === null
+    ? null
+    : {
+        rewriteId: rewrite.rewriteId,
+        kind: rewrite.kind,
+        editorId:
+          rewrite.editorId === null
+            ? null
+            : brandPersistedUserId(rewrite.editorId),
+        editedAt: new Date(rewrite.editedAt).toISOString(),
+      };
+};
+
+/** A latest rewrite as the page names it. */
+export const rewriteMarkOf = (
+  rewrite: LatestRewrite,
+  personOf: (id: SafeId<"user">) => ChatThreadPerson,
+): ChatMessageRewriteMark => ({
+  rewriteId: rewrite.rewriteId,
+  kind: rewrite.kind,
+  editor: rewrite.editorId === null ? null : personOf(rewrite.editorId),
+  editedAt: rewrite.editedAt,
+});
+
+/** The most rewrites of one message one read returns, newest first. */
+const CHAT_MESSAGE_REWRITES_PAGE_SIZE = 20;
+
+/**
+ * The most kept messages one read returns: a rewrite of an early message in
+ * a long thread removed every message after it.
+ */
+const CHAT_MESSAGE_REWRITE_ROWS_MAX = 500;
+
+/**
+ * The rows of the latest {@link CHAT_MESSAGE_REWRITES_PAGE_SIZE} rewrites of
+ * `messageId`: each rewrite's replaced message and the messages it removed.
+ * Row security holds them to whoever may read the thread.
+ */
+export const readChatMessageRewriteRowsOnTx = async ({
+  messageId,
+  threadId,
+  tx,
+}: {
+  messageId: SafeId<"chatMessage">;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}) => {
+  const rewrites = tx
+    .select({ rewriteId: chatMessageRewrites.rewriteId })
+    .from(chatMessageRewrites)
+    .where(
+      and(
+        eq(chatMessageRewrites.threadId, threadId),
+        eq(chatMessageRewrites.messageId, messageId),
+        eq(chatMessageRewrites.fate, CHAT_MESSAGE_REWRITE_FATE.replaced),
+      ),
+    )
+    .orderBy(desc(chatMessageRewrites.createdAt), desc(chatMessageRewrites.id))
+    .limit(CHAT_MESSAGE_REWRITES_PAGE_SIZE);
+  return await tx
+    .select({
+      rewriteId: chatMessageRewrites.rewriteId,
+      messageId: chatMessageRewrites.messageId,
+      fate: chatMessageRewrites.fate,
+      kind: chatMessageRewrites.kind,
+      role: chatMessageRewrites.role,
+      authorUserId: chatMessageRewrites.authorUserId,
+      editorUserId: chatMessageRewrites.editorUserId,
+      content: chatMessageRewrites.content,
+      messageCreatedAt: chatMessageRewrites.messageCreatedAt,
+      createdAt: chatMessageRewrites.createdAt,
+    })
+    .from(chatMessageRewrites)
+    .where(
+      and(
+        eq(chatMessageRewrites.threadId, threadId),
+        inArray(chatMessageRewrites.rewriteId, rewrites),
+      ),
+    )
+    .orderBy(
+      desc(chatMessageRewrites.createdAt),
+      chatMessageRewrites.messageCreatedAt,
+      chatMessageRewrites.messageId,
+    )
+    .limit(CHAT_MESSAGE_REWRITE_ROWS_MAX);
+};

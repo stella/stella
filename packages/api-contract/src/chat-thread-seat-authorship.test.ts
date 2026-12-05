@@ -27,8 +27,8 @@ describe("message authors", () => {
       type: "shared",
       owner: OWNER,
       authors: [
-        { messageId: "message-1", author: OWNER },
-        { messageId: "message-2", author: FORMER_COLLEAGUE },
+        { messageId: "message-1", author: OWNER, rewrite: null },
+        { messageId: "message-2", author: FORMER_COLLEAGUE, rewrite: null },
       ],
     };
     const authorOf = messageAuthors(authorship);

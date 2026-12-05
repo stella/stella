@@ -488,6 +488,7 @@
       "chatShareNotQueuedMessageSender": "Ezt az üzenetet más tette sorba, ezért csak ő módosíthatja.",
       "chatShareNotSharedWithMatter": "Ez a csevegés már nincs megosztva az ügyével.",
       "chatShareOwnerOnly": "Ezt csak a csevegés tulajdonosa teheti meg.",
+      "chatShareRewriteWhileQueued": "A csevegés sorában valaki más üzenetei várakoznak. Szerkessze újra, amint elküldték vagy eltávolították őket.",
       "chatShareScopeLocked": "Ez az üzenet olyan ügyeket hozna be, amelyeket a csevegés valamelyik résztvevője nem nyithat meg. Kérje meg a tulajdonost, hogy távolítsa el őt a csevegésből, vagy folytassa a saját csevegésében.",
       "chatShareScopeLockedMatters": "Nem mindenki nyithatja meg a csevegésben ezeket: {matters}. Kérje meg a tulajdonost, hogy távolítsa el azokat, akik nem nyithatják meg, vagy folytassa a saját csevegésében.",
       "chatShareThreadHasNoMatter": "Ez a csevegés egyetlen ügyhöz sem tartozik, ezért nem osztható meg egy üggyel. Ossza meg inkább konkrét kollégákkal.",

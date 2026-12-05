@@ -3,7 +3,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { asc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract";
-import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
+import {
+  CHAT_MESSAGE_REWRITE_KIND,
+  CHAT_THREAD_CONTEXT_MODE,
+} from "@stll/api-contract/chat-thread-shares";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
@@ -304,7 +307,10 @@ describe("a regeneration of the latest user turn", () => {
         messageId: regenerated,
         type: "update",
       },
-      placement: CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite,
+      placement: {
+        type: CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite,
+        kind: CHAT_MESSAGE_REWRITE_KIND.regenerate,
+      },
       plannedContextMode: CHAT_THREAD_CONTEXT_MODE.private,
       plannedOnHistory: target.value.snapshot,
       recordAuditEvent: async () => await Promise.resolve(),
