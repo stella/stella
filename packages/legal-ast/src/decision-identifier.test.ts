@@ -147,7 +147,7 @@ describe("a printed list of case numbers", () => {
     (value, expected) => {
       const keys = normalizeUsDocketKeys(value);
       expect(keys).toEqual(expected);
-      expect(keys.flatMap(normalizeUsDocketKeys)).toEqual(keys);
+      expect(keys.flatMap((key) => normalizeUsDocketKeys(key))).toEqual(keys);
     },
   );
 
