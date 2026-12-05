@@ -44,7 +44,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use futures_util::StreamExt;
-use minisign_verify::{PublicKey, Signature};
+use minisign_verify::Signature;
 use reqwest::header::{ACCEPT, HeaderValue};
 use tauri::{AppHandle, Emitter, async_runtime};
 use tauri_plugin_notification::NotificationExt;
@@ -1045,13 +1045,17 @@ fn verify_update_package(
 
 /// Verifies `package` against `public_key` and requires the signature's
 /// trusted comment to bind `announced_version`.
+#[expect(
+  clippy::disallowed_types,
+  reason = "external-protocol: Tauri updater releases carry minisign (Ed25519) signatures"
+)]
 fn verify_signed_package(
   public_key: &str,
   package: &[u8],
   signature: &str,
   announced_version: &str,
 ) -> Result<(), String> {
-  let public_key = PublicKey::decode(&decode_base64_text(public_key)?)
+  let public_key = minisign_verify::PublicKey::decode(&decode_base64_text(public_key)?)
     .map_err(|error| format!("Updater public key is invalid: {error}"))?;
   let signature = Signature::decode(&decode_base64_text(signature)?)
     .map_err(|error| format!("Updater signature is invalid: {error}"))?;
@@ -1957,9 +1961,18 @@ mod tests {
   }
 
   #[test]
+  #[expect(
+    clippy::disallowed_types,
+    reason = "external-protocol: Tauri updater releases carry minisign (Ed25519) signatures"
+  )]
   fn the_release_public_key_is_configured_and_decodes() {
     let key = updater_public_key().expect("updater public key");
-    assert!(PublicKey::decode(&decode_base64_text(&key).expect("base64 key")).is_ok());
+    assert!(
+      minisign_verify::PublicKey::decode(
+        &decode_base64_text(&key).expect("base64 key")
+      )
+      .is_ok()
+    );
   }
 
   #[test]
