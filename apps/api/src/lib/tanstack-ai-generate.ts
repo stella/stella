@@ -418,17 +418,17 @@ export const providerRequestScope = ({
   onUnsentEnd:
     analytics === undefined
       ? undefined
-      : ({ abortSignal: signal, end, request }) => {
+      : (ended) => {
           // A caller's refusal is no model failure (`beforeEachDispatch`):
-          // the request ended as one that made no model request.
-          analytics.captureUnsentEnd({
-            abortSignal: signal,
-            request,
-            end:
-              end.type === "threw" && end.error instanceof DispatchRefusedError
-                ? { type: "returned" }
-                : end,
-          });
+          // the request made no model request and records nothing, whatever
+          // its signal did while the check ran.
+          if (
+            ended.end.type === "threw" &&
+            ended.end.error instanceof DispatchRefusedError
+          ) {
+            return;
+          }
+          analytics.captureUnsentEnd(ended);
         },
   generation,
 });

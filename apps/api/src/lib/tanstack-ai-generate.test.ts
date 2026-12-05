@@ -5496,8 +5496,10 @@ describe("a model request's failure is recorded once, after its last send", () =
 
   // The deadline falls while a request waits on its dispatch check, its
   // model resolved and nothing sent: whatever the check decides, the run
-  // never reaches the provider, so the request records one end before any
-  // send, a deadline failure, and the caller's catch records nothing.
+  // never reaches the provider. A check that admits leaves the request one
+  // end before any send, a deadline failure; one that refuses leaves it
+  // none, a refusal being no model failure whatever the signal did. The
+  // caller's catch records nothing either way.
   test.each(["refuses", "admits"] as const)(
     "a generation deadline during a request's dispatch check ends it once (check %s)",
     async (verdict) => {
@@ -5540,6 +5542,10 @@ describe("a model request's failure is recorded once, after its last send", () =
       family.captureError(failureOf(outcome));
 
       expect(providerRequests).toHaveLength(0);
+      if (verdict === "refuses") {
+        expect(analytics.events).toEqual([]);
+        return;
+      }
       expect(requestEvents()).toEqual([
         {
           event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
@@ -6035,25 +6041,37 @@ describe("a model request's failure is recorded once, after its last send", () =
 
   // The caller refuses the request's first dispatch: no model request
   // happened and the refusal is no model failure, so the request records
-  // nothing, the caller receives the refusal, and its catch adds nothing.
-  test("a request its caller refuses before its first dispatch records nothing", async () => {
-    const family = requestAnalytics();
+  // nothing, even when the caller aborted while its check ran; the caller
+  // receives the refusal, and its catch adds nothing.
+  test.each(["no abort", "an abort while the check runs"] as const)(
+    "a request its caller refuses before its first dispatch records nothing (%s)",
+    async (abort) => {
+      const family = requestAnalytics();
+      const controller = new AbortController();
 
-    const outcome = await settle(
-      async () =>
-        await generateTextForTestModel({
-          ...TEXT_REQUEST,
-          analytics: family,
-          beforeEachDispatch: async () =>
-            await Promise.resolve(Result.err("Consent withdrawn")),
-        }),
-    );
-    family.captureError(failureOf(outcome));
+      const outcome = await settle(
+        async () =>
+          await generateTextForTestModel({
+            ...TEXT_REQUEST,
+            abortSignal: controller.signal,
+            analytics: family,
+            beforeEachDispatch: async () => {
+              if (abort === "an abort while the check runs") {
+                controller.abort(
+                  new DOMException("The caller left", "AbortError"),
+                );
+              }
+              return await Promise.resolve(Result.err("Consent withdrawn"));
+            },
+          }),
+      );
+      family.captureError(failureOf(outcome));
 
-    expect(failureOf(outcome)).toBeInstanceOf(DispatchRefusedError);
-    expect(providerRequests).toHaveLength(0);
-    expect(analytics.events).toEqual([]);
-  });
+      expect(failureOf(outcome)).toBeInstanceOf(DispatchRefusedError);
+      expect(providerRequests).toHaveLength(0);
+      expect(analytics.events).toEqual([]);
+    },
+  );
 
   // The request's own failure only coincides with the abort its run fired:
   // the request fails with that error, which the caller receives, and is
