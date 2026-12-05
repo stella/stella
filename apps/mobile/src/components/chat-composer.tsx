@@ -19,6 +19,7 @@ import {
   DictationLevel,
   KeptDictationBar,
 } from "@/components/dictate-button";
+import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import { ThreadMatter } from "@/components/thread-matter";
 import { useChatAttachments } from "@/components/use-chat-attachments";
 import type { AttachmentNotice } from "@/components/use-chat-attachments";
@@ -510,6 +511,7 @@ function useNoticeText({
   const t = useTranslations("chat");
   const scanT = useTranslations("scan");
   const shareT = useTranslations("share");
+  const refusalText = useSharedChatRefusalText();
   if (dictationNotice !== undefined) {
     const dictationText = {
       denied: t("dictationDenied"),
@@ -539,8 +541,14 @@ function useNoticeText({
       "file-refused": t("sendFileRefused"),
       "file-not-anonymizable": t("sendFileNotAnonymizable"),
       "local-run-not-anonymizable": t("sendLocalRunNotAnonymizable"),
-    } as const satisfies Record<SendRefusal, string>;
-    return { of: "send", text: sendErrorText[sendError] };
+    } as const satisfies Record<Exclude<SendRefusal, object>, string>;
+    return {
+      of: "send",
+      text:
+        typeof sendError === "string"
+          ? sendErrorText[sendError]
+          : refusalText(sendError),
+    };
   }
   if (steerRefusal !== undefined) {
     const steerRefusalText = {

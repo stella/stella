@@ -13,10 +13,16 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
+import { ApiRequestError } from "./api-request";
+import { sendRefusal } from "./chat-attachments";
 import {
+  changeChatThreadShares,
   chatThreadAccessSchema,
   chatThreadAuthorshipSchema,
+  type ChatThreadShareChange,
   continueInOwnChat,
+  readChatThreadShares,
+  sharedChatRefusalOf,
 } from "./chat-thread-shares";
 
 const SESSION: StoredSession = {
@@ -139,5 +145,122 @@ describe("continuing a shared chat in the reader's own", () => {
       threadId: "t1",
     });
     expect(copy.isOk() ? copy.value : copy.error._tag).toBe("ApiRequestError");
+  });
+});
+
+describe("managing who can read a chat", () => {
+  test("reads the owner's shares, a matter share included", async () => {
+    const fetch: Fetch = async () =>
+      Response.json({
+        participants: [
+          {
+            userId: "user-2",
+            name: "Petra Harbrook",
+            email: "petra@example.com",
+            role: "cowork",
+            invitedByUserId: "user-1",
+            createdAt: "2026-12-01T08:00:00.000Z",
+          },
+        ],
+        matterShare: {
+          workspaceId: "matter-1",
+          role: "view",
+          invitedByUserId: "user-1",
+          createdAt: "2026-12-01T08:00:00.000Z",
+        },
+      });
+    const shares = await readChatThreadShares({
+      fetch,
+      matterId: "matter-1",
+      source: sourceFor(fetch),
+      threadId: "t1",
+    });
+    expect(shares.isOk() ? shares.value : shares.error._tag).toEqual({
+      participants: [
+        {
+          userId: "user-2",
+          name: "Petra Harbrook",
+          email: "petra@example.com",
+          role: "cowork",
+        },
+      ],
+      matterShare: { workspaceId: "matter-1", role: "view" },
+    });
+  });
+
+  test("sends each change to its own route, naming the chat's matter", async () => {
+    const calls: string[] = [];
+    const fetch: Fetch = async (input, init) => {
+      const body = typeof init?.body === "string" ? init.body : "-";
+      calls.push(`${init?.method ?? "GET"} ${input} ${body}`);
+      return Response.json({});
+    };
+    const changes: ChatThreadShareChange[] = [
+      { type: "addMember", userId: "user-2", role: "view" },
+      { type: "changeMemberRole", userId: "user-2", role: "cowork" },
+      { type: "removeMember", userId: "user-2" },
+      { type: "shareWithMatter", role: "cowork" },
+      { type: "stopSharingWithMatter" },
+      { type: "leave" },
+    ];
+    for (const change of changes) {
+      const done = await changeChatThreadShares({
+        change,
+        fetch,
+        matterId: "matter-1",
+        source: sourceFor(fetch),
+        threadId: "t1",
+      });
+      expect(done.isOk()).toBe(true);
+    }
+    const base = "https://stella.example.com/v1/chat/threads/t1";
+    const scope = "?workspaceId=matter-1";
+    expect(calls).toEqual([
+      `POST ${base}/shares${scope} {"userId":"user-2","role":"view"}`,
+      `PATCH ${base}/shares/members/user-2${scope} {"role":"cowork"}`,
+      `DELETE ${base}/shares/members/user-2${scope} -`,
+      `PUT ${base}/shares/matter${scope} {"role":"cowork"}`,
+      `DELETE ${base}/shares/matter${scope} -`,
+      `DELETE ${base}/shares/me${scope} -`,
+    ]);
+  });
+});
+
+describe("a shared chat's refusals", () => {
+  const refused = (code: string | undefined, refusal?: unknown) =>
+    new ApiRequestError({ message: "refused", status: 400, code, refusal });
+
+  test("names the matters a colleague cannot open", () => {
+    expect(
+      sharedChatRefusalOf(
+        refused("chat_share_invitee_lacks_matter_access", {
+          code: "chat_share_invitee_lacks_matter_access",
+          matters: [{ id: "m2", name: "Kupní smlouva" }],
+        }),
+      ),
+    ).toEqual({
+      type: "shared-chat",
+      code: "chat_share_invitee_lacks_matter_access",
+      matters: ["Kupní smlouva"],
+    });
+  });
+
+  test("takes a sender's full queue as a shared chat's refusal, and anything else as none", () => {
+    expect(sharedChatRefusalOf(refused("chat_queue_sender_full"))).toEqual({
+      type: "shared-chat",
+      code: "chat_queue_sender_full",
+      matters: [],
+    });
+    expect(sharedChatRefusalOf(refused("some_other_code"))).toBeNull();
+    expect(sharedChatRefusalOf(refused(undefined))).toBeNull();
+  });
+
+  test("tells a refused send apart from a plain failure", () => {
+    expect(sendRefusal(refused("chat_share_view_only"), false)).toEqual({
+      type: "shared-chat",
+      code: "chat_share_view_only",
+      matters: [],
+    });
+    expect(sendRefusal(refused(undefined), false)).toBe("failed");
   });
 });

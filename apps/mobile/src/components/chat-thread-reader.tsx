@@ -8,19 +8,28 @@ import { useTranslations } from "use-intl";
 import {
   canSendInThread,
   type ChatThreadSeat,
+  type QueuedMessageRights,
+  queuedMessageRights,
   threadPersonName,
   threadSeatOf,
   viewerActsOnTurn,
 } from "@stll/api-contract/chat-thread-seat";
-import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
+import {
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatThreadAccess,
+  type ChatThreadPerson,
+} from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { useOpenThread } from "@/components/open-thread";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
+import type { SendRefusal } from "@/state/chat-attachments";
 import type { ChatEntry, ChatMessagesPage } from "@/state/chat-messages";
 import { continueInOwnChat } from "@/state/chat-thread-shares";
+import { listMemberCandidates } from "@/state/matters";
+import type { MemberCandidate } from "@/state/matters";
 
 /**
  * Where the signed-in member sits in the thread, as its latest read says,
@@ -35,8 +44,18 @@ export const useThreadSeat = ({
   firstPage: Pick<ChatMessagesPage, "access" | "authorship">;
   source: AccessTokenSource;
 }): {
+  readonly access: ChatThreadAccess;
   readonly seat: ChatThreadSeat;
+  /** Whether anyone besides its owner reads the thread. */
+  readonly shared: boolean;
   readonly actsOn: (entry: ChatEntry | undefined) => boolean;
+  /** What the member may do with a message someone queued. */
+  readonly queuedRightsOf: (senderUserId: string) => QueuedMessageRights;
+  /**
+   * In a shared chat, the organization's members, read once, who name the
+   * queue's senders; undefined while no one else reads the chat.
+   */
+  readonly senders: Promise<readonly MemberCandidate[] | null> | undefined;
   readonly read: (
     page: Pick<ChatMessagesPage, "access" | "authorship">,
   ) => void;
@@ -45,11 +64,23 @@ export const useThreadSeat = ({
     access: firstPage.access,
     authorship: firstPage.authorship,
   });
+  const readSenders = async () => {
+    const members = await listMemberCandidates({ fetch, source });
+    // Without them, the queue just names no one.
+    return Result.isOk(members) ? members.value : null;
+  };
+  const [senders, setSenders] = useState<
+    Promise<readonly MemberCandidate[] | null> | undefined
+  >(firstPage.authorship.type === "shared" ? readSenders : undefined);
   // A session another transition owns names no one, so no turn is theirs.
   const viewerUserId = source.session()?.userId ?? "";
   const seat = threadSeatOf(access);
   return {
+    access,
     seat,
+    shared: authorship.type === "shared",
+    queuedRightsOf: (senderUserId) =>
+      queuedMessageRights({ seat, senderUserId, viewerUserId }),
     // A viewer acts on no turn, not even one they sent before their share
     // became view-only.
     actsOn: (entry) =>
@@ -59,11 +90,28 @@ export const useThreadSeat = ({
         authorOf: entry?.author ?? null,
         viewerUserId,
       }),
+    senders,
     read: (page) => {
       setPage({ access: page.access, authorship: page.authorship });
+      if (page.authorship.type === "shared" && senders === undefined) {
+        setSenders(readSenders());
+      }
     },
   };
 };
+
+/**
+ * Whether a co-worker's send was refused by the shared scope lock, so the
+ * composer offers the viewer's way out, Continue in my own chat; the
+ * notice itself says to ask the owner, so nobody else's send offers it.
+ */
+export const scopeLockedFor = (
+  seat: ChatThreadSeat,
+  refusal: SendRefusal | undefined,
+): boolean =>
+  seat.type === "cowork" &&
+  typeof refusal === "object" &&
+  refusal.code === CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked;
 
 type ThreadScope = {
   readonly matterId: string | undefined;

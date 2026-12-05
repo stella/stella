@@ -29,6 +29,25 @@ export const ChatThreadPersonMark = ({
   );
 };
 
+/**
+ * Who sent a message in a shared chat, or queued it: their mark and name,
+ * or that a former member did.
+ */
+export const ChatThreadPersonLine = ({
+  person,
+}: {
+  person: ChatThreadPerson;
+}) => {
+  const t = useTranslations("chat.share");
+  const name = threadPersonName(person);
+  return (
+    <View className="flex-row items-center gap-1.5">
+      <ChatThreadPersonMark person={person} />
+      <Text variant="caption">{name ?? t("formerMember")}</Text>
+    </View>
+  );
+};
+
 /** "Shared by …" for a chat someone else shared with the reader. */
 export const ChatThreadSharedBy = ({ owner }: { owner: ChatThreadPerson }) => {
   const t = useTranslations("chat.share");

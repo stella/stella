@@ -1,14 +1,18 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_THREAD_ACCESS_TYPE,
   CHAT_THREAD_PARTICIPANT_ROLES,
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
   CHAT_THREAD_SHARE_TARGETS,
   CHAT_THREAD_SHARING,
   type ChatThreadAccess,
   type ChatThreadAuthorship,
+  type ChatThreadParticipantRole,
   type ChatThreadPerson,
+  type ChatThreadShareRefusalCode,
 } from "@stll/api-contract/chat-thread-shares";
 
 import type { Fetch } from "@/connection/http";
@@ -102,3 +106,188 @@ export const continueInOwnChat = async ({
     );
     return Result.ok({ threadId: copy.threadId, title: copy.title });
   });
+
+const shareRoleSchema = v.picklist(CHAT_THREAD_PARTICIPANT_ROLES);
+
+const threadSharesSchema = v.object({
+  participants: v.array(
+    v.object({
+      userId: v.pipe(v.string(), v.minLength(1)),
+      name: v.string(),
+      email: v.string(),
+      role: shareRoleSchema,
+    }),
+  ),
+  matterShare: v.nullable(
+    v.object({ workspaceId: v.string(), role: shareRoleSchema }),
+  ),
+});
+
+/** Who the owner shared a thread with: named colleagues, and its matter. */
+export type ChatThreadShares = v.InferOutput<typeof threadSharesSchema>;
+
+/**
+ * Whether the thread is still seen by its owner alone. The first share of
+ * such a thread asks once, since everything said in it so far becomes
+ * readable to the people added.
+ */
+export const isPrivateThread = (shares: ChatThreadShares): boolean =>
+  shares.participants.length === 0 && shares.matterShare === null;
+
+type ThreadRequest = {
+  readonly fetch: Fetch;
+  readonly matterId: string | undefined;
+  readonly source: AccessTokenSource;
+  readonly threadId: string;
+};
+
+/** The owner's view of who can read their thread. */
+export const readChatThreadShares = async ({
+  fetch,
+  matterId,
+  source,
+  threadId,
+}: ThreadRequest): Promise<Result<ChatThreadShares, ApiError>> =>
+  await requestApi({
+    fetch,
+    path: `${threadPath(threadId)}/shares${scopeQuery(matterId)}`,
+    schema: threadSharesSchema,
+    source,
+  });
+
+/**
+ * One change the owner makes to who can read their thread, or a reader
+ * leaving a thread shared with them by name.
+ */
+export type ChatThreadShareChange =
+  | {
+      readonly type: "addMember";
+      readonly userId: string;
+      readonly role: ChatThreadParticipantRole;
+    }
+  | {
+      readonly type: "changeMemberRole";
+      readonly userId: string;
+      readonly role: ChatThreadParticipantRole;
+    }
+  | { readonly type: "removeMember"; readonly userId: string }
+  | {
+      readonly type: "shareWithMatter";
+      readonly role: ChatThreadParticipantRole;
+    }
+  | { readonly type: "stopSharingWithMatter" }
+  | { readonly type: "leave" };
+
+/** The request one change makes, under the thread's path. */
+export const shareChangeRequest = (
+  change: ChatThreadShareChange,
+): {
+  readonly body: unknown;
+  readonly method: "POST" | "PATCH" | "PUT" | "DELETE";
+  readonly path: string;
+} => {
+  switch (change.type) {
+    case "addMember":
+      return {
+        body: { userId: change.userId, role: change.role },
+        method: "POST",
+        path: "/shares",
+      };
+    case "changeMemberRole":
+      return {
+        body: { role: change.role },
+        method: "PATCH",
+        path: `/shares/members/${encodeURIComponent(change.userId)}`,
+      };
+    case "removeMember":
+      return {
+        body: undefined,
+        method: "DELETE",
+        path: `/shares/members/${encodeURIComponent(change.userId)}`,
+      };
+    case "shareWithMatter":
+      return {
+        body: { role: change.role },
+        method: "PUT",
+        path: "/shares/matter",
+      };
+    case "stopSharingWithMatter":
+      return { body: undefined, method: "DELETE", path: "/shares/matter" };
+    case "leave":
+      return { body: undefined, method: "DELETE", path: "/shares/me" };
+    default:
+      change satisfies never;
+      return panic("Unhandled chat thread share change");
+  }
+};
+
+/** Makes one change to who can read a thread. */
+export const changeChatThreadShares = async ({
+  change,
+  fetch,
+  matterId,
+  source,
+  threadId,
+}: ThreadRequest & {
+  readonly change: ChatThreadShareChange;
+}): Promise<Result<void, ApiError>> =>
+  await Result.gen(async function* () {
+    const { body, method, path } = shareChangeRequest(change);
+    yield* Result.await(
+      requestApi({
+        body,
+        fetch,
+        method,
+        path: `${threadPath(threadId)}${path}${scopeQuery(matterId)}`,
+        // Only whether it took matters; the sheet reads the shares again.
+        schema: v.unknown(),
+        source,
+      }),
+    );
+    return Result.ok(undefined);
+  });
+
+const namedMattersSchema = v.object({
+  matters: v.array(v.object({ name: v.string() })),
+});
+
+/**
+ * The refusals particular to a shared chat: a share change the server did
+ * not take, or a message a co-worker or viewer could not send.
+ */
+export type SharedChatRefusalCode =
+  ChatThreadShareRefusalCode | typeof CHAT_QUEUE_ERROR_CODE.senderFull;
+
+/** A shared chat's refusal, with the matters it names when it names any. */
+export type SharedChatRefusal = {
+  readonly type: "shared-chat";
+  readonly code: SharedChatRefusalCode;
+  readonly matters: readonly string[];
+};
+
+const SHARED_CHAT_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  ...Object.values(CHAT_THREAD_SHARE_REFUSAL_CODE),
+  CHAT_QUEUE_ERROR_CODE.senderFull,
+]);
+
+const isSharedChatRefusalCode = (code: string): code is SharedChatRefusalCode =>
+  SHARED_CHAT_REFUSAL_CODES.has(code);
+
+/** The shared chat's refusal an error is, or null for any other failure. */
+export const sharedChatRefusalOf = (
+  error: ApiError,
+): SharedChatRefusal | null => {
+  if (
+    error._tag !== "ApiRequestError" ||
+    error.code === undefined ||
+    !isSharedChatRefusalCode(error.code)
+  ) {
+    return null;
+  }
+  const named = v.safeParse(namedMattersSchema, error.refusal);
+  return {
+    type: "shared-chat",
+    code: error.code,
+    matters: named.success ? named.output.matters.map(({ name }) => name) : [],
+  };
+};

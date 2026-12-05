@@ -1,4 +1,5 @@
 import { Suspense, use, useRef, useState, useTransition } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { Result } from "better-result";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
@@ -13,10 +14,15 @@ import {
   type ChatThreadSendState,
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
+import type {
+  ChatThreadSeat,
+  QueuedMessageRights,
+} from "@stll/api-contract/chat-thread-seat";
 import { Loader } from "@stll/ui/loader";
 import { StellaMark } from "@stll/ui/stella-mark";
 import { Text } from "@stll/ui/text";
 
+import { useChangeListener } from "@/components/changes";
 import { ChatComposer } from "@/components/chat-composer";
 import type { ChatComposerHandle } from "@/components/chat-composer";
 import { ChatDraftDocuments } from "@/components/chat-draft-document";
@@ -28,8 +34,14 @@ import { ChatQueueList } from "@/components/chat-queue-list";
 import type { QueueThreadState } from "@/components/chat-queue-list";
 import {
   ChatThreadViewOnlyFooter,
+  ContinueInOwnChatButton,
+  scopeLockedFor,
   useThreadSeat,
 } from "@/components/chat-thread-reader";
+import {
+  ChatThreadShareBar,
+  SharedChatContextNotice,
+} from "@/components/chat-thread-share-bar";
 import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
 import { LocalRunRequestCard } from "@/components/local-run-request-card";
 import { PagingFooter, RetryButton } from "@/components/retry-button";
@@ -63,6 +75,7 @@ import {
 import type { PendingAnswer, PendingInput } from "@/state/chat-pending-input";
 import { answerEntry } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
+import type { MemberCandidate } from "@/state/matters";
 import { useAppColors } from "@/theme";
 
 const EMPTY_PAGE: ChatMessagesPage = {
@@ -300,7 +313,15 @@ const ThreadMessages = ({
   const [retry, setRetry] = useState(firstPage.retry);
   const [inputNotice, setInputNotice] = useState<InputNotice>();
   const composer = useRef<ChatComposerHandle>(null);
-  const { actsOn, read: readSeat, seat } = useThreadSeat({ firstPage, source });
+  const {
+    access,
+    actsOn,
+    queuedRightsOf,
+    read: readSeat,
+    seat,
+    senders,
+    shared,
+  } = useThreadSeat({ firstPage, source });
   const turn = useChatTurn({
     activeTurnId: firstPage.activeTurnId,
     activeTurnSteering: firstPage.activeTurnSteering,
@@ -382,6 +403,10 @@ const ThreadMessages = ({
     turn.steeringFromPage(latest.value.activeTurnSteering);
     return latest.value;
   };
+  // Shared or no longer: the thread says so as soon as its owner changes it.
+  useChangeListener(["chatShares"], () => {
+    void showStoredThread();
+  });
 
   /** The server did not take an answer to `asked`: the thread says why. */
   const answerRefused = (
@@ -493,18 +518,18 @@ const ThreadMessages = ({
     );
   }
 
-  const markFailureNotice =
-    markFailure === null ? null : (
-      <View style={styles.markFailure}>
-        <WriteFailureNotice
-          failure={markFailure}
-          message={t("markReadFailed")}
-        />
-      </View>
-    );
-
   return (
     <View style={styles.fill}>
+      <View style={screenStyles.readable}>
+        <ChatThreadShareBar
+          access={access}
+          stored={entries.length > 0}
+          matterId={matterId}
+          seat={seat}
+          source={source}
+          threadId={threadId}
+        />
+      </View>
       <FlatList
         contentContainerStyle={styles.content}
         data={[...shown].reverse()}
@@ -557,52 +582,127 @@ const ThreadMessages = ({
           )
         }
       />
+      <ThreadBottom
+        composer={composer}
+        editForm={edits.form}
+        markFailure={markFailure}
+        matterId={matterId}
+        onSend={send}
+        onSentByServer={followServerTurn}
+        queuedRightsOf={queuedRightsOf}
+        seat={seat}
+        senders={senders}
+        shared={shared}
+        source={source}
+        steerOffered={steerOffered}
+        threadId={threadId}
+        turn={turn}
+        waiting={pending !== null}
+      />
+    </View>
+  );
+};
+
+/**
+ * Under the thread: for a viewer, the footer that says who sends here and
+ * offers a chat of their own; for its owner or a co-worker, the queue and
+ * the message box, with a shared chat's notices above them, or the form of
+ * an edit in their place.
+ */
+const ThreadBottom = ({
+  composer,
+  editForm,
+  markFailure,
+  matterId,
+  onSend,
+  onSentByServer,
+  queuedRightsOf,
+  seat,
+  senders,
+  shared,
+  source,
+  steerOffered,
+  threadId,
+  turn,
+  waiting,
+}: {
+  composer: RefObject<ChatComposerHandle | null>;
+  editForm: ReactNode;
+  markFailure: ReturnType<typeof useMarkChatReadWhileOpen>;
+  matterId: string | undefined;
+  onSend: ReturnType<typeof sendRoutingOf>["send"];
+  onSentByServer: () => void;
+  queuedRightsOf: (senderUserId: string) => QueuedMessageRights;
+  seat: ChatThreadSeat;
+  senders: Promise<readonly MemberCandidate[] | null> | undefined;
+  shared: boolean;
+  source: AccessTokenSource;
+  steerOffered: boolean;
+  threadId: string;
+  turn: ReturnType<typeof useChatTurn>;
+  waiting: boolean;
+}) => {
+  const t = useTranslations("chat");
+  const markFailureNotice =
+    markFailure === null ? null : (
+      <View style={styles.markFailure}>
+        <WriteFailureNotice
+          failure={markFailure}
+          message={t("markReadFailed")}
+        />
+      </View>
+    );
+  if (seat.type === "view") {
+    return (
       <View style={screenStyles.readable}>
-        {seat.type === "view" ? (
-          <>
-            {markFailureNotice}
-            <ChatThreadViewOnlyFooter
-              matterId={matterId}
-              owner={seat.access.owner}
-              source={source}
-              threadId={threadId}
-            />
-          </>
-        ) : (
-          <>
-            {edits.form}
-            <View style={edits.form === null ? undefined : styles.hidden}>
-              {markFailureNotice}
-              <ChatQueueList
-                onEdit={(text) => {
-                  composer.current?.handBack(text);
-                }}
-                onSentByServer={followServerTurn}
-                source={source}
-                steerQueued={turn.steerQueued}
-                thread={queueThreadOf({
-                  busy: turn.busy,
-                  steerOffered,
-                  waiting: pending !== null,
-                })}
-                threadId={threadId}
-              />
-              <ChatComposer
-                busy={turn.busy}
-                canStop={turn.canStop}
-                dictated={undefined}
-                handle={composer}
-                onQueue={turn.queue}
-                onSend={send}
-                onSteer={steerOffered ? turn.steer : undefined}
-                onStop={turn.stop}
-                sendError={turn.sendError}
-                shareId={undefined}
-                steerRefusal={turn.steerRefusal}
-              />
-            </View>
-          </>
-        )}
+        {markFailureNotice}
+        <ChatThreadViewOnlyFooter
+          matterId={matterId}
+          owner={seat.access.owner}
+          source={source}
+          threadId={threadId}
+        />
+      </View>
+    );
+  }
+  return (
+    <View style={screenStyles.readable}>
+      {editForm}
+      <View style={editForm === null ? undefined : styles.hidden}>
+        {markFailureNotice}
+        {shared ? <SharedChatContextNotice /> : null}
+        {scopeLockedFor(seat, turn.sendError) ? (
+          <ContinueInOwnChatButton
+            matterId={matterId}
+            source={source}
+            threadId={threadId}
+          />
+        ) : null}
+        <ChatQueueList
+          onEdit={(text) => {
+            composer.current?.handBack(text);
+          }}
+          onSentByServer={onSentByServer}
+          rightsOf={queuedRightsOf}
+          senders={shared ? senders : undefined}
+          source={source}
+          steerQueued={turn.steerQueued}
+          thread={queueThreadOf({ busy: turn.busy, steerOffered, waiting })}
+          threadId={threadId}
+        />
+        <ChatComposer
+          busy={turn.busy}
+          canStop={turn.canStop}
+          dictated={undefined}
+          handle={composer}
+          onQueue={turn.queue}
+          onSend={onSend}
+          onSteer={steerOffered ? turn.steer : undefined}
+          onStop={turn.stop}
+          sendError={turn.sendError}
+          shareId={undefined}
+          steerRefusal={turn.steerRefusal}
+        />
       </View>
     </View>
   );
