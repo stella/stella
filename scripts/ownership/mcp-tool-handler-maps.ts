@@ -19,7 +19,6 @@ export default {
     specifiers: [
       "@/api/mcp/billing-tools",
       "@/api/mcp/capability-tools",
-      "@/api/mcp/compat-law-tools",
       "@/api/mcp/compat-tools",
       "@/api/mcp/document-tools",
       "@/api/mcp/feedback-tools",
@@ -44,7 +43,6 @@ export default {
       "DOCUMENT_TOOL_HANDLERS",
       "FEEDBACK_TOOL_HANDLERS",
       "KNOWLEDGE_TOOL_HANDLERS",
-      "LAW_COMPAT_TOOL_HANDLERS",
       "LEGAL_RESOLVE_TOOL_HANDLERS",
       "LEGISLATION_TOOL_HANDLERS",
       "MATTER_TOOL_HANDLERS",
