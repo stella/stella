@@ -86,16 +86,16 @@ case_law_replay_source_progress.last_completed_at       timestamptz  null       
 case_law_replay_source_progress.completed_rows          bigint       default,not null  case-law-replay.ts:278
 ```
 
-## case_law_replay_audit_events · `caseLawReplayAuditEvents` · case-law-replay.ts:342 · rls
+## case_law_replay_audit_events · `caseLawReplayAuditEvents` · case-law-replay.ts:343 · rls
 
 Independent of receipt FKs: audit history survives bounded receipt compaction.
 
 ```text
-case_law_replay_audit_events.id           text         not null          case-law-replay.ts:345
-case_law_replay_audit_events.source_id    safeUuid     fk,null           case-law-replay.ts:346
-case_law_replay_audit_events.service_id   text         not null          case-law-replay.ts:347
-case_law_replay_audit_events.action       text         not null          case-law-replay.ts:348
-case_law_replay_audit_events.resource_id  text         not null          case-law-replay.ts:349
-case_law_replay_audit_events.details      jsonb        not null          case-law-replay.ts:350
-case_law_replay_audit_events.created_at   timestamptz  default,not null  case-law-replay.ts:351
+case_law_replay_audit_events.id           text         not null          case-law-replay.ts:346
+case_law_replay_audit_events.source_id    safeUuid     fk,null           case-law-replay.ts:347
+case_law_replay_audit_events.service_id   text         not null          case-law-replay.ts:348
+case_law_replay_audit_events.action       text         not null          case-law-replay.ts:349
+case_law_replay_audit_events.resource_id  text         not null          case-law-replay.ts:350
+case_law_replay_audit_events.details      jsonb        not null          case-law-replay.ts:351
+case_law_replay_audit_events.created_at   timestamptz  default,not null  case-law-replay.ts:352
 ```
