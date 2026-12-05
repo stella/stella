@@ -132,6 +132,20 @@ describe(RULE, () => {
     ).toEqual([]);
   });
 
+  test("tells an object-rest copy from an alias of the state", async () => {
+    expect(
+      await lint(
+        [
+          'const { ...copy } = process.env;\ncopy.A = "x";',
+          'const { env: { ...envCopy } } = process;\nenvCopy.A = "x";',
+          'const alias = process.env;\nalias.A = "x";',
+          'const { ...host } = process;\nhost.env.A = "x";',
+          'import { env } from "@/api/env";\nconst { ...settings } = env;\nsettings.KILL_SWITCHES.chat = true;\nsettings.AI_PROVIDER = "openai";',
+        ].join("\n"),
+      ),
+    ).toEqual([6, 8, 11]);
+  });
+
   test("does not exempt a test just because it shares the owner name", async () => {
     expect(
       await lintSingleRule(RULE, 'process.env.A = "x";', {

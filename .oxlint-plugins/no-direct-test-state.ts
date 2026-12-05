@@ -62,6 +62,11 @@ type BindingSource = {
   expression: unknown;
   /** Property names from `expression` to the binding; null for an array slot. */
   keys: readonly (string | null)[];
+  /**
+   * `alias` binds the value at `keys` itself; `copy` (an object rest) binds a
+   * fresh object holding that value's own properties, whose values it shares.
+   */
+  binding: "alias" | "copy";
 };
 
 /**
@@ -72,28 +77,32 @@ type BindingSource = {
 const bindingSources = (identifier: ESTree.Node): BindingSource[] => {
   const sources: BindingSource[] = [];
   const keys: (string | null)[] = [];
+  let binding: BindingSource["binding"] = "alias";
   let node: ESTree.Node = identifier;
   for (let parent = node.parent; parent !== null; parent = node.parent) {
     if (parent.type === "AssignmentPattern") {
       if (parent.left === node) {
-        sources.push({ expression: parent.right, keys: [...keys] });
+        sources.push({ expression: parent.right, keys: [...keys], binding });
       }
     } else if (parent.type === "Property" && parent.value === node) {
       keys.unshift(getPropertyName(parent.key));
     } else if (parent.type === "ArrayPattern") {
       keys.unshift(null);
+    } else if (parent.type === "RestElement") {
+      // An array rest still holds the source's elements; an object rest
+      // copies the source object's remaining properties.
+      if (parent.parent.type === "ObjectPattern") {
+        binding = "copy";
+      }
     } else if (parent.type === "VariableDeclarator") {
       return parent.id === node
-        ? [...sources, { expression: parent.init, keys }]
+        ? [...sources, { expression: parent.init, keys, binding }]
         : sources;
     } else if (parent.type === "AssignmentExpression") {
       return parent.left === node
-        ? [...sources, { expression: parent.right, keys }]
+        ? [...sources, { expression: parent.right, keys, binding }]
         : sources;
-    } else if (
-      parent.type !== "ObjectPattern" &&
-      parent.type !== "RestElement"
-    ) {
+    } else if (parent.type !== "ObjectPattern") {
       return sources;
     }
     node = parent;
@@ -156,6 +165,32 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
     );
   };
 
+  /**
+   * Whether the binding sources take state, or an `env` read off an
+   * environment host, as their value.
+   */
+  const fromState = (
+    { expression, keys }: BindingSource,
+    seen: Set<Variable>,
+  ): boolean =>
+    isState(expression, new Set(seen)) ||
+    (keys.at(0) === "env" && isEnvironmentHost(expression));
+
+  /** A variable bound to an object-rest copy of state: its values are shared. */
+  const copiesState = (input: unknown, seen: Set<Variable>) => {
+    const node = unwrapExpression(input);
+    const variable = variableOf(node);
+    return (
+      variable !== null &&
+      !seen.has(variable) &&
+      sourcesOf(variable).some(
+        (source) =>
+          source.binding === "copy" &&
+          fromState(source, new Set([...seen, variable])),
+      )
+    );
+  };
+
   const isState = (input: unknown, seen = new Set<Variable>()): boolean => {
     const node = unwrapExpression(input);
     const binding = resolveImport(context, node);
@@ -170,7 +205,8 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
       return (
         (memberPropertyName(node) === "env" &&
           isEnvironmentHost(node.object)) ||
-        isState(node.object, seen)
+        isState(node.object, new Set(seen)) ||
+        copiesState(node.object, seen)
       );
     }
     if (!isIdentifierReference(node)) {
@@ -181,14 +217,13 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
       return false;
     }
     seen.add(variable);
+    // A copy is a new object: writing its own keys leaves the state alone.
     return sourcesOf(variable).some(
-      ({ expression, keys }) =>
-        isState(expression, new Set(seen)) ||
-        (keys.at(0) === "env" && isEnvironmentHost(expression)),
+      (source) => source.binding === "alias" && fromState(source, seen),
     );
   };
 
-  return { isGlobal, isState, variableOf };
+  return { isEnvironmentHost, isGlobal, isState, variableOf };
 };
 
 const testRegistration = (
@@ -273,12 +308,19 @@ export default eslintCompatPlugin({
         let fileSetup: ESTree.Node[] = [];
         let nestedFixtures: ESTree.Node[] = [];
 
-        const { isGlobal, isState, variableOf } = createStateResolver(context);
+        const { isEnvironmentHost, isGlobal, isState, variableOf } =
+          createStateResolver(context);
 
         const mutates = (input: unknown): boolean => {
           const node = unwrapExpression(input);
           if (node?.type === "MemberExpression") {
-            return isState(node.object) || isState(node);
+            // The target is state through its object, or it is an
+            // environment host's `env` itself (`process.env = {}`).
+            return (
+              isState(node.object) ||
+              (memberPropertyName(node) === "env" &&
+                isEnvironmentHost(node.object))
+            );
           }
           if (
             node?.type === "ObjectPattern" &&
