@@ -71,6 +71,7 @@ import {
   CoverageGeneratedAt,
   CoverageHeading,
   CoverageHero,
+  CoverageIngestionStatus,
   CoverageLayout,
   CoverageLegend,
   CoverageLegendRow,
@@ -205,16 +206,6 @@ export const CaseLawCoveragePage = ({
           })}
         </CoverageGeneratedAt>
       </CoverageHeading>
-      {/* Stated once for the page: every figure below dates from then. */}
-      {coverage.ingestionRun.state === "not-running" && (
-        <p className="text-muted-foreground text-sm">
-          {coverage.ingestionRun.lastEventAt === null
-            ? t("caseLaw.coverage.ingestionNotRunning")
-            : t("caseLaw.coverage.ingestionNotRunningSince", {
-                date: observedDate(coverage.ingestionRun.lastEventAt, format),
-              })}
-        </p>
-      )}
 
       <CoverageHero
         headline={
@@ -249,6 +240,15 @@ export const CaseLawCoveragePage = ({
         }
         legend={<CoverageLegendValues countries={coverage.countries} />}
       />
+
+      <CoverageIngestionStatus>
+        {coverage.ingestionRun.state === "not-running" &&
+          (coverage.ingestionRun.lastEventAt === null
+            ? t("caseLaw.coverage.ingestionNotRunning")
+            : t("caseLaw.coverage.ingestionNotRunningSince", {
+                date: observedDate(coverage.ingestionRun.lastEventAt, format),
+              }))}
+      </CoverageIngestionStatus>
 
       <CoverageCountryNavigation
         ref={measureCountryNavigation}
@@ -902,7 +902,7 @@ const MeasuredCompleteness = ({
   const percent = caseLawCompletenessPercent(counts);
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1 wrap-break-word">
       {percent === null ? (
         <span className="text-muted-foreground">{NO_VALUE}</span>
       ) : (

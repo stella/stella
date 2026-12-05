@@ -57,6 +57,9 @@ export const CaseLawCoveragePending = framePendingView(() => (
         </CoverageLegend>
       }
     />
+    <CoverageIngestionStatus>
+      <FaceLabelPending className="w-48" />
+    </CoverageIngestionStatus>
     <CoverageCountryNavigation
       phone={
         <SelectTriggerFace className="min-h-11 w-full sm:hidden">
@@ -108,6 +111,10 @@ export const CoverageHeading = ({
 
 export const CoverageGeneratedAt = ({ children }: PropsWithChildren) => (
   <p className="text-muted-foreground text-xs wrap-break-word">{children}</p>
+);
+
+export const CoverageIngestionStatus = ({ children }: PropsWithChildren) => (
+  <p className="text-muted-foreground min-h-5 text-sm">{children}</p>
 );
 
 export const CoverageHero = ({
