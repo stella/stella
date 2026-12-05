@@ -59,9 +59,9 @@ import {
   buildListingQuery,
   ecjRawParts,
   euEcjAdapter,
-  fetchDecisionsByCelex,
-  fetchNotice,
+  readDecisionsByCelex,
   readEcjFormexArchive,
+  readNotice,
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import type { EcjSparqlBinding } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
@@ -224,8 +224,8 @@ describe("notice publication outcomes", () => {
     expect(initial?.fulltext).toBe(retried?.fulltext);
     expect(retried?.judges).toBeUndefined();
   });
-  const readNotice = async (status: number) =>
-    fetchNotice({
+  const readNoticeStatus = async (status: number) =>
+    readNotice({
       celex: CELEX,
       languageUri: binding.language.value,
       signal: AbortSignal.timeout(1000),
@@ -234,7 +234,7 @@ describe("notice publication outcomes", () => {
     });
 
   test("a notice container without a work and expression is not a served branch", async () => {
-    const read = await fetchNotice({
+    const read = await readNotice({
       celex: CELEX,
       languageUri: binding.language.value,
       signal: AbortSignal.timeout(1000),
@@ -255,7 +255,7 @@ describe("notice publication outcomes", () => {
 
   for (const status of [404, 410] as const) {
     test(`HTTP ${status} states the notice is not published`, async () => {
-      expect((await readNotice(status)).unwrap()).toEqual({
+      expect((await readNoticeStatus(status)).unwrap()).toEqual({
         type: "not-published",
         status,
       });
@@ -264,7 +264,7 @@ describe("notice publication outcomes", () => {
 
   for (const status of [408, 429, 500, 502, 503, 504]) {
     test(`HTTP ${status} propagates a notice read failure`, async () => {
-      const result = await readNotice(status);
+      const result = await readNoticeStatus(status);
       expect(Result.isError(result)).toBe(true);
       if (!Result.isError(result)) {
         throw new TypeError("Expected a notice read failure");
@@ -279,7 +279,7 @@ describe("notice publication outcomes", () => {
     async (status) => {
       const startedAt = new Date("2023-12-12T12:00:00Z");
       setSystemTime(startedAt);
-      const read = await readNotice(status);
+      const read = await readNoticeStatus(status);
       if (status === 401 || status === 403) {
         expect(read.isErr() ? read.error : undefined).toBeInstanceOf(
           PublisherRateLimitRefusalError,
@@ -505,7 +505,7 @@ describe("notice publication outcomes", () => {
           : undefined;
       const decisions =
         page?.decisions ??
-        (await fetchDecisionsByCelex({
+        (await readDecisionsByCelex({
           celexNumbers: [CELEX],
           signal: new AbortController().signal,
         }));
@@ -591,7 +591,7 @@ describe("notice publication outcomes", () => {
             ).unwrap();
       const decisions =
         page?.decisions ??
-        (await fetchDecisionsByCelex({
+        (await readDecisionsByCelex({
           celexNumbers: [CELEX],
           signal: new AbortController().signal,
         }));
@@ -1079,7 +1079,7 @@ describe("notice publication outcomes", () => {
   );
 
   test("a published notice retains its bytes", async () => {
-    expect((await readNotice(200)).unwrap()).toEqual({
+    expect((await readNoticeStatus(200)).unwrap()).toEqual({
       type: "present",
       xml: noticeEn,
     });

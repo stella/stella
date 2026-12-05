@@ -63,6 +63,7 @@ import { isIngestionRecord } from "./internal-helpers";
 import type {
   CanaryPublisherPart,
   OrderedDocumentHoldState,
+  PartProbeTarget,
 } from "./ordered-document-hold-state";
 import type { ObservationDetail } from "./partial-observation";
 import {
@@ -710,6 +711,8 @@ export type SyncPage = {
   unreadItems?: readonly PageUnreadListedItem[] | undefined;
   /** One failed part whose revision the reconciliation retry owner tracks. */
   deferredParts?: readonly CrawlDeferredPart[];
+  /** A live part was served or definitively absent for this exact held document. */
+  resolvedPartHold?: { documentId: string; part: CanaryPublisherPart };
   /** Position before the unread row once the prefix has been applied. */
   unreadItemsHoldCursor?: string | undefined;
   /** One held listing position awaiting a complete document or a canary read. */
@@ -1340,6 +1343,7 @@ export type ReconciliationSlicePageOptions = {
  * document out of every later reconciliation.
  */
 export type PendingReconciliationPart = {
+  probeTarget?: PartProbeTarget;
   part: CanaryPublisherPart;
   failure: AdapterFetchError;
   outcome: StoredReadUnavailable;

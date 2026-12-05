@@ -17,6 +17,7 @@ import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy"
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
+  decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
   PUBLISHER_REQUEST,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -80,7 +81,9 @@ import {
   selectDocumentCanary,
 } from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
 import { parkIngestionFailureTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
+import { publisherRefusalHoldUntil } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -456,7 +459,7 @@ test("canary selection prefers proved presence and stamps historical absence onc
       (await decisionRow(sourceId, historical))?.id ??
       panic("Missing historical row");
     expect(await probe([knownId])).toEqual({
-      type: "none",
+      type: "removal-limit",
       removedIds: [historicalId],
       historicalPartAbsences: [historicalId],
     });
@@ -471,11 +474,596 @@ test("canary selection prefers proved presence and stamps historical absence onc
       removedIds: [],
       historicalPartAbsences: [],
     });
+    const legacy = "62022CJ0132:en";
+    await insertCanary({
+      sourceId,
+      documentId: legacy,
+      payload: { id: legacy },
+      createdAt: new Date("2023-12-04"),
+    });
+    const legacyId =
+      (await decisionRow(sourceId, legacy))?.id ?? panic("Expected legacy raw");
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRaw: "<html><body>The historical ruling.</body></html>" })
+      .where(eq(caseLawDecisions.id, legacyId));
+    expect(await probe([knownId])).toEqual({
+      type: "removal-limit",
+      removedIds: [legacyId],
+      historicalPartAbsences: [],
+      historicalNonEnvelopes: [legacyId],
+    });
+    expect(
+      (await decisionRow(sourceId, legacy))?.sourceRawPartPresence,
+    ).toEqual({
+      formex: "not-applicable",
+      notice: "not-applicable",
+    });
+    expect(await probe([knownId])).toEqual({
+      type: "none",
+      removedIds: [],
+      historicalPartAbsences: [],
+    });
     expect(asks).toEqual([{ id: known }]);
   } finally {
     await sourceLease.release();
   }
 });
+
+test.each(["recorded target", "legacy identity"] as const)(
+  "an exhausted reconciliation hold probes its oldest held part once with %s",
+  withLogicalPublisherWaits(async (address) => {
+    const now = new Date("2023-12-07T12:00:00Z");
+    setSystemTime(now);
+    const binding = EU_ECJ_BINDING;
+    const documentId = `${binding.celex.value}:en`;
+    const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ, "2023-12-07");
+    await db
+      .update(caseLawSources)
+      .set({
+        config: {
+          [ORDERED_DOCUMENT_HOLD_KEY]: {
+            origin: "reconciliation",
+            documentId,
+            canaryPart: "notice",
+            ...(address === "legacy identity"
+              ? {}
+              : {
+                  partProbeTarget: {
+                    type: "notice",
+                    celex: binding.celex.value,
+                    languageUri: binding.language.value,
+                  },
+                }),
+            marker: {
+              type: "document-held",
+              scope: "document",
+              stopKind: "source_unreachable",
+              consecutiveCycles: 1,
+              reason: "Notice unread",
+            },
+            removedCanaryIds: Array.from(
+              { length: MAX_DOCUMENT_CANARY_SKIPS },
+              () => createSafeId<"caseLawDecision">(),
+            ),
+            nextCanaryAt: now.toISOString(),
+          },
+        },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+    const pending = {
+      id: createSafeId<"caseLawReconciliationItem">(),
+      sourceId,
+      identityKey: `document:${documentId}`,
+      slice: "2023",
+      payload: { celex: binding.celex.value, language: "EN" },
+      attempts: 0,
+      lastError: RECONCILIATION_PART_RETRY.HELD,
+      nextAttemptAt: now,
+    };
+    await db.insert(caseLawReconciliationItems).values(pending);
+    const notice = await fixtureText("eu-ecj-notice-en.xml.gz");
+    const requests: string[] = [];
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+        if (pathname.endsWith("/sparql")) {
+          requests.push("listing");
+          return Response.json({ results: { bindings: [] } });
+        }
+        expect(pathname).toBe(`/resource/celex/${binding.celex.value}`);
+        requests.push("held notice");
+        return new Response(notice, {
+          headers: { "Content-Type": "application/xml" },
+        });
+      }),
+    );
+    expect(await runSourceCycle(sourceId)).toMatchObject({
+      outcome: "completed",
+      nextCursor: "2023-12-07",
+    });
+    expect(requests).toEqual(["held notice", "listing"]);
+    expect(
+      orderedDocumentHoldState((await sourceState(sourceId)).config),
+    ).toBeUndefined();
+    const [retry] = await db
+      .select()
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.id, pending.id));
+    expect(retry).toMatchObject({
+      attempts: pending.attempts,
+      lastError: pending.lastError,
+      nextAttemptAt: pending.nextAttemptAt,
+    });
+  }),
+);
+
+test.each(["crawl", "reconciliation", "both", "formex", "isolated"] as const)(
+  "EU reconciliation keeps the primary walk open under %s holds",
+  withLogicalPublisherWaits(async (origin) => {
+    const now = new Date("2023-12-07T12:00:00Z");
+    setSystemTime(now);
+    const binding = EU_ECJ_BINDING;
+    const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ, "2023-12-07");
+    const documentId = `${binding.celex.value}:en`;
+    const second = {
+      ...binding,
+      celex: { ...binding.celex, value: "62022CJ0129" },
+      ecli: { ...binding.ecli, value: "ECLI:EU:C:2023:952" },
+    };
+    if (origin !== "both") {
+      await db
+        .update(caseLawSources)
+        .set({
+          config: {
+            [ORDERED_DOCUMENT_HOLD_KEY]: {
+              origin: origin === "crawl" ? "crawl" : "reconciliation",
+              documentId: `${second.celex.value}:en`,
+              canaryPart: origin === "formex" ? "formex" : "notice",
+              nextCanaryAt: now.toISOString(),
+              marker: {
+                type: "document-held",
+                scope: "document",
+                stopKind: "source_unreachable",
+                consecutiveCycles: 1,
+                reason: "Notice unread",
+              },
+            },
+          },
+        })
+        .where(eq(caseLawSources.id, sourceId));
+    }
+    if (origin === "isolated") {
+      await db.insert(caseLawReconciliationItems).values({
+        id: createSafeId<"caseLawReconciliationItem">(),
+        sourceId,
+        identityKey: `document:${documentId}`,
+        slice: "2023",
+        payload: { celex: binding.celex.value, language: "EN" },
+        attempts: 2,
+        lastError: RECONCILIATION_PART_RETRY.NOTICE_ISOLATED,
+        nextAttemptAt: now,
+      });
+    }
+    const document = await fixtureText(
+      `eu-ecj/${binding.celex.value}.en.html.gz`,
+      "parsers",
+    );
+    const variants = origin === "both" ? [binding, second] : [binding];
+    let primaryReads = 0;
+    let partReads = 0;
+    let generalRefusals = 0;
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request, init?: RequestInit) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+        if (pathname.endsWith("/sparql")) {
+          const query =
+            new URLSearchParams(
+              typeof init?.body === "string" ? init.body : "",
+            ).get("query") ?? "";
+          if (query.includes("VALUES ?celex")) {
+            if (query.includes(second.celex.value)) {
+              generalRefusals++;
+              return new Response(null, {
+                status: 429,
+                headers: { "Retry-After": "60" },
+              });
+            }
+            return Response.json({ results: { bindings: [binding] } });
+          }
+          const rows = query.includes('"2023-12-01"') ? variants : [];
+          return Response.json({ results: { bindings: rows } });
+        }
+        if (pathname.includes("/resource/celex/")) {
+          partReads++;
+          return new Response(
+            "<html><body>Temporarily unavailable</body></html>",
+            { headers: { "Content-Type": "text/html" } },
+          );
+        }
+        expect(pathname).toContain("/resource/cellar/");
+        primaryReads++;
+        return new Response(document, {
+          headers: { "Content-Type": "application/xhtml+xml" },
+        });
+      }),
+    );
+    const reconciliation = euEcjAdapter.reconciliation;
+    const reconcile = async () =>
+      await runReconciliationWorkUnit({
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        sourceId,
+        reconciliation:
+          origin === "both"
+            ? { ...reconciliation, publisherRefusalHoldMs: 60_000 }
+            : reconciliation,
+        reparseStoredRaw: euEcjAdapter.reparseStoredRaw,
+        scopedDb,
+        now: () => now,
+        fetchDelayMs: 0,
+        sleep: async () => {},
+        sliceRetries: new Map(),
+      });
+    let outcome = await reconcile();
+    if (
+      origin === "isolated" &&
+      outcome.type === "worked" &&
+      outcome.summary.unit !== "parked-retries"
+    ) {
+      outcome = await reconcile();
+    }
+    expect(outcome).toMatchObject({
+      type: "worked",
+      summary: { written: 1, parked: 1, deferred: origin === "both" ? 1 : 0 },
+    });
+    expect(primaryReads).toBe(1);
+    expect(partReads).toBe(origin === "both" || origin === "formex" ? 1 : 0);
+    expect(generalRefusals).toBe(origin === "both" ? 1 : 0);
+    const primary = await decisionRow(sourceId, documentId);
+    expect(primary?.fulltext).toBeTruthy();
+    expect(partialObservationFromMetadata(primary?.metadata)?.detail).toBe(
+      "secondary-pending",
+    );
+    const source = await sourceState(sourceId);
+    expect(source.cursor).toBe("2023-12-07");
+    expect(orderedDocumentHoldState(source.config)).toMatchObject({
+      origin: origin === "crawl" ? "crawl" : "reconciliation",
+      canaryPart: origin === "formex" ? "formex" : "notice",
+    });
+    if (origin === "formex") {
+      expect(orderedDocumentHoldState(source.config)).toMatchObject({
+        documentId: `${second.celex.value}:en`,
+        nextCanaryAt: now.toISOString(),
+      });
+    }
+    if (origin === "isolated") {
+      const [retry] = await db
+        .select()
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+      expect(retry).toMatchObject({
+        status: "parked",
+        attempts: 2,
+        lastError: RECONCILIATION_PART_RETRY.NOTICE_ISOLATED,
+      });
+    }
+
+    if (origin === "both") {
+      expect(publisherRefusalHoldUntil(source.config, now.getTime())).toBe(
+        now.getTime() + 60_000,
+      );
+      expect(await readPublisherCooldown("cellar-eu")).not.toBeNull();
+    }
+  }),
+);
+
+test("an earlier EU variant cannot consume the held crawl row's notice permit", async () =>
+  await withLogicalPublisherWaits(async () => {
+    setSystemTime(new Date("2023-12-07T12:00:00Z"));
+    const binding = EU_ECJ_BINDING;
+    const earlier = {
+      ...binding,
+      celex: { ...binding.celex, value: "62022CJ0127" },
+      ecli: { ...binding.ecli, value: "ECLI:EU:C:2023:950" },
+    };
+    const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ, binding.date.value);
+    const heldId = `${binding.celex.value}:en`;
+    await db
+      .update(caseLawSources)
+      .set({
+        config: {
+          [ORDERED_DOCUMENT_HOLD_KEY]: {
+            origin: "crawl",
+            documentId: heldId,
+            canaryPart: "notice",
+            marker: {
+              type: "document-held",
+              scope: "document",
+              stopKind: "source_unreachable",
+              consecutiveCycles: 1,
+              reason: "Notice unread",
+            },
+          },
+        },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+    const document = await fixtureText(
+      `eu-ecj/${binding.celex.value}.en.html.gz`,
+      "parsers",
+    );
+    const notice = await fixtureText("eu-ecj-notice-en.xml.gz");
+    const formex = await fixtureText(
+      `eu-ecj/${binding.celex.value}.en.fmx.xml.gz`,
+      "parsers",
+    );
+    const reads: string[] = [];
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+        if (pathname.endsWith("/sparql")) {
+          return Response.json({ results: { bindings: [earlier, binding] } });
+        }
+        if (pathname.includes("/resource/celex/")) {
+          reads.push(pathname);
+          return new Response(notice, {
+            headers: { "Content-Type": "application/xml" },
+          });
+        }
+        if (pathname.endsWith("/DOC_1")) {
+          return new Response(formex, {
+            headers: { "Content-Type": "application/xml" },
+          });
+        }
+        return new Response(document, {
+          headers: { "Content-Type": "application/xhtml+xml" },
+        });
+      }),
+    );
+    expect(await runSourceCycle(sourceId)).toMatchObject({
+      outcome: "completed",
+      nextCursor: "2023-12-06",
+    });
+    expect(reads).toEqual([`/resource/celex/${binding.celex.value}`]);
+    expect(
+      orderedDocumentHoldState((await sourceState(sourceId)).config),
+    ).toBeUndefined();
+    expect(
+      (await decisionRow(sourceId, heldId))?.sourceRawPartPresence,
+    ).toEqual({ notice: "present", formex: "present" });
+    expect(
+      partialObservationFromMetadata(
+        (await decisionRow(sourceId, `${earlier.celex.value}:en`))?.metadata,
+      ).detail,
+    ).toBe("secondary-pending");
+  })(undefined));
+
+test.each(["gone", "not-located", "prerequisite-unread"] as const)(
+  "a held EU Formex part settles only from exact evidence: %s",
+  withLogicalPublisherWaits(async (shape) => {
+    setSystemTime(new Date("2023-12-07T12:00:00Z"));
+    const binding = EU_ECJ_BINDING;
+    const second = {
+      ...binding,
+      celex: { ...binding.celex, value: "62022CJ0127" },
+      ecli: { ...binding.ecli, value: "ECLI:EU:C:2023:950" },
+    };
+    const canary = {
+      ...binding,
+      celex: { ...binding.celex, value: "62022CJ0129" },
+      ecli: { ...binding.ecli, value: "ECLI:EU:C:2023:952" },
+    };
+    const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ, binding.date.value);
+    const heldId = `${binding.celex.value}:en`;
+    const onlyCanaryProvesRecovery = shape === "prerequisite-unread";
+    const document = await fixtureText(
+      `eu-ecj/${binding.celex.value}.en.html.gz`,
+      "parsers",
+    );
+    const notice = await fixtureText("eu-ecj-notice-en.xml.gz");
+    const formex = await fixtureText(
+      `eu-ecj/${binding.celex.value}.en.fmx.xml.gz`,
+      "parsers",
+    );
+    if (onlyCanaryProvesRecovery) {
+      await insertCanary({
+        sourceId,
+        documentId: `${canary.celex.value}:en`,
+        payload: canary,
+        createdAt: new Date("2023-12-06"),
+        parts: { notice, formex },
+        partPresence: { notice: "present", formex: "present" },
+      });
+    }
+    await db
+      .update(caseLawSources)
+      .set({
+        config: {
+          [ORDERED_DOCUMENT_HOLD_KEY]: {
+            origin: "crawl",
+            documentId: heldId,
+            canaryPart: "formex",
+            marker: {
+              type: "document-held",
+              scope: "document",
+              stopKind: "source_unreachable",
+              consecutiveCycles: onlyCanaryProvesRecovery
+                ? UNAVAILABLE_CYCLES_BEFORE_MARKING
+                : 1,
+              reason: "Formex unread",
+            },
+          },
+        },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+    let formexRequests = 0;
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request, init?: RequestInit) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+        if (pathname.endsWith("/sparql")) {
+          const query =
+            new URLSearchParams(
+              typeof init?.body === "string" ? init.body : "",
+            ).get("query") ?? "";
+          const walk = onlyCanaryProvesRecovery ? [second, binding] : [binding];
+          const bindings = query.includes("VALUES ?celex") ? [canary] : walk;
+          return Response.json({ results: { bindings } });
+        }
+        if (pathname.includes("/resource/celex/")) {
+          if (
+            onlyCanaryProvesRecovery &&
+            pathname.endsWith(binding.celex.value)
+          ) {
+            return new Response(
+              "<html><body>Temporarily unavailable</body></html>",
+              { headers: { "Content-Type": "text/html" } },
+            );
+          }
+          const variants = [second, canary];
+          const variant =
+            variants.find(({ celex }) => pathname.endsWith(celex.value)) ??
+            binding;
+          const xml = notice
+            .replaceAll(binding.celex.value, () => variant.celex.value)
+            .replaceAll(binding.ecli.value, () => variant.ecli.value);
+          return new Response(
+            shape === "not-located"
+              ? xml.replaceAll("fmx4", "other-rendition")
+              : xml,
+            { headers: { "Content-Type": "application/xml" } },
+          );
+        }
+        if (pathname.endsWith("/DOC_1")) {
+          formexRequests++;
+          return shape === "gone"
+            ? new Response(null, { status: 410 })
+            : new Response(formex, {
+                headers: { "Content-Type": "application/xml" },
+              });
+        }
+        return new Response(document, {
+          headers: { "Content-Type": "application/xhtml+xml" },
+        });
+      }),
+    );
+    expect(
+      await runSourceCycle(sourceId, undefined, undefined, {
+        ...corpus,
+        mode: "off",
+      }),
+    ).toMatchObject({
+      outcome: "completed",
+      nextCursor: "2023-12-06",
+    });
+    expect(formexRequests).toBe(shape === "not-located" ? 0 : 1);
+    expect(
+      orderedDocumentHoldState((await sourceState(sourceId)).config),
+    ).toBeUndefined();
+    if (onlyCanaryProvesRecovery) {
+      const retries = await db
+        .select({
+          identity: caseLawReconciliationItems.identityKey,
+          attempts: caseLawReconciliationItems.attempts,
+          lastError: caseLawReconciliationItems.lastError,
+        })
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+        .orderBy(caseLawReconciliationItems.identityKey);
+      expect(retries).toEqual([
+        {
+          identity: `document:${second.celex.value}:en`,
+          attempts: 0,
+          lastError: RECONCILIATION_PART_RETRY.HELD,
+        },
+        {
+          identity: `document:${heldId}`,
+          attempts: 1,
+          lastError: RECONCILIATION_PART_RETRY.FORMEX_ISOLATED,
+        },
+      ]);
+    } else {
+      const stored = await decisionRow(sourceId, heldId);
+      expect(stored?.fulltext).toBeTruthy();
+      const rawKey =
+        stored?.sourceRawS3Key ?? panic("Expected retained EU bytes");
+      const bytes =
+        (await readStoredRawFromS3(rawKey)).unwrap() ??
+        panic("Expected the retained EU envelope");
+      const raw = decodeSourceRawEnvelope(new TextDecoder().decode(bytes));
+      expect(raw?.["formex-state"]).toBe(`formex:${shape}`);
+    }
+  }),
+);
+
+test("affirmative absence releases a held EU notice without a decision row", async () =>
+  await withLogicalPublisherWaits(async () => {
+    setSystemTime(new Date("2023-12-07T12:00:00Z"));
+    const base = EU_ECJ_BINDING;
+    const binding = {
+      ...base,
+      ecli: { ...base.ecli, value: "ECLI:EU:X:2023:951" },
+    };
+    const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ, binding.date.value);
+    const documentId = `${binding.celex.value}:en`;
+    const hold = {
+      origin: "crawl",
+      documentId,
+      canaryPart: "notice",
+      marker: {
+        type: "document-held",
+        scope: "document",
+        stopKind: "source_unreachable",
+        consecutiveCycles: 1,
+        reason: "Notice unread",
+      },
+    };
+    await db
+      .update(caseLawSources)
+      .set({
+        config: { [ORDERED_DOCUMENT_HOLD_KEY]: hold },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+    const document = await fixtureText(
+      `eu-ecj/${base.celex.value}.en.html.gz`,
+      "parsers",
+    );
+    const requests: string[] = [];
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+        if (pathname.endsWith("/sparql")) {
+          requests.push("listing");
+          return Response.json({ results: { bindings: [binding] } });
+        }
+        if (pathname.includes("/resource/celex/")) {
+          requests.push("notice");
+          return new Response(null, { status: 410 });
+        }
+        requests.push("primary");
+        return new Response(document, {
+          headers: { "Content-Type": "application/xhtml+xml" },
+        });
+      }),
+    );
+    expect(await runSourceCycle(sourceId)).toMatchObject({
+      outcome: "completed",
+      nextCursor: "2023-12-06",
+    });
+    expect(requests).toEqual(["listing", "primary", "notice"]);
+    expect(await decisionRow(sourceId, documentId)).toBeUndefined();
+    expect(
+      orderedDocumentHoldState((await sourceState(sourceId)).config),
+    ).toBeUndefined();
+  })(undefined));
 
 test("a saved EU hold starts fresh when the unavailable surface changes", () => {
   const listing = listingOf("62022CJ0128:en");
@@ -1520,13 +2108,14 @@ describe("a listed item whose read stays unavailable", () => {
         const first = await reconcile(observedAt);
         expect(first).toMatchObject({
           type: "worked",
-          summary: { parked: 1, deferred: historicalStandIn ? 0 : 1 },
+          summary: { parked: historicalStandIn ? 1 : 2, deferred: 0 },
         });
         expect(requests.splice(0)).toEqual([
           ...Array.from({ length: 24 }, () => "month listing"),
           "identity retry",
           "manifestation",
           "notice",
+          ...(historicalStandIn ? [] : ["identity retry", "manifestation"]),
         ]);
         expect(
           orderedDocumentHoldState((await sourceState(sourceId)).config),
@@ -1619,16 +2208,24 @@ describe("a listed item whose read stays unavailable", () => {
           canaryAttempted: true,
           nextCanaryAt: new Date(canaryDue).toISOString(),
         });
+        phase = "reconciliation";
+        const heldRetries = [
+          "identity retry",
+          "manifestation",
+          "identity retry",
+          "manifestation",
+        ];
         for (const hours of [1, 4]) {
           const later = new Date(observedAt.getTime() + hours * 3_600_000);
           setSystemTime(later);
-          expect((await reconcile(later)).type).toBe("idle");
-          expect(requests.splice(0)).toEqual([]);
+          expect((await reconcile(later)).type).toBe("worked");
+          expect(requests.splice(0)).toEqual(heldRetries);
           expect(await queued()).toMatchObject({
             status: "parked",
             attempts: 0,
           });
         }
+        phase = "next-date";
         publishDuringHold = true;
         await db
           .update(caseLawSources)
@@ -1647,11 +2244,13 @@ describe("a listed item whose read stays unavailable", () => {
           _stellaPartialObservation: { detail: "secondary-pending" },
         });
         expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
-          parked: 2,
+          parked: 3,
           terminal: 0,
         });
-        expect((await reconcile(new Date(canaryDue - 1))).type).toBe("idle");
-        expect(requests.splice(0)).toEqual([]);
+        phase = "reconciliation";
+        expect((await reconcile(new Date(canaryDue - 1))).type).toBe("worked");
+        expect(requests.splice(0)).toEqual(heldRetries);
+        phase = "next-date";
         publishDuringHold = false;
         reconciliationRecovered = true;
         setSystemTime(canaryDue);
@@ -1675,6 +2274,10 @@ describe("a listed item whose read stays unavailable", () => {
         setSystemTime(resumedAt);
         expect((await reconcile(resumedAt)).type).toBe("worked");
         expect(requests.splice(0)).toEqual([
+          "identity retry",
+          "manifestation",
+          "notice",
+          "formex",
           "identity retry",
           "manifestation",
           "notice",

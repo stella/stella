@@ -1,0 +1,21 @@
+import type { OnlineMigrationEntry } from "../online-migration-entry";
+
+const indexForPart = (part: "notice" | "formex") => {
+  const name = `case_law_decisions_${part}_canary_idx`;
+  return {
+    introducedBy: "20261205230000_case_law_part_canary_indexes",
+    createSql: `CREATE INDEX CONCURRENTLY "${name}" ON public."case_law_decisions" USING btree ("source_id", "created_at", "id") WHERE "source_raw_part_presence" ->> '${part}' = 'present'`,
+    definitionBody: `ON public.case_law_decisions USING btree (source_id, created_at, id) WHERE ((source_raw_part_presence ->> '${part}'::text) = 'present'::text)`,
+    isUnique: false,
+    name,
+    tableName: "case_law_decisions",
+  };
+};
+
+export default {
+  id: "indexes-case-law-part-canaries",
+  revision: 1638,
+  lifecycle: "pending",
+  type: "indexes",
+  values: [indexForPart("notice"), indexForPart("formex")],
+} satisfies OnlineMigrationEntry;

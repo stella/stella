@@ -8,12 +8,12 @@ import { printError } from "@stll/errors";
 import { caseLawSources } from "@/api/db/schema";
 import {
   ECJ_LISTING_TIMEOUT_MS,
-  fetchDecisionsByCelex,
   isValidCelex,
   listCelexVariants,
+  readDecisionsByCelex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { heldPublisherPart } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
+import { withPublisherPartSource } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -324,7 +324,7 @@ const readCelexUnderLease = async (
   counts.variantsExpected += expected.length;
   const results = await sourceLease.beforeRemoteEffect(
     async () =>
-      await fetchDecisionsByCelex({
+      await readDecisionsByCelex({
         celexNumbers: [celex],
         signal: AbortSignal.timeout(CELEX_FETCH_TIMEOUT_MS),
       }),
@@ -436,10 +436,6 @@ const runCelexRefresh = async ({
 
   try {
     for (const celex of plan) {
-      if (heldPublisherPart(sourceLease.source.config) !== undefined) {
-        haltReason = "publisher-part-held";
-        break;
-      }
       if (runState.interrupted) {
         haltReason = "interrupted";
         break;
@@ -452,10 +448,10 @@ const runCelexRefresh = async ({
       lastVisited = celex;
       let celexFailed = false;
       try {
-        const { expected, results } = await readCelexUnderLease(
-          celex,
-          sourceLease,
-          counts,
+        const { expected, results } = await withPublisherPartSource(
+          ingestionDb,
+          source.id,
+          async () => await readCelexUnderLease(celex, sourceLease, counts),
         );
         if (results.length < expected.length) {
           // The missing variants stay stored as they were; the CELEX goes to

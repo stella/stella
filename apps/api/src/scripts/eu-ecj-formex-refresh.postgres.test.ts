@@ -13,9 +13,11 @@ import {
   StoredRawReadError,
   toPlainTextIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
+import { refreshEcjStoredFormex } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { writeOrderedDocumentHold } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -348,20 +350,29 @@ if (!databaseUrl || !runPostgresTests) {
     });
   });
 
-  test("dry outcomes take no write batch and can subsequently be applied", async () => {
+  test("dry outcomes take no source lease and can subsequently be applied", async () => {
     await withFixture(async (options, { ids, writes }) => {
-      const results = await runEcjFormexRefresh({
-        ...options,
-        apply: false,
-        acquireBatch: async () => {
-          throw new TypeError("Dry run acquired a write batch");
-        },
-      });
-      expect(results).toHaveLength(ids.length);
-      expect(results.every(({ outcome }) => outcome.startsWith("would-"))).toBe(
-        true,
-      );
-      expect(writes).toHaveLength(0);
+      const concurrentLease =
+        (await acquireCaseLawSourceIngestionLease({
+          scopedDb: options.ingestionDb,
+          sourceId: options.sourceId,
+        })) ?? panic("Expected the concurrent fixture lease");
+      try {
+        const results = await runEcjFormexRefresh({
+          ...options,
+          apply: false,
+          acquireBatch: async () => {
+            throw new TypeError("Dry run acquired a write batch");
+          },
+        });
+        expect(results).toHaveLength(ids.length);
+        expect(
+          results.every(({ outcome }) => outcome.startsWith("would-")),
+        ).toBe(true);
+        expect(writes).toHaveLength(0);
+      } finally {
+        await concurrentLease.release();
+      }
       expect(await runEcjFormexRefresh(options)).toHaveLength(ids.length);
       expect(writes).toHaveLength(1);
     });
@@ -404,14 +415,31 @@ if (!databaseUrl || !runPostgresTests) {
           }
         };
         let sends = 0;
+        const noticeBytes = await Bun.file(
+          new URL(
+            "../handlers/case-law/ingestion/adapters/__fixtures__/eu-ecj-notice-en.xml.gz",
+            import.meta.url,
+          ),
+        ).bytes();
+        const notice = new TextDecoder().decode(Bun.gunzipSync(noticeBytes));
         const batch = {
           ...options,
           apply,
           limit: 1,
-          refreshStoredFormex: async () => {
-            sends++;
-            return { type: "formex-gone" } as const;
-          },
+          readStoredRaw: async () =>
+            Result.ok(
+              new TextEncoder().encode(encodeSourceRawEnvelope({ notice })),
+            ),
+          refreshStoredFormex: async (
+            input: Parameters<typeof refreshEcjStoredFormex>[0],
+          ) =>
+            await refreshEcjStoredFormex({
+              ...input,
+              fetchFormex: async () => {
+                sends++;
+                return new Response(null, { status: 404 });
+              },
+            }),
         };
         await hold(true);
         await expectFailure(

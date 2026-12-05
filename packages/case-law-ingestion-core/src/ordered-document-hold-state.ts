@@ -11,6 +11,16 @@ export const MAX_DOCUMENT_CANARY_SKIPS = 32;
 const CANARY_PUBLISHER_PARTS = ["notice", "formex"] as const;
 export type CanaryPublisherPart = (typeof CANARY_PUBLISHER_PARTS)[number];
 
+const partProbeTarget = v.variant("type", [
+  v.object({
+    type: v.literal("notice"),
+    celex: v.string(),
+    languageUri: v.string(),
+  }),
+  v.object({ type: v.literal("formex"), manifestationUri: v.string() }),
+]);
+export type PartProbeTarget = v.InferOutput<typeof partProbeTarget>;
+
 const HOLD_ORIGINS = ["crawl", "reconciliation"] as const;
 export type DocumentHoldOrigin = (typeof HOLD_ORIGINS)[number];
 
@@ -21,6 +31,11 @@ const holdState = v.object({
   marker: heldDocumentMarker,
   canaryAttempted: v.optional(v.boolean()),
   nextCanaryAt: v.optional(v.string()),
+  partProbeTarget: v.optional(partProbeTarget),
+  recoveryProbe: v.optional(v.literal("held-part")),
+  recoveryProbeOutcome: v.optional(
+    v.picklist(["refused", "unavailable", "no-address"]),
+  ),
   removedCanaryIds: v.optional(
     v.pipe(v.array(v.string()), v.maxLength(MAX_DOCUMENT_CANARY_SKIPS)),
   ),

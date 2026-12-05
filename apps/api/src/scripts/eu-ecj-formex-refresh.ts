@@ -14,17 +14,14 @@ import {
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { heldPublisherPart } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
+import { withPublisherPartSource } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
-import {
-  type CaseLawSourceIngestionLease,
-  withCaseLawSourceIngestionLease,
-} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { iterateCursorPages } from "@/api/lib/pagination";
 
 import { hashArtifactBytes as rawDigest } from "./artifact-content-hash";
@@ -716,32 +713,18 @@ const visitRefreshBatch = async ({
   return null;
 };
 
-const visitRefreshBatchUnderLease = async (
+const visitFencedRefreshBatch = async (
   options: Omit<VisitRefreshBatchOptions, "beforeRemoteEffect">,
   ingestionDb: CaseLawIngestionHandle,
 ) => {
-  const visit = async (lease: CaseLawSourceIngestionLease) => {
-    if (heldPublisherPart(lease.source.config) === "formex") {
-      return inputError("Publisher Formex reads are held; retry after release");
-    }
-    return {
-      refusal: await visitRefreshBatch({
-        ...options,
-        beforeRemoteEffect: lease.beforeRemoteEffect,
-      }),
-    };
-  };
-  if (options.batch !== null) {
-    return (await visit(options.batch.sourceLease)).refusal;
-  }
-  const preview = await withCaseLawSourceIngestionLease(
-    { scopedDb: ingestionDb, sourceId: options.sourceId },
-    visit,
+  const beforeRemoteEffect =
+    options.batch?.sourceLease.beforeRemoteEffect ??
+    (async <T>(effect: () => Promise<T>): Promise<T> => await effect());
+  return await withPublisherPartSource(
+    ingestionDb,
+    options.sourceId,
+    async () => await visitRefreshBatch({ ...options, beforeRemoteEffect }),
   );
-  if (preview === null) {
-    return inputError("Source ingestion lease is held; retry later");
-  }
-  return preview.refusal;
 };
 
 type DurableResumeCursorOptions = {
@@ -935,7 +918,7 @@ export const runEcjFormexRefresh = async ({
       let refusal: Awaited<ReturnType<typeof visitRefreshBatch>> = null;
       try {
         // db-await-in-loop: exactly-once crash recovery requires ordered pipeline writes and fsynced row acknowledgments within this lease batch
-        refusal = await visitRefreshBatchUnderLease(
+        refusal = await visitFencedRefreshBatch(
           {
             identities,
             currentById,

@@ -1105,6 +1105,51 @@ test("publisher body reads must reach the owner outside the declared allowance m
   expect(allowanceHits.manifestation).toBeGreaterThan(0);
 });
 
+test("Cellar part requests only originate in the fenced adapter", async () => {
+  const partOwner = `${ADAPTER_SOURCE_ROOT}eu-ecj.ts`;
+  const senders: string[] = [];
+  for (const root of [
+    "apps/api/src/handlers/case-law/ingestion/",
+    "apps/api/src/scripts/",
+    "apps/api/scripts/",
+    "packages/case-law-adapters/src/",
+    "packages/case-law-ingestion-core/src/",
+  ]) {
+    const directory = fileURLToPath(new URL(root, repository));
+    for (const name of new Bun.Glob("**/*.ts").scanSync(directory)) {
+      if (name.endsWith(".test.ts") || name.includes("__fixtures__/")) {
+        continue;
+      }
+      const path = `${root}${name}`;
+      const text = await Bun.file(new URL(path, repository)).text();
+      if (
+        /notice=branch|type=fmx4|\/DOC_1\b|publications\.europa\.eu\/resource\/celex\//iu.test(
+          text,
+        )
+      ) {
+        senders.push(path);
+      }
+    }
+  }
+  expect(senders.toSorted()).toEqual([partOwner]);
+  const source = await Bun.file(new URL(partOwner, repository)).text();
+  const module = inspectPublisherModule(partOwner, source);
+  expect(
+    module.calls
+      .filter(
+        ({ callee }) => callee === "fetchNotice" || callee === "fetchFormex",
+      )
+      .map(({ scope, callee }) => [scope, callee])
+      .toSorted(),
+  ).toEqual([
+    ["readFormex", "fetchFormex"],
+    ["readNotice", "fetchNotice"],
+  ]);
+  expect(source).not.toMatch(
+    /export +(?:const|function) +fetch(?:Notice|Formex|DecisionsByCelex)\b/u,
+  );
+});
+
 test("the raw body rule finds an unchecked consumer beside a checked reader", () => {
   const module = inspectPublisherModule(
     "example.ts",

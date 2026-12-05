@@ -18,8 +18,8 @@ import {
   ECJ_LISTING_TIMEOUT_MS,
   type EcjCelexVariant,
   ecjSourceDocumentId,
-  fetchDecisionsByCelex,
   listEcjMonthVariants,
+  readDecisionsByCelex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import {
   type EcjBackfillJournalEntry,
@@ -29,7 +29,7 @@ import {
   runEcjLanguageBackfill,
 } from "@/api/handlers/case-law/ingestion/eu-ecj-language-backfill";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { heldPublisherPart } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
+import { withPublisherPartSource } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -318,20 +318,22 @@ const ingestVariantWith = ({
     if (sourceLease === null) {
       return { type: "retryable", reason: "no-ingestion-lease" };
     }
-    if (heldPublisherPart(sourceLease.source.config) !== undefined) {
-      return { type: "retryable", reason: "publisher-part-held" };
-    }
     try {
       const decisions = await sourceLease.beforeRemoteEffect(
         async () =>
-          await fetchDecisionsByCelex({
-            celexNumbers: [celex],
-            languages: [language],
-            signal: AbortSignal.any([
-              signal,
-              AbortSignal.timeout(VARIANT_FETCH_TIMEOUT_MS),
-            ]),
-          }),
+          await withPublisherPartSource(
+            ingestionDb,
+            sourceId,
+            async () =>
+              await readDecisionsByCelex({
+                celexNumbers: [celex],
+                languages: [language],
+                signal: AbortSignal.any([
+                  signal,
+                  AbortSignal.timeout(VARIANT_FETCH_TIMEOUT_MS),
+                ]),
+              }),
+          ),
       );
       const decision = decisions.at(0);
       if (decision === undefined) {

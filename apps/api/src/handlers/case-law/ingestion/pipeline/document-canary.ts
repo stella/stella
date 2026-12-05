@@ -8,6 +8,7 @@ import {
   ne,
   notExists,
   sql,
+  type SQLWrapper,
 } from "drizzle-orm";
 
 import {
@@ -30,10 +31,17 @@ import {
   type SourceRawPartPresence,
   sourceRawPartPresence,
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import type { Transaction } from "@/api/db/root";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
+import {
+  ecjHeldPartTargetFromRaw,
+  ecjLegacyNoticeProbeTarget,
+  probeEcjHeldPart,
+} from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import { withPublisherPartProbe } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -45,6 +53,28 @@ const MAX_CANARY_REMOVALS_PER_CYCLE = 3;
 // Match the whitespace trimmed by hasFullyReadDocument.
 const FULLTEXT_WHITESPACE =
   " \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+
+const completedDetail = (metadata: SQLWrapper) =>
+  sql`coalesce(jsonb_extract_path_text(${metadata}, ${PARTIAL_OBSERVATION_KEY}, ${PARTIAL_OBSERVATION_FIELD.DETAIL}), ${OBSERVATION_DETAIL.COMPLETE}) = ${OBSERVATION_DETAIL.COMPLETE}`;
+
+const presentPart = (presence: SQLWrapper, part: CanaryPublisherPart) =>
+  part === "notice"
+    ? sql`${presence} ->> 'notice' = 'present'`
+    : sql`${presence} ->> 'formex' = 'present'`;
+
+const partPresencePredicate = (
+  presence: SQLWrapper,
+  part: CanaryPublisherPart | undefined,
+  unknown: boolean,
+) => {
+  if (part === undefined) {
+    return undefined;
+  }
+  return unknown ? isNull(presence) : presentPart(presence, part);
+};
+
+const cycleCanaryLimit = (state: OrderedDocumentHoldState): number =>
+  state.origin === "reconciliation" ? 1 : MAX_CANARY_REMOVALS_PER_CYCLE;
 
 type CanaryOptions = {
   sourceId: SafeId<"caseLawSource">;
@@ -66,28 +96,46 @@ export const selectDocumentCanary = (
 ) => {
   const { removedCanaryIds = [] } = state;
   const row = caseLawDecisions;
-  const partPredicate =
-    presenceTier === "present"
-      ? sql`jsonb_extract_path_text(${row.sourceRawPartPresence}, ${requiredPart}) = 'present'`
-      : isNull(row.sourceRawPartPresence);
-  return tx
+  const limit =
+    candidateLimit ??
+    Math.min(
+      cycleCanaryLimit(state),
+      MAX_DOCUMENT_CANARY_SKIPS - removedCanaryIds.length,
+    );
+  const unknown = requiredPart !== undefined && presenceTier === "unknown";
+  // Before the pending online index is usable, skip the proved tier rather
+  // than applying its predicate to the full source cursor scan.
+  const partIndexReady =
+    requiredPart === undefined || unknown
+      ? undefined
+      : sql`exists (
+          select 1 from pg_catalog.pg_index
+          where indexrelid = to_regclass(${`public.case_law_decisions_${requiredPart}_canary_idx`})
+            and indisvalid
+        )`;
+  const hasText = sql`btrim(${row.fulltext}, ${FULLTEXT_WHITESPACE}) <> ''`;
+  const candidates = tx
     .select({
       id: row.id,
       documentId: row.sourceDocumentId,
       sourceRaw: row.sourceRaw,
       sourceRawS3Key: row.sourceRawS3Key,
       partPresence: row.sourceRawPartPresence,
+      createdAt: row.createdAt,
+      fulltext: row.fulltext,
+      metadata: row.metadata,
     })
     .from(row)
     .where(
       and(
         eq(row.sourceId, sourceId),
         isNotNull(row.fulltext),
-        sql`btrim(${row.fulltext}, ${FULLTEXT_WHITESPACE}) <> ''`,
+        unknown ? undefined : hasText,
         isNull(row.redactedAt),
-        sql`coalesce(jsonb_extract_path_text(${row.metadata}, ${PARTIAL_OBSERVATION_KEY}, ${PARTIAL_OBSERVATION_FIELD.DETAIL}), ${OBSERVATION_DETAIL.COMPLETE}) = ${OBSERVATION_DETAIL.COMPLETE}`,
+        unknown ? undefined : completedDetail(row.metadata),
         ne(row.sourceDocumentId, state.documentId),
-        requiredPart === undefined ? undefined : partPredicate,
+        partPresencePredicate(row.sourceRawPartPresence, requiredPart, unknown),
+        partIndexReady,
         notExists(reconciliationOwnsPart(tx, sourceId, row.sourceDocumentId)),
         removedCanaryIds.length === 0
           ? undefined
@@ -98,25 +146,38 @@ export const selectDocumentCanary = (
       ),
     )
     .orderBy(desc(row.createdAt), desc(row.id))
-    .limit(
-      candidateLimit ??
-        Math.min(
-          state.origin === "reconciliation" ? 1 : MAX_CANARY_REMOVALS_PER_CYCLE,
-          MAX_DOCUMENT_CANARY_SKIPS - removedCanaryIds.length,
-        ),
-    );
+    .limit(limit)
+    .as("canary_candidates");
+  return tx
+    .select({
+      id: candidates.id,
+      documentId: candidates.documentId,
+      sourceRaw: candidates.sourceRaw,
+      sourceRawS3Key: candidates.sourceRawS3Key,
+      partPresence: candidates.partPresence,
+      eligible: unknown
+        ? sql<boolean>`btrim(${candidates.fulltext}, ${FULLTEXT_WHITESPACE}) <> '' and ${completedDetail(candidates.metadata)}`
+        : sql<boolean>`true`,
+    })
+    .from(candidates)
+    .orderBy(desc(candidates.createdAt), desc(candidates.id))
+    .limit(limit);
 };
 
 type CanaryRead =
   | { type: "served" }
   | { type: "unavailable"; error?: AdapterFetchError }
-  | { type: "removed"; reason?: "historical-part-absent" };
+  | {
+      type: "removed";
+      reason?: "historical-part-absent" | "historical-not-an-envelope";
+    };
 
 export type DocumentCanaryOutcome = (
   Exclude<CanaryRead, { type: "removed" }> | { type: "none" | "removal-limit" }
 ) & {
   removedIds: SafeId<"caseLawDecision">[];
   historicalPartAbsences: SafeId<"caseLawDecision">[];
+  historicalNonEnvelopes?: SafeId<"caseLawDecision">[];
 };
 
 type ReadCanaryOptions = CanaryOptions & {
@@ -218,6 +279,8 @@ const stampHistoricalPartPresence = async ({
 
 const readCandidate = async ({
   candidate,
+  scopedDb,
+  sourceId,
   buildDecision,
   requiredPart,
   identityOfStoredListing,
@@ -226,7 +289,12 @@ const readCandidate = async ({
   stampPresence,
 }: Pick<
   ReadCanaryOptions,
-  "buildDecision" | "requiredPart" | "signal" | "withRemoteEffect"
+  | "buildDecision"
+  | "requiredPart"
+  | "signal"
+  | "withRemoteEffect"
+  | "scopedDb"
+  | "sourceId"
 > & {
   identityOfStoredListing: NonNullable<
     SourceReconciliation["identityOfStoredListing"]
@@ -235,6 +303,9 @@ const readCandidate = async ({
   candidate: CanaryCandidate;
   stampPresence: (presence: SourceRawPartPresence) => Promise<boolean>;
 }): Promise<CanaryRead> => {
+  if (!candidate.eligible) {
+    return { type: "removed" };
+  }
   let raw = candidate.sourceRaw;
   const storedRawKey = candidate.sourceRawS3Key;
   if (raw === null && storedRawKey !== null) {
@@ -252,7 +323,12 @@ const readCandidate = async ({
       new TextDecoder("utf-8", { fatal: true }).decode(bytes),
     );
     if (decoded.status === "error") {
-      return { type: "removed" };
+      if (requiredPart === undefined || candidate.partPresence !== null) {
+        return { type: "removed" };
+      }
+      return (await stampPresence(sourceRawPartPresence(null)))
+        ? { type: "removed", reason: "historical-not-an-envelope" }
+        : { type: "unavailable" };
     }
     raw = decoded.value;
   }
@@ -260,10 +336,13 @@ const readCandidate = async ({
   if (
     requiredPart !== undefined &&
     candidate.partPresence === null &&
-    parts !== null
+    raw !== null
   ) {
     if (!(await stampPresence(sourceRawPartPresence(parts)))) {
       return { type: "unavailable" };
+    }
+    if (parts === null) {
+      return { type: "removed", reason: "historical-not-an-envelope" };
     }
     if (!parts[requiredPart]) {
       return { type: "removed", reason: "historical-part-absent" };
@@ -288,7 +367,15 @@ const readCandidate = async ({
     try: async () =>
       await withRemoteEffect(async () => {
         signal.throwIfAborted();
-        return await buildDecision(payload.value, signal);
+        const build = async () => await buildDecision(payload.value, signal);
+        return requiredPart === undefined || candidate.documentId === null
+          ? await build()
+          : await withPublisherPartProbe(
+              scopedDb,
+              sourceId,
+              { part: requiredPart, documentId: candidate.documentId },
+              build,
+            );
       }),
     catch: (cause) => cause,
   });
@@ -308,9 +395,7 @@ const loadDocumentCanaryCandidates = async (
     return await selectDocumentCanary(tx, options);
   }
   const cap = Math.min(
-    options.state.origin === "reconciliation"
-      ? 1
-      : MAX_CANARY_REMOVALS_PER_CYCLE,
+    cycleCanaryLimit(options.state),
     MAX_DOCUMENT_CANARY_SKIPS - (options.state.removedCanaryIds?.length ?? 0),
   );
   const proven = await selectDocumentCanary(tx, {
@@ -341,6 +426,7 @@ export const readDocumentCanary = async ({
 }: ReadCanaryOptions): Promise<DocumentCanaryOutcome> => {
   const removedIds: SafeId<"caseLawDecision">[] = [];
   const historicalPartAbsences: SafeId<"caseLawDecision">[] = [];
+  const historicalNonEnvelopes: SafeId<"caseLawDecision">[] = [];
   if (
     identityOfStoredListing === undefined ||
     (state.removedCanaryIds?.length ?? 0) >= MAX_DOCUMENT_CANARY_SKIPS
@@ -358,6 +444,8 @@ export const readDocumentCanary = async ({
   for (const candidate of candidates) {
     const read = await readCandidate({
       candidate,
+      scopedDb,
+      sourceId,
       identityOfStoredListing,
       ...readOptions,
       stampPresence: async (presence) =>
@@ -370,10 +458,19 @@ export const readDocumentCanary = async ({
         }),
     });
     if (read.type !== "removed") {
-      return { ...read, removedIds, historicalPartAbsences };
+      return {
+        ...read,
+        removedIds,
+        historicalPartAbsences,
+        ...(historicalNonEnvelopes.length === 0
+          ? {}
+          : { historicalNonEnvelopes }),
+      };
     }
     if (read.reason === "historical-part-absent") {
       historicalPartAbsences.push(candidate.id);
+    } else if (read.reason === "historical-not-an-envelope") {
+      historicalNonEnvelopes.push(candidate.id);
     }
     removedIds.push(candidate.id);
   }
@@ -381,11 +478,107 @@ export const readDocumentCanary = async ({
     MAX_DOCUMENT_CANARY_SKIPS - (state.removedCanaryIds?.length ?? 0);
   return {
     type:
-      removedIds.length === MAX_CANARY_REMOVALS_PER_CYCLE &&
+      removedIds.length === cycleCanaryLimit(state) &&
       remaining > removedIds.length
         ? "removal-limit"
         : "none",
     removedIds,
     historicalPartAbsences,
+    ...(historicalNonEnvelopes.length === 0 ? {} : { historicalNonEnvelopes }),
   };
+};
+
+const retainedPartProbeTarget = async ({
+  scopedDb,
+  sourceId,
+  state,
+  signal,
+}: Pick<ReadCanaryOptions, "scopedDb" | "sourceId" | "state" | "signal">) => {
+  const part = state.canaryPart;
+  if (part === undefined) {
+    return undefined;
+  }
+  const row = caseLawDecisions;
+  const [stored] = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({ raw: row.sourceRaw, key: row.sourceRawS3Key })
+        .from(row)
+        .where(
+          and(
+            eq(row.sourceId, sourceId),
+            eq(row.sourceDocumentId, state.documentId),
+            isNull(row.redactedAt),
+          ),
+        )
+        .limit(1),
+  );
+  if (stored === undefined) {
+    return undefined;
+  }
+  if (stored.raw !== null) {
+    return ecjHeldPartTargetFromRaw(part, stored.raw);
+  }
+  if (stored.key === null) {
+    return undefined;
+  }
+  const read = await readStoredRawFromS3(stored.key, undefined, signal);
+  if (read.status === "error" || read.value === null) {
+    return undefined;
+  }
+  const bytes = read.value;
+  const raw = Result.try(() =>
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+  );
+  return raw.isOk() ? ecjHeldPartTargetFromRaw(part, raw.value) : undefined;
+};
+
+type HeldPartProbeOutcome =
+  | { type: "served" | "no-address" }
+  | { type: "refused" | "unavailable"; error?: AdapterFetchError };
+
+export const probeHeldCanaryPart = async (
+  options: Pick<
+    ReadCanaryOptions,
+    "scopedDb" | "sourceId" | "state" | "signal"
+  >,
+): Promise<HeldPartProbeOutcome> => {
+  const { scopedDb, sourceId, state, signal } = options;
+  const part = state.canaryPart;
+  if (part === undefined) {
+    return { type: "no-address" };
+  }
+  const target =
+    state.partProbeTarget ??
+    (await retainedPartProbeTarget(options)) ??
+    (part === "notice"
+      ? ecjLegacyNoticeProbeTarget(state.documentId)
+      : undefined);
+  if (target?.type !== part) {
+    return { type: "no-address" };
+  }
+  const attempt = await Result.tryPromise({
+    try: async () =>
+      await withPublisherPartProbe(
+        scopedDb,
+        sourceId,
+        { part, documentId: state.documentId },
+        async () => await probeEcjHeldPart(target, state.documentId, signal),
+      ),
+    catch: (error) => error,
+  });
+  const result = attempt.andThen((read) => read);
+  if (result.isErr()) {
+    const error = result.error;
+    return error instanceof AdapterFetchError
+      ? {
+          type:
+            error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+              ? "refused"
+              : "unavailable",
+          error,
+        }
+      : { type: "unavailable" };
+  }
+  return { type: result.value ? "served" : "unavailable" };
 };

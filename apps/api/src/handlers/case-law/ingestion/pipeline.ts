@@ -56,6 +56,7 @@ import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   type DocumentCanaryOutcome,
+  probeHeldCanaryPart,
   readDocumentCanary,
 } from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
 import {
@@ -63,7 +64,10 @@ import {
   ingestionFailureRecordIdentity,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence";
 import type { IngestionFailureRow } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
-import { withHeldPublisherPart } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
+import {
+  withPublisherPartProbe,
+  withPublisherPartSource,
+} from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -346,6 +350,21 @@ const cursorAfterPage = (
  * What a page asks the database to write: its decisions, supplements and
  * unread items.
  */
+const pageResolvedDocumentHold = (
+  page: SyncPage,
+  held: OrderedDocumentHoldState,
+): boolean => {
+  if (held.canaryPart !== undefined) {
+    return (
+      page.resolvedPartHold?.documentId === held.documentId &&
+      page.resolvedPartHold.part === held.canaryPart
+    );
+  }
+  return page.decisions.some(
+    ({ sourceDocumentId }) => sourceDocumentId === held.documentId,
+  );
+};
+
 const pageItemCount = ({
   decisions,
   supplements,
@@ -550,25 +569,33 @@ const runScopedIngestionPipeline = async ({
           if (deadline && !canStartCyclePage(deadline, pageTimeout)) {
             return { type: "budget-exhausted" } as const;
           }
+          const fetch = async () =>
+            await adapter.fetchPage(
+              fetchCursor,
+              publicationConfig,
+              pageSignal,
+              {
+                onDocumentObservation,
+                refreshPartRetries: async (items) =>
+                  await partRetries.refresh(
+                    items,
+                    orderedHold?.origin === "reconciliation",
+                  ),
+              },
+            );
+          const crawlHold =
+            orderedHold?.origin === "crawl" ? orderedHold : undefined;
+          const crawlPart = crawlHold?.canaryPart;
           const fetched = await Result.tryPromise({
             try: async () =>
-              await withHeldPublisherPart(
-                orderedHold,
-                async () =>
-                  await adapter.fetchPage(
-                    fetchCursor,
-                    publicationConfig,
-                    pageSignal,
-                    {
-                      onDocumentObservation,
-                      refreshPartRetries: async (items) =>
-                        await partRetries.refresh(
-                          items,
-                          orderedHold?.origin === "reconciliation",
-                        ),
-                    },
+              crawlPart === undefined || crawlHold === undefined
+                ? await withPublisherPartSource(scopedDb, source.id, fetch)
+                : await withPublisherPartProbe(
+                    scopedDb,
+                    source.id,
+                    { part: crawlPart, documentId: crawlHold.documentId },
+                    fetch,
                   ),
-              ),
             catch: (cause) => ({
               error: new AdapterFetchError({
                 message: cause instanceof Error ? cause.message : String(cause),
@@ -764,12 +791,15 @@ const runScopedIngestionPipeline = async ({
 
   const persistDocumentHold = async (
     nextHold: OrderedDocumentHoldState | null,
-    releasedHold?: OrderedDocumentHoldState,
+    recovery?: {
+      held: OrderedDocumentHoldState;
+      proof: "stored-canary" | "held-part";
+    },
   ): Promise<string | null> => {
     if (
       orderedHold?.origin === "reconciliation" &&
       nextHold?.origin !== "reconciliation" &&
-      releasedHold === undefined
+      recovery === undefined
     ) {
       return null;
     }
@@ -784,7 +814,13 @@ const runScopedIngestionPipeline = async ({
         leaseToken: sourceLease.leaseToken,
         state: nextHold,
       });
-      if (changed && releasedHold?.canaryPart !== undefined) {
+      const releasedHold = recovery?.held;
+      if (
+        changed &&
+        recovery?.proof === "stored-canary" &&
+        releasedHold !== undefined &&
+        releasedHold.canaryPart !== undefined
+      ) {
         const identityKey = listingIdentityKey({
           type: "document",
           sourceDocumentId: releasedHold.documentId,
@@ -858,6 +894,13 @@ const runScopedIngestionPipeline = async ({
         skipped: canary.historicalPartAbsences.length,
       });
     }
+    if (canary.historicalNonEnvelopes !== undefined) {
+      logger.info("case_law.ingestion.canary_historical_raw_not_enveloped", {
+        sourceId: source.id,
+        part: hold.canaryPart,
+        skipped: canary.historicalNonEnvelopes.length,
+      });
+    }
     return {
       ...hold,
       canaryAttempted:
@@ -895,10 +938,56 @@ const runScopedIngestionPipeline = async ({
       return;
     }
     const canary = await readStoredHoldCanary(held);
+    const noEligibleCanary = canary.type === "none";
+    const directly = noEligibleCanary && canary.removedIds.length === 0;
+    const direct = directly
+      ? await sourceLease.beforeRemoteEffect(
+          async () =>
+            await probeHeldCanaryPart({
+              scopedDb,
+              sourceId: source.id,
+              state: held,
+              signal: AbortSignal.timeout(pageTimeout),
+            }),
+        )
+      : undefined;
+    if (direct !== undefined) {
+      logger.info("case_law.ingestion.held_part_probe", {
+        sourceId: source.id,
+        part: held.canaryPart,
+        outcome: direct.type,
+        nextCanaryAt: scheduled.nextCanaryAt,
+      });
+    }
+    const {
+      recoveryProbe: _recoveryProbe,
+      recoveryProbeOutcome: _recoveryProbeOutcome,
+      ...next
+    } = stateAfterCanary(scheduled, canary);
+    const directCooldown =
+      direct?.type === "refused" && direct.error !== undefined
+        ? cooldownOf(direct.error)
+        : undefined;
     const failure =
-      canary.type === "served"
-        ? await persistDocumentHold(null, held)
-        : await persistDocumentHold(stateAfterCanary(scheduled, canary));
+      canary.type === "served" || direct?.type === "served"
+        ? await persistDocumentHold(null, {
+            held,
+            // A read of R itself proves recovery, but cannot distinguish an
+            // isolated failure of R from a wider outage.
+            proof: direct?.type === "served" ? "held-part" : "stored-canary",
+          })
+        : await persistDocumentHold({
+            ...next,
+            ...(noEligibleCanary
+              ? { recoveryProbe: "held-part" as const }
+              : {}),
+            ...(direct === undefined
+              ? {}
+              : { recoveryProbeOutcome: direct.type }),
+            ...(directCooldown === undefined
+              ? {}
+              : { marker: { ...next.marker, cooldownUntil: directCooldown } }),
+          });
     if (failure !== null) {
       haltReason = failure;
     }
@@ -910,7 +999,14 @@ const runScopedIngestionPipeline = async ({
     isolatedPart?: CanaryPublisherPart,
   ): Promise<string | null> => {
     const deferredParts = page.deferredParts ?? [];
-    const heldPart = deferredParts.at(-1);
+    const heldDocumentId = page.orderedDocumentHold?.state.documentId;
+    const heldIdentity =
+      heldDocumentId === undefined
+        ? null
+        : listingIdentityKey({
+            type: "document",
+            sourceDocumentId: heldDocumentId,
+          });
     for (const part of deferredParts) {
       // The held variant, when present, ends the ordered page. Only its
       // part gets the proof from this page's canary.
@@ -919,7 +1015,7 @@ const runScopedIngestionPipeline = async ({
         !(await partRetries.record(
           part,
           observedAt,
-          part === heldPart ? isolatedPart : undefined,
+          part.identityKey === heldIdentity ? isolatedPart : undefined,
         ))
       ) {
         termination = failedCycleTermination(
@@ -1341,9 +1437,7 @@ const runScopedIngestionPipeline = async ({
     }
     if (
       orderedHold !== undefined &&
-      page.decisions.some(
-        ({ sourceDocumentId }) => sourceDocumentId === orderedHold?.documentId,
-      )
+      pageResolvedDocumentHold(page, orderedHold)
     ) {
       const cleared = await persistDocumentHold(null);
       if (cleared !== null) {

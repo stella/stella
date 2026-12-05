@@ -11,7 +11,6 @@ import {
   type SourceRawParts,
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import { orderedDocumentHoldState } from "@stll/case-law-ingestion-core/ordered-document-hold";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256 } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -27,15 +26,15 @@ import type { Transaction } from "@/api/db/types";
 import {
   ECJ_LANGUAGES,
   euEcjAdapter,
-  fetchDecisionsByCelex,
   isValidCelex,
+  readDecisionsByCelex,
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { EU_ECJ_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj.metadata-urls";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
   isHeldPublisherPartDeferral,
-  withHeldPublisherPart,
+  withPublisherPartSource,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
@@ -368,12 +367,12 @@ const fetchFullCompletionCandidate = async (
       );
     }
     const partRead: NonNullable<
-      Parameters<typeof fetchDecisionsByCelex>[0]["partRead"]
+      Parameters<typeof readDecisionsByCelex>[0]["partRead"]
     > = {};
     const fetched = yield* Result.await(
       legacyOperation(
         async () =>
-          await fetchDecisionsByCelex({
+          await readDecisionsByCelex({
             celexNumbers: [celex],
             languages: [language],
             signal,
@@ -1559,11 +1558,9 @@ export const createEuCompletionRunner = (options: CompletionRunnerOptions) => {
           return Result.ok();
         });
       const context = { ...options, ...rowOptions, receipt, state, ensure };
-      const hold = orderedDocumentHoldState(
-        options.sourceLease()?.source.config ?? null,
-      );
-      const attempted = await withHeldPublisherPart(
-        hold,
+      const attempted = await withPublisherPartSource(
+        options.ingestionDb,
+        receipt.sourceId,
         async () => await runControlledCompletionRow(context),
       );
       if (state.refused) {

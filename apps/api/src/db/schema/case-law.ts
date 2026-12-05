@@ -976,6 +976,22 @@ const sourceContentChangedIndex = (t: {
     .on(t.sourceId, t.contentChangedAt, t.id)
     .where(isNotNull(t.contentChangedAt));
 
+const partCanaryIndexes = (t: {
+  sourceId: PgColumn;
+  createdAt: PgColumn;
+  id: PgColumn;
+  sourceRawPartPresence: SQLWrapper;
+}) => [
+  p
+    .index("case_law_decisions_notice_canary_idx")
+    .on(t.sourceId, t.createdAt, t.id)
+    .where(sql`${t.sourceRawPartPresence} ->> 'notice' = 'present'`),
+  p
+    .index("case_law_decisions_formex_canary_idx")
+    .on(t.sourceId, t.createdAt, t.id)
+    .where(sql`${t.sourceRawPartPresence} ->> 'formex' = 'present'`),
+];
+
 export const caseLawDecisions = p.pgTable(
   "case_law_decisions",
   {
@@ -1388,6 +1404,7 @@ export const caseLawDecisions = p.pgTable(
     p
       .index("case_law_decisions_source_generation_cursor_idx")
       .on(t.sourceId, t.createdAt, t.id),
+    ...partCanaryIndexes(t),
     p.index("case_law_decisions_source_id_page_idx").on(t.sourceId, t.id),
     sourceWithheldIndex(t),
     sourceContentChangedIndex(t),

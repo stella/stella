@@ -25,7 +25,7 @@ import {
   ecjCaseNumber,
   ecjListingIdentity,
   euEcjAdapter as ecjAdapter,
-  fetchDecisionsByCelex,
+  readDecisionsByCelex,
   SPARQL_LIMIT,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { tipWindowSlices } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
@@ -840,7 +840,7 @@ const variantDecisions = async (walk: "crawl" | "celex" | "reconciliation") => {
     case "crawl":
       return (await ecjAdapter.fetchPage("2024-01-18", {})).unwrap().decisions;
     case "celex":
-      return await fetchDecisionsByCelex({
+      return await readDecisionsByCelex({
         celexNumbers: [enBinding.celex.value],
         signal: new AbortController().signal,
       });
