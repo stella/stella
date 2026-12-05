@@ -1034,13 +1034,15 @@ export const readCorpusText = async (
     typeof error.code === "string" &&
     INVALID_ZSTD_FRAME_CODES.has(error.code)
   ) {
-    throw new StoredCorpusValidationError({
-      message: "Stored document text has an invalid compressed frame",
-      code: STORED_CORPUS_VALIDATION_CODE,
-      paths: ["$"],
-    });
+    return await Promise.reject(
+      new StoredCorpusValidationError({
+        message: "Stored document text has an invalid compressed frame",
+        code: STORED_CORPUS_VALIDATION_CODE,
+        paths: ["$"],
+      }),
+    );
   }
-  throw error;
+  return await Promise.reject(error);
 };
 
 export const readCorpusSections = async (

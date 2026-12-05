@@ -1762,8 +1762,8 @@ describe("a listed item whose read stays unavailable", () => {
         ).toBe(true);
       }
 
-      storedRawReader = (key) =>
-        Promise.resolve(
+      storedRawReader = async (key) =>
+        await Promise.resolve(
           listingFailure === "invalid UTF-8"
             ? Result.ok(Uint8Array.of(0xff))
             : Result.err(
