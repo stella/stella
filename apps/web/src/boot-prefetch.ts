@@ -35,9 +35,30 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { sameOriginAuthBaseUrl } from "@/lib/api-origins";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
 
-/** The early read's own stall budget: a stalled read must not hold the
- *  session read that waits on it longer than its own request would. */
-const BOOT_SESSION_TIMEOUT_MS = 8000;
+/**
+ * Stall budget for every auth request, and for the early session read.
+ *
+ * `require-fetch-timeout` only reaches first-party `fetch()` calls, so the
+ * auth client's own transport is the one hole in that invariant: a wedged
+ * connection (laptop sleep, network switch) leaves its promise pending
+ * forever. `_protected.tsx`'s `beforeLoad` awaits the role query through
+ * that transport, so an unbounded request there parks the route in its
+ * pending component: a full-screen loader with nothing logged.
+ *
+ * Bounding the request rather than racing the promise matters: an abort
+ * *settles* the query (as an error the prefetch swallows), so shell chrome
+ * still mounts against a resolved cache instead of a still-in-flight one.
+ *
+ * Deliberately below `CRITICAL_QUERY_TIMEOUT_MS` (10s) so the transport
+ * settles first and that outer race stays a backstop rather than the
+ * mechanism. Note this budget only bounds a single attempt: the boot
+ * queries in `routes/-queries.ts` opt out of retries so the worst case
+ * stays one budget rather than four plus backoff. A session read served by
+ * the early read waits at most this budget too, never one for each.
+ */
+export const AUTH_REQUEST_TIMEOUT_MS = 8000;
+
+const TIMEOUT_ERROR = "TimeoutError";
 
 const SESSION_READ_PATH = "/get-session";
 // better-auth's default `basePath`; the client is created with an origin only.
@@ -82,7 +103,7 @@ export const bootSessionScriptProps = ({
   src: BOOT_SESSION_SCRIPT,
   "data-session-url": sessionUrl,
   "data-accept-language": acceptLanguage,
-  "data-timeout-ms": String(BOOT_SESSION_TIMEOUT_MS),
+  "data-timeout-ms": String(AUTH_REQUEST_TIMEOUT_MS),
 });
 
 type DocumentBootSessionOptions = {
@@ -109,41 +130,127 @@ export const documentBootSessionScript = ({
 };
 
 let generation = 0;
+// The early read a session read is waiting on, so an auth mutation can end
+// the wait at once.
+let awaited: AbortController | undefined;
 
 const requestUrl = (input: string | URL | Request): URL =>
   new URL(input instanceof Request ? input.url : input, window.location.href);
 
+const fetchTimedOut = () => new DOMException("Fetch timed out", TIMEOUT_ERROR);
+
+const isTimeout = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  "name" in error &&
+  error.name === TIMEOUT_ERROR;
+
+/** What a session read does with the early read. */
+type BootPrefetchResult =
+  | { type: "response"; response: Response }
+  // The early read ran out of its budget or the caller gave up: the read
+  // fails as its own request would have.
+  | { type: "rejected"; error: unknown }
+  // Nothing usable: the request goes out itself.
+  | { type: "send" };
+
+const SEND = { type: "send" } as const satisfies BootPrefetchResult;
+
+/** Arms a timer and returns its cancel; tests inject their own clock. */
+type StartTimer = (onExpire: () => void, ms: number) => () => void;
+
+const startRealTimer: StartTimer = (onExpire, ms) => {
+  const timer = setTimeout(onExpire, ms);
+  return () => clearTimeout(timer);
+};
+
+type EarlyWait =
+  | BootSessionOutcome
+  | { type: "budget-spent" }
+  | { type: "caller-aborted"; reason: unknown };
+
+type TakeBootPrefetchOptions = {
+  /** The caller's own signal: an aborted caller is not held. */
+  signal?: AbortSignal | null | undefined;
+  startTimer?: StartTimer;
+};
+
 /**
- * The early session response for this auth GET, or null when the request
- * must go out itself (not the early read's request, already taken, voided
- * by an auth mutation, or the early read failed).
+ * What this auth GET does with the early session read. The first session
+ * read takes it (used or not); a matching one waits for it, at most one
+ * auth request budget from now. A network failure or an auth mutation
+ * meanwhile sends the request itself; a spent budget or an aborted caller
+ * fails the read, as its own request would.
  */
 export const takeBootPrefetch = async (
   input: string | URL | Request,
-): Promise<Response | null> => {
+  { signal, startTimer = startRealTimer }: TakeBootPrefetchOptions = {},
+): Promise<BootPrefetchResult> => {
+  const early = globalThis.stellaBootSession;
+  // Without an open read there is nothing to take (and no URL to resolve
+  // outside a browser); the first auth read closes it, so a script that
+  // runs late sends nothing.
+  if (early?.status !== "pending") {
+    globalThis.stellaBootSession = CLOSED;
+    return SEND;
+  }
   const url = requestUrl(input);
   if (!url.pathname.endsWith(SESSION_READ_PATH)) {
-    return null;
+    return SEND;
   }
-  const early = globalThis.stellaBootSession;
   globalThis.stellaBootSession = CLOSED;
-  if (early === undefined || early.status === "closed") {
-    return null;
-  }
   if (url.href !== requestUrl(early.url).href) {
     early.controller.abort();
-    return null;
+    return SEND;
   }
   const taken = generation;
-  const outcome = await early.outcome;
+  awaited = early.controller;
+  let cancelTimer: (() => void) | undefined;
+  let stopListening: (() => void) | undefined;
+  const waited = await Promise.race<EarlyWait>([
+    early.outcome,
+    new Promise((resolve) => {
+      cancelTimer = startTimer(
+        () => resolve({ type: "budget-spent" }),
+        AUTH_REQUEST_TIMEOUT_MS,
+      );
+    }),
+    new Promise((resolve) => {
+      if (!signal) {
+        return;
+      }
+      const onAbort = () =>
+        resolve({ type: "caller-aborted", reason: signal.reason });
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+      stopListening = () => signal.removeEventListener("abort", onAbort);
+    }),
+  ]);
+  cancelTimer?.();
+  stopListening?.();
+  awaited = undefined;
   if (taken !== generation) {
-    return null;
+    return SEND;
   }
-  switch (outcome.type) {
+  switch (waited.type) {
     case "response":
-      return outcome.response;
+      return { type: "response", response: waited.response };
+    case "budget-spent": {
+      const error = fetchTimedOut();
+      early.controller.abort(error);
+      return { type: "rejected", error };
+    }
+    case "caller-aborted":
+      early.controller.abort(waited.reason);
+      return { type: "rejected", error: waited.reason };
     case "failed":
-      getAnalytics().captureError(outcome.error, {
+      if (isTimeout(waited.error)) {
+        return { type: "rejected", error: waited.error };
+      }
+      getAnalytics().captureError(waited.error, {
         fingerprintKey: "bootSessionRead:failure",
         scope: {
           type: "request",
@@ -151,21 +258,28 @@ export const takeBootPrefetch = async (
           routeTemplate: `${AUTH_BASE_PATH}${SESSION_READ_PATH}`,
         },
       });
-      return null;
+      return SEND;
     default:
-      outcome satisfies never;
+      waited satisfies never;
       return panic("Unknown boot session read outcome");
   }
 };
 
-/** Drop the early read. Called on any auth mutation so a pre-mutation
- *  response can never satisfy a post-mutation read. */
+/**
+ * Close the early read. Called whenever the session may have changed since
+ * the document started it (an auth mutation, another tab's sign-in or
+ * sign-out, a page restored from the back/forward cache), so a stale
+ * response can never satisfy a later read; a read waiting on it sends its
+ * own request at once.
+ */
 export const discardBootPrefetch = (): void => {
   generation += 1;
   const early = globalThis.stellaBootSession;
   if (early?.status === "pending") {
     early.controller.abort();
   }
+  awaited?.abort();
+  awaited = undefined;
   globalThis.stellaBootSession = CLOSED;
 };
 

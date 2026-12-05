@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient } from "@tanstack/react-query";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -9,6 +10,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
 const {
+  AUTH_REQUEST_TIMEOUT_MS,
   bootSessionScriptProps,
   discardBootPrefetch,
   documentBootSessionScript,
@@ -17,11 +19,14 @@ const {
 } = await import("@/boot-prefetch");
 const { fetchSession } = await import("@/lib/auth-queries");
 const { browserAuthBaseUrl } = await import("@/lib/api-origins");
+const { installSessionChangeListener } =
+  await import("@/lib/account/session-change-listener");
 
 /**
  * The document's early session read stands in for the auth client's own
  * request, so a stale or foreign response must never reach a session read
- * that would not have received it. Each guard gets a test against the real
+ * that would not have received it, and waiting on it must never cost more
+ * than the read's own request would. Each guard gets a test against the real
  * auth client and the script the document runs.
  */
 
@@ -29,13 +34,32 @@ const SCRIPT = readFileSync(
   path.join(import.meta.dir, "..", "public", "session-prefetch-init.js"),
   "utf-8",
 );
+const HANDOFF_SCRIPT = readFileSync(
+  path.join(import.meta.dir, "..", "public", "handoff-init.js"),
+  "utf-8",
+);
 const SESSION = { session: { id: "session-1" }, user: { id: "user-1" } };
+const SESSION_URL = sessionReadUrl(browserAuthBaseUrl());
 
 type SentRequest = { url: string; init: RequestInit | undefined };
 
+const answer = async () => await Promise.resolve(Response.json(SESSION));
+/** A request that never answers, and rejects as fetch does when aborted. */
+const stall = async ({ init }: SentRequest) =>
+  await new Promise<Response>((_resolve, reject) => {
+    const signal = init?.signal;
+    signal?.addEventListener("abort", () => {
+      const reason: unknown = signal.reason;
+      reject(
+        reason instanceof Error
+          ? reason
+          : new DOMException("The request was aborted", "AbortError"),
+      );
+    });
+  });
+
 let sent: SentRequest[] = [];
-let respond: (request: SentRequest) => Promise<Response> = async () =>
-  await Promise.resolve(Response.json(SESSION));
+let respond: (request: SentRequest) => Promise<Response> = answer;
 
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
@@ -58,7 +82,7 @@ afterEach(() => {
   globalThis.takeStellaHandoff = undefined;
   globalThis.location.hash = "";
   sent = [];
-  respond = async () => await Promise.resolve(Response.json(SESSION));
+  respond = answer;
 });
 
 afterAll(async () => {
@@ -84,38 +108,72 @@ const dataset = (props: Record<string, string>) =>
     ),
   );
 
-const HANDOFF_SCRIPT = readFileSync(
-  path.join(import.meta.dir, "..", "public", "handoff-init.js"),
-  "utf-8",
-);
+/** A clock the test advances by hand: no real timer ever runs. */
+const manualClock = () => {
+  const armed: { ms: number; fire: () => void; cleared: boolean }[] = [];
+  const setTimer = (fire: () => void, ms: number) => {
+    armed.push({ ms, fire, cleared: false });
+    return armed.length - 1;
+  };
+  const clearTimer = (handle: number | undefined) => {
+    const timer = handle === undefined ? undefined : armed.at(handle);
+    if (timer) {
+      timer.cleared = true;
+    }
+  };
+  return {
+    armed,
+    setTimer,
+    clearTimer,
+    /** The `startTimer` a session read takes. */
+    startTimer: (fire: () => void, ms: number) => {
+      const handle = setTimer(fire, ms);
+      return () => clearTimer(handle);
+    },
+  };
+};
 
-type DocumentReadyState = "loading" | "interactive" | "complete";
+type DocumentScriptOptions = {
+  readyState?: "loading" | "interactive" | "complete";
+  data?: Record<string, string | undefined>;
+  clock?: ReturnType<typeof manualClock>;
+};
 
 /**
  * Runs the document's async script as the browser would: during parsing at
  * boot, or after the document has loaded when React inserts it on a client
  * navigation.
  */
-const runDocumentScript = (readyState: DocumentReadyState = "loading") => {
+const runDocumentScript = ({
+  readyState = "loading",
+  data = {},
+  clock = manualClock(),
+}: DocumentScriptOptions = {}) => {
   runInNewContext(SCRIPT, {
     window: globalThis,
     document: {
       readyState,
       currentScript: {
-        dataset: dataset(
-          bootSessionScriptProps({
-            sessionUrl: sessionReadUrl(browserAuthBaseUrl()),
-            acceptLanguage: "en",
-          }),
-        ),
+        dataset: {
+          ...dataset(
+            bootSessionScriptProps({
+              sessionUrl: SESSION_URL,
+              acceptLanguage: "en",
+            }),
+          ),
+          ...data,
+        },
       },
     },
     fetch: globalThis.fetch,
     AbortController,
+    DOMException,
     URLSearchParams,
-    setTimeout,
-    clearTimeout,
+    Number,
+    setTimeout: clock.setTimer,
+    clearTimeout: clock.clearTimer,
   });
+  return clock;
 };
 
 const runHandoffScript = () => {
@@ -126,6 +184,11 @@ const pendingRead = () => {
   const state = globalThis.stellaBootSession;
   return state?.status === "pending" ? state : undefined;
 };
+
+const errorName = (error: unknown) =>
+  error instanceof Error || error instanceof DOMException
+    ? error.name
+    : undefined;
 
 /** The parts of a request the network sees. */
 const onTheWire = ({ url, init }: SentRequest) => ({
@@ -177,27 +240,108 @@ describe("boot session read", () => {
     await fetchSession();
     expect(sent).toHaveLength(1);
 
-    runDocumentScript("complete");
-    runDocumentScript("interactive");
+    runDocumentScript({ readyState: "complete" });
+    runDocumentScript({ readyState: "interactive" });
     expect(sent).toHaveLength(1);
   });
 
   test("the script sends nothing once parsing has ended, even before any read", () => {
-    runDocumentScript("interactive");
+    runDocumentScript({ readyState: "interactive" });
 
     expect(sent).toHaveLength(0);
     expect(globalThis.stellaBootSession).toBeUndefined();
   });
 
+  test.each([
+    ["no language", { acceptLanguage: undefined }],
+    ["an empty language", { acceptLanguage: "" }],
+    ["no budget", { timeoutMs: undefined }],
+    ["a budget that is not a number", { timeoutMs: "soon" }],
+    ["a zero budget", { timeoutMs: "0" }],
+    ["a negative budget", { timeoutMs: "-1" }],
+    ["an infinite budget", { timeoutMs: "Infinity" }],
+  ] as const)("the script sends nothing with %s", (_, data) => {
+    runDocumentScript({ data });
+
+    expect(sent).toHaveLength(0);
+    expect(globalThis.stellaBootSession).toBeUndefined();
+  });
+
+  test("the script arms its abort timer and clears it when the request settles", async () => {
+    const clock = runDocumentScript();
+
+    expect(clock.armed.map(({ ms }) => ms)).toEqual([AUTH_REQUEST_TIMEOUT_MS]);
+    expect(clock.armed.at(0)?.cleared).toBe(false);
+    await pendingRead()?.outcome;
+    expect(clock.armed.at(0)?.cleared).toBe(true);
+  });
+
   test("a failed early read falls back to the session request", async () => {
     respond = async () => {
-      respond = async () => await Promise.resolve(Response.json(SESSION));
+      respond = answer;
       return await Promise.reject(new TypeError("Network unavailable"));
     };
     runDocumentScript();
 
     expect((await fetchSession())?.user.id).toBe(SESSION.user.id);
     expect(sent).toHaveLength(2);
+  });
+
+  test("a stalled early read holds the session read one budget from its ask, then fails it without a second request", async () => {
+    respond = stall;
+    runDocumentScript();
+    const early = pendingRead();
+    const readClock = manualClock();
+
+    const reading = takeBootPrefetch(SESSION_URL, {
+      startTimer: readClock.startTimer,
+    });
+    expect(readClock.armed.map(({ ms }) => ms)).toEqual([
+      AUTH_REQUEST_TIMEOUT_MS,
+    ]);
+    readClock.armed.at(0)?.fire();
+    const result = await reading;
+
+    expect(result.type).toBe("rejected");
+    expect(result.type === "rejected" && errorName(result.error)).toBe(
+      "TimeoutError",
+    );
+    expect(early?.controller.signal.aborted).toBe(true);
+    expect(sent).toHaveLength(1);
+  });
+
+  test("an early read that times out on its own fails the session read without a second request", async () => {
+    respond = stall;
+    const scriptClock = runDocumentScript();
+    const readClock = manualClock();
+
+    const reading = takeBootPrefetch(SESSION_URL, {
+      startTimer: readClock.startTimer,
+    });
+    scriptClock.armed.at(0)?.fire();
+    const result = await reading;
+
+    expect(result.type === "rejected" && errorName(result.error)).toBe(
+      "TimeoutError",
+    );
+    expect(readClock.armed.at(0)?.cleared).toBe(true);
+    expect(sent).toHaveLength(1);
+  });
+
+  test("an aborted caller is not held by the early read", async () => {
+    respond = stall;
+    runDocumentScript();
+    const caller = new AbortController();
+    const reason = new DOMException("Navigated away", "AbortError");
+
+    const reading = takeBootPrefetch(SESSION_URL, {
+      signal: caller.signal,
+      startTimer: manualClock().startTimer,
+    });
+    caller.abort(reason);
+
+    expect(await reading).toEqual({ type: "rejected", error: reason });
+    expect(sent).toHaveLength(1);
   });
 
   test("a pending handoff sends nothing, before or after handoff-init.js runs", () => {
@@ -226,20 +370,19 @@ describe("boot session read", () => {
     expect(sent).toHaveLength(3);
   });
 
-  test("an auth mutation voids a session read waiting on the early response", async () => {
-    let answerEarly: ((response: Response) => void) | undefined;
-    respond = async () =>
-      await new Promise<Response>((resolve) => {
-        answerEarly = resolve;
-      });
+  test("an auth mutation ends a session read's wait on the early response at once", async () => {
+    respond = stall;
     runDocumentScript();
+    const readClock = manualClock();
 
     // Taking the slot is synchronous; the read then waits on the response.
-    const reading = takeBootPrefetch(sessionReadUrl(browserAuthBaseUrl()));
+    const reading = takeBootPrefetch(SESSION_URL, {
+      startTimer: readClock.startTimer,
+    });
     discardBootPrefetch();
-    answerEarly?.(Response.json(SESSION));
 
-    expect(await reading).toBeNull();
+    expect(await reading).toEqual({ type: "send" });
+    expect(readClock.armed.at(0)?.cleared).toBe(true);
   });
 
   test("an auth mutation before the script runs keeps it from sending", () => {
@@ -247,6 +390,36 @@ describe("boot session read", () => {
     runDocumentScript();
 
     expect(sent).toHaveLength(0);
+  });
+
+  test("a session change before the first read sends a fresh request", async () => {
+    runDocumentScript();
+    const early = pendingRead();
+    let signalChange = () => {};
+    let freshRead: (request: SentRequest) => void = () => {};
+    const fresh = new Promise<SentRequest>((resolve) => {
+      freshRead = resolve;
+    });
+    respond = async (request) => {
+      freshRead(request);
+      return await answer();
+    };
+    installSessionChangeListener(new QueryClient(), {
+      listen: (onSignal) => {
+        signalChange = onSignal;
+        return () => {};
+      },
+      onRestore: () => () => {},
+      isHidden: () => false,
+      onVisible: () => () => {},
+      reloadDocument: () => {},
+    });
+
+    signalChange();
+
+    expect((await fresh).url).toBe(SESSION_URL);
+    expect(sent).toHaveLength(2);
+    expect(early?.controller.signal.aborted).toBe(true);
   });
 
   test("public documents and a cross-origin auth API start no read", () => {

@@ -9,19 +9,30 @@
  */
 (() => {
   if (document.readyState !== "loading" || window.stellaBootSession) return;
-  const script = document.currentScript;
-  const url = script?.dataset.sessionUrl;
+  const data = document.currentScript?.dataset;
+  const url = data?.["sessionUrl"];
+  const acceptLanguage = data?.["acceptLanguage"];
+  const timeoutMs = Number(data?.["timeoutMs"]);
   // A pending sign-in handoff changes the session first: handoff-init.js
   // reports it once it has run, and until then its code is in the fragment.
   const handoff =
     window.hasStellaHandoff?.() ||
     new URLSearchParams(window.location.hash.slice(1)).has("sh");
-  if (!url || handoff) return;
+  if (
+    !url ||
+    !acceptLanguage ||
+    !Number.isFinite(timeoutMs) ||
+    timeoutMs <= 0 ||
+    handoff
+  ) {
+    return;
+  }
   const controller = new AbortController();
-  // The budget bounds the wait for response headers, as the auth client's.
+  // The budget bounds the wait for response headers, as the auth client's;
+  // the reason tells the auth client the read timed out.
   const timeout = setTimeout(
-    () => controller.abort(),
-    Number(script.dataset.timeoutMs),
+    () => controller.abort(new DOMException("Fetch timed out", "TimeoutError")),
+    timeoutMs,
   );
   window.stellaBootSession = {
     status: "pending",
@@ -30,12 +41,15 @@
     outcome: fetch(url, {
       method: "GET",
       credentials: "include",
-      headers: { "Accept-Language": script.dataset.acceptLanguage },
+      headers: { "Accept-Language": acceptLanguage },
       signal: controller.signal,
     })
       .then(
-        (response) => ({ type: "response", response }),
-        (error) => ({ type: "failed", error }),
+        (response) => ({ type: /** @type {const} */ ("response"), response }),
+        (/** @type {unknown} */ error) => ({
+          type: /** @type {const} */ ("failed"),
+          error,
+        }),
       )
       .finally(() => clearTimeout(timeout)),
   };

@@ -8,7 +8,7 @@ import {
   twoFactorClient,
 } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -19,6 +19,7 @@ import { ac, roles } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 
 import {
+  AUTH_REQUEST_TIMEOUT_MS,
   discardBootPrefetch,
   resolveRequestMethod,
   takeBootPrefetch,
@@ -45,27 +46,6 @@ import {
 
 export const HTTP_TOO_MANY_REQUESTS = 429;
 
-/**
- * Stall budget for every auth request.
- *
- * `require-fetch-timeout` only reaches first-party `fetch()` calls, so the
- * auth client's own transport is the one hole in that invariant: a wedged
- * connection (laptop sleep, network switch) leaves its promise pending
- * forever. `_protected.tsx`'s `beforeLoad` awaits the role query through
- * that transport, so an unbounded request there parks the route in its
- * pending component — a full-screen loader with nothing logged.
- *
- * Bounding the request rather than racing the promise matters: an abort
- * *settles* the query (as an error the prefetch swallows), so shell chrome
- * still mounts against a resolved cache instead of a still-in-flight one.
- *
- * Deliberately below `CRITICAL_QUERY_TIMEOUT_MS` (10s) so the transport
- * settles first and that outer race stays a backstop rather than the
- * mechanism. Note this budget only bounds a single attempt: the boot
- * queries in `routes/-queries.ts` opt out of retries so the worst case
- * stays one budget rather than four plus backoff.
- */
-const AUTH_REQUEST_TIMEOUT_MS = 8000;
 const defineBetterAuthClientPlugin = <TPlugin extends BetterAuthClientPlugin>(
   plugin: TPlugin,
 ): TPlugin => plugin;
@@ -206,9 +186,18 @@ const customFetchImpl = async (
     // so route entry does not wait for the auth modules to load before it
     // leaves the browser. Same request only, consume-once and the mutation
     // fence below keep a stale response from satisfying a later read.
-    const prefetched = await takeBootPrefetch(input);
-    if (prefetched !== null) {
-      return prefetched;
+    const early = await takeBootPrefetch(input, { signal: init?.signal });
+    switch (early.type) {
+      case "response":
+        return early.response;
+      case "rejected":
+        // As fetchWithTimeout rejects a timed-out or aborted request.
+        throw early.error;
+      case "send":
+        break;
+      default:
+        early satisfies never;
+        return panic("Unknown boot session read result");
     }
   } else {
     // Any auth mutation (sign-in/out, org switch, 2FA) invalidates
