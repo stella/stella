@@ -5,7 +5,8 @@ import { resolveUiLocale } from "@stll/locales";
 
 import {
   applyClientDocumentLocale,
-  getTranslator,
+  getCoreTranslator,
+  getMessageLocale,
   loadLocaleMessages,
   useI18nStore,
 } from "@/i18n/i18n-store";
@@ -191,7 +192,7 @@ const reportSelectionError = (
     fingerprintKey,
     scope: { type: "handler", handlerId: fingerprintKey },
   });
-  notifyUserError(error, getTranslator()("errors.actionFailed"));
+  notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
 };
 
 const updateProfileLocale = async (locale: SupportedLanguage) => {
@@ -241,7 +242,7 @@ const clientLocaleOwner = createClientDocumentLocaleOwner({
   applyBoot: applyClientDocumentLocale,
   loadSelectedMessages: async (locale, isCurrent) =>
     await useI18nStore.getState().loadMessages(locale, isCurrent),
-  loadedLocale: () => useI18nStore.getState().loadedLang,
+  loadedLocale: getMessageLocale,
   reportSelectionError,
 });
 

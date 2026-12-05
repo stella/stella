@@ -156,6 +156,82 @@ describe("chat-derived rows carry the thread's data scope", () => {
     expect(unbound).toEqual([]);
   });
 
+  test("a write policy that admits a share admits only a cowork share", () => {
+    // Besides the owner, the one writer a chat write policy may admit is a
+    // co-worker: a `cowork` share covering the writer. This matches the SQL
+    // pattern only: every share probe in a write clause must carry a
+    // `cts.role = 'cowork'` comparison; it cannot prove the comparison is
+    // required on every branch. thread-shares.postgres.test.ts asserts the
+    // behavior: a view reader's message and queue inserts are refused.
+    const dialect = new PgDialect();
+    const viewWriters = Object.values(schemaExports)
+      .filter(isPgTable)
+      .filter((table) => table !== schema.chatThreadShares)
+      .flatMap((table) =>
+        getTableConfig(table)
+          .policies.filter((policy) => policy.for !== "select")
+          .flatMap((policy) =>
+            [policy.using, policy.withCheck]
+              .filter((clause) => clause !== undefined)
+              .map((clause) => dialect.sqlToQuery(clause).sql)
+              .filter(
+                (clause) =>
+                  (clause.match(/\bFROM chat_thread_shares cts\b/gu) ?? [])
+                    .length !==
+                  (clause.match(/\bcts\.role = 'cowork'/gu) ?? []).length,
+              )
+              .map(() => `${getTableConfig(table).name}.${policy.name}`),
+          ),
+      );
+
+    expect(viewWriters).toEqual([]);
+  });
+
+  test("owner-only chat tables admit no share in their write policies", () => {
+    // What only the owner writes, whoever co-works in the thread: the thread's
+    // existence (insert and delete; its updates are guarded column by column
+    // in the database), the history of edited messages, what the owner's
+    // search indexes, and every person's own state.
+    const OWNER_ONLY_WRITES = new Map<PgTable, string>([
+      [schema.chatThreads, "creating and deleting a thread is its owner's"],
+      [
+        schema.chatMessageRevisions,
+        "editing a message is its owner's until edits by others are recorded",
+      ],
+      [schema.chatSecrets, "a secret is one person's, in one thread"],
+      [
+        schema.chatThreadSearchDocuments,
+        "the owner's search over their own threads, written by the root connection",
+      ],
+      [
+        schema.chatMessageSearchDocuments,
+        "the owner's search over their own threads, written by the root connection",
+      ],
+      [schema.chatToolGrants, "a person's own tool approvals"],
+      [schema.chatLimitReminders, "a person's own reminder"],
+      [schema.chatThreadReaderStates, "a reader's own read marker and pin"],
+    ]);
+    const dialect = new PgDialect();
+    const admitted = [...OWNER_ONLY_WRITES.keys()].flatMap((table) =>
+      getTableConfig(table)
+        .policies.filter(
+          (policy) =>
+            policy.for !== "select" &&
+            !(table === schema.chatThreads && policy.for === "update"),
+        )
+        .filter((policy) =>
+          [policy.using, policy.withCheck]
+            .filter((clause) => clause !== undefined)
+            .some((clause) =>
+              /\bchat_thread_shares\b/u.test(dialect.sqlToQuery(clause).sql),
+            ),
+        )
+        .map((policy) => `${getTableConfig(table).name}.${policy.name}`),
+    );
+
+    expect(admitted).toEqual([]);
+  });
+
   test("pointer-only exemptions name tables that still reference threads", () => {
     const referencing = new Set(
       tablesReferencingChatThreads().map((table) => getTableConfig(table).name),

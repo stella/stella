@@ -27,6 +27,7 @@ const item = (revision: number, preview: string): ChatQueueItem => ({
   preview,
   revision,
   runTarget: null,
+  senderUserId: "user-sender",
   sendMode: CHAT_SEND_MODE.rawOverride,
 });
 

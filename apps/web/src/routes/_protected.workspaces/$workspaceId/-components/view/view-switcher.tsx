@@ -49,7 +49,7 @@ import { InlineEdit } from "@/components/inline-edit";
 import { useAnchoredMenu } from "@/components/inspector/use-anchored-menu";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
-import { getLangDir, useI18nStore } from "@/i18n/i18n-store";
+import { getLangDir, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import type { ViewLayout, ViewLayoutType } from "@/lib/api-contract";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
@@ -147,7 +147,7 @@ export const ViewSwitcher = ({
   const t = useTranslations();
   const canCreateView = usePermissions({ view: ["create"] });
   const canUpdateView = usePermissions({ view: ["update"] });
-  const direction = useI18nStore((state) => getLangDir(state.lang));
+  const direction = useI18nStore((state) => getLangDir(selectLang(state)));
   const avtEnabled = useCallerFeatureEnabled(CALLER_FEATURE.verification);
   const allViewsQuery = useQuery(viewsOptions(workspaceId));
   const allViewsView = queryView(allViewsQuery);

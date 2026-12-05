@@ -334,6 +334,11 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // Setting the role a share already holds changes nothing.
+  "PATCH /v1/chat/threads/:threadId/shares/members/:userId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/chat/threads/:threadId/shares/members/:userId": {
     type: "non-replay",
     reason: "current-state",

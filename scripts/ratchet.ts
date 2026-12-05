@@ -1477,6 +1477,176 @@ export const countAIProvidersWithoutRuntime: FileCounter = (
   return 0;
 };
 
+const PUBLISHER_READER_CENSUS =
+  "apps/api/src/handlers/case-law/ingestion/adapters/checked-publisher-page-census.test.ts";
+const READER_LIST_NAMES = new Set([
+  "APPROVED_RIS_KEYS",
+  "UNCHECKED_PUBLISHER_PAGES",
+  "UNCHECKED_PAGE_FAULTS",
+]);
+
+type ReaderArray = Extract<Node, { type: "ArrayExpression" }>;
+
+const unwrapReaderArray = (node: Node | null | undefined): ReaderArray => {
+  if (
+    node?.type === "TSSatisfiesExpression" ||
+    node?.type === "TSAsExpression"
+  ) {
+    return unwrapReaderArray(node.expression);
+  }
+  return node?.type === "ArrayExpression"
+    ? node
+    : panic("Publisher reader allowances require an explicit array literal");
+};
+
+const readerAllowanceDeclarations = (content: string, file: string) => {
+  const { program } = parseSyntax({ fileName: file, text: content });
+  const declarations = program.body.flatMap((statement) =>
+    statement.type === "VariableDeclaration" ? statement.declarations : [],
+  );
+  const arrays = new Map<string, ReaderArray>();
+  for (const { id, init } of declarations) {
+    if (id.type === "Identifier" && READER_LIST_NAMES.has(id.name)) {
+      arrays.set(id.name, unwrapReaderArray(init));
+    }
+  }
+  const hasAllowanceBuilder = declarations.some(({ id }) =>
+    isIdentifierNamed(id, "allowedRead"),
+  );
+  return { arrays, hasAllowanceBuilder };
+};
+
+const explicitReaderString = (node: Node | null | undefined): string => {
+  const value =
+    node === null || node === undefined ? null : stringLiteralValue(node);
+  return value ?? panic("Publisher reader addresses require string literals");
+};
+
+const readerOccurrences = (node: Node | undefined): number => {
+  if (node === undefined) {
+    return 1;
+  }
+  if (node.type !== "Literal" || typeof node.value !== "number") {
+    return panic(
+      "Publisher reader occurrence counts require an integer literal",
+    );
+  }
+  if (!Number.isSafeInteger(node.value) || node.value < 1) {
+    return panic(
+      "Publisher reader occurrence counts require a positive integer",
+    );
+  }
+  return node.value;
+};
+
+const readerAddress = (reader: Node | null) => {
+  if (
+    reader?.type !== "CallExpression" ||
+    reader.callee.type !== "Identifier"
+  ) {
+    return panic(
+      "Publisher reader addresses require apiReader or sharedReader",
+    );
+  }
+  const prefix = {
+    apiReader: "apps/api/src/handlers/case-law/ingestion/adapters/",
+    sharedReader: "packages/case-law-adapters/src/",
+  };
+  if (
+    reader.callee.name !== "apiReader" &&
+    reader.callee.name !== "sharedReader"
+  ) {
+    return panic(
+      "Publisher reader addresses require apiReader or sharedReader",
+    );
+  }
+  const [file, scope, callee, occurrences] = reader.arguments;
+  const name = `${prefix[reader.callee.name]}${explicitReaderString(file)}.ts`;
+  const count = readerOccurrences(occurrences);
+  return [
+    `${name}#${explicitReaderString(scope)}/${explicitReaderString(callee)}`,
+    count,
+  ] as const;
+};
+
+const allowedPublisherReaderAddresses = (entry: Node | null) => {
+  const call = entry?.type === "SpreadElement" ? entry.argument : undefined;
+  if (
+    call?.type !== "CallExpression" ||
+    !isIdentifierNamed(call.callee, "allowedRead")
+  ) {
+    return panic("Publisher read allowances must use allowedRead");
+  }
+  const readers = unwrapReaderArray(call.arguments[2]).elements;
+  if (readers.length === 0) {
+    return panic("Publisher read allowances must name readers");
+  }
+  return readers.map(readerAddress);
+};
+
+const publisherReaderFaultAddress = (entry: Node | null, file: string) => {
+  if (entry?.type !== "ObjectExpression") {
+    return panic("Publisher fault allowances must be explicit objects");
+  }
+  const values = new Map(
+    entry.properties.flatMap((property) =>
+      property.type === "Property" && property.key.type === "Identifier"
+        ? [[property.key.name, property.value] as const]
+        : [],
+    ),
+  );
+  return [
+    `${file}#${explicitReaderString(values.get("path"))}/${explicitReaderString(values.get("fault"))}`,
+    1,
+  ] as const;
+};
+
+/** Charge reader identities once, regardless of how many registered paths use them. */
+export const measureUncheckedPublisherReaders = (
+  content: string,
+  file: string,
+): RepoMetricResult => {
+  const { arrays, hasAllowanceBuilder } = readerAllowanceDeclarations(
+    content,
+    file,
+  );
+  const full = arrays.get("UNCHECKED_PUBLISHER_PAGES");
+  const partial = arrays.get("UNCHECKED_PAGE_FAULTS");
+  if (
+    (hasAllowanceBuilder || full !== undefined || partial !== undefined) &&
+    (full === undefined || partial === undefined)
+  ) {
+    return panic("Keep both publisher allowance arrays visible to the ratchet");
+  }
+  const readers = new Map<string, number>();
+  for (const [key, count] of (full?.elements ?? []).flatMap(
+    allowedPublisherReaderAddresses,
+  )) {
+    const knownCount = readers.get(key);
+    if (knownCount !== undefined && knownCount !== count) {
+      return panic(
+        `Publisher reader allowance repeats ${key} with different occurrence counts`,
+      );
+    }
+    readers.set(key, count);
+  }
+  for (const entry of partial?.elements ?? []) {
+    const [key, count] = publisherReaderFaultAddress(entry, file);
+    readers.set(key, count);
+  }
+  return {
+    count: [...readers.values()].reduce((total, count) => total + count, 0),
+    files: Object.fromEntries(readers),
+  };
+};
+
+const countUncheckedPublisherReaders: RepoCounter = (tree) => {
+  const [file] = globFiles(tree, PUBLISHER_READER_CENSUS);
+  return file === undefined
+    ? { count: 0, files: {} }
+    : measureUncheckedPublisherReaders(readSource(tree, file), file);
+};
+
 const countAuditSkipDirectives: FileCounter = (content, { file }) =>
   countMatches(content, AUDIT_SKIP_DIRECTIVE) -
   countCodeMatches({
@@ -3820,6 +3990,14 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     include: ["packages/ai-catalog/src/index.ts"],
     exclude: () => false,
     count: countAIProvidersWithoutRuntime,
+  },
+  {
+    scope: "repo",
+    id: "case-law-unchecked-publisher-readers",
+    description:
+      "Publisher readers and response cases awaiting fixture coverage, measured by reader identity",
+    perFile: true,
+    count: countUncheckedPublisherReaders,
   },
   {
     scope: "file",

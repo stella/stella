@@ -1,4 +1,5 @@
 // parser-output-unchanged: The shared listing validator passes the accepted envelope to the existing detail preparation.
+// parser-output-unchanged: Listing refusal transport retains its live evidence and does not change accepted records.
 // parser-output-unchanged: [sk-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -24,6 +25,7 @@ import { createPagePaginatedFetch } from "@stll/case-law-adapters/pagination";
 import {
   readPublisher,
   readPublisherText,
+  unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { publisherTarget } from "@stll/case-law-adapters/publisher-target";
 import {
@@ -1394,7 +1396,12 @@ const listingReadError = ({ read, cursor }: ListingReadErrorOptions): Error => {
         cursor,
       });
     case "refused":
-      return listingStatusError({ status: read.status, cursor });
+      return unreadPublisherError({
+        outcome: read,
+        message: "SK courts listing API error",
+        adapterKey: ADAPTER_KEYS.SK_COURTS,
+        cursor,
+      });
     case "unavailable":
       return listingFailureError({ cause: read.cause, cursor });
     default:
@@ -1493,6 +1500,7 @@ const listSkCourtsDayPage = async ({
 
   const read = await readPublisherText(url, {
     fetchStage: "listing",
+    refusalScope: "source",
     adapterKey: ADAPTER_KEYS.SK_COURTS,
     signal,
     timeoutMs: LIST_TIMEOUT_MS,

@@ -79,7 +79,7 @@ type PendingTextMessageKey =
   | "auth.invitation.title"
   | "auth.professionalUse.title"
   | "auth.professionalUseStatement"
-  | "auth.reauthenticationRequired"
+  | "session.reauthenticationRequired"
   | "auth.selectOrganization"
   | "session.signIn"
   | "auth.signInBeforeInvitation"

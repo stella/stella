@@ -49,7 +49,7 @@ import {
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { useUserStorageState } from "@/lib/account/use-user-storage-state";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -249,7 +249,7 @@ const ExistingFileOrganizerBody = ({
   );
   const t = useTranslations();
   // organize-suggestions caps locale at 16 chars; send the base language.
-  const locale = useI18nStore((s) => s.loadedLang);
+  const locale = useI18nStore(selectLoadedLang);
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
   const { value: userInstructions, setValue: setUserInstructions } =
@@ -1161,7 +1161,7 @@ const OrganizerTreePreview = ({
   onRenameFolder,
 }: OrganizerTreePreviewProps) => {
   const t = useTranslations();
-  const locale = useI18nStore((s) => s.loadedLang);
+  const locale = useI18nStore(selectLoadedLang);
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
   const root = useMemo(() => buildOrganizerTree(rows, locale), [rows, locale]);
   const containerRef = useRef<HTMLDivElement>(null);
