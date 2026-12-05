@@ -310,6 +310,7 @@
       "earlier": "Varem",
       "needsYou": "Ootavad teid",
       "pinned": "Kinnitatud",
+      "sharedWithMe": "Minuga jagatud",
       "today": "Täna",
       "week": "Viimased 7 päeva",
       "working": "Töös",
@@ -321,6 +322,16 @@
     "sendFileRefused": "Üht faili ei saanud saata, seega sõnumit ei saadetud. Eemalda fail ja proovi uuesti.",
     "sendLocalRunNotAnonymizable": "See vestlus on anonüümitud ja teie arvutis töötav programmeerimisagent loeb teie dokumente sellisena, nagu need on, seega talle midagi ei saadetud.",
     "sendWithoutAnonymization": "Saada anonüümimiseta",
+    "share": {
+      "answering": "vastus: {name}",
+      "continueFailed": "Sellest vestlusest ei õnnestunud oma koopiat teha. Proovi uuesti.",
+      "continueInOwnChat": "Jätka oma vestluses",
+      "formerMember": "Endine liige",
+      "readerFooter": "Saate seda vestlust lugeda. Sõnumeid saab sinna saata ainult {name}.",
+      "readerFooterFormerOwner": "Saate seda vestlust lugeda. Sõnumeid saab sinna saata ainult vestluse omanik.",
+      "sharedBy": "Jagas: {name}",
+      "sharedByFormerMember": "Jagas endine liige"
+    },
     "steerPrompt": "Saada agendile töö ajal",
     "steerRefused": {
       "cannotSteer": "See agent ei võta töö ajal sõnumeid vastu.",
