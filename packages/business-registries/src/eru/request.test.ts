@@ -322,6 +322,27 @@ describe("readEruList", () => {
     ).toMatchObject({ name: "EruUnavailableError", retryable: false });
   });
 
+  test("a cadastre search needs the page to show the same cadastre mode", async () => {
+    const byCadastreName = plan({ facility: { cadastre: "Podlesí" } });
+    const list = (await fixture("list-by-facility.html"))
+      .replace('name="TezCity" value="Lhotice*"', 'name="TezCity" value=""')
+      .replace(
+        'name="TezCadaster" value=""',
+        'name="TezCadaster" value="Podlesí*"',
+      );
+    const byName = list
+      .replace('value="CadasterId" checked="checked"/>', 'value="CadasterId"/>')
+      .replace(
+        'value="CadasterName"/>',
+        'value="CadasterName" checked="checked"/>',
+      );
+    expect(readEruList(byCadastreName, html(byName)).isOk()).toBe(true);
+    expect(errorOf(readEruList(byCadastreName, html(list)))).toMatchObject({
+      name: "EruUnavailableError",
+      retryable: false,
+    });
+  });
+
   test("a page in another charset, with invalid UTF-8 or not a page fails", async () => {
     const page = await fixture("list-by-ico.html");
     for (const response of [

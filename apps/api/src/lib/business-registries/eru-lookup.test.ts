@@ -148,6 +148,19 @@ describe("searchEruLicences", () => {
     }
   });
 
+  test("a limit reads only that many licences", async () => {
+    const requests = withRegister({ list: await fixture("list-by-ico.html") });
+    const found = (
+      await searchEruLicences(byIco, { ...options, limit: 1 })
+    ).unwrap();
+    expect(found.licences.map(({ licenceNumber }) => licenceNumber)).toEqual([
+      "119900011",
+    ]);
+    expect(
+      requests.filter(({ url }) => new URL(url).pathname === "/detail.php"),
+    ).toHaveLength(1);
+  });
+
   test("each call opens its own register session", async () => {
     const requests = withRegister({ list: await fixture("list-by-ico.html") });
     await searchEruLicences(byIco, options);
@@ -205,6 +218,23 @@ describe("searchEruLicences", () => {
     );
     expect(error).toBeInstanceOf(EruRequestError);
     expect(error instanceof Error ? error.message : "").toContain("timed out");
+  });
+
+  test("the deadline also ends a wait for a slot, before any request", async () => {
+    const requests = withRegister({ list: await fixture("list-by-ico.html") });
+    // The slot wait never settles, so only the deadline can end the call.
+    const error = errorOf(
+      await searchEruLicences(byIco, {
+        ...options,
+        callTimeoutMs: 50,
+        // A slot wait that never ends on its own.
+        admit: async () =>
+          await Promise.withResolvers<Result<void, HandlerError>>().promise,
+      }),
+    );
+    expect(error).toBeInstanceOf(EruRequestError);
+    expect(error instanceof Error ? error.message : "").toContain("timed out");
+    expect(requests).toHaveLength(0);
   });
 
   test("a network failure is a request error; an oversized page is not retried", async () => {

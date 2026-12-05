@@ -87,7 +87,7 @@ const querySchema = v.object({
       v.minLength(1),
       v.maxLength(256),
       v.description(
-        "Canonical identifier (e.g. company number, VAT number) or company name",
+        "Canonical identifier (e.g. company number, VAT number) or company name; required unless a facility filter is set (eru)",
       ),
     ),
   ),

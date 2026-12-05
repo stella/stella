@@ -7,7 +7,6 @@ import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
-import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
 import type { ConditionNode, Operand } from "@stll/conditions";
 import { isSafeFieldPath } from "@stll/template-conditions";
 import { Button } from "@stll/ui/button";
@@ -1319,13 +1318,13 @@ const RegistryAutofillControl = ({
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
-          {LOOKUP_REGISTRY_OPTIONS.filter(
-            ({ slug }) => !isBusinessRegistryExplicitOnly(slug),
-          ).map((option) => (
-            <SelectItem key={option.slug} value={option.slug}>
-              {option.label}
-            </SelectItem>
-          ))}
+          {LOOKUP_REGISTRY_OPTIONS.filter(({ slug }) => slug !== "orsr").map(
+            (option) => (
+              <SelectItem key={option.slug} value={option.slug}>
+                {option.label}
+              </SelectItem>
+            ),
+          )}
         </SelectPopup>
       </Select>
       <Input

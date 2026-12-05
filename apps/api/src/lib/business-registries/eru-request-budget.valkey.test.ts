@@ -7,7 +7,7 @@ import { createRedisClient } from "@/api/lib/redis-client";
 import {
   ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY,
   ERU_MAX_QUEUE_WAIT_MS,
-  ERU_REQUEST_SPACING_MS,
+  ERU_SLOT_SPACING_MS,
   reserveEruRequest,
 } from "./eru-request-budget";
 
@@ -42,7 +42,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               waits.push(ms);
             },
           });
-        const queued = ERU_MAX_QUEUE_WAIT_MS / ERU_REQUEST_SPACING_MS + 1;
+        const queued = ERU_MAX_QUEUE_WAIT_MS / ERU_SLOT_SPACING_MS + 1;
         const answers = await Promise.all(
           Array.from({ length: queued + 1 }, async () => await reserve()),
         );
@@ -64,10 +64,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         const sorted = waits.toSorted((left, right) => left - right);
         expect(sorted).toHaveLength(queued - 1);
         for (const [index, waited] of sorted.entries()) {
-          expect(waited).toBeGreaterThan(index * ERU_REQUEST_SPACING_MS);
-          expect(waited).toBeLessThanOrEqual(
-            (index + 1) * ERU_REQUEST_SPACING_MS,
-          );
+          expect(waited).toBeGreaterThan(index * ERU_SLOT_SPACING_MS);
+          expect(waited).toBeLessThanOrEqual((index + 1) * ERU_SLOT_SPACING_MS);
         }
       } finally {
         await client.send("DEL", [QUOTA_KEY, SHARE_KEY]);

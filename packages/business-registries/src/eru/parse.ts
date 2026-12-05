@@ -308,7 +308,12 @@ export const parseFilterEcho = (
   for (const match of form.matchAll(/<input\b[^>]*>/giu)) {
     const tag = match[0];
     const name = htmlAttribute(tag, "name");
-    if (name !== null && htmlAttribute(tag, "type") === "text") {
+    const type = htmlAttribute(tag, "type");
+    if (name !== null && type === "text") {
+      values.set(name, htmlAttribute(tag, "value") ?? "");
+    }
+    // A radio group echoes the option the page shows as checked.
+    if (name !== null && type === "radio" && /\schecked\b/iu.test(tag)) {
       values.set(name, htmlAttribute(tag, "value") ?? "");
     }
   }

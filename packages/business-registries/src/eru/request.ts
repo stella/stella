@@ -352,11 +352,14 @@ const formBody = ({
 /** The list page must show the filter this call sent, or it is another list. */
 const echoesFilter = (
   echo: ReadonlyMap<string, string>,
-  { text, numbers, selects }: FormFields,
+  { text, numbers, selects, cadastreType }: FormFields,
 ): boolean => {
   const echoed = (name: string) => (echo.get(name) ?? "").replace(/\*$/u, "");
   return (
     [...text].every(([name, value]) => echoed(name) === value) &&
+    // A cadastre is read as a code or a name; the page must show the same mode.
+    (!text.has("TezCadaster") ||
+      echo.get("TezCadasterType") === cadastreType) &&
     [...numbers].every(
       ([name, value]) => parseRegisterNumber(echoed(name)) === value,
     ) &&

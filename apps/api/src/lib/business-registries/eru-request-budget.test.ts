@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -7,7 +8,8 @@ import {
   ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY,
   ERU_MAX_QUEUE_WAIT_MS,
   ERU_MAX_REQUESTS_PER_DAY,
-  ERU_REQUEST_SPACING_MS,
+  ERU_RESERVATION_REPLY_MAX_MS,
+  ERU_SLOT_SPACING_MS,
   reserveEruRequest,
 } from "./eru-request-budget";
 
@@ -56,7 +58,7 @@ test("claims a shared deployment slot before the request", async () => {
       "api-ratelimit:{eru-lookup}:requests:org_1",
       String(ERU_MAX_REQUESTS_PER_DAY),
       "86400000",
-      String(ERU_REQUEST_SPACING_MS),
+      String(ERU_SLOT_SPACING_MS),
       String(ERU_MAX_QUEUE_WAIT_MS),
       String(ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY),
     ],
@@ -82,7 +84,7 @@ test("two concurrent calls take consecutive slots, one spacing apart", async () 
   ]);
   expect(first).toMatchObject({ status: "ok" });
   expect(second).toMatchObject({ status: "ok" });
-  expect(waits).toEqual([ERU_REQUEST_SPACING_MS]);
+  expect(waits).toEqual([ERU_SLOT_SPACING_MS]);
 });
 
 test("the shared store's slot wait is served before the request", async () => {
@@ -100,6 +102,23 @@ test("the shared store's slot wait is served before the request", async () => {
   expect(waits).toEqual([750]);
 });
 
+test("a reservation reply slower than its bound is refused, so no request leaves late", async () => {
+  const clock = [0, ERU_RESERVATION_REPLY_MAX_MS + 1];
+  const waits: number[] = [];
+  expect(
+    await reserveEruRequest({
+      organizationId,
+      local: false,
+      connect: async () => ({ send: async () => [1, 0] }),
+      now: () => clock.shift() ?? panic("Expected two clock reads"),
+      wait: async (ms) => {
+        waits.push(ms);
+      },
+    }),
+  ).toMatchObject(unavailable);
+  expect(waits).toEqual([]);
+});
+
 test("a queue longer than the wait bound is refused with its retry time", async () => {
   const options = {
     organizationId,
@@ -109,13 +128,13 @@ test("a queue longer than the wait bound is refused with its retry time", async 
     wait: async () => undefined,
     reserveLocal: createLocalEruRequestBudget(),
   };
-  const queued = ERU_MAX_QUEUE_WAIT_MS / ERU_REQUEST_SPACING_MS + 1;
+  const queued = ERU_MAX_QUEUE_WAIT_MS / ERU_SLOT_SPACING_MS + 1;
   for (let slot = 0; slot < queued; slot += 1) {
     expect(await reserveEruRequest(options)).toMatchObject({ status: "ok" });
   }
   expect(await reserveEruRequest(options)).toMatchObject({
     ...rateLimited,
-    error: { ...rateLimited.error, retryAfterMs: ERU_REQUEST_SPACING_MS },
+    error: { ...rateLimited.error, retryAfterMs: ERU_SLOT_SPACING_MS },
   });
 });
 
@@ -128,7 +147,7 @@ test("the daily allowance runs out and refuses until its oldest request ages out
     expect(
       reserveLocal(now, toSafeId<"organization">(`org_${request % shares}`)),
     ).toEqual({ status: "granted", waitMs: 0 });
-    now += ERU_REQUEST_SPACING_MS;
+    now += ERU_SLOT_SPACING_MS;
   }
   // An organization with its share untouched still finds the day spent.
   const options = {
@@ -145,8 +164,7 @@ test("the daily allowance runs out and refuses until its oldest request ages out
       ...rateLimited.error,
       message:
         "The energy licence register's daily request allowance is spent.",
-      retryAfterMs:
-        86_400_000 - ERU_MAX_REQUESTS_PER_DAY * ERU_REQUEST_SPACING_MS,
+      retryAfterMs: 86_400_000 - ERU_MAX_REQUESTS_PER_DAY * ERU_SLOT_SPACING_MS,
     },
   });
   now = 86_400_001;
@@ -194,7 +212,7 @@ test("one organization's daily share runs out without spending the others'", asy
     expect(await reserveEruRequest(options(organizationId))).toMatchObject({
       status: "ok",
     });
-    now += ERU_REQUEST_SPACING_MS;
+    now += ERU_SLOT_SPACING_MS;
   }
   const refused = await reserveEruRequest(options(organizationId));
   expect(refused).toMatchObject({
@@ -205,7 +223,7 @@ test("one organization's daily share runs out without spending the others'", asy
         "This organization's daily share of energy licence register requests is spent.",
       retryAfterMs:
         86_400_000 -
-        ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY * ERU_REQUEST_SPACING_MS,
+        ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY * ERU_SLOT_SPACING_MS,
     },
   });
   // The refused request took no slot: another organization goes at once.

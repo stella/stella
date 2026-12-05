@@ -21,6 +21,13 @@ import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
 export const ERU_REQUEST_SPACING_MS = 1000;
 export const ERU_MAX_REQUESTS_PER_DAY = 300;
 export const ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY = 100;
+// A request leaves when its reservation's reply arrives plus the slot's wait,
+// so a slow reply would start it late. A reply slower than this bound is
+// refused, and slots are spaced by the bound on top of the register's
+// spacing: two requests then leave at least ERU_REQUEST_SPACING_MS apart.
+export const ERU_RESERVATION_REPLY_MAX_MS = 250;
+export const ERU_SLOT_SPACING_MS =
+  ERU_REQUEST_SPACING_MS + ERU_RESERVATION_REPLY_MAX_MS;
 // Concurrent calls queue for the next free second; a request that would wait
 // longer than this is refused with the wait as its retry time.
 export const ERU_MAX_QUEUE_WAIT_MS = 5000;
@@ -117,9 +124,7 @@ export const createLocalEruRequestBudget = () => {
     }
     const latest = slots.at(-1)?.at;
     const slot =
-      latest === undefined
-        ? now
-        : Math.max(now, latest + ERU_REQUEST_SPACING_MS);
+      latest === undefined ? now : Math.max(now, latest + ERU_SLOT_SPACING_MS);
     if (slot - now > ERU_MAX_QUEUE_WAIT_MS) {
       return {
         status: "queue_full",
@@ -200,26 +205,32 @@ type ReserveEruRequestOptions = {
 const reserveShared = async (
   connect: AdmissionRedisReady,
   organizationId: SafeId<"organization">,
+  now: () => number,
 ): Promise<Result<Reservation, HandlerError>> => {
+  let replyMs = 0;
   const sent = await Result.tryPromise({
     try: async () =>
       await withTimeout(
         async () => {
           const client = await resolveAdmissionRedisClient(connect);
-          return client.isErr()
-            ? client
-            : await sendAdmissionRedisCommand(client.value, [
-                RESERVE,
-                "2",
-                quotaKey,
-                organizationQuotaKey(organizationId),
-                String(ERU_MAX_REQUESTS_PER_DAY),
-                String(DAY_IN_MS),
-                String(ERU_REQUEST_SPACING_MS),
-                String(ERU_MAX_QUEUE_WAIT_MS),
-                Bun.randomUUIDv7(),
-                String(ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY),
-              ]);
+          if (client.isErr()) {
+            return client;
+          }
+          const sentAt = now();
+          const reply = await sendAdmissionRedisCommand(client.value, [
+            RESERVE,
+            "2",
+            quotaKey,
+            organizationQuotaKey(organizationId),
+            String(ERU_MAX_REQUESTS_PER_DAY),
+            String(DAY_IN_MS),
+            String(ERU_SLOT_SPACING_MS),
+            String(ERU_MAX_QUEUE_WAIT_MS),
+            Bun.randomUUIDv7(),
+            String(ERU_MAX_ORGANIZATION_REQUESTS_PER_DAY),
+          ]);
+          replyMs = now() - sentAt;
+          return reply;
         },
         { label: "ERU request budget", timeoutMs: STORE_TIMEOUT_MS },
       ),
@@ -229,7 +240,9 @@ const reserveShared = async (
     return sent;
   }
   const reservation = sent.value.isOk() ? parseReply(sent.value.value) : null;
-  return reservation === null
+  // A late reply cannot tell how late its request would leave; its slot
+  // stays spent and unused.
+  return reservation === null || replyMs > ERU_RESERVATION_REPLY_MAX_MS
     ? Result.err(unavailable())
     : Result.ok(reservation);
 };
@@ -254,7 +267,7 @@ export const reserveEruRequest = async ({
   }
   const reserved = local
     ? Result.ok(reserveLocal(now(), organizationId))
-    : await reserveShared(connect, organizationId);
+    : await reserveShared(connect, organizationId, now);
   if (reserved.isErr()) {
     return reserved;
   }

@@ -82,6 +82,25 @@ const requestFailure = (
 };
 
 /**
+ * The slot wait ends at the call's deadline: a slot granted later is spent
+ * unused rather than sending past it.
+ */
+const untilDeadline = async (
+  admission: Promise<Result<void, HandlerError>>,
+  deadline: AbortSignal,
+): Promise<Result<void, EruCallError>> => {
+  const { promise: expired, resolve } =
+    Promise.withResolvers<Result<void, EruCallError>>();
+  const onDeadline = () => resolve(Result.err(timedOut()));
+  deadline.addEventListener("abort", onDeadline, { once: true });
+  try {
+    return await Promise.race([admission, expired]);
+  } finally {
+    deadline.removeEventListener("abort", onDeadline);
+  }
+};
+
+/**
  * Perform one register request: take a slot, then send it under the call's
  * permit and deadline, with redirects left to the caller (the filter request
  * is answered by one) and the page size capped.
@@ -94,9 +113,10 @@ const send = async (
     return Result.err(timedOut());
   }
   const { admit, organizationId } = call.options;
-  const admission = await (admit === undefined
-    ? reserveEruRequest({ organizationId })
-    : admit());
+  const admission = await untilDeadline(
+    admit === undefined ? reserveEruRequest({ organizationId }) : admit(),
+    call.deadline,
+  );
   if (admission.isErr()) {
     return Result.err(admission.error);
   }
@@ -144,6 +164,7 @@ const startCall = (options: EruCallOptions): EruCall => {
 const runSearch = async (
   plan: EruSearchPlan,
   options: EruCallOptions,
+  limit?: number,
 ): Promise<Result<EruLicenceSearchResult, EruCallError>> => {
   const call = startCall(options);
   return await Result.gen(async function* () {
@@ -155,8 +176,9 @@ const runSearch = async (
       yield* Result.await(send(eruListRequest(session), call)),
     );
     const licences: EruLicence[] = [];
-    // One detail at a time: the register is a small public service.
-    for (const row of rows) {
+    // One detail at a time: the register is a small public service. Rows
+    // past the caller's limit are left out unread, like any register page.
+    for (const row of rows.slice(0, limit)) {
       const response = yield* Result.await(
         send(eruDetailRequest(row, session), call),
       );
@@ -174,12 +196,12 @@ const runSearch = async (
  */
 export const searchEruLicences = async (
   search: EruLicenceSearch,
-  options: EruCallOptions,
+  { limit, ...options }: EruCallOptions & { limit?: number | undefined },
 ): Promise<Result<EruLicenceSearchResult, EruCallError>> => {
   const plan = planEruSearch(search);
   return plan.isErr()
     ? Result.err(plan.error)
-    : await runSearch(plan.value, options);
+    : await runSearch(plan.value, options, limit);
 };
 
 /** A licence whose natural-person holder the register withholds. */

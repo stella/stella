@@ -339,7 +339,8 @@ export type RegistryLookupResponse =
       hits: BusinessRegistryHit[];
       /**
        * Matches the register withholds and this answer does not return. Set
-       * only when there are some, with `withheldNote` saying why.
+       * only when there are some, with `withheldNote` saying why. Matches
+       * past the caller's `limit` are left out and not counted here.
        */
       withheldMatches?: number;
       withheldNote?: string;
@@ -471,6 +472,7 @@ type RegistryFacilitySearch = (
     observer: RegistryRequestObservation;
     organizationId: SafeId<"organization">;
     permit: ThirdPartyOutboundPermit;
+    limit?: number | undefined;
   },
 ) => Promise<Result<RegistrySearchHits, unknown>>;
 
@@ -1847,6 +1849,7 @@ const eruSearch = async (
     observer: RegistryRequestObservation;
     organizationId: SafeId<"organization">;
     permit: ThirdPartyOutboundPermit;
+    limit?: number | undefined;
   },
 ): Promise<Result<EruLicenceSearchResult, EruCallError>> => {
   const classified =
@@ -2688,8 +2691,8 @@ export const executeRegistryLookup = async ({
   /** Forwarded to the canonical-ID lookup; ignored by name search. */
   detail?: BusinessRegistryLookupDetail | undefined;
   /**
-   * Forwarded to the adapter's name-search call. Ignored on the
-   * lookup path (canonical-ID resolution always returns at most one
+   * Forwarded to the adapter's name-search and facility-search calls.
+   * Ignored on the lookup path (canonical-ID resolution always returns at most one
    * hit). Per-adapter clamps still apply (e.g. Brreg caps each page
    * at 100); a passed value larger than the adapter's max is
    * silently clamped to the adapter's max.
@@ -2704,7 +2707,7 @@ export const executeRegistryLookup = async ({
       handler,
       query: trimmed,
       facility,
-      options: { observer, organizationId, permit },
+      options: { observer, organizationId, permit, limit },
     });
   }
   if (trimmed.length === 0) {
