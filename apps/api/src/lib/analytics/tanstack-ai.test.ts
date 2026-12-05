@@ -1118,7 +1118,8 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       .onUsage?.(createMiddlewareContext({ deferred }), usage);
 
     expect(deferred).toHaveLength(0);
-    expect(events).toHaveLength(2);
+    // The request failed before any call, so its failure is its one event.
+    expect(events).toHaveLength(1);
     const failedEvent = events.find(
       (event) => event.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
     );
@@ -1131,8 +1132,8 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     });
     expect(failedEvent?.properties).not.toHaveProperty("model");
     expect(failedEvent?.properties).not.toHaveProperty("provider");
-    // Without resolved model info the standard record still ships, just
-    // without model attribution.
+    // Without resolved model info the failure still ships, just without
+    // model attribution.
     const generation = events.find(
       (event) => event.event === SERVER_ANALYTICS_EVENTS.aiGeneration,
     );
@@ -2347,7 +2348,8 @@ describe("a failed generation is recorded once per callbacks family", () => {
     root.captureError(failure);
     root.captureError(failure);
 
-    expect(recorded()).toEqual({ failed: 1, generationErrors: 1 });
+    // No call reached the model, so no call is recorded.
+    expect(recorded()).toEqual({ failed: 1, generationErrors: 0 });
   });
 
   test("two concurrent runs that both fail record twice", async () => {
@@ -2374,7 +2376,7 @@ describe("a failed generation is recorded once per callbacks family", () => {
     root.captureError(providerFailure());
     root.captureError(providerFailure());
 
-    expect(recorded()).toEqual({ failed: 2, generationErrors: 2 });
+    expect(recorded()).toEqual({ failed: 2, generationErrors: 0 });
   });
 
   test("a nested binding shares the root's ledger", async () => {
@@ -2453,10 +2455,10 @@ describe("a failed generation is recorded once per callbacks family", () => {
             }
           }
 
-          const expected = runFailures.length + unsentFailures.length;
+          // Each request records one end; only a run's call is recorded.
           expect(recorded()).toEqual({
-            failed: expected,
-            generationErrors: expected,
+            failed: runFailures.length + unsentFailures.length,
+            generationErrors: runFailures.length,
           });
         },
       ),

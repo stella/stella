@@ -1080,8 +1080,8 @@ const createFamilyMember = (
     // shape is the only one logged at ERROR and reported as a defect. The
     // request layer draws the same line in `safeErrorTelemetryDisposition`:
     // an answered outcome the caller can act on is not a fault, and routing
-    // it to `$exception` buries real ones. The `aiGeneration` events below
-    // still record every failure, so the rate of an operational state stays
+    // it to `$exception` buries real ones. The request's failed event still
+    // records every failure, so the rate of an operational state stays
     // visible. Same split as `reportStreamFailure` in the chat stream
     // handler.
     // The status is what names an anticipated failure once `ai.error_kind`
@@ -1158,7 +1158,8 @@ const createFamilyMember = (
     error,
     run,
   }: {
-    durationMs: number | undefined;
+    /** The middleware's measured duration of the provider call. */
+    durationMs: number;
     error: unknown;
     run: RunAnalyticsState | undefined;
   }) => {
@@ -1173,10 +1174,7 @@ const createFamilyMember = (
       properties: {
         $ai_error: errorTag(error),
         $ai_is_error: true,
-        // The middleware's measured duration covers only the provider call;
-        // the construction-time clock is the catch-path fallback and can
-        // include setup work.
-        $ai_latency: (durationMs ?? monotonic() - createdAt) / ONE_SECOND_MS,
+        $ai_latency: durationMs / ONE_SECOND_MS,
         $ai_trace_id: config.traceId,
         feature: config.feature,
         ...(run?.failedCallUsage
@@ -1213,16 +1211,14 @@ const createFamilyMember = (
     recordUnsentFailure(error);
   };
 
-  // A request that failed before any send: its one end, and one error record
-  // for the generation that never reached a model.
+  // A request that failed before any send: its one end and nothing more. A
+  // call record (`aiGeneration`) stands for a model call that reached the
+  // adapter, and this request made none.
   const recordUnsentFailure = (error: unknown) => {
-    const properties = describeFailure({
-      error,
-      run: undefined,
-      startedAt: createdAt,
-    });
-    captureFailedCall({ durationMs: undefined, error, run: undefined });
-    captureRequestFailed(properties, { failure_origin: "outside_run" });
+    captureRequestFailed(
+      describeFailure({ error, run: undefined, startedAt: createdAt }),
+      { failure_origin: "outside_run" },
+    );
   };
 
   // A request's scope ended before its first send:

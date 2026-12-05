@@ -4355,10 +4355,9 @@ describe("a model request's failure is recorded once, after its last send", () =
         attempts: 1,
       },
     ]);
-    // The unsent request's record comes from its catch, the sent one's from
-    // its run, with what the call reported.
+    // Only the sent request made a call: its record comes from its run,
+    // with what the call reported.
     expect(callRecords()).toEqual([
-      { failed: true, inputTokens: undefined },
       { failed: true, inputTokens: FAILED_SEND_USAGE.promptTokens },
     ]);
   });
@@ -4485,7 +4484,7 @@ describe("a model request's failure is recorded once, after its last send", () =
 
   // The deadline falls before the request sends, while its model resolves:
   // the caller's catch records nothing, and the request's scope records its
-  // end and the model call that never ran once the resolution settles.
+  // end, and no call, once the resolution settles.
   test("a deadline that falls before any send fails its request once, from its scope", async () => {
     const family = requestAnalytics();
     const model = Promise.withResolvers<ResolvedTanStackTextModel>();
@@ -4531,7 +4530,7 @@ describe("a model request's failure is recorded once, after its last send", () =
         failure_origin: "outside_run",
       },
     ]);
-    expect(callRecords()).toEqual([{ failed: true, inputTokens: undefined }]);
+    expect(callRecords()).toEqual([]);
   });
 
   // The provider answers without reporting usage: the request still
@@ -4670,7 +4669,7 @@ describe("a model request's failure is recorded once, after its last send", () =
 
   // The engine refuses the run before it calls the provider (two tools
   // share a name): the request sent nothing and ends failed outside any
-  // run, as a request that never reached its model does.
+  // run, and records no call.
   test("a request the engine refuses before its run starts records its failure once", async () => {
     const family = requestAnalytics();
     const duplicateTool = () =>
@@ -4702,7 +4701,7 @@ describe("a model request's failure is recorded once, after its last send", () =
         failure_origin: "outside_run",
       },
     ]);
-    expect(callRecords()).toEqual([{ failed: true, inputTokens: undefined }]);
+    expect(callRecords()).toEqual([]);
   });
 
   // A chat run's reader reports a failure the generation layer rebuilt
