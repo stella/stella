@@ -43,9 +43,10 @@ export type AIExecutionSubjectType = (typeof AI_EXECUTION_SUBJECTS)[number];
  *
  * Written only by `recordAIExecution` (`lib/ai-execution/execution-records`),
  * in the transaction that stores the result. Rows are append-only. A record
- * lives as long as its subject: it holds a link to the subject that the
- * subject's deletion clears, and only a record whose link is cleared is
- * swept, once it is older than the retention window (`db/retention.ts`,
+ * lives as long as the stored result it describes: it holds a link to the
+ * subject that the subject's deletion clears. Only a record older than the
+ * retention window whose link is cleared, or that a newer record for the same
+ * subject and action kind replaced, is swept (`db/retention.ts`,
  * `AI_EXECUTION_RECORD_RETENTION_MS`, `pruneAIExecutionRecords`). So a
  * subject deleted inside a matter leaves its rows, metadata only, until that
  * window ends. Rows cascade with their organization and, when the subject
@@ -128,13 +129,8 @@ export const aiExecutionRecords = p.pgTable(
     p
       .index("ai_execution_records_agent_skill_proposal_idx")
       .on(table.agentSkillProposalId),
-    // The sweep reads only records whose subject is gone.
-    p
-      .index("ai_execution_records_unlinked_created_idx")
-      .on(table.createdAt)
-      .where(
-        sql`${table.chatThreadId} IS NULL AND ${table.agentSkillProposalId} IS NULL`,
-      ),
+    // The sweep reads records past the window, then keeps those still needed.
+    p.index("ai_execution_records_created_idx").on(table.createdAt),
     p.check(
       "ai_execution_records_target_check",
       sql`${table.target} IN (${TARGET_SQL_VALUES})`,
