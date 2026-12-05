@@ -5,7 +5,9 @@ import * as v from "valibot";
 
 import "@/api/tests/setup-env";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { type AIRanOn, aiRanOnSchema } from "@stll/api-contract/ai-execution";
+import { CHAT_PROMPT_IMPROVEMENT_STRATEGY } from "@stll/api-contract/chat";
 import {
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_PROTOCOL,
@@ -21,6 +23,9 @@ import { user as authUser } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
+  aiExecutionRecords,
+  chatMessages,
+  chatThreads,
   desktopRunnerCommands,
   desktopRunnerRuns,
   desktopRunners,
@@ -38,6 +43,14 @@ import { env } from "@/api/env";
 import { createAskEmail } from "@/api/handlers/ai/ask-email";
 import { createDraftEmail } from "@/api/handlers/ai/draft-email";
 import { createSummarizeEmail } from "@/api/handlers/ai/summarize";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import { generateAdmittedThreadTitle } from "@/api/handlers/chat/generate-thread-title";
+import { createGetSuggestedPrompts } from "@/api/handlers/chat/get-suggested-prompts";
+import { createGetThreadRecap } from "@/api/handlers/chat/get-thread-recap";
+import { createImprovePrompt } from "@/api/handlers/chat/improve-prompt";
+import { createSuggestThreadTitle } from "@/api/handlers/chat/suggest-thread-title";
+import { RECAP_PROMPT_VERSION } from "@/api/handlers/chat/thread-recap";
+import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
@@ -47,8 +60,15 @@ import {
   generateCustomerObject,
 } from "@/api/lib/ai-execution/customer-completion";
 import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
+import {
+  AI_EXECUTION_RECORD_RETENTION_MS,
+  pruneAIExecutionRecords,
+  readAIExecution,
+  recordAIExecution,
+  UNRECORDED_RAN_ON,
+} from "@/api/lib/ai-execution/execution-records";
 import { OWNED_COMPLETION_KINDS } from "@/api/lib/ai-execution/owned-kinds";
-import type { SafeId } from "@/api/lib/branded-types";
+import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
@@ -74,6 +94,7 @@ import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
+import { testOrganizationStateDb } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -444,21 +465,22 @@ const proofDeps = (
 type KindRun = { text: string; ranOn: AIRanOn };
 
 /**
- * One Outlook email action through its real handler: the email travels in
- * the request, and the handler answers with its text under `field`.
+ * One owned action through its real handler, as the member outside any
+ * matter: the input travels in the request, and `read` takes the answer's
+ * text out of the response.
  */
-const driveEmailHandler = async ({
+const driveHandler = async ({
   actionKind,
   handler,
-  body,
-  field,
+  input,
+  read,
 }: {
   actionKind: (typeof OWNED_COMPLETION_KINDS)[number];
   handler: {
     handler: (context: never) => Promise<unknown>;
   };
-  body: Record<string, unknown>;
-  field: "summary" | "draft" | "answer";
+  input: Record<string, unknown>;
+  read: (answered: Record<string, unknown>) => unknown;
 }): Promise<KindRun> => {
   const context = createTestHandlerContext<Record<string, unknown>>({
     audit: NO_AUDIT,
@@ -479,15 +501,15 @@ const driveEmailHandler = async ({
     managedAIResidency: "eu",
     promptCachingEnabled: false,
     getWorkspaceAccess: async () =>
-      await Promise.reject(new Error("the email names no matter")),
-    request: new Request("https://api.example.test/email"),
-    body,
+      await Promise.reject(new Error("the action names no matter")),
+    request: new Request("https://api.example.test/action"),
+    ...input,
   });
   const response = await handler.handler(asTestRaw<never>(context));
   const answered = v.parse(v.record(v.string(), v.unknown()), response);
   const checked = v.safeParse(
     v.object({ text: v.string(), ranOn: aiRanOnSchema }),
-    { text: answered[field], ranOn: answered["ranOn"] },
+    { text: read(answered), ranOn: answered["ranOn"] },
   );
   if (!checked.success) {
     throw new Error(
@@ -495,6 +517,96 @@ const driveEmailHandler = async ({
     );
   }
   return { text: checked.output.text, ranOn: checked.output.ranOn };
+};
+
+/** One Outlook email action: the email travels in the request body. */
+const driveEmailHandler = async ({
+  actionKind,
+  handler,
+  body,
+  field,
+}: {
+  actionKind: (typeof OWNED_COMPLETION_KINDS)[number];
+  handler: { handler: (context: never) => Promise<unknown> };
+  body: Record<string, unknown>;
+  field: "summary" | "draft" | "answer";
+}): Promise<KindRun> =>
+  await driveHandler({
+    actionKind,
+    handler,
+    input: { body },
+    read: (answered) => answered[field],
+  });
+
+const SEEDED_THREAD_TITLE = "New chat";
+
+/**
+ * A fresh chat of the member's, outside any matter, with one finished
+ * exchange from long enough ago to count as a revisit; fresh for every run,
+ * so no stored result answers in place of the computer.
+ */
+const seedChatThread = async () => {
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  const messages = [
+    {
+      id: Bun.randomUUIDv7(),
+      role: "user",
+      parts: [{ type: "text", content: "Can we sign the lease on 5 May?" }],
+    },
+    {
+      id: Bun.randomUUIDv7(),
+      role: "assistant",
+      parts: [{ type: "text", content: "Yes, 5 May at 10:00 works." }],
+    },
+  ] satisfies [ChatMessage, ChatMessage];
+  await testDb.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    title: SEEDED_THREAD_TITLE,
+  });
+  await testDb.insert(chatMessages).values(
+    messages.map((message, index) => ({
+      id: toSafeId<"chatMessage">(message.id),
+      threadId,
+      userId: ids.userA1,
+      role: message.role,
+      createdAt: new Date(Date.parse("2026-08-03T12:00:00.000Z") + index),
+      content: toPersistedChatMessageContentV3({ data: message.parts }),
+    })),
+  );
+  return { threadId, messages };
+};
+
+/** Where a chat's stored result was produced, as its record keeps it. */
+const storedRanOn = async (
+  threadId: SafeId<"chatThread">,
+  actionKind: (typeof OWNED_COMPLETION_KINDS)[number],
+) =>
+  await readAIExecution(asTestRaw<Transaction>(testDb), {
+    organizationId: ids.orgA,
+    subject: { type: "chat_thread", id: threadId },
+    actionKind,
+  });
+
+/** One chat action that reads a thread, through its real handler. */
+const driveChatThreadHandler = async ({
+  actionKind,
+  handler,
+  read,
+}: {
+  actionKind: (typeof OWNED_COMPLETION_KINDS)[number];
+  handler: { handler: (context: never) => Promise<unknown> };
+  read: (answered: Record<string, unknown>) => unknown;
+}) => {
+  const { threadId } = await seedChatThread();
+  const run = await driveHandler({
+    actionKind,
+    handler,
+    input: { params: { threadId }, query: {} },
+    read,
+  });
+  return { threadId, run };
 };
 
 /** How the proof drives each owned kind's real handler. */
@@ -622,6 +734,90 @@ const OWNED_KIND_DRIVERS: Record<
       ranOn: parsed.ranOn,
     };
   },
+  "chat.improve-prompt": async (deps) =>
+    await driveHandler({
+      actionKind: "chat.improve-prompt",
+      handler: createImprovePrompt(deps),
+      input: {
+        body: {
+          prompt: "check the lease",
+          strategy: CHAT_PROMPT_IMPROVEMENT_STRATEGY.structure,
+          sendMode: CHAT_SEND_MODE.rawOverride,
+        },
+      },
+      read: (answered) => answered["prompt"],
+    }),
+  "chat.suggest-thread-title": async (deps) =>
+    (
+      await driveChatThreadHandler({
+        actionKind: "chat.suggest-thread-title",
+        handler: createSuggestThreadTitle({ completionDeps: deps }),
+        read: (answered) => answered["title"],
+      })
+    ).run,
+  "chat.suggested-prompts": async (deps) =>
+    (
+      await driveChatThreadHandler({
+        actionKind: "chat.suggested-prompts",
+        handler: createGetSuggestedPrompts(deps),
+        read: (answered) => {
+          const prompts = v.parse(v.array(v.string()), answered["prompts"]);
+          return prompts.join("\n");
+        },
+      })
+    ).run,
+  "chat.thread-recap": async (deps) => {
+    const { threadId, run } = await driveChatThreadHandler({
+      actionKind: "chat.thread-recap",
+      handler: createGetThreadRecap(deps),
+      read: (answered) => answered["recap"],
+    });
+    // The recap is stored with its thread, and so is where it was written.
+    expect(await storedRanOn(threadId, "chat.thread-recap")).toEqual(run.ranOn);
+    return run;
+  },
+  "chat.generate-thread-title": async (deps) => {
+    const { threadId, messages } = await seedChatThread();
+    await generateAdmittedThreadTitle({
+      completionDeps: deps,
+      admissionSignal: new AbortController().signal,
+      modelAdmission: admitFixtureModelDispatch({
+        userId: ids.userA1,
+        organizationId: ids.orgA,
+        actionKind: "chat.generate-thread-title",
+        modelTier: MANAGED_MODEL_TIER.standard,
+      }),
+      indexThread: async () => {
+        await Promise.resolve();
+      },
+      initialTitle: SEEDED_THREAD_TITLE,
+      messages,
+      organizationId: ids.orgA,
+      orgAIConfig: null,
+      managedAIResidency: "eu",
+      promptCachingEnabled: false,
+      recordAuditEvent: async () => {
+        await Promise.resolve();
+      },
+      safeDb: memberSafeDb(),
+      organizationStateDb: testOrganizationStateDb,
+      threadId,
+      threadWorkspaceId: null,
+      userId: ids.userA1,
+    });
+    // The title is stored, not answered: its record says where it ran.
+    const [stored] = await testDb
+      .select({ title: chatThreads.title })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, threadId));
+    const ranOn = await storedRanOn(threadId, "chat.generate-thread-title");
+    if (stored === undefined || ranOn === null) {
+      throw new Error(
+        `the title of ${threadId} was not stored with its record`,
+      );
+    }
+    return { text: stored.title, ranOn };
+  },
   "email.summarize": async (deps) =>
     await driveEmailHandler({
       actionKind: "email.summarize",
@@ -662,6 +858,11 @@ const OWNED_KIND_ANSWERS: Record<
   "documents.describe": (nonce) =>
     JSON.stringify({ summary: nonce, sections: [], documentTypeKey: null }),
   "time-entries.polish-narrative": (nonce) => nonce,
+  "chat.generate-thread-title": (nonce) => nonce,
+  "chat.improve-prompt": (nonce) => nonce,
+  "chat.suggest-thread-title": (nonce) => nonce,
+  "chat.suggested-prompts": (nonce) => nonce,
+  "chat.thread-recap": (nonce) => nonce,
   "email.summarize": (nonce) => nonce,
   "email.draft-reply": (nonce) => nonce,
   "email.ask": (nonce) => nonce,
@@ -677,6 +878,11 @@ const OWNED_KIND_ANSWER_TURNS: Record<
 > = {
   "documents.describe": 2,
   "time-entries.polish-narrative": 1,
+  "chat.generate-thread-title": 1,
+  "chat.improve-prompt": 1,
+  "chat.suggest-thread-title": 1,
+  "chat.suggested-prompts": 1,
+  "chat.thread-recap": 1,
   "email.summarize": 1,
   "email.draft-reply": 1,
   "email.ask": 1,
@@ -875,4 +1081,88 @@ describe("every owned completion kind runs on the member's computer", () => {
       await disconnect(binding.desktopId);
     });
   }
+});
+
+describe("where a stored result ran lives as long as the result", () => {
+  test("a record outlives its window while its chat exists, and is swept once the chat is gone", async () => {
+    const { threadId } = await seedChatThread();
+    await recordAIExecution(asTestRaw<Transaction>(testDb), {
+      organizationId: ids.orgA,
+      subject: { type: "chat_thread", id: threadId, workspaceId: null },
+      record: {
+        target: "cloud",
+        actionKind: "chat.thread-recap",
+        model: "fixture-model",
+        fallbackReason: "desktop_not_connected",
+      },
+    });
+    // Written long before the window, so only the subject keeps it.
+    await testDb
+      .update(aiExecutionRecords)
+      .set({
+        createdAt: new Date(
+          clock.now() - AI_EXECUTION_RECORD_RETENTION_MS - DAY_MS,
+        ),
+      })
+      .where(eq(aiExecutionRecords.subjectId, threadId));
+    const prune = async () =>
+      await pruneAIExecutionRecords(
+        asTestRaw<Parameters<typeof pruneAIExecutionRecords>[0]>(testDb),
+        { now: new Date(clock.now()), limit: 100 },
+      );
+
+    expect(await prune()).toBe(0);
+    expect(await storedRanOn(threadId, "chat.thread-recap")).toEqual({
+      target: "cloud",
+    });
+
+    await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+    const [unlinked] = await testDb
+      .select({ chatThreadId: aiExecutionRecords.chatThreadId })
+      .from(aiExecutionRecords)
+      .where(eq(aiExecutionRecords.subjectId, threadId));
+    expect(unlinked).toEqual({ chatThreadId: null });
+    expect(await prune()).toBe(1);
+    expect(await storedRanOn(threadId, "chat.thread-recap")).toBeNull();
+  });
+
+  test("a stored recap without its record answers from the cache, not a new run", async () => {
+    await setPolicy("preferred");
+    const { threadId, messages } = await seedChatThread();
+    const lastMessage = messages[1];
+    await testDb
+      .update(chatThreads)
+      .set({
+        recapText: "You agreed to sign the lease on 5 May.",
+        recapMessageId: toSafeId<"chatMessage">(lastMessage.id),
+        recapPromptVersion: RECAP_PROMPT_VERSION,
+      })
+      .where(eq(chatThreads.id, threadId));
+    const runBell = createLocalRunBell();
+    const binding = await connectComputer();
+    const bell = createComputerBell();
+    const computer = serveComputer(
+      binding,
+      { type: "answer", text: "never asked" },
+      runBell,
+      bell,
+    );
+    const { cloud, deps } = proofDeps(runBell, bell);
+    const answered = await driveHandler({
+      actionKind: "chat.thread-recap",
+      handler: createGetThreadRecap(deps),
+      input: { params: { threadId }, query: {} },
+      read: (response) => response["recap"],
+    }).finally(async () => {
+      await computer.stop();
+    });
+
+    expect(answered).toEqual({
+      text: "You agreed to sign the lease on 5 May.",
+      ranOn: UNRECORDED_RAN_ON,
+    });
+    expect(computer.received).toHaveLength(0);
+    expect(cloud.dispatches).toBe(0);
+    await disconnect(binding.desktopId);
+  });
 });

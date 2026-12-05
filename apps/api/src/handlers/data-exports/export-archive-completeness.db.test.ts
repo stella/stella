@@ -463,6 +463,7 @@ const TABLE_CLASSIFICATIONS = {
   sharepointOAuthState: FORMAT_SCOPE_EXCLUSION,
   signalEvents: FORMAT_SCOPE_EXCLUSION,
   signals: FORMAT_SCOPE_EXCLUSION,
+  aiExecutionRecords: FORMAT_SCOPE_EXCLUSION,
   softLawDocumentLocators: RESEARCH_CORPUS_EXCLUSION,
   softLawDocumentVersions: RESEARCH_CORPUS_EXCLUSION,
   softLawDocuments: RESEARCH_CORPUS_EXCLUSION,
