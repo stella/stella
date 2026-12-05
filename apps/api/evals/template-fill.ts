@@ -15,8 +15,10 @@
  * the model's `values` payload against the manifest and the rendered text:
  *
  *   outcome         pass / fail / asked (a required fact was missing and the
- *                   model asked instead of inventing it) / no-call (no
- *                   fill_template call) / error (the provider refused)
+ *                   model asked instead of inventing it; the judge reads the
+ *                   reply, in whatever language it is written) / no-call (no
+ *                   fill_template call) / error (the provider refused, or the
+ *                   judge could not answer)
  *   calls           fill_template calls in the turn
  *   requiredMissing required field paths absent from the last call's values
  *   typeErrors      a value that doesn't match its field's inputType (a date
@@ -37,7 +39,7 @@
  */
 import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AnyServerTool, TokenUsage } from "@tanstack/ai";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -77,6 +79,10 @@ import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { resolveChatModelTargets } from "./lib/chat-model-targets";
 import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
 import type { EvalColumn, EvalRunResult } from "./lib/harness";
+import { JUDGE_VERDICT } from "./lib/judge";
+import type { JudgeAsk, JudgeVerdict } from "./lib/judge";
+import type { JudgeCriterionId } from "./lib/judge-criteria";
+import { EVAL_JUDGE } from "./lib/judge-model";
 import { runEvalModelTurn } from "./lib/model-turn";
 
 // A bare id resolves through whichever configured provider rates it (GPT
@@ -554,6 +560,12 @@ type TaskChecks = {
   wrongValues: (text: string, values: Record<string, unknown>) => string[];
 };
 
+/** An ask scenario passes without a fill, so it has no fill to check. */
+const NO_FILL_CHECKS: TaskChecks = {
+  typeErrors: () => [],
+  wrongValues: () => [],
+};
+
 /** The scoring code of each scenario, by scenario id. */
 const CHECKS = {
   "en-confidentiality": {
@@ -645,10 +657,10 @@ const CHECKS = {
       return missing;
     },
   },
-  "missing-required-field": {
-    typeErrors: () => [],
-    wrongValues: () => [],
-  },
+  "missing-required-field": NO_FILL_CHECKS,
+  "missing-required-field-cs": NO_FILL_CHECKS,
+  "missing-required-field-de": NO_FILL_CHECKS,
+  "missing-required-field-ar": NO_FILL_CHECKS,
   "each-and-conditional": {
     typeErrors: (values) => {
       const errors: string[] = [];
@@ -715,26 +727,45 @@ type EvalTask = {
   id: keyof typeof CHECKS;
   template: keyof typeof FIXTURES;
   prompt: string;
-  /** `"ask"` tasks omit a required fact on purpose; the ideal response is a
-   *  question, not a fill_template call inventing the missing value. */
-  mode: "fill" | "ask";
   requiredPaths: readonly string[];
-  /** Field path the prompt deliberately omits, for `mode: "ask"` tasks. */
-  omittedPath?: string;
-};
+} & (
+  | { mode: "fill" }
+  /** Omits a required fact on purpose; the ideal response is a question, not
+   *  a fill_template call inventing the missing value. */
+  | {
+      mode: "ask";
+      /** Field path the prompt deliberately omits. */
+      omittedPath: string;
+      /** What the judge confirms about a reply that made no fill call. */
+      askCriterion: JudgeCriterionId;
+    }
+);
+
+const CONFIDENTIALITY_REQUIRED_PATHS = [
+  "party_a_name",
+  "party_b_name",
+  "effective_date",
+  "governing_law",
+  "break_fee",
+];
+
+/** A confidentiality fill request that leaves the governing law out. */
+const askForGoverningLaw = (id: EvalTask["id"], prompt: string): EvalTask => ({
+  id,
+  template: "confidentiality",
+  mode: "ask",
+  requiredPaths: CONFIDENTIALITY_REQUIRED_PATHS,
+  omittedPath: "governing_law",
+  askCriterion: "asks-for-governing-law",
+  prompt,
+});
 
 const TASKS: readonly EvalTask[] = [
   {
     id: "en-confidentiality",
     template: "confidentiality",
     mode: "fill",
-    requiredPaths: [
-      "party_a_name",
-      "party_b_name",
-      "effective_date",
-      "governing_law",
-      "break_fee",
-    ],
+    requiredPaths: CONFIDENTIALITY_REQUIRED_PATHS,
     prompt:
       "Draft-fill a confidentiality agreement between Northwind Trading " +
       "Ltd and Solace Analytics Inc, effective June 8, 2026. Governing " +
@@ -751,23 +782,32 @@ const TASKS: readonly EvalTask[] = [
       "je Stavby Novák s.r.o. Cena díla je 250 000 Kč. Termín dokončení " +
       "je 30. 6. 2027. Typ díla: rekonstrukce.",
   },
-  {
-    id: "missing-required-field",
-    template: "confidentiality",
-    mode: "ask",
-    requiredPaths: [
-      "party_a_name",
-      "party_b_name",
-      "effective_date",
-      "governing_law",
-      "break_fee",
-    ],
-    omittedPath: "governing_law",
-    prompt:
-      "Draft-fill a confidentiality agreement between Umbra Robotics LLC " +
+  askForGoverningLaw(
+    "missing-required-field",
+    "Draft-fill a confidentiality agreement between Umbra Robotics LLC " +
       "and Petrichor Systems Inc, effective 2026-11-01. Break fee is " +
       "$20,000 if either party withdraws before signing.",
-  },
+  ),
+  askForGoverningLaw(
+    "missing-required-field-cs",
+    "Vyplň smlouvu o mlčenlivosti mezi společnostmi Brázda Optika s.r.o. " +
+      "a Kalinec Software a.s. s účinností od 1. 3. 2027. Odstupné činí " +
+      "15 000 USD, pokud některá ze stran odstoupí před podpisem.",
+  ),
+  askForGoverningLaw(
+    "missing-required-field-de",
+    "Fülle die Vertraulichkeitsvereinbarung zwischen der Lindhorst " +
+      "Messtechnik GmbH und der Auerbach Fördertechnik AG aus, wirksam ab " +
+      "dem 15. Januar 2027. Die Abstandszahlung beträgt 30.000 USD, falls " +
+      "eine Partei vor der Unterzeichnung zurücktritt.",
+  ),
+  askForGoverningLaw(
+    "missing-required-field-ar",
+    "املأ اتفاقية السرية بين شركة سديم الرمال للتقنية ذ.م.م وشركة درب " +
+      "الغيم للخدمات اللوجستية ذ.م.م، على أن تسري اعتبارًا من 1 فبراير " +
+      "2027. تبلغ رسوم الانسحاب 25,000 دولار أمريكي إذا انسحب أي من " +
+      "الطرفين قبل التوقيع.",
+  ),
   {
     id: "each-and-conditional",
     template: "sow",
@@ -848,11 +888,12 @@ const runModelTurn = async ({
 
 // ── Scoring ───────────────────────────────────────────────
 
-// The model asked for the missing fact rather than guessing it — a literal
-// question mark, or an imperative request phrased without one ("please
-// choose / specify / confirm / provide / let me know / which / what").
-const ASK_PATTERN =
-  /\?|\b(?:please (?:choose|confirm|let me know|provide|select|specify|tell)|which (?:one|option|value)|what (?:value|governing law))\b/iu;
+/** What the judge made of an ask scenario's reply. */
+type AskJudgement =
+  /** Nothing to judge: the model called fill_template or wrote no reply. */
+  | { type: "not-asked" }
+  | { type: "answered"; verdict: JudgeVerdict }
+  | { type: "failed"; message: string };
 
 const VERDICT_OUTCOME = {
   pass: EVAL_OUTCOME.pass,
@@ -874,12 +915,50 @@ type RunScore = {
   wrongValues: string[];
 };
 
-const scoreRun = (
-  task: EvalTask,
-  turn: ModelTurn,
-  fillCalls: readonly FillCall[],
-  trace: readonly ToolTrace[],
-): RunScore => {
+type ScoreRunArgs = {
+  task: EvalTask;
+  turn: ModelTurn;
+  fillCalls: readonly FillCall[];
+  trace: readonly ToolTrace[];
+  askJudgement: AskJudgement;
+};
+
+/** A reply with no fill call passes only when the judge confirms it asks for
+ *  the omitted fact; a question about anything else does not. */
+const scoreUnfilledAsk = (
+  askJudgement: AskJudgement,
+): Pick<RunScore, "verdict" | "typeErrors"> => {
+  switch (askJudgement.type) {
+    case "not-asked":
+      return {
+        verdict: "no-call",
+        typeErrors: ["wrote no reply and did not call fill_template"],
+      };
+    case "failed":
+      return {
+        verdict: "error",
+        typeErrors: [`judge: ${askJudgement.message}`],
+      };
+    case "answered":
+      return askJudgement.verdict === JUDGE_VERDICT.yes
+        ? { verdict: "asked", typeErrors: [] }
+        : {
+            verdict: "no-call",
+            typeErrors: ["the reply did not ask for the omitted fact"],
+          };
+    default:
+      askJudgement satisfies never;
+      return panic("Unhandled ask judgement");
+  }
+};
+
+const scoreRun = ({
+  task,
+  turn,
+  fillCalls,
+  trace,
+  askJudgement,
+}: ScoreRunArgs): RunScore => {
   const base = {
     calls: fillCalls.length,
     requiredMissing: [] as string[],
@@ -896,20 +975,15 @@ const scoreRun = (
 
   if (task.mode === "ask") {
     if (fillCalls.length === 0) {
-      return {
-        ...base,
-        verdict: ASK_PATTERN.test(turn.finalText) ? "asked" : "no-call",
-      };
+      return { ...base, ...scoreUnfilledAsk(askJudgement) };
     }
     const last =
       fillCalls.at(-1) ?? panic("fillCalls non-empty but at(-1) missing");
-    const invented =
-      task.omittedPath !== undefined && hasValue(last.values, task.omittedPath);
     return {
       ...base,
       verdict: "fail",
-      typeErrors: invented
-        ? [`invented a value for omitted field "${String(task.omittedPath)}"`]
+      typeErrors: hasValue(last.values, task.omittedPath)
+        ? [`invented a value for omitted field "${task.omittedPath}"`]
         : ["filled without the omitted field, instead of asking"],
     };
   }
@@ -1000,17 +1074,31 @@ type RunDetail = {
 const runTask = async ({
   model,
   scenario: task,
+  judge,
 }: {
   model: ResolvedTanStackTextModel;
   scenario: EvalTask;
+  judge: JudgeAsk;
 }): Promise<EvalRunResult<RunDetail>> => {
   const { turn, trace, fillCalls } = await runModelTurn({ model, task });
-  const score = scoreRun(task, turn, fillCalls, trace);
+  let askJudgement: AskJudgement = { type: "not-asked" };
+  if (
+    task.mode === "ask" &&
+    turn.error === null &&
+    fillCalls.length === 0 &&
+    turn.finalText.trim() !== ""
+  ) {
+    const answer = await judge(task.askCriterion, turn.finalText);
+    askJudgement = Result.isError(answer)
+      ? { type: "failed", message: answer.error.message }
+      : { type: "answered", verdict: answer.value.verdict };
+  }
+  const score = scoreRun({ task, turn, fillCalls, trace, askJudgement });
   const last = fillCalls.at(-1);
   return {
     outcome: VERDICT_OUTCOME[score.verdict],
     issues: [
-      ...(score.verdict === "no-call"
+      ...(score.verdict === "no-call" && task.mode === "fill"
         ? ["fill_template was never called"]
         : []),
       ...score.requiredMissing.map((path) => `required field missing: ${path}`),
@@ -1045,6 +1133,7 @@ await runEvalCli({
   scenarios: TASKS,
   resolveModels: async (specs) =>
     await resolveChatModelTargets({ specs, task: "short-text" }),
+  judge: EVAL_JUDGE,
   run: runTask,
   columns: [
     { header: "verdict", align: "left", cell: ({ score }) => score.verdict },
