@@ -33,6 +33,7 @@ const key = ADAPTER_KEYS.COE_ECHR;
 const activation = readAdapterActivation({ OPT_IN_ADAPTERS: key });
 const inactive = readAdapterActivation({});
 const heldUntil = Date.parse("2099-12-01T00:00:00.000Z");
+const censusClock = () => new Date("1959-02-02");
 const source = caseLawSourceRow({
   adapterKey: key,
   name: "European Court of Human Rights",
@@ -92,7 +93,8 @@ test("direct census refuses inactive HUDOC before reading its plan", async () =>
     scopedDb,
     adapter: coeEchrAdapter,
     to: new Date("1959-02-01"),
-    now: new Date("1959-02-02"),
+    now: censusClock(),
+    clock: censusClock,
     maxSlices: 1,
     sleep: async () => undefined,
   });
@@ -265,7 +267,8 @@ test("listing census honors a persisted publisher hold before its first page", a
       scopedDb: ingestionDatabase.getCaseLawIngestionDb(),
       adapter: coeEchrAdapter,
       to: new Date("1959-02-01"),
-      now: new Date("1959-02-02"),
+      now: censusClock(),
+      clock: censusClock,
       maxSlices: 1,
       sleep: async () => undefined,
     });
@@ -301,7 +304,8 @@ test("listing census rechecks the hold before the next page and records no parti
       scopedDb: ingestionDatabase.getCaseLawIngestionDb(),
       adapter: coeEchrAdapter,
       to: new Date("1959-02-01"),
-      now: new Date("1959-02-02"),
+      now: censusClock(),
+      clock: censusClock,
       maxSlices: 1,
       sleep: async () => undefined,
     });
