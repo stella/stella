@@ -1,3 +1,3 @@
-import { defineBodyOracleShard } from "@/api/tests/helpers/body-resolution-oracle-shard";
+import { registerBodyOracleShard } from "@/api/tests/helpers/body-resolution-oracle-shard";
 
-defineBodyOracleShard(2);
+registerBodyOracleShard(2);

@@ -13,10 +13,10 @@ afterAll(async () => {
 
 test("elements sharing an anchor each keep their own text", () => {
   const root = document.createElement("article");
-  for (const [anchor, id, text] of [
-    ["a", "first", "First paragraph."],
-    ["a", "second", "Second paragraph."],
-    ["b", "third", "Third paragraph."],
+  for (const { anchor, id, text } of [
+    { anchor: "a", id: "first", text: "First paragraph." },
+    { anchor: "a", id: "second", text: "Second paragraph." },
+    { anchor: "b", id: "third", text: "Third paragraph." },
   ]) {
     const paragraph = document.createElement("p");
     paragraph.dataset["anchor"] = anchor;

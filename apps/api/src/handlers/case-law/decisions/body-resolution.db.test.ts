@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
+import type { SelectedFields } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -577,21 +578,27 @@ test("a failed optional plaintext statement leaves the read transaction usable",
     new Proxy(executor, {
       get: (target, property) => {
         if (property === "select") {
-          return (fields: Record<string, unknown> | undefined) =>
-            fields !== undefined && Object.keys(fields).join(",") === "fulltext"
-              ? {
-                  from: () => ({
-                    where: () => ({
-                      limit: async () => {
-                        await target.execute(sql`select 1 / 0`);
-                        return [];
-                      },
-                    }),
-                  }),
-                }
-              : Reflect.apply(target.select, target, [fields]);
+          return (fields: SelectedFields | undefined) => {
+            if (fields === undefined) {
+              return target.select();
+            }
+            if (Object.keys(fields).join(",") !== "fulltext") {
+              return target.select(fields);
+            }
+            return {
+              from: () => ({
+                where: () => ({
+                  limit: async () => {
+                    await target.execute(sql`select 1 / 0`);
+                    return [];
+                  },
+                }),
+              }),
+            };
+          };
         }
-        return Reflect.get(target, property, target);
+        const value: unknown = Reflect.get(target, property, target);
+        return value;
       },
     });
   const failingSupplement = Object.assign(
