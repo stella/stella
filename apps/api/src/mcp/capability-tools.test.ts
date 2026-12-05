@@ -3536,6 +3536,26 @@ describe("capability executor file-response gate (fix-6)", () => {
     });
   });
 
+  test("a file choice reaches the agent as typed attachments", () => {
+    const attachments = [
+      { attachmentId: "first-file", fileName: "rozvaha.pdf" },
+      { attachmentId: "second-file", fileName: "vykaz.xhtml" },
+    ];
+    const result = mapHandlerResult({
+      id: "contacts.business-registries.filings.deliveries.create",
+      result: new HttpStatusResponse(409, {
+        code: "attachment_required",
+        message: "Choose an attachment from this filing.",
+        attachments: [...attachments, { attachmentId: 7 }],
+      }),
+    });
+    expect(mappedError(result)).toMatchObject({
+      code: "conflict",
+      issues: [{ path: "", code: "attachment_required" }],
+      attachments,
+    });
+  });
+
   test("(layer b) mapHandlerResult maps a status response onto the envelope", () => {
     const mapped = mapHandlerResult({
       id: "x.y",

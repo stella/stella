@@ -44,14 +44,12 @@ export const parseSbirkaHtml = (
     catch: () => "invalid_page" as const,
   });
 
-// Any page that carries the register's own results is read as an answer.
+// Every page this adapter reads carries one of the register's result containers.
 const RESULT_CONTAINER = `#SearchResults, .search-results, ${LISTING_TABLE}, table th.title`;
-const CHALLENGE_CONTROL =
-  'form[action*="captcha" i], input[name*="captcha" i], input[id*="captcha" i], iframe[src*="captcha" i], img[src*="captcha" i], .g-recaptcha, .h-captcha';
 
-/** A page without results that asks the reader to prove it is a person. */
-export const isSbirkaBlockPage = ($: CheerioAPI): boolean =>
-  $(RESULT_CONTAINER).length === 0 && $(CHALLENGE_CONTROL).length > 0;
+/** A page without any of the register's result containers. */
+export const isSbirkaUnexpectedPage = ($: CheerioAPI): boolean =>
+  $(RESULT_CONTAINER).length === 0;
 
 type SubjectResult =
   | { type: "found"; subjectId: string }

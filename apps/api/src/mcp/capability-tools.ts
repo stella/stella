@@ -840,6 +840,9 @@ const mapStatusResponse = (
           : undefined,
       message,
       issues: isRecord(responseBody) ? responseBody["issues"] : undefined,
+      attachments: isRecord(responseBody)
+        ? responseBody["attachments"]
+        : undefined,
       hint:
         isRecord(responseBody) && typeof responseBody["hint"] === "string"
           ? responseBody["hint"]

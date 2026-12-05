@@ -18,9 +18,9 @@ import {
   SbirkaUnsupportedFormatError,
   SbirkaUpstreamUnavailableError,
 } from "./errors.js";
-import { PDF_CONTENT_TYPE, sbirkaFileFormat } from "./formats.js";
+import { sbirkaFileFormat } from "./formats.js";
 import {
-  isSbirkaBlockPage,
+  isSbirkaUnexpectedPage,
   parseSbirkaDetail,
   parseSbirkaFilings,
   parseSbirkaHtml,
@@ -49,7 +49,7 @@ export const SBIRKA_MAX_PAGE_BYTES: number = 4 * 1024 * 1024;
 
 const PAGE_TIMEOUT_MS = 10_000;
 const ATTACHMENT_TIMEOUT_MS = 30_000;
-const BLOCK_PAGE_PREFIX_BYTES = 64 * 1024;
+const PAGE_PREFIX_BYTES = 64 * 1024;
 const DEFAULT_RETRY_SECONDS = 60;
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 const BLOCKED_STATUS_CODES = new Set([403, 429]);
@@ -108,7 +108,7 @@ export const sbirkaBlockedError = (
   retryAfterSeconds: number,
 ): SbirkaUpstreamUnavailableError =>
   sbirkaUnavailable(
-    "The Czech register is limiting access. Try again after the retry interval.",
+    "The Czech register asked for a pause. Try again after the retry interval.",
     retryAfterSeconds,
   );
 
@@ -267,7 +267,7 @@ const readPage = ({
   if (parsed.isErr()) {
     return Result.err(parsed.error);
   }
-  return isSbirkaBlockPage(parsed.value)
+  return isSbirkaUnexpectedPage(parsed.value)
     ? Result.ok(blocked(headers))
     : Result.ok(read(parsed.value));
 };
@@ -366,17 +366,20 @@ export const readSbirkaAttachment = (
   { attachment, sha256Hex, retrievedAt }: ReadSbirkaAttachmentOptions,
 ): Result<SbirkaRead<SbirkaDownload>, SbirkaUnsupportedFormatError> => {
   const contentType = sbirkaFileFormat(body, headers.get("content-type"));
-  if (contentType !== PDF_CONTENT_TYPE) {
-    // A pause answers a download with an HTML page instead of the file.
-    // The prefix may end inside a character; streaming leaves that tail
-    // undecoded. Bytes that are not UTF-8 are not a block page.
+  if (
+    contentType === null &&
+    headers.get("content-type")?.toLowerCase().startsWith("text/html") === true
+  ) {
+    // A web page in place of the file is a pause. The prefix may end inside
+    // a character; streaming leaves that tail undecoded. Bytes that are not
+    // UTF-8 are no register page.
     const html = Result.try(() =>
       new TextDecoder("utf-8", { fatal: true }).decode(
-        body.subarray(0, BLOCK_PAGE_PREFIX_BYTES),
+        body.subarray(0, PAGE_PREFIX_BYTES),
         { stream: true },
       ),
     ).andThen(parseSbirkaHtml);
-    if (html.isOk() && isSbirkaBlockPage(html.value)) {
+    if (html.isOk() && isSbirkaUnexpectedPage(html.value)) {
       return Result.ok(blocked(headers));
     }
   }

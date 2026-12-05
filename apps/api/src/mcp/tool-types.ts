@@ -20,7 +20,11 @@ import type {
   ToolScope,
 } from "@/api/mcp/constants";
 import type { McpRequestContext } from "@/api/mcp/context";
-import type { McpErrorCode, McpValidationIssue } from "@/api/mcp/error-codes";
+import type {
+  McpErrorAttachment,
+  McpErrorCode,
+  McpValidationIssue,
+} from "@/api/mcp/error-codes";
 import type { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import type { TextWindowResult } from "@/api/mcp/tool-utils";
 import type {
@@ -517,6 +521,8 @@ export type InternalToolStructuredError = {
   message: string;
   hint?: string;
   issues?: readonly McpValidationIssue[];
+  /** The files the caller must choose between before retrying. */
+  attachments?: readonly McpErrorAttachment[];
   retryable?: boolean;
   retryAfterMs?: number;
   contactUrl?: string;

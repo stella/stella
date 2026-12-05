@@ -9,6 +9,7 @@ import {
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   BUSINESS_REGISTRY_DISPATCH,
@@ -18,13 +19,16 @@ import type { SbirkaFilingDependencies } from "@/api/lib/business-registries/sbi
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import type { FileDelivery } from "@/api/lib/file-delivery/delivery";
+import type { SignedDownloadSource } from "@/api/lib/s3-presign";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
+import type { ChatThirdPartyBoundary } from "../third-party-boundary";
 import {
   createBusinessRegistryFilingTools,
   LIST_BUSINESS_REGISTRY_FILINGS_CHAT_TOOL,
   READ_BUSINESS_REGISTRY_FILING_CHAT_TOOL,
 } from "./business-registry-tools";
+import { businessRegistryFilingToolsForTurn } from "./chat-tools";
 
 const FILING = {
   id: "cz-sbirka:90000001:10001:70001",
@@ -45,20 +49,33 @@ const FIXTURE_TIME = "2026-12-02T11:50:00.000Z";
 const PDF_TEXT = "Annual financial statement 2025";
 const PDF_FILENAME = "Vyrocni zprava 2025.pdf";
 
-const tools = (
+const SESSION_SOURCE: SignedDownloadSource = {
+  kind: "request",
+  sessionId: "fixture-session",
+};
+
+const toolOptions = (
   dependencies: SbirkaFilingDependencies,
   enabledHandlers: readonly RegistryHandler[] = [
     BUSINESS_REGISTRY_DISPATCH.ares,
   ],
+) => ({
+  enabledHandlers,
+  organizationId: toSafeId<"organization">("fixture-org"),
+  userId: toSafeId<"user">("fixture-user"),
+  scopedDb: asTestRaw<ScopedDb>(() =>
+    panic("Delivery is replaced in these tests"),
+  ),
+  refRegistry: createChatRefRegistry(),
+  downloadSource: SESSION_SOURCE,
+  dependencies,
+});
+
+const tools = (
+  dependencies: SbirkaFilingDependencies,
+  enabledHandlers?: readonly RegistryHandler[],
 ) =>
-  createBusinessRegistryFilingTools({
-    enabledHandlers,
-    organizationId: toSafeId<"organization">("fixture-org"),
-    userId: toSafeId<"user">("fixture-user"),
-    scopedDb: asTestRaw(() => panic("Delivery is replaced in these tests")),
-    refRegistry: createChatRefRegistry(),
-    dependencies,
-  });
+  createBusinessRegistryFilingTools(toolOptions(dependencies, enabledHandlers));
 
 const reading = (
   fileName: string,
@@ -99,6 +116,7 @@ const reading = (
       fileName,
       contentType,
       includeText: true,
+      source: SESSION_SOURCE,
       sourceUrl: FILING.sourceUrl,
     });
     return Result.ok({
@@ -131,12 +149,18 @@ const list = async (dependencies: SbirkaFilingDependencies, ico: string) => {
 const fetchFiling = async (
   dependencies: SbirkaFilingDependencies,
   filingId: string,
+  abortSignal?: AbortSignal,
 ) => {
   const execute =
     tools(dependencies)[READ_BUSINESS_REGISTRY_FILING_CHAT_TOOL]?.execute ??
     panic("Expected an executable filing fetch tool");
-  return await execute({ filingId }, CONTEXT);
+  return await execute(
+    { filingId },
+    abortSignal === undefined ? CONTEXT : { ...CONTEXT, abortSignal },
+  );
 };
+
+const ANONYMIZED: ChatThirdPartyBoundary = asTestRaw({ type: "anonymized" });
 
 describe("Czech filing chat tools", () => {
   test("are offered only beside the Czech company register", () => {
@@ -147,6 +171,76 @@ describe("Czech filing chat tools", () => {
       LIST_BUSINESS_REGISTRY_FILINGS_CHAT_TOOL,
       READ_BUSINESS_REGISTRY_FILING_CHAT_TOOL,
     ]);
+  });
+
+  test("a turn gets them only with the Czech register, raw text and no source scope", () => {
+    const offered = (
+      options: Partial<
+        Parameters<typeof businessRegistryFilingToolsForTurn>[0]
+      > = {},
+    ) =>
+      Object.keys(
+        businessRegistryFilingToolsForTurn({
+          ...toolOptions({}),
+          sourceScopes: [],
+          thirdPartyBoundary: { type: "raw" },
+          ...options,
+        }),
+      );
+    expect(offered()).toHaveLength(2);
+    expect(
+      offered({ enabledHandlers: [BUSINESS_REGISTRY_DISPATCH.brreg] }),
+    ).toEqual([]);
+    expect(offered({ thirdPartyBoundary: ANONYMIZED })).toEqual([]);
+    expect(
+      offered({ sourceScopes: [{ kind: "registry", registry: "ares" }] }),
+    ).toEqual([]);
+  });
+
+  test("a stopped turn downloads, scans and stores nothing", async () => {
+    const turn = new AbortController();
+    const touched: string[] = [];
+    const pdf = new TextEncoder().encode("%PDF-1.7\n%%EOF");
+    const base = reading(PDF_FILENAME, "application/pdf", pdf, {
+      status: "available",
+      content: PDF_TEXT,
+      nextCursor: null,
+    });
+    const client =
+      base.sbirkaClientForActor ?? panic("Expected a register client");
+    const rejection = await rejectionOf(
+      fetchFiling(
+        {
+          sbirkaClientForActor: (options) => {
+            const inner = client(options);
+            return {
+              ...inner,
+              resolveFiling: async (filingId) => {
+                const resolved = await inner.resolveFiling(filingId);
+                turn.abort();
+                return resolved;
+              },
+              download: async (...args) => {
+                touched.push("download");
+                return await inner.download(...args);
+              },
+            };
+          },
+          scanUpload: async () => {
+            touched.push("scan");
+            return panic("A stopped turn must not scan");
+          },
+          storeFileDelivery: async () => {
+            touched.push("store");
+            return panic("A stopped turn must not store");
+          },
+        },
+        FILING.id,
+        turn.signal,
+      ),
+    );
+    expect(ChatToolError.is(rejection)).toBe(true);
+    expect(touched).toEqual([]);
   });
 
   test("list a company's filings in the projected shape", async () => {

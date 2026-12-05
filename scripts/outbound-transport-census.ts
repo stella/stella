@@ -1180,6 +1180,10 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
     reason: "Direct route boundary for registry checks.",
   },
   {
+    path: "apps/api/src/handlers/contacts/business-registries/filings/deliveries/create.ts",
+    reason: "Direct route boundary for Czech register filing downloads.",
+  },
+  {
     path: "apps/api/src/handlers/contacts/business-registries/filings/list.ts",
     reason: "Direct route boundary for Czech register filings.",
   },

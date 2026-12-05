@@ -165,7 +165,9 @@ test("distinguishes no company, no filings, and a filing without a digital copy"
     new Response(emptyTable),
     new Response(noDigitalMarker),
     new Response(unavailableContent),
-    new Response("<h2>Veřejný rejstřík</h2>"),
+    new Response(
+      '<table class="list"><thead><tr><th>Jiný sloupec</th></tr></thead></table>',
+    ),
   );
   expect(errorOf(await client.findSubject(ico))).toMatchObject({
     _tag: "company_not_found",
@@ -234,7 +236,7 @@ test("resolves all attachments and preserves attachment IDs when links are refre
   );
 });
 
-test("applies Retry-After to access refusals and challenge pages", async () => {
+test("applies Retry-After to refusals and pages without results", async () => {
   const { client, cooldowns, requests } = setup(
     new Response(null, { status: 403, headers: { "Retry-After": "123" } }),
     new Response(null, { status: 429 }),
@@ -312,7 +314,7 @@ test("keeps a PDF byte for byte and validates its stream size", async () => {
   }
 });
 
-test("classifies misleading file responses without relying on filename or Content-Type", async () => {
+test("classifies misleading files by their bytes and a web page in place of a file as a pause", async () => {
   const { client, cooldowns } = setup(
     new Response("<html><body>Ordinary portal response</body></html>", {
       headers: { "Content-Type": "application/pdf" },
@@ -320,8 +322,8 @@ test("classifies misleading file responses without relying on filename or Conten
     new Response('<html xmlns="http://www.w3.org/1999/xhtml"><body></html>', {
       headers: { "Content-Type": "application/xhtml+xml" },
     }),
-    new Response('<form action="/captcha"><input name="captcha"></form>', {
-      headers: { "Content-Type": "application/pdf" },
+    new Response(await fixture("unexpectedPage"), {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
     }),
   );
   for (const outcome of [

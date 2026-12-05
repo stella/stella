@@ -158,6 +158,7 @@ import { FIELD_VALUE_WRITE_PERMISSIONS } from "@/api/lib/fields/write-field";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import type { SignedDownloadSource } from "@/api/lib/s3-presign";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -572,6 +573,11 @@ export type GetChatToolsProps = {
    * call refused as defective in one toolset stays refused in the others.
    */
   toolDefectMemo: ChatToolDefectMemo;
+  /**
+   * Who a download link a tool issues is bound to: the member's browser
+   * session (`callerDownloadSource(session)`), or a background caller.
+   */
+  downloadSource: SignedDownloadSource;
   /** Rebuilds live authority for each delayed registry read or write. */
   resolveCurrentExecutionContext?: Parameters<
     typeof buildChatWriteTools
@@ -1086,7 +1092,7 @@ const nativeSourceTools = ({
  * organization without it pays no tokens. Filings name people and carry whole
  * documents, so anonymized or source-scoped turns never see them.
  */
-const businessRegistryFilingToolsForTurn = ({
+export const businessRegistryFilingToolsForTurn = ({
   sourceScopes,
   thirdPartyBoundary,
   ...options
@@ -1192,6 +1198,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     activeFile,
     refRegistry,
     toolDefectMemo,
+    downloadSource,
     resolveCurrentExecutionContext,
     thirdPartyBoundary,
     hasActiveDocxEditClient,
@@ -1353,6 +1360,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     userId,
     scopedDb,
     refRegistry,
+    downloadSource,
     sourceScopes,
     thirdPartyBoundary,
   });
@@ -1814,10 +1822,17 @@ export const getChatTools = (props: GetChatToolsProps): ChatToolMap => {
   });
 };
 
+/** The download source of a tool set built only for its schemas or names. */
+export const NEVER_EXECUTED_DOWNLOAD_SOURCE: SignedDownloadSource = {
+  kind: "background",
+  reason: "tool set built without execution",
+};
+
 type GetChatValidationToolsProps = Omit<
   GetChatToolsProps,
   | "featureAccessSnapshot"
   | "docxSuggestionSurface"
+  | "downloadSource"
   | "hasActiveDocxEditClient"
   | "hasActiveDocxFileClient"
   | "purpose"
@@ -1848,4 +1863,5 @@ export const getChatValidationTools = (
     // Persisted calls may come from either surface; the file overlay's
     // operation set is the superset.
     docxSuggestionSurface: DOCX_SUGGESTION_SURFACE.fileOverlay,
+    downloadSource: NEVER_EXECUTED_DOWNLOAD_SOURCE,
   });

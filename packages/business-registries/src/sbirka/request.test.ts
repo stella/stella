@@ -226,7 +226,7 @@ describe("pages", () => {
     });
   });
 
-  test("read a challenge page as a pause", async () => {
+  test("read a page without results as a pause", async () => {
     expect(
       readSbirkaSubject(
         answer(await fixture("unexpected-page.html"), {
@@ -237,8 +237,8 @@ describe("pages", () => {
     ).toEqual({ type: "blocked", retryAfterSeconds: 180 });
     expect(
       readSbirkaAttachment(
-        answer('<form action="/captcha"><input name="captcha"></form>', {
-          headers: { "Content-Type": "application/pdf" },
+        answer(await fixture("unexpected-page.html"), {
+          headers: { "Content-Type": "text/html; charset=utf-8" },
         }),
         { attachment, sha256Hex, retrievedAt: "2026-12-04T00:00:00Z" },
       ).unwrap(),

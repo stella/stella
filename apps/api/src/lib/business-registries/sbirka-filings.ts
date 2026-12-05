@@ -14,6 +14,7 @@ import {
   sbirkaClientForActor,
 } from "@/api/lib/business-registries/sbirka-access";
 import type { LIST_SBIRKA_FILINGS_PROJECTION } from "@/api/lib/business-registries/sbirka-tool-contract";
+import { callerAbortRefusal } from "@/api/lib/errors/request-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FileDelivery } from "@/api/lib/file-delivery/delivery";
 import {
@@ -241,10 +242,15 @@ export const listSbirkaFilingPage = async ({
   });
 };
 
+/** The refusal once the caller has stopped the request, else null. */
+const stoppedBy = (signal: AbortSignal) =>
+  signal.aborted ? callerAbortRefusal(signal.reason) : null;
+
 /**
  * Fetch one filing's original attachment and hand it over as a FileDelivery.
  * A filing with several attachments answers `attachment_required` with the
- * choices; the caller repeats the read with the one it wants.
+ * choices in `attachments`; the caller repeats the read with the one it wants.
+ * A stopped request downloads, scans and stores nothing.
  */
 export const deliverSbirkaFiling = async ({
   filingId,
@@ -308,13 +314,17 @@ export const deliverSbirkaFiling = async ({
           status: 409,
           code: "attachment_required",
           message: "Choose an attachment from this filing.",
-          hint: "Read the same filing again with your chosen attachment id.",
-          issues: attachments.map(({ id, filename }) => ({
-            path: "attachmentId",
-            message: `${filename} (${id})`,
+          hint: "Read the same filing again with one attachmentId from attachments.",
+          attachments: attachments.map(({ id, filename }) => ({
+            attachmentId: id,
+            fileName: filename,
           })),
         }),
       );
+    }
+    const beforeDownload = stoppedBy(signal);
+    if (beforeDownload !== null) {
+      return Result.err(beforeDownload);
     }
     const downloaded = await client.download(
       attachment,
@@ -322,6 +332,10 @@ export const deliverSbirkaFiling = async ({
     );
     if (Result.isError(downloaded)) {
       return Result.err(sbirkaHandlerError(downloaded.error));
+    }
+    const beforeScan = stoppedBy(signal);
+    if (beforeScan !== null) {
+      return Result.err(beforeScan);
     }
     const file = downloaded.value;
     const fileName = sanitizeFilename(file.filename);
@@ -339,6 +353,10 @@ export const deliverSbirkaFiling = async ({
           "Fetch the same filing again; nothing was stored.",
         ),
       );
+    }
+    const beforeStore = stoppedBy(signal);
+    if (beforeStore !== null) {
+      return Result.err(beforeStore);
     }
     const store = dependencies?.storeFileDelivery ?? storeFileDelivery;
     const stored = await store({

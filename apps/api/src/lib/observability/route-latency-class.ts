@@ -719,6 +719,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/contacts/:contactId/sanctions/monitoring": "crud",
   "POST /v1/contacts/:contactId/sanctions/reviews": "crud",
   "POST /v1/contacts/business-registries/checks": "crud",
+  "POST /v1/contacts/business-registries/filings/deliveries": "download",
   "POST /v1/contacts/extract-from-procuracao": "crud",
   "POST /v1/contacts/import/inspect": "crud",
   "POST /v1/contacts/import/preview": "crud",

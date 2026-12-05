@@ -326,10 +326,11 @@ describe("Czech Collection of Deeds reads", () => {
     expect(refusal).toMatchObject({
       status: 409,
       code: "attachment_required",
-      issues: attachments.map(({ filename, id }) => ({
-        path: "attachmentId",
-        message: `${filename} (${id})`,
+      attachments: attachments.map(({ filename, id }) => ({
+        attachmentId: id,
+        fileName: filename,
       })),
+      issues: undefined,
     });
     expect(JSON.stringify(refusal)).not.toContain("/ias/content/download");
   });

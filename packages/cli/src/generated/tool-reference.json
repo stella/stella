@@ -988,6 +988,24 @@
   },
   {
     "access": "read",
+    "command": [
+      "capability",
+      "contacts",
+      "business-registries-filings-deliveries-create"
+    ],
+    "description": "Fetch one Czech Collection of Deeds filing's original attachment as an expiring file delivery. Pass a filing id from contacts.business-registries.filings.list; a filing with several attachments answers attachment_required with the choices in attachments. Read more text with read_file_delivery_text; file it into a matter by passing downloadUrl to save_document.",
+    "name": "capability:contacts.business-registries.filings.deliveries.create",
+    "title": "contacts.business-registries.filings.deliveries.create"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "contacts", "business-registries-filings-list"],
+    "description": "List a Czech company's Collection of Deeds (Sbírka listin) by IČO in q, optionally filtered by filing type and year; continue with cursor and the same filters. Fetch a listed filing's original file with contacts.business-registries.filings.deliveries.create.",
+    "name": "capability:contacts.business-registries.filings.list",
+    "title": "contacts.business-registries.filings.list"
+  },
+  {
+    "access": "read",
     "command": ["capability", "contacts", "business-registries-lookup"],
     "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where the register supports it.",
     "name": "capability:contacts.business-registries.lookup",

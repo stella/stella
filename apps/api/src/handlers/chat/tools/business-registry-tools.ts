@@ -50,6 +50,7 @@ import {
   HandlerError,
 } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import type { SignedDownloadSource } from "@/api/lib/s3-presign";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -502,6 +503,7 @@ const toChatError = (error: HandlerError): ChatToolError => {
         retryable: error.retryable,
         retryAfterMs: error.retryAfterMs,
         issues: error.issues,
+        attachments: error.attachments,
       },
     }),
     ...(kind === "server-defect" ? { cause: error } : {}),
@@ -546,6 +548,8 @@ type CreateBusinessRegistryFilingToolsArgs = {
   userId: SafeId<"user">;
   scopedDb: ScopedDb;
   refRegistry: ChatRefRegistry;
+  /** Binds a fetched filing's download link to the member's session. */
+  downloadSource: SignedDownloadSource;
   dependencies?: SbirkaFilingDependencies | undefined;
 };
 
@@ -561,6 +565,7 @@ export const createBusinessRegistryFilingTools = ({
   userId,
   scopedDb,
   refRegistry,
+  downloadSource,
   dependencies,
 }: CreateBusinessRegistryFilingToolsArgs) => {
   if (!enabledHandlers.some(({ slug }) => slug === CZECH_COMPANY_REGISTER)) {
@@ -608,7 +613,7 @@ export const createBusinessRegistryFilingTools = ({
         nullUnionStrategy: "json-schema",
         omitValidationActions: ["check"],
       }),
-    }).server(async (args) => {
+    }).server(async (args, context) => {
       const delivered = await deliverSbirkaFiling({
         ...caller,
         permit: grantThirdPartyOutboundPermit(),
@@ -616,9 +621,10 @@ export const createBusinessRegistryFilingTools = ({
         attachmentId: args.attachmentId,
         includeText: args.includeText,
         scopedDb,
-        // Each register request carries its own deadline.
-        signal: AbortSignal.any([]),
-        source: { kind: "background", reason: "chat tool request" },
+        // A stopped turn downloads, scans and stores nothing. Without a turn
+        // signal each register request still carries its own deadline.
+        signal: context?.abortSignal ?? AbortSignal.any([]),
+        source: downloadSource,
       });
       return Result.isError(delivered)
         ? raiseChatToolError(toChatError(delivered.error))

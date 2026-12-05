@@ -73,6 +73,7 @@
         "./capabilities/conflict-checks.review.json",
         "./capabilities/contacts.bulk.delete.json",
         "./capabilities/contacts.business-registries.check.json",
+        "./capabilities/contacts.business-registries.filings.deliveries.create.json",
         "./capabilities/contacts.business-registries.filings.list.json",
         "./capabilities/contacts.business-registries.lookup.json",
         "./capabilities/contacts.create.json",
